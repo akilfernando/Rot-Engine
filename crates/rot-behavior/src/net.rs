@@ -46,13 +46,25 @@ const MAX_RETAINED_EVENTS: usize = 4 * MAX_EVENTS_PER_TICK;
 pub const MAX_SPAWNED: usize = 1024;
 /// `host.net.spawn` calls, and network objects destroyed, in one tick.
 pub const MAX_SPAWNS_PER_TICK: usize = 64;
-/// `Spawn` and `Despawn` events a tick handles, apart from the other limits.
-pub const MAX_SPAWN_EVENTS_PER_TICK: usize = 2 * MAX_SPAWNS_PER_TICK;
+/// `Spawn`, `Despawn` and `Value` events a tick handles, apart from the
+/// other limits. They share one lane so a value never overtakes the spawn
+/// of its object.
+pub const MAX_SPAWN_EVENTS_PER_TICK: usize = 4 * MAX_SPAWNS_PER_TICK;
 /// Spawned objects a game tracks: [`MAX_SPAWNED`] with room for spawns that
 /// crossed on the wire. Past this a received spawn is ignored.
 pub const MAX_TRACKED_SPAWNED: usize = 2 * MAX_SPAWNED;
 /// Distinct network warnings one session writes to the Console.
 const MAX_WARNINGS: usize = 64;
+/// `host.net.set_value` keys are 1 to 32 bytes.
+pub const MAX_VALUE_KEY_BYTES: usize = 32;
+/// A shared string value.
+pub const MAX_VALUE_TEXT_BYTES: usize = 256;
+/// Numbers in a shared list value.
+pub const MAX_VALUE_NUMBERS: usize = 4;
+/// Shared values one object holds.
+pub const MAX_VALUES_PER_OBJECT: usize = 16;
+/// `host.net.set_value` calls that stage a change in one tick.
+pub const MAX_VALUE_SETS_PER_TICK: usize = 256;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NetStatus {
@@ -113,6 +125,13 @@ pub enum NetCommand {
     Despawn {
         object: String,
     },
+    /// This game, the object's controller or the host, set a shared value;
+    /// `null` removes it.
+    Value {
+        object: String,
+        key: String,
+        value: Json,
+    },
     /// The prefab assets this scene can spawn. The engine stages it before a
     /// `Host`, so the host can check what clients spawn.
     Prefabs(Arc<BTreeSet<String>>),
@@ -166,6 +185,14 @@ pub enum NetEvent {
         from: u32,
         object: String,
     },
+    /// `from` set a shared value on a Net Sync object; `null` removed it.
+    /// Scripts hear it as `net_value`.
+    Value {
+        from: u32,
+        object: String,
+        key: String,
+        value: Json,
+    },
 }
 
 impl NetEvent {
@@ -174,9 +201,13 @@ impl NetEvent {
         matches!(self, Self::Sync { .. } | Self::Owner { .. })
     }
 
-    /// Whether the event creates or removes a spawned object.
+    /// Whether the event creates or removes a spawned object, or sets a
+    /// value on an object: one ordered lane.
     pub fn is_spawning(&self) -> bool {
-        matches!(self, Self::Spawn { .. } | Self::Despawn { .. })
+        matches!(
+            self,
+            Self::Spawn { .. } | Self::Despawn { .. } | Self::Value { .. }
+        )
     }
 }
 
@@ -219,6 +250,9 @@ pub(crate) struct NetState {
     /// The number in this game's last network object ID. Never reset, so an
     /// ID is never reused in one run.
     pub(crate) next_spawn: u64,
+    /// Shared values by object and key, at most [`MAX_VALUES_PER_OBJECT`]
+    /// each. Only objects with Net Sync hold them.
+    pub(crate) values: Arc<BTreeMap<String, BTreeMap<String, Json>>>,
 }
 
 impl NetState {
@@ -245,6 +279,36 @@ impl NetState {
     pub(crate) fn is_owner(&self, object: &str) -> bool {
         self.owner(object)
             .is_none_or(|owner| Some(owner) == self.id)
+    }
+
+    /// A shared value of `object`.
+    pub(crate) fn value(&self, object: &str, key: &str) -> Option<&Json> {
+        self.values.get(object)?.get(key)
+    }
+
+    /// Sets or, with `null`, removes a shared value.
+    pub(crate) fn set_value(&mut self, object: &str, key: &str, value: &Json) {
+        let values = Arc::make_mut(&mut self.values);
+        if value.is_null() {
+            if let Some(keys) = values.get_mut(object) {
+                keys.remove(key);
+                if keys.is_empty() {
+                    values.remove(object);
+                }
+            }
+        } else {
+            values
+                .entry(object.to_owned())
+                .or_default()
+                .insert(key.to_owned(), value.clone());
+        }
+    }
+
+    /// Drops the values of an object that is gone.
+    fn forget_values(&mut self, object: &str) {
+        if self.values.contains_key(object) {
+            Arc::make_mut(&mut self.values).remove(object);
+        }
     }
 
     pub(crate) fn set_owner(&mut self, object: &str, peer: u32) {
@@ -277,8 +341,11 @@ impl NetState {
                 self.status = *status;
                 self.id = *id;
                 // Every status starts or ends a session, and with it the
-                // objects spawned in it.
+                // objects spawned in it and the values set in it.
                 self.owners.clear();
+                if !self.values.is_empty() {
+                    self.values = Arc::default();
+                }
                 if !self.spawned.is_empty() {
                     actions.extend(self.spawned.keys().cloned().map(SpawnAction::Destroy));
                     self.spawned = Arc::default();
@@ -338,10 +405,57 @@ impl NetState {
                     return;
                 }
                 Arc::make_mut(&mut self.spawned).remove(object);
+                self.forget_values(object);
                 actions.push(SpawnAction::Destroy(object.clone()));
+            }
+            NetEvent::Value {
+                from,
+                object,
+                key,
+                value,
+            } => {
+                if let Err(warning) = self.check_received_value(*from, object, key, value) {
+                    warnings.push(warning);
+                    return;
+                }
+                self.set_value(object, key, value);
             }
             NetEvent::Message { .. } | NetEvent::Sync { .. } => {}
         }
+    }
+
+    /// Why a value from a peer is ignored, if it is. The host has already
+    /// checked that the sender controlled the object.
+    pub(crate) fn check_received_value(
+        &self,
+        from: u32,
+        object: &str,
+        key: &str,
+        value: &Json,
+    ) -> Result<(), String> {
+        if !self.live() || Some(from) == self.id {
+            return Err(format!(
+                "Ignored a network value claiming to come from peer {from}"
+            ));
+        }
+        check_value_key(key)
+            .and_then(|()| check_net_value(value))
+            .map_err(|error| format!("Ignored a network value from peer {from}: {error}"))?;
+        if !self.synced.contains(object) && !self.spawned.contains_key(object) {
+            return Err(format!(
+                "Ignored a network value from peer {from} for an object without Net Sync in this game"
+            ));
+        }
+        let full = self
+            .values
+            .get(object)
+            .is_some_and(|keys| keys.len() >= MAX_VALUES_PER_OBJECT && !keys.contains_key(key));
+        if full && !value.is_null() {
+            return Err(format!(
+                "Ignored network values past {MAX_VALUES_PER_OBJECT} on one object"
+            ));
+        }
+        Ok(())
     }
 
     /// Why a peer's spawn is ignored, if it is.
@@ -566,8 +680,19 @@ impl NetSession {
         &self.state
     }
 
-    pub(crate) fn commit(&mut self, writes: NetWrites) {
+    /// After the population changes: values stay only on objects still in
+    /// it with Net Sync.
+    pub(crate) fn retain_values(&mut self, keep: impl Fn(&str) -> bool) {
+        if self.state.values.keys().all(|object| keep(object)) {
+            return;
+        }
+        let state = Arc::make_mut(&mut self.state);
+        Arc::make_mut(&mut state.values).retain(|object, _| keep(object));
+    }
+
+    pub(crate) fn commit(&mut self, mut writes: NetWrites) {
         let mut hosts = false;
+        let mut values = false;
         for command in &writes.commands {
             match command {
                 NetCommand::Owner { object, peer } => {
@@ -592,11 +717,22 @@ impl NetSession {
                     if self.state.spawned.contains_key(object) {
                         let state = Arc::make_mut(&mut self.state);
                         Arc::make_mut(&mut state.spawned).remove(object);
+                        state.forget_values(object);
                     }
+                }
+                NetCommand::Value { object, key, value } => {
+                    values = true;
+                    Arc::make_mut(&mut self.state).set_value(object, key, value);
                 }
                 NetCommand::Host { .. } => hosts = true,
                 _ => {}
             }
+        }
+        // Outside a session a value stays in this game.
+        if values && !self.state.live() {
+            writes
+                .commands
+                .retain(|command| !matches!(command, NetCommand::Value { .. }));
         }
         if !hosts || self.state.spawnable.is_empty() {
             self.push(writes.commands);
@@ -706,6 +842,51 @@ pub fn check_sync(objects: &mut [SyncPose]) -> Result<(), String> {
         pose.rotation = [x, y, z, w].map(|value| (value / length) as f32);
     }
     Ok(())
+}
+
+/// Checks a shared value's key from a script or a peer.
+pub fn check_value_key(key: &str) -> Result<(), String> {
+    if key.is_empty() || key.len() > MAX_VALUE_KEY_BYTES {
+        return Err(format!(
+            "network value keys are 1 to {MAX_VALUE_KEY_BYTES} bytes"
+        ));
+    }
+    Ok(())
+}
+
+/// Checks a shared value from a script or a peer: `null`, a boolean, a
+/// finite number, a string up to 256 bytes or a list of 1 to 4 numbers.
+pub fn check_net_value(value: &Json) -> Result<(), String> {
+    let finite = |value: &Json| value.as_f64().is_some_and(f64::is_finite);
+    match value {
+        Json::Null | Json::Bool(_) => Ok(()),
+        Json::Number(_) if finite(value) => Ok(()),
+        Json::String(text) if text.len() <= MAX_VALUE_TEXT_BYTES => Ok(()),
+        Json::String(_) => Err(format!(
+            "network value strings are at most {MAX_VALUE_TEXT_BYTES} bytes"
+        )),
+        Json::Array(numbers)
+            if (1..=MAX_VALUE_NUMBERS).contains(&numbers.len())
+                && numbers.iter().all(finite) =>
+        {
+            Ok(())
+        }
+        _ => Err(format!(
+            "network values are nil, a boolean, a finite number, a string or a list of 1 to {MAX_VALUE_NUMBERS} numbers"
+        )),
+    }
+}
+
+/// Whether two shared values are equal, comparing numbers by value so `1`
+/// and `1.0` are the same.
+pub fn same_net_value(a: &Json, b: &Json) -> bool {
+    match (a, b) {
+        (Json::Number(a), Json::Number(b)) => a.as_f64() == b.as_f64(),
+        (Json::Array(a), Json::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_net_value(a, b))
+        }
+        _ => a == b,
+    }
 }
 
 /// Checks a message name from a script or a peer.

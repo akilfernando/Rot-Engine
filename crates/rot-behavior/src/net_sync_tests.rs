@@ -492,3 +492,42 @@ fn a_failed_tick_keeps_its_net_events_for_the_next() {
     assert_eq!(view.state.peers, [1, 3]);
     assert!(game.runtime.take_net_outbox().is_empty());
 }
+
+#[test]
+#[ignore = "release performance benchmark: a host and a client with 100 Net Sync movers"]
+fn bench_100_net_sync() {
+    let mut scene = empty_component_scene("sync");
+    for index in 0..100 {
+        let id = format!("mover-{index:03}");
+        scene.objects.push(synced(&id, 20, true));
+        attach_file_script(
+            &mut scene,
+            &id,
+            &format!("{id}-script"),
+            "mover",
+            "Assets/mover.lua",
+            MOVER,
+            BTreeMap::new(),
+        );
+    }
+    let mut host = Game::new(&scene, 1);
+    let mut client = Game::new(&scene, 2);
+    host.connect(&[2]);
+    client.connect(&[1]);
+    for _ in 0..30 {
+        tick(&mut host, &mut client);
+    }
+    let mut samples = Vec::with_capacity(600);
+    for _ in 0..600 {
+        let start = std::time::Instant::now();
+        tick(&mut host, &mut client);
+        samples.push(start.elapsed().as_secs_f64() * 1_000.0);
+    }
+    samples.sort_by(f64::total_cmp);
+    let median = samples[samples.len() / 2];
+    let p99 = samples[samples.len() * 99 / 100];
+    println!(
+        "net sync bench: host + client tick with 100 synced movers median {median:.3} ms, p99 {p99:.3} ms"
+    );
+    assert!(client.x("mover-099") > 600.0, "the client follows");
+}

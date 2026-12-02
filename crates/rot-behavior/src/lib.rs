@@ -81,6 +81,7 @@ pub mod nav_preview;
 mod navigation;
 mod net_spawn;
 mod net_sync;
+mod net_value;
 mod physics;
 pub mod physics_debug;
 mod physics_lock;
@@ -2321,6 +2322,8 @@ mod navigation_tests;
 mod net_spawn_tests;
 #[cfg(test)]
 mod net_sync_tests;
+#[cfg(test)]
+mod net_value_tests;
 #[cfg(test)]
 mod physics_lock_tests;
 #[cfg(test)]

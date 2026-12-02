@@ -1,13 +1,16 @@
 //! `host.net`: hosting, joining and messages between running games.
+use std::rc::Rc;
 use std::sync::Arc;
 
 use mlua::{Lua, Table, Value};
 
-use crate::lua_component::{current_callback, emit_event_lua, live_object_id, read_only_table};
+use crate::lua_component::{
+    current_callback, emit_event_lua, live_object_id, read_only_table, ObjectHandle,
+};
 use crate::lua_json::{to_json, to_lua, JsonLimits};
 use crate::net::{
-    check_name, check_payload, NetCommand, NetEvent, NetStatus, HOST_PEER, MAX_PAYLOAD_BYTES,
-    MAX_PAYLOAD_DEPTH, MAX_PAYLOAD_KEYS, MAX_STRING_BYTES,
+    check_name, check_net_value, check_payload, check_value_key, NetCommand, NetEvent, NetStatus,
+    HOST_PEER, MAX_PAYLOAD_BYTES, MAX_PAYLOAD_DEPTH, MAX_PAYLOAD_KEYS, MAX_STRING_BYTES,
 };
 
 const DEFAULT_ADDRESS: &str = "127.0.0.1";
@@ -21,8 +24,13 @@ const PAYLOAD_LIMITS: JsonLimits = JsonLimits {
 };
 
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
-    let table = lua.create_table_with_capacity(0, 11)?;
+    let table = lua.create_table_with_capacity(0, 13)?;
     table.raw_set("spawn", lua.create_function(crate::net_spawn::spawn)?)?;
+    table.raw_set(
+        "set_value",
+        lua.create_function(crate::net_value::set_value)?,
+    )?;
+    table.raw_set("value", lua.create_function(crate::net_value::value)?)?;
     table.raw_set(
         "host",
         lua.create_function(|lua, (port, address): (Value, Value)| {
@@ -210,6 +218,34 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
                 table.raw_set("from", *from)?;
                 table.raw_set("data", to_lua(lua, payload, None)?)?;
                 format!("net:{name}")
+            }
+            NetEvent::Value {
+                from,
+                object,
+                key,
+                value,
+            } => {
+                // A value the session state ignored, with a warning, is
+                // not heard either.
+                let state = &view.state;
+                if Some(*from) == state.id
+                    || check_value_key(key).is_err()
+                    || check_net_value(value).is_err()
+                    || !state.synced.contains(object) && !state.spawned.contains_key(object)
+                {
+                    continue;
+                }
+                let snapshot = current_callback(lua)?;
+                let handle = lua.create_userdata(ObjectHandle {
+                    session: Rc::downgrade(&snapshot.lookup.session),
+                    id: object.clone(),
+                })?;
+                drop(snapshot);
+                table.raw_set("object", handle)?;
+                table.raw_set("key", key.as_str())?;
+                table.raw_set("value", to_lua(lua, value, None)?)?;
+                table.raw_set("from", *from)?;
+                "net_value".to_owned()
             }
             // Net Sync and spawning handle these; they never reach Lua.
             NetEvent::Sync { .. }

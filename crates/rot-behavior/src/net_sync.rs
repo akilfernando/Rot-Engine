@@ -221,6 +221,10 @@ impl NetSyncRuntime {
         self.slots.is_empty()
     }
 
+    pub(crate) fn contains(&self, id: &str) -> bool {
+        self.index.contains_key(id)
+    }
+
     pub(crate) fn ids(&self) -> BTreeSet<String> {
         self.slots.iter().map(|slot| slot.id.clone()).collect()
     }
@@ -285,7 +289,8 @@ impl NetSyncRuntime {
                 | NetEvent::Message { .. }
                 | NetEvent::Owner { .. }
                 | NetEvent::Spawn { .. }
-                | NetEvent::Despawn { .. } => {}
+                | NetEvent::Despawn { .. }
+                | NetEvent::Value { .. } => {}
             }
         }
         if state.live() {
