@@ -44,7 +44,8 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Decision for the user: a joint's limits and motor are measured as the connected body relative to the owning object, so with a world anchor a positive value moves the owning object the negative way. Should both flip to follow the owning object? It would change existing scenes with limits. Found in P5B-20; the motor follows the existing limits.
 - Audio effects next (P5B-22, 23, 44, 49 left out): reverb size, decay and damping, echo time and feedback, EQ, effects on Master, effect chains with a mixer panel, snapshots. The bus filters, reverb and echo are measured in rendered audio by tests but have not been listened to, and a build with an authored effect was not captured.
 - Material shaders next: Animate Materials for the Game view's edit preview and remembering the setting, emission on Unlit, texture sampling, Legacy SDR, a graph. A new function compiles on a worker (the starting frame took 1.7 ms in a debug build, 97 to 237 ms before); until it is ready the material draws plain, also in a build's first frames, and a pipeline for a mesh kind that appears later still compiles on first draw. The repaint an idle editor gets when the worker finishes was not checked on its own. Material thumbnails are drawn by a software rasteriser (`asset_thumbnails/render.rs`) and show the material without its functions. The material editor's shader box was driven by injected keys only.
-- Toggle next: dropdowns; a script's `set_on` does not apply the group.
+- Toggle next: dropdowns; `set_on` ignores the group.
+- Localization next (P5B-52 left out): string table files, an editor table, plurals, non-Latin fonts, saving the choice.
 - Input Field next (P5B-36 left out): a movable caret, selection, copy and paste, IME, multi-line, masking. Gamepad buttons still reach gameplay while a field has focus. The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own.
 - Particles next (P5B-42, 43 left out): a sphere cast, collision in the Scene preview, hit callbacks, sub-emitters, trails.
 - MCP refusals name wrong or missing keys only (P5B-42), not wrong values.
@@ -127,15 +128,13 @@ the reviewer's proposed implementation sequence.
 The user deferred the remaining Windows check on 2026-11-30 so independent
 production tools can proceed.
 
-| Package | Outcome | Lane | Status |
-| --- | --- | --- | --- |
-| [P5B-52](briefs/P5B-52.md) | Localization: languages for text | Reach | in progress — Claude Fable 5.2, 2026-12-01 |
+No package is ready. The next one needs a brief.
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
-- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials): 29 to 32, 34, 35, 45. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49.
+- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials): 29 to 32, 34, 35, 45. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization: 52.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),

@@ -992,6 +992,105 @@ fn a_language_set_from_lua_reaches_keyed_texts_and_scripts() {
 }
 
 #[test]
+fn the_language_survives_a_scene_load() {
+    use rot_scene::game_ui::{UiCanvas, UiRect, UiText};
+
+    let mut title = empty_component_scene("title");
+    title.objects.push(simple_object("director", None));
+    attach_file_script(
+        &mut title,
+        "director",
+        "languages",
+        "languages-file",
+        "Assets/Languages.lua",
+        r#"return {
+            on_start = function(_, _, host)
+                host.locale.add("fr", { ["hud.lives"] = "Vies" })
+                host.locale.set("fr")
+            end,
+            on_update = function(_, _, _, host) host.load_scene("level") end,
+        }"#,
+        BTreeMap::new(),
+    );
+    let mut level = empty_component_scene("level");
+    level.objects.extend([
+        simple_object("canvas", None),
+        simple_object("lives", Some("canvas")),
+    ]);
+    level.objects[0].components.push(ComponentInstance {
+        id: "canvas-component".into(),
+        enabled: true,
+        kind: Component::UiCanvas(UiCanvas::default()),
+    });
+    level.objects[1].components.extend([
+        ComponentInstance {
+            id: "lives-rect".into(),
+            enabled: true,
+            kind: Component::UiRect(UiRect::default()),
+        },
+        ComponentInstance {
+            id: "lives-text".into(),
+            enabled: true,
+            kind: Component::UiText(UiText {
+                text: "Lives".into(),
+                key: "hud.lives".into(),
+                ..UiText::default()
+            }),
+        },
+    ]);
+    attach_file_script(
+        &mut level,
+        "lives",
+        "hud",
+        "hud-file",
+        "Assets/Hud.lua",
+        r#"return { on_start = function(_, _, host)
+            host.log(host.locale.language() .. " " .. host.locale.text("hud.lives"))
+        end }"#,
+        BTreeMap::new(),
+    );
+
+    let level_file = "Levels/level.scene.json";
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(
+            &title,
+            0,
+            false,
+            crate::SceneSession::new(
+                vec![
+                    ("Levels/title.scene.json".into(), title.id.clone()),
+                    (level_file.into(), level.id.clone()),
+                ],
+                "Levels/title.scene.json".into(),
+            ),
+        )
+        .unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(
+        runtime.take_scene_request(),
+        Some(crate::SceneRequest::Load(level_file.into()))
+    );
+    // The level may start in another Engine and Lua VM.
+    let mut level_engine = Engine::new(Limits::default()).unwrap();
+    let runtime = level_engine
+        .reset_component_with_session(
+            &level,
+            0,
+            false,
+            runtime.scene_session_for(level_file.into()),
+        )
+        .unwrap();
+    assert_eq!(runtime.script_logs()[0].message, "fr Vies");
+    let ui = runtime.draw_frame().ui().unwrap();
+    assert_eq!(
+        ui.strings.get("hud.lives").map(String::as_str),
+        Some("Vies"),
+        "the first frame of the new scene already has the language"
+    );
+}
+
+#[test]
 fn bad_locale_requests_fail_and_change_nothing() {
     use rot_scene::game_ui::{UiCanvas, UiRect, UiText};
     for (call, reason) in [

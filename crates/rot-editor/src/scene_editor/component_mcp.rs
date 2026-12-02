@@ -3457,6 +3457,73 @@ mod tests {
     }
 
     #[test]
+    fn a_text_localization_key_is_set_through_mcp_with_one_undo() {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("menu")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.command(Action::CreateUiText);
+        let before = editor.session.scene().clone();
+        let (object_id, component_id) = before
+            .objects
+            .iter()
+            .find_map(|object| {
+                object.components.iter().find_map(|component| {
+                    matches!(component.kind, Component::UiText(_))
+                        .then(|| (object.id.clone(), component.id.clone()))
+                })
+            })
+            .unwrap();
+        let replace = |editor: &mut ComponentWorkspace, key: Value| {
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":[{"operation":"replace", "object_id":object_id, "component":{
+                        "id":component_id, "enabled":true, "type":"ui_text", "text":"Play",
+                        "key":key}}]
+                }),
+            )
+        };
+        let stored = |editor: &mut ComponentWorkspace| {
+            editor
+                .inspect_components(&json!({"object_id":object_id, "component_id":component_id}))
+                .unwrap()["component"]
+                .clone()
+        };
+        assert_eq!(stored(&mut editor)["key"], "", "no key on a new Text");
+        let edited = replace(&mut editor, json!("menu.play"));
+        assert_eq!(edited["ok"], true, "{edited}");
+        let component = stored(&mut editor);
+        assert_eq!(
+            (&component["key"], &component["text"]),
+            (&json!("menu.play"), &json!("Play"))
+        );
+        let revision = editor.session.revision();
+        for invalid in [json!("k".repeat(129)), json!(7)] {
+            let refused = replace(&mut editor, invalid.clone());
+            assert_eq!(refused["ok"], false, "{invalid}: {refused}");
+        }
+        assert_eq!(editor.session.revision(), revision);
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &before, "one Undo step");
+        let catalog = rot_scene::component_catalog::catalog();
+        assert!(catalog["ui_text"]["key"]
+            .to_string()
+            .contains("host.locale"));
+    }
+
+    #[test]
     fn a_toggle_is_created_from_the_menu_with_its_label_in_one_undo_step() {
         use rot_scene::game_ui::{UiAlignX, UiImage, UiToggle};
         let project = tempfile::tempdir().unwrap();

@@ -1737,6 +1737,94 @@ mod tests {
     }
 
     #[test]
+    fn localization_sample_switches_its_menu_between_two_languages() {
+        use rot_scene::game_ui::{UiElement, UiInput};
+        use std::{fs, path::Path};
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/localization");
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("Assets")).unwrap();
+        for entry in fs::read_dir(example.join("Assets")).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(
+                entry.path(),
+                temp.path().join("Assets").join(entry.file_name()),
+            )
+            .unwrap();
+        }
+        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut scene =
+            ComponentScene::read_json(fs::File::open(example.join("menu.scene.json")).unwrap())
+                .unwrap();
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let (info, text) = assets.verify_script(id).unwrap();
+                let file = ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: info.source.clone(),
+                    text: text.to_string(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Menu".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        // The title, Play, Quit and the toggle's label, as the Canvas paints them.
+        let shown = |runtime: &rot_app::Runtime<PlayerApp>| -> Vec<String> {
+            let game = runtime.app().runtime.as_ref().unwrap();
+            let ui = game.draw_frame().ui().unwrap();
+            ["title-text", "play-text", "quit-text", "french-label-text"]
+                .into_iter()
+                .map(|wanted| {
+                    ui.plan
+                        .layers
+                        .iter()
+                        .flat_map(|layer| &layer.rows)
+                        .flat_map(|row| &row.elements)
+                        .find_map(|element| match element {
+                            UiElement::Text { id, value } if id == wanted => {
+                                Some(ui.text(id, value).to_owned())
+                            }
+                            _ => None,
+                        })
+                        .unwrap()
+                })
+                .collect()
+        };
+        assert_eq!(shown(&runtime), ["Rot Yard", "Play", "Quit", "French"]);
+        let send = |runtime: &mut rot_app::Runtime<PlayerApp>, value: f32| {
+            runtime
+                .app_mut()
+                .dispatch_game_ui(
+                    UiInput::ValueChanged("french".into(), value),
+                    Default::default(),
+                )
+                .unwrap();
+        };
+        // Ticking the toggle shows French at once; the title has no key.
+        send(&mut runtime, 1.0);
+        assert_eq!(
+            shown(&runtime),
+            ["Rot Yard", "Jouer", "Quitter", "Français"]
+        );
+        send(&mut runtime, 0.0);
+        assert_eq!(shown(&runtime), ["Rot Yard", "Play", "Quit", "French"]);
+    }
+
+    #[test]
     fn toggle_sample_mutes_and_restores_sound() {
         use rot_scene::game_ui::UiInput;
         use std::{fs, path::Path};
