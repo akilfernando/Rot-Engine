@@ -77,7 +77,7 @@ small projects need. **4** parity for the common jobs.
 | Save data | 2 | Transactional Lua key/value stores with named slots, backup recovery, persistent mixer/bindings and per-project editor Play saves. Canopy stores unlocks and best times across relocated launches | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
 | Particles and effects | 2 | Deterministic CPU systems, textured billboards, collision with solid colliders in Play, drag and a constant force, Lua controls and editor preview | Trails, sub-emitters, hit events, GPU simulation and deeper authoring | 5B |
 | Terrain, foliage, water | 1 | A height image becomes a `.terrain` file, by hand or through MCP, that imports as a mesh for the Mesh Renderer, Mesh collider and Nav Agent | Sculpting, painting, texture layers, level of detail, large worlds, foliage, water | 5B |
-| Navigation and AI | 1 | A Nav Agent walks to a destination from Lua over one baked layer of ground, around fixed colliders and other agents | Ground under roofs, moving obstacles, links, an edit-time bake and overlay, behaviour tools | 5B |
+| Navigation and AI | 1 | A Nav Agent walks to a destination from Lua over one baked layer of ground, around fixed colliders and other agents; a Play overlay outlines the walkable ground | Ground under roofs, moving obstacles, links, an edit-time bake, behaviour tools | 5B |
 | Timeline and cinematics | 1 | A Timeline component keys other objects' position, rotation and scale with three eases, loops or plays once without a script, has a Lua handle, calls scripts at named events, and scrubs in the Scene view | A dope sheet and curves, editing while previewing, tracks for activation, audio, animation and camera cuts, blending, sequence assets | 5B |
 | Build and platforms | 1 | One-click Linux folder/archive and Build and Run. A relocated three-course build plays and persists settings | Physical Windows proof of export and editor, an installer | 5A |
 | Profiling and debugging | 1 | Stats overlay, debug view modes, a docked Lua debugger with shared breakpoints, locals and stepping | None found by the 2026-12-02 check; due a review | 5A |
@@ -109,7 +109,7 @@ Refinements of usable areas wait in the Inbox for a later pass.
 1. Localization: string tables, a language setting, localized Canvas text. Done to the first step in `P5B-52`; table files wait for a later pass.
 2. 2D: sprites with sorting, an orthographic 2D workflow, 2D colliders. Done to the first step in `P5B-53` (the Sprite Renderer); sheets, sorting layers and 2D physics wait for a later pass.
 3. Timeline: activation, audio and camera tracks. Deferred on 2026-12-02: switching objects on and off at runtime goes through script writes and `rebuild_population` requires Lua modules, so a scriptless activation track needs a runtime change first. A script on a timeline event can do each of these today.
-4. Navigation: an edit-time bake with an overlay, ground under roofs.
+4. Navigation: an edit-time bake with an overlay, ground under roofs. The Play overlay is done in `P5B-56`; an edit-time bake needs physics in edit mode.
 5. Terrain: sculpting and texture layers in the editor.
 6. Extensibility: packages of assets and scripts shared between projects. Done to the first step in `P5B-54`.
 7. Shaders: textures in material shaders. Done to the first step in `P5B-55` (the Base Color texture).

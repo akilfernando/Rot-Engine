@@ -103,6 +103,12 @@ obstacles that are not agents. Open the
 for a patrol around three walls, and see the
 [NavAgent API](../LUA-API.md#navagent) for every field.
 
+To see where a **Nav Agent** can walk, press **Play**, open the Scene
+view's **View Presets → Physics Diagnostics** and tick **Walkable
+Ground**. Blue lines outline the ground an agent can stand on, with the
+gap it keeps from walls and edges. They appear once an agent has asked
+for a path, and a destination outside them is one it will refuse.
+
 ## Control which layers collide
 
 1. Open **Edit → Project Settings → Physics** and name the layers you need.

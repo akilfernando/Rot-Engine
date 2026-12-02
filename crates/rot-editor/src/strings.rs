@@ -2404,6 +2404,8 @@ editor_text! {
     PhysicsDebugNormals => "Contact Normals",
     PhysicsDebugSensors => "Sensor Overlaps",
     PhysicsDebugJoints => "Joint Anchors",
+    PhysicsDebugWalkable => "Walkable Ground",
+    PhysicsDebugWalkableHint => "Outlines where Nav Agents can stand, once one has asked for a path.",
     PhysicsDebugSelected => "Selection Only",
     PhysicsDebugLayer => "Layer",
     PhysicsDebugAllLayers => "All Layers",
