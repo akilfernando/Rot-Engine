@@ -41,7 +41,7 @@ Anyone may add a line. The user or planner orders them.
 - Timeline next: playing the preview in real time, zoom and pan of the sheet, curves, multi-select, a dock panel, the animation shown while scrubbing, clip entries for an Animator without states, event parameters, timeline assets. An MCP timeline edit still closes the preview. Sheet drags, keys and focus ring: in-process tests only.
 - Water next: a scene depth copy for shore fade, foam and depth colour; a sun glint; vertex waves; buoyancy. From above it looks quilted. Not run as a built game.
 - Terrain next: drag painting, stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66's sample was not run as a built game.
-- Navigation next: ground under roofs and bridges, moving obstacles, crowd avoidance, MCP path queries. The agent has no Height because one layer cannot use it.
+- Navigation next: ground under roofs and bridges, moving obstacles, crowd avoidance, MCP path queries. Height awaits stacked ground.
 - Shortcuts are ignored while the editor window is unfocused (`workspace_shortcuts`), so injected Ctrl+Z and Delete on the hidden test window do nothing; use the rig in `component_dock.rs` tests or the menus. Shortcuts still do nothing while an Inspector control has focus.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
