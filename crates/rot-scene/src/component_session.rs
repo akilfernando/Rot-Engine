@@ -72,6 +72,45 @@ impl SavedComponentPin {
     pub fn with_verified_saved<T>(&self, run: impl FnOnce() -> T) -> Result<T, SceneError> {
         self.saved.with_verified_saved(run)
     }
+
+    /// Resolve current linked assets into a cook-only scene. This keeps the
+    /// saved bytes and their identity as the build's source of truth.
+    pub fn materialize_prefabs<'a>(
+        &self,
+        resolve: impl Fn(&str) -> Option<(&'a str, &'a PrefabSource)>,
+    ) -> Result<ComponentScene, SceneError> {
+        if self.scene.prefabs.is_empty() {
+            return Ok((*self.scene).clone());
+        }
+        let mut draft = ComponentSession::detached(Arc::clone(&self.scene), None);
+        let changes = {
+            let current = draft.prefab_objects();
+            let mut updates = Vec::new();
+            for (root, instance) in &draft.scene.prefabs {
+                let (hash, source) = resolve(&instance.asset).ok_or_else(|| {
+                    SceneError::Invalid(format!(
+                        "Prefab asset {:?} is unavailable.",
+                        instance.asset
+                    ))
+                })?;
+                if instance.source_hash != hash {
+                    let mut instance = instance.clone();
+                    hash.clone_into(&mut instance.source_hash);
+                    updates.push((
+                        root.as_str(),
+                        source.materialize(root, instance, &current, None)?,
+                    ));
+                }
+            }
+            draft.prefab_changes(updates, false)?
+        };
+        if !changes.is_empty() {
+            draft.commit_with_file(changes, None, no_prefab_publisher)?;
+        }
+        let mut scene = draft.into_scene();
+        scene.prefabs.clear();
+        Ok(scene)
+    }
 }
 
 impl SavedDocument {

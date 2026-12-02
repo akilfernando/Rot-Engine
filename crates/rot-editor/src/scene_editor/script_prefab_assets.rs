@@ -68,9 +68,12 @@ impl ScriptPrefabs {
     }
 
     pub(super) fn identities(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.sources
-            .values()
-            .map(|(file, _)| (file.id.as_str(), file.hash.as_str()))
+        self.files()
+            .map(|file| (file.id.as_str(), file.hash.as_str()))
+    }
+
+    pub(super) fn files(&self) -> impl Iterator<Item = &PrefabFile> {
+        self.sources.values().map(|(file, _)| file)
     }
 
     pub(super) fn scripts(&self) -> impl Iterator<Item = &str> {

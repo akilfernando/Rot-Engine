@@ -32,6 +32,15 @@ impl Eq for PrefabFile {}
 
 impl AssetStore {
     pub fn read_project_prefabs(&self) -> (Vec<PrefabFile>, Vec<ProjectFileIssue>) {
+        self.project_prefabs(true)
+    }
+
+    /// Snapshot only prefabs with an existing asset identity during a Build.
+    pub fn read_existing_project_prefabs(&self) -> (Vec<PrefabFile>, Vec<ProjectFileIssue>) {
+        self.project_prefabs(false)
+    }
+
+    fn project_prefabs(&self, assign_missing: bool) -> (Vec<PrefabFile>, Vec<ProjectFileIssue>) {
         let paths = match project_paths(&self.root, ".prefab") {
             Ok(paths) => paths,
             Err(failure) => {
@@ -50,6 +59,7 @@ impl AssetStore {
                 let sidecar = sidecar_path(&path);
                 let id = match existing_metadata(&sidecar)? {
                     Some(entries) => prefab_metadata(&entries)?.id.clone(),
+                    None if !assign_missing => return Err(error("The prefab sidecar is missing.")),
                     None => {
                         let _lock = super::super::lock(&self.root)?;
                         if let Some(entries) = existing_metadata(&sidecar)? {

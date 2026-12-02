@@ -217,6 +217,11 @@ impl From<String> for BuildFailure {
 }
 
 use super::script_prefab_assets::ScriptPrefabs;
+mod placed_prefabs;
+use placed_prefabs::PlacedPrefabs;
+#[cfg(test)]
+#[path = "component_build/placed_prefab_tests.rs"]
+mod placed_prefab_tests;
 
 struct BuildRequest {
     game_name: Option<String>,
@@ -225,12 +230,14 @@ struct BuildRequest {
     audio: rot_scene::audio_mixer::AudioMixerSettings,
     physics: rot_scene::physics_settings::PhysicsSettings,
     project_root: PathBuf,
+    project_owner: super::project_startup::ProjectDirectory,
     source: SavedComponentPin,
     bake_scripts: bool,
     scene: RuntimeScene,
     dependencies: DrawDependencies,
     assets: Option<rot_assets::ExportSnapshot>,
     script_prefabs: ScriptPrefabs,
+    placed_prefabs: PlacedPrefabs,
     transition: Option<(StartupTransition, Box<BuildRequest>)>,
     catalog: Option<(SceneCatalog, Vec<(String, BuildRequest)>)>,
     run_lifecycle: bool,
@@ -252,8 +259,10 @@ impl BuildRequest {
                 AssetStore::root,
             )
             .to_owned();
-        let mut authored = source.scene().clone();
-        authored.prefabs.clear();
+        let project_owner = super::project_startup::ProjectDirectory::capture(&project_root)
+            .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
+        let placed_prefabs = PlacedPrefabs::capture(&source, store)?;
+        let authored = placed_prefabs.materialize(&source)?;
         let kinematic_file = authored
             .objects
             .iter()
@@ -328,12 +337,14 @@ impl BuildRequest {
             physics: Default::default(),
             strings: None,
             project_root,
+            project_owner,
             source,
             bake_scripts,
             scene,
             dependencies,
             assets,
             script_prefabs,
+            placed_prefabs,
             transition: None,
             catalog: None,
             run_lifecycle: true,
@@ -433,6 +444,18 @@ impl BuildRequest {
         };
         let icon = icon.as_deref();
         let profile = self.player.clone();
+        let prefab_pins = placed_prefabs::pins(&self)?;
+        let prefab_root = self.project_root.clone();
+        let prefab_owner = self.project_owner.clone();
+        let verify_prefabs = || -> Result<(), BuildFailure> {
+            if !prefab_pins.is_empty() {
+                prefab_owner
+                    .verify()
+                    .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
+                placed_prefabs::verify(&prefab_root, &prefab_pins)?;
+            }
+            Ok(())
+        };
         let transition = self.transition.take();
         let catalog = self.catalog.take();
         let game_name = self.game_name.take();
@@ -524,6 +547,8 @@ impl BuildRequest {
             verify_identity()?;
             cancelled()?;
             report(BuildStage::Finishing);
+            verify_prefabs()?;
+            cancelled()?;
             // Publish the verified open file by its held descriptor, without
             // replacing an output that appeared during compression.
             linkat(
@@ -542,6 +567,8 @@ impl BuildRequest {
         }
         cancelled()?;
         report(BuildStage::Finishing);
+        verify_prefabs()?;
+        cancelled()?;
         host_build::publish_folder(&parent_dir, stage, &destination).map_err(publish_error)?;
         let _ = staging.keep();
         if !host_build::directory_matches(&parent, &parent_dir)
@@ -740,14 +767,16 @@ impl BuildRequest {
         for (id, hash) in self.script_prefabs.identities() {
             cook_dependencies.source("prefab", id, "", hash.as_bytes());
         }
+        for file in self.placed_prefabs.files() {
+            cook_dependencies.source("linked prefab", &file.id, "", file.hash.as_bytes());
+        }
         let identity = cook_dependencies.identity(self.source.digest(), &manifest)?;
         let bytes = cook::scene(&cache, identity, || {
             if !self.bake_scripts {
                 return rot_scene::cooked_scene::encode(self.scene.scene(), identity)
                     .map_err(PublishError::from);
             }
-            let mut authored = self.source.scene().clone();
-            authored.prefabs.clear();
+            let mut authored = self.placed_prefabs.materialize(&self.source)?;
             let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default())
                 .map_err(|error| error.to_string())?;
             for (id, source) in &lua_sources {
@@ -2941,15 +2970,15 @@ f 1 2 3
         let original = fs::read(&input).unwrap();
         assert!(original.len() as u64 > rot_scene::MAX_FILE_BYTES);
         let mut session = ComponentSession::open(&input).unwrap();
-        let build = |name: &str, session: &ComponentSession| {
+        let build = |name: &str, session: &ComponentSession, assets: Option<&AssetStore>| {
             let destination = root.join(name);
-            BuildRequest::capture(session, None)
+            BuildRequest::capture(session, assets)
                 .unwrap()
                 .publish(&destination, &player, &AtomicBool::new(false))
                 .unwrap();
             destination
         };
-        let plain = build("plain", &session);
+        let plain = build("plain", &session, None);
         assert_eq!(fs::read(&input).unwrap(), original);
         let resources = rot_app::ResourceRoot::new(&plain).unwrap();
         let manifest = CreationManifest::load(&resources).unwrap();
@@ -2984,12 +3013,22 @@ f 1 2 3
                 "roof".into(),
                 "Assets/Roof.prefab".into(),
                 &prefab,
-                |_| Ok(()),
+                |edit| {
+                    rot_assets::publish_project_prefab(
+                        root,
+                        &edit.path_hint,
+                        &edit.asset,
+                        edit.before.as_deref(),
+                        edit.after.as_deref(),
+                    )
+                    .map_err(|error| rot_scene::SceneError::Invalid(error.to_string()))
+                },
             )
             .unwrap();
         assert!(BuildRequest::capture(&session, None).is_err());
         session.save(&input).unwrap();
-        let built = build("baked", &session);
+        let assets = AssetStore::open(root).unwrap();
+        let built = build("baked", &session, Some(&assets));
         let baked = built_scene(&built);
         assert_eq!(baked.objects, session.scene().objects);
         assert!(baked.prefabs.is_empty());

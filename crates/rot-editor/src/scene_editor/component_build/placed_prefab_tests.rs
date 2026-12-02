@@ -1,0 +1,192 @@
+use super::*;
+use crate::scene_editor::project_startup::ProjectDirectory;
+use rot_scene::component_scene::{
+    Component, ComponentInstance, ComponentScene, PrefabSource, ScriptMovement, ScriptSourceKind,
+};
+use rot_scene::{BehaviorBinding, BindingTarget, Scene, Session, Transform};
+
+#[test]
+fn changed_prefab_invalidates_each_scene_cook_and_preserves_saved_scene_files() {
+    const PREFAB: &str = "riverside";
+    const SOURCE: &str = "Assets/Riverside.prefab";
+    let temporary_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&temporary_root).unwrap();
+    let folder = tempfile::Builder::new()
+        .prefix("prefab-build-")
+        .tempdir_in(temporary_root.canonicalize().unwrap())
+        .unwrap();
+    let origin = folder.path().join("Original Project");
+    fs::create_dir(&origin).unwrap();
+    let runtime = Session::new(Scene::demo()).unwrap();
+    let scene = ComponentScene::from_legacy(&runtime).unwrap();
+    let source_root = &scene.objects[0].id;
+    let prefab = PrefabSource::from_selection(&scene, source_root).unwrap();
+    let initial = prefab.bytes().unwrap();
+    rot_assets::publish_project_prefab(&origin, SOURCE, PREFAB, None, Some(&initial)).unwrap();
+    for id in ["first", "second"] {
+        let mut session = ComponentSession::new(
+            ComponentScene::from_legacy(&Session::new(Scene::empty(id)).unwrap()).unwrap(),
+        )
+        .unwrap();
+        session
+            .place_prefab(
+                0,
+                PREFAB.into(),
+                prefab.content_hash().unwrap(),
+                &prefab,
+                "cottage",
+                Transform::default(),
+                None,
+            )
+            .unwrap();
+        let mut placed = session.scene().objects[0].clone();
+        placed.transform.scale[0] = if id == "first" { 1.25 } else { 1.5 };
+        session.put_object(1, placed).unwrap();
+        session
+            .save(origin.join(format!("{id}.scene.json")))
+            .unwrap();
+    }
+    fs::write(origin.join("Assets/Marker.lua"), "return {}").unwrap();
+    let mut assets = AssetStore::open(&origin).unwrap();
+    assets.import("marker-script", "Assets/Marker.lua").unwrap();
+    drop(assets);
+    let project = ProjectDirectory::capture(&origin).unwrap();
+    project
+        .edit_build_scenes(vec![
+            ("first.scene.json".into(), "first".into()),
+            ("second.scene.json".into(), "second".into()),
+        ])
+        .unwrap();
+    let root = folder.path().join("Relocated Project");
+    fs::rename(origin, &root).unwrap();
+    let assets = AssetStore::open(&root).unwrap();
+    let active = ComponentSession::open(root.join("first.scene.json")).unwrap();
+    let project = ProjectDirectory::capture(&root).unwrap();
+    let capture = || {
+        let observed = project.observe().unwrap();
+        let scenes = observed.explicit_build_scenes().unwrap();
+        let saved = observed.load_startup().unwrap();
+        BuildUi {
+            startup: Some(StartupSelection::Ready(Ok(Box::new(BuildStartup {
+                observed,
+                saved: Some(Box::new(saved)),
+                transition: None,
+                scenes,
+            })))),
+            ..Default::default()
+        }
+        .capture_project_request(&active, Some(&assets))
+        .unwrap()
+    };
+    let player = folder.path().join(PLAYER);
+    fs::write(&player, b"test player").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let cancel = AtomicBool::new(false);
+    let build = |name| {
+        let output = folder.path().join(name);
+        capture().publish(&output, &player, &cancel).unwrap();
+        output
+    };
+    let first_file = fs::read(root.join("first.scene.json")).unwrap();
+    let second_file = fs::read(root.join("second.scene.json")).unwrap();
+    let before = build("Initial Cook");
+    let mut child = prefab.scene().objects[0].clone();
+    child.id = "marker".into();
+    child.name = "Prefab Marker".into();
+    child.parent = Some(source_root.clone());
+    child.transform.translation[1] = 3.0;
+    for component in &mut child.components {
+        component.id = format!("marker-{}", component.id);
+    }
+    child.components.push(ComponentInstance {
+        id: "marker-lua".into(),
+        enabled: true,
+        kind: Component::Script {
+            binding: BehaviorBinding {
+                target: BindingTarget::Object(child.id.clone()),
+                source_id: "marker-script".into(),
+                enabled: true,
+                properties: Default::default(),
+                commands: Default::default(),
+                state_defaults: Default::default(),
+            },
+            source_kind: Some(ScriptSourceKind::Asset),
+            movement: ScriptMovement::Ordinary,
+        },
+    });
+    let mut host = active.clone();
+    let mut draft = ComponentSession::prefab_draft(prefab);
+    draft.put_object(0, child).unwrap();
+    host.publish_prefab_draft(
+        &mut draft,
+        PREFAB.into(),
+        SOURCE.into(),
+        initial.into(),
+        |edit| {
+            rot_assets::publish_project_prefab(
+                &root,
+                &edit.path_hint,
+                &edit.asset,
+                edit.before.as_deref(),
+                edit.after.as_deref(),
+            )
+            .map_err(|error| rot_scene::SceneError::Invalid(error.to_string()))
+        },
+    )
+    .unwrap();
+    let updated = build("Warm Cook");
+    let repeated = build("Cached Cook");
+    for (relative, scale) in [("", 1.25), ("scenes/1", 1.5)] {
+        let previous = fs::read(before.join(relative).join(COOKED_SCENE_NAME)).unwrap();
+        let cooked = fs::read(updated.join(relative).join(COOKED_SCENE_NAME)).unwrap();
+        assert_ne!(previous, cooked);
+        assert_eq!(
+            fs::read(repeated.join(relative).join(COOKED_SCENE_NAME)).unwrap(),
+            cooked
+        );
+        let resources = rot_app::ResourceRoot::new(updated.join(relative)).unwrap();
+        let manifest = CreationManifest::load(&resources).unwrap();
+        let built = manifest.load_runtime_scene(&resources).unwrap();
+        assert!(built.scene().prefabs.is_empty());
+        assert_eq!(built.scene().objects.len(), 2);
+        assert_eq!(built.scene().objects[0].transform.scale[0], scale);
+        assert_eq!(built.scene().objects[1].name, "Prefab Marker");
+        assert_eq!(built.scene().objects[1].parent.as_deref(), Some("cottage"));
+        let Component::Script {
+            binding,
+            source_kind,
+            ..
+        } = &built.scene().objects[1].components.last().unwrap().kind
+        else {
+            panic!("The added child's Script component was not cooked");
+        };
+        assert!(source_kind.is_none());
+        assert_eq!(
+            built.scene().script_files[&binding.source_id].asset_id,
+            "marker-script"
+        );
+    }
+    assert_eq!(fs::read(root.join("first.scene.json")).unwrap(), first_file);
+    assert_eq!(
+        fs::read(root.join("second.scene.json")).unwrap(),
+        second_file
+    );
+
+    let refusing = folder.path().join("Stale Build");
+    let result =
+        capture().publish_output(&refusing, &player, &cancel, OutputFormat::Folder, |stage| {
+            if matches!(stage, BuildStage::Finishing) {
+                let mut bytes = fs::read(root.join(SOURCE)).unwrap();
+                bytes.push(b'\n');
+                fs::write(root.join(SOURCE), bytes).unwrap();
+            }
+        });
+    assert!(
+        matches!(result, Err(PublishError::Failed(error)) if error.diagnostic.contains(SOURCE))
+    );
+    assert!(!refusing.exists());
+}
