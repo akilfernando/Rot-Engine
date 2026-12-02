@@ -29,6 +29,7 @@ mod particle_probe;
 mod particles;
 mod post_gpu;
 mod primitives;
+pub mod probe_capture;
 pub mod profiler;
 #[cfg(test)]
 mod render_views_probe;
@@ -5069,6 +5070,37 @@ impl SceneCallback {
         (applied_hdr, format, samples)
     }
 
+    fn prepare_surface_shaders(
+        &self,
+        device: &wgpu::Device,
+        r: &mut SharedResources,
+        samples: u32,
+    ) {
+        // Each surface function with the pipelines this frame draws it
+        // with, so its worker has them ready before its first draw.
+        let mut wanted: BTreeMap<&str, Vec<scene_pipeline::WarmKey>> = BTreeMap::new();
+        for group in &self.groups {
+            if let Some(source) = &group.binding.surface {
+                let mesh = r.builtins.group_mesh(group, &r.meshes);
+                let key = ScenePipelines::warm_key(mesh, group.double_sided, group.alpha_mode);
+                let keys = wanted.entry(source).or_default();
+                if !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
+        }
+        for (source, keys) in wanted {
+            r.surface_banks.ensure(
+                device,
+                &r.pipeline_layout,
+                samples,
+                source,
+                keys,
+                &self.context,
+            );
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn encode(
         &self,
@@ -5109,29 +5141,7 @@ impl SceneCallback {
         let wireframe_fallback = effective_mode == ShadingMode::Wireframe && !r.wireframe_supported;
         if applied_hdr {
             r.ensure_hdr_pipelines(device, samples);
-            // Each surface function with the pipelines this frame draws it
-            // with, so its worker has them ready before its first draw.
-            let mut wanted: BTreeMap<&str, Vec<scene_pipeline::WarmKey>> = BTreeMap::new();
-            for group in &self.groups {
-                if let Some(source) = &group.binding.surface {
-                    let mesh = r.builtins.group_mesh(group, &r.meshes);
-                    let key = ScenePipelines::warm_key(mesh, group.double_sided, group.alpha_mode);
-                    let keys = wanted.entry(source).or_default();
-                    if !keys.contains(&key) {
-                        keys.push(key);
-                    }
-                }
-            }
-            for (source, keys) in wanted {
-                r.surface_banks.ensure(
-                    device,
-                    &r.pipeline_layout,
-                    samples,
-                    source,
-                    keys,
-                    &self.context,
-                );
-            }
+            self.prepare_surface_shaders(device, r, samples);
         }
         r.ensure_debug_pipelines(
             device,
