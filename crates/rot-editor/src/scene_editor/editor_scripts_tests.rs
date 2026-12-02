@@ -262,3 +262,70 @@ fn a_project_without_an_editor_folder_lists_nothing() {
         .symlink_metadata()
         .is_err());
 }
+
+#[test]
+fn the_guide_example_raises_the_selection() {
+    let guide = include_str!("../../../../docs/guide/editor-scripts.md");
+    let start = guide.find("```lua\n").unwrap() + "```lua\n".len();
+    let example = &guide[start..start + guide[start..].find("```").unwrap()];
+    let (_folder, mut editor) = project(&[("raise.lua", example)]);
+    let id = editor.session.scene().objects[0].id.clone();
+    let y = editor.session.scene().objects[0].transform.translation[1];
+    editor.select(Some(id));
+    editor.run_editor_script(index_of(&editor, "Raise Selection"));
+    assert!(errors(&editor).is_empty(), "{:?}", errors(&editor));
+    assert_eq!(
+        editor.session.scene().objects[0].transform.translation[1],
+        y + 1.0
+    );
+    assert_eq!(editor.session.history_label(true), Some("Raise Selection"));
+}
+
+#[test]
+fn the_sample_scatter_copies_places_twenty_copies_in_one_step() {
+    let sample = include_str!("../../../../examples/rot-yard/Editor/scatter_copies.lua");
+    let (_folder, mut editor) = project(&[("scatter_copies.lua", sample)]);
+    let source = editor.session.scene().objects[0].clone();
+    editor.select(Some(source.id.clone()));
+    let before = scene_bytes(&editor);
+    let count = editor.session.scene().objects.len();
+    let subtree = 1 + editor
+        .session
+        .scene()
+        .objects
+        .iter()
+        .filter(|object| object.parent.as_deref() == Some(source.id.as_str()))
+        .count();
+
+    editor.run_editor_script(index_of(&editor, "Scatter Copies"));
+
+    assert!(errors(&editor).is_empty(), "{:?}", errors(&editor));
+    let objects = &editor.session.scene().objects;
+    assert!(subtree >= 1);
+    assert_eq!(objects.len(), count + 20 * subtree);
+    assert_eq!(editor.selection.len(), 20);
+    let mut distances: Vec<f32> = objects
+        .iter()
+        .filter(|object| editor.selection.contains(&object.id))
+        .map(|copy| {
+            let dx = copy.transform.translation[0] - source.transform.translation[0];
+            let dz = copy.transform.translation[2] - source.transform.translation[2];
+            assert_eq!(
+                copy.transform.translation[1],
+                source.transform.translation[1]
+            );
+            (dx * dx + dz * dz).sqrt()
+        })
+        .collect();
+    distances.sort_by(f32::total_cmp);
+    assert!((distances[0] - 4.0).abs() < 1e-3, "{distances:?}");
+    assert!((distances[19] - 5.5).abs() < 1e-3, "{distances:?}");
+    assert_eq!(editor.session.history_position(), (1, 1));
+    assert_eq!(editor.session.history_label(true), Some("Scatter Copies"));
+    assert!(editor
+        .console
+        .entries()
+        .any(|entry| entry.text == "Placed 20 copies."));
+    editor.command(Action::Undo);
+    assert_eq!(scene_bytes(&editor), before);
+}

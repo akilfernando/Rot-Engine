@@ -736,6 +736,17 @@ Write the source as a `.lua` file under the project's `Assets/` folder. Use `ass
 
 `rot_tools` also serves the editable component wire reference through `{"action":"describe","name":"topic:components"}`.
 
+## Editor scripts
+
+A file in the project's `Editor/` folder returns `{ name = "...", run = function(editor) ... end }` and appears in the editor's **Tools** menu. It is not part of the game and has no `host` table. See [Add your own Tools commands](guide/editor-scripts.md).
+
+| Call | Behavior |
+| --- | --- |
+| `editor.selection()` | Selected object ids, the active object first. |
+| `editor.select(ids)` | Replaces the selection; the first id becomes active. |
+| `editor.call(operation, args)` | Runs one allowed scene operation with the MCP arguments and returns its result. Errors stop the run, which is then undone. |
+| `print(...)` | Writes a line to the Console. |
+
 ## Profiling callbacks
 
 The editor's [Profiler Scripts view](guide/play-and-build.md#find-a-slow-lua-callback)

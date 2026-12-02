@@ -164,6 +164,20 @@ new handle type to the registration drift test in `lua_api_docs_tests.rs`.
    preferences file still loads.
 4. If AI apps need it, route the MCP operation to the same function.
 
+### 4.3a Editor scripts
+
+`<project>/Editor/*.lua` files become Tools menu and palette commands.
+`rot-behavior/src/editor_script.rs` runs one in the gameplay sandbox with an
+`editor` table and the closed `EDITOR_SCRIPT_OPERATIONS` list.
+`rot-editor/src/scene_editor/editor_scripts.rs` lists the files, routes each
+call through `route_ai_command` in `component_mcp.rs` (the MCP routing,
+without `note_ai_edit`), then joins the run into one Undo step with
+`ComponentSession::squash_history_since`
+(`rot-scene/src/component_session_history.rs`) or undoes it on error. To
+let scripts use another operation, add it to the list only if it changes
+nothing outside the open scene. See
+[the decision](decisions/2026-12-02-editor-scripts.md).
+
 ### 4.4 Add user-facing text
 
 Every string is a key in `enum Text` in `rot-editor/src/strings.rs` with Plain

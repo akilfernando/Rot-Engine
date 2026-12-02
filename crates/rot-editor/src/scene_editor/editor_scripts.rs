@@ -325,9 +325,18 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
         }
         #[cfg(any(unix, windows))]
         {
-            self.editor
+            let mut result = self
+                .editor
                 .route_ai_command(SESSION_TOKEN, operation, &args)
-                .map_err(|(code, message)| format!("{message} ({code})"))
+                .map_err(|(code, message)| format!("{message} ({code})"))?;
+            // Continuation pages pin the revision, as they do for AI apps.
+            if let Some(result) = result.as_object_mut() {
+                result.insert(
+                    "revision".into(),
+                    json!(self.editor.session.revision().to_string()),
+                );
+            }
+            Ok(result)
         }
         #[cfg(not(any(unix, windows)))]
         {
