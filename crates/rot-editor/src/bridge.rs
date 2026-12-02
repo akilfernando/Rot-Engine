@@ -1869,15 +1869,15 @@ pub(crate) mod tests {
         // Use the owning capability inventory, not a second hand-maintained
         // matrix. All v23 operations cross the same gate.
         let operations: Vec<_> = crate::scene_editor::SCENE_CAPABILITIES.to_vec();
-        let source_tools = cfg!(any(target_os = "linux", windows));
-        assert_eq!(operations.len(), if source_tools { 76 } else { 74 });
+        let project_file_tools = cfg!(any(target_os = "linux", windows));
+        assert_eq!(operations.len(), if project_file_tools { 76 } else { 68 });
         assert_eq!(
             operations.contains(&"visual_script_source_inspect"),
-            source_tools
+            project_file_tools
         );
         assert_eq!(
             operations.contains(&"visual_script_source_replace"),
-            source_tools
+            project_file_tools
         );
         assert!(operations.contains(&"project_localization_inspect"));
         assert!(operations.contains(&"project_localization_edit"));
@@ -1891,7 +1891,7 @@ pub(crate) mod tests {
             "project_music_render_sound",
             "project_music_export_midi",
         ] {
-            assert!(operations.contains(&music_op));
+            assert_eq!(operations.contains(&music_op), project_file_tools);
         }
         assert!(operations.contains(&"project_player_edit"));
         assert!(operations.contains(&"scene_copy_local_transform"));
