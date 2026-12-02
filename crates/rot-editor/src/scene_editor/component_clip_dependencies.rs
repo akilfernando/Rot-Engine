@@ -71,6 +71,10 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
             .texture
             .as_ref()
             .map(|id| clear(id, Text::ObjectPasteSpriteTexture)),
+        Component::ReflectionProbe(probe) => probe
+            .panorama
+            .as_ref()
+            .map(|id| clear(id, Text::ReflectionProbePanorama)),
         Component::Tilemap(tilemap) => tilemap
             .texture
             .as_ref()

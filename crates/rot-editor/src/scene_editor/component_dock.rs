@@ -1932,6 +1932,11 @@ impl ComponentWorkspace {
                                 prefabs: &self.prefab_files,
                                 materials: &self.material_files,
                             };
+                            #[cfg(any(target_os = "linux", windows))]
+                            let probe =
+                                self.probe_bake_controls(allow_inspector_actions && !blocked);
+                            #[cfg(not(any(target_os = "linux", windows)))]
+                            let probe = Default::default();
                             let link_bindings = self.physics_debug.current_link_bindings(
                                 self.session.revision(),
                                 self.material_asset_revision(),
@@ -1972,6 +1977,7 @@ impl ComponentWorkspace {
                                         .map(|(_, id, hint)| (id.as_str(), *hint)),
                                     animation_preview,
                                     allow_animation_preview: allow_inspector_actions && !blocked,
+                                    probe,
 
                                     reveal: self
                                         .asset_use_reveal
@@ -2033,6 +2039,10 @@ impl ComponentWorkspace {
                             }
                             if let Some(id) = edits.light_aim {
                                 self.begin_light_aim(id);
+                            }
+                            #[cfg(any(target_os = "linux", windows))]
+                            if let Some((component, action)) = edits.reflection_probe {
+                                self.edit_reflection_probe(ui.ctx(), component, action);
                             }
                             self.camera_controls(ui);
                             if let Some(request) = edits.sensor_binding {

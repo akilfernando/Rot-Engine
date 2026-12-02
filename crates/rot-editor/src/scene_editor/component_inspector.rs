@@ -1,6 +1,6 @@
 //! Component property controls. The scene session owns committed values.
 use super::component_workspace::{component_audio, component_game_ui, component_particles};
-use super::{component_field, component_menu};
+use super::{component_field, component_menu, component_reflection_probe};
 use crate::strings::Text;
 use crate::ui_kit;
 use crate::workspace::Action;
@@ -53,6 +53,7 @@ pub(super) enum AddComponent {
     Light,
     DirectionalLight,
     SpotLight,
+    ReflectionProbe,
     Script { source: String, owner: String },
 }
 
@@ -89,6 +90,7 @@ impl AddComponent {
             Self::Light => Text::ComponentLight,
             Self::DirectionalLight => Text::LabelCreateDirectionalLight,
             Self::SpotLight => Text::LabelCreateSpotLight,
+            Self::ReflectionProbe => Text::ReflectionProbe,
             Self::Script { .. } => Text::ComponentScript,
         }
     }
@@ -118,6 +120,7 @@ impl AddComponent {
                 Self::AiController => Component::AiController(Default::default()),
                 Self::NetSync => Component::NetSync(Default::default()),
                 Self::Timeline => Component::Timeline(Default::default()),
+                Self::ReflectionProbe => Component::ReflectionProbe(Default::default()),
                 Self::Foliage => Component::Foliage(Default::default()),
                 Self::MeshRenderer => Component::MeshRenderer {
                     geometry: Geometry::Cube,
@@ -383,6 +386,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::Timeline(_) => Text::Timeline,
         Component::Camera { .. } => Text::ComponentCamera,
         Component::Animator { .. } => Text::ComponentAnimator,
+        Component::ReflectionProbe(_) => Text::ReflectionProbe,
         Component::Script { .. } => Text::ComponentScript,
         Component::MeshRenderer { .. } => Text::ComponentMeshRenderer,
         Component::Foliage(_) => Text::ComponentFoliage,
@@ -444,6 +448,7 @@ pub(super) struct ComponentControls<'a> {
     pub(super) clipboard: Option<&'a ComponentInstance>,
     pub(super) collider_edit: &'a super::component_workspace::component_collider::InspectorState,
     pub(super) legacy_display: bool,
+    pub(super) probe: component_reflection_probe::Controls,
 }
 
 pub(super) struct ComponentEdits {
@@ -461,6 +466,7 @@ pub(super) struct ComponentEdits {
     pub(super) manual_property_menu_focus: Option<egui::Id>,
     pub(super) sound_cue: Option<super::component_workspace::component_sound::Request>,
     pub(super) sensor_binding: Option<super::component_workspace::component_sensor::Request>,
+    pub(super) reflection_probe: Option<(String, component_reflection_probe::Edit)>,
 }
 
 pub(super) fn components(
@@ -495,6 +501,7 @@ pub(super) fn components(
         reveal,
         clipboard,
         legacy_display,
+        probe,
     } = controls;
     use super::component_workspace::component_material::{Intent, Request};
     use super::component_workspace::component_sound::Request as SoundCueRequest;
@@ -510,6 +517,7 @@ pub(super) fn components(
     let mut light_aim = None;
     let mut animator_revision = None;
     let mut preview_edit = None;
+    let mut reflection_probe = None;
     let mut submit = false;
     let mut menu = None;
     let count = draft.components.len();
@@ -547,6 +555,7 @@ pub(super) fn components(
                 | Component::CharacterController { .. }
                 | Component::Camera { .. }
                 | Component::Light { .. }
+                | Component::ReflectionProbe(_)
                 | Component::Animator { .. }
                 | Component::Skin { .. }
                 | Component::AudioSource(_)
@@ -902,6 +911,20 @@ pub(super) fn components(
                     script_reveal = reveal;
                 }
                 submit |= super::component_chase_camera::view_fields(ui, view, references);
+            }
+            Component::ReflectionProbe(value) => {
+                let (changed, edit) = component_reflection_probe::fields(
+                    ui,
+                    &component.id,
+                    value,
+                    component.enabled,
+                    assets,
+                    &probe,
+                );
+                submit |= changed;
+                if let Some(edit) = edit {
+                    reflection_probe = Some((component.id.clone(), edit));
+                }
             }
             Component::Animator {
                 binding,
@@ -1284,6 +1307,7 @@ pub(super) fn components(
         script_reveal,
         sound_cue,
         sensor_binding,
+        reflection_probe,
     }
 }
 
@@ -3312,6 +3336,7 @@ impl ComponentPicker {
                 AddComponent::Light,
                 AddComponent::DirectionalLight,
                 AddComponent::SpotLight,
+                AddComponent::ReflectionProbe,
             ] {
                 // A Button, a Slider, a Toggle or an Input Field needs a Rect
                 // Transform and excludes the others.

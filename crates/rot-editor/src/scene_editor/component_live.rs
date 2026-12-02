@@ -765,6 +765,7 @@ pub(super) fn show(
                                     .map_or(&[][..], |scene| &scene.objects);
                                 component_inspector::skin_fields(ui, joints, scene_objects);
                             }
+                            Component::ReflectionProbe(_) => {}
                         }
                     });
                 card.end(ui);

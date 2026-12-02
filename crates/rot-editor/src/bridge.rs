@@ -426,7 +426,7 @@ impl RequestState {
 
 impl RequestLease {
     /// A worker waiting for a publication signal can release preparation at the deadline.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn deadline(&self) -> Instant {
         self.shared.deadline
     }
@@ -1877,6 +1877,10 @@ pub(crate) mod tests {
             "duplicate scene capabilities"
         );
         assert!(operations.contains(&"scene_timeline_shot_inspect"));
+        assert_eq!(
+            operations.contains(&"scene_reflection_probe_bake"),
+            project_file_tools
+        );
         assert_eq!(
             operations.contains(&"visual_script_source_inspect"),
             project_file_tools
