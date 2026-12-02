@@ -3,6 +3,19 @@ use super::*;
 use std::time::{Duration, Instant};
 
 const TOAST: Duration = Duration::from_secs(4);
+#[cfg(any(unix, windows))]
+const RECENT_REQUEST: Duration = Duration::from_secs(2);
+
+#[cfg(any(unix, windows))]
+#[derive(Debug, PartialEq, Eq)]
+enum ViewportActivity {
+    Working(String),
+    Finished {
+        app: String,
+        until: Instant,
+        edited: bool,
+    },
+}
 
 /// What the AI status indicator shows, refreshed by the host every frame.
 #[derive(Default)]
@@ -15,11 +28,18 @@ pub(super) struct AiStatus {
     /// The creator paused AI edits; requests that change the scene wait.
     pub(super) paused: bool,
     toast: Option<(String, Instant)>,
+    #[cfg(any(unix, windows))]
+    viewport_activity: Option<ViewportActivity>,
 }
 
 impl AiStatus {
     #[cfg(any(unix, windows))]
-    pub(super) fn indicator(&self, ui: &mut egui::Ui, shortcut: &str) -> egui::Response {
+    pub(super) fn indicator(
+        &self,
+        ui: &mut egui::Ui,
+        shortcut: &str,
+        animate_logo: bool,
+    ) -> egui::Response {
         use crate::strings::Text;
 
         let status = if !self.connected.is_empty() {
@@ -39,7 +59,14 @@ impl AiStatus {
             format!("{label} ({shortcut}) · {status}")
         };
         let tint = if !self.connected.is_empty() {
-            let elapsed = self.last_edit.map(|last| last.elapsed().as_secs_f32());
+            let elapsed = self
+                .last_edit
+                .filter(|_| {
+                    animate_logo
+                        && crate::editor_theme::style(ui.ctx()) == crate::editor_theme::Style::Rot
+                        && ui.input(|input| input.viewport().visible() != Some(false))
+                })
+                .map(|last| last.elapsed().as_secs_f32());
             let pulse_length = 1.2;
             let opacity = if let Some(t) = elapsed.filter(|&t| t < pulse_length) {
                 ui.ctx().request_repaint_after(Duration::from_millis(80));
@@ -51,7 +78,16 @@ impl AiStatus {
         } else {
             crate::branding::idle_tint(ui)
         };
-        crate::branding::connection_indicator(ui, tint, label).on_hover_text(tooltip)
+        crate::branding::connection_indicator(ui, tint, label, animate_logo).on_hover_text(tooltip)
+    }
+
+    pub(super) fn paint_viewport_activity(&self, ui: &egui::Ui, viewport: egui::Rect) {
+        #[cfg(not(any(unix, windows)))]
+        let _ = (ui, viewport);
+        #[cfg(any(unix, windows))]
+        if let Some(activity) = &self.viewport_activity {
+            activity.paint(ui, viewport);
+        }
     }
 
     /// Report the stream that changed while keeping the others visible.
@@ -82,6 +118,104 @@ impl AiStatus {
         if connected != self.connected {
             self.connected = connected;
         }
+    }
+}
+
+#[cfg(any(unix, windows))]
+impl ViewportActivity {
+    fn observe(peers: &[crate::bridge::PeerInfo], now: Instant) -> Option<Self> {
+        if let Some((_, peer)) = peers
+            .iter()
+            .filter_map(|peer| Some((peer.working_since?, peer)))
+            .max_by_key(|(since, _)| *since)
+        {
+            return Some(Self::Working(display_peer(peer)));
+        }
+        let (completed, peer) = peers
+            .iter()
+            .filter_map(|peer| Some((peer.last_request?, peer)))
+            .max_by_key(|(completed, _)| *completed)?;
+        let until = completed + RECENT_REQUEST;
+        (until > now).then(|| Self::Finished {
+            app: display_peer(peer),
+            until,
+            edited: peer.activity == Some(completed),
+        })
+    }
+
+    fn paint(&self, ui: &egui::Ui, viewport: egui::Rect) {
+        use crate::strings::Text;
+        use crate::ui_kit::tokens::{
+            RADIUS_CONTROL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, TEXT_SMALL,
+        };
+
+        let (app, wording, active) = match self {
+            Self::Working(app) => (app, Text::AiViewportWorking, true),
+            Self::Finished { app, until, edited } => {
+                let remaining = until.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return;
+                }
+                ui.ctx().request_repaint_after(remaining);
+                let wording = if *edited {
+                    Text::AiViewportEditFinished
+                } else {
+                    Text::AiViewportRequestFinished
+                };
+                (app, wording, false)
+            }
+        };
+
+        let horizontal_chrome = 2.0 * SPACE_S + SPACE_L;
+        let text_width = viewport.width() - 2.0 * SPACE_M - horizontal_chrome;
+        if text_width < 4.0 * TEXT_SMALL || viewport.height() < 3.0 * SPACE_L {
+            return;
+        }
+        let text = wording.plain().replace("{app}", app);
+        let colors = crate::editor_theme::colors(ui);
+        let painter = ui.painter().with_clip_rect(viewport);
+        let galley = painter.layout_job(egui::text::LayoutJob {
+            wrap: egui::text::TextWrapping {
+                max_width: text_width,
+                max_rows: 1,
+                break_anywhere: true,
+                overflow_character: Some('…'),
+            },
+            ..egui::text::LayoutJob::simple_singleline(
+                text.clone(),
+                egui::FontId::proportional(TEXT_SMALL),
+                colors.text,
+            )
+        });
+        let size = galley.size() + egui::vec2(horizontal_chrome, 2.0 * SPACE_XS);
+        let origin = viewport.left_bottom() + egui::vec2(SPACE_M, -SPACE_M - size.y);
+        let badge = egui::Rect::from_min_size(origin, size);
+        painter.rect(
+            badge,
+            RADIUS_CONTROL,
+            colors.raised,
+            egui::Stroke::new(1.0, colors.divider),
+            egui::StrokeKind::Inside,
+        );
+        painter.circle_filled(
+            egui::pos2(badge.left() + SPACE_L, badge.center().y),
+            SPACE_XS - 1.0,
+            if active {
+                colors.accent
+            } else {
+                colors.secondary
+            },
+        );
+        painter.galley(
+            origin + egui::vec2(SPACE_S + SPACE_L, SPACE_XS),
+            galley,
+            colors.text,
+        );
+        ui.ctx()
+            .accesskit_node_builder(ui.scope_id().with("viewport_ai_status"), |node| {
+                node.set_role(egui::Role::Status);
+                node.set_label(text);
+            });
     }
 }
 
@@ -140,6 +274,7 @@ impl Host {
                 .collect(),
         );
         self.editor.ai_status.last_edit = peers.iter().filter_map(|peer| peer.activity).max();
+        self.editor.ai_status.viewport_activity = ViewportActivity::observe(&peers, Instant::now());
         self.editor.ai_status.asking = self.bridge.as_ref().and_then(|bridge| {
             bridge
                 .pending_peer(true)
@@ -160,6 +295,57 @@ pub(super) fn display_peer(peer: &crate::bridge::PeerInfo) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn viewport_activity_prioritizes_live_work_and_expires_completed_requests() {
+        let now = Instant::now();
+        let mut codex = crate::bridge::PeerInfo {
+            key: ("one".into(), 1),
+            app: Some("codex-mcp-client".into()),
+            activity: None,
+            working_since: None,
+            last_request: None,
+        };
+        assert_eq!(
+            ViewportActivity::observe(std::slice::from_ref(&codex), now),
+            None
+        );
+        codex.last_request = Some(now);
+        assert_eq!(
+            ViewportActivity::observe(std::slice::from_ref(&codex), now),
+            Some(ViewportActivity::Finished {
+                app: "Codex".into(),
+                until: now + RECENT_REQUEST,
+                edited: false,
+            })
+        );
+        let claude = crate::bridge::PeerInfo {
+            key: ("two".into(), 2),
+            app: Some("claude-code".into()),
+            working_since: Some(now),
+            last_request: None,
+            activity: None,
+        };
+        assert_eq!(
+            ViewportActivity::observe(&[codex.clone(), claude], now),
+            Some(ViewportActivity::Working("Claude Code".into()))
+        );
+        codex.activity = codex.last_request;
+        assert_eq!(
+            ViewportActivity::observe(std::slice::from_ref(&codex), now),
+            Some(ViewportActivity::Finished {
+                app: "Codex".into(),
+                until: now + RECENT_REQUEST,
+                edited: true,
+            })
+        );
+        assert_eq!(
+            ViewportActivity::observe(&[codex], now + RECENT_REQUEST),
+            None
+        );
+        assert_eq!(ViewportActivity::observe(&[], now), None);
+    }
 
     #[test]
     fn connect_and_disconnect_each_show_a_toast() {

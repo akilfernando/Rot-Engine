@@ -62,6 +62,7 @@ impl ShaderDraft {
             let field = ui
                 .add(
                     egui::TextEdit::multiline(&mut self.text)
+                        .align(egui::Align2::LEFT_TOP)
                         .id(id)
                         .font(egui::TextStyle::Monospace)
                         .desired_width(f32::INFINITY)

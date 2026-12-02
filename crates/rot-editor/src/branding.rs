@@ -1,6 +1,8 @@
 //! Shared application mark and About dialog.
 use crate::strings::Text;
 use std::sync::{Arc, OnceLock};
+#[cfg(any(unix, windows))]
+use std::time::Duration;
 
 use eframe::egui::{self, ColorImage, IconData, TextureHandle, TextureOptions};
 
@@ -64,7 +66,12 @@ fn padded_mark(ui: &mut egui::Ui, size: f32, padding: egui::Margin) {
 /// The mushroom, tinted, as a clickable control. `label` names it for
 /// screen readers and the tooltip.
 #[cfg(any(unix, windows))]
-pub fn connection_indicator(ui: &mut egui::Ui, tint: egui::Color32, label: &str) -> egui::Response {
+pub fn connection_indicator(
+    ui: &mut egui::Ui,
+    tint: egui::Color32,
+    label: &str,
+    animate: bool,
+) -> egui::Response {
     use crate::ui_kit::tokens::{CONTROL_HEIGHT, ICON_TOOLBAR};
     let button = ui.add(
         egui::Button::new("")
@@ -76,8 +83,13 @@ pub fn connection_indicator(ui: &mut egui::Ui, tint: egui::Color32, label: &str)
     if editor_theme::style(ui.ctx()) == editor_theme::Style::Rot {
         let texture = texture(ui.ctx(), true);
         let source = texture.size_vec2();
-        let rect =
+        let full =
             egui::Rect::from_center_size(center, source * (ICON_TOOLBAR / source.y.max(source.x)));
+        let size = full.size() * logo_growth(ui, button.id, animate);
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(center.x - size.x / 2.0, full.bottom() - size.y),
+            size,
+        );
         painter.image(
             texture.id(),
             rect,
@@ -100,6 +112,45 @@ pub fn connection_indicator(ui: &mut egui::Ui, tint: egui::Color32, label: &str)
     button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, button.enabled(), label));
     editor_theme::paint_focus_ring(ui, &button);
     button
+}
+
+#[cfg(any(unix, windows))]
+fn logo_growth(ui: &egui::Ui, id: egui::Id, animate: bool) -> egui::Vec2 {
+    let (now, visible) = ui.input(|input| (input.time, input.viewport().visible() != Some(false)));
+    if !animate || !visible {
+        return egui::Vec2::splat(1.0);
+    }
+    let start = ui
+        .ctx()
+        .data_mut(|data| *data.get_temp_mut_or(id.with("grow"), now));
+    let (size, next_change) = growth_frame((now - start).max(0.0));
+    ui.ctx().request_repaint_after(next_change);
+    size
+}
+
+#[cfg(any(unix, windows))]
+fn growth_frame(elapsed: f64) -> (egui::Vec2, Duration) {
+    const SETTLE: f64 = 0.33;
+    const GROW: f64 = 1.17;
+    const REST: f64 = 12.0;
+    const SAMPLE: f64 = 1.0 / 12.0;
+    let phase = elapsed % (SETTLE + GROW + REST);
+    if phase >= SETTLE + GROW {
+        return (
+            egui::Vec2::splat(1.0),
+            Duration::from_secs_f64(SETTLE + GROW + REST - phase),
+        );
+    }
+    let (progress, until_transition) = if phase < SETTLE {
+        (1.0 - phase / SETTLE, SETTLE - phase)
+    } else {
+        ((phase - SETTLE) / GROW, SETTLE + GROW - phase)
+    };
+    let ease = (progress * progress * (3.0 - 2.0 * progress)) as f32;
+    let width = 0.48 + 0.52 * ease * ease;
+    let height = 0.35 + 0.65 * ease;
+    let delay = until_transition.clamp(0.016, SAMPLE);
+    (egui::vec2(width, height), Duration::from_secs_f64(delay))
 }
 
 #[cfg(any(unix, windows))]
@@ -177,6 +228,21 @@ pub fn show_about(ctx: &egui::Context) {
 mod tests {
     use super::*;
 
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn mushroom_grows_then_rests_before_the_next_cycle() {
+        let (full, _) = growth_frame(0.0);
+        let (bud, _) = growth_frame(0.33);
+        let (sprout, next) = growth_frame(0.85);
+        let (rest, sleep) = growth_frame(1.5);
+        assert_eq!(full, egui::Vec2::splat(1.0));
+        assert!(bud.x < sprout.x && bud.y < sprout.y && sprout.y < full.y);
+        assert!(next < Duration::from_millis(85));
+        assert_eq!(rest, full);
+        assert_eq!(sleep, Duration::from_secs(12));
+        assert_eq!(growth_frame(14.0), growth_frame(0.5));
+    }
+
     #[cfg(unix)]
     #[test]
     fn rot_indicator_tints_the_mushroom_for_each_connection_state() {
@@ -192,7 +258,7 @@ mod tests {
                 } else {
                     idle_tint(ui)
                 };
-                connection_indicator(ui, tint, state);
+                connection_indicator(ui, tint, state, false);
             });
             output.textures_delta.clear();
             let meshes = ctx.tessellate(output.shapes, output.pixels_per_point);

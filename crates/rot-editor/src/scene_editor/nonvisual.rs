@@ -194,9 +194,7 @@ impl Host {
                     lease.respond(json!({"ok":false,"error":{"code":"scene_unavailable","message":"Open a scene before sending scene commands."}}));
                     return;
                 };
-                if editing {
-                    lease.track_edit();
-                }
+                lease.track_work(editing);
                 let authority = lease.authority();
                 #[cfg(unix)]
                 if matches!(op, "scene_save" | "scene_persistence_inspect") {

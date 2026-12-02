@@ -1248,6 +1248,7 @@ fn surface_shader_editor(
         let field = ui
             .add(
                 egui::TextEdit::multiline(&mut state.text)
+                    .align(egui::Align2::LEFT_TOP)
                     .id(id)
                     .font(egui::TextStyle::Monospace)
                     .char_limit(rot_scene::MAX_SURFACE_SHADER_BYTES)

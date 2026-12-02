@@ -205,7 +205,7 @@ impl TransformEdit {
 }
 
 pub(super) fn transform(ui: &mut egui::Ui, draft: &mut ObjectNode) -> TransformEdit {
-    ui.heading(Text::ComponentTransform.plain());
+    ui.strong(Text::ComponentTransform.plain());
     let transform = &mut draft.transform;
     let mut edit = transform_vector(
         ui,
@@ -413,6 +413,7 @@ pub(super) struct ComponentControls<'a> {
     pub references: &'a References<'a>,
     pub actions: &'a rot_scene::input::ActionMap,
     pub scene_objects: &'a [ObjectNode],
+    pub driven_by_layout: bool,
     pub asset_browser: &'a Browser,
     pub reveal: Option<&'a str>,
     pub(super) animation_preview: Option<PreviewControls<'a>>,
@@ -462,6 +463,7 @@ pub(super) fn components(
         references,
         actions,
         scene_objects,
+        driven_by_layout,
         asset_browser,
         allow_new_material,
         allow_light_aim,
@@ -508,17 +510,6 @@ pub(super) fn components(
         .iter()
         .any(|component| component.enabled && matches!(component.kind, Component::Skin { .. }));
     let collider_body_type = attached_body_type(draft, scene_objects);
-    // A parent's Layout Group places this object's Rect Transform.
-    let driven_by_layout = draft
-        .parent
-        .as_ref()
-        .and_then(|parent| scene_objects.iter().find(|object| &object.id == parent))
-        .is_some_and(|parent| {
-            parent
-                .components
-                .iter()
-                .any(|part| part.enabled && matches!(part.kind, Component::UiLayout(_)))
-        });
     let mut renderer_count = 0;
     let draft_id = draft.id.clone();
     for (index, component) in draft.components.iter_mut().enumerate() {
@@ -565,6 +556,7 @@ pub(super) fn components(
                 }
         );
         let id = ui.make_persistent_id((&draft.id, &component.id));
+        let mut card = ui_kit::inspector_card(ui).begin(ui);
         let can_paste =
             clipboard.is_some_and(|entry| component_menu::matches(&entry.kind, &component.kind));
         let mut header = egui::collapsing_header::CollapsingState::load_with_default_open(
@@ -572,8 +564,11 @@ pub(super) fn components(
             id,
             editable,
         )
-        .show_header(ui, |ui| {
-            let title = ui.add(egui::Label::new(heading.as_ref()).sense(egui::Sense::click()));
+        .show_header(&mut card.content_ui, |ui| {
+            let title = ui.add(
+                egui::Label::new(egui::RichText::new(heading.as_ref()).strong())
+                    .sense(egui::Sense::click()),
+            );
             // A wide field elsewhere in the scroll area can expand its content
             // width. Keep the header actions inside the visible Inspector.
             let mut actions = ui.available_rect_before_wrap();
@@ -616,7 +611,7 @@ pub(super) fn components(
         if reveal == Some(component.id.as_str()) {
             header.set_open(true);
         }
-        let (_, title, _) = header.body(|ui| match &mut component.kind {
+        let (_, title, _) = header.body_unindented(|ui| match &mut component.kind {
             Component::Foliage(foliage) => {
                 mesh_reveal = mesh_fields(
                     ui,
@@ -1268,6 +1263,7 @@ pub(super) fn components(
                 skin_fields(ui, joints, scene_objects);
             }
         });
+        card.end(ui);
         if title.inner.clicked() {
             if let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id) {
                 state.toggle(ui);
