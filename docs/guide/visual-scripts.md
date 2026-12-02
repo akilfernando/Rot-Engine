@@ -79,6 +79,27 @@ logs `Gate open`.
   variable during Play; with **If** they count and decide, for example
   greeting only the first visitor.
 
+## Act on every object with a tag
+
+Open the [Shutter Puzzle](../../examples/content/shutter-puzzle). A test
+ball lands on a pressure plate, which raises the blue shutters in scene
+order. The orange panel has no matching tag and stays put.
+
+To build this behavior, give the shutters the `gate` tag on their
+objects. On the plate's **On Trigger Enter** event, choose **Add Action →
+For Each Tagged Object**. Set **Tag** to `gate` or bind it to a Text
+variable. In **Actions**, add **Wait** for 0.25 seconds and **Move** with
+**Target → Current Object**, **By** set to `[0, 2.5, 0]` and **Per Second**
+off. Use your editor's Undo and Redo shortcuts to undo and redo changes
+in the open draft.
+
+The loop gathers exact tag matches in scene order when it starts. Each
+object completes its actions, including any waits, before the next one
+begins. An object added or tagged during the wait joins on the next
+activation. If an object is removed, actions targeting it are skipped.
+**Current Object** points to the item of the innermost loop, then returns
+to the outer loop's item after the inner loop finishes.
+
 ## The file underneath
 
 You never need to open the file, but an AI app or a code editor can. The
@@ -146,11 +167,9 @@ Editor** instead of the lists.
 
 ## Use it with an AI app
 
-Ask the app to read `rot_tools` `topic:visual_script`, the full list of
-events, actions and values. It can then write a `.vscript` file under
-**Assets** and attach it with `scene_components_edit`, like a Lua file.
-Files you save from the editor and files the app writes are the same
-format, so either can continue the other's work.
+Ask a connected app to edit the pressure plate in [Shutter Puzzle](../../examples/content/shutter-puzzle/README.md). It can discover the action names through `rot_tools` with `topic:visual_script`, inspect the asset with `visual_script_source_inspect`, and publish a valid change with `visual_script_source_replace`. Both tools are available through `rot_tools`. The app reads the same source you see in the editor. If the file changes before either of you saves, the older save is refused and your draft stays open. Use **Discard draft and reload file** when you want the newer version.
+
+Connect the script to an object or set a declared property with `scene_components_edit`. For example, changing the pressure plate's `gate_tag` controls which shutters it opens. The [adapter guide](../../crates/rot-mcp/README.md) describes source paging and the revision checks.
 
 Visual Scripts run in **Play** and in a built game. When you need more than
 these actions, [write a Lua script](scripting.md); the

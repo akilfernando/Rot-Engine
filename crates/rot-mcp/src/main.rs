@@ -18,6 +18,7 @@ mod player_view_tools;
 mod runtime_tools;
 mod tool_catalog;
 mod view_tools;
+mod visual_script_tools;
 use rot_support::{connection, discovery, strict_json, trust};
 use serde_json::{json, Map, Value};
 use std::io::{self, BufRead, Write};
@@ -266,6 +267,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             && arguments["project"]
                 .as_str()
                 .is_some_and(|s| !s.is_empty() && s.len() <= 1024);
+    }
+    if visual_script_tools::supported(name) {
+        return visual_script_tools::valid(name, arguments);
     }
     if name == "project_player_edit" {
         let Some(map) = arguments.as_object() else {
@@ -1189,6 +1193,7 @@ fn tools() -> Value {
     tools.extend(localization_tools::list());
     tools.extend(animation_tools::list());
     tools.extend(music_tools::list());
+    tools.extend(visual_script_tools::list());
     tools.push(json!({"name":"viewport_screenshot","description":"","inputSchema":object_schema(json!({"view":view_tools::view_schema()}),vec![]),"annotations":{"readOnlyHint":true}}));
     tools.push(json!({"name":"project_disconnect","description":"","inputSchema":object_schema(json!({}),vec![])}));
     tools.push(tool_catalog::definition());
@@ -2823,6 +2828,8 @@ mod tests {
                 "project_music_edit",
                 "project_music_render_sound",
                 "project_music_export_midi",
+                "visual_script_source_inspect",
+                "visual_script_source_replace",
                 "viewport_screenshot",
                 "project_disconnect",
                 "rot_tools",
