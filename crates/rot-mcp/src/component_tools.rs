@@ -98,6 +98,21 @@ pub(super) fn list() -> [Value; 2] {
             "geometry":{"type":"object"}
         }), vec!["screen_height","geometry"])
     });
+    component["properties"]["placements"] = json!({
+        "type":"array","maxItems":rot_scene::foliage::MAX_PLACEMENTS,
+        "description":"Foliage local [x,y,z,yaw,scale] tuples. Omit when replacing to preserve them.",
+        "items":{"type":"array","minItems":5,"maxItems":5,"items":{"type":"number"}}
+    });
+    let brush = object_schema(
+        json!({
+            "mode":{"enum":["paint","erase"]},
+            "center":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}},
+            "radius":{"type":"number","minimum":0.001,"maximum":rot_scene::foliage::MAX_BRUSH_RADIUS},
+            "count":{"type":"integer","minimum":1,"maximum":rot_scene::foliage::MAX_STAMP_COUNT},
+            "seed":{"type":"integer","minimum":0,"maximum":u32::MAX}
+        }),
+        vec!["mode", "center", "radius"],
+    );
     let audio = json!({
     "clip":{"type":["string","null"]},"bus":id,"volume":{"type":"number"},"pitch":{"type":"number"},
             "looping":{"type":"boolean"},"play_on_start":{"type":"boolean"},
@@ -113,6 +128,7 @@ pub(super) fn list() -> [Value; 2] {
         });
     let edit = json!({"oneOf":[
         object_schema(json!({"operation":{"enum":["add","replace"]},"object_id":id,"component":component}),vec!["operation","object_id","component"]),
+        object_schema(json!({"operation":{"const":"stamp_foliage"},"object_id":id,"component_id":id,"brush":brush}),vec!["operation","object_id","component_id","brush"]),
         object_schema(json!({"operation":{"const":"remove"},"object_id":id,"component_id":id}),vec!["operation","object_id","component_id"]),
         object_schema(json!({"operation":{"const":"aim_spot_at_object"},"object_id":id,"component_id":id,"target_object_id":id}),vec!["operation","object_id","component_id","target_object_id"]),
         object_schema(json!({"operation":{"const":"aim_directional_at_object"},"object_id":id,"component_id":id,"target_object_id":id}),vec!["operation","object_id","component_id","target_object_id"]),
@@ -132,13 +148,13 @@ pub(super) fn list() -> [Value; 2] {
     ]});
     [
         json!({"name":"scene_components_inspect","description":"",
-            "inputSchema":object_schema(json!({"object_id":id,"component_id":id,"offset":offset}), vec!["object_id"]),
+            "inputSchema":object_schema(json!({"object_id":id,"component_id":id,"offset":offset,"placements_offset":offset}), vec!["object_id"]),
             "annotations":{"readOnlyHint":true,"openWorldHint":false}}),
         json!({"name":"scene_components_edit","description":"",
             "inputSchema":object_schema(json!({"expected_session_token":{"type":"string","minLength":1,"maxLength":256},
                 "expected_revision":offset,"expected_asset_revision":{
                     "type":"string","pattern":"^(0|[1-9][0-9]*)$",
-                    "description":"Pass the current asset revision from asset_inspect when changing clip references or introducing imported LOD mesh references."
+                    "description":"Pass the current asset revision from asset_inspect when stamping foliage or changing imported component references."
                 },"edits":{"type":"array","minItems":1,"maxItems":64,"items":edit}}),
                 vec!["expected_session_token","expected_revision","edits"]),
             "annotations":{"readOnlyHint":false,"openWorldHint":false}}),
@@ -155,7 +171,12 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
             .is_some_and(|id| rot_scene::validate_id(id).is_ok())
     };
     if name == "scene_components_inspect" {
-        return exact_keys(map, &["object_id"], &["component_id", "offset"])
+        return exact_keys(
+            map,
+            &["object_id"],
+            &["component_id", "offset", "placements_offset"],
+        ) && args.get("placements_offset").is_none_or(canonical_u64)
+            && (!map.contains_key("placements_offset") || map.contains_key("component_id"))
             && id(&args["object_id"])
             && args.get("component_id").is_none_or(id)
             && args.get("offset").is_none_or(canonical_u64)
@@ -188,6 +209,22 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                             edit["component"].clone()
                                         )
                                         .is_ok()
+                                }
+                                Some("stamp_foliage") => {
+                                    edits.len() == 1
+                                        && args
+                                            .get("expected_asset_revision")
+                                            .is_some_and(canonical_u64)
+                                        && exact_keys(
+                                            op,
+                                            &["operation", "object_id", "component_id", "brush"],
+                                            &[],
+                                        )
+                                        && id(&edit["component_id"])
+                                        && serde_json::from_value::<rot_scene::foliage::Brush>(
+                                            edit["brush"].clone(),
+                                        )
+                                        .is_ok_and(|brush| brush.validate().is_ok())
                                 }
                                 Some("remove") => {
                                     exact_keys(op, &["operation", "object_id", "component_id"], &[])

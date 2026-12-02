@@ -1477,6 +1477,23 @@ impl AssetStore {
     pub fn asset_info(&self, id: &str) -> Option<&AssetInfo> {
         self.infos.get(id).map(Arc::as_ref)
     }
+    /// Load the terrain that supplied the current imported mesh.
+    pub fn read_accepted_terrain(&self, id: &str) -> Result<Terrain, AssetError> {
+        let info = self
+            .asset_info(id)
+            .filter(|info| {
+                info.kind == AssetKind::Mesh
+                    && info.status == AssetStatus::Ready
+                    && info.source.ends_with(".terrain")
+            })
+            .ok_or_else(|| error("The terrain mesh is unavailable."))?;
+        let (terrain, bytes) = read_project_terrain(&self.root, &info.source)?;
+        if info.hash.as_deref() != Some(&digest(&bytes)) {
+            return Err(error("The terrain changed. Wait for Assets to refresh."));
+        }
+        Ok(terrain)
+    }
+
     /// Borrow metadata in stable asset-ID order without cloning diagnostics.
     /// Callers can page and bound individual fields before creating owned output.
     pub fn infos(&self) -> impl ExactSizeIterator<Item = &AssetInfo> {

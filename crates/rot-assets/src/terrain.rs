@@ -380,26 +380,50 @@ impl Terrain {
         ]
     }
 
-    /// Height of the ground at a point in the terrain's own X and Z, or
-    /// `None` outside its footprint.
-    pub fn height_at_point(&self, x: f32, z: f32) -> Option<f32> {
+    fn cell_at_point(&self, x: f32, z: f32) -> Option<(usize, usize, f32, f32)> {
         let step = self.step();
         let u = (x + self.size[0] / 2.0) / step[0];
         let v = (z + self.size[1] / 2.0) / step[1];
         let (last_column, last_row) = ((self.columns - 1) as f32, (self.rows - 1) as f32);
-        if !(0.0..=last_column).contains(&u) || !(0.0..=last_row).contains(&v) {
+        if !(-self.size[0] / 2.0..=last_column * step[0] - self.size[0] / 2.0).contains(&x)
+            || !(-self.size[1] / 2.0..=last_row * step[1] - self.size[1] / 2.0).contains(&z)
+        {
             return None;
         }
         let (column, row) = (
             (u.floor() as usize).min(self.columns - 2),
             (v.floor() as usize).min(self.rows - 2),
         );
-        let (fx, fz) = (u - column as f32, v - row as f32);
+        Some((
+            column,
+            row,
+            (u - column as f32).clamp(0.0, 1.0),
+            (v - row as f32).clamp(0.0, 1.0),
+        ))
+    }
+
+    /// Smooth height of the ground at a point in the terrain's own X and Z.
+    pub fn height_at_point(&self, x: f32, z: f32) -> Option<f32> {
+        let (column, row, fx, fz) = self.cell_at_point(x, z)?;
         let near = self.height_at(column, row)
             + (self.height_at(column + 1, row) - self.height_at(column, row)) * fx;
         let far = self.height_at(column, row + 1)
             + (self.height_at(column + 1, row + 1) - self.height_at(column, row + 1)) * fx;
         Some(near + (far - near) * fz)
+    }
+
+    /// Height on the same east-to-south diagonal and triangles as `to_mesh`.
+    pub fn mesh_height_at_point(&self, x: f32, z: f32) -> Option<f32> {
+        let (column, row, fx, fz) = self.cell_at_point(x, z)?;
+        let east = self.height_at(column + 1, row);
+        let south = self.height_at(column, row + 1);
+        Some(if fx + fz <= 1.0 {
+            self.height_at(column, row) * (1.0 - fx - fz) + east * fx + south * fz
+        } else {
+            self.height_at(column + 1, row + 1) * (fx + fz - 1.0)
+                + east * (1.0 - fz)
+                + south * (1.0 - fx)
+        })
     }
 
     /// Where a ray first meets the ground, in the terrain's own space.

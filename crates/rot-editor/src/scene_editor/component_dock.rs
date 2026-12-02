@@ -1996,6 +1996,7 @@ impl ComponentWorkspace {
                                 self.begin_material(request);
                             }
                         }
+                        self.draw_foliage_inspector(ui, blocked);
                         if let Some(error) = &self.inspector_error {
                             crate::ui_kit::status_warning(ui, error);
                         }

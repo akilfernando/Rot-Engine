@@ -1479,6 +1479,7 @@ impl Engine {
                             overrides_changed = true;
                         }
                     }
+                    Component::Foliage(_) => {}
                     Component::MeshRenderer { geometry, .. } => {
                         if matches!(&existing.kind, Component::MeshRenderer { geometry: previous, .. } if previous != geometry)
                             && world.colliders.iter().any(|slot| {

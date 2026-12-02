@@ -1,4 +1,6 @@
 //! Viewport editing for one exact authored Collider.
+#[path = "component_foliage.rs"]
+pub(super) mod foliage;
 #[path = "collider_outlines.rs"]
 mod outlines;
 #[path = "physics_debug_overlay.rs"]
@@ -833,5 +835,41 @@ mod tests {
                 fixed(result.offset[0], half_extents[0])
             );
         }
+    }
+}
+
+// A ring follows the sampled surface. Parts beyond its edge keep the center height.
+fn draw_terrain_brush_ring(
+    ui: &egui::Ui,
+    projector: Projector,
+    world: DMat4,
+    center: [f32; 3],
+    radius: f32,
+    height_at: impl Fn(f32, f32) -> Option<f32>,
+) {
+    const RING_SEGMENTS: usize = 48;
+    let painter = ui.painter().with_clip_rect(projector.rect);
+    let color = crate::editor_theme::colors(ui).accent;
+    let point = |index: usize| {
+        let angle = index as f32 / RING_SEGMENTS as f32 * std::f32::consts::TAU;
+        let (x, z) = (
+            center[0] + radius * angle.cos(),
+            center[2] + radius * angle.sin(),
+        );
+        // Off the terrain's edge the ring stays at the centre's height.
+        let y = height_at(x, z).unwrap_or(center[1]);
+        world.transform_point3(DVec3::new(f64::from(x), f64::from(y), f64::from(z)))
+    };
+    for index in 0..RING_SEGMENTS {
+        if let Some(points) = outlines::projected_segment(projector, point(index), point(index + 1))
+        {
+            painter.line_segment(points, egui::Stroke::new(3.5, egui::Color32::BLACK));
+            painter.line_segment(points, egui::Stroke::new(1.5, color));
+        }
+    }
+    let middle = world.transform_point3(DVec3::from_array(center.map(f64::from)));
+    if let Some((pixel, _)) = projector.screen(middle) {
+        painter.circle_filled(pixel, 4.0, egui::Color32::BLACK);
+        painter.circle_filled(pixel, 2.5, color);
     }
 }

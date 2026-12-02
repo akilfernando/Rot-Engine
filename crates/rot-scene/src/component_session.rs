@@ -2027,10 +2027,7 @@ impl ComponentSession {
                 .objects
                 .iter()
                 .flat_map(|object| &object.components)
-                .filter_map(|component| match &component.kind {
-                    Component::MeshRenderer { material, .. } => material.as_ref(),
-                    _ => None,
-                })
+                .filter_map(|component| component.kind.render_geometry()?.1.as_ref())
                 .chain(self.scene.prefabs.values().flat_map(|instance| {
                     instance
                         .parts
