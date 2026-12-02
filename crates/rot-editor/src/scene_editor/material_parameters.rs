@@ -149,7 +149,8 @@ mod tests {
 
         let mut set = base.clone();
         set["surface_shader"] = json!(STRIPED);
-        set["shader_parameters"] = json!({"stripe": [0.9, 0.1, 0.1], "speed": 2, "old": [5, 6, 7, 8]});
+        set["shader_parameters"] =
+            json!({"stripe": [0.9, 0.1, 0.1], "speed": 2, "old": [5, 6, 7, 8]});
         let reply = editor.ai_command("scene", "scene_material_set", &request(&editor, set));
         assert_eq!(reply["ok"], true, "{reply}");
         let shown = row(&mut editor);
@@ -187,7 +188,10 @@ mod tests {
             let mut bad = base.clone();
             bad["shader_parameters"] = invalid.clone();
             let reply = editor.ai_command("scene", "scene_material_set", &request(&editor, bad));
-            assert_eq!(reply["error"]["code"], "invalid_arguments", "{invalid}: {reply}");
+            assert_eq!(
+                reply["error"]["code"], "invalid_arguments",
+                "{invalid}: {reply}"
+            );
         }
         assert_eq!(editor.session.revision(), revision);
 
@@ -197,7 +201,9 @@ mod tests {
         cleared["shader_parameters"] = serde_json::Value::Null;
         let reply = editor.ai_command("scene", "scene_material_set", &request(&editor, cleared));
         assert_eq!(reply["ok"], true, "{reply}");
-        assert!(row(&mut editor)["material"].get("shader_parameters").is_none());
+        assert!(row(&mut editor)["material"]
+            .get("shader_parameters")
+            .is_none());
         editor.session.undo(editor.session.revision()).unwrap();
         assert_eq!(row(&mut editor)["material"]["shader_parameters"], values);
     }

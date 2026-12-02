@@ -13,10 +13,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[path = "material_terrain_layers.rs"]
-mod material_terrain_layers;
 #[path = "material_parameters.rs"]
 mod material_parameters;
+#[path = "material_terrain_layers.rs"]
+mod material_terrain_layers;
 
 #[derive(Default)]
 pub(super) struct Usage {

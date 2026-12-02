@@ -131,8 +131,7 @@ const BUILTINS: [Builtin; 6] = [
     Builtin {
         name: "metallic_texture",
         emitted: "rot_metallic_texture",
-        stub:
-            "fn metallic_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+        stub: "fn metallic_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
     },
     // The tangent-space normal, decoded as the Normal map is.
     Builtin {
@@ -143,8 +142,7 @@ const BUILTINS: [Builtin; 6] = [
     Builtin {
         name: "emissive_texture",
         emitted: "rot_emissive_texture",
-        stub:
-            "fn emissive_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+        stub: "fn emissive_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
     },
     Builtin {
         name: "occlusion_texture",
@@ -566,8 +564,10 @@ mod tests {
             validate_surface_shader(source).unwrap();
         }
         // Two crates share one shader file and differ only by their values.
-        let painted = include_str!("../../../examples/content/material-shader/painted-stripes.wgsl");
-        let [red, blue] = ["red-stripes-paint", "blue-stripes-paint"].map(|id| &scene.materials[id]);
+        let painted =
+            include_str!("../../../examples/content/material-shader/painted-stripes.wgsl");
+        let [red, blue] =
+            ["red-stripes-paint", "blue-stripes-paint"].map(|id| &scene.materials[id]);
         assert_eq!(red.surface_shader.as_deref(), Some(painted));
         assert_eq!(blue.surface_shader.as_deref(), Some(painted));
         let declared: Vec<_> = surface_shader_parameters(painted)

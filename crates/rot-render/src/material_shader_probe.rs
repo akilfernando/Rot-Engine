@@ -533,10 +533,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     render(hdr, Some(reads_roughness));
     let (plain_rough, low, high, _, _, _) = render(hdr, Some(reads_roughness));
     let (low_expected, high_expected) = ([gamma(0.2); 3], [gamma(0.8); 3]);
-    assert!(
-        close(plain_rough, tint),
-        "the plain plane: {plain_rough:?}"
-    );
+    assert!(close(plain_rough, tint), "the plain plane: {plain_rough:?}");
     assert!(
         close(low, low_expected) && close(high, high_expected),
         "roughness_texture reads 0.2 left and 0.8 right: expected {low_expected:?} {high_expected:?}, got {low:?} {high:?}"
@@ -559,10 +556,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     let (_, _, _, _, _, compiled) = render(hdr, Some(by_parameter));
     assert!(compiled.is_some(), "a new function compiles once");
     let (plain_red, red, _, _, red_built, red_compiled) = render(hdr, Some(by_parameter));
-    assert!(
-        close(plain_red, tint),
-        "the plain plane: {plain_red:?}"
-    );
+    assert!(close(plain_red, tint), "the plain plane: {plain_red:?}");
     assert!(close(red, [255, 0, 0]), "stripe red: {red:?}");
     assert!(red_compiled.is_none());
     let mut readings = vec![red];

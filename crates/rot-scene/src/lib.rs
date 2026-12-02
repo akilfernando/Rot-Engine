@@ -311,7 +311,6 @@ fn is_zero_uv_offset(value: &[f32; 2]) -> bool {
     *value == [0.0; 2]
 }
 
-
 impl OpaqueMaterial {
     pub fn validate(&self) -> Result<(), SceneError> {
         validate_name(self.name.as_deref())?;
