@@ -105,6 +105,7 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
                 }
                 _ => None,
             }
+            .filter(|peer| *peer > 0)
             .ok_or_else(|| mlua::Error::runtime("host.net.set_owner peer must be a peer id"))?;
             let state = Arc::clone(&current_callback(lua)?.scene.net().state);
             if state.status != NetStatus::Hosting {

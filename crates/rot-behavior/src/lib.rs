@@ -2309,6 +2309,8 @@ mod lua_net_tests;
 #[cfg(test)]
 mod navigation_tests;
 #[cfg(test)]
+mod net_sync_tests;
+#[cfg(test)]
 mod spatial_tests;
 #[cfg(test)]
 mod state_tests;
