@@ -63,6 +63,8 @@ pub struct SceneDrawFrame {
     audio: Option<Arc<crate::component_audio::AudioFrame>>,
     particles: Option<Arc<crate::particles::ParticleFrame>>,
     sprites: Option<Arc<crate::sprite::SpriteFrame>>,
+    /// Meshes built from components, such as tilemaps.
+    meshes: crate::tilemap::GeneratedMeshes,
     /// Seconds of Play for material shaders; 0 outside Play.
     shader_time: f32,
 }
@@ -86,6 +88,7 @@ impl SceneDrawFrame {
             audio: None,
             particles: None,
             sprites: None,
+            meshes: Default::default(),
             shader_time: 0.0,
         }
     }
@@ -109,6 +112,7 @@ impl SceneDrawFrame {
             audio: None,
             particles: None,
             sprites: None,
+            meshes: Default::default(),
             shader_time: 0.0,
         }
     }
@@ -132,6 +136,16 @@ impl SceneDrawFrame {
 
     fn with_sprites(mut self, sprites: Option<Arc<crate::sprite::SpriteFrame>>) -> Self {
         self.sprites = sprites;
+        self
+    }
+
+    /// Meshes built from components, read before the asset meshes.
+    pub fn generated_meshes(&self) -> &crate::tilemap::GeneratedMeshes {
+        &self.meshes
+    }
+
+    fn with_meshes(mut self, meshes: &crate::tilemap::GeneratedMeshes) -> Self {
+        self.meshes = meshes.clone();
         self
     }
 
@@ -693,6 +707,8 @@ pub struct ComponentDrawPlan {
     audio: Option<crate::component_audio::AudioPlan>,
     /// Authored Sorting Orders; none when every sprite's is 0.
     sprites: Option<Arc<crate::sprite::SpriteFrame>>,
+    /// Tilemap meshes; none in a scene without one.
+    meshes: crate::tilemap::GeneratedMeshes,
 }
 
 impl ComponentScene {
@@ -790,6 +806,8 @@ impl ComponentDrawPlan {
         let mut light_budget_exceeded = false;
         let mut authored_lighting = scene.ambient.is_some();
         let mut ordered_sprites = Vec::new();
+        let mut tilemaps = Vec::new();
+        let mut generated = BTreeMap::new();
         let mut foliage_groups = Vec::new();
         for (index, object) in scene.objects.iter().enumerate() {
             for component in &object.components {
@@ -902,6 +920,20 @@ impl ComponentDrawPlan {
                         draw_component_ids.push(component.id.clone());
                         draw_skins.push(None);
                         ordered_sprites.push((component.id.as_str(), sprite));
+                    }
+                    Component::Tilemap(tilemap) => {
+                        let Some((draw, mesh)) = tilemap.draw(object, &component.id) else {
+                            continue;
+                        };
+                        let id = draw.mesh.clone().expect("a tilemap draw names its mesh");
+                        base.materials.insert(id.clone(), tilemap.material());
+                        base.objects.push(draw);
+                        generated.insert(id, mesh);
+                        draw_owners.push(index);
+                        draw_locals.push(None);
+                        draw_component_ids.push(component.id.clone());
+                        draw_skins.push(None);
+                        tilemaps.push((component.id.as_str(), tilemap.sorting_order));
                     }
                     // Water is the built-in Plane at its size with its own
                     // lit, blended material; the waves are in its shading.
@@ -1059,7 +1091,11 @@ impl ComponentDrawPlan {
             light_budget_exceeded,
             ui: crate::game_ui::UiDrawPlan::new(scene, hierarchy),
             audio: crate::component_audio::AudioPlan::new(scene, hierarchy),
-            sprites: crate::sprite::SpriteFrame::sorting_orders(ordered_sprites),
+            sprites: crate::sprite::SpriteFrame::with_tilemap_orders(
+                crate::sprite::SpriteFrame::sorting_orders(ordered_sprites),
+                &tilemaps,
+            ),
+            meshes: crate::tilemap::GeneratedMeshes::new(generated),
         })
     }
 
@@ -1402,7 +1438,8 @@ impl ComponentDrawPlan {
             )
             .with_ui(self.ui.as_ref())
             .with_ui_overrides(&overrides.ui)
-            .with_sprites(self.sprites.clone()),
+            .with_sprites(self.sprites.clone())
+            .with_meshes(&self.meshes),
             world,
             rotations,
             Some(effective),
@@ -1487,7 +1524,8 @@ impl ComponentDrawPlan {
                     .map(|plan| plan.frame(world, rotations, None)),
             )
             .with_ui(self.ui.as_ref())
-            .with_sprites(self.sprites.clone()),
+            .with_sprites(self.sprites.clone())
+            .with_meshes(&self.meshes),
             world,
             rotations,
             None,

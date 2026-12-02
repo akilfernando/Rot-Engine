@@ -75,6 +75,7 @@ pub mod navigation;
 pub mod net_sync;
 pub mod particles;
 pub mod sprite;
+pub mod tilemap;
 pub mod timeline;
 pub mod water;
 pub use animation::{

@@ -543,7 +543,7 @@ impl ComponentWorld {
                     object
                         .components
                         .iter()
-                        .filter_map(|component| collider_slot(owner, &object.id, component)),
+                        .flat_map(|component| collider_slot(owner, &object.id, component)),
                 );
             }
         }
@@ -1518,6 +1518,12 @@ impl Engine {
                         }
                     }
                     Component::Foliage(_) => {}
+                    Component::Tilemap(tilemap) => {
+                        if crate::spatial::tilemap_colliders_changed(existing, updated, tilemap) {
+                            colliders_dirty = true;
+                            physics_dirty = true;
+                        }
+                    }
                     Component::MeshRenderer { geometry, .. } => {
                         if matches!(&existing.kind, Component::MeshRenderer { geometry: previous, .. } if previous != geometry)
                             && world.colliders.iter().any(|slot| {
@@ -1682,9 +1688,10 @@ impl Engine {
                 for (owner, object) in next_scene.objects.iter().enumerate() {
                     if next_hierarchy.effectively_enabled[owner] {
                         rebuilt_colliders.extend(
-                            object.components.iter().filter_map(|component| {
-                                collider_slot(owner, &object.id, component)
-                            }),
+                            object
+                                .components
+                                .iter()
+                                .flat_map(|component| collider_slot(owner, &object.id, component)),
                         );
                     }
                 }

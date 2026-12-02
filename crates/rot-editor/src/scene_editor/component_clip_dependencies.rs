@@ -71,6 +71,10 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
             .texture
             .as_ref()
             .map(|id| clear(id, Text::ObjectPasteSpriteTexture)),
+        Component::Tilemap(tilemap) => tilemap
+            .texture
+            .as_ref()
+            .map(|id| clear(id, Text::ObjectPasteTilemapTexture)),
         Component::Camera { view, output, .. } => {
             match output {
                 Some(CameraOutput::Texture { name, .. }) => {
