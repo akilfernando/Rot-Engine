@@ -345,9 +345,7 @@ fn a_destination_set_in_on_start_is_followed() {
     assert!((at[0] - 3.9).abs() < 0.01 && at[2] == -5.0, "{at:?}");
 }
 
-#[test]
-#[ignore = "release performance benchmark: bake and 100 agents <= 0.5 ms per tick"]
-fn bench_100_nav_agents() {
+fn bench_level() -> ComponentScene {
     let mut scene = base_scene();
     scene.objects.push(box_object(
         "floor",
@@ -365,6 +363,13 @@ fn bench_100_nav_agents() {
             None,
         ));
     }
+    scene
+}
+
+#[test]
+#[ignore = "release performance benchmark: bake and 100 agents <= 0.5 ms per tick"]
+fn bench_100_nav_agents() {
+    let mut scene = bench_level();
     let script = r#"local far = false
 return {
     on_update = function(o, props, dt, host)
@@ -813,3 +818,6 @@ fn agents_with_avoidance_off_cross_through_each_other() {
     assert!(least < 0.2, "they kept {least} apart");
     assert_eq!(off_line, 0.0, "neither left its straight line");
 }
+
+#[path = "ai_controller_tests.rs"]
+mod ai_controller_tests;

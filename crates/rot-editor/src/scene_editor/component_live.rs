@@ -389,7 +389,7 @@ pub(super) fn show(
                         | Component::Skin { .. }
                         | Component::ParticleSystem(_)
                         | Component::SpriteRenderer(_) | Component::Water(_) | Component::AudioSource(_) | Component::AudioListener
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
                 );
                 if !collapsible_open {
                     return;
@@ -412,7 +412,7 @@ pub(super) fn show(
                                 | Component::Skin { .. }
                                 | Component::ParticleSystem(_)
                                 | Component::SpriteRenderer(_) | Component::Water(_) | Component::AudioSource(_) | Component::AudioListener
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
                         );
                         if supports_toggle {
                             ui.checkbox(
@@ -441,6 +441,9 @@ pub(super) fn show(
                             Component::UiInputField(value) => component_game_ui::input_fields(ui, value),
                             Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
                             Component::NavAgent(value) => crate::scene_editor::component_workspace::component_navigation::agent_fields(ui, value),
+                            Component::AiController(controller) => super::component_ai_controller::play_values(
+                                ui, controller, frame.ai_controller_state(&comp_id),
+                            ),
                             Component::NetSync(value) => {
                                 use crate::scene_editor::component_workspace::component_net_sync;
                                 component_net_sync::fields(ui, value);

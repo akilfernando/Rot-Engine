@@ -120,6 +120,7 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         | Component::UiToggle(_)
         | Component::UiInputField(_)
         | Component::NavAgent(_)
+        | Component::AiController(_)
         | Component::NetSync(_)
         | Component::Water(_)
         | Component::Timeline(_)

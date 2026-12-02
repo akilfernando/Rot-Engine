@@ -6,6 +6,7 @@
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 use std::f64::consts::{PI, TAU};
+use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 
@@ -536,6 +537,7 @@ impl NavStatus {
 pub(crate) enum NavCommand {
     Destination([f64; 3]),
     Stop,
+    MissingTarget,
     Speed(f32),
 }
 
@@ -543,6 +545,7 @@ pub(crate) enum NavCommand {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct NavAgentState {
     pub(crate) status: NavStatus,
+    pub(crate) controller_request: Option<NonZeroU64>,
     pub(crate) destination: Option<[f64; 3]>,
     /// Waypoints still ahead, nearest first.
     pub(crate) path: Vec<[f64; 3]>,
@@ -622,6 +625,34 @@ pub(crate) struct NavAgentSlot {
     pub(crate) agent: NavAgent,
 }
 
+impl NavAgentSlot {
+    pub(crate) fn collect(scene: &rot_scene::component_scene::ComponentScene) -> Arc<[Self]> {
+        use rot_scene::component_scene::Component;
+        scene
+            .objects
+            .iter()
+            .enumerate()
+            .flat_map(|(owner, object)| {
+                object
+                    .components
+                    .iter()
+                    .filter_map(move |component| match &component.kind {
+                        Component::NavAgent(agent) => Some(Self {
+                            id: component.id.clone(),
+                            owner,
+                            enabled: component.enabled,
+                            agent: agent.clone(),
+                        }),
+                        _ => None,
+                    })
+            })
+            .collect()
+    }
+}
+
+/// A controller request carries a token so that a script's result cannot satisfy a transition.
+pub(crate) type ControllerCommand = (usize, NavCommand, NonZeroU64);
+
 pub(crate) type NavStates = HashMap<String, NavAgentState>;
 
 /// Navigation state of one Play session.
@@ -639,6 +670,8 @@ pub(crate) struct NavRuntime {
 /// What one tick of navigation reads.
 pub(crate) struct NavTick<'a> {
     pub(crate) agents: &'a [NavAgentSlot],
+    pub(crate) controller_commands: &'a [ControllerCommand],
+    pub(crate) follow_staged_parents: bool,
     pub(crate) parents: &'a [Option<usize>],
     pub(crate) world_matrices: &'a [DMat4],
     pub(crate) committed: &'a [Transform],
@@ -651,10 +684,26 @@ impl NavTick<'_> {
         &staged.as_deref().unwrap_or(self.committed)[owner]
     }
 
+    fn parent_matrix(&self, staged: &Option<Vec<Transform>>, owner: usize) -> Option<DMat4> {
+        let parent = self.parents[owner]?;
+        if self.follow_staged_parents {
+            if let Some(local) = staged {
+                let mut matrix = local[parent].affine_matrix();
+                let mut ancestor = self.parents[parent];
+                while let Some(row) = ancestor {
+                    matrix = local[row].affine_matrix() * matrix;
+                    ancestor = self.parents[row];
+                }
+                return Some(matrix);
+            }
+        }
+        Some(self.world_matrices[parent])
+    }
+
     fn position(&self, staged: &Option<Vec<Transform>>, owner: usize) -> [f64; 3] {
         let local = DVec3::from_array(self.local(staged, owner).translation.map(f64::from));
-        match self.parents[owner] {
-            Some(parent) => self.world_matrices[parent].transform_point3(local),
+        match self.parent_matrix(staged, owner) {
+            Some(parent) => parent.transform_point3(local),
             None => local,
         }
         .to_array()
@@ -715,6 +764,26 @@ impl NavRuntime {
         Some(grid)
     }
 
+    pub(crate) fn clear_controller_route(&mut self, id: &str) {
+        if self
+            .states
+            .get(id)
+            .is_some_and(|state| state.controller_request.is_some())
+        {
+            let state = Arc::make_mut(&mut self.states)
+                .get_mut(id)
+                .expect("known route");
+            if state.status == NavStatus::Moving {
+                self.moving -= 1;
+            }
+            state.controller_request = None;
+            state.status = NavStatus::Idle;
+            state.destination = None;
+            state.path.clear();
+            state.stalled = 0.0;
+        }
+    }
+
     /// Resolve this tick's requests and move every agent with a path, writing
     /// poses into `staged`. Returns the state to install when the tick
     /// commits, or `None` when nothing changed.
@@ -725,7 +794,11 @@ impl NavRuntime {
         staged: &mut Option<Vec<Transform>>,
         object_enabled: impl Fn(usize) -> bool,
     ) -> Option<Self> {
-        if self.moving == 0 && self.pending.is_empty() && commands.is_empty() {
+        if self.moving == 0
+            && self.pending.is_empty()
+            && commands.is_empty()
+            && tick.controller_commands.is_empty()
+        {
             return None;
         }
         let mut next = self.clone();
@@ -734,19 +807,37 @@ impl NavRuntime {
         if states.len() > tick.agents.len() {
             states.retain(|id, _| tick.agents.iter().any(|slot| &slot.id == id));
         }
-        for (id, command) in pending.iter().chain(commands) {
-            let Some(slot) = tick.agents.iter().find(|slot| &slot.id == id) else {
-                continue;
-            };
-            let state = states.entry(id.clone()).or_default();
+        let explicit = pending.iter().chain(commands).filter_map(|(id, command)| {
+            let slot = tick.agents.iter().find(|slot| &slot.id == id)?;
+            Some((slot, command, None))
+        });
+        let controller = tick
+            .controller_commands
+            .iter()
+            .map(|(slot, command, token)| (&tick.agents[*slot], command, Some(*token)));
+        for (slot, command, token) in controller.chain(explicit) {
+            let state = states.entry(slot.id.clone()).or_default();
             match *command {
                 NavCommand::Speed(speed) => state.speed = Some(speed),
-                NavCommand::Stop => {
-                    state.status = NavStatus::Idle;
+                NavCommand::Stop | NavCommand::MissingTarget => {
+                    if token.is_some() || state.controller_request.is_some() {
+                        state.stalled = 0.0;
+                    }
+                    let missing = *command == NavCommand::MissingTarget;
+                    state.controller_request = token.filter(|_| missing);
+                    state.status = if missing {
+                        NavStatus::Unreachable
+                    } else {
+                        NavStatus::Idle
+                    };
                     state.destination = None;
                     state.path.clear();
                 }
                 NavCommand::Destination(goal) => {
+                    if token.is_some() || state.controller_request.is_some() {
+                        state.stalled = 0.0;
+                    }
+                    state.controller_request = token;
                     let from = tick.position(staged, slot.owner);
                     let route = next.baked(tick, &slot.agent).and_then(|grid| {
                         let path = grid.path(from, goal)?;
@@ -789,7 +880,11 @@ impl NavRuntime {
             let Some(state) = states.get_mut(&slot.id) else {
                 continue;
             };
-            if state.status != NavStatus::Moving || !slot.enabled || !object_enabled(slot.owner) {
+            if state.status != NavStatus::Moving
+                || !slot.enabled
+                || !object_enabled(slot.owner)
+                || (tick.dt == 0.0 && state.controller_request.is_some())
+            {
                 continue;
             }
             let from = tick.position(staged, slot.owner);
@@ -925,11 +1020,9 @@ impl NavRuntime {
                 at[1] = ground + state.lift;
             }
             let mut pose = tick.local(staged, slot.owner).clone();
-            match tick.parents[slot.owner] {
+            match tick.parent_matrix(staged, slot.owner) {
                 Some(parent) => {
-                    let local = tick.world_matrices[parent]
-                        .inverse()
-                        .transform_point3(DVec3::from_array(at));
+                    let local = parent.inverse().transform_point3(DVec3::from_array(at));
                     pose.translation = local.as_vec3().to_array();
                 }
                 None => {
@@ -1154,6 +1247,7 @@ mod tests {
     #[test]
     fn an_agent_advances_at_its_speed_and_stops_at_its_stopping_distance() {
         let mut agent = NavAgentState {
+            controller_request: None,
             status: NavStatus::Moving,
             destination: Some([4.0, 0.0, 3.0]),
             path: vec![[4.0, 0.0, 0.0], [4.0, 0.0, 3.0]],
