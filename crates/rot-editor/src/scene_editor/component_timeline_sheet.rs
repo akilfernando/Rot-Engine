@@ -1,0 +1,1017 @@
+//! The Timeline's sheet, as in Unity's Timeline and Unreal's Sequencer: a
+//! time ruler, one row per track and per list, a mark for every key and
+//! entry, and the preview's playhead. A mark reaches the Inspector draft only
+//! when its drag ends, so one drag is one Undo step.
+use super::name_of;
+use crate::scene_editor::component_field;
+use crate::scene_editor::component_workspace::component_animation_preview::PreviewEdit;
+use crate::{strings::Text, ui_kit};
+use eframe::egui;
+use rot_scene::component_scene::ObjectNode;
+use rot_scene::timeline::Timeline;
+use ui_kit::tokens::{FOCUS_RING, RADIUS_CONTROL, ROW_HEIGHT, SPACE_S, SPACE_XS, TEXT_SMALL};
+
+/// One tick of the fixed 60 Hz step: what the arrow keys move.
+const FRAME: f32 = 1.0 / 60.0;
+/// The least gap between neighbouring keys, whose times must rise.
+const KEY_GAP: f32 = 0.001;
+/// A dragged mark lands on hundredths of a second.
+const DRAG_STEP: f32 = 0.01;
+/// Rows shown before the sheet scrolls.
+const VISIBLE_ROWS: usize = 8;
+/// Half the width by which a mark is grabbed: 10 points, 8 px or more at any
+/// UI scale.
+const HIT: f32 = 5.0;
+/// Least room between two labelled ticks on the ruler.
+const TICK_SPACING: f32 = 48.0;
+/// Seconds between labelled ticks, finest first.
+const STEPS: [f32; 20] = [
+    0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0,
+    600.0, 900.0, 1800.0, 3600.0,
+];
+
+/// A list of timed entries. A further list in `Timeline` is one more variant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum List {
+    Events,
+    Activations,
+    Audio,
+    CameraCuts,
+    Animations,
+}
+
+impl List {
+    /// The lists in sheet order, below the tracks.
+    const ALL: [Self; 5] = [
+        Self::Events,
+        Self::Activations,
+        Self::Audio,
+        Self::CameraCuts,
+        Self::Animations,
+    ];
+
+    fn label(self) -> Text {
+        match self {
+            Self::Events => Text::TimelineEvents,
+            Self::Activations => Text::TimelineActivations,
+            Self::Audio => Text::TimelineAudio,
+            Self::CameraCuts => Text::TimelineCameraCuts,
+            Self::Animations => Text::TimelineAnimations,
+        }
+    }
+
+    /// Whether an entry is a stretch of time rather than a moment.
+    fn ranged(self) -> bool {
+        matches!(self, Self::Activations)
+    }
+
+    fn len(self, timeline: &Timeline) -> usize {
+        match self {
+            Self::Events => timeline.events.len(),
+            Self::Activations => timeline.activations.len(),
+            Self::Audio => timeline.audio.len(),
+            Self::CameraCuts => timeline.camera_cuts.len(),
+            Self::Animations => timeline.animations.len(),
+        }
+    }
+
+    /// Start and end of an entry; a moment's are the same.
+    fn span(self, timeline: &Timeline, index: usize) -> (f32, f32) {
+        let moment = |time| (time, time);
+        match self {
+            Self::Events => moment(timeline.events[index].time),
+            Self::Activations => {
+                let range = &timeline.activations[index];
+                (range.start, range.end)
+            }
+            Self::Audio => moment(timeline.audio[index].time),
+            Self::CameraCuts => moment(timeline.camera_cuts[index].time),
+            Self::Animations => moment(timeline.animations[index].time),
+        }
+    }
+
+    fn set_span(self, timeline: &mut Timeline, index: usize, (start, end): (f32, f32)) {
+        match self {
+            Self::Events => timeline.events[index].time = start,
+            Self::Activations => {
+                let range = &mut timeline.activations[index];
+                (range.start, range.end) = (start, end);
+            }
+            Self::Audio => timeline.audio[index].time = start,
+            Self::CameraCuts => timeline.camera_cuts[index].time = start,
+            Self::Animations => timeline.animations[index].time = start,
+        }
+    }
+
+    fn remove(self, timeline: &mut Timeline, index: usize) {
+        match self {
+            Self::Events => drop(timeline.events.remove(index)),
+            Self::Activations => drop(timeline.activations.remove(index)),
+            Self::Audio => drop(timeline.audio.remove(index)),
+            Self::CameraCuts => drop(timeline.camera_cuts.remove(index)),
+            Self::Animations => drop(timeline.animations.remove(index)),
+        }
+    }
+
+    /// What a creator calls an entry: its name, or the object it plays.
+    fn name<'a>(self, timeline: &'a Timeline, index: usize, objects: &'a [ObjectNode]) -> &'a str {
+        match self {
+            Self::Events => &timeline.events[index].name,
+            Self::Activations => name_of(objects, &timeline.activations[index].target),
+            Self::Audio => holder(objects, &timeline.audio[index].source),
+            Self::CameraCuts => holder(objects, &timeline.camera_cuts[index].camera),
+            Self::Animations => &timeline.animations[index].state,
+        }
+    }
+}
+
+/// The name of the object holding a component.
+fn holder<'a>(objects: &'a [ObjectNode], component: &'a str) -> &'a str {
+    objects
+        .iter()
+        .find(|object| object.components.iter().any(|part| part.id == component))
+        .map_or(component, |object| object.name.as_str())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Row {
+    Track(usize),
+    List(List),
+}
+
+fn row_count(timeline: &Timeline) -> usize {
+    timeline.tracks.len() + List::ALL.len()
+}
+
+fn row(timeline: &Timeline, number: usize) -> Row {
+    match number.checked_sub(timeline.tracks.len()) {
+        None => Row::Track(number),
+        Some(list) => Row::List(List::ALL[list]),
+    }
+}
+
+fn row_number(timeline: &Timeline, row: Row) -> usize {
+    match row {
+        Row::Track(track) => track,
+        Row::List(list) => {
+            timeline.tracks.len() + List::ALL.iter().position(|each| *each == list).unwrap_or(0)
+        }
+    }
+}
+
+fn mark_count(timeline: &Timeline, row: Row) -> usize {
+    match row {
+        Row::Track(track) => timeline
+            .tracks
+            .get(track)
+            .map_or(0, |track| track.keys.len()),
+        Row::List(list) => list.len(timeline),
+    }
+}
+
+/// A key or an entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Mark {
+    row: Row,
+    index: usize,
+}
+
+impl Mark {
+    fn exists(self, timeline: &Timeline) -> bool {
+        self.index < mark_count(timeline, self.row)
+    }
+
+    fn span(self, timeline: &Timeline) -> (f32, f32) {
+        match self.row {
+            Row::Track(track) => {
+                let time = timeline.tracks[track].keys[self.index].time;
+                (time, time)
+            }
+            Row::List(list) => list.span(timeline, self.index),
+        }
+    }
+
+    fn set(self, timeline: &mut Timeline, span: (f32, f32)) {
+        match self.row {
+            Row::Track(track) => timeline.tracks[track].keys[self.index].time = span.0,
+            Row::List(list) => list.set_span(timeline, self.index, span),
+        }
+    }
+
+    /// Remove the mark. A track keeps its last key.
+    fn remove(self, timeline: &mut Timeline) -> bool {
+        match self.row {
+            Row::Track(track) => {
+                let keys = &mut timeline.tracks[track].keys;
+                if keys.len() < 2 {
+                    return false;
+                }
+                keys.remove(self.index);
+            }
+            Row::List(list) => list.remove(timeline, self.index),
+        }
+        true
+    }
+
+    fn move_label(self) -> Text {
+        match self.row {
+            Row::Track(_) => Text::TimelineMoveKey,
+            Row::List(_) => Text::TimelineMoveEntry,
+        }
+    }
+
+    fn delete_label(self) -> Text {
+        match self.row {
+            Row::Track(_) => Text::TimelineDeleteKey,
+            Row::List(_) => Text::TimelineDeleteEntry,
+        }
+    }
+
+    /// The hover text: what the mark is and when.
+    fn describe(self, timeline: &Timeline, objects: &[ObjectNode]) -> String {
+        let (start, end) = self.span(timeline);
+        let name = match self.row {
+            Row::Track(_) => {
+                return format!("{} {start:.2} s", Text::TimelineKey.plain());
+            }
+            Row::List(list) => list.name(timeline, self.index, objects),
+        };
+        if start == end {
+            Text::TimelineSheetMark
+                .plain()
+                .replace("{name}", name)
+                .replace("{time}", &format!("{start:.2}"))
+        } else {
+            Text::TimelineSheetRange
+                .plain()
+                .replace("{name}", name)
+                .replace("{start}", &format!("{start:.2}"))
+                .replace("{end}", &format!("{end:.2}"))
+        }
+    }
+}
+
+/// Which part of a mark is held: an activation's ends drag separately.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Whole,
+    Start,
+    End,
+}
+
+fn time_to_x(time: f32, duration: f32, span: egui::Rangef) -> f32 {
+    span.min + (time / duration.max(f32::EPSILON)).clamp(0.0, 1.0) * span.span()
+}
+
+fn x_to_time(x: f32, duration: f32, span: egui::Rangef) -> f32 {
+    ((x - span.min) / span.span().max(1.0)).clamp(0.0, 1.0) * duration
+}
+
+/// Seconds between labelled ticks: the finest step that leaves `spacing`
+/// points between labels.
+fn tick_step(duration: f32, width: f32, spacing: f32) -> f32 {
+    let per_second = width / duration.max(f32::EPSILON);
+    STEPS
+        .into_iter()
+        .find(|step| step * per_second >= spacing)
+        .unwrap_or(STEPS[STEPS.len() - 1])
+}
+
+/// The mark in a row nearest `x`, within `hit` points, and the part held.
+fn mark_at(
+    timeline: &Timeline,
+    row: Row,
+    x: f32,
+    span: egui::Rangef,
+    hit: f32,
+) -> Option<(usize, Part)> {
+    let duration = timeline.duration;
+    let mut best: Option<(f32, usize, Part)> = None;
+    for index in 0..mark_count(timeline, row) {
+        let (start, end) = Mark { row, index }.span(timeline);
+        let (left, right) = (
+            time_to_x(start, duration, span),
+            time_to_x(end, duration, span),
+        );
+        let found = if start == end {
+            let distance = (x - left).abs();
+            (distance <= hit).then_some((distance, Part::Whole))
+        } else {
+            // A narrow bar gives each end a third of its width.
+            let edge = hit.min((right - left) / 3.0);
+            let (to_start, to_end) = ((x - left).abs(), (x - right).abs());
+            if x > left + edge && x < right - edge {
+                Some((0.0, Part::Whole))
+            } else if to_start <= to_end {
+                (to_start <= hit).then_some((to_start, Part::Start))
+            } else {
+                (to_end <= hit).then_some((to_end, Part::End))
+            }
+        };
+        if let Some((distance, part)) = found {
+            if best.is_none_or(|(nearest, _, _)| distance < nearest) {
+                best = Some((distance, index, part));
+            }
+        }
+    }
+    best.map(|(_, index, part)| (index, part))
+}
+
+/// A key's time moved to `time`, kept in the timeline and strictly between
+/// its neighbours. A key with no room keeps `original`.
+fn clamp_key(
+    time: f32,
+    previous: Option<f32>,
+    next: Option<f32>,
+    duration: f32,
+    original: f32,
+) -> f32 {
+    let low = previous.map_or(0.0, |time| time + KEY_GAP);
+    let high = next.map_or(duration, |time| time - KEY_GAP).min(duration);
+    if low > high {
+        original
+    } else {
+        time.clamp(low, high)
+    }
+}
+
+/// Where a mark lands when its `part` moves `delta` seconds from `original`,
+/// rounded to `step` when it is above zero.
+fn moved(
+    timeline: &Timeline,
+    mark: Mark,
+    part: Part,
+    original: (f32, f32),
+    delta: f32,
+    step: f32,
+) -> (f32, f32) {
+    let duration = timeline.duration;
+    let round = |time: f32| {
+        if step > 0.0 {
+            (time / step).round() * step
+        } else {
+            time
+        }
+    };
+    let (start, end) = original;
+    match mark.row {
+        Row::Track(track) => {
+            let keys = &timeline.tracks[track].keys;
+            let time = clamp_key(
+                round(start + delta),
+                mark.index.checked_sub(1).map(|index| keys[index].time),
+                keys.get(mark.index + 1).map(|key| key.time),
+                duration,
+                start,
+            );
+            (time, time)
+        }
+        Row::List(list) if list.ranged() => match part {
+            Part::Whole => {
+                let length = end - start;
+                let moved = round(start + delta).clamp(0.0, (duration - length).max(0.0));
+                (moved, (moved + length).min(duration))
+            }
+            Part::Start => (round(start + delta).min(end - KEY_GAP).max(0.0), end),
+            Part::End => (start, round(end + delta).max(start + KEY_GAP).min(duration)),
+        },
+        Row::List(_) => {
+            let time = round(start + delta).clamp(0.0, duration);
+            (time, time)
+        }
+    }
+}
+
+/// The nearest mark strictly before or after `time`, and its time.
+fn adjacent_mark(timeline: &Timeline, time: f32, forward: bool) -> Option<(f32, Mark)> {
+    let mut best: Option<(f32, Mark)> = None;
+    for number in 0..row_count(timeline) {
+        let row = row(timeline, number);
+        for index in 0..mark_count(timeline, row) {
+            let mark = Mark { row, index };
+            let (start, end) = mark.span(timeline);
+            for at in [start, end] {
+                let beyond = if forward {
+                    at > time + KEY_GAP / 2.0
+                } else {
+                    at < time - KEY_GAP / 2.0
+                };
+                let closer = best.is_none_or(
+                    |(nearest, _)| {
+                        if forward {
+                            at < nearest
+                        } else {
+                            at > nearest
+                        }
+                    },
+                );
+                if beyond && closer {
+                    best = Some((at, mark));
+                }
+            }
+        }
+    }
+    best
+}
+
+/// What the pointer holds while dragging.
+#[derive(Clone, Copy, Debug)]
+enum Grab {
+    Playhead,
+    Mark {
+        mark: Mark,
+        part: Part,
+        original: (f32, f32),
+        value: (f32, f32),
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Drag {
+    sheet: egui::Id,
+    grab: Grab,
+    /// Where the press began.
+    origin: f32,
+    /// Escape cancelled it; the release writes nothing.
+    cancelled: bool,
+    frame: u64,
+}
+
+fn drag_id() -> egui::Id {
+    egui::Id::unique("timeline-sheet-drag")
+}
+
+/// A mark is being dragged: Escape belongs to the sheet.
+pub(in crate::scene_editor) fn drag_active(ctx: &egui::Context) -> bool {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|data| data.get_temp::<Drag>(drag_id()))
+        .is_some_and(|drag| {
+            !drag.cancelled
+                && matches!(drag.grab, Grab::Mark { .. })
+                && frame.saturating_sub(drag.frame) <= 1
+        })
+}
+
+/// Take one press of `key` whose Alt and Ctrl match exactly.
+fn take_key(ui: &egui::Ui, key: egui::Key, alt: bool, ctrl: bool) -> bool {
+    ui.input_mut(|input| {
+        let before = input.events.len();
+        input.events.retain(|event| {
+            !matches!(event, egui::Event::Key { key: pressed, pressed: true, modifiers, .. }
+                if *pressed == key
+                    && modifiers.alt == alt
+                    && (modifiers.ctrl || modifiers.command) == ctrl)
+        });
+        input.events.len() != before
+    })
+}
+
+/// Draw the sheet and handle it. Returns a preview seek, and the sheet's
+/// rectangle so the preview can scroll it into view.
+pub(super) fn sheet(
+    ui: &mut egui::Ui,
+    component_id: &str,
+    timeline: &mut Timeline,
+    objects: &[ObjectNode],
+    playhead: Option<f32>,
+    enabled: bool,
+) -> (Option<PreviewEdit>, egui::Rect) {
+    let id = egui::Id::unique(("timeline-sheet", component_id));
+    let rows = row_count(timeline);
+    let shown = rows.min(VISIBLE_ROWS);
+    let label_width = ui_kit::label_column(ui);
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), ROW_HEIGHT * (shown + 1) as f32),
+        egui::Sense::hover(),
+    );
+    let scrolls = rows > VISIBLE_ROWS;
+    let bar = if scrolls { SPACE_S } else { 0.0 };
+    let right = (rect.right() - bar).max(rect.left() + label_width + 1.0);
+    let ruler = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + label_width, rect.top()),
+        egui::pos2(right, rect.top() + ROW_HEIGHT),
+    );
+    let lanes = egui::Rect::from_min_max(
+        egui::pos2(rect.left(), ruler.bottom()),
+        egui::pos2(right, rect.bottom()),
+    );
+    let span = egui::Rangef::new(
+        ruler.left() + SPACE_S,
+        (ruler.right() - SPACE_S).max(ruler.left() + SPACE_S + 1.0),
+    );
+    let duration = timeline.duration;
+    #[cfg(test)]
+    ui.data_mut(|data| data.insert_temp(id.with("test-geometry"), (ruler, lanes, span)));
+
+    let response = ui.interact(rect, id, egui::Sense::click_and_drag());
+    let frame = ui.ctx().cumulative_frame_nr();
+    let selected_id = id.with("selected");
+    let mut selected = ui
+        .data(|data| data.get_temp::<Mark>(selected_id))
+        .filter(|mark| mark.exists(timeline));
+    let mut drag = ui
+        .data(|data| data.get_temp::<Drag>(drag_id()))
+        .filter(|drag| drag.sheet == id);
+    let mut seek: Option<(f32, bool)> = None;
+
+    // Scrolling rows, by wheel or by the bar at the right.
+    let scroll_id = id.with("scroll");
+    let max_scroll = rows.saturating_sub(shown) as f32 * ROW_HEIGHT;
+    let mut scroll = ui
+        .data(|data| data.get_temp::<f32>(scroll_id))
+        .unwrap_or(0.0)
+        .clamp(0.0, max_scroll);
+    let bar_rect = egui::Rect::from_min_max(egui::pos2(right, lanes.top()), rect.right_bottom());
+    if scrolls {
+        let wheel = ui.input(|input| input.smooth_scroll_delta.y);
+        if response.hovered() && wheel != 0.0 {
+            let next = (scroll - wheel).clamp(0.0, max_scroll);
+            if next != scroll {
+                scroll = next;
+                ui.input_mut(|input| input.smooth_scroll_delta.y = 0.0);
+            }
+        }
+        let thumb = ui.interact(bar_rect, id.with("scroll-bar"), egui::Sense::DRAG);
+        if thumb.dragged() {
+            scroll =
+                (scroll + thumb.drag_delta().y * rows as f32 / shown as f32).clamp(0.0, max_scroll);
+        }
+    }
+    let row_at = |y: f32, scroll: f32| {
+        let number = ((y - lanes.top() + scroll) / ROW_HEIGHT).floor();
+        (number >= 0.0 && (number as usize) < rows).then_some(number as usize)
+    };
+    let in_lanes = |pos: egui::Pos2| lanes.contains(pos) && pos.x >= ruler.left();
+
+    // Escape cancels a mark drag before anything else sees it.
+    if let Some(held) = drag
+        .as_mut()
+        .filter(|held| !held.cancelled && matches!(held.grab, Grab::Mark { .. }))
+    {
+        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            held.cancelled = true;
+        }
+    }
+    let press = ui.input(|input| input.pointer.press_origin());
+    // A press in the ruler moves the playhead at once.
+    if enabled
+        && response.is_pointer_button_down_on()
+        && ui.input(|input| input.pointer.primary_pressed())
+    {
+        if let Some(pos) = press.filter(|pos| ruler.contains(*pos)) {
+            seek = Some((x_to_time(pos.x, duration, span), true));
+        }
+    }
+    if response.drag_started() {
+        response.request_focus();
+        drag = press.and_then(|pos| {
+            let grab = if ruler.contains(pos) {
+                enabled.then_some(Grab::Playhead)?
+            } else if in_lanes(pos) {
+                let row = row(timeline, row_at(pos.y, scroll)?);
+                let (index, part) = mark_at(timeline, row, pos.x, span, HIT)?;
+                let mark = Mark { row, index };
+                selected = Some(mark);
+                let original = mark.span(timeline);
+                Grab::Mark {
+                    mark,
+                    part,
+                    original,
+                    value: original,
+                }
+            } else {
+                return None;
+            };
+            Some(Drag {
+                sheet: id,
+                grab,
+                origin: pos.x,
+                cancelled: false,
+                frame,
+            })
+        });
+    }
+    if let Some(held) = drag.as_mut() {
+        if let Some(pointer) = response
+            .interact_pointer_pos()
+            .filter(|_| response.dragged())
+        {
+            match &mut held.grab {
+                Grab::Playhead => seek = Some((x_to_time(pointer.x, duration, span), true)),
+                Grab::Mark {
+                    mark,
+                    part,
+                    original,
+                    value,
+                } if !held.cancelled => {
+                    let moved_by = pointer.x - held.origin;
+                    *value = if moved_by.abs() < 0.5 {
+                        *original
+                    } else {
+                        let delta = moved_by / span.span() * duration;
+                        moved(timeline, *mark, *part, *original, delta, DRAG_STEP)
+                    };
+                }
+                Grab::Mark { .. } => {}
+            }
+            held.frame = frame;
+        }
+    }
+    // The release writes the draft once.
+    if response.drag_stopped() {
+        if let Some(Drag {
+            grab:
+                Grab::Mark {
+                    mark,
+                    original,
+                    value,
+                    ..
+                },
+            cancelled: false,
+            ..
+        }) = drag
+        {
+            if value != original {
+                mark.set(timeline, value);
+                component_field::note(ui, mark.move_label());
+            }
+        }
+        drag = None;
+    } else if !response.dragged() {
+        drag = None;
+    }
+    if response.clicked() {
+        response.request_focus();
+        if let Some(pos) = response.interact_pointer_pos().filter(|pos| in_lanes(*pos)) {
+            selected = row_at(pos.y, scroll).and_then(|number| {
+                let row = row(timeline, number);
+                mark_at(timeline, row, pos.x, span, HIT).map(|(index, _)| Mark { row, index })
+            });
+        }
+    }
+
+    // Keyboard, only while the sheet has focus.
+    let mut reveal = None;
+    if response.has_focus() {
+        ui.memory_mut(|memory| {
+            memory.set_focus_lock_filter(
+                id,
+                egui::EventFilter {
+                    horizontal_arrows: true,
+                    ..Default::default()
+                },
+            );
+        });
+        if let Some(mark) = selected {
+            let back = take_key(ui, egui::Key::ArrowLeft, true, false);
+            let ahead = take_key(ui, egui::Key::ArrowRight, true, false);
+            if back || ahead {
+                let original = mark.span(timeline);
+                let delta = if back { -FRAME } else { FRAME };
+                let nudged = moved(timeline, mark, Part::Whole, original, delta, 0.0);
+                if nudged != original {
+                    mark.set(timeline, nudged);
+                    component_field::note(ui, mark.move_label());
+                }
+            }
+            if take_key(ui, egui::Key::Delete, false, false) && mark.remove(timeline) {
+                component_field::note(ui, mark.delete_label());
+                selected = None;
+            }
+        }
+        if enabled {
+            let current = playhead.unwrap_or(0.0);
+            for (key, forward) in [(egui::Key::ArrowLeft, false), (egui::Key::ArrowRight, true)] {
+                if take_key(ui, key, false, true) {
+                    if let Some((time, mark)) = adjacent_mark(timeline, current, forward) {
+                        seek = Some((time, false));
+                        selected = Some(mark);
+                        reveal = Some(row_number(timeline, mark.row));
+                    }
+                } else if take_key(ui, key, false, false) {
+                    let step = if forward { FRAME } else { -FRAME };
+                    seek = Some(((current + step).clamp(0.0, duration), false));
+                }
+            }
+        }
+    }
+    if let Some(number) = reveal {
+        let top = number as f32 * ROW_HEIGHT;
+        scroll = scroll
+            .min(top)
+            .max(top + ROW_HEIGHT - shown as f32 * ROW_HEIGHT)
+            .clamp(0.0, max_scroll);
+    }
+    ui.data_mut(|data| {
+        data.insert_temp(scroll_id, scroll);
+        match selected {
+            Some(mark) => {
+                data.insert_temp(selected_id, mark);
+            }
+            None => data.remove::<Mark>(selected_id),
+        }
+        if let Some(held) = drag {
+            data.insert_temp(drag_id(), held);
+        } else if data
+            .get_temp::<Drag>(drag_id())
+            .is_some_and(|held| held.sheet == id)
+        {
+            data.remove::<Drag>(drag_id());
+        }
+    });
+
+    // The playhead snaps to frames when placed by the pointer.
+    let seek = seek.map(|(time, pointer)| {
+        let time = if pointer {
+            ((time / FRAME).round() * FRAME).min(duration)
+        } else {
+            time
+        };
+        time.clamp(0.0, duration)
+    });
+    let shown_playhead = seek.or(playhead);
+    let edit = seek
+        .filter(|time| playhead != Some(*time))
+        .map(|time| PreviewEdit::Seek(component_id.into(), f64::from(time)));
+
+    if ui.is_rect_visible(rect) {
+        let held = drag.and_then(|held| match held.grab {
+            Grab::Mark { mark, value, .. } if !held.cancelled => Some((mark, value)),
+            _ => None,
+        });
+        paint(
+            ui,
+            &response,
+            Layout {
+                rect,
+                ruler,
+                lanes,
+                bar: scrolls.then_some(bar_rect),
+                span,
+                label_width,
+                scroll,
+                max_scroll,
+            },
+            timeline,
+            objects,
+            shown_playhead,
+            selected,
+            held,
+        );
+    }
+    tooltip(
+        &response,
+        ruler,
+        lanes,
+        label_width,
+        span,
+        scroll,
+        timeline,
+        objects,
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::slider(
+            response.enabled(),
+            f64::from(shown_playhead.unwrap_or(0.0)),
+            Text::TimelineSheet.plain(),
+        )
+    });
+    (edit, rect)
+}
+
+#[derive(Clone, Copy)]
+struct Layout {
+    rect: egui::Rect,
+    ruler: egui::Rect,
+    lanes: egui::Rect,
+    bar: Option<egui::Rect>,
+    span: egui::Rangef,
+    label_width: f32,
+    scroll: f32,
+    max_scroll: f32,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    layout: Layout,
+    timeline: &Timeline,
+    objects: &[ObjectNode],
+    playhead: Option<f32>,
+    selected: Option<Mark>,
+    held: Option<(Mark, (f32, f32))>,
+) {
+    let Layout {
+        rect,
+        ruler,
+        lanes,
+        bar,
+        span,
+        label_width,
+        scroll,
+        max_scroll,
+    } = layout;
+    let palette = ui_kit::colors(ui);
+    let duration = timeline.duration;
+    let painter = ui.painter_at(rect);
+    let thin = egui::Stroke::new(1.0, palette.divider);
+    let track_area =
+        egui::Rect::from_min_max(egui::pos2(ruler.left(), lanes.top()), lanes.right_bottom());
+    painter.rect_filled(ruler, 0, palette.raised);
+    painter.rect_filled(track_area, 0, palette.field);
+
+    // Ruler: labelled ticks, and finer ones where there is room.
+    let step = tick_step(duration, span.span(), TICK_SPACING);
+    let per_second = span.span() / duration.max(f32::EPSILON);
+    let minor = [5.0, 2.0]
+        .into_iter()
+        .map(|parts| step / parts)
+        .find(|minor| minor * per_second >= SPACE_S);
+    let tick = egui::Stroke::new(1.0, palette.secondary);
+    if let Some(minor) = minor {
+        let count = (duration / minor).floor() as usize;
+        for number in 0..=count {
+            let x = time_to_x(number as f32 * minor, duration, span);
+            painter.vline(x, ruler.bottom() - SPACE_XS..=ruler.bottom(), thin);
+        }
+    }
+    let decimals = if step >= 1.0 {
+        0
+    } else if step >= 0.1 {
+        1
+    } else {
+        2
+    };
+    let font = egui::FontId::proportional(TEXT_SMALL);
+    for number in 0..=(duration / step + 1e-3).floor() as usize {
+        let time = number as f32 * step;
+        let x = time_to_x(time, duration, span);
+        painter.vline(x, ruler.bottom() - SPACE_S..=ruler.bottom(), tick);
+        let galley = painter.layout_no_wrap(
+            format!("{time:.decimals$}"),
+            font.clone(),
+            palette.secondary,
+        );
+        let left = x + SPACE_XS / 2.0;
+        if left + galley.size().x <= ruler.right() {
+            painter.galley(egui::pos2(left, ruler.top()), galley, palette.secondary);
+        }
+    }
+    painter.hline(rect.x_range(), ruler.bottom(), thin);
+
+    // Rows, from the first one scrolled into view.
+    let rows = row_count(timeline);
+    let first = (scroll / ROW_HEIGHT).floor() as usize;
+    let last = (((scroll + lanes.height()) / ROW_HEIGHT).ceil() as usize).min(rows);
+    let lane_painter = painter.with_clip_rect(lanes.intersect(painter.clip_rect()));
+    let mark_size = (ROW_HEIGHT * 0.22).min(SPACE_S);
+    for number in first..last {
+        let row = row(timeline, number);
+        let top = lanes.top() + number as f32 * ROW_HEIGHT - scroll;
+        let middle = top + ROW_HEIGHT / 2.0;
+        lane_painter.hline(lanes.x_range(), top + ROW_HEIGHT, thin);
+        let name = match row {
+            Row::Track(track) => name_of(objects, &timeline.tracks[track].target),
+            Row::List(list) => list.label().plain(),
+        };
+        let galley = egui::WidgetText::from(name).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            (label_width - SPACE_S).max(1.0),
+            egui::TextStyle::Body,
+        );
+        let at = egui::pos2(rect.left(), middle - galley.size().y / 2.0);
+        lane_painter.galley(at, galley, palette.text);
+        for index in 0..mark_count(timeline, row) {
+            let mark = Mark { row, index };
+            let (start, end) = match held {
+                Some((dragged, value)) if dragged == mark => value,
+                _ => mark.span(timeline),
+            };
+            let chosen = selected == Some(mark);
+            let left = time_to_x(start, duration, span);
+            if start == end {
+                let fill = if chosen {
+                    palette.accent
+                } else {
+                    palette.secondary
+                };
+                let points = vec![
+                    egui::pos2(left, middle - mark_size),
+                    egui::pos2(left + mark_size, middle),
+                    egui::pos2(left, middle + mark_size),
+                    egui::pos2(left - mark_size, middle),
+                ];
+                lane_painter.add(egui::Shape::convex_polygon(
+                    points,
+                    fill,
+                    egui::Stroke::new(1.0, palette.field),
+                ));
+            } else {
+                let right = time_to_x(end, duration, span);
+                let body = egui::Rect::from_min_max(
+                    egui::pos2(left, middle - mark_size),
+                    egui::pos2(right.max(left + 1.0), middle + mark_size),
+                );
+                let edge = if chosen {
+                    egui::Stroke::new(FOCUS_RING, palette.accent)
+                } else {
+                    egui::Stroke::new(1.0, palette.secondary)
+                };
+                lane_painter.rect(
+                    body,
+                    RADIUS_CONTROL,
+                    palette.selection,
+                    edge,
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+    }
+
+    if let Some(time) = playhead {
+        let x = time_to_x(time, duration, span);
+        let line = egui::Stroke::new(FOCUS_RING, palette.accent);
+        painter.vline(x, ruler.top()..=lanes.bottom(), line);
+        let head = SPACE_XS + 1.0;
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                egui::pos2(x - head, ruler.top()),
+                egui::pos2(x + head, ruler.top()),
+                egui::pos2(x, ruler.top() + head * 1.5),
+            ],
+            palette.accent,
+            egui::Stroke::NONE,
+        ));
+    }
+    if let Some(bar) = bar {
+        let height = (bar.height() * lanes.height() / (lanes.height() + max_scroll)).max(SPACE_S);
+        let top = bar.top() + (bar.height() - height) * scroll / max_scroll.max(1.0);
+        let thumb = egui::Rect::from_min_size(
+            egui::pos2(bar.left() + 2.0, top),
+            egui::vec2(bar.width() - 4.0, height),
+        );
+        painter.rect_filled(thumb, RADIUS_CONTROL, palette.control_border);
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(1.0),
+            RADIUS_CONTROL,
+            ui.visuals().selection.stroke,
+            egui::StrokeKind::Outside,
+        );
+    }
+}
+
+/// Hover text: a row's full name, a mark's name and time, or how to use the
+/// sheet.
+#[allow(clippy::too_many_arguments)]
+fn tooltip(
+    response: &egui::Response,
+    ruler: egui::Rect,
+    lanes: egui::Rect,
+    label_width: f32,
+    span: egui::Rangef,
+    scroll: f32,
+    timeline: &Timeline,
+    objects: &[ObjectNode],
+) {
+    let Some(pointer) = response.hover_pos() else {
+        return;
+    };
+    let mark = || {
+        let number = ((pointer.y - lanes.top() + scroll) / ROW_HEIGHT).floor();
+        if !lanes.contains(pointer) || number < 0.0 || number as usize >= row_count(timeline) {
+            return None;
+        }
+        let row = row(timeline, number as usize);
+        if pointer.x < lanes.left() + label_width {
+            return Some(match row {
+                Row::Track(track) => name_of(objects, &timeline.tracks[track].target).to_owned(),
+                Row::List(list) => list.label().plain().to_owned(),
+            });
+        }
+        mark_at(timeline, row, pointer.x, span, HIT)
+            .map(|(index, _)| Mark { row, index }.describe(timeline, objects))
+    };
+    if let Some(text) = mark() {
+        if pointer.x >= ruler.left() {
+            response
+                .ctx
+                .set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        response.clone().on_hover_text(text);
+    } else {
+        response.clone().on_hover_text(format!(
+            "{}\n{}\n{}",
+            Text::TimelineSheetTip.plain(),
+            Text::TimelineSheetKeys.plain(),
+            Text::TimelineSheetMarkKeys.plain()
+        ));
+    }
+}
+
+#[cfg(test)]
+#[path = "component_timeline_sheet_tests.rs"]
+mod tests;

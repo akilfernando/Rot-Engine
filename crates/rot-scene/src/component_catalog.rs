@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 pub const COMPONENT_TYPES: &[&str] = &[
+    "ai_controller",
     "animator",
     "audio_listener",
     "audio_source",
@@ -72,6 +73,10 @@ pub fn catalog() -> Value {
             "pressed": optional("RGBA", button.pressed, "Tint while pressed. Channels 0..1."),
             "disabled": optional("RGBA", button.disabled, "Tint when Interactable is off. Channels 0..1.")
         },
+        "ai_controller": {
+            "entry": optional("ID", "idle", "ID of the initial state."),
+            "states": optional("array", crate::ai_controller::AiController::default().states, "1..256 states {id,name,action,transitions}. Actions {type:wait} or {type:move_to,tag}. Up to 1024 ordered transitions {target,condition}. Conditions {type:arrived}, {type:unreachable}, {type:after,seconds}, {type:target_within,tag,distance} or {type:target_outside,tag,distance}. Time and distance must be finite and nonnegative. Requires a Nav Agent on the same object.")
+        },
         "nav_agent": {
             "speed": optional("number", 3.5, "Units per second along the path. 0..1000."),
             "stopping_distance": optional("number", 0.1, "Distance from the destination at which the agent stops. 0..1000."),
@@ -92,7 +97,8 @@ pub fn catalog() -> Value {
             "events": optional("array", json!([]), "At most 64 of {time: seconds within the duration, name: 1..128 bytes}. When playback reaches one, scripts on this object get on_animation_event with the name."),
             "activations": optional("array", json!([]), "At most 64 of {target: object ID, start, end: seconds, 0 <= start < end <= duration}. While the timeline plays, the target is switched on when any of its ranges holds the time (start <= t < end) and off otherwise. Not the Timeline's own object or a parent of it. Scripts on the target get on_enable and on_disable."),
             "audio": optional("array", json!([]), "At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1}. Plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. A disabled source is skipped."),
-            "camera_cuts": optional("array", json!([]), "At most 64 of {time: seconds within the duration, camera: Camera component ID, blend: seconds default 0}. Makes the camera the active gameplay camera when playback reaches the time, blending over blend seconds (0 cuts); a seek skips it. A disabled camera is skipped.")
+            "camera_cuts": optional("array", json!([]), "At most 64 of {time: seconds within the duration, camera: Camera component ID, blend: seconds default 0}. Makes the camera the active gameplay camera when playback reaches the time, blending over blend seconds (0 cuts); a seek skips it. A disabled camera is skipped."),
+            "animations": optional("array", json!([]), "At most 64 of {time: seconds within the duration, animator: ID of an Animator component with a state machine, state: one of its state names, crossfade: seconds 0..10 default 0}. Starts the state from its beginning when playback reaches the time, cross-fading from the current state; once per pass, a seek skips it. Two for one Animator in one tick: the later wins. A disabled Animator or a state it does not have is skipped; a script's Animator:play in the same tick wins.")
         },
         "ui_layout": {
             "direction": optional("enum", "vertical", "vertical stacks direct children from the top down; horizontal from the left; grid fills equal cells left to right, then down."),
@@ -345,6 +351,7 @@ mod tests {
             Component::UiSlider(_) => "ui_slider",
             Component::UiInputField(_) => "ui_input_field",
             Component::UiToggle(_) => "ui_toggle",
+            Component::AiController(_) => "ai_controller",
             Component::NavAgent(_) => "nav_agent",
             Component::NetSync(_) => "net_sync",
             Component::Timeline(_) => "timeline",
@@ -372,7 +379,17 @@ mod tests {
             .unwrap()])
             .unwrap(),
         });
+        let ai = Component::AiController(crate::ai_controller::AiController {
+            entry: "patrol".into(),
+            states: vec![crate::ai_controller::AiState {
+                id: "patrol".into(),
+                name: "Patrol".into(),
+                action: crate::ai_controller::AiAction::MoveTo { tag: "post".into() },
+                transitions: Vec::new(),
+            }],
+        });
         let kinds = [
+            ai,
             Component::AudioListener,
             Component::AudioSource(crate::component_audio::AudioSource {
                 clip: Some("sound".into()),

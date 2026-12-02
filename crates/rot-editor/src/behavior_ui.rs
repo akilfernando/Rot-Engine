@@ -1760,6 +1760,7 @@ impl BehaviorUi {
                                 rejected: &mut rejected,
                                 removed: None,
                             })
+                            .align(egui::Align2::LEFT_TOP)
                             .id(field_ids[0])
                             .interactive(ui.is_enabled())
                             .code_editor()
@@ -4887,6 +4888,7 @@ mod tests {
                 component_world_matrices: None,
                 component_visual_overrides: None,
                 component_animators: None,
+                component_ai_controller_states: None,
                 net_owners: None,
                 resolved_transform_camera: None,
                 command_schema_hash: None,
@@ -4933,6 +4935,7 @@ mod tests {
             component_world_matrices: None,
             component_visual_overrides: None,
             component_animators: None,
+            component_ai_controller_states: None,
             net_owners: None,
             resolved_transform_camera: None,
             command_schema_hash: None,
@@ -4971,6 +4974,7 @@ mod tests {
             component_world_matrices: None,
             component_visual_overrides: None,
             component_animators: None,
+            component_ai_controller_states: None,
             net_owners: None,
             resolved_transform_camera: None,
             command_schema_hash: None,

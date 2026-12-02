@@ -430,7 +430,11 @@ impl ComponentWorkspace {
                     #[cfg(any(unix, windows))]
                     if let Some(ai) = ai {
                         if ai
-                            .indicator(ui, &self.workspace.shortcut_hint(Action::AiConnection))
+                            .indicator(
+                                ui,
+                                &self.workspace.shortcut_hint(Action::AiConnection),
+                                self.workspace.prefs.animate_rot_logo,
+                            )
                             .clicked()
                         {
                             self.command_from_ui(ui.ctx(), Action::AiConnection);

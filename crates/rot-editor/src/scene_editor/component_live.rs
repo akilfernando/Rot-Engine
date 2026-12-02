@@ -370,7 +370,6 @@ pub(super) fn show(
             patch_dirty = true;
         }
 
-        ui.separator();
         for component in &mut live.components {
             let comp_id = component.id.clone();
             ui.push_id(("live_component", &comp_id), |ui| {
@@ -389,16 +388,18 @@ pub(super) fn show(
                         | Component::Skin { .. }
                         | Component::ParticleSystem(_)
                         | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::AudioSource(_) | Component::AudioListener
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
                 );
                 if !collapsible_open {
                     return;
                 }
                 let mut before_comp = component.clone();
-                egui::CollapsingHeader::new(heading)
+                let mut card = ui_kit::inspector_card(ui).begin(ui);
+                card.content_ui.set_min_width(card.content_ui.available_width());
+                egui::CollapsingHeader::new(egui::RichText::new(heading).strong())
                     .id_salt(("live_header", &component.id))
                     .default_open(true)
-                    .show(ui, |ui| {
+                    .show_unindented(&mut card.content_ui, |ui| {
                         let supports_toggle = matches!(
                             component.kind,
                             Component::Light { .. }
@@ -412,7 +413,7 @@ pub(super) fn show(
                                 | Component::Skin { .. }
                                 | Component::ParticleSystem(_)
                                 | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::AudioSource(_) | Component::AudioListener
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
                         );
                         if supports_toggle {
                             ui.checkbox(
@@ -441,6 +442,9 @@ pub(super) fn show(
                             Component::UiInputField(value) => component_game_ui::input_fields(ui, value),
                             Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
                             Component::NavAgent(value) => crate::scene_editor::component_workspace::component_navigation::agent_fields(ui, value),
+                            Component::AiController(controller) => super::component_ai_controller::play_values(
+                                ui, controller, frame.ai_controller_state(&comp_id),
+                            ),
                             Component::NetSync(value) => {
                                 use crate::scene_editor::component_workspace::component_net_sync;
                                 component_net_sync::fields(ui, value);
@@ -759,6 +763,7 @@ pub(super) fn show(
                             }
                         }
                     });
+                card.end(ui);
                 if let (Component::AudioSource(before), Component::AudioSource(after)) =
                     (&mut before_comp.kind, &mut component.kind)
                 {
@@ -821,6 +826,19 @@ fn live_transform_section(
     selected: &mut [ObjectNode],
     state: &mut LiveInspectorState,
 ) -> Vec<(String, Transform)> {
+    ui_kit::inspector_card(ui)
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            live_transform_fields(ui, selected, state)
+        })
+        .inner
+}
+
+fn live_transform_fields(
+    ui: &mut egui::Ui,
+    selected: &mut [ObjectNode],
+    state: &mut LiveInspectorState,
+) -> Vec<(String, Transform)> {
     let (focused, down, pressed, released, escape_pressed) = ui.input(|input| {
         (
             input.focused,
@@ -835,8 +853,7 @@ fn live_transform_section(
             .release_suppress
             .suppress(ui.ctx().cumulative_frame_nr(), down, pressed, released);
 
-    ui.separator();
-    ui.heading(Text::ComponentTransform.plain());
+    ui.strong(Text::ComponentTransform.plain());
 
     if let Some(scrub) = &mut state.scrub {
         for (obj, (_, xform)) in selected.iter_mut().zip(scrub.current.iter()) {

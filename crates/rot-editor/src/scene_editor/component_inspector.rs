@@ -38,6 +38,7 @@ pub(super) enum AddComponent {
     UiInputField,
     UiLayout,
     NavAgent,
+    AiController,
     NetSync,
     Timeline,
     MeshRenderer,
@@ -71,6 +72,7 @@ impl AddComponent {
             Self::UiInputField => Text::UiInputField,
             Self::UiLayout => Text::UiLayout,
             Self::NavAgent => Text::NavAgent,
+            Self::AiController => Text::AiController,
             Self::NetSync => Text::NetSync,
             Self::Timeline => Text::Timeline,
             Self::MeshRenderer => Text::ComponentMeshRenderer,
@@ -107,6 +109,7 @@ impl AddComponent {
                 Self::UiInputField => Component::UiInputField(Default::default()),
                 Self::UiLayout => Component::UiLayout(Default::default()),
                 Self::NavAgent => Component::NavAgent(Default::default()),
+                Self::AiController => Component::AiController(Default::default()),
                 Self::NetSync => Component::NetSync(Default::default()),
                 Self::Timeline => Component::Timeline(Default::default()),
                 Self::Foliage => Component::Foliage(Default::default()),
@@ -205,7 +208,7 @@ impl TransformEdit {
 }
 
 pub(super) fn transform(ui: &mut egui::Ui, draft: &mut ObjectNode) -> TransformEdit {
-    ui.heading(Text::ComponentTransform.plain());
+    ui.strong(Text::ComponentTransform.plain());
     let transform = &mut draft.transform;
     let mut edit = transform_vector(
         ui,
@@ -367,6 +370,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiInputField(_) => Text::UiInputField,
         Component::UiLayout(_) => Text::UiLayout,
         Component::NavAgent(_) => Text::NavAgent,
+        Component::AiController(_) => Text::AiController,
         Component::NetSync(_) => Text::NetSync,
         Component::Timeline(_) => Text::Timeline,
         Component::Camera { .. } => Text::ComponentCamera,
@@ -413,6 +417,7 @@ pub(super) struct ComponentControls<'a> {
     pub references: &'a References<'a>,
     pub actions: &'a rot_scene::input::ActionMap,
     pub scene_objects: &'a [ObjectNode],
+    pub driven_by_layout: bool,
     pub asset_browser: &'a Browser,
     pub reveal: Option<&'a str>,
     pub(super) animation_preview: Option<PreviewControls<'a>>,
@@ -462,6 +467,7 @@ pub(super) fn components(
         references,
         actions,
         scene_objects,
+        driven_by_layout,
         asset_browser,
         allow_new_material,
         allow_light_aim,
@@ -508,17 +514,6 @@ pub(super) fn components(
         .iter()
         .any(|component| component.enabled && matches!(component.kind, Component::Skin { .. }));
     let collider_body_type = attached_body_type(draft, scene_objects);
-    // A parent's Layout Group places this object's Rect Transform.
-    let driven_by_layout = draft
-        .parent
-        .as_ref()
-        .and_then(|parent| scene_objects.iter().find(|object| &object.id == parent))
-        .is_some_and(|parent| {
-            parent
-                .components
-                .iter()
-                .any(|part| part.enabled && matches!(part.kind, Component::UiLayout(_)))
-        });
     let mut renderer_count = 0;
     let draft_id = draft.id.clone();
     for (index, component) in draft.components.iter_mut().enumerate() {
@@ -556,6 +551,7 @@ pub(super) fn components(
                 | Component::UiToggle(_)
                 | Component::UiInputField(_)
                 | Component::NavAgent(_)
+                | Component::AiController(_)
                 | Component::NetSync(_)
                 | Component::Timeline(_)
                 | Component::UiLayout(_)
@@ -565,6 +561,7 @@ pub(super) fn components(
                 }
         );
         let id = ui.make_persistent_id((&draft.id, &component.id));
+        let mut card = ui_kit::inspector_card(ui).begin(ui);
         let can_paste =
             clipboard.is_some_and(|entry| component_menu::matches(&entry.kind, &component.kind));
         let mut header = egui::collapsing_header::CollapsingState::load_with_default_open(
@@ -572,8 +569,11 @@ pub(super) fn components(
             id,
             editable,
         )
-        .show_header(ui, |ui| {
-            let title = ui.add(egui::Label::new(heading.as_ref()).sense(egui::Sense::click()));
+        .show_header(&mut card.content_ui, |ui| {
+            let title = ui.add(
+                egui::Label::new(egui::RichText::new(heading.as_ref()).strong())
+                    .sense(egui::Sense::click()),
+            );
             // A wide field elsewhere in the scroll area can expand its content
             // width. Keep the header actions inside the visible Inspector.
             let mut actions = ui.available_rect_before_wrap();
@@ -616,7 +616,7 @@ pub(super) fn components(
         if reveal == Some(component.id.as_str()) {
             header.set_open(true);
         }
-        let (_, title, _) = header.body(|ui| match &mut component.kind {
+        let (_, title, _) = header.body_unindented(|ui| match &mut component.kind {
             Component::Foliage(foliage) => {
                 mesh_reveal = mesh_fields(
                     ui,
@@ -1246,32 +1246,32 @@ pub(super) fn components(
                     ui, value,
                 )
             }
+            Component::AiController(value) => {
+                super::component_ai_controller::fields(ui, value, scene_objects, &draft_id);
+            }
             Component::NetSync(value) => {
                 crate::scene_editor::component_workspace::component_net_sync::fields(ui, value)
             }
             Component::Timeline(value) => {
-                crate::scene_editor::component_workspace::component_timeline::timeline_fields(
+                // The sheet scrubs the tracks in the Scene view without Play.
+                let preview = (
+                    allow_animation_preview && component.enabled && !value.tracks.is_empty(),
+                    animation_preview.filter(|preview| preview.component_id == component.id),
+                );
+                preview_edit = super::component_workspace::component_timeline::timeline_fields(
                     ui,
                     &component.id,
                     value,
                     scene_objects,
-                );
-                // Scrub the tracks in the Scene view without Play.
-                if let Some(edit) = component_animation_preview::controls(
-                    ui,
-                    &component.id,
-                    allow_animation_preview && component.enabled && !value.tracks.is_empty(),
-                    animation_preview.filter(|preview| preview.component_id == component.id),
-                    None,
-                    None,
-                ) {
-                    preview_edit = Some(edit);
-                }
+                    preview,
+                )
+                .or(preview_edit.take());
             }
             Component::Skin { joints, .. } => {
                 skin_fields(ui, joints, scene_objects);
             }
         });
+        card.end(ui);
         if title.inner.clicked() {
             if let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id) {
                 state.toggle(ui);
@@ -3296,6 +3296,7 @@ impl ComponentPicker {
                 AddComponent::Joint,
                 AddComponent::CharacterController,
                 AddComponent::NavAgent,
+                AddComponent::AiController,
                 AddComponent::NetSync,
                 AddComponent::Timeline,
                 AddComponent::Camera,
@@ -3345,6 +3346,21 @@ impl ComponentPicker {
                             .components
                             .iter()
                             .any(|component| matches!(component.kind, Component::NavAgent(_))))
+                {
+                    continue;
+                }
+                if matches!(kind, AddComponent::AiController)
+                    && (has_cc
+                        || owner.components.iter().any(|part| {
+                            matches!(
+                                part.kind,
+                                Component::AiController(_)
+                                    | Component::RigidBody {
+                                        body_type: RigidBodyType::Dynamic,
+                                        ..
+                                    }
+                            )
+                        }))
                 {
                     continue;
                 }

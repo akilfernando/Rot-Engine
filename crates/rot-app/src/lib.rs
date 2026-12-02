@@ -13,6 +13,7 @@ pub use native_actions::{
 };
 
 mod game_ui;
+pub use game_ui::{CanvasGeometry, CanvasRowGeometry};
 mod game_ui_navigation;
 pub use game_ui_navigation::{GameUiInput, GameUiNavigation};
 mod host;

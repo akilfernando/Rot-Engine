@@ -323,6 +323,10 @@ struct Dock<'a> {
     env: PaneEnv,
     draw_viewport: bool,
     maximized: bool,
+    viewport_ai: Option<(
+        &'a crate::scene_editor::ai_indicator::AiStatus,
+        rot_render::ViewKey,
+    )>,
 }
 
 impl egui_tiles::Behavior<Pane> for Dock<'_> {
@@ -402,6 +406,9 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
                         Pane::Game => editor.game_viewport(ui, blocked),
                         _ => editor.viewport(ui, blocked),
                     };
+                    if let Some((ai, _)) = self.viewport_ai.filter(|(_, target)| *target == key) {
+                        ai.paint_viewport_activity(ui, rect);
+                    }
                 }
             }
             Pane::Hierarchy => {
@@ -557,7 +564,7 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
         state: &egui_tiles::TabState,
     ) -> egui::Stroke {
         if state.active {
-            egui::Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color)
+            egui::Stroke::new(1.0, visuals.selection.stroke.color)
         } else {
             egui::Stroke::NONE
         }
@@ -590,6 +597,7 @@ impl ComponentWorkspace {
         ui: &mut egui::Ui,
         env: PaneEnv,
         draw_viewport: bool,
+        ai: Option<&crate::scene_editor::ai_indicator::AiStatus>,
     ) -> [Option<PaintedViewport>; 2] {
         self.ensure_dock();
         self.follow_window_width(ui.ctx().content_rect().width());
@@ -622,6 +630,14 @@ impl ComponentWorkspace {
         let maximized = self.game_should_maximize(&tree);
         let scene_visible = !maximized && view_visible(&tree, Pane::Scene);
         let game_visible = maximized || view_visible(&tree, Pane::Game);
+        let viewport_ai = ai.map(|ai| {
+            let target = if scene_visible {
+                rot_render::ViewKey::Scene
+            } else {
+                rot_render::ViewKey::Game
+            };
+            (ai, target)
+        });
         let frame_id = ui.ctx().cumulative_frame_nr();
         if draw_viewport && self.viewport_presentation_frame != Some(frame_id) {
             self.viewport_presentation_frame = Some(frame_id);
@@ -657,6 +673,7 @@ impl ComponentWorkspace {
                         env,
                         draw_viewport,
                         maximized,
+                        viewport_ai,
                     },
                     ui,
                 );
@@ -721,11 +738,15 @@ impl ComponentWorkspace {
         if !ui.input(|input| input.pointer.any_down()) {
             self.flush_layout();
         }
+        self.game_view.finish_canvas_frame(frame_id);
         std::mem::take(&mut self.painted_viewports)
     }
 
     fn update_play_view(&mut self) {
         let in_play = self.runtime.in_play_mode();
+        if in_play {
+            self.game_view.exit_canvas_design();
+        }
         let was_in_play = std::mem::replace(&mut self.game_view.was_in_play, in_play);
         let tree = self.dock.as_mut().unwrap();
         if in_play && !was_in_play && self.workspace.prefs.switch_to_game_on_play {
@@ -1801,9 +1822,13 @@ impl ComponentWorkspace {
                             }
                             super::component_declared_properties::tags(ui, draft);
                         });
-                        ui.separator();
                         transform_before = Some(draft.transform.clone());
-                        transform_edit = component_inspector::transform(ui, draft);
+                        transform_edit = crate::ui_kit::inspector_card(ui)
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                component_inspector::transform(ui, draft)
+                            })
+                            .inner;
                         submit |= transform_edit.submit;
                     }
                     if scrub_suppressed {
@@ -1869,10 +1894,13 @@ impl ComponentWorkspace {
                         self.local_transform_menu(ui);
                         self.parent_ui(ui);
                         self.prefab_inspector(ui, blocked);
-                        ui.separator();
                         if self.draft.is_some() {
                             let allow_new = self.material_controls();
                             let collider_edit = self.collider_inspector_state();
+                            let driven_by_layout = self
+                                .selected_index
+                                .and_then(|owner| self.canvas_layout_parent(owner))
+                                .is_some();
                             let allow_mesh_reveal = !self.authored_edit_pending();
                             let allow_inspector_actions =
                                 allow_mesh_reveal && !self.runtime.in_play_mode();
@@ -1901,6 +1929,7 @@ impl ComponentWorkspace {
                                     references: &references,
                                     actions: &self.session.scene().actions,
                                     scene_objects: &self.session.scene().objects,
+                                    driven_by_layout,
                                     asset_browser: &self.asset_browser,
                                     allow_new_material: allow_new,
                                     allow_light_aim: allow_inspector_actions,
@@ -1958,7 +1987,9 @@ impl ComponentWorkspace {
                                     .as_ref()
                                     .is_none_or(|before| self.draft.as_ref() != Some(before))
                             {
-                                self.commit_inspector(ui, None);
+                                self.keep_timeline_preview_across(|editor| {
+                                    editor.commit_inspector(ui, None);
+                                });
                             }
                             if let Some(target) = edits.script_reveal {
                                 self.reveal_script_reference(target);

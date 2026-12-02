@@ -70,6 +70,7 @@ fn edit_text(
         });
     let field = if multiline {
         egui::TextEdit::multiline(&mut input.value)
+            .align(egui::Align2::LEFT_TOP)
             .desired_rows(1)
             .return_key(egui::KeyboardShortcut::new(
                 egui::Modifiers::SHIFT,

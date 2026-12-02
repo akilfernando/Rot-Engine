@@ -9,9 +9,10 @@ use std::collections::BTreeMap;
 use rot_scene::camera_output::CameraOutput;
 use rot_scene::component_audio::{AudioCommand, SourceAction};
 use rot_scene::component_scene::{Component, ComponentScene};
-use rot_scene::timeline::Timeline;
+use rot_scene::timeline::{Timeline, TimelineAnimation};
 use rot_scene::Transform;
 
+use super::animator::{AnimatorWrite, ResolvedAnimatorMode, ResolvedComponentAnimation};
 use super::lua_component::CallbackWrites;
 use super::runtime_camera::{raise_camera, CameraSwitch};
 use super::same_transform;
@@ -26,19 +27,24 @@ pub(crate) struct TimelineWrites {
     pub(crate) audio: Vec<AudioCommand>,
     /// The last camera cut reached: Camera component ID and blend seconds.
     pub(crate) camera: Option<(String, f64)>,
+    /// Animator states started, one per Animator: the last reached wins.
+    pub(crate) animator: Vec<AnimatorWrite>,
 }
 
 impl TimelineWrites {
-    /// Move the switches and the camera cut into `writes`, before scripts
-    /// add theirs. A cut to a camera that is off, or whose object or a parent
-    /// is off, is skipped. Returns whether anything was staged.
+    /// Move the switches, the animator plays and the camera cut into
+    /// `writes`, before scripts add theirs. A cut to a camera that is off, or
+    /// whose object or a parent is off, is skipped. Returns whether anything
+    /// was staged.
     pub(crate) fn stage(
         &mut self,
         writes: &mut CallbackWrites,
         scene: &ComponentScene,
         parents: &[Option<usize>],
     ) -> bool {
-        let toggled = !self.object_enabled.is_empty();
+        let toggled = !self.object_enabled.is_empty() || !self.animator.is_empty();
+        // Ahead of any script's write in this tick, so the script's wins.
+        writes.animator_writes.splice(0..0, self.animator.drain(..));
         writes.object_enabled.append(&mut self.object_enabled);
         let Some((target, seconds)) = self.camera.take() else {
             return toggled;
@@ -96,7 +102,7 @@ impl TimelineWrites {
         scene: &ComponentScene,
         parents: &[Option<usize>],
     ) -> Option<CallbackWrites> {
-        if self.object_enabled.is_empty() && self.camera.is_none() {
+        if self.object_enabled.is_empty() && self.camera.is_none() && self.animator.is_empty() {
             return None;
         }
         let mut writes = CallbackWrites::default();
@@ -111,6 +117,37 @@ impl TimelineWrites {
             Cow::Owned(self.audio.iter().chain(scripts).cloned().collect())
         }
     }
+
+    /// Start an Animator state, replacing one reached earlier this tick for
+    /// the same Animator.
+    fn play(&mut self, play: AnimatorWrite) {
+        let AnimatorWrite::Play { animator_index, .. } = play else {
+            return;
+        };
+        self.animator.retain(|earlier| {
+            !matches!(earlier, AnimatorWrite::Play { animator_index: other, .. } if *other == animator_index)
+        });
+        self.animator.push(play);
+    }
+}
+
+/// The write that starts an entry's state, if its Animator is active and
+/// has that state.
+fn animator_play(
+    animators: &[ResolvedComponentAnimation],
+    entry: &TimelineAnimation,
+) -> Option<AnimatorWrite> {
+    let animator_index = animators
+        .iter()
+        .position(|animator| animator.component_id == entry.animator)?;
+    let ResolvedAnimatorMode::StateMachine(machine) = &animators[animator_index].mode else {
+        return None;
+    };
+    Some(AnimatorWrite::Play {
+        animator_index,
+        state_index: *machine.state_indices.get(&entry.state)?,
+        crossfade: f64::from(entry.crossfade),
+    })
 }
 
 /// Indices of the moments in `times` that playback reached, in time order:
@@ -277,14 +314,16 @@ impl TimelineRuntime {
     /// timeline by `dt`, and write its poses into `staged` and the objects it
     /// switches into `writes`. Returns the state to install when the tick
     /// commits, or `None` when nothing changed. With `fire`, the events
-    /// playback reached are added to `fired` in time order, and its sounds
-    /// and camera cuts to `writes`.
+    /// playback reached are added to `fired` in time order, and its sounds,
+    /// camera cuts and Animator states (among the active `animators`) to
+    /// `writes`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn step(
         &self,
         scene: &Arc<ComponentScene>,
         indices: &HashMap<String, usize>,
         committed: &[Transform],
+        animators: &[ResolvedComponentAnimation],
         dt: f64,
         enabled: impl Fn(usize) -> bool,
         staged: &mut Option<Vec<Transform>>,
@@ -392,6 +431,12 @@ impl TimelineRuntime {
                 if let Some(&index) = reached(&timeline.camera_cuts, |cut| cut.time, pass).last() {
                     let cut = &timeline.camera_cuts[index];
                     writes.camera = Some((cut.camera.clone(), f64::from(cut.blend)));
+                }
+                for index in reached(&timeline.animations, |entry| entry.time, pass) {
+                    let entry = &timeline.animations[index];
+                    if let Some(play) = animator_play(animators, entry) {
+                        writes.play(play);
+                    }
                 }
                 (state.shown, state.wrapped) = (Some(now), false);
             }
