@@ -1,5 +1,7 @@
 #[path = "component_session_activity.rs"]
 mod ai_activity;
+#[path = "component_session_history.rs"]
+mod history_runs;
 
 use super::{
     prefab::Materialization, CameraView, Component, ComponentScene, ObjectHierarchy, ObjectNode,
@@ -137,6 +139,8 @@ struct HistoryEntry {
 pub enum HistoryOrigin {
     Editor,
     Ai,
+    /// A project editor script run from the Tools menu.
+    Script,
 }
 
 /// Read-only metadata for one action, independent of the current cursor.

@@ -55,7 +55,22 @@ impl ComponentWorkspace {
         app: Option<String>,
     ) -> Value {
         let previous = self.session.revision();
-        let result = if matches!(
+        let result = self.route_ai_command(token, op, args);
+        if result.is_ok() {
+            self.note_ai_edit(previous, history_edit_label(op), app);
+        }
+        self.ai_response(token, result)
+    }
+
+    /// Run one operation without marking it as an AI edit. Editor scripts
+    /// share this routing.
+    pub(super) fn route_ai_command(
+        &mut self,
+        token: &str,
+        op: &str,
+        args: &Value,
+    ) -> Result<Value, (String, String)> {
+        if matches!(
             op,
             "script_debugger_inspect" | "script_debugger_breakpoint" | "script_debugger_resume"
         ) {
@@ -101,11 +116,7 @@ impl ComponentWorkspace {
         } else {
             self.execute_ai_command(token, op, args)
                 .map_err(|(code, message)| (code.to_owned(), message))
-        };
-        if result.is_ok() {
-            self.note_ai_edit(previous, history_edit_label(op), app);
         }
-        self.ai_response(token, result)
     }
 
     pub(super) fn ai_response(

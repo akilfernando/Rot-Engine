@@ -1,0 +1,33 @@
+# Editor scripts
+
+2026-12-02. Agent design for P5B-68, from its brief. Not a change to how AI
+apps are trusted.
+
+**Context.** Unity's `[MenuItem]` scripts and Unreal's Editor Utilities let
+a team add its own editor commands. Rot had no way to do this.
+
+**Decision.**
+
+- A project's `Editor/*.lua` files are project code. Each adds a command to
+  the Tools menu and the palette. It runs only when the creator chooses it,
+  on the editor's UI thread, never from a file watcher, Play or an AI app.
+- A script has scene-editing authority and nothing else. Its environment is
+  the gameplay sandbox (no `io`, `os`, `package`, `require`, `load`,
+  `dofile` or `debug`) plus `print` and an `editor` table. `editor.call`
+  reaches a closed list of 15 scene operations that AI apps also use; any
+  other name is refused before dispatch. Nothing that writes a file, saves,
+  imports, builds, plays or undoes is on the list.
+- Limits: 10,000,000 instructions, 64 MiB, 1,024 calls per run. The
+  instruction budget is the only stop for a loop.
+- A run is one Undo step with origin Script, labelled with the script's
+  name. A failed run is undone and leaves no history. Script edits are not
+  AI edits and do not appear in AI Activity.
+- `Editor/` is outside `Assets/`, so builds never include it.
+- AI apps, the bridge, grants and `ai-apps.json` are unchanged. AI apps
+  cannot list or run editor scripts.
+
+**Cost.** Opening a project from someone else and choosing one of its
+Tools commands runs that project's code with the right to change the open
+scene (which Undo and not saving reverse). It cannot touch files, processes
+or the network. The guide tells creators to read scripts from projects they
+did not write.

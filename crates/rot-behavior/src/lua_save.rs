@@ -9,6 +9,9 @@ use std::io;
 use std::sync::Arc;
 
 use crate::lua_component::{current_callback, read_only_table};
+use crate::lua_json::to_lua;
+
+const SAVE_NULL: &str = "Save data contains an unsupported null value";
 
 pub(super) const DEFAULT_SLOT: &str = "default";
 pub(super) const SETTINGS_KEY: &str = "rot.settings";
@@ -206,7 +209,7 @@ fn slot_functions(lua: &Lua, id: Arc<str>) -> mlua::Result<Table> {
             let callback = current_callback(lua)?;
             callback.scene.with_save_data(&slot, |data| {
                 data.get(&key)
-                    .map_or(Ok(default), |value| to_lua(lua, value))
+                    .map_or(Ok(default), |value| to_lua(lua, value, Some(SAVE_NULL)))
             })?
         })?,
     )?;
@@ -350,36 +353,6 @@ fn capture_table(
         ));
     }
     Ok(Json::Array(array.into_values().collect()))
-}
-
-fn to_lua(lua: &Lua, value: &Json) -> mlua::Result<Value> {
-    Ok(match value {
-        Json::Bool(value) => Value::Boolean(*value),
-        Json::Number(value) => value.as_i64().map_or_else(
-            || Value::Number(value.as_f64().expect("JSON numbers are finite")),
-            Value::Integer,
-        ),
-        Json::String(value) => Value::String(lua.create_string(value)?),
-        Json::Object(fields) => {
-            let table = lua.create_table_with_capacity(0, fields.len())?;
-            for (key, value) in fields {
-                table.raw_set(key.as_str(), to_lua(lua, value)?)?;
-            }
-            Value::Table(table)
-        }
-        Json::Array(values) => {
-            let table = lua.create_table_with_capacity(values.len(), 0)?;
-            for (index, value) in values.iter().enumerate() {
-                table.raw_set(index + 1, to_lua(lua, value)?)?;
-            }
-            Value::Table(table)
-        }
-        Json::Null => {
-            return Err(mlua::Error::runtime(
-                "Save data contains an unsupported null value",
-            ))
-        }
-    })
 }
 
 pub(super) fn validate(data: &SaveMap) -> mlua::Result<()> {

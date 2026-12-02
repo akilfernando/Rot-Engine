@@ -11,3 +11,4 @@
 9. [Play and build](play-and-build.md) — test the scene and package a Linux game.
 10. [Work with an AI app](ai.md) — connect an app and review its changes.
 11. [Play together over a network](networking.md) — host, join and send messages between running games.
+12. [Add your own Tools commands](editor-scripts.md) — editor scripts that edit the open scene as one Undo step.

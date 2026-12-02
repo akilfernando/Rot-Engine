@@ -127,6 +127,7 @@ pub(super) enum Action {
     DebugStep,
     DebugStop,
     RecoveryCheckpoints,
+    ReloadEditorScripts,
     LayoutDefault,
     LayoutSideBySide,
     ResetLayout,
@@ -161,7 +162,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 109] = [
+    pub const ALL: [Self; 110] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -252,6 +253,7 @@ impl Action {
         Self::DebugStep,
         Self::DebugStop,
         Self::RecoveryCheckpoints,
+        Self::ReloadEditorScripts,
         Self::LayoutDefault,
         Self::LayoutSideBySide,
         Self::ResetLayout,
@@ -365,6 +367,7 @@ impl Action {
             Self::DebugStep => Text::DebuggerStepCommand.plain(),
             Self::DebugStop => Text::DebuggerStopCommand.plain(),
             Self::RecoveryCheckpoints => Text::LabelRecoveryCheckpoints.plain(),
+            Self::ReloadEditorScripts => Text::LabelReloadEditorScripts.plain(),
             Self::LayoutDefault => Text::LabelLayoutDefault.plain(),
             Self::LayoutSideBySide => Text::LabelLayoutSideBySide.plain(),
             Self::ResetLayout => Text::LabelResetLayout.plain(),
@@ -478,6 +481,7 @@ impl Action {
             Self::DebugStep => "Step Script",
             Self::DebugStop => "Stop Debugging",
             Self::RecoveryCheckpoints => "Recovery checkpoints",
+            Self::ReloadEditorScripts => "Reload editor scripts",
             Self::LayoutDefault => "Default layout",
             Self::LayoutSideBySide => "Side by side layout",
             Self::ResetLayout => "Reset layout",
@@ -767,6 +771,7 @@ impl Default for Preferences {
                         Action::PlayChecks,
                         Action::ScriptDebugger,
                         Action::RecoveryCheckpoints,
+                        Action::ReloadEditorScripts,
                         Action::LayoutDefault,
                         Action::LayoutSideBySide,
                         Action::ResetLayout,
