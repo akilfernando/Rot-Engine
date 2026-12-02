@@ -119,6 +119,11 @@ Refinements of usable areas wait in the Inbox for a later pass.
 8. Networking: a first replicated session on one machine. Done to the first step in `P5B-63` (host, join, messages).
 9. Visual scripting. Files run in `P5B-60`; the list editor in `P5B-62`.
 
+The user clarified on 2026-12-02 that a localization foundation is sufficient
+for now. Finish P5B-73 and leave further language features for a later pass.
+The coordinator selected terrain foliage next, an absent World workflow.
+The current navigation, timeline and terrain refinements remain in the Inbox.
+
 Windows export and authoring stay behind the physical Windows evidence.
 
 The Phase 4 review reproduced 905 Rust tests, 28 Python tests and 11 native
