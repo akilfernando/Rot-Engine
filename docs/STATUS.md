@@ -32,7 +32,7 @@ Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt t
 The Visual Script editor gives behaviour without Lua. Sprites animate from sheets with a sorting order. `Editor/*.lua` adds Tools commands. `host.net` hosts, joins and sends messages between games. Project Settings and MCP edit translations. Build shows its progress and where it went. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Stream audio, mix buses and cook FLAC. Preview and script particles.
-Author and ship WGSL screen color via Scene Display or MCP.
+Author and ship WGSL screen color via Scene Display or MCP. Performance AA keeps the authored grade and effects.
 Preview models and materials in Assets. Profiler times frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces, pick component icons and orbit in Orthographic.
 Mesh Renderers have LODs and occlusion by opaque cube walls.

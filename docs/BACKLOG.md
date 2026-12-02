@@ -89,14 +89,14 @@ changes there small and merge often.
 Work reported done that the 2026-11-27 review found broken, unverified or
 undocumented.
 
-All ten Repair packages are complete.
+Repair is complete.
 
 ### UX lane
 
 The editor shell that Phase 1 built and the Phase 2 cutover removed, plus
 the gaps the user named in their own walkthrough.
 
-All UX packages are complete. The user finished the six-task walkthrough on 2026-11-29.
+UX is complete. The user finished its walkthrough on 2026-11-29.
 
 ### Play lane (Phase 4)
 
@@ -109,8 +109,7 @@ Phase 4 is complete.
 ### Phase 5A — Ship and scale
 
 P4-EXIT is complete. Within a lane, use the first open
-package whose dependencies are done. The package order and lane names are
-the reviewer's proposed implementation sequence.
+package whose dependencies are done. The reviewer proposed the sequence and lanes.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
@@ -119,18 +118,21 @@ the reviewer's proposed implementation sequence.
 
 ### Phase 5B — Production tools
 
-The user deferred physical Windows checks on 2026-11-30.
+Physical Windows checks are deferred.
 
-Claude owns Timeline, Tilemap and Water.
+Claude owns Tilemap and Water.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
 | [P5B-80](briefs/P5B-80.md) | Water: waves, sky reflection and a height for scripts | in progress — Opus helper, 2026-12-02 |
+| [RENDER-COMPARE-SDR](briefs/RENDER-COMPARE-SDR.md) | Compare two transforms in matched game scenes | open, research |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
+
+- **RENDER-QUALITY, RENDER-DISPLAY-LAB.** Performance AA preserves the authored look. Quantitative SDR reference.
 
 - **UX-EDITOR-FEEDBACK.** Orthographic orbit, Inspector cards, field alignment and AI activity.
 
