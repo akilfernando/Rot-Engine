@@ -47,7 +47,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Scrolling next: drag to scroll, a draggable bar, inertia, scroll position from Lua. Under 6 units of trailing padding the bar overlays the children's edge. The wheel was tested with injected events only.
 - UI layout next: a fixed row count and fill direction for grids, wrapping, flexible sizes, a group that fits its content, scroll views, per-child alignment.
 - Joint motors next (P5B-20 left out): position and spring drives, Ball joints, breakable joints. Scripts that set a motor velocity reversed in P5B-61; only files are converted. The joint's Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard.
-- Timeline next: editing keys while previewing, playing the preview in real time, a dope sheet, event parameters and marks on the preview slider, tracks for activation, audio and camera cuts, quaternion rotation, timeline assets. Deleting a tracked object drops its tracks without saying so; a Joint's connected body is not treated the same way.
+- Timeline next: editing keys while previewing, playing the preview in real time, a dope sheet, event parameters and marks on the preview slider, showing activation and cuts while scrubbing, animation clip tracks, quaternion rotation, timeline assets. P5B-67's sound was asserted, not heard; its sample was not run in editor Play.
 - Terrain next: drag painting, stamps on Edit → Undo, texture layers, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window.
 - Navigation next: ground under roofs and bridges, moving obstacles, repathing round a standing crowd, velocity-based avoidance, an edit-time bake, MCP path queries. The agent has no Height because one layer cannot use it.
 - Shortcuts are ignored while the editor window is unfocused (`workspace_shortcuts`), so injected Ctrl+Z and Delete on the hidden test window do nothing; use the rig in `component_dock.rs` tests or the menus. Shortcuts still do nothing while an Inspector control has focus.
@@ -130,14 +130,15 @@ Helpers implement these in their own worktrees; the coordinator closes them.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-66](briefs/P5B-66.md) | Terrain: paint texture layers | in progress — Opus helper, 2026-12-02 |
-| [P5B-67](briefs/P5B-67.md) | Timeline: activation, audio and camera cuts without a script | in progress — Opus helper, 2026-12-02 |
 | [P5B-68](briefs/P5B-68.md) | Editor scripts: a project's own Tools commands | in progress — Opus helper, 2026-12-02 |
+| [P5B-69](briefs/P5B-69.md) | Navigation: show walkable ground while editing | in progress — Opus helper, 2026-12-02 |
+| [P5B-70](briefs/P5B-70.md) | Material shaders: read every map and take named parameters | ready after P5B-66 |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
-- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization: 52. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Localization strings.csv: 64. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Terrain sculpting: 57.
+- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization: 52. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Localization strings.csv: 64. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Timeline activation, audio, camera cuts: 67. Terrain sculpting: 57.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),
