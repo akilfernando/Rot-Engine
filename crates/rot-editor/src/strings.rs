@@ -2091,7 +2091,7 @@ editor_text! {
     StartupNoButtons => "Add a saved Input Actions Button to the Startup Scene.",
     PlayerPage => "Player",
     EditCanvas => "Edit Canvas",
-    EditCanvasHint => "Select, move or resize Canvas elements. Arrow keys move 1 unit. Shift moves 10. Escape cancels or exits.",
+    EditCanvasHint => "Drag to move or resize. Arrows nudge 1 unit, Shift 10. Escape cancels or exits.",
     EditCanvasStopPlay => "Stop Play to edit the Canvas.",
     CanvasObjectLocked => "Unlock this object in the Hierarchy before editing it.",
     CanvasPrefabLinked => "Edit this Rect Transform in the prefab source.",
