@@ -1341,7 +1341,7 @@ impl ComponentDrawPlan {
         };
         for (slot, &owner) in self.draw_owners.iter().enumerate() {
             matrices.push(component_draw_matrix(
-                world[owner],
+                self.draw_world(slot, world[owner]),
                 &scene.objects[owner].id,
             )?);
             if has_skins {
@@ -1645,8 +1645,8 @@ mod tests {
         // The plane's corners land on the sprite's rectangle around the object.
         let world = scene.world_matrices_in(&hierarchy).unwrap();
         let matrix = plan.draw_world(0, world[0]);
-        let top_left = matrix.transform_point3(glam::DVec3::new(-5.0, 0.0, 5.0));
-        let bottom_right = matrix.transform_point3(glam::DVec3::new(5.0, 0.0, -5.0));
+        let top_left = matrix.transform_point3(glam::DVec3::new(-5.0, 0.0, -5.0));
+        let bottom_right = matrix.transform_point3(glam::DVec3::new(5.0, 0.0, 5.0));
         assert!(
             (top_left - glam::DVec3::new(0.0, 4.0, 3.0)).length() < 1e-9,
             "{top_left}"
@@ -1656,8 +1656,85 @@ mod tests {
             "{bottom_right}"
         );
         component_draw_matrix(matrix, "hero").unwrap();
+        // Every frame builder stands the sprite up: plain, with overrides
+        // that hide a mesh, and with overrides that do not.
+        let rotations = vec![DQuat::IDENTITY; scene.objects.len()];
+        let expected = component_draw_matrix(matrix, "hero").unwrap();
+        let plain = plan.build_frame(&scene, &world, &rotations).unwrap();
+        let mut hides = RuntimeVisualOverrides::default();
+        hides.meshes.insert(
+            "crate-mesh".into(),
+            MeshRuntimeOverride {
+                enabled: Some(false),
+                ..Default::default()
+            },
+        );
+        let hidden = plan
+            .build_frame_with_overrides(&scene, &hierarchy, &world, &rotations, &hides)
+            .unwrap();
+        let mut tints = RuntimeVisualOverrides::default();
+        tints.camera_fovs.insert("none".into(), 60.0);
+        let tinted = plan
+            .build_frame_with_overrides(&scene, &hierarchy, &world, &rotations, &tints)
+            .unwrap();
+        for (name, frame) in [("plain", &plain), ("hidden", &hidden), ("tinted", &tinted)] {
+            let matrices = frame.hierarchy().unwrap().matrices();
+            assert_eq!(matrices[0], expected, "{name}");
+        }
+        assert_eq!(
+            hidden.hierarchy().unwrap().matrices().len(),
+            1,
+            "the cube is hidden"
+        );
         // The scene's own materials are untouched.
         assert!(scene.materials.is_empty());
+    }
+
+    #[test]
+    fn the_sprites_sample_draws_two_blended_sprites_with_the_disc_in_front() {
+        let source = include_str!("../../../examples/content/sprites/overlap.scene.json");
+        let scene = ComponentScene::read_json(source.as_bytes()).unwrap();
+        let hierarchy = scene.validate().unwrap();
+        let indices = scene
+            .objects
+            .iter()
+            .enumerate()
+            .map(|(index, object)| (object.id.clone(), index))
+            .collect();
+        let plan = ComponentDrawPlan::new(&scene, &hierarchy, &indices, 1).unwrap();
+        let world = scene.world_matrices_in(&hierarchy).unwrap();
+        let rotations = vec![DQuat::IDENTITY; scene.objects.len()];
+        let frame = plan.build_frame(&scene, &world, &rotations).unwrap();
+        let draw = frame.scene();
+        let matrices = frame.hierarchy().unwrap().matrices();
+        // Each sprite is a Plane with its own unlit, blended, textured material.
+        let sprites: Vec<_> = draw
+            .objects
+            .iter()
+            .zip(matrices)
+            .map(|(object, matrix)| {
+                let material = &draw.materials[object.material.as_deref().unwrap()];
+                assert_eq!(object.primitive, Some(crate::Primitive::Plane));
+                assert_eq!(material.response, crate::MaterialResponse::Unlit);
+                assert_eq!(material.alpha_mode, crate::AlphaMode::Blend);
+                assert!(material.base_color_texture.is_some());
+                (object.id.as_str(), *matrix)
+            })
+            .collect();
+        assert_eq!(sprites.len(), 2);
+        let of = |id: &str| sprites.iter().find(|(found, _)| *found == id).unwrap().1;
+        let (frame_matrix, disc_matrix) = (of("frame"), of("disc"));
+        // They stand in XY facing +Z, and the disc is nearer a camera at +Z.
+        for matrix in [frame_matrix, disc_matrix] {
+            let normal = matrix.transform_vector3(glam::Vec3::Y);
+            assert!((normal - glam::Vec3::Z).length() < 1e-5, "{normal}");
+        }
+        assert!(disc_matrix.w_axis.z > frame_matrix.w_axis.z);
+        // The frame is 3 wide: the plane's 10 units become 3.
+        let width = frame_matrix.transform_vector3(glam::Vec3::X * 10.0);
+        assert!((width - glam::Vec3::X * 3.0).length() < 1e-5, "{width}");
+        // Its camera is orthographic.
+        assert!(source.contains("transform_orthographic"));
     }
 
     #[test]

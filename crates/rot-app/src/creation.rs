@@ -1591,6 +1591,69 @@ mod tests {
     }
 
     #[test]
+    fn a_sprite_texture_is_a_base_color_dependency() {
+        use rot_scene::{
+            component_scene::{ComponentInstance, ObjectNode},
+            sprite::SpriteRenderer,
+            Transform,
+        };
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("level")).unwrap()).unwrap();
+        let sprite = |id: &str, texture: Option<&str>| ObjectNode {
+            id: id.into(),
+            name: id.into(),
+            enabled: true,
+            parent: None,
+            tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
+            transform: Transform::default(),
+            components: vec![ComponentInstance {
+                id: format!("{id}-sprite"),
+                enabled: true,
+                kind: Component::SpriteRenderer(SpriteRenderer {
+                    texture: texture.map(Into::into),
+                    ..Default::default()
+                }),
+            }],
+        };
+        scene.objects = vec![sprite("hero", Some("hero-image")), sprite("block", None)];
+        let dependencies = DrawDependencies::from_components(&scene).unwrap();
+        assert_eq!(
+            dependencies.texture_roles,
+            [("hero-image".into(), TextureRole::BaseColor)].into(),
+            "a sprite without a texture adds none"
+        );
+        // The same image cannot also be a normal map.
+        scene.materials.insert(
+            "metal".into(),
+            OpaqueMaterial {
+                normal_texture: Some("hero-image".into()),
+                ..Default::default()
+            },
+        );
+        scene.objects.push(ObjectNode {
+            components: vec![ComponentInstance {
+                id: "mesh".into(),
+                enabled: true,
+                kind: Component::MeshRenderer {
+                    geometry: Geometry::Cube,
+                    tint: [1.0; 4],
+                    material: Some("metal".into()),
+                    lod_levels: Vec::new(),
+                },
+            }],
+            ..sprite("crate", None)
+        });
+        let error = DrawDependencies::from_components(&scene).err().unwrap();
+        assert!(
+            error
+                .contains("Sprite Renderer texture hero-image requires the Base Color import role"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn particle_textures_are_base_color_dependencies_for_disabled_systems_and_prefabs() {
         use rot_scene::{
             component_scene::{ComponentInstance, ObjectNode, RuntimePrefab},

@@ -108,6 +108,23 @@ sample its own image, directly or through another camera.
 4. Use **File → Save** to keep your scene changes. Keep the prefab's
    `.prefab` file and its `.rotmeta` file together.
 
+## Lay out a 2D scene with sprites
+
+1. Choose **Object → Sprite**. It makes an object with a **Sprite
+   Renderer**: a flat picture in the object's XY plane that is not lit and
+   is see-through wherever its texture is.
+2. In the **Inspector**, pick a **Texture** (any image imported as Base
+   Color) and set **Width** and **Height** in scene units. **Color**
+   tints it, and its alpha fades the whole sprite. **Flip X** and **Flip
+   Y** mirror it.
+3. Layer sprites with their Z position: a sprite nearer the camera draws
+   over one farther away.
+4. For a flat view, select the camera and set its view to orthographic;
+   its vertical size is the height of the scene it shows.
+
+The [sprites sample](../../examples/content/sprites/overlap.scene.json)
+has two overlapping sprites under an orthographic camera.
+
 ## Add a particle effect
 
 1. Select an object and choose **Add Component → Particle System** in the
