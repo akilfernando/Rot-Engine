@@ -25,7 +25,7 @@ enum ContextAction {
     File(FileAction),
     Reveal(PathBuf),
     CreateFolder(PathBuf),
-    CreateScript(PathBuf),
+    CreateScript(PathBuf, bool),
     CreateMaterial(PathBuf),
     OpenScript { id: String, source: PathBuf },
     Rename(PathBuf),
@@ -38,6 +38,7 @@ enum FileDialog {
     Script {
         parent: PathBuf,
         name: String,
+        visual: bool,
     },
     Material {
         parent: PathBuf,
@@ -304,11 +305,12 @@ impl Browser {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn open_new_script(&mut self, parent: PathBuf) {
+    pub(super) fn open_new_script(&mut self, parent: PathBuf, visual: bool) {
         self.open = true;
         self.start_file_dialog(FileDialog::Script {
             parent,
             name: String::new(),
+            visual,
         });
     }
 
@@ -457,19 +459,25 @@ impl Browser {
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
                 enum NameFormat {
-                    Script(PathBuf),
+                    Script(PathBuf, bool),
                     Material(PathBuf),
                 }
                 let name_format = match &dialog {
-                    FileDialog::Script { parent, .. } => Some(NameFormat::Script(parent.clone())),
+                    FileDialog::Script { parent, visual, .. } => {
+                        Some(NameFormat::Script(parent.clone(), *visual))
+                    }
                     FileDialog::Material { parent, .. } => {
                         Some(NameFormat::Material(parent.clone()))
                     }
                     _ => None,
                 };
                 let (heading, action, name) = match &mut dialog {
-                    FileDialog::Script { name, .. } => (
-                        Text::AssetCreateLuaScript.plain(),
+                    FileDialog::Script { name, visual, .. } => (
+                        if *visual {
+                            Text::AssetCreateVisualScript.plain()
+                        } else {
+                            Text::AssetCreateLuaScript.plain()
+                        },
                         Text::ComponentCreate.plain(),
                         Some(name),
                     ),
@@ -513,18 +521,20 @@ impl Browser {
                         }
                     }
                     let valid = match name_format {
-                        Some(NameFormat::Script(parent)) => match script_filename(name) {
-                            Ok(filename) => {
-                                ui.label(parent.join(filename).display().to_string());
-                                true
-                            }
-                            Err(error) => {
-                                if !name.trim().is_empty() {
-                                    ui.colored_label(ui.visuals().error_fg_color, error);
+                        Some(NameFormat::Script(parent, visual)) => {
+                            match script_filename(name, visual) {
+                                Ok(filename) => {
+                                    ui.label(parent.join(filename).display().to_string());
+                                    true
                                 }
-                                false
+                                Err(error) => {
+                                    if !name.trim().is_empty() {
+                                        ui.colored_label(ui.visuals().error_fg_color, error);
+                                    }
+                                    false
+                                }
                             }
-                        },
+                        }
                         Some(NameFormat::Material(parent)) => match material_filename(name) {
                             Ok(filename) => {
                                 ui.label(parent.join(filename).display().to_string());
@@ -563,9 +573,14 @@ impl Browser {
             return None;
         }
         let action = match dialog {
-            FileDialog::Script { parent, name } => FileAction::CreateScript {
+            FileDialog::Script {
+                parent,
+                name,
+                visual,
+            } => FileAction::CreateScript {
                 parent,
                 name: name.trim().to_owned(),
+                visual,
             },
             FileDialog::Material { parent, name } => FileAction::CreateMaterial {
                 parent,
@@ -640,7 +655,10 @@ impl Browser {
                 AssetKind::Mesh => "Mesh",
                 AssetKind::Texture => "Texture",
                 AssetKind::Sound => "Sound",
-                AssetKind::Script => crate::strings::Text::ComponentScript.plain(),
+                AssetKind::Script if rot_assets::visual_script::is_visual_script(&info.source) => {
+                    Text::AssetVisualScript.plain()
+                }
+                AssetKind::Script => Text::ComponentScript.plain(),
             };
             let mut row = AssetRow::new(&info.id, &info.source, kind, info.status.clone());
             row.thumbnail = Recipe::asset(assets, info);
@@ -802,6 +820,7 @@ impl Browser {
                         "obj" | "terrain" => "Mesh",
                         "wav" | "ogg" | "mp3" | "flac" => "Sound",
                         "lua" => Text::ComponentScript.plain(),
+                        "vscript" => Text::AssetVisualScript.plain(),
                         "glb" => "Model",
                         "prefab" => "Prefab",
                         "rotmeta" => Text::AssetImportSettings.plain(),
@@ -914,12 +933,14 @@ impl Browser {
             .iter()
             .enumerate()
             .filter(|(_, row)| {
-                self.type_filter.is_none_or(|kind| row.kind == kind.plain())
-                    && if query.is_empty() {
-                        row.folder == self.folder
-                    } else {
-                        row.searchable.contains(&query)
-                    }
+                self.type_filter.is_none_or(|kind| {
+                    row.kind == kind.plain()
+                        || kind == Text::ComponentScript && is_script_row(row.kind)
+                }) && if query.is_empty() {
+                    row.folder == self.folder
+                } else {
+                    row.searchable.contains(&query)
+                }
             })
             .map(|(index, _)| index)
             .collect();
@@ -1123,16 +1144,22 @@ impl Browser {
                                             Some(ContextAction::CreateFolder(folder.clone()));
                                         ui.close();
                                     }
-                                    if ui
-                                        .add_enabled(
-                                            folder.starts_with("Assets"),
-                                            egui::Button::new(Text::AssetNewLuaScript.plain()),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.context_action =
-                                            Some(ContextAction::CreateScript(folder.clone()));
-                                        ui.close();
+                                    for (label, visual) in [
+                                        (Text::AssetNewLuaScript, false),
+                                        (Text::AssetNewVisualScript, true),
+                                    ] {
+                                        if ui
+                                            .add_enabled(
+                                                folder.starts_with("Assets"),
+                                                egui::Button::new(label.plain()),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.context_action = Some(
+                                                ContextAction::CreateScript(folder.clone(), visual),
+                                            );
+                                            ui.close();
+                                        }
                                     }
                                     if ui
                                         .add_enabled(
@@ -1296,7 +1323,7 @@ impl Browser {
         }
         let kind = match row.kind {
             "Texture" => AssetKind::Texture,
-            kind if kind == Text::ComponentScript.plain() => AssetKind::Script,
+            kind if is_script_row(kind) => AssetKind::Script,
             _ => return None,
         };
         Some((&row.id, kind))
@@ -1456,7 +1483,7 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
             id: row.id.clone(),
         }))
     } else if row.registered
-        && row.kind == Text::ComponentScript.plain()
+        && is_script_row(row.kind)
         && ui
             .add_enabled(
                 can_move,
@@ -1530,6 +1557,11 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         ui.close();
     }
     action
+}
+
+/// Lua and Visual Script rows are both Script assets.
+fn is_script_row(kind: &str) -> bool {
+    kind == Text::ComponentScript.plain() || kind == Text::AssetVisualScript.plain()
 }
 
 fn folder_name(folder: &Path) -> &str {
@@ -1744,8 +1776,8 @@ impl ComponentWorkspace {
                 });
                 ctx.request_repaint();
             }
-            Some(ContextAction::CreateScript(parent)) => {
-                self.asset_browser.open_new_script(parent);
+            Some(ContextAction::CreateScript(parent, visual)) => {
+                self.asset_browser.open_new_script(parent, visual);
                 ctx.request_repaint();
             }
             Some(ContextAction::CreateMaterial(parent)) => {
@@ -2045,17 +2077,19 @@ mod tests {
             action, FileAction::CreateFolder { parent, name } if parent == Path::new("Assets") && name == "Props"
         ));
 
-        browser.open_new_script("Assets/Props".into());
+        browser.open_new_script("Assets/Props".into(), false);
         frame(&mut browser, Vec::new());
         frame(
             &mut browser,
             vec![egui::Event::Text("Rail Signal.lua".into())],
         );
         let (_, action) = frame(&mut browser, vec![press(egui::Key::Enter)]).unwrap();
-        assert!(matches!(action, FileAction::CreateScript { parent, name }
-            if parent == Path::new("Assets/Props") && name == "Rail Signal.lua"));
+        assert!(
+            matches!(action, FileAction::CreateScript { parent, name, visual: false }
+            if parent == Path::new("Assets/Props") && name == "Rail Signal.lua")
+        );
 
-        browser.open_new_script("Assets/Props".into());
+        browser.open_new_script("Assets/Props".into(), false);
         frame(&mut browser, Vec::new());
         assert!(frame(&mut browser, vec![press(egui::Key::Escape)]).is_none());
         assert!(!browser.file_dialog_open());
@@ -2223,6 +2257,29 @@ mod tests {
             assert_eq!(clicked, None);
             assert_eq!(paint(Some(egui::Key::Enter)).2, Some(row.id.as_str()));
         }
+    }
+
+    #[test]
+    fn visual_scripts_show_their_kind_and_match_the_script_filter() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir_all(root.join("Assets")).unwrap();
+        let mut store = rot_assets::AssetStore::open(root).unwrap();
+        for (id, source, bytes) in [
+            ("lua", "Assets/Gate.lua", &b"return {}"[..]),
+            ("visual", "Assets/Door.vscript", br#"{ "events": [] }"#),
+        ] {
+            fs::write(root.join(source), bytes).unwrap();
+            store.import(id, source).unwrap();
+        }
+        let mut browser = Browser::default();
+        browser.refresh(&store, Vec::new(), &[], &[], &[]);
+        let kind = |id: &str| browser.rows[browser.by_id[id]].kind;
+        assert_eq!(kind("visual"), "Visual Script");
+        assert_eq!(kind("lua"), "Script");
+        browser.type_filter = Some(Text::ComponentScript);
+        browser.filter();
+        assert_eq!(browser.visible.len(), 2);
     }
 
     #[test]

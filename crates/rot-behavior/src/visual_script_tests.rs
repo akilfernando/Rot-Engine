@@ -102,16 +102,25 @@ fn start_wait_then_set_enabled_acts_after_the_wait() {
     scene
         .objects
         .push(box_object("door", [0.0; 3], [0.5; 3], None));
+    scene
+        .objects
+        .push(box_object("lamp", [0.0, 3.0, 0.0], [0.5; 3], None));
     attach(
         &mut scene,
         "door",
-        r#"{ "events": [{ "on": "start", "actions": [{ "do": "move", "by": [0, 0, 3], "per_second": false }] },
+        r#"{ "variables": [{ "name": "lamp", "type": "object" }],
+          "events": [{ "on": "start", "actions": [{ "do": "move", "by": [0, 0, 3], "per_second": false }] },
           { "on": "start", "actions": [
             { "do": "move", "by": [1, 0, 0], "per_second": false },
             { "do": "wait", "seconds": 0.25 },
-            { "do": "set_enabled", "value": false }
+            { "do": "set_enabled", "value": false },
+            { "do": "set_enabled", "target": "lamp", "value": false }
         ] }] }"#,
-        BTreeMap::new(),
+        [(
+            "lamp".to_owned(),
+            PropertyValue::ObjectRef(Some("lamp".into())),
+        )]
+        .into(),
     );
     let mut engine = Engine::new(Limits {
         fixed_dt: 0.1,
@@ -126,6 +135,12 @@ fn start_wait_then_set_enabled_acts_after_the_wait() {
         assert_eq!(runtime.object_enabled("door"), Some(true));
     }
     engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.object_enabled("door"), Some(false));
+    assert_eq!(runtime.object_enabled("lamp"), Some(false));
+    for _ in 0..3 {
+        engine.step(&mut runtime).unwrap();
+    }
+    assert_eq!(runtime.object_enabled("lamp"), Some(false));
     assert_eq!(runtime.object_enabled("door"), Some(false));
 }
 

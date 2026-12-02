@@ -1,0 +1,11 @@
+{
+  "variables": [
+    { "name": "speed", "value": 90 }
+  ],
+  "events": [
+    {
+      "on": "update",
+      "actions": [{ "do": "rotate", "by": [0, { "var": "speed" }, 0] }]
+    }
+  ]
+}
