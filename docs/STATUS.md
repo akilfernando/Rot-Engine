@@ -23,7 +23,7 @@ Create HDR scenes. Edit prefabs in isolation and update every linked instance wi
 Multi-edit Point and Spot Lights. Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
-Play imported animations. Export Windows and Linux builds.
+Layer a gesture over locomotion. Export for Windows and Linux.
 Scene identifies the active AI app. Undo History attributes edits.
 `rot_tools` has [Lua](LUA-API.md) and component docs. Help → Documentation
 opens the [guide](guide/README.md).
@@ -44,7 +44,7 @@ Set export name, version, icon, window and anti-aliasing. Games open into the au
 
 ## Checked through 2026-12-01
 
-- The 50,000-object scene ran at 90–99 fps with 15.1 ms editor work p95.
+- 50,000 objects ran at 90–99 fps, 15.1 ms editor work p95.
 - 1,052 Rust and 28 Python checks. Split cameras passed in the Linux editor,
   relocated builds and hosted Windows. Vulkan passed 21 probes.
 - Linux and hosted Windows passed multi-app MCP and relocated saves.
@@ -53,17 +53,16 @@ Set export name, version, icon, window and anti-aliasing. Games open into the au
 - Physics keyboard, Undo and MCP passed. Relocated Canopy collected all 30 coins.
   Physics timings stayed within 1% of baseline.
 
-## Checked on 2026-12-02
+## Checked on 2026-12-02 and 03
 
-- [Shutter Puzzle](../examples/content/shutter-puzzle/README.md) matched in Play and a relocated game at four ticks after an MCP edit. Native draft Undo/Redo and save/reopen passed.
+- [Runner Wave](../examples/content/runner-wave/README.md) matched raw glTF at six ticks in Play and a relocated build. Gestures added 0.092 ms p95 across 64 rigs.
+- Shutter Puzzle matched in Play and Build at four ticks after an MCP edit. Native Undo/Redo and reopen passed.
 
 - Linux editor and MCP painted foliage with shared Undo. The saved grove ran in Play and a relocated build. A 50,000-shrub stand used one draw. Vulkan passed 23 probes.
 
 ## Checked on 2026-11-29
 
-- A real Codex client authored a two-scene game. It loaded and reloaded the second
-  scene with its nested globals intact in both editor Play and a relocated build.
-  Stop returned to the original editing scene with an unsaved change intact.
+- Codex authored two scenes. Nested globals survived loads in Play and a relocated build. Stop restored unsaved edits.
 - Native player recordings confirmed stereo direction, distance, pitch, volume,
   pause, stop, the 64-voice limit and silent stepping. Inspector Preview produced stereo PCM.
 - A virtual gamepad navigated a grid, skipped a disabled button and activated once.
