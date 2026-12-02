@@ -3368,6 +3368,7 @@ impl ComponentWorkspace {
         self.navigation.enabled = !blocked && !self.viewport_edit_active();
         let mut tool = None;
         let mut show_scene_icons = self.workspace.prefs.show_scene_icons;
+        self.navigation.flat_view = self.workspace.prefs.scene_2d;
         let mut animate_materials = self.animate_materials.is_some();
         // Material shaders see this view's own clock while editing with the
         // box ticked, and the game clock in Play. Repaint only when there is
@@ -3423,6 +3424,11 @@ impl ComponentWorkspace {
         );
         if animate_materials != self.animate_materials.is_some() {
             self.animate_materials = animate_materials.then(std::time::Instant::now);
+        }
+        if self.navigation.flat_view != self.workspace.prefs.scene_2d {
+            self.workspace.prefs.scene_2d = self.navigation.flat_view;
+            self.workspace.changed();
+            self.workspace.flush();
         }
         if show_scene_icons != self.workspace.prefs.show_scene_icons {
             self.workspace.prefs.show_scene_icons = show_scene_icons;

@@ -567,6 +567,7 @@ fn player_view_camera(view: rot_scene::ResolvedPlayerView) -> Camera {
         pitch: view.pitch,
         distance: view.distance,
         orthographic: false,
+        flat: false,
     }
 }
 
@@ -951,6 +952,9 @@ pub struct ViewportWording {
     pub shading_hint: &'static str,
     pub shading_labels: [&'static str; 11],
     pub stats: &'static str,
+    /// The 2D toggle on the view bar, and its tooltip.
+    pub flat: &'static str,
+    pub flat_hint: &'static str,
     pub colliders: &'static str,
     pub view_options: &'static str,
     pub stats_hint: &'static str,
@@ -991,6 +995,8 @@ static DEFAULT_VIEWPORT_WORDING: ViewportWording = ViewportWording {
         "Cascades",
     ],
     stats: "Stats",
+    flat: "2D",
+    flat_hint: "Hold the view flat along Z: no orbit or look; pan and zoom work.",
     colliders: "Colliders",
     view_options: "View Options",
     stats_hint: "Show frame time, FPS, draw calls and triangles.",
@@ -1064,6 +1070,9 @@ pub struct NavigationOptions {
     /// Use the committed scene player view without replacing editor navigation.
     pub player_view: bool,
     pub toggle_projection: bool,
+    /// The 2D toggle: the Front view is held flat. Turning it on snaps to
+    /// Front, turning it off returns to the free perspective view.
+    pub flat_view: bool,
     pub view_preset: Option<ViewPreset>,
     /// An optional frontend command in the Scene view's preset menu.
     pub capture_camera_label: Option<&'static str>,
@@ -1113,6 +1122,7 @@ impl Default for NavigationOptions {
             camera: None,
             player_view: false,
             toggle_projection: false,
+            flat_view: false,
             view_preset: None,
             capture_camera_label: None,
             capture_camera_requested: false,
@@ -1139,6 +1149,8 @@ struct Camera {
     pitch: f32,
     distance: f32,
     orthographic: bool,
+    /// The 2D view: orbit and look do nothing; pan and zoom still move.
+    flat: bool,
 }
 impl Default for Camera {
     fn default() -> Self {
@@ -1148,6 +1160,7 @@ impl Default for Camera {
             pitch: 0.45,
             distance: 8.0,
             orthographic: false,
+            flat: false,
         }
     }
 }
@@ -1251,6 +1264,7 @@ impl Camera {
             pitch: state.pitch,
             distance: state.distance,
             orthographic: state.orthographic,
+            flat: false,
         }
     }
     fn direction(self) -> Vec3 {
@@ -1320,11 +1334,17 @@ impl Camera {
     }
     /// Orbit around the pivot (Unity's Alt+left-drag).
     fn orbit(&mut self, delta: egui::Vec2) {
+        if self.flat {
+            return;
+        }
         self.leave_axis_view();
         self.navigate(delta, false, 4.0, 1.0);
     }
     /// Turn the camera in place, keeping the eye fixed (Unity's right-drag).
     fn look(&mut self, delta: egui::Vec2) {
+        if self.flat {
+            return;
+        }
         self.leave_axis_view();
         let eye = self.target + self.direction() * self.distance;
         self.navigate(delta, false, 4.0, 1.0);
@@ -1333,6 +1353,12 @@ impl Camera {
     /// Zoom by a factor of the pivot distance; positive `amount` moves closer.
     fn zoom(&mut self, amount: f32) {
         self.distance = (self.distance * (-amount).exp()).clamp(0.01, 1.0e7);
+    }
+    /// Holds the 2D view whatever moved the camera this frame.
+    fn keep_flat(&mut self) {
+        if self.flat {
+            self.set_preset(ViewPreset::Front);
+        }
     }
     /// An axis view snapped from the orientation gizmo is orthographic; turning
     /// away from it returns to perspective, as in Unity.
@@ -1788,6 +1814,23 @@ pub fn allocate_viewport_with_menus(
             camera.set_preset(preset);
         }
     }
+    if !navigation.player_view {
+        let flat_id = camera_id.with("flat-view");
+        let was_flat = ui
+            .ctx()
+            .data_mut(|data| data.get_temp::<bool>(flat_id))
+            .unwrap_or(false);
+        if navigation.flat_view != was_flat {
+            camera.set_preset(if navigation.flat_view {
+                ViewPreset::Front
+            } else {
+                ViewPreset::Free
+            });
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(flat_id, navigation.flat_view));
+        }
+        camera.flat = navigation.flat_view;
+    }
     navigation.toggle_projection = false;
     navigation.reset = false;
     navigation.frame_selected = false;
@@ -2018,6 +2061,17 @@ pub fn allocate_viewport_with_menus(
                 .clicked()
             {
                 navigation.show_stats = !navigation.show_stats;
+            }
+            if ui
+                .add_enabled(
+                    navigation_enabled,
+                    egui::Button::selectable(navigation.flat_view, wording.flat)
+                        .frame_when_inactive(true),
+                )
+                .on_hover_text(wording.flat_hint)
+                .clicked()
+            {
+                navigation.flat_view = !navigation.flat_view;
             }
             if let Some(menus) = &mut menus {
                 (menus.extra)(ui);
@@ -2706,6 +2760,7 @@ fn render_draw_scene(
             }
         }
     }
+    camera.keep_flat();
     let ((view, projection, gizmo_projection), camera_eye_mode) = if let Some(camera) = player_view
     {
         fit_error = None;
@@ -6905,6 +6960,70 @@ mod tests {
         assert_eq!(navigation.shading_mode, ShadingMode::Clusters);
     }
 
+    #[test]
+    fn flat_view_ignores_orbit_and_look_but_still_pans_and_zooms() {
+        let mut camera = Camera::default();
+        camera.set_preset(ViewPreset::Front);
+        camera.flat = true;
+        let held = camera;
+        camera.orbit(egui::vec2(40.0, 25.0));
+        camera.look(egui::vec2(-30.0, 12.0));
+        assert_eq!((camera.yaw, camera.pitch), (held.yaw, held.pitch));
+        assert!(camera.orthographic, "orbit must not leave the axis view");
+        assert_eq!(camera.target, held.target);
+        camera.navigate(egui::vec2(20.0, 10.0), true, 4.0, 600.0);
+        assert_ne!(camera.target, held.target, "pan still moves");
+        assert_eq!(camera.target.z, held.target.z);
+        camera.zoom(0.5);
+        assert!(camera.distance < held.distance, "zoom still works");
+        let mut free = held;
+        free.flat = false;
+        free.orbit(egui::vec2(40.0, 25.0));
+        assert_ne!(free.yaw, held.yaw, "the same orbit turns a free camera");
+    }
+
+    #[test]
+    fn the_2d_toggle_snaps_to_front_and_off_returns_to_the_free_view() {
+        let scene = Scene::demo();
+        let meshes = BTreeMap::new();
+        let ctx = egui::Context::default();
+        let mut navigation = NavigationOptions::default();
+        let frame = |navigation: &mut NavigationOptions| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800.0, 600.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    viewport_with_navigation(ui, &scene, &[], &meshes, navigation);
+                },
+            );
+            output.textures_delta.clear();
+        };
+        frame(&mut navigation);
+        let free = navigation.camera.unwrap();
+        assert!(!free.orthographic);
+        navigation.flat_view = true;
+        frame(&mut navigation);
+        let flat = navigation.camera.unwrap();
+        assert!(flat.orthographic);
+        assert_eq!((flat.yaw, flat.pitch), (0.0, 0.0));
+        // A preset command cannot leave the plane while it is on.
+        navigation.view_preset = Some(ViewPreset::Isometric);
+        frame(&mut navigation);
+        let held = navigation.camera.unwrap();
+        assert_eq!((held.yaw, held.pitch), (0.0, 0.0));
+        navigation.flat_view = false;
+        frame(&mut navigation);
+        let back = navigation.camera.unwrap();
+        assert!(!back.orthographic);
+        assert_eq!((back.yaw, back.pitch), (free.yaw, free.pitch));
+    }
+
     // Unique UI contract: navigation options frame exact selected content,
     // pan without rotating and gate RMB flight on frontend text/focus ownership.
     #[test]
@@ -7270,6 +7389,7 @@ mod tests {
             pitch: 0.0,
             distance: 6.0,
             orthographic: false,
+            flat: false,
         };
         let (view, projection, gizmo_projection) = camera.matrices(1.4);
         for (depth, gpu_z, gizmo_z) in [
@@ -7519,6 +7639,7 @@ mod tests {
                 pitch: 0.0,
                 distance: 6.0,
                 orthographic: true,
+                flat: false,
             };
             let (view, projection, _) = camera.matrices(1.6);
             let vp = projection * view;
@@ -7625,6 +7746,7 @@ mod tests {
                     pitch: 0.0,
                     distance: 6.0,
                     orthographic,
+                    flat: false,
                 };
                 let (view, projection, _) = camera.matrices(1.6);
                 let vp = projection * view;
