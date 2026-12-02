@@ -467,7 +467,7 @@ impl NetDriver {
     }
 
     /// Sends a client's frame to the host once it has been welcomed.
-    fn to_host(&mut self, wire: &Wire) {
+    fn send_to_host(&mut self, wire: &Wire) {
         let Role::Client(client) = &mut self.role else {
             return;
         };
@@ -484,7 +484,7 @@ impl NetDriver {
     fn send(&mut self, to: Option<u32>, name: String, data: Json) {
         match &mut self.role {
             Role::Offline => {}
-            Role::Client(_) => self.to_host(&Wire::Msg {
+            Role::Client(_) => self.send_to_host(&Wire::Msg {
                 from: None,
                 to,
                 name,
@@ -515,7 +515,7 @@ impl NetDriver {
     fn sync(&mut self, tick: u64, objects: &[SyncPose]) {
         match &mut self.role {
             Role::Offline => {}
-            Role::Client(_) => self.to_host(&sync_wire(None, tick, objects)),
+            Role::Client(_) => self.send_to_host(&sync_wire(None, tick, objects)),
             Role::Host(host) => {
                 broadcast(
                     host,
@@ -541,7 +541,7 @@ impl NetDriver {
     fn spawn(&mut self, object: String, asset: String, pose: Transform) {
         match &mut self.role {
             Role::Offline => {}
-            Role::Client(_) => self.to_host(&spawn_wire(None, object, asset, &pose)),
+            Role::Client(_) => self.send_to_host(&spawn_wire(None, object, asset, &pose)),
             Role::Host(host) => {
                 if host.spawned.len() >= MAX_TRACKED_SPAWNED || host.spawned.contains_key(&object) {
                     return;
@@ -566,7 +566,7 @@ impl NetDriver {
     fn despawn(&mut self, object: String) {
         match &mut self.role {
             Role::Offline => {}
-            Role::Client(_) => self.to_host(&Wire::Despawn { from: None, object }),
+            Role::Client(_) => self.send_to_host(&Wire::Despawn { from: None, object }),
             Role::Host(host) => {
                 if host.spawned.remove(&object).is_some() {
                     let wire = Wire::Despawn {
