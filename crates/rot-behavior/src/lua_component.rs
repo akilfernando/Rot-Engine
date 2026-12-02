@@ -790,6 +790,28 @@ fn build_host_table(
         })?,
     )?;
     audio.raw_set(
+        "set_bus_echo",
+        lua.create_function(|lua, (name, value): (LuaString, Value)| {
+            let name = name.to_str()?;
+            let amount = match value {
+                Value::Integer(value) => value as f64,
+                Value::Number(value) => value,
+                _ => return Err(mlua::Error::runtime("Audio bus echo must be a number")),
+            };
+            current_callback(lua)?
+                .scene
+                .set_bus_echo(name.as_ref(), amount)
+        })?,
+    )?;
+    audio.raw_set(
+        "bus_echo",
+        lua.create_function(|lua, name: LuaString| {
+            current_callback(lua)?
+                .scene
+                .bus_echo(name.to_str()?.as_ref())
+        })?,
+    )?;
+    audio.raw_set(
         "set_bus_low_pass",
         lua.create_function(|lua, (name, value): (LuaString, Value)| {
             let name = name.to_str()?;

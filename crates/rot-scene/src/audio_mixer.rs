@@ -21,6 +21,9 @@ pub struct AudioBus {
     /// Share of the bus that is reverberated, 0 to 1. 0 is no reverb.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub reverb: f32,
+    /// Share of the bus that is echoed, 0 to 1. 0 is no echo.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub echo: f32,
 }
 
 fn is_zero(value: &f32) -> bool {
@@ -58,6 +61,7 @@ impl Default for AudioMixerSettings {
             volume: 1.0,
             low_pass_hz: None,
             reverb: 0.0,
+            echo: 0.0,
         })
         .collect();
         Self { buses }
@@ -113,6 +117,17 @@ impl AudioMixerSettings {
                     "Master cannot have reverb; add it to the other buses.".into(),
                 ));
             }
+            if !(0.0..=1.0).contains(&bus.echo) {
+                return Err(SceneError::Invalid(format!(
+                    "Audio bus {:?} echo must be between 0 and 1.",
+                    bus.name
+                )));
+            }
+            if bus.echo > 0.0 && bus.id == MASTER_BUS {
+                return Err(SceneError::Invalid(
+                    "Master cannot have an echo; add it to the other buses.".into(),
+                ));
+            }
             if !(0.0..=1.0).contains(&bus.volume) {
                 return Err(SceneError::Invalid(format!(
                     "Audio bus {:?} volume must be between 0 and 1.",
@@ -140,6 +155,40 @@ impl AudioMixerSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn echo_is_left_out_at_zero_ranged_and_not_for_master() {
+        let defaults = AudioMixerSettings::default();
+        assert!(!serde_json::to_string(&defaults).unwrap().contains("echo"));
+        // A file from before the echo existed reads as none.
+        let old = r#"{"buses":[{"id":"master","name":"Master","volume":1.0},
+            {"id":"sfx","name":"SFX","volume":0.5,"reverb":0.25}]}"#;
+        let read: AudioMixerSettings = serde_json::from_str(old).unwrap();
+        assert_eq!((read.buses[1].echo, read.buses[1].reverb), (0.0, 0.25));
+        let with = |bus: usize, amount| {
+            let mut settings = defaults.clone();
+            settings.buses[bus].echo = amount;
+            settings
+        };
+        for amount in [0.0, 0.35, 1.0] {
+            let settings = with(1, amount);
+            settings.validate().unwrap();
+            let text = serde_json::to_string(&settings).unwrap();
+            assert_eq!(text.contains("echo"), amount > 0.0);
+            assert_eq!(
+                serde_json::from_str::<AudioMixerSettings>(&text).unwrap(),
+                settings
+            );
+        }
+        for amount in [-0.1, 1.01, f32::NAN, f32::INFINITY] {
+            assert!(with(1, amount).validate().is_err(), "{amount}");
+        }
+        assert!(with(0, 0.5)
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("Master cannot have an echo"));
+    }
 
     #[test]
     fn reverb_is_left_out_at_zero_ranged_and_not_for_master() {

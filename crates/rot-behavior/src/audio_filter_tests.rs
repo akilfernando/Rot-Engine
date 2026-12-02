@@ -184,6 +184,78 @@ return {
     );
 }
 
+fn echo(runtime: &Runtime, bus: &str) -> f32 {
+    runtime
+        .audio_mixer()
+        .settings
+        .buses
+        .iter()
+        .find(|entry| entry.id == bus)
+        .unwrap()
+        .echo
+}
+
+#[test]
+fn a_script_sets_and_reads_a_bus_echo() {
+    let scene = scene_with(
+        r#"local ticks = 0
+return {
+    on_update = function(o, props, dt, host)
+        ticks = ticks + 1
+        if ticks == 1 then
+            assert(host.audio.bus_echo("SFX") == 0)
+            host.audio.set_bus_echo("SFX", 0.5)
+            assert(host.audio.bus_echo("SFX") == 0, "committed after the tick")
+        elseif ticks == 2 then
+            assert(host.audio.bus_echo("SFX") == 0.5)
+            host.audio.set_bus_echo("SFX", 0)
+            host.audio.set_bus_reverb("SFX", 0.25)
+        end
+    end,
+}"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!((echo(&runtime, "sfx"), echo(&runtime, "music")), (0.5, 0.0));
+    assert_eq!(reverb(&runtime, "sfx"), 0.0, "the echo is its own setting");
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(
+        (echo(&runtime, "sfx"), reverb(&runtime, "sfx")),
+        (0.0, 0.25),
+        "both effects in one tick"
+    );
+}
+
+#[test]
+fn bad_echo_requests_fail_and_a_failed_tick_changes_nothing() {
+    for (call, reason) in [
+        ("host.audio.set_bus_echo('SFX', -0.1)", "between 0 and 1"),
+        ("host.audio.set_bus_echo('SFX', 1.5)", "between 0 and 1"),
+        ("host.audio.set_bus_echo('SFX', 0 / 0)", "between 0 and 1"),
+        ("host.audio.set_bus_echo('SFX', nil)", "must be a number"),
+        ("host.audio.set_bus_echo('sfx', 0.5)", "Unknown audio bus"),
+        (
+            "host.audio.set_bus_echo('Master', 0.5)",
+            "Master cannot have an echo",
+        ),
+        ("host.audio.bus_echo('Drums')", "Unknown audio bus"),
+        (
+            "host.audio.set_bus_echo('SFX', 0.5) error('later')",
+            "later",
+        ),
+    ] {
+        let scene = scene_with(&format!(
+            "return {{ on_update = function(o, props, dt, host) {call} end }}"
+        ));
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let error = engine.step(&mut runtime).unwrap_err();
+        assert!(error.message.contains(reason), "{call}: {}", error.message);
+        assert_eq!(echo(&runtime, "sfx"), 0.0, "{call}");
+    }
+}
+
 #[test]
 fn bad_reverb_requests_fail_and_a_failed_tick_changes_nothing() {
     for (call, reason) in [
