@@ -104,6 +104,7 @@ Claude owns Tilemap, editor script arguments and networked spawns.
 | [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
 | [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
+| [P5B-MATERIAL-GRAPH](briefs/P5B-MATERIAL-GRAPH.md) | Wire a moving surface material without writing WGSL | open — Codex Shaders |
 
 - **Phase 6 — High end and reach.**
 
