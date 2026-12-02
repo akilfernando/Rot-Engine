@@ -1093,6 +1093,50 @@ mod tests {
         assert_eq!(changed, 1, "only the sample under the brush moved");
         let corner = store.mesh_snapshots()[id].vertices[4].position;
         assert!((corner[1] - 3.0).abs() < 1e-3, "{corner:?}");
+
+        // terrain_sculpt paints layer 2 onto that one sample; the heights stay.
+        let lowered_bytes = file();
+        for (edit, what) in [
+            (
+                Box::new(|args: &mut Value| args["layer"] = json!(1)) as Box<dyn Fn(&mut Value)>,
+                "a layer for lower",
+            ),
+            (
+                Box::new(|args: &mut Value| {
+                    args["mode"] = json!("paint");
+                    args["strength"] = json!(1);
+                    args["layer"] = json!(4);
+                }),
+                "layer 4",
+            ),
+        ] {
+            let refused = sculpt(&mut editor, &*edit);
+            assert_eq!(
+                refused["error"]["code"], "invalid_arguments",
+                "{what}: {refused}"
+            );
+            assert_eq!(file(), lowered_bytes, "{what} changed the file");
+        }
+        let painted = sculpt(&mut editor, &|args| {
+            args["mode"] = json!("paint");
+            args["strength"] = json!(1);
+            args["layer"] = json!(2);
+        });
+        assert_eq!(painted["ok"], true, "{painted}");
+        let layered = rot_assets::Terrain::parse(&file()).unwrap();
+        assert_eq!(layered.heights, after.heights);
+        let weights = layered.weights.expect("the file now holds weights");
+        assert_eq!(weights[4], [0, 255, 0]);
+        assert!(
+            weights
+                .iter()
+                .enumerate()
+                .all(|(index, share)| index == 4 || *share == [0; 3]),
+            "{weights:?}"
+        );
+        let store = editor.assets.as_ref().unwrap();
+        let colors = store.mesh_snapshots()[id].colors.clone().expect("colours");
+        assert_eq!(colors[4], [0, u16::MAX, 0, u16::MAX]);
     }
 
     #[test]

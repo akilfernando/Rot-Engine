@@ -493,6 +493,15 @@ mod tests {
         tool.mode = TerrainBrushMode::Smooth;
         assert_eq!(tool.brush([0.0, 0.0], false).strength, 0.25);
         assert!(tool.brush([0.0, 0.0], false).validate().is_ok());
+        // Paint brushes the chosen layer with the blend; Shift changes nothing.
+        tool.mode = TerrainBrushMode::Paint { layer: 0 };
+        tool.layer = 2;
+        let paint = tool.brush([0.0, 0.0], true);
+        assert_eq!(
+            (paint.mode, paint.strength),
+            (TerrainBrushMode::Paint { layer: 2 }, 0.25)
+        );
+        assert!(paint.validate().is_ok());
     }
 
     #[test]
