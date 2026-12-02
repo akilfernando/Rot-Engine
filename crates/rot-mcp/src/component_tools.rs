@@ -60,6 +60,7 @@ fn animator_state_machine_schema() -> Value {
 pub(super) fn list() -> [Value; 2] {
     let id = json!({"type":"string","minLength":1,"maxLength":128});
     let offset = json!({"type":"string","pattern":"^(0|[1-9][0-9]*)$"});
+    let endpoint = json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}});
     let mut component = json!({
         "type":"object",
         "required":["id","enabled","type"],
@@ -93,6 +94,10 @@ pub(super) fn list() -> [Value; 2] {
             "kind":{"type":["object","string"]}
         }
     });
+    component["properties"]["start"] = endpoint.clone();
+    component["properties"]["end"] = endpoint;
+    component["properties"]["bidirectional"] = json!({"type":"boolean"});
+    component["properties"]["arc_height"] = json!({"type":"number","minimum":0});
     component["properties"]["entry"] = json!({
         "type":"string","minLength":1,"maxLength":128,
         "description":"AI Controller entry state ID. Defaults to idle."
@@ -781,6 +786,28 @@ mod tests {
                 "distance":4,"vertical_fov_degrees":45
             }))
         ));
+    }
+
+    #[test]
+    fn navigation_link_schema_matches_the_typed_edit() {
+        let tools = list();
+        let fields = &tools[1]["inputSchema"]["properties"]["edits"]["items"]["oneOf"][0]
+            ["properties"]["component"]["properties"];
+        assert!(fields["type"]["enum"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("nav_link")));
+        assert_eq!(fields["start"]["minItems"], 3);
+        assert_eq!(fields["end"]["maxItems"], 3);
+        assert_eq!(fields["bidirectional"]["type"], "boolean");
+        assert_eq!(fields["arc_height"]["minimum"], 0);
+        let mut edit = json!({"expected_session_token":"scene","expected_revision":"0","edits":[
+            {"operation":"add","object_id":"bridge","component":{"id":"crossing","enabled":true,"type":"nav_link",
+                "start":[-2,0,0],"end":[2,0,0],"bidirectional":true,"arc_height":1}}
+        ]});
+        assert!(valid("scene_components_edit", &edit));
+        edit["edits"][0]["component"]["start"] = json!([-2, 0]);
+        assert!(!valid("scene_components_edit", &edit));
     }
 
     #[test]

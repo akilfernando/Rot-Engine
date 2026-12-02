@@ -1287,7 +1287,15 @@ fn listed() -> Value {
             component["lod_levels"] = json!({"type":"array","items":{"type":"object"}});
             component["placements"] = json!({"type":"array"});
             component["states"] = json!({"type":"array"});
-            component.as_object_mut().unwrap().remove("start_playback");
+            for field in [
+                "start_playback",
+                "start",
+                "end",
+                "bidirectional",
+                "arc_height",
+            ] {
+                component.as_object_mut().unwrap().remove(field);
+            }
             // The list of component types grows with the engine; the tool
             // list names where to read it instead of repeating it.
             component["type"] = json!({"type":"string","description":"rot_tools describe topic:components lists the types."});

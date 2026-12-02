@@ -64,6 +64,13 @@ impl NavOverlay {
         self.shown.as_ref().map(|(_, preview)| preview)
     }
 
+    pub(super) fn current(&self, key: Key) -> Option<&WalkablePreview> {
+        self.shown
+            .as_ref()
+            .filter(|(baked, _)| *baked == key)
+            .map(|(_, preview)| preview)
+    }
+
     /// Cancel any bake and start no other.
     pub(super) fn stop(&mut self) {
         self.job = None;
@@ -163,14 +170,24 @@ fn spawn_bake(
 }
 
 impl ComponentWorkspace {
-    /// Keep the edit-mode Walkable Ground outline current. Does nothing
-    /// unless the box is ticked while editing.
+    /// Bake while editing a selected crossing or showing Walkable Ground.
     pub(in crate::scene_editor::component_workspace) fn walkable_ground_frame(
         &mut self,
         ctx: &egui::Context,
         editing: bool,
     ) {
-        let active = editing && self.physics_debug.walkable;
+        let selected_crossing = self
+            .selected_index
+            .and_then(|owner| self.session.scene().objects.get(owner))
+            .is_some_and(|owner| {
+                owner.components.iter().any(|component| {
+                    matches!(
+                        component.kind,
+                        rot_scene::component_scene::Component::NavLink(_)
+                    )
+                })
+            });
+        let active = editing && (self.physics_debug.walkable || selected_crossing);
         // Hidden while a drag or scrub shows a pose the scene does not have yet.
         self.physics_debug.preview_visible = active && !self.authored_edit_pending();
         if !active {
@@ -209,7 +226,7 @@ mod tests {
     fn outline(edges: usize) -> WalkablePreview {
         WalkablePreview {
             segments: vec![[[0.0; 3], [1.0, 0.0, 0.0]]; edges],
-            truncated: false,
+            ..Default::default()
         }
     }
 

@@ -811,6 +811,7 @@ pub fn project_editor_with_world(
                 | Component::UiSlider(_)
                 | Component::UiToggle(_)
                 | Component::UiInputField(_)
+                | Component::NavLink(_)
                 | Component::NavAgent(_)
                 | Component::AiController(_)
                 | Component::NetSync(_)
