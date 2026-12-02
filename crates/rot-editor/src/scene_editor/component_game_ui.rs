@@ -905,6 +905,28 @@ pub(in crate::scene_editor) fn slider_fields(ui: &mut egui::Ui, value: &mut UiSl
     }
 }
 
+pub(in crate::scene_editor) fn sprite_fields(
+    ui: &mut egui::Ui,
+    value: &mut rot_scene::sprite::SpriteRenderer,
+    assets: Option<&AssetStore>,
+) {
+    texture_field(ui, &mut value.texture, assets, false);
+    color(ui, Text::UiColor, &mut value.color);
+    let limit = rot_scene::sprite::SpriteRenderer::MAX_SIZE;
+    let [width, height] = &mut value.size;
+    for (label, side) in [(Text::UiWidth, width), (Text::UiHeight, height)] {
+        number(ui, label, side, 0.05, 0.01..=limit);
+    }
+    for (label, flip) in [
+        (Text::SpriteFlipX, &mut value.flip_x),
+        (Text::SpriteFlipY, &mut value.flip_y),
+    ] {
+        if ui.checkbox(flip, label.plain()).changed() {
+            component_field::note(ui, label);
+        }
+    }
+}
+
 fn image_values(ui: &mut egui::Ui, value: &mut UiImage) {
     color(ui, Text::UiColor, &mut value.color);
     number(ui, Text::UiFill, &mut value.fill, 0.01, 0.0..=1.0);

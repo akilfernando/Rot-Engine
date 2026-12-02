@@ -465,6 +465,9 @@ impl DrawDependencies {
                 Component::ParticleSystem(system) => {
                     system.texture.as_ref().map(|id| (id, "Particle System"))
                 }
+                Component::SpriteRenderer(sprite) => {
+                    sprite.texture.as_ref().map(|id| (id, "Sprite Renderer"))
+                }
                 _ => None,
             })
             .chain(scene.sky_image.iter().map(|image| (&image.texture, "Sky")))

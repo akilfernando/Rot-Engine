@@ -649,6 +649,8 @@ struct PlannedCameraOutput {
 pub struct ComponentDrawPlan {
     base_scene: Arc<Scene>,
     draw_owners: Vec<usize>,
+    /// A draw's own matrix under its owner's, such as a sprite's rectangle.
+    draw_locals: Vec<Option<DMat4>>,
     draw_component_ids: Vec<String>,
     draw_skins: Vec<Option<usize>>,
     lod_rows: MeshLodRows,
@@ -746,6 +748,7 @@ impl ComponentDrawPlan {
         let mut cameras = BTreeMap::new();
         let mut has_camera_outputs = false;
         let mut draw_owners = Vec::new();
+        let mut draw_locals = Vec::new();
         let mut draw_component_ids = Vec::new();
         let mut draw_skins = Vec::new();
         let mut lod_rows = Vec::new();
@@ -841,8 +844,26 @@ impl ComponentDrawPlan {
                         }
                         base.objects.push(draw);
                         draw_owners.push(index);
+                        draw_locals.push(None);
                         draw_component_ids.push(component.id.clone());
                         draw_skins.push(object_skin);
+                    }
+                    // A sprite is the built-in Plane stood up in XY with its
+                    // own unlit, blended material.
+                    Component::SpriteRenderer(sprite) => {
+                        let mut draw =
+                            Object::procedural(object.id.clone(), Some(object.name.clone()), None);
+                        draw.transform = object.transform.clone();
+                        draw.color = [1.0; 4];
+                        draw.primitive = Some(crate::Primitive::Plane);
+                        let material = crate::sprite::SpriteRenderer::material_id(&component.id);
+                        base.materials.insert(material.clone(), sprite.material());
+                        draw.material = Some(material);
+                        base.objects.push(draw);
+                        draw_owners.push(index);
+                        draw_locals.push(Some(sprite.plane_matrix()));
+                        draw_component_ids.push(component.id.clone());
+                        draw_skins.push(None);
                     }
                     Component::Light {
                         color,
@@ -958,6 +979,7 @@ impl ComponentDrawPlan {
         Ok(Self {
             base_scene: Arc::new(base),
             draw_owners,
+            draw_locals,
             draw_component_ids,
             draw_skins,
             lod_rows: MeshLodRows::new(lod_rows),
@@ -1063,6 +1085,11 @@ impl ComponentDrawPlan {
 
     pub fn base_scene(&self) -> &Arc<Scene> {
         &self.base_scene
+    }
+
+    /// A draw's world matrix: its owner's, times its own when it has one.
+    fn draw_world(&self, slot: usize, owner: DMat4) -> DMat4 {
+        self.draw_locals[slot].map_or(owner, |local| owner * local)
     }
 
     pub fn draw_owners(&self) -> &[usize] {
@@ -1175,7 +1202,7 @@ impl ComponentDrawPlan {
                 }
                 kept_objects.push(obj);
                 matrices.push(component_draw_matrix(
-                    world[owner],
+                    self.draw_world(slot, world[owner]),
                     &scene.objects[owner].id,
                 )?);
                 if has_skins {
@@ -1195,7 +1222,7 @@ impl ComponentDrawPlan {
             let mut matrices = Vec::with_capacity(self.draw_owners.len());
             for (slot, &owner) in self.draw_owners.iter().enumerate() {
                 matrices.push(component_draw_matrix(
-                    world[owner],
+                    self.draw_world(slot, world[owner]),
                     &scene.objects[owner].id,
                 )?);
                 if has_skins {

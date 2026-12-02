@@ -2293,6 +2293,7 @@ fn component_texture(component: &ComponentInstance) -> Option<&str> {
     match &component.kind {
         Component::UiImage(image) => image.texture.as_deref(),
         Component::ParticleSystem(system) => system.texture.as_deref(),
+        Component::SpriteRenderer(sprite) => sprite.texture.as_deref(),
         _ => None,
     }
 }
@@ -2311,6 +2312,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::AudioSource(_) => "audio_source",
         Component::AudioListener => "audio_listener",
         Component::ParticleSystem(_) => "particle_system",
+        Component::SpriteRenderer(_) => "sprite_renderer",
         Component::UiCanvas(_) => "ui_canvas",
         Component::UiRect(_) => "ui_rect",
         Component::UiText(_) => "ui_text",

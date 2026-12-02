@@ -172,7 +172,8 @@ impl ObjectSession {
                     | Component::UiImage(_)
                     | Component::AudioSource(_)
                     | Component::AudioListener
-                    | Component::ParticleSystem(_) => continue,
+                    | Component::ParticleSystem(_)
+                    | Component::SpriteRenderer(_) => continue,
                 };
                 return Err(format!(
                     "cannot spawn template containing {kind} {} on {}",
@@ -470,6 +471,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::AudioSource(_)
                 | Component::AudioListener
                 | Component::ParticleSystem(_)
+                | Component::SpriteRenderer(_)
                 | Component::CharacterController { .. } => {}
             }
             true
