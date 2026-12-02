@@ -86,6 +86,35 @@ Select an object with a **Camera** component to see its view in the
 uses the active gameplay camera. **Stats** appears above the Game image so
 you can read it alongside the authored HUD.
 
+## Set up a third-person camera
+
+Select an object with a **Camera** component. In **Camera Mode**, choose
+**Third Person Follow**, open **Target**, and search for the object to
+follow. Enter picks the first match when you are typing. Tab reaches
+individual matches. Escape cancels the choice. Picking the target applies
+the mode in one Undo step.
+
+Set **Pivot Height** in world units and **Arm Distance** for the clear
+view. **Elevation** tilts the arm above or below horizontal in degrees.
+**Probe Radius** sets how much space the camera needs around it, and
+**Recovery Speed** is how fast the camera moves back out in world units
+per second. The camera stays behind the target as it turns and looks at
+the pivot. Camera priority and output determine where it appears in **Game**.
+
+While stopped, **Game** and **Camera Preview** show the clear arm length.
+During **Play**, solid obstacles pull the camera closer, and it extends
+at the recovery speed once there is room. Open
+[Cart Course](../../examples/content/chase-camera/) and press **Play**
+to see the camera pass a wall and follow the cart through a turn.
+
+For a connected AI app, describe `topic:components` using `rot_tools`.
+Read the Camera with `scene_components_inspect`, then pass its complete
+component to a guarded `scene_components_edit` replacement with the
+`third_person_follow` view. For the active gameplay camera,
+`player_view_inspect` reports the stopped pose and the current Play
+pose. The selected rig's detail in `scene_components_inspect` reports
+its committed Play camera even when another camera is active.
+
 ## Split Game or show a camera on a monitor
 
 To split **Game**, set **Camera → Output** to **Viewport** on both cameras.

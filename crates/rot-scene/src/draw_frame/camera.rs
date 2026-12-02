@@ -99,7 +99,7 @@ impl CameraBlend {
     }
 }
 
-pub(super) fn orbit_pose(view: ResolvedPlayerView) -> TransformCameraPose {
+pub(crate) fn orbit_pose(view: ResolvedPlayerView) -> TransformCameraPose {
     let (sin_yaw, cos_yaw) = view.yaw.sin_cos();
     let (sin_pitch, cos_pitch) = view.pitch.sin_cos();
     let direction = Vec3::new(sin_yaw * cos_pitch, sin_pitch, cos_yaw * cos_pitch);

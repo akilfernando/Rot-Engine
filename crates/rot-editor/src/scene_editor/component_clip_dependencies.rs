@@ -82,12 +82,14 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
                 }
                 None | Some(CameraOutput::Viewport { .. }) => {}
             }
-            match view {
-                CameraView::Orbit(view) => view
-                    .followed_target()
-                    .and_then(|id| outside(id, Text::ObjectPasteOrbitTarget)),
-                CameraView::Transform(_) => None,
-            }
+            view.followed_target().and_then(|id| {
+                let label = if matches!(view, CameraView::ThirdPersonFollow(_)) {
+                    Text::CameraThirdPersonFollow
+                } else {
+                    Text::ObjectPasteOrbitTarget
+                };
+                outside(id, label)
+            })
         }
         Component::Animator { .. } => Some(remove(Text::ComponentAnimator)),
         Component::Script { .. } => Some(remove(Text::ComponentScript)),
