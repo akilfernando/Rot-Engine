@@ -1,0 +1,173 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "harbor-bell",
+    "display": {"type": "surface_hdr", "exposure_stops": 0},
+    "sky": {"zenith": [0.095, 0.25, 0.38], "horizon": [0.66, 0.33, 0.16], "ground": [0.12, 0.12, 0.15], "intensity": 0.55, "show_backdrop": true},
+    "ambient": {"color": [0.66, 0.78, 1], "intensity": 0.14},
+    "gameplay_camera": "camera-component",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Harbor Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [5.7, 4.5, 8.9], "rotation": [-0.36, 0.53, 0], "scale": [1, 1, 1]},
+        "components": [{"id": "camera-component", "enabled": true, "type": "camera", "view": {"type": "transform_perspective", "vertical_fov_degrees": 43}}]
+      },
+      {
+        "id": "cue",
+        "name": "Harbor Cue",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"id": "cue-component", "enabled": true, "type": "audio_source", "clip": "harbor-bell-cue", "play_on_start": true, "spatial_blend": 0.0, "volume": 0.9}]
+      },
+      {
+        "id": "sun",
+        "name": "Evening Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 5, 0], "rotation": [-0.92, -0.7, 0], "scale": [1, 1, 1]},
+        "components": [{"id": "sun-component", "enabled": true, "type": "light", "color": [1, 0.86, 0.66], "intensity": 3.2, "kind": {"type": "directional"}}]
+      },
+      {
+        "id": "water",
+        "name": "Harbor Water",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, -0.24, -5], "rotation": [0, 0, 0], "scale": [27, 0.36, 25]},
+        "components": [{"id": "water-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "water"}]
+      },
+      {
+        "id": "deck",
+        "name": "Pier",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 0.1, 0.4], "rotation": [0, 0, 0], "scale": [3.4, 0.38, 8.4]},
+        "components": [{"id": "deck-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "planks"}]
+      },
+      {
+        "id": "pile-1",
+        "name": "Pier Pile 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-1.52, 0.19, -3.4], "rotation": [0, 0, 0], "scale": [0.38, 1, 0.38]},
+        "components": [{"id": "pile-1-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "timber"}]
+      },
+      {
+        "id": "pile-2",
+        "name": "Pier Pile 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [1.52, 0.19, -3.4], "rotation": [0, 0, 0], "scale": [0.38, 1, 0.38]},
+        "components": [{"id": "pile-2-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "timber"}]
+      },
+      {
+        "id": "pile-3",
+        "name": "Pier Pile 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-1.52, 0.19, 3.1], "rotation": [0, 0, 0], "scale": [0.38, 1, 0.38]},
+        "components": [{"id": "pile-3-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "timber"}]
+      },
+      {
+        "id": "pile-4",
+        "name": "Pier Pile 4",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [1.52, 0.19, 3.1], "rotation": [0, 0, 0], "scale": [0.38, 1, 0.38]},
+        "components": [{"id": "pile-4-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "timber"}]
+      },
+      {
+        "id": "pile-5",
+        "name": "Pier Pile 5",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-1.52, 0.19, -0.65], "rotation": [0, 0, 0], "scale": [0.38, 1, 0.38]},
+        "components": [{"id": "pile-5-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "timber"}]
+      },
+      {
+        "id": "pile-6",
+        "name": "Pier Pile 6",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [1.52, 0.19, -0.65], "rotation": [0, 0, 0], "scale": [0.38, 1, 0.38]},
+        "components": [{"id": "pile-6-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "timber"}]
+      },
+      {
+        "id": "bell-base",
+        "name": "Bell Pedestal",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 0.45, -1.9], "rotation": [0, 0, 0], "scale": [1.48, 0.45, 1.48]},
+        "components": [{"id": "bell-base-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "stone"}]
+      },
+      {
+        "id": "belfry-left",
+        "name": "Belfry left",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-0.75, 1.67, -1.9], "rotation": [0, 0, 0], "scale": [0.19, 2.23, 0.25]},
+        "components": [{"id": "belfry-left-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "timber"}]
+      },
+      {
+        "id": "belfry-right",
+        "name": "Belfry right",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.75, 1.67, -1.9], "rotation": [0, 0, 0], "scale": [0.19, 2.23, 0.25]},
+        "components": [{"id": "belfry-right-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "timber"}]
+      },
+      {
+        "id": "belfry-beam",
+        "name": "Bell Beam",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 2.78, -1.9], "rotation": [0, 0, 0], "scale": [1.92, 0.22, 0.3]},
+        "components": [{"id": "belfry-beam-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "timber"}]
+      },
+      {
+        "id": "bell-hook",
+        "name": "Bell Hook",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 2.39, -1.9], "rotation": [0, 0, 0], "scale": [0.12, 0.62, 0.12]},
+        "components": [{"id": "bell-hook-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "brass"}]
+      },
+      {
+        "id": "bell-body",
+        "name": "Bronze Bell",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 1.82, -1.9], "rotation": [0, 0, 0], "scale": [0.77, 0.93, 0.77]},
+        "components": [{"id": "bell-body-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "sphere"}, "tint": [1, 1, 1, 1], "material": "brass"}]
+      },
+      {
+        "id": "bell-mouth",
+        "name": "Bell Lip",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 1.42, -1.9], "rotation": [0, 0, 0], "scale": [0.97, 0.21, 0.97]},
+        "components": [{"id": "bell-mouth-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "brass"}]
+      },
+      {
+        "id": "rowboat",
+        "name": "Moored Rowboat",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3.2, 0.03, -2.2], "rotation": [0, 0, 0], "scale": [1.2, 0.46, 3.3]},
+        "components": [{"id": "rowboat-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "sphere"}, "tint": [1, 1, 1, 1], "material": "hull"}]
+      }
+    ],
+    "materials": {
+      "water": {"name": "Harbor blue", "tint": [0.052, 0.19, 0.25], "response": {"type": "dielectric", "roughness": 0.23}, "filter": "linear", "address": "repeat", "metallic": 0.24},
+      "planks": {"name": "Cedar planking", "tint": [0.32, 0.16, 0.075], "response": {"type": "dielectric", "roughness": 0.81}, "filter": "linear", "address": "repeat"},
+      "timber": {"name": "Weathered Chestnut", "tint": [0.18, 0.09, 0.053], "response": {"type": "dielectric", "roughness": 0.79}, "filter": "linear", "address": "repeat"},
+      "stone": {"name": "Warm Stone", "tint": [0.42, 0.41, 0.37], "response": {"type": "dielectric", "roughness": 0.88}, "filter": "linear", "address": "repeat"},
+      "brass": {"name": "Bronze", "tint": [0.83, 0.43, 0.13], "response": {"type": "dielectric", "roughness": 0.28}, "filter": "linear", "address": "repeat", "metallic": 0.78},
+      "hull": {"name": "Painted Hull", "tint": [0.38, 0.063, 0.042], "response": {"type": "dielectric", "roughness": 0.35}, "filter": "linear", "address": "repeat"}
+    }
+  }
+}

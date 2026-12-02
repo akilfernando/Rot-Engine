@@ -25,6 +25,7 @@ pub const MAX_RESOLVED_BYTES: usize = 256 * 1024 * 1024;
 mod audio;
 pub mod audio_cook;
 pub mod cook_cache;
+pub mod music;
 use audio::SOUND_CACHE_VERSION;
 mod glb;
 mod glb_catalog;

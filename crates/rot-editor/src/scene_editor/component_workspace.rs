@@ -126,6 +126,11 @@ pub(super) mod component_sensor;
 
 #[path = "component_sound_audition.rs"]
 pub(super) mod component_sound_audition;
+#[path = "component_music_composer.rs"]
+pub(super) mod music_composer;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_music_mcp.rs"]
+pub(super) mod music_mcp;
 
 #[path = "component_property.rs"]
 pub(super) mod component_property;
@@ -431,6 +436,8 @@ pub(super) struct ComponentWorkspace {
     asset_import_error: Option<String>,
     #[cfg(any(target_os = "linux", windows))]
     ai_asset_write: Option<asset_writes::PendingWrite>,
+    #[cfg(any(target_os = "linux", windows))]
+    ai_music: Option<music_mcp::Pending>,
     #[cfg(target_os = "linux")]
     terrain_reply: Option<asset_writes::TerrainReply>,
     #[cfg(all(target_os = "linux", feature = "inspection"))]
@@ -517,6 +524,7 @@ pub(super) struct ComponentWorkspace {
     script_declarations: std::cell::RefCell<component_declared_properties::Cache>,
     sound_cue: Option<component_sound::Draft>,
     sound_audition: component_sound_audition::SoundAudition,
+    music_composer: music_composer::Composer,
     sensor_binding: Option<component_sensor::Draft>,
     display_draft: Option<component_display::Draft>,
     /// The missing sky panorama already reported, with the loaded texture count.
@@ -795,6 +803,8 @@ impl ComponentWorkspace {
             asset_import_error: None,
             #[cfg(any(target_os = "linux", windows))]
             ai_asset_write: None,
+            #[cfg(any(target_os = "linux", windows))]
+            ai_music: None,
             #[cfg(target_os = "linux")]
             terrain_reply: None,
             #[cfg(all(target_os = "linux", feature = "inspection"))]
@@ -829,6 +839,7 @@ impl ComponentWorkspace {
             script_declarations: Default::default(),
             sound_cue: None,
             sound_audition: Default::default(),
+            music_composer: Default::default(),
             sensor_binding: None,
             display_draft: None,
             sky_panorama_warned: None,
@@ -1020,6 +1031,7 @@ impl ComponentWorkspace {
         self.update_sound_audition();
         self.observe_runtime();
         self.runtime.poll(ctx);
+        self.poll_music_composer(ctx);
         if self.runtime.in_play_mode() {
             self.particle_preview.clear();
         }
@@ -2797,6 +2809,10 @@ impl ComponentWorkspace {
                 }
                 return Handled::Done;
             }
+            Action::MusicComposer => {
+                self.open_music_composer();
+                return Handled::Done;
+            }
             Action::PlayChecks => {
                 self.play_checks
                     .open(self.session.path().map(std::path::Path::to_owned));
@@ -4338,7 +4354,8 @@ impl ComponentWorkspace {
         if publishing || self.project_settings.is_some() {
             ui.disable();
         }
-        let surface_close_pending = self.defer_visual_script_close(&ctx)
+        let surface_close_pending = self.defer_music_composer_close(&ctx)
+            || self.defer_visual_script_close(&ctx)
             || self.defer_material_close(&ctx)
             || self.defer_display_close(&ctx)
             || self.defer_game_hud_close(&ctx)
@@ -4388,6 +4405,7 @@ impl ComponentWorkspace {
             || build_open
             || publishing
             || self.surface_edit_pending()
+            || self.music_composer.is_open()
             || self.asset_uses_dialog.is_some()
             || self.play_checks.open
             || crate::branding::is_about_open(&ctx);
@@ -4530,6 +4548,7 @@ impl ComponentWorkspace {
                             | Action::ToggleUndoHistory
                             | Action::Preferences
                             | Action::KeyboardShortcuts
+                            | Action::MusicComposer
                             | Action::ProjectSettings
                             | Action::InputActions
                             | Action::ClearPlaySaveData
@@ -4633,6 +4652,7 @@ impl ComponentWorkspace {
         self.show_project_settings(&ctx);
         self.show_material_draft(&ctx);
         self.show_visual_script(&ctx);
+        self.show_music_composer(&ctx);
         self.show_sound_cue(&ctx);
         self.show_script_property(&ctx);
         // Wait for egui to release the modal layer before restoring Inspector focus.

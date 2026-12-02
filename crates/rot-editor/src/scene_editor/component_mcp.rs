@@ -254,6 +254,7 @@ impl ComponentWorkspace {
             "behavior_runtime_reset" | "behavior_runtime_play" | "behavior_runtime_step"
         ) {
             self.sound_audition.stop();
+            self.music_composer.stop();
         }
         self.observe_runtime();
         let value = self

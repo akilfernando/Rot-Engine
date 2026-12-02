@@ -119,7 +119,10 @@ impl Host {
             return;
         };
         #[cfg(any(target_os = "linux", windows))]
-        component.poll_asset_write(ctx, self.editor.ai_status.paused);
+        {
+            component.poll_asset_write(ctx, self.editor.ai_status.paused);
+            component.poll_music_request(ctx, self.editor.ai_status.paused);
+        }
         #[cfg(unix)]
         {
             let grant = component
@@ -215,6 +218,11 @@ impl Host {
                 #[cfg(target_os = "linux")]
                 if op == "terrain_create" || op == "terrain_sculpt" {
                     component.dispatch_terrain_job(&token, &args, lease, op == "terrain_sculpt");
+                    return;
+                }
+                #[cfg(any(target_os = "linux", windows))]
+                if super::component_workspace::music_mcp::supported(op) {
+                    component.dispatch_music_request(ctx, &token, op, &args, lease);
                     return;
                 }
                 let app = lease.client_display_name();
