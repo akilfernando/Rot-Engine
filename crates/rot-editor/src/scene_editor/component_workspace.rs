@@ -3562,6 +3562,7 @@ impl ComponentWorkspace {
                 )
             })
             .flatten();
+        self.walkable_ground_frame(&ctx, editing);
         self.physics_debug.draw(
             ui,
             &interaction,
