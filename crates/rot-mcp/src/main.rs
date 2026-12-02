@@ -639,7 +639,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 .is_some_and(|n| n >= low && n <= high)
         };
         let mode = args.get("mode").and_then(Value::as_str);
-        let blend = matches!(mode, Some("smooth" | "flatten"));
+        let blend = matches!(mode, Some("smooth" | "flatten" | "paint"));
         return exact_keys(
             args,
             &[
@@ -652,7 +652,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 "radius",
                 "strength",
             ],
-            &["height"],
+            &["height", "layer"],
         ) && args["expected_session_token"]
             .as_str()
             .is_some_and(|value| !value.is_empty() && value.len() <= 256)
@@ -661,7 +661,13 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             && args["asset_id"]
                 .as_str()
                 .is_some_and(|id| !id.is_empty() && id.len() <= 128)
-            && matches!(mode, Some("raise" | "lower" | "smooth" | "flatten"))
+            && matches!(
+                mode,
+                Some("raise" | "lower" | "smooth" | "flatten" | "paint")
+            )
+            && args.get("layer").is_none_or(|layer| {
+                mode == Some("paint") && layer.as_u64().is_some_and(|layer| layer <= 3)
+            })
             && args["center"].as_array().is_some_and(|center| {
                 center.len() == 2
                     && center
@@ -950,7 +956,7 @@ fn tools() -> Value {
         ("scene_prefab", "Save, place, apply, revert or unpack a v23 prefab."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("terrain_create", "Make a .terrain height file beside a project image and import it as a mesh; bright pixels are high ground. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
-        ("terrain_sculpt", "Apply one round brush stamp to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. center is [x, z] in the terrain's own space, with [0, 0] its middle. The .terrain file is rewritten and reimported, so every object showing the mesh follows; returns asset_id, source and asset_revision."),
+        ("terrain_sculpt", "Apply one round brush stamp to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. center is [x, z] in the terrain's own space, with [0, 0] its middle. The .terrain file is rewritten and reimported, so every object showing the mesh follows; returns asset_id, source and asset_revision."),
         ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb amount or echo amount (each 0 to 1), in shared Undo. Master takes no effect. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
         ("scene_inspect", "Page scene objects and edit guards. Set screen_color true for the source."),
@@ -1033,10 +1039,11 @@ fn tools() -> Value {
         if name == "terrain_sculpt" {
             properties.insert("expected_asset_revision".into(), decimal.clone());
             properties.insert("asset_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"The mesh asset terrain_create returned."}));
-            properties.insert("mode".into(), json!({"enum":["raise","lower","smooth","flatten"]}));
+            properties.insert("mode".into(), json!({"enum":["raise","lower","smooth","flatten","paint"]}));
+            properties.insert("layer".into(), json!({"type":"integer","minimum":0,"maximum":3,"description":"For paint: 0 is the material's Base Color map, 1 to 3 its terrain_layers. Default 0."}));
             properties.insert("center".into(), json!({"type":"array","items":{"type":"number","minimum":-10000,"maximum":10000},"minItems":2,"maxItems":2,"description":"[x, z] in the terrain's own space; [0, 0] is its middle."}));
             properties.insert("radius".into(), json!({"type":"number","minimum":0.01,"maximum":10000,"description":"Units. Must reach at least one height sample."}));
-            properties.insert("strength".into(), json!({"type":"number","exclusiveMinimum":0,"maximum":10000,"description":"Units of height at the centre for raise and lower; 0 to 1 for smooth and flatten."}));
+            properties.insert("strength".into(), json!({"type":"number","exclusiveMinimum":0,"maximum":10000,"description":"Units of height at the centre for raise and lower; 0 to 1 for smooth, flatten and paint."}));
             properties.insert("height".into(), json!({"type":"number","minimum":0,"maximum":10000,"description":"The height flatten moves toward. Required for flatten."}));
             required.extend(["expected_asset_revision", "asset_id", "mode", "center", "radius", "strength"]);
         }
@@ -2241,6 +2248,25 @@ mod tests {
         let mut strong = flat.clone();
         strong["strength"] = json!(1.5);
         assert!(!valid_arguments("terrain_sculpt", &strong));
+        let mut paint = good.clone();
+        paint["mode"] = json!("paint");
+        paint["layer"] = json!(2);
+        paint["strength"] = json!(0.5);
+        assert!(valid_arguments("terrain_sculpt", &paint));
+        for (key, value) in [
+            ("layer", json!(4)),
+            ("strength", json!(2)),
+            ("mode", json!("raise")),
+        ] {
+            let mut bad = paint.clone();
+            bad[key] = value.clone();
+            assert!(!valid_arguments("terrain_sculpt", &bad), "{key}: {value}");
+        }
+        paint.as_object_mut().unwrap().remove("layer");
+        assert!(
+            valid_arguments("terrain_sculpt", &paint),
+            "layer defaults to the base"
+        );
         let mut missing = good.clone();
         missing.as_object_mut().unwrap().remove("radius");
         assert!(!valid_arguments("terrain_sculpt", &missing));

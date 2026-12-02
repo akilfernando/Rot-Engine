@@ -13,6 +13,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "material_terrain_layers.rs"]
+mod material_terrain_layers;
+
 #[derive(Default)]
 pub(super) struct Usage {
     revision: Option<u64>,
@@ -99,7 +102,8 @@ pub(super) struct Draft {
     error: Option<String>,
 }
 
-fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); 6] {
+fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); 9] {
+    let layer = |index: usize| material.terrain_layers.get(index).map(String::as_str);
     [
         (
             material.base_color_texture.as_deref(),
@@ -116,6 +120,9 @@ fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); 6] {
             material.occlusion_texture.as_deref(),
             TextureRole::Occlusion,
         ),
+        (layer(0), TextureRole::BaseColor),
+        (layer(1), TextureRole::BaseColor),
+        (layer(2), TextureRole::BaseColor),
     ]
 }
 
@@ -447,7 +454,7 @@ impl ComponentWorkspace {
         for ((texture, role), old) in textures(&value).into_iter().zip(
             previous
                 .as_ref()
-                .map_or([None; 6], |m| textures(m).map(|(id, _)| id)),
+                .map_or([None; 9], |m| textures(m).map(|(id, _)| id)),
         ) {
             if let Some(texture) = texture.filter(|_| texture != old) {
                 validate_texture(self.assets.as_ref(), texture, role)?;
@@ -594,7 +601,7 @@ impl ComponentWorkspace {
         let previous = scene.materials.get(old_id);
         for ((texture, role), old) in textures(&value)
             .into_iter()
-            .zip(previous.map_or([None; 6], |m| textures(m).map(|(id, _)| id)))
+            .zip(previous.map_or([None; 9], |m| textures(m).map(|(id, _)| id)))
         {
             if let Some(texture) = texture.filter(|_| texture != old) {
                 validate_texture(self.assets.as_ref(), texture, role)?;
@@ -1007,6 +1014,7 @@ impl ComponentWorkspace {
                             &draft.base_colors,
                             &draft.render_textures,
                         );
+                        material_terrain_layers::show(ui, &mut draft.value.terrain_layers, &draft.base_colors);
                         ui_kit::property_row_with_label(
                             ui,
                             Text::ComponentMaterialResponse.plain(),
@@ -1832,6 +1840,9 @@ impl ComponentWorkspace {
             });
             if let Some(file) = self.material_files.get(id) {
                 row["asset_source"] = json!(file.source);
+            }
+            if !value.terrain_layers.is_empty() {
+                row["material"]["terrain_layers"] = json!(value.terrain_layers);
             }
             row
         }).collect();

@@ -272,10 +272,15 @@ impl Content {
                         &material.occlusion_texture,
                         rot_assets::TextureRole::Occlusion,
                     ),
-                ] {
-                    let Some(texture) = texture else {
-                        continue;
-                    };
+                ]
+                .into_iter()
+                .filter_map(|(texture, role)| texture.as_ref().map(|texture| (texture, role)))
+                .chain(
+                    material
+                        .terrain_layers
+                        .iter()
+                        .map(|layer| (layer, rot_assets::TextureRole::BaseColor)),
+                ) {
                     let accepted = self.textures.get(texture).ok_or_else(|| format!("object {} requires missing texture {texture}; load accepted texture content before starting", object.id))?;
                     if accepted.role != role {
                         return Err(format!(

@@ -97,7 +97,8 @@ fn emit_vertex(v: Vertex, instance_index: u32) -> Output {
     o.uv = vec2<f32>(v.uv.x, 1.0 - v.uv.y) * inst.uv_transform.xy + inst.uv_transform.zw;
     // Instance tint and opacity are constant across the primitive. Fold
     // them into the interpolated color and keep selection separate.
-    o.base_color = vec4<f32>(inst.base_color.rgb, inst.pbr_params.w) * v.vertex_color;
+    // Terrain layers are Surface HDR only; here a layered draw shows its base.
+    o.base_color = vec4<f32>(inst.base_color.rgb, inst.pbr_params.w) * select(v.vertex_color, vec4<f32>(1.0), inst.normal2.w > 0.5);
     o.emission_color = inst.emission_color.xyz;
     let selection = select(inst.base_color.a, 0.0, inst.response.w > 0.5);
     o.alpha_params = vec3<f32>(selection, inst.pbr_maps.w, inst.response.x);

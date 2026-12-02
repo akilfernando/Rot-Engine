@@ -22,6 +22,7 @@ enum Slot {
     Normal,
     Emissive,
     Occlusion,
+    TerrainLayer,
     UiImage,
     ParticleTexture,
     Sprite,
@@ -37,6 +38,7 @@ impl Slot {
             Self::Normal => "normal",
             Self::Emissive => "emissive",
             Self::Occlusion => "occlusion",
+            Self::TerrainLayer => "terrain_layer",
             Self::UiImage => "ui_image",
             Self::ParticleTexture => "particle_system",
             Self::Sprite => "sprite_renderer",
@@ -51,6 +53,7 @@ impl Slot {
             Self::Normal => Text::TextureUsesNormal.plain(),
             Self::Emissive => Text::TextureUsesEmissive.plain(),
             Self::Occlusion => Text::TextureUsesOcclusion.plain(),
+            Self::TerrainLayer => Text::TextureUsesTerrainLayer.plain(),
             Self::UiImage => Text::UiImage.plain(),
             Self::ParticleTexture => Text::ParticleSystem.plain(),
             Self::Sprite => Text::SpriteRenderer.plain(),
@@ -125,6 +128,10 @@ impl TextureUses {
                 material.normal_texture.as_deref() == Some(asset_id),
                 material.emissive_texture.as_deref() == Some(asset_id),
                 material.occlusion_texture.as_deref() == Some(asset_id),
+                material
+                    .terrain_layers
+                    .iter()
+                    .any(|layer| layer == asset_id),
             ];
             if flags.into_iter().any(|used| used) {
                 slots.insert(material_id.as_str(), (result.materials.len(), flags));
@@ -154,9 +161,10 @@ impl TextureUses {
             Slot::Normal,
             Slot::Emissive,
             Slot::Occlusion,
+            Slot::TerrainLayer,
         ];
         let mut push =
-            |material, flags: [bool; 6], renderer, enabled, effectively_enabled, prefab_owned| {
+            |material, flags: [bool; 7], renderer, enabled, effectively_enabled, prefab_owned| {
                 for (used, slot) in flags.into_iter().zip(slot_kinds) {
                     if used {
                         result.rows.push(Use {

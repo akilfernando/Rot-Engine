@@ -2230,6 +2230,9 @@ mod tests {
             rot_assets::Terrain::parse(&fs::read(example.join("Assets/Hills.terrain")).unwrap())
                 .unwrap();
         assert_eq!((terrain.columns, terrain.rows), (65, 65));
+        // A dirt path (layer 1) is painted through (-1, 1), and the mesh has it.
+        assert_eq!(terrain.weights.as_ref().unwrap()[33 * 65 + 31][0], 255);
+        assert!(assets.mesh_snapshots().values().any(|m| m.colors.is_some()));
         // Height under a point, between the four samples around it.
         let ground = |x: f32, z: f32| {
             let (u, v) = ((x + 32.0).clamp(0.0, 63.999), (z + 32.0).clamp(0.0, 63.999));
