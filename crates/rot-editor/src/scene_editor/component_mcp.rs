@@ -1886,6 +1886,19 @@ impl ComponentWorkspace {
             if let Some(instance) = instance {
                 response["prefab_instance"] = instance;
             }
+            if let (Component::AiController(controller), Some(frame)) = (
+                &component.kind,
+                self.live_inspector_frame()
+                    .filter(|_| self.runtime.in_play_mode()),
+            ) {
+                let current = frame
+                    .ai_controller_state(component_id)
+                    .and_then(|id| controller.states.iter().find(|state| state.id == id));
+                response["play"] = json!({
+                    "tick":frame.tick.to_string(),
+                    "current_state":current.map(|state| json!({"id":state.id,"name":state.name})),
+                });
+            }
             if super::component_sound::sound_script(component).is_some() {
                 if let Component::Script {
                     binding, movement, ..
@@ -2537,6 +2550,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::UiInputField(_) => "ui_input_field",
         Component::UiLayout(_) => "ui_layout",
         Component::NavAgent(_) => "nav_agent",
+        Component::AiController(_) => "ai_controller",
         Component::NetSync(_) => "net_sync",
         Component::Timeline(_) => "timeline",
         Component::Script { .. } => "script",
