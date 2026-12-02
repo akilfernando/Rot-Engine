@@ -77,18 +77,15 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
   p50. The full 1,000-rigid-body step took 0.65 ms p50.
   With 33 cameras among 5,000 objects, selection took 5.23 µs. A cached draw
   frame took 0.156 µs, up from 0.138 µs.
-  The docked editor panels measured 0.49 to 1.35 ms at 5,000 objects.
-  Scrubbing a field across that selection took 1.46–1.49 ms p95.
 - The 100,000-triangle Mesh Collider with 1,000 boxes took 2.46–2.58 ms
   p50 and 3.70–3.85 ms p95 per full step at steady state over five pinned
-  runs. The settling period reached 4.20 ms p95.
+  runs.
 - Codex built a three-cottage village. Shared Undo worked. Save and Build kept 19 render objects and three roofs.
 - In an isolated Linux desktop, Focus Game Controls acquired input, Escape
   released it, and Exit handled Cancel and Discard with unsaved edits. Help
   opened the published guide in a private Firefox profile.
 - The native UI audit covered 46 states at three widths, including 960×1080.
   All eight declared Script types and four reference pickers were exercised.
-  AI Connection keeps Inspector and Assets controls accessible at 960 px.
 
 ## Not verified
 
