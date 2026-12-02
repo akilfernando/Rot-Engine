@@ -5,10 +5,14 @@ use crate::workspace::GameAspect;
 use rot_app::creation::{PlayerWindowSize, DEFAULT_WINDOW_SIZE};
 use rot_scene::{ComponentDrawPlan, Scene, SceneDrawFrame};
 
+#[path = "component_canvas_design.rs"]
+mod canvas_design;
+
 pub(super) struct GameView {
     pub(super) navigation: rot_render::NavigationOptions,
     show_stats: bool,
     ui_painter: rot_app::hud::GameUiPainter,
+    canvas_design: canvas_design::CanvasDesign,
     ui_navigation: rot_app::GameUiNavigation,
     ui_source: Option<(u64, Option<u64>, String)>,
     preview: Option<(u64, Result<SceneDrawFrame, rot_scene::SceneError>)>,
@@ -19,6 +23,18 @@ pub(super) struct GameView {
 }
 
 impl GameView {
+    pub(super) fn exit_canvas_design(&mut self) {
+        self.canvas_design.exit();
+    }
+
+    pub(super) fn finish_canvas_frame(&mut self, frame: u64) {
+        self.canvas_design.finish_frame(frame);
+    }
+
+    pub(super) fn canvas_has_focus(&self, ctx: &egui::Context) -> bool {
+        self.canvas_design.has_focus(ctx)
+    }
+
     pub(super) fn clear_ui_textures(&mut self) {
         self.ui_painter.clear();
     }
@@ -36,6 +52,7 @@ impl Default for GameView {
             },
             show_stats: false,
             ui_painter: Default::default(),
+            canvas_design: Default::default(),
             ui_navigation: Default::default(),
             ui_source: None,
             preview: None,
@@ -104,6 +121,7 @@ impl ComponentWorkspace {
         blocked: bool,
     ) -> Option<PaintedViewport> {
         if self.prefab_stage.is_some() {
+            self.game_view.canvas_design.exit();
             ui.weak(Text::PrefabGameUnavailable.plain());
             return None;
         }
@@ -120,7 +138,12 @@ impl ComponentWorkspace {
                 .unwrap_or(DEFAULT_WINDOW_SIZE)
         });
 
-        let controls = self.game_view_options(ui, pane, size, blocked);
+        let design_allowed = frame.is_none() && !self.runtime.in_play_mode();
+        if !design_allowed {
+            self.game_view.canvas_design.exit();
+        }
+        let controls = self.game_view_options(ui, pane, size, blocked, design_allowed);
+        let designing = self.game_view.canvas_design.active;
         let rect = egui::Rect::from_min_max(
             egui::pos2(
                 pane.left(),
@@ -307,7 +330,8 @@ impl ComponentWorkspace {
                         .interact_pos()
                         .is_some_and(|pointer| controls.contains(pointer))
             });
-        let runtime_blocked = blocked || control_gesture || hud_owns && !keep_game_keyboard;
+        let runtime_blocked =
+            blocked || designing || control_gesture || hud_owns && !keep_game_keyboard;
         if control_gesture || ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.focus_game_requested = false;
         }
@@ -341,7 +365,14 @@ impl ComponentWorkspace {
             self.focus_game_requested = false;
         }
 
-        if let Some(canvas) = &canvas {
+        if designing {
+            self.paint_edit_canvas(
+                &mut viewport_ui,
+                content,
+                canvas.as_ref(),
+                blocked || control_gesture,
+            );
+        } else if let Some(canvas) = &canvas {
             self.game_view.ui_painter.paint_with_navigation(
                 viewport_ui.painter(),
                 content,
@@ -349,7 +380,8 @@ impl ComponentWorkspace {
                 &self.textures,
                 frame.as_ref().map(|_| &self.game_view.ui_navigation),
             );
-        } else {
+        }
+        if canvas.is_none() {
             self.game_view.clear_ui_textures();
         }
         if valid || canvas.is_some() {
@@ -397,6 +429,7 @@ impl ComponentWorkspace {
         rect: egui::Rect,
         size: PlayerWindowSize,
         blocked: bool,
+        design_allowed: bool,
     ) -> egui::Rect {
         let layer = egui::LayerId::new(ui.layer_id().order, ui.scope_id().with("game-options"));
         ui.ctx().set_sublayer(ui.layer_id(), layer);
@@ -443,6 +476,24 @@ impl ComponentWorkspace {
                         response.request_focus();
                     }
                     editor_theme::paint_focus_ring(ui, &response);
+                    let canvas = &mut self.game_view.canvas_design;
+                    let edit = ui
+                        .add_enabled(
+                            design_allowed,
+                            egui::Button::selectable(canvas.active, Text::EditCanvas.plain())
+                                .min_size(egui::vec2(CONTROL_HEIGHT, CONTROL_HEIGHT)),
+                        )
+                        .on_hover_text(Text::EditCanvasHint.plain())
+                        .on_disabled_hover_text(Text::EditCanvasStopPlay.plain());
+                    editor_theme::paint_focus_ring(ui, &edit);
+                    if edit.clicked() {
+                        if canvas.active {
+                            canvas.exit();
+                        } else {
+                            canvas.active = true;
+                            canvas.focus_on_open = true;
+                        }
+                    }
                     for (value, label, hint) in [
                         (
                             &mut self.game_view.show_stats,

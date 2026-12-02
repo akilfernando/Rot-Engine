@@ -1,0 +1,502 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "arrange-hud",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            2.2,
+            9.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 40.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "mission-canvas",
+        "name": "Mission Canvas",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "mission-canvas-ui",
+            "enabled": true,
+            "type": "ui_canvas",
+            "reference_height": 360.0
+          }
+        ]
+      },
+      {
+        "id": "status-card",
+        "name": "Status Card",
+        "enabled": true,
+        "parent": "mission-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "status-card-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              1.0
+            ],
+            "anchor_max": [
+              0.0,
+              1.0
+            ],
+            "offset_min": [
+              24.0,
+              -108.0
+            ],
+            "offset_max": [
+              212.0,
+              -24.0
+            ]
+          },
+          {
+            "id": "status-card-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.06,
+              0.49,
+              0.52,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "status-label",
+        "name": "Status Label",
+        "enabled": true,
+        "parent": "status-card",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "status-label-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              0.63,
+              1.0
+            ],
+            "offset_min": [
+              12.0,
+              8.0
+            ],
+            "offset_max": [
+              -4.0,
+              -8.0
+            ]
+          },
+          {
+            "id": "status-label-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Mission Status",
+            "font_size": 15,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "left",
+            "align_y": "center"
+          }
+        ]
+      },
+      {
+        "id": "action-bar",
+        "name": "Action Bar",
+        "enabled": true,
+        "parent": "mission-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "action-bar-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              1.0,
+              0.0
+            ],
+            "offset_min": [
+              24.0,
+              24.0
+            ],
+            "offset_max": [
+              -24.0,
+              82.0
+            ]
+          },
+          {
+            "id": "action-bar-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.24,
+              0.13,
+              0.46,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "action-group",
+        "name": "Action Group",
+        "enabled": true,
+        "parent": "action-bar",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "action-group-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              0.0,
+              0.0
+            ],
+            "offset_min": [
+              8.0,
+              6.0
+            ],
+            "offset_max": [
+              224.0,
+              52.0
+            ]
+          },
+          {
+            "id": "action-group-layout",
+            "enabled": true,
+            "type": "ui_layout",
+            "direction": "horizontal",
+            "spacing": 8.0,
+            "padding": [
+              4.0,
+              4.0,
+              4.0,
+              4.0
+            ],
+            "child_align": "center",
+            "scroll": true
+          }
+        ]
+      },
+      {
+        "id": "action-items",
+        "name": "Action Items",
+        "enabled": true,
+        "parent": "action-group",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "driven-chip",
+        "name": "Layout Badge",
+        "enabled": true,
+        "parent": "action-items",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "driven-chip-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -46.0,
+              -15.0
+            ],
+            "offset_max": [
+              46.0,
+              15.0
+            ]
+          },
+          {
+            "id": "driven-chip-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.51,
+              0.32,
+              0.69,
+              1.0
+            ]
+          },
+          {
+            "id": "driven-chip-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Inventory",
+            "font_size": 12,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
+      },
+      {
+        "id": "confirm-button",
+        "name": "Confirm Button",
+        "enabled": true,
+        "parent": "action-bar",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "confirm-button-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              1.0,
+              0.5
+            ],
+            "anchor_max": [
+              1.0,
+              0.5
+            ],
+            "offset_min": [
+              -124.0,
+              -20.0
+            ],
+            "offset_max": [
+              -12.0,
+              20.0
+            ]
+          },
+          {
+            "id": "confirm-button-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.14,
+              0.52,
+              0.36,
+              1.0
+            ]
+          },
+          {
+            "id": "confirm-button-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Confirm",
+            "font_size": 14,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center"
+          },
+          {
+            "id": "confirm-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "confirm-button",
+              "source_id": "canvas-confirm-source",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          },
+          {
+            "id": "confirm-button-ui",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.036,
+      0.052,
+      0.078
+    ],
+    "gameplay_camera": "camera-camera"
+  }
+}

@@ -1656,8 +1656,8 @@ impl Workspace {
         self.workspace_shortcuts(ctx, blocked, false, false)
     }
 
-    /// Project Settings can undo project edits while ordinary workspace actions stay blocked.
-    pub fn project_history_shortcut(&self, ctx: &egui::Context) -> Option<Action> {
+    /// The history bindings can run on a focused editor surface that owns its other keys.
+    pub fn history_shortcut(&self, ctx: &egui::Context) -> Option<Action> {
         if self.capture.is_some()
             || self.settings_open
             || !ctx.input(|input| input.focused)

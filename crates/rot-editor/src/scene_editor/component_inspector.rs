@@ -37,6 +37,7 @@ pub(super) enum AddComponent {
     UiInputField,
     UiLayout,
     NavAgent,
+    AiController,
     NetSync,
     Timeline,
     MeshRenderer,
@@ -69,6 +70,7 @@ impl AddComponent {
             Self::UiInputField => Text::UiInputField,
             Self::UiLayout => Text::UiLayout,
             Self::NavAgent => Text::NavAgent,
+            Self::AiController => Text::AiController,
             Self::NetSync => Text::NetSync,
             Self::Timeline => Text::Timeline,
             Self::MeshRenderer => Text::ComponentMeshRenderer,
@@ -104,6 +106,7 @@ impl AddComponent {
                 Self::UiInputField => Component::UiInputField(Default::default()),
                 Self::UiLayout => Component::UiLayout(Default::default()),
                 Self::NavAgent => Component::NavAgent(Default::default()),
+                Self::AiController => Component::AiController(Default::default()),
                 Self::NetSync => Component::NetSync(Default::default()),
                 Self::Timeline => Component::Timeline(Default::default()),
                 Self::Foliage => Component::Foliage(Default::default()),
@@ -363,6 +366,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiInputField(_) => Text::UiInputField,
         Component::UiLayout(_) => Text::UiLayout,
         Component::NavAgent(_) => Text::NavAgent,
+        Component::AiController(_) => Text::AiController,
         Component::NetSync(_) => Text::NetSync,
         Component::Timeline(_) => Text::Timeline,
         Component::Camera { .. } => Text::ComponentCamera,
@@ -409,6 +413,7 @@ pub(super) struct ComponentControls<'a> {
     pub references: &'a References<'a>,
     pub actions: &'a rot_scene::input::ActionMap,
     pub scene_objects: &'a [ObjectNode],
+    pub driven_by_layout: bool,
     pub asset_browser: &'a Browser,
     pub reveal: Option<&'a str>,
     pub(super) animation_preview: Option<PreviewControls<'a>>,
@@ -458,6 +463,7 @@ pub(super) fn components(
         references,
         actions,
         scene_objects,
+        driven_by_layout,
         asset_browser,
         allow_new_material,
         allow_light_aim,
@@ -504,17 +510,6 @@ pub(super) fn components(
         .iter()
         .any(|component| component.enabled && matches!(component.kind, Component::Skin { .. }));
     let collider_body_type = attached_body_type(draft, scene_objects);
-    // A parent's Layout Group places this object's Rect Transform.
-    let driven_by_layout = draft
-        .parent
-        .as_ref()
-        .and_then(|parent| scene_objects.iter().find(|object| &object.id == parent))
-        .is_some_and(|parent| {
-            parent
-                .components
-                .iter()
-                .any(|part| part.enabled && matches!(part.kind, Component::UiLayout(_)))
-        });
     let mut renderer_count = 0;
     let draft_id = draft.id.clone();
     for (index, component) in draft.components.iter_mut().enumerate() {
@@ -551,6 +546,7 @@ pub(super) fn components(
                 | Component::UiToggle(_)
                 | Component::UiInputField(_)
                 | Component::NavAgent(_)
+                | Component::AiController(_)
                 | Component::NetSync(_)
                 | Component::Timeline(_)
                 | Component::UiLayout(_)
@@ -1241,6 +1237,9 @@ pub(super) fn components(
                 crate::scene_editor::component_workspace::component_navigation::agent_fields(
                     ui, value,
                 )
+            }
+            Component::AiController(value) => {
+                super::component_ai_controller::fields(ui, value, scene_objects, &draft_id);
             }
             Component::NetSync(value) => {
                 crate::scene_editor::component_workspace::component_net_sync::fields(ui, value)
@@ -3292,6 +3291,7 @@ impl ComponentPicker {
                 AddComponent::Joint,
                 AddComponent::CharacterController,
                 AddComponent::NavAgent,
+                AddComponent::AiController,
                 AddComponent::NetSync,
                 AddComponent::Timeline,
                 AddComponent::Camera,
@@ -3341,6 +3341,21 @@ impl ComponentPicker {
                             .components
                             .iter()
                             .any(|component| matches!(component.kind, Component::NavAgent(_))))
+                {
+                    continue;
+                }
+                if matches!(kind, AddComponent::AiController)
+                    && (has_cc
+                        || owner.components.iter().any(|part| {
+                            matches!(
+                                part.kind,
+                                Component::AiController(_)
+                                    | Component::RigidBody {
+                                        body_type: RigidBodyType::Dynamic,
+                                        ..
+                                    }
+                            )
+                        }))
                 {
                     continue;
                 }
