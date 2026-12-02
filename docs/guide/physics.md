@@ -95,17 +95,22 @@ ball and a walking agent on three hills.
 1. Select the object that shows the terrain and choose the Scene view's
    **Tools → Sculpt Terrain**. A bar appears with the brush's **Radius**
    and **Strength**, and a ring follows the ground under the pointer.
-2. Click to stamp. **Raise** lifts the ground under the ring, most at its
-   centre; hold **Shift** to lower instead. **Smooth** evens out bumps and
-   **Flatten** moves the ground toward the **Height** you set.
-3. **Undo Stamp** puts back the last stamp, up to 32 of them. **Done**,
-   **Escape** or another tool leaves the brush.
+2. Hold the mouse button and drag over the ground. **Raise** lifts the
+   ground under the ring, most at its centre; hold **Shift** as you press
+   to lower instead. **Raise**, **Lower** and **Smooth** keep working while
+   you hold the pointer still. **Smooth** evens out bumps and **Flatten**
+   moves the ground toward the **Height** you set. A click is one stamp.
+3. Release to keep the stroke, or press **Escape** while still holding to
+   drop it. **Undo Stamp** puts back the last stroke, up to 32 of them.
+   **Done**, **Escape** or another tool leaves the brush.
 
-Each stamp rewrites the `.terrain` file and reimports it, so every object
-that shows the mesh changes, and its Mesh collider and Nav Agents follow
-on the next Play. Stamps are not on **Edit → Undo**, and one click is one
-stamp: dragging does not paint. A connected AI app uses `terrain_sculpt`
-with a centre in the terrain's own X and Z.
+The ground follows the pointer while you drag. On release the stroke
+rewrites the `.terrain` file once and reimports it, so every object that
+shows the mesh changes, and its Mesh collider and Nav Agents follow on the
+next Play. One stroke holds up to 256 stamps; a longer drag stops there
+and keeps what it has. Strokes are not on **Edit → Undo**. A connected AI app
+uses `terrain_sculpt` with a `center` in the terrain's own X and Z, or
+`stamps`, a list of up to 256 centres that make one stroke.
 
 ## Paint the ground with textures
 
@@ -115,14 +120,14 @@ with a centre in the terrain's own X and Z.
    the material's **Tiling**.
 2. In **Tools → Sculpt Terrain**, choose **Paint** and pick a **Layer**,
    named after its texture file. The Base Color texture is the first.
-3. Click to paint. **Strength** from 0 to 1 is how far one stamp moves the
+3. Drag to paint. **Strength** from 0 to 1 is how far one stamp moves the
    ground toward that layer, most at the ring's centre. Painting the base
    layer takes the others away.
 
 The layers blend smoothly in the Scene view, the Game view, Play and a
 built game when the scene uses **Surface HDR**; Legacy SDR shows the Base
 Color map only. The paint is stored in the `.terrain` file, and **Undo
-Stamp** takes back a paint stamp like any other. A connected AI app sets
+Stamp** takes back a paint stroke like any other. A connected AI app sets
 layers with `terrain_layers` in `scene_material_set` and paints with
 `terrain_sculpt` mode `paint` and `layer` 0 to 3. The terrain sample has a
 dirt path painted between its two patrol goals.

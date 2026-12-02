@@ -1,13 +1,19 @@
-//! Scene view brush for the selected object's terrain. A click queues one
-//! stamp with the asset worker, which rewrites and reimports the file.
+//! Scene view brush for the selected object's terrain. Holding the button
+//! and dragging stamps the tool's own copy of the heights, which the Scene
+//! view shows at once; release queues the whole stroke with the asset
+//! worker, which rewrites and reimports the file as one Undo Stamp step.
 use super::{ComponentWorkspace, Projector};
 use crate::{editor_theme, scene_editor::project_assets::FileAction, strings::Text};
 use eframe::egui;
 use glam::{DMat4, DVec3};
-use rot_assets::{Terrain, TerrainBrush, TerrainBrushMode};
+use rot_assets::{Mesh, Terrain, TerrainBrush, TerrainBrushMode};
 use rot_render::ViewportInteraction;
 use rot_scene::component_scene::{Component, Geometry, ObjectNode};
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
+
+#[path = "terrain_stroke.rs"]
+mod stroke;
+use stroke::Stroke;
 
 pub(in crate::scene_editor::component_workspace) struct Tool {
     target: Option<Target>,
@@ -21,6 +27,15 @@ pub(in crate::scene_editor::component_workspace) struct Tool {
     height: f32,
     /// The ground layer Paint brushes on: 0 is the base.
     layer: u8,
+    /// The drag in progress, and whether Shift began it.
+    stroke: Option<(Stroke, bool)>,
+    /// The sculpted copy's mesh, shown in place of the file's while a stroke
+    /// is held.
+    preview: Option<Arc<Mesh>>,
+    /// A mesh asset whose shown mesh must go back to the imported one.
+    revert: Option<String>,
+    /// A mesh asset whose stroke the asset worker is writing.
+    committed: Option<String>,
 }
 
 struct Target {
@@ -43,12 +58,15 @@ impl Default for Tool {
             blend: 0.5,
             height: 0.0,
             layer: 0,
+            stroke: None,
+            preview: None,
+            revert: None,
+            committed: None,
         }
     }
 }
 
 enum Request {
-    Stamp(TerrainBrush),
     Undo,
     Exit,
 }
@@ -89,8 +107,106 @@ impl Tool {
         self.target.is_some()
     }
 
+    /// Put the brush away. A stroke in progress is dropped.
     pub(in crate::scene_editor::component_workspace) fn exit(&mut self) {
+        self.cancel_stroke();
         self.target = None;
+    }
+
+    /// A stroke is held: the brush owns the pointer until release.
+    pub(in crate::scene_editor::component_workspace) fn stroking(&self) -> bool {
+        self.stroke.is_some()
+    }
+
+    /// Start a stroke with a stamp at `center` on the tool's copy. Returns
+    /// whether the copy changed.
+    fn press(&mut self, center: [f32; 2], invert: bool, now: f64) -> bool {
+        let brush = self.brush(center, invert);
+        if self.stroke.is_some() || brush.validate().is_err() {
+            return false;
+        }
+        self.stroke = Some((Stroke::begin(brush, now), invert));
+        self.stamp_copy(&brush)
+    }
+
+    /// The held pointer is over `center`: stamp there when the stroke takes
+    /// it. Returns whether the copy changed.
+    fn drag(&mut self, center: [f32; 2], now: f64) -> bool {
+        let Some(invert) = self.stroke.as_ref().map(|(_, invert)| *invert) else {
+            return false;
+        };
+        let brush = self.brush(center, invert);
+        match self
+            .stroke
+            .as_mut()
+            .and_then(|(stroke, _)| stroke.follow(brush, now))
+        {
+            Some(brush) => self.stamp_copy(&brush),
+            None => false,
+        }
+    }
+
+    /// Whether the stroke holds as many stamps as one write takes.
+    fn stroke_full(&self) -> bool {
+        self.stroke
+            .as_ref()
+            .is_some_and(|(stroke, _)| stroke.full())
+    }
+
+    /// End the stroke and hand over its stamps, in order.
+    fn release(&mut self) -> Option<Vec<TerrainBrush>> {
+        let (stroke, _) = self.stroke.take()?;
+        self.preview = None;
+        Some(stroke.finish())
+    }
+
+    /// Drop the stroke: its stamps are never written, the copy is read
+    /// from the file again and the Scene view goes back to the imported mesh.
+    fn cancel_stroke(&mut self) -> bool {
+        if self.stroke.take().is_none() {
+            return false;
+        }
+        self.preview = None;
+        self.forget_copy();
+        true
+    }
+
+    /// Read the copy from the file at the next frame, and show the imported
+    /// mesh again.
+    fn forget_copy(&mut self) {
+        if let Some(target) = &mut self.target {
+            target.revision = None;
+            self.revert = Some(target.asset.clone());
+        }
+    }
+
+    /// Apply a stamp to the copy and rebuild the mesh the view shows.
+    fn stamp_copy(&mut self, brush: &TerrainBrush) -> bool {
+        let Some(terrain) = self
+            .target
+            .as_mut()
+            .and_then(|target| target.terrain.as_mut())
+        else {
+            return false;
+        };
+        if !terrain.sculpt(brush).unwrap_or(false) {
+            return false;
+        }
+        match terrain.to_mesh() {
+            Ok(mesh) => self.preview = Some(Arc::new(mesh)),
+            Err(error) => {
+                if let Some(target) = &mut self.target {
+                    target.error = Some(error.to_string());
+                }
+            }
+        }
+        true
+    }
+
+    /// The mesh asset and the mesh to show for it while a stroke is held.
+    fn shown_preview(&self) -> Option<(&str, &Arc<Mesh>)> {
+        self.stroke.as_ref()?;
+        Some((self.target.as_ref()?.asset.as_str(), self.preview.as_ref()?))
     }
 
     /// The brush a click at `center` makes. Shift swaps Raise and Lower.
@@ -120,7 +236,8 @@ impl Tool {
         let Some(target) = &mut self.target else {
             return;
         };
-        if target.revision == Some(revision) {
+        // A held stroke keeps the copy it is stamping.
+        if target.revision == Some(revision) || self.stroke.is_some() {
             return;
         }
         target.revision = Some(revision);
@@ -219,6 +336,7 @@ impl Tool {
                         }
                         if ui
                             .add_enabled(!busy, egui::Button::new(Text::TerrainSculptUndo.plain()))
+                            .on_hover_text(Text::TerrainSculptUndoTip.plain())
                             .clicked()
                         {
                             request = Some(Request::Undo);
@@ -398,26 +516,53 @@ impl ComponentWorkspace {
         let (mut request, over_bar) =
             self.terrain_tool
                 .bar(ui, viewport, busy, problem.as_deref(), &layers);
-        let (cursor, escape, shift) = ui.input(|input| {
+        let (cursor, escape, shift, pressed, held, alt, unfocused, now) = ui.input(|input| {
             (
                 input.pointer.hover_pos(),
                 input.key_pressed(egui::Key::Escape),
                 input.modifiers.shift,
+                input.pointer.primary_pressed(),
+                input.pointer.primary_down(),
+                input.modifiers.alt,
+                // The window losing focus, not a window that never had it:
+                // a hidden test window has no focus but still gets events.
+                input
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, egui::Event::WindowFocused(false))),
+                input.time,
             )
         });
         if escape && !ui.ctx().egui_wants_keyboard_input() {
-            request = Some(Request::Exit);
+            // Escape drops a held stroke, or puts the brush away.
+            if !self.cancel_terrain_stroke() {
+                request = Some(Request::Exit);
+            }
+        }
+        if unfocused {
+            self.cancel_terrain_stroke();
         }
         let projector = Projector::new(viewport);
         let hit = cursor
             .filter(|point| !over_bar && viewport.rect.contains(*point))
             .and_then(|point| self.terrain_tool.hit(projector, point, world));
         if let Some(hit) = hit {
+            let center = [hit[0], hit[2]];
+            if self.terrain_tool.stroking() {
+                if held {
+                    self.drag_terrain_stroke(center, now);
+                }
+            } else if pressed && viewport.response.hovered() && request.is_none() && !busy && !alt {
+                self.begin_terrain_stroke(center, shift, now);
+            }
             self.terrain_tool.ring(ui, projector, world, hit);
-            if request.is_none() && !busy && viewport.response.clicked() {
-                request = Some(Request::Stamp(
-                    self.terrain_tool.brush([hit[0], hit[2]], shift),
-                ));
+        }
+        if self.terrain_tool.stroking() {
+            if !held || self.terrain_tool.stroke_full() {
+                self.finish_terrain_stroke();
+            } else {
+                // Raise, Lower and Smooth keep stamping while held still.
+                ui.ctx().request_repaint();
             }
         }
         let source = self
@@ -428,15 +573,109 @@ impl ComponentWorkspace {
         let catalog = self.assets.as_ref().map(|store| store.state_identity());
         match (request, source, catalog) {
             (Some(Request::Exit), ..) => self.terrain_tool.exit(),
-            (Some(Request::Stamp(brush)), Some(source), Some(catalog)) => {
-                self.submit_asset_action(catalog, FileAction::SculptTerrain { source, brush });
-            }
             (Some(Request::Undo), Some(source), Some(catalog)) => {
                 self.submit_asset_action(catalog, FileAction::UndoTerrain(source));
             }
             _ => {}
         }
         true
+    }
+
+    /// Show the stroke's mesh at once in place of the imported one.
+    fn show_terrain_preview(&mut self) {
+        if let Some((asset, mesh)) = self.terrain_tool.shown_preview() {
+            if !self
+                .meshes
+                .get(asset)
+                .is_some_and(|shown| Arc::ptr_eq(shown, mesh))
+            {
+                self.meshes.insert(asset.to_owned(), Arc::clone(mesh));
+            }
+        }
+    }
+
+    /// Keep a held stroke's mesh on screen when an asset snapshot arrives,
+    /// and put the imported mesh back once a stroke is dropped or failed.
+    pub(in crate::scene_editor::component_workspace) fn terrain_preview_frame(&mut self) {
+        self.show_terrain_preview();
+        if let Some(asset) = self.terrain_tool.revert.take() {
+            if let Some(mesh) = self
+                .assets
+                .as_ref()
+                .and_then(|store| store.mesh_snapshots().remove(&asset))
+            {
+                self.meshes.insert(asset, mesh);
+            }
+        }
+    }
+
+    /// The button went down over the terrain: the first stamp of a stroke.
+    fn begin_terrain_stroke(&mut self, center: [f32; 2], invert: bool, now: f64) {
+        if self.terrain_tool.press(center, invert, now) {
+            self.show_terrain_preview();
+        }
+    }
+
+    /// The held pointer moved to `center`, or stayed there.
+    fn drag_terrain_stroke(&mut self, center: [f32; 2], now: f64) {
+        if self.terrain_tool.drag(center, now) {
+            self.show_terrain_preview();
+        }
+    }
+
+    /// Drop a held stroke. Returns whether one was held.
+    pub(in crate::scene_editor::component_workspace) fn cancel_terrain_stroke(&mut self) -> bool {
+        let dropped = self.terrain_tool.cancel_stroke();
+        if dropped {
+            self.terrain_preview_frame();
+        }
+        dropped
+    }
+
+    /// The button is up, or the stroke is full: write its stamps as one
+    /// Undo Stamp step. The preview stays until the reimported mesh arrives.
+    fn finish_terrain_stroke(&mut self) {
+        let Some(brushes) = self.terrain_tool.release() else {
+            return;
+        };
+        let target = self
+            .terrain_tool
+            .target
+            .as_ref()
+            .map(|target| (target.asset.clone(), target.source.clone()));
+        let catalog = self.assets.as_ref().map(|store| store.state_identity());
+        let (Some((asset, source)), Some(catalog)) = (target, catalog) else {
+            self.terrain_tool.forget_copy();
+            self.terrain_preview_frame();
+            return;
+        };
+        let queued = self.asset_import.is_none();
+        self.submit_asset_action(catalog, FileAction::SculptTerrain { source, brushes });
+        if queued && self.asset_import.is_some() {
+            self.terrain_tool.committed = Some(asset);
+        } else {
+            self.terrain_tool.forget_copy();
+            self.terrain_preview_frame();
+        }
+    }
+
+    /// The asset worker answered a stroke. On failure the copy is read
+    /// again and the imported mesh shown; on success the new snapshot
+    /// brings the written mesh.
+    pub(in crate::scene_editor::component_workspace) fn settle_terrain_stroke(
+        &mut self,
+        errors: &[String],
+    ) {
+        let Some(asset) = self.terrain_tool.committed.take() else {
+            return;
+        };
+        if let Some(target) = &mut self.terrain_tool.target {
+            target.revision = None;
+        }
+        if !errors.is_empty() {
+            self.terrain_tool.revert = Some(asset);
+            self.terrain_preview_frame();
+        }
     }
 }
 
@@ -572,5 +811,270 @@ mod tests {
             rect,
         };
         assert!(tool.hit(projector, rect.left_top(), world).is_none());
+    }
+
+    /// A tool holding a flat 16 by 16 terrain of 9 by 9 samples, with a
+    /// brush of radius 4: a quarter radius is 1 unit.
+    fn stroke_tool(mode: TerrainBrushMode) -> Tool {
+        Tool {
+            target: Some(Target {
+                object: "ground".into(),
+                asset: "hills".into(),
+                source: "Assets/Hills.terrain".into(),
+                terrain: Some(Terrain {
+                    size: [16.0, 16.0],
+                    height: 10.0,
+                    columns: 9,
+                    rows: 9,
+                    heights: vec![u16::MAX / 2; 81],
+                    weights: None,
+                }),
+                revision: Some(1),
+                error: None,
+            }),
+            mode,
+            radius: 4.0,
+            strength: 1.0,
+            blend: 0.5,
+            height: 2.0,
+            ..Default::default()
+        }
+    }
+
+    fn centers(brushes: &[TerrainBrush]) -> Vec<[f32; 2]> {
+        brushes.iter().map(|brush| brush.center).collect()
+    }
+
+    #[test]
+    fn a_drag_stamps_every_quarter_radius_and_release_gives_the_stroke() {
+        let mut tool = stroke_tool(TerrainBrushMode::Raise);
+        assert!(!tool.stroking());
+        assert!(tool.press([0.0, 0.0], false, 10.0), "the copy rises");
+        assert!(tool.stroking());
+        let middle = |tool: &Tool| {
+            let terrain = tool.target.as_ref().unwrap().terrain.as_ref().unwrap();
+            terrain.height_at(4, 4)
+        };
+        let raised = middle(&tool);
+        assert!(raised > 5.9, "{raised}");
+        assert!(tool.preview.is_some(), "the copy's mesh is ready to show");
+        // Under a quarter radius from the last stamp adds nothing.
+        assert!(!tool.drag([0.9, 0.0], 10.01));
+        assert!(tool.drag([1.0, 0.0], 10.02));
+        assert!(!tool.drag([1.5, 0.5], 10.03));
+        assert!(tool.drag([1.0, 1.5], 10.04));
+        assert!(middle(&tool) > raised);
+        let brushes = tool.release().expect("a stroke was held");
+        assert_eq!(centers(&brushes), [[0.0, 0.0], [1.0, 0.0], [1.0, 1.5]]);
+        assert!(brushes
+            .iter()
+            .all(|brush| brush.mode == TerrainBrushMode::Raise && brush.radius == 4.0));
+        assert!(!tool.stroking() && tool.preview.is_none());
+        assert!(tool.release().is_none());
+        assert!(!tool.drag([5.0, 5.0], 11.0), "no stroke, no stamp");
+    }
+
+    #[test]
+    fn a_single_click_is_a_stroke_of_one_stamp_and_shift_holds_for_the_stroke() {
+        let mut tool = stroke_tool(TerrainBrushMode::Raise);
+        tool.press([2.0, -1.0], true, 0.0);
+        tool.drag([4.0, -1.0], 0.01);
+        let brushes = tool.release().unwrap();
+        assert_eq!(centers(&brushes), [[2.0, -1.0], [4.0, -1.0]]);
+        assert!(brushes
+            .iter()
+            .all(|brush| brush.mode == TerrainBrushMode::Lower));
+        tool.press([2.0, -1.0], false, 1.0);
+        assert_eq!(tool.release().unwrap(), [tool.brush([2.0, -1.0], false)]);
+    }
+
+    #[test]
+    fn holding_still_restamps_raise_lower_and_smooth_only() {
+        for mode in TerrainBrushMode::ALL {
+            let mut tool = stroke_tool(mode);
+            tool.press([0.0, 0.0], false, 5.0);
+            assert!(!tool.drag([0.0, 0.0], 5.05), "{mode:?} before 100 ms");
+            tool.drag([0.0, 0.0], 5.11);
+            tool.drag([0.0, 0.0], 5.15);
+            tool.drag([0.0, 0.0], 5.25);
+            let count = tool.release().unwrap().len();
+            let holds = matches!(
+                mode,
+                TerrainBrushMode::Raise | TerrainBrushMode::Lower | TerrainBrushMode::Smooth
+            );
+            assert_eq!(count, if holds { 3 } else { 1 }, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn escape_drops_the_stroke_and_reads_the_file_again() {
+        let mut tool = stroke_tool(TerrainBrushMode::Raise);
+        assert!(!tool.cancel_stroke(), "nothing to drop");
+        assert!(tool.revert.is_none());
+        tool.press([0.0, 0.0], false, 0.0);
+        tool.drag([3.0, 0.0], 0.1);
+        assert!(tool.cancel_stroke());
+        assert!(!tool.stroking() && tool.release().is_none());
+        assert!(tool.preview.is_none());
+        let target = tool.target.as_ref().unwrap();
+        assert_eq!(target.revision, None, "the copy is read again");
+        assert_eq!(tool.revert.as_deref(), Some("hills"));
+        // Putting the brush away mid-stroke drops it too.
+        let mut tool = stroke_tool(TerrainBrushMode::Smooth);
+        tool.press([0.0, 0.0], false, 0.0);
+        tool.exit();
+        assert!(!tool.stroking() && tool.target.is_none());
+        assert_eq!(tool.revert.as_deref(), Some("hills"));
+    }
+
+    #[test]
+    fn a_stroke_ends_at_the_cap_and_a_held_stroke_keeps_its_copy() {
+        let mut tool = stroke_tool(TerrainBrushMode::Paint { layer: 0 });
+        tool.layer = 1;
+        tool.press([-7.0, -7.0], false, 0.0);
+        let mut x = -7.0;
+        let mut step = 0;
+        while !tool.stroke_full() {
+            step += 1;
+            assert!(step < 1_000, "the stroke never filled");
+            x += 1.0;
+            if x > 7.0 {
+                x = -7.0;
+            }
+            tool.drag([x, (step % 3) as f32], f64::from(step));
+        }
+        assert!(
+            !tool.drag([0.0, 7.0], 5_000.0),
+            "a full stroke takes no more"
+        );
+        // An asset snapshot mid-stroke does not reread the copy.
+        let dir = tempfile::tempdir().unwrap();
+        tool.sync(dir.path(), 99);
+        assert!(tool.target.as_ref().unwrap().terrain.is_some());
+        assert_eq!(tool.target.as_ref().unwrap().revision, Some(1));
+        let brushes = tool.release().unwrap();
+        assert_eq!(brushes.len(), rot_assets::MAX_TERRAIN_STROKE);
+        assert!(brushes
+            .iter()
+            .all(|brush| brush.mode == TerrainBrushMode::Paint { layer: 1 }));
+    }
+
+    #[test]
+    fn the_scene_view_shows_the_stroke_until_the_written_mesh_replaces_it() {
+        use rot_scene::{
+            component_scene::{ComponentScene, ComponentSession},
+            Scene, Session,
+        };
+        use std::time::{Duration, Instant};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("terrain")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        std::fs::create_dir(root.join("Assets")).unwrap();
+        let flat = Terrain {
+            size: [16.0, 16.0],
+            height: 10.0,
+            columns: 9,
+            rows: 9,
+            heights: vec![0; 81],
+            weights: None,
+        };
+        let file = root.join("Assets/Field.terrain");
+        let first = flat.to_bytes().unwrap();
+        std::fs::write(&file, &first).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        let wait = |editor: &mut ComponentWorkspace,
+                    what: &str,
+                    done: &dyn Fn(&ComponentWorkspace) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !done(editor) {
+                assert!(Instant::now() < deadline, "{what}");
+                editor.asset_import_frame(&ctx, false);
+                editor.poll_assets(&ctx);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let field = |editor: &ComponentWorkspace| {
+            editor.assets.as_ref().and_then(|store| {
+                store
+                    .infos()
+                    .find(|info| info.source == "Assets/Field.terrain")
+                    .map(|info| info.id.clone())
+            })
+        };
+        wait(&mut editor, "assets never loaded", &|editor| {
+            field(editor).is_some()
+        });
+        let id = field(&editor).unwrap();
+        // The middle vertex of the 9 by 9 mesh the view draws.
+        let shown = |editor: &ComponentWorkspace| editor.meshes[&id].vertices[40].position[1];
+        assert_eq!(shown(&editor), 0.0);
+        let revision = editor.assets.as_ref().unwrap().revision();
+        editor.terrain_tool = Tool {
+            target: Some(Target {
+                object: "ground".into(),
+                asset: id.clone(),
+                source: "Assets/Field.terrain".into(),
+                terrain: None,
+                revision: None,
+                error: None,
+            }),
+            ..Default::default()
+        };
+        editor.terrain_tool.sync(root, revision);
+        editor.terrain_tool.radius = 4.0;
+        editor.terrain_tool.strength = 2.0;
+
+        // Escape mid-stroke: the view goes back to the file's mesh.
+        editor.begin_terrain_stroke([0.0, 0.0], false, 0.0);
+        assert!((shown(&editor) - 2.0).abs() < 1e-3, "{}", shown(&editor));
+        assert!(editor.viewport_edit_active(), "the stroke owns the view");
+        assert!(editor.cancel_terrain_stroke());
+        assert_eq!(shown(&editor), 0.0);
+        assert!(!editor.viewport_edit_active());
+        editor.terrain_tool.sync(root, revision);
+        assert_eq!(std::fs::read(&file).unwrap(), first, "nothing was written");
+
+        // A drag shows each stamp at once.
+        editor.begin_terrain_stroke([0.0, 0.0], false, 1.0);
+        let pressed = shown(&editor);
+        editor.drag_terrain_stroke([1.0, 0.0], 1.01);
+        let dragged = shown(&editor);
+        assert!(dragged > pressed && pressed > 0.0, "{pressed} {dragged}");
+        // A snapshot that arrives mid-stroke does not undo the preview.
+        std::fs::write(
+            root.join("Assets/Extra.obj"),
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+        )
+        .unwrap();
+        wait(&mut editor, "the new file never imported", &|editor| {
+            editor.assets.as_ref().unwrap().revision() != revision
+        });
+        assert_eq!(shown(&editor), dragged, "the snapshot kept the preview");
+        assert_eq!(std::fs::read(&file).unwrap(), first, "nothing written yet");
+
+        // Release writes the stroke once; the written mesh takes over.
+        editor.finish_terrain_stroke();
+        assert!(!editor.terrain_tool.stroking());
+        assert_eq!(shown(&editor), dragged, "no flicker back on release");
+        wait(&mut editor, "the stroke never landed", &|editor| {
+            editor.asset_import.is_none() && editor.terrain_tool.committed.is_none()
+        });
+        wait(&mut editor, "the written mesh never arrived", &|editor| {
+            let store = editor.assets.as_ref().unwrap();
+            Arc::ptr_eq(&editor.meshes[&id], &store.mesh_snapshots()[&id])
+        });
+        assert!(
+            (shown(&editor) - dragged).abs() < 1e-3,
+            "{}",
+            shown(&editor)
+        );
+        let written = Terrain::parse(&std::fs::read(&file).unwrap()).unwrap();
+        assert!((written.height_at(4, 4) - dragged).abs() < 1e-3);
     }
 }
