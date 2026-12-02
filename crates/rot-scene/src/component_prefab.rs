@@ -2,8 +2,8 @@
 use super::{Component, ComponentScene, ObjectHierarchy, ObjectNode};
 use crate::camera_output::{CameraOutput, RenderTextureName};
 use crate::{
-    validate_id, BehaviorSource, BindingTarget, OpaqueMaterial, PlayerAnchor, PropertyValue,
-    SceneError, Transform,
+    validate_id, BehaviorSource, BindingTarget, OpaqueMaterial, PropertyValue, SceneError,
+    Transform,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -759,10 +759,8 @@ impl PrefabSource {
                         }
                     }
                     Component::Camera { view, output, .. } => {
-                        if let super::CameraView::Orbit(view) = view {
-                            if let PlayerAnchor::Follow { target_id, .. } = &mut view.anchor {
-                                *target_id = scene_id(target_id)?;
-                            }
+                        if let Some(target) = view.followed_target_mut() {
+                            *target = scene_id(target)?;
                         }
                         if let Some(CameraOutput::Texture {
                             name,

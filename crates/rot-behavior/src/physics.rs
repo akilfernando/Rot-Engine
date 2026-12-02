@@ -989,6 +989,10 @@ impl PhysicsState {
         });
     }
 
+    pub(crate) fn has_colliders(&self) -> bool {
+        !self.world.colliders.is_empty()
+    }
+
     pub(crate) fn has_simulation(&self) -> bool {
         self.has_simulation
     }

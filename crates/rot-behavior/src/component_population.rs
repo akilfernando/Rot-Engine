@@ -291,7 +291,11 @@ impl SpawnedScripts {
                     })
             });
             let transform_camera = scene.effective_camera(hierarchy).is_some_and(|(_, view)| {
-                matches!(view, rot_scene::component_scene::CameraView::Transform(_))
+                matches!(
+                    view,
+                    rot_scene::component_scene::CameraView::Transform(_)
+                        | rot_scene::component_scene::CameraView::ThirdPersonFollow(_)
+                )
             });
             let emitters = audio::emitters_component(
                 &filtered,
