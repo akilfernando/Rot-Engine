@@ -122,6 +122,7 @@ impl Host {
         {
             component.poll_asset_write(ctx, self.editor.ai_status.paused);
             component.poll_music_request(ctx, self.editor.ai_status.paused);
+            component.poll_probe_bake(ctx, self.editor.ai_status.paused);
             component.poll_visual_script_write(ctx);
         }
         #[cfg(unix)]
@@ -238,6 +239,11 @@ impl Host {
                 #[cfg(any(target_os = "linux", windows))]
                 if super::component_workspace::music_mcp::supported(op) {
                     component.dispatch_music_request(ctx, &token, op, &args, lease);
+                    return;
+                }
+                #[cfg(any(target_os = "linux", windows))]
+                if op == "scene_reflection_probe_bake" {
+                    component.dispatch_probe_bake(ctx, &token, &args, lease);
                     return;
                 }
                 let app = lease.client_display_name();

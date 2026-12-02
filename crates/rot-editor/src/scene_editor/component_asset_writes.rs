@@ -675,6 +675,10 @@ impl ComponentWorkspace {
     pub(super) fn asset_publish_pending(&self) -> bool {
         self.ai_visual_script_write.is_some()
             || self
+                .probe_bake
+                .as_ref()
+                .is_some_and(super::probe_bake::ProbeBake::publishing)
+            || self
                 .ai_asset_write
                 .as_ref()
                 .is_some_and(|pending| matches!(pending.phase, Phase::Publishing(_)))
