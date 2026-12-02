@@ -99,7 +99,7 @@ Claude owns Tilemap, editor script arguments and networked spawns.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-ANIMATOR-MASKS](briefs/P5B-ANIMATOR-MASKS.md) | Wave while running with a masked Animator layer | open — Codex Motion |
+| [P5B-ANIMATOR-MASKS](briefs/P5B-ANIMATOR-MASKS.md) | Wave while running with a masked Animator layer | in progress — Codex, 2026-12-03 |
 | [P5B-CHASE-CAMERA](briefs/P5B-CHASE-CAMERA.md) | Follow a turning target and avoid walls | in progress — Codex, 2026-12-02 |
 | [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
 | [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
