@@ -4330,6 +4330,30 @@ mod tests {
         let edited = replace(&mut editor, json!(1.5));
         assert_eq!(edited["ok"], true, "{edited}");
         assert_eq!(stored(&mut editor)["drag"], 1.5);
+        // A force is stored beside it, and refused out of range.
+        let force = |editor: &mut ComponentWorkspace, force: Value| {
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":[{"operation":"replace", "object_id":id, "component":{
+                        "id":"smoke", "enabled":true, "type":"particle_system", "drag":1.5,
+                        "force":force}}]
+                }),
+            )
+        };
+        assert!(stored(&mut editor).get("force").is_none(), "none yet");
+        let pushed = force(&mut editor, json!([2.0, 0.5, 0.0]));
+        assert_eq!(pushed["ok"], true, "{pushed}");
+        assert_eq!(stored(&mut editor)["force"], json!([2.0, 0.5, 0.0]));
+        for invalid in [json!([0, 2000, 0]), json!([1, 2]), json!(3)] {
+            let refused = force(&mut editor, invalid.clone());
+            assert_eq!(refused["ok"], false, "{invalid}: {refused}");
+        }
+        editor.command(Action::Undo);
+        assert!(stored(&mut editor).get("force").is_none(), "one Undo step");
         let revision = editor.session.revision();
         for invalid in [json!(-1), json!(101), json!("thick")] {
             let refused = replace(&mut editor, invalid.clone());

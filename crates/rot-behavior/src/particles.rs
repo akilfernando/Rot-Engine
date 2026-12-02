@@ -286,6 +286,8 @@ impl Emitter {
             }
             SimulationSpace::Local | SimulationSpace::World => gravity,
         };
+        // The system's own force is already in its simulation space.
+        let gravity = gravity + Vec3::from_array(self.authored.force);
         let velocity_delta = gravity * motion_dt;
         // With drag a tick is solved exactly, so an effect looks the same at
         // any tick rate: speed decays towards the fall speed gravity allows,
@@ -1295,6 +1297,90 @@ mod tests {
             now = Vec3::from_array(frame(&runtime).particles[0].position);
         }
         (now, (now - last) * rate as f32)
+    }
+
+    /// One particle at rest under a force for two seconds: where it is and
+    /// how fast it moved in the last tick. The emitter is turned a quarter
+    /// turn about Y.
+    fn pushed(force: [f32; 3], drag: f32, space: SimulationSpace) -> (Vec3, Vec3) {
+        let mut scene = scene(vec![instance(
+            "smoke",
+            ParticleSystem {
+                start_lifetime: [60.0; 2],
+                simulation_space: space,
+                drag,
+                force,
+                ..burst(1)
+            },
+        )]);
+        scene.objects[0].transform.rotation = [0.0, std::f32::consts::FRAC_PI_2, 0.0];
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let mut last = Vec3::ZERO;
+        let mut now = Vec3::ZERO;
+        for _ in 0..120 {
+            engine.step(&mut runtime).unwrap();
+            last = now;
+            now = Vec3::from_array(frame(&runtime).particles[0].position);
+        }
+        (now, (now - last) * 60.0)
+    }
+
+    #[test]
+    fn a_force_pushes_particles_in_the_simulation_space() {
+        // From rest, 3 units per second squared covers 0.5 * 3 * 2^2 in 2 s.
+        let (world, speed) = pushed([3.0, 0.0, 0.0], 0.0, SimulationSpace::World);
+        assert!((world.x - 6.0).abs() < 0.12, "{world}");
+        assert!(world.y.abs() < 1e-3 && world.z.abs() < 1e-3, "{world}");
+        assert!((speed.x - 6.0).abs() < 0.1, "{speed}");
+        // A local system's force turns with the object: X becomes Z.
+        let (local, _) = pushed([3.0, 0.0, 0.0], 0.0, SimulationSpace::Local);
+        assert!((local.z.abs() - 6.0).abs() < 0.12, "{local}");
+        assert!(local.x.abs() < 1e-3 && local.y.abs() < 1e-3, "{local}");
+        // Lift works the same in both, as Y is the axis it was turned about.
+        for space in [SimulationSpace::World, SimulationSpace::Local] {
+            let (up, _) = pushed([0.0, 3.0, 0.0], 0.0, space);
+            assert!((up.y - 6.0).abs() < 0.12, "{space:?}: {up}");
+        }
+        // No force, no motion.
+        let (still, _) = pushed([0.0; 3], 0.0, SimulationSpace::World);
+        assert_eq!(still, Vec3::ZERO);
+    }
+
+    #[test]
+    fn a_force_with_drag_settles_to_a_steady_drift() {
+        // Force 3 against drag 2 ends at 3 / 2, having started from rest.
+        let (_, speed) = pushed([3.0, 0.0, 0.0], 2.0, SimulationSpace::World);
+        let settled = 1.5 * (1.0 - (-4.0f32).exp());
+        assert!(
+            (speed.x - settled).abs() < 0.015,
+            "{speed} against {settled}"
+        );
+        // Gravity joins it: the fall speed and the drift are independent.
+        let scene = scene(vec![instance(
+            "smoke",
+            ParticleSystem {
+                start_lifetime: [60.0; 2],
+                simulation_space: SimulationSpace::World,
+                gravity_modifier: 1.0,
+                drag: 2.0,
+                force: [3.0, 0.0, 0.0],
+                ..burst(1)
+            },
+        )]);
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let mut positions = [Vec3::ZERO; 2];
+        for _ in 0..300 {
+            engine.step(&mut runtime).unwrap();
+            positions = [
+                positions[1],
+                Vec3::from_array(frame(&runtime).particles[0].position),
+            ];
+        }
+        let velocity = (positions[1] - positions[0]) * 60.0;
+        assert!((velocity.x - 1.5).abs() < 0.015, "{velocity}");
+        assert!((velocity.y + 4.905).abs() < 0.05, "{velocity}");
     }
 
     #[test]

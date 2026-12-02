@@ -88,6 +88,9 @@ pub struct ParticleSystem {
     /// How fast particles lose speed, per second. 0 keeps it for life.
     #[serde(skip_serializing_if = "is_zero")]
     pub drag: f32,
+    /// A steady acceleration on every particle, in the simulation space.
+    #[serde(skip_serializing_if = "is_no_force")]
+    pub force: [f32; 3],
     #[serde(skip_serializing_if = "is_local")]
     pub simulation_space: SimulationSpace,
     #[serde(skip_serializing_if = "is_ten")]
@@ -145,6 +148,7 @@ impl Default for ParticleSystem {
             start_color: WHITE,
             gravity_modifier: 0.0,
             drag: 0.0,
+            force: [0.0; 3],
             simulation_space: SimulationSpace::Local,
             emission_rate: 10.0,
             bursts: Vec::new(),
@@ -178,6 +182,9 @@ fn is_white(value: &[f32; 4]) -> bool {
 }
 fn is_zero(value: &f32) -> bool {
     *value == 0.0
+}
+fn is_no_force(value: &[f32; 3]) -> bool {
+    *value == [0.0; 3]
 }
 fn is_local(value: &SimulationSpace) -> bool {
     *value == SimulationSpace::Local
@@ -228,6 +235,13 @@ impl ParticleSystem {
         }
         if !(0.0..=100.0).contains(&self.drag) {
             return Err(invalid("drag"));
+        }
+        if !self
+            .force
+            .iter()
+            .all(|axis| (-1000.0..=1000.0).contains(axis))
+        {
+            return Err(invalid("force"));
         }
         if !scalar.contains(&self.emission_rate) {
             return Err(invalid("emission rate"));
@@ -322,6 +336,7 @@ pub(crate) mod tests {
             start_color: [0.5, 0.75, 1.0, 0.9],
             gravity_modifier: -1.0,
             drag: 1.5,
+            force: [0.5, 2.0, -3.0],
             simulation_space: SimulationSpace::World,
             emission_rate: 20.0,
             bursts: vec![Burst {
@@ -483,6 +498,9 @@ pub(crate) mod tests {
         reject("drag", |s| s.drag = -0.1);
         reject("drag", |s| s.drag = 100.5);
         reject("drag", |s| s.drag = f32::NAN);
+        reject("force", |s| s.force = [0.0, 1000.5, 0.0]);
+        reject("force", |s| s.force = [-1001.0, 0.0, 0.0]);
+        reject("force", |s| s.force = [0.0, 0.0, f32::NAN]);
         reject("emission rate", |s| s.emission_rate = -1.0);
         fn collision(bounce: f32, lifetime_loss: f32) -> Option<ParticleCollision> {
             Some(ParticleCollision {

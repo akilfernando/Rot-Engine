@@ -116,6 +116,8 @@ sample its own image, directly or through another camera.
    World particles stay where they were emitted as the object moves.
    **Drag** makes particles lose speed as they go, so smoke hangs and
    sparks stall; with **Gravity Modifier** they settle to a steady fall.
+   **Force** is a steady push in any direction, for wind or lift: it
+   follows the object's axes in Local space and the world's in World.
 2. In **Emission**, set a rate or add timed bursts. Choose a cone, sphere
    or box in **Shape**. Use **Color over Lifetime** and **Size over Lifetime**
    to fade particles or change their size.

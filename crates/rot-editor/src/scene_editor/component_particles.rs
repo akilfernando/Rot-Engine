@@ -35,7 +35,7 @@ macro_rules! property_list {
 property_list! {
     Duration => duration, Looping => looping, PlayOnStart => play_on_start,
     MaxParticles => max_particles, Lifetime => start_lifetime, Speed => start_speed,
-    Size => start_size, Color => start_color, Gravity => gravity_modifier, Drag => drag,
+    Size => start_size, Color => start_color, Gravity => gravity_modifier, Drag => drag, Force => force,
     Space => simulation_space, Rate => emission_rate, Bursts => bursts,
     Shape => shape, ColorLifetime => color_over_lifetime, SizeLifetime => size_over_lifetime,
     Texture => texture, Blend => blend, Collision => collision,
@@ -216,6 +216,28 @@ fn draw_fields(
                 "",
             ),
         );
+        let mut forced = false;
+        ui_kit::vector_row(ui, Text::ParticleForce.plain(), |ui, axis, _| {
+            let label = [
+                Text::ComponentAxisX,
+                Text::ComponentAxisY,
+                Text::ComponentAxisZ,
+            ][axis];
+            let axis_color = crate::editor_theme::colors(ui).axis[axis];
+            let caption = ui.label(egui::RichText::new(label.plain()).color(axis_color));
+            let (response, committed) = number_cell(
+                ui,
+                label,
+                &mut value.force[axis],
+                0.05,
+                -1000.0..=1000.0,
+                mixed(Force),
+                "",
+            );
+            response.labelled_by(caption.id);
+            forced |= committed;
+        });
+        record(Force, forced);
         record(
             Space,
             choice(
