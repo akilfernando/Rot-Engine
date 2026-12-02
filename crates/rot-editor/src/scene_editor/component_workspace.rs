@@ -462,6 +462,8 @@ pub(super) struct ComponentWorkspace {
     inspector_scrub: Option<viewport_transform::InspectorScrub>,
     inspector_scrub_release: viewport_transform::PointerRelease,
     collider_tool: component_collider::ColliderTool,
+    #[cfg(target_os = "linux")]
+    terrain_tool: component_collider::terrain_sculpt::Tool,
     collider_fit: Option<component_collider_fit::Picker>,
     collider_fit_feedback: Option<(u64, String, Text)>,
     rows: Vec<(usize, usize)>,
@@ -684,6 +686,8 @@ impl ComponentWorkspace {
             inspector_scrub: None,
             inspector_scrub_release: viewport_transform::PointerRelease::Idle,
             collider_tool: Default::default(),
+            #[cfg(target_os = "linux")]
+            terrain_tool: Default::default(),
             collider_fit: None,
             collider_fit_feedback: None,
             rows,
@@ -2690,6 +2694,14 @@ impl ComponentWorkspace {
         }
     }
 
+    /// Whether Sculpt Terrain can be turned on, or is on and can be turned off.
+    fn sculpt_terrain_available(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return self.terrain_tool.active() || self.can_sculpt_terrain();
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
     fn can_snap_to_surface(&self) -> bool {
         !self.runtime.in_play_mode()
             && self.scene_view_active()
@@ -2729,7 +2741,14 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
 
+            Action::SculptTerrain => {
+                #[cfg(target_os = "linux")]
+                self.toggle_terrain_tool();
+                return Handled::Done;
+            }
             Action::SelectTool => {
+                #[cfg(target_os = "linux")]
+                self.terrain_tool.exit();
                 self.transform_tool.cancel_surface();
                 self.collider_tool.exit();
                 self.transform_tool.enabled = false;
@@ -2739,6 +2758,8 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Move | Action::Rotate | Action::Scale => {
+                #[cfg(target_os = "linux")]
+                self.terrain_tool.exit();
                 self.transform_tool.cancel_surface();
                 self.collider_tool.exit();
                 self.transform_tool.enabled = true;
@@ -2753,6 +2774,8 @@ impl ComponentWorkspace {
                 if self.transform_tool.surface_armed {
                     self.transform_tool.cancel_surface();
                 } else if self.can_snap_to_surface() {
+                    #[cfg(target_os = "linux")]
+                    self.terrain_tool.exit();
                     self.collider_tool.exit();
                     self.transform_tool.enabled = true;
                     self.transform_tool.tool = Tool::Translate;
@@ -3347,6 +3370,11 @@ impl ComponentWorkspace {
         }
         let tools_enabled = !blocked && !self.runtime.in_play_mode();
         let surface_tool_enabled = tools_enabled && self.can_snap_to_surface();
+        #[cfg(target_os = "linux")]
+        let sculpt_tool_enabled =
+            tools_enabled && (self.terrain_tool.active() || self.can_sculpt_terrain());
+        #[cfg(not(target_os = "linux"))]
+        let sculpt_tool_enabled = false;
         let mut surface = rot_render::allocate_viewport_with_menus(
             ui,
             scene,
@@ -3361,6 +3389,7 @@ impl ComponentWorkspace {
                         &mut tool,
                         tools_enabled,
                         surface_tool_enabled,
+                        sculpt_tool_enabled,
                     );
                 },
                 diagnostics: &mut |ui| {
@@ -3545,6 +3574,10 @@ impl ComponentWorkspace {
                     &interaction,
                     edit_blocked || self.surface_edit_pending() || self.ai_transition_pending(),
                 ));
+        #[cfg(target_os = "linux")]
+        let sculpting = !moving && self.draw_terrain_tool(ui, &interaction, edit_blocked);
+        #[cfg(not(target_os = "linux"))]
+        let sculpting = false;
         let marker_owner = marker
             .filter(|_| !moving && !collider_hovered && !self.transform_tool.handle_hovered())
             .and_then(|marker| {
@@ -3574,6 +3607,8 @@ impl ComponentWorkspace {
                 AssetDrag::released(ui, &interaction.response).filter(|_| frame.is_none())
             {
                 self.place_asset(&asset, None);
+            } else if sculpting {
+                // The brush owns clicks and drags in the view.
             } else if let Some(ids) = interaction.box_selection {
                 self.select_from_panel(&ctx, DeferredSelection::Objects(ids));
             } else if interaction.response.clicked() {
@@ -4342,6 +4377,7 @@ impl ComponentWorkspace {
                             | Action::GroupSelection
                             | Action::PlaceSelectionOnGround
                             | Action::SnapSelectionToSurface
+                            | Action::SculptTerrain
                             | Action::Duplicate
                             | Action::Rename
                             | Action::Delete
@@ -4394,6 +4430,7 @@ impl ComponentWorkspace {
                 |action| {
                     !blocked
                         && (action != Action::SnapSelectionToSurface || self.can_snap_to_surface())
+                        && (action != Action::SculptTerrain || self.sculpt_terrain_available())
                         && (action != Action::Rename || self.selected_index.is_some())
                         && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())
                         && (!matches!(

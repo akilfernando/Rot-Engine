@@ -104,6 +104,7 @@ pub(super) enum Action {
     GroupSelection,
     PlaceSelectionOnGround,
     SnapSelectionToSurface,
+    SculptTerrain,
     CreateDirectionalLight,
     CreateSpotLight,
     GameCamera,
@@ -160,7 +161,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 108] = [
+    pub const ALL: [Self; 109] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -228,6 +229,7 @@ impl Action {
         Self::GroupSelection,
         Self::PlaceSelectionOnGround,
         Self::SnapSelectionToSurface,
+        Self::SculptTerrain,
         Self::CreateDirectionalLight,
         Self::CreateSpotLight,
         Self::GameCamera,
@@ -340,6 +342,7 @@ impl Action {
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
             Self::SnapSelectionToSurface => Text::SnapSelectionToSurface.plain(),
+            Self::SculptTerrain => Text::TerrainSculpt.plain(),
             Self::CreateDirectionalLight => Text::LabelCreateDirectionalLight.plain(),
             Self::CreateSpotLight => Text::LabelCreateSpotLight.plain(),
             Self::GameCamera => Text::LabelGameCamera.plain(),
@@ -452,6 +455,7 @@ impl Action {
             Self::GroupSelection => "Group selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
             Self::SnapSelectionToSurface => "Snap selection to surface",
+            Self::SculptTerrain => "Sculpt the selected terrain with a brush",
             Self::CreateDirectionalLight => "Create directional light",
             Self::CreateSpotLight => "Create spot light",
             Self::GameCamera => "Game camera",
@@ -719,6 +723,7 @@ impl Default for Preferences {
                         Action::BuildAndRun,
                         Action::RefreshAssets,
                         Action::PlaceSelectionOnGround,
+                        Action::SculptTerrain,
                         Action::CreateCube,
                         Action::CreateSphere,
                         Action::CreateCapsule,

@@ -1854,7 +1854,7 @@ impl ComponentWorkspace {
     }
 
     #[cfg(target_os = "linux")]
-    fn submit_asset_action(&mut self, catalog: AssetStateIdentity, action: FileAction) {
+    pub(super) fn submit_asset_action(&mut self, catalog: AssetStateIdentity, action: FileAction) {
         if self.asset_import.is_some() || self.ai_asset_write.is_some() {
             self.asset_import_error = Some(Text::AssetOperationBusy.plain().into());
             return;

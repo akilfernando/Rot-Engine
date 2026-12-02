@@ -690,6 +690,7 @@ pub(super) fn viewport_tool_menu(
     tool: &mut Option<Action>,
     enabled: bool,
     surface_enabled: bool,
+    sculpt_enabled: bool,
 ) {
     ui.menu_button(Text::ViewportTools.plain(), |ui| {
         for (_, action) in TOOL_ACTIONS {
@@ -700,6 +701,10 @@ pub(super) fn viewport_tool_menu(
         ui.separator();
         let action = Action::SnapSelectionToSurface;
         if action_menu_item(ui, workspace, action, surface_enabled) {
+            *tool = Some(action);
+        }
+        let action = Action::SculptTerrain;
+        if action_menu_item(ui, workspace, action, sculpt_enabled) {
             *tool = Some(action);
         }
     });

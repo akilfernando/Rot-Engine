@@ -3,6 +3,9 @@
 mod outlines;
 #[path = "physics_debug_overlay.rs"]
 pub(super) mod physics_debug_overlay;
+#[cfg(target_os = "linux")]
+#[path = "terrain_sculpt.rs"]
+pub(super) mod terrain_sculpt;
 
 use super::{viewport_transform::PointerRelease, ComponentWorkspace};
 use crate::strings::Text;

@@ -339,8 +339,14 @@ impl Terrain {
             return None;
         }
         let direction = direction.map(|value| value / length);
-        // The part of the ray inside the terrain's box.
-        let low = [-self.size[0] / 2.0, 0.0, -self.size[1] / 2.0];
+        // The part of the ray inside the terrain's box. The box reaches a
+        // little under the lowest ground, so a ray onto ground at height 0
+        // crosses it inside the box instead of on its bottom face.
+        let low = [
+            -self.size[0] / 2.0,
+            -self.height * 1e-3,
+            -self.size[1] / 2.0,
+        ];
         let high = [self.size[0] / 2.0, self.height, self.size[1] / 2.0];
         let (mut enter, mut leave) = (0.0f32, f32::INFINITY);
         for axis in 0..3 {
@@ -735,6 +741,18 @@ mod tests {
         assert!(hill[0] < -1.0 && hill[1] > 6.0, "{hill:?}");
         let ground = terrain.height_at_point(hill[0], hill[2]).unwrap();
         assert!((ground - hill[1]).abs() < 2e-2, "{hill:?} over {ground}");
+        // Ground at height 0, the bottom of the terrain's range, is still hit.
+        let floor = Terrain {
+            heights: vec![0; 81],
+            ..plateau()
+        };
+        let low = floor.ray_hit([-6.0, 11.0, 2.0], [1.0, -1.0, 0.0]).unwrap();
+        assert!(
+            (low[0] - 5.0).abs() < 2e-2 && low[1].abs() < 2e-2,
+            "{low:?}"
+        );
+        let straight = floor.ray_hit([1.0, 50.0, 1.0], [0.0, -1.0, 0.0]).unwrap();
+        assert!(straight[1].abs() < 2e-2, "{straight:?}");
         // Misses: beside the terrain, pointing away, and from underneath.
         assert!(terrain
             .ray_hit([30.0, 50.0, 0.0], [0.0, -1.0, 0.0])

@@ -73,8 +73,25 @@ and **Reimport** picks up an edited file. A connected AI app does the same
 with `terrain_create`, where it can also set the size, height and number
 of samples, and then places the mesh with `scene_mesh`. Open the
 [terrain sample](../../examples/content/terrain/hills.scene.json) for a
-ball and a walking agent on three hills. Sculpting, painting and texture
-layers are not built yet.
+ball and a walking agent on three hills.
+
+## Sculpt the ground
+
+1. Select the object that shows the terrain and choose the Scene view's
+   **Tools → Sculpt Terrain**. A bar appears with the brush's **Radius**
+   and **Strength**, and a ring follows the ground under the pointer.
+2. Click to stamp. **Raise** lifts the ground under the ring, most at its
+   centre; hold **Shift** to lower instead. **Smooth** evens out bumps and
+   **Flatten** moves the ground toward the **Height** you set.
+3. **Undo Stamp** puts back the last stamp, up to 32 of them. **Done**,
+   **Escape** or another tool leaves the brush.
+
+Each stamp rewrites the `.terrain` file and reimports it, so every object
+that shows the mesh changes, and its Mesh collider and Nav Agents follow
+on the next Play. Stamps are not on **Edit → Undo**, and one click is one
+stamp: dragging does not paint. A connected AI app uses `terrain_sculpt`
+with a centre in the terrain's own X and Z. Painting and texture layers
+are not built yet.
 
 ## Walk an object to a place
 
