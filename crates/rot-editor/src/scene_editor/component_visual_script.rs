@@ -454,18 +454,25 @@ fn variables_ui(ui: &mut egui::Ui, variables: &mut Vec<Variable>, first_frame: b
         let (name_width, type_width) = (width * 0.3, width * 0.2);
         let header = ui
             .horizontal(|ui| {
+                // Column headings, left-aligned over their controls.
                 let label = |ui: &mut egui::Ui, text: Text, width: f32| {
-                    ui.add_sized(
-                        [width, ui_kit::tokens::ROW_HEIGHT],
-                        egui::Label::new(
-                            egui::RichText::new(text.plain()).color(ui_kit::colors(ui).secondary),
-                        ),
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(width, ui_kit::tokens::ROW_HEIGHT),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_min_width(width);
+                            ui.label(
+                                egui::RichText::new(text.plain())
+                                    .color(ui_kit::colors(ui).secondary),
+                            )
+                            .id
+                        },
                     )
-                    .id
+                    .inner
                 };
                 [
-                    label(ui, Text::VisualScriptName, name_width),
-                    label(ui, Text::VisualScriptType, type_width),
+                    label(ui, Text::VisualScriptName, name_width - SPACE_S),
+                    label(ui, Text::VisualScriptType, type_width - SPACE_S),
                     ui.label(
                         egui::RichText::new(Text::VisualScriptDefault.plain())
                             .color(ui_kit::colors(ui).secondary),
@@ -605,12 +612,16 @@ fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, variables: &[Variable]) 
                         }
                     });
                 });
-        header.body(|ui| {
+        let (toggle, _, _) = header.body(|ui| {
             let other = matches!(
                 event.spec.name,
                 "trigger_enter" | "trigger_exit" | "collision_enter"
             );
             fields_ui(ui, &path, event, variables, other);
+        });
+        // The open/close arrow is named by its event.
+        toggle.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::DisclosureTriangle, toggle.enabled(), &title)
         });
     }
     apply(events, change);
@@ -672,7 +683,7 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, variables: &[Variab
             }
         }
     }
-    let event = EVENTS.iter().any(|event| std::ptr::eq(event, spec));
+    let event = rot_assets::visual_script::event_spec(spec.name) == Some(spec);
     for (index, field) in spec.fields.iter().enumerate() {
         if field.kind != FieldKind::Actions {
             continue;
@@ -823,7 +834,7 @@ fn arg_ui(
                 }
                 return;
             }
-            if !required {
+            if !required && kind != FieldKind::Bool {
                 let mut on = arg.is_some();
                 let toggle = ui.checkbox(&mut on, "").labelled_by(label);
                 if toggle.changed() {
