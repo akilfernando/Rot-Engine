@@ -70,5 +70,6 @@ pub(super) fn imported_material(name: &str, source: &rot_assets::ModelMaterial) 
             roughness: source.roughness,
         },
         surface_shader: None,
+        shader_parameters: Default::default(),
     }
 }

@@ -158,6 +158,18 @@ pub(super) enum Argument {
     Vector(VectorSize),
 }
 
+impl Argument {
+    /// How WGSL spells the type.
+    pub(super) fn wgsl(self) -> &'static str {
+        match self {
+            Self::Scalar => "f32",
+            Self::Vector(VectorSize::Bi) => "vec2<f32>",
+            Self::Vector(VectorSize::Tri) => "vec3<f32>",
+            Self::Vector(VectorSize::Quad) => "vec4<f32>",
+        }
+    }
+}
+
 const SCREEN_COLOR: Contract = Contract {
     name: "screen_color",
     emitted: "screen_color",
@@ -276,7 +288,8 @@ pub(super) fn validated_set(
     label: &str,
     contracts: &[Contract],
 ) -> Result<(String, Vec<Option<usize>>), String> {
-    validated_set_with(source, label, contracts, None)
+    validated_set_with(source, label, contracts, &Extras::NONE)
+        .map(|checked| (checked.functions, checked.forms))
 }
 
 /// A function the engine supplies that authored functions may call. Its
@@ -289,33 +302,80 @@ pub(super) struct Builtin {
     pub(super) stub: &'static str,
 }
 
-/// [`validated_set`], with one engine function the source may call.
+/// What a source may use beyond its contracts' own arguments.
+pub(super) struct Extras<'a> {
+    /// Engine functions the source may call.
+    pub(super) builtins: &'a [Builtin],
+    /// How many distinct named parameters may follow a contract's own
+    /// arguments; 0 allows none, so a function must match a form exactly.
+    pub(super) max_parameters: usize,
+}
+
+impl Extras<'_> {
+    const NONE: Extras<'static> = Extras {
+        builtins: &[],
+        max_parameters: 0,
+    };
+}
+
+/// A checked source.
+pub(super) struct Checked {
+    /// The functions re-emitted from Naga IR under their engine names.
+    pub(super) functions: String,
+    /// For each contract, the index of the argument list its function
+    /// matched, or `None` if the source does not declare it.
+    pub(super) forms: Vec<Option<usize>>,
+    /// For each contract, the parameter index of each trailing argument.
+    pub(super) slots: Vec<Vec<usize>>,
+    /// The named parameters, in the order they are first declared.
+    pub(super) parameters: Vec<(String, Argument)>,
+}
+
+/// The name a contract's optional seconds-of-Play argument must have when
+/// parameters may follow it.
+const TIME: &str = "time";
+
+/// [`validated_set`], with engine functions the source may call and named
+/// parameters after each contract's own arguments.
 pub(super) fn validated_set_with(
     source: &str,
     label: &str,
     contracts: &[Contract],
-    builtin: Option<&Builtin>,
-) -> Result<(String, Vec<Option<usize>>), String> {
+    extras: &Extras,
+) -> Result<Checked, String> {
     let diagnostic = |source: &str, span: Span, error: &str| located(label, source, span, error);
-    // The stub follows the authored text, so authored positions are unchanged.
-    let with_stub;
-    let source = match builtin {
-        Some(builtin) => {
-            with_stub = format!("{source}\n{}", builtin.stub);
-            with_stub.as_str()
-        }
-        None => source,
+    // The stubs follow the authored text, so authored positions are unchanged.
+    let with_stubs;
+    let source = if extras.builtins.is_empty() {
+        source
+    } else {
+        with_stubs = extras
+            .builtins
+            .iter()
+            .fold(source.to_owned(), |text, builtin| {
+                format!("{text}\n{}", builtin.stub)
+            });
+        with_stubs.as_str()
     };
     let mut module =
         naga::front::wgsl::parse_str(source).map_err(|error| error.emit_to_string(source))?;
-    let builtin_handle = builtin.and_then(|builtin| {
-        module
-            .functions
+    let builtin_handles: Vec<_> = extras
+        .builtins
+        .iter()
+        .filter_map(|builtin| {
+            module
+                .functions
+                .iter()
+                .find(|(_, function)| function.name.as_deref() == Some(builtin.name))
+                .map(|(handle, _)| (handle, builtin))
+        })
+        .collect();
+    let is_builtin = |handle: naga::Handle<naga::Function>| {
+        builtin_handles
             .iter()
-            .find(|(_, function)| function.name.as_deref() == Some(builtin.name))
-            .map(|(handle, _)| handle)
-    });
-    let supplied = usize::from(builtin_handle.is_some());
+            .any(|&(supplied, _)| supplied == handle)
+    };
+    let supplied = builtin_handles.len();
     if module.functions.len() <= supplied
         || module.functions.len() > contracts.len() + supplied
         || !module.entry_points.is_empty()
@@ -371,12 +431,37 @@ pub(super) fn validated_set_with(
         Argument::Scalar => module.types[ty].inner == TypeInner::Scalar(Scalar::F32),
         Argument::Vector(size) => is_vector(ty, size),
     };
+    let parameter_type = |ty: naga::Handle<naga::Type>| {
+        [
+            Argument::Scalar,
+            Argument::Vector(VectorSize::Bi),
+            Argument::Vector(VectorSize::Tri),
+            Argument::Vector(VectorSize::Quad),
+        ]
+        .into_iter()
+        .find(|&kind| is_argument(ty, kind))
+    };
+    // Authored functions in source order, so parameters are numbered in the
+    // order a reader sees them.
+    let mut authored: Vec<_> = module
+        .functions
+        .iter()
+        .map(|(handle, _)| handle)
+        .filter(|&handle| !is_builtin(handle))
+        .collect();
+    authored.sort_by_key(|&handle| {
+        module
+            .functions
+            .get_span(handle)
+            .to_range()
+            .map_or(0, |range| range.start)
+    });
     let mut forms = vec![None; contracts.len()];
+    let mut slots = vec![Vec::new(); contracts.len()];
+    let mut parameters: Vec<(String, Argument)> = Vec::new();
     let mut matched = Vec::new();
-    for (handle, function) in module.functions.iter() {
-        if Some(handle) == builtin_handle {
-            continue;
-        }
+    for handle in authored {
+        let function = &module.functions[handle];
         let span = module.functions.get_span(handle);
         let Some(index) = contracts
             .iter()
@@ -393,8 +478,23 @@ pub(super) fn validated_set_with(
             ));
         };
         let contract = &contracts[index];
+        let named = |at: usize| {
+            function
+                .arguments
+                .get(at)
+                .and_then(|argument| argument.name.as_deref())
+        };
+        let shortest = contract.arguments.iter().map(|form| form.len()).min();
         let form = contract.arguments.iter().position(|accepted| {
-            function.arguments.len() == accepted.len()
+            let own = accepted.len();
+            let exact = function.arguments.len() == own;
+            // With parameters, an optional trailing argument is told from a
+            // parameter by its name.
+            let with_parameters = extras.max_parameters > 0
+                && function.arguments.len() >= own
+                && (Some(own) == shortest || named(own - 1) == Some(TIME))
+                && named(own) != Some(TIME);
+            (exact && extras.max_parameters == 0 || with_parameters)
                 && function
                     .arguments
                     .iter()
@@ -413,6 +513,59 @@ pub(super) fn validated_set_with(
                 span,
                 &format!("expected {}", contract.signature),
             ));
+        }
+        let own = form.map_or(0, |form| contract.arguments[form].len());
+        for argument in &function.arguments[own..] {
+            let name = argument.name.as_deref().unwrap_or_default();
+            if name == TIME
+                || extras
+                    .builtins
+                    .iter()
+                    .any(|builtin| builtin.name == name || builtin.emitted == name)
+            {
+                return Err(diagnostic(
+                    source,
+                    span,
+                    &format!("{name} is reserved and cannot name a parameter"),
+                ));
+            }
+            let Some(kind) = parameter_type(argument.ty).filter(|_| argument.binding.is_none())
+            else {
+                return Err(diagnostic(
+                    source,
+                    span,
+                    &format!("parameter {name} must be f32, vec2<f32>, vec3<f32> or vec4<f32>"),
+                ));
+            };
+            let slot = match parameters.iter().position(|(known, _)| known == name) {
+                Some(slot) if parameters[slot].1 == kind => slot,
+                Some(slot) => {
+                    return Err(diagnostic(
+                        source,
+                        span,
+                        &format!(
+                            "parameter {name} is {} here and {} in an earlier function",
+                            kind.wgsl(),
+                            parameters[slot].1.wgsl()
+                        ),
+                    ))
+                }
+                None if parameters.len() < extras.max_parameters => {
+                    parameters.push((name.to_owned(), kind));
+                    parameters.len() - 1
+                }
+                None => {
+                    return Err(diagnostic(
+                        source,
+                        span,
+                        &format!(
+                            "{label} may declare at most {} parameters",
+                            extras.max_parameters
+                        ),
+                    ))
+                }
+            };
+            slots[index].push(slot);
         }
         if !function.local_variables.is_empty() {
             return Err(diagnostic(
@@ -437,7 +590,7 @@ pub(super) fn validated_set_with(
                     function,
                     result: Some(_),
                     ..
-                } if !has_return && Some(*function) == builtin_handle => {}
+                } if !has_return && is_builtin(*function) => {}
                 Statement::Return { value: Some(_) } if !has_return => has_return = true,
                 _ => {
                     return Err(diagnostic(
@@ -489,7 +642,7 @@ pub(super) fn validated_set_with(
         for (expression_handle, expression) in function.expressions.iter() {
             let supplied_call = matches!(
                 expression,
-                Expression::CallResult(function) if Some(*function) == builtin_handle
+                Expression::CallResult(function) if is_builtin(*function)
             );
             if !(supplied_call || allowed_expression(expression))
                 || !allowed_type(
@@ -514,18 +667,23 @@ pub(super) fn validated_set_with(
             module.functions[handle].name = Some(contract.emitted.into());
         }
     }
-    if let (Some(handle), Some(builtin)) = (builtin_handle, builtin) {
+    for &(handle, builtin) in &builtin_handles {
         module.functions[handle].name = Some(builtin.emitted.into());
     }
-    naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
-        .map(|functions| {
-            let functions = match builtin {
-                Some(builtin) => without_definition(functions, builtin.emitted),
-                None => functions,
-            };
-            (functions, forms)
-        })
-        .map_err(|error| format!("could not emit {label}: {error}"))
+    let functions =
+        naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
+            .map_err(|error| format!("could not emit {label}: {error}"))?;
+    let functions = builtin_handles
+        .iter()
+        .fold(functions, |text, (_, builtin)| {
+            without_definition(text, builtin.emitted)
+        });
+    Ok(Checked {
+        functions,
+        forms,
+        slots,
+        parameters,
+    })
 }
 
 /// Emitted WGSL without the function `name`: the engine module defines it.
@@ -870,6 +1028,39 @@ mod tests {
         assert!(source.len() < MAX_SCREEN_COLOR_BYTES);
         let error = validate(&source).unwrap_err();
         assert!(error.contains("1,024 expressions"), "{error}");
+    }
+
+    #[test]
+    fn screen_color_refuses_every_material_map_and_any_parameter() {
+        for map in [
+            "base_texture",
+            "roughness_texture",
+            "metallic_texture",
+            "normal_texture",
+            "emissive_texture",
+            "occlusion_texture",
+            "rot_roughness_texture",
+            "rot_normal_texture",
+        ] {
+            let source = format!("{SIGNATURE} {{ return {map}(uv).rgb; }}");
+            let error = validate(&source).expect_err(&source);
+            assert!(error.contains(map), "{map}: {error}");
+        }
+        for trailing in [
+            "time: f32",
+            "speed: f32",
+            "stripe: vec3<f32>",
+            "glow: vec4<f32>",
+        ] {
+            let source = format!(
+                "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>, {trailing}) -> vec3<f32> {{ return rgb; }}"
+            );
+            let error = validate(&source).expect_err(&source);
+            assert!(
+                error.contains("expected fn screen_color(rgb: vec3<f32>, uv: vec2<f32>)"),
+                "{trailing}: {error}"
+            );
+        }
     }
 }
 

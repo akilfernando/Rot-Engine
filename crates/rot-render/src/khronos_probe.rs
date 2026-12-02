@@ -87,6 +87,7 @@ fn material_from_model(name: &str, source: &ModelMaterial) -> OpaqueMaterial {
             roughness: source.roughness,
         },
         surface_shader: None,
+        shader_parameters: BTreeMap::new(),
     }
 }
 

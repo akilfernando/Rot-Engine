@@ -82,7 +82,9 @@ pub use animation::{
     MAX_ANIMATOR_NAME_LEN, MAX_ANIMATOR_PARAMS, MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS,
     MAX_CLIP_BYTES, MAX_TRANSITION_CONDITIONS, MAX_TRANSITION_DURATION_SECS,
 };
-pub use material_asset::MaterialSource;
+pub use material_asset::{
+    MaterialSource, MAX_SHADER_PARAMETER_NAME_BYTES, MAX_SHADER_PARAMETER_VALUES,
+};
 mod player_view;
 pub use player_view::{PlayerAnchor, PlayerView, ResolvedPlayerView};
 use rot_support::strict_json;
@@ -236,6 +238,10 @@ pub struct OpaqueMaterial {
     /// renderer checks and compiles it; storage checks only its size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface_shader: Option<std::sync::Arc<str>>,
+    /// Values for the surface shader's named parameters, four numbers each.
+    /// A value the shader does not declare is kept and ignored.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shader_parameters: BTreeMap<String, [f32; 4]>,
 }
 /// Safety limit, far above what a display or Bloom can use.
 pub const MAX_EMISSION_INTENSITY: f32 = 1000.0;
@@ -270,6 +276,7 @@ impl Default for OpaqueMaterial {
             address: TextureAddress::Repeat,
             response: MaterialResponse::LegacyDiffuse,
             surface_shader: None,
+            shader_parameters: BTreeMap::new(),
         }
     }
 }
@@ -328,6 +335,7 @@ impl OpaqueMaterial {
         if let Some(source) = &self.surface_shader {
             validate_surface_shader_size(source)?;
         }
+        material_asset::validate_shader_parameters(&self.shader_parameters)?;
         if !(0.0..=MAX_EMISSION_INTENSITY).contains(&self.emission_intensity) {
             return Err(SceneError::Invalid(
                 "material emission intensity must be finite in 0..=1000".into(),
