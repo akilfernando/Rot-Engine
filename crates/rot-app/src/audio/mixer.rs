@@ -13,6 +13,7 @@ use kira::{
     AudioManager, AudioManagerSettings, Decibels, Frame, Panning, PlaybackRate, Tween,
 };
 use kira::{
+    effect::delay::{DelayBuilder, DelayHandle},
     effect::filter::{FilterBuilder, FilterHandle},
     effect::reverb::{ReverbBuilder, ReverbHandle},
     Mix,
@@ -252,7 +253,9 @@ struct BusTrack {
     /// A low-pass filter that is always on the track and mixed in when the
     /// bus has a cutoff.
     filter: FilterHandle,
-    /// A reverb after the filter, mixed in by the bus's reverb amount.
+    /// An echo after the filter, mixed in by the bus's echo amount.
+    echo: DelayHandle,
+    /// A reverb after the echo, mixed in by the bus's reverb amount.
     reverb: ReverbHandle,
     spatial_pages: Vec<TrackHandle>,
     volume: f32,
@@ -265,14 +268,21 @@ struct BusTrack {
 struct BusEffects {
     low_pass: Option<f32>,
     reverb: f32,
+    echo: f32,
 }
 
-/// A bus track with its low-pass filter and its reverb, each unheard until
-/// the bus asks for it.
+/// How long after a sound its echo is heard. Fixed: the delay line cannot
+/// change length on a live track.
+const ECHO_TIME: Duration = Duration::from_millis(330);
+/// How much quieter each repeat is than the one before.
+const ECHO_FEEDBACK_DB: f32 = -7.0;
+
+/// A bus track with its low-pass filter, its echo and its reverb, each
+/// unheard until the bus asks for it.
 fn bus_track_builder(
     volume: f32,
     effects: BusEffects,
-) -> (TrackBuilder, FilterHandle, ReverbHandle) {
+) -> (TrackBuilder, FilterHandle, DelayHandle, ReverbHandle) {
     let low_pass = effects.low_pass;
     let mut builder = TrackBuilder::new()
         .volume(db(volume))
@@ -287,14 +297,21 @@ fn bus_track_builder(
                 Mix::DRY
             }),
     );
+    let echo = builder.add_effect(
+        DelayBuilder::new()
+            .delay_time(ECHO_TIME)
+            .feedback(Decibels(ECHO_FEEDBACK_DB))
+            .mix(Mix(effects.echo)),
+    );
     let reverb = builder.add_effect(ReverbBuilder::new().mix(Mix(effects.reverb)));
-    (builder, filter, reverb)
+    (builder, filter, echo, reverb)
 }
 
 impl BusTrack {
     fn new(
         track: TrackHandle,
         filter: FilterHandle,
+        echo: DelayHandle,
         reverb: ReverbHandle,
         volume: f32,
         effects: BusEffects,
@@ -303,6 +320,7 @@ impl BusTrack {
         let mut bus = Self {
             track,
             filter,
+            echo,
             reverb,
             spatial_pages: Vec::new(),
             volume,
@@ -318,6 +336,10 @@ impl BusTrack {
         if self.effects.reverb != effects.reverb {
             self.reverb.set_mix(Mix(effects.reverb), VOLUME_TWEEN);
             self.effects.reverb = effects.reverb;
+        }
+        if self.effects.echo != effects.echo {
+            self.echo.set_mix(Mix(effects.echo), VOLUME_TWEEN);
+            self.effects.echo = effects.echo;
         }
         if self.volume != volume {
             self.volume = volume;
@@ -401,6 +423,7 @@ fn bus_effects(mixer: &AudioMixerState, id: &str) -> BusEffects {
         .map_or_else(BusEffects::default, |bus| BusEffects {
             low_pass: bus.low_pass_hz,
             reverb: bus.reverb,
+            echo: bus.echo,
         })
 }
 
@@ -534,14 +557,14 @@ impl<B: Backend> Device<B> {
             bus_volume(&self.mixer, id)
         };
         let effects = bus_effects(&self.mixer, id);
-        let (builder, filter, reverb) = bus_track_builder(volume, effects);
+        let (builder, filter, echo, reverb) = bus_track_builder(volume, effects);
         let Ok(track) = self.manager.add_sub_track(builder) else {
             return false;
         };
         let paused = bus_paused(self.hard_paused, self.game_paused, id);
         self.buses.insert(
             id.into(),
-            BusTrack::new(track, filter, reverb, volume, effects, paused),
+            BusTrack::new(track, filter, echo, reverb, volume, effects, paused),
         );
         true
     }
@@ -944,6 +967,93 @@ mod tests {
         assert!(
             faded[0] + faded[1] < ringing * 0.01,
             "{faded:?} after {wet:?}"
+        );
+    }
+
+    #[test]
+    fn a_bus_echo_repeats_a_sound_more_quietly_each_time_on_that_bus_only() {
+        // A tenth of a second of tone on one channel, then silence.
+        let burst = |channel: usize| {
+            ResolvedSound::Decoded(Arc::new(rot_assets::AudioClip {
+                channels: 2,
+                sample_rate: 8_000,
+                frames: (0..800)
+                    .map(|frame| {
+                        let mut stereo = [0.0; 2];
+                        stereo[channel] = (frame as f32 * 0.6).sin() * 0.3;
+                        stereo
+                    })
+                    .collect(),
+            }))
+        };
+        let set = |mixer: &mut Arc<AudioMixerState>, amount: f32| {
+            Arc::make_mut(mixer)
+                .settings
+                .buses
+                .iter_mut()
+                .find(|bus| bus.id == MUSIC_BUS)
+                .unwrap()
+                .echo = amount;
+        };
+        // The energy of the next `frames` frames.
+        fn listen(device: &mut Device<RecordingBackend>, frames: usize) -> [f32; 2] {
+            let mut samples = vec![0.0; frames * 2];
+            device.manager.backend_mut().record(&mut samples);
+            energy(&samples)
+        }
+        // At 8,000 frames a second the echo is 2,640 frames behind. The burst
+        // fills frames 0 to 800, so its repeats fill 2,640 to 3,440 and 5,280
+        // to 6,080. Returns the energy while it plays, in the gap, in the
+        // first repeat, in the next gap and in the second repeat.
+        let hear = |amount: f32, clear_after_first: bool| {
+            let mut device = Device::<RecordingBackend>::new(()).unwrap();
+            let mut mixer = Arc::new(AudioMixerState::default());
+            set(&mut mixer, amount);
+            device.set_mixer(&mixer, false, false);
+            for (id, channel, bus) in [("music", 0, MUSIC_BUS), ("ui", 1, UI_BUS)] {
+                assert_eq!(
+                    device.play(id, &burst(channel), request(bus, None, Route::Flat(None))),
+                    OutputStatus::Ready
+                );
+            }
+            let during = listen(&mut device, 1_100);
+            let gap = listen(&mut device, 1_300);
+            let first = listen(&mut device, 1_300);
+            if clear_after_first {
+                set(&mut mixer, 0.0);
+                device.set_mixer(&mixer, false, false);
+            }
+            let second_gap = listen(&mut device, 1_300);
+            let second = listen(&mut device, 1_300);
+            [during, gap, first, second_gap, second]
+        };
+        let [during, gap, first, second_gap, second] = hear(0.0, false);
+        assert!(during.iter().all(|energy| *energy > 1.0), "{during:?}");
+        for quiet in [gap, first, second_gap, second] {
+            assert!(
+                quiet.iter().all(|energy| *energy < 1e-6),
+                "no echo: {quiet:?}"
+            );
+        }
+        let [during, gap, first, second_gap, second] = hear(0.5, false);
+        assert!(during[0] > 0.5 && during[1] > 1.0, "{during:?}");
+        assert!(gap[0] < 1e-4, "silence before the repeat: {gap:?}");
+        assert!(first[0] > 0.05, "the burst is heard again: {first:?}");
+        assert!(second_gap[0] < first[0] * 0.01, "{second_gap:?}");
+        assert!(second[0] > first[0] * 0.01, "and again: {second:?}");
+        assert!(
+            second[0] < first[0] * 0.5,
+            "more quietly: {second:?} after {first:?}"
+        );
+        // The UI bus has no echo: its burst is never repeated.
+        for quiet in [gap, first, second_gap, second] {
+            assert!(quiet[1] < 1e-6, "{quiet:?}");
+        }
+        // Clearing the echo fades the repeats still to come.
+        let cleared = hear(0.5, true)[4];
+        assert!(
+            cleared[0] < second[0] * 0.01,
+            "{cleared:?} against {second:?}"
         );
     }
 

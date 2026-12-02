@@ -69,6 +69,9 @@ with `host.audio.set_bus_low_pass("Music", 600)` when a menu opens and
 `host.audio.set_bus_low_pass("Music", nil)` when it closes. **Reverb**
 from 0 to 1 makes a bus ring on, as in a cave or a hall;
 `host.audio.set_bus_reverb("SFX", 0.4)` does the same from a script.
+**Echo** from 0 to 1 repeats a bus a third of a second later, each repeat
+quieter, as across a canyon; `host.audio.set_bus_echo("SFX", 0.4)` does
+the same from a script.
 
 Choose **Add Component → Audio Source** on the emitting object and select
 the imported sound in **Audio Clip**. Use **Preview**

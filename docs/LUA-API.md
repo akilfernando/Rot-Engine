@@ -367,6 +367,8 @@ survive scene loads and restarts. A new Play session clears the script pause.
 | `host.audio.bus_low_pass(name)` | Read the committed cutoff in hertz, or `nil` without a filter. |
 | `host.audio.set_bus_reverb(name, amount)` | Stage reverb on a bus: `amount` from 0 to 1 is the share of the bus that rings on, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. |
 | `host.audio.bus_reverb(name)` | Read the committed reverb amount. |
+| `host.audio.set_bus_echo(name, amount)` | Stage an echo on a bus: `amount` from 0 to 1 is the share of the bus that is repeated a third of a second later, each repeat quieter, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. |
+| `host.audio.bus_echo(name)` | Read the committed echo amount. |
 | `host.audio.set_paused(paused)` | Stage a Boolean game-audio pause. The UI bus stays active during game pause. |
 
 Unknown bus names and invalid values raise a Lua error. Mixer changes commit

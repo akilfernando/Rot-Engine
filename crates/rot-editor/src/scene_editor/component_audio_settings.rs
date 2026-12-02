@@ -47,6 +47,11 @@ pub(super) enum AudioEdit {
         bus_id: String,
         amount: f32,
     },
+    /// The share of the bus that is echoed, 0 to 1.
+    SetEcho {
+        bus_id: String,
+        amount: f32,
+    },
 }
 
 /// An optional value that must still appear in the request, as a value or null.
@@ -62,7 +67,8 @@ impl AudioEdit {
             | Self::Remove { bus_id }
             | Self::SetVolume { bus_id, .. }
             | Self::SetLowPass { bus_id, .. }
-            | Self::SetReverb { bus_id, .. } => bus_id,
+            | Self::SetReverb { bus_id, .. }
+            | Self::SetEcho { bus_id, .. } => bus_id,
         };
         let index = settings.buses.iter().position(|bus| &bus.id == id);
         let missing = || SceneError::Invalid(format!("Audio bus {id:?} no longer exists."));
@@ -79,6 +85,7 @@ impl AudioEdit {
                     volume: 1.0,
                     low_pass_hz: None,
                     reverb: 0.0,
+                    echo: 0.0,
                 });
             }
             Self::Rename { ref name, .. } => {
@@ -95,6 +102,9 @@ impl AudioEdit {
             }
             Self::SetReverb { amount, .. } => {
                 settings.buses[index.ok_or_else(missing)?].reverb = amount
+            }
+            Self::SetEcho { amount, .. } => {
+                settings.buses[index.ok_or_else(missing)?].echo = amount
             }
         }
         settings.validate()
@@ -261,6 +271,22 @@ impl ComponentWorkspace {
                                 edit = Some(AudioEdit::SetReverb {
                                     bus_id: bus.id.clone(),
                                     amount: reverb,
+                                });
+                            }
+                            let mut echo = bus.echo;
+                            ui.label(Text::AudioEcho.plain())
+                                .on_hover_text(Text::AudioEchoHelp.plain());
+                            component_field::number(
+                                ui,
+                                &mut echo,
+                                Text::AudioEcho,
+                                0.01,
+                                0.0..=1.0,
+                            );
+                            if echo != bus.echo {
+                                edit = Some(AudioEdit::SetEcho {
+                                    bus_id: bus.id.clone(),
+                                    amount: echo,
                                 });
                             }
                             if let Some(current) = bus.low_pass_hz {

@@ -254,6 +254,10 @@ impl SceneFlow {
                     .bus_reverb
                     .get(&bus.id)
                     .is_some_and(|amount| *amount != bus.reverb)
+                || writes
+                    .bus_echo
+                    .get(&bus.id)
+                    .is_some_and(|amount| *amount != bus.echo)
         });
         if changes_volume || changes_filter || paused != self.session.mixer.paused {
             let mixer = Arc::make_mut(&mut self.session.mixer);
@@ -267,6 +271,9 @@ impl SceneFlow {
                 }
                 if let Some(amount) = writes.bus_reverb.get(&bus.id) {
                     bus.reverb = *amount;
+                }
+                if let Some(amount) = writes.bus_echo.get(&bus.id) {
+                    bus.echo = *amount;
                 }
             }
         }
@@ -286,6 +293,7 @@ pub(super) struct SceneWrites {
     /// A bus's new low-pass cutoff, or `None` to clear it.
     bus_low_pass: HashMap<String, Option<f32>>,
     bus_reverb: HashMap<String, f32>,
+    bus_echo: HashMap<String, f32>,
     mixer_paused: Option<bool>,
     saves: SaveUpdates,
 }
@@ -412,6 +420,27 @@ impl SceneCallback {
             .borrow_mut()
             .bus_reverb
             .insert(id, amount as f32);
+        Ok(())
+    }
+
+    pub(super) fn bus_echo(&self, name: &str) -> mlua::Result<f32> {
+        Ok(self.bus(name)?.echo)
+    }
+
+    pub(super) fn set_bus_echo(&self, name: &str, amount: f64) -> mlua::Result<()> {
+        if !(0.0..=1.0).contains(&amount) {
+            return Err(mlua::Error::runtime(
+                "Audio bus echo must be finite and between 0 and 1",
+            ));
+        }
+        let bus = self.bus(name)?;
+        if bus.id == rot_scene::audio_mixer::MASTER_BUS {
+            return Err(mlua::Error::runtime(
+                "Master cannot have an echo; add it to the other buses",
+            ));
+        }
+        let id = bus.id.clone();
+        self.writes.borrow_mut().bus_echo.insert(id, amount as f32);
         Ok(())
     }
 

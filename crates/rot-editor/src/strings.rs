@@ -836,6 +836,8 @@ editor_text! {
     AudioLowPass => "Low Pass",
     AudioReverb => "Reverb",
     AudioReverbHelp => "How much of this bus rings on, from 0 to 1.",
+    AudioEcho => "Echo",
+    AudioEchoHelp => "How much of this bus is repeated a third of a second later, from 0 to 1.",
     AudioLowPassHelp => "Muffle this bus above a cutoff frequency.",
     AudioMissingBus => "Missing Bus (Master)",
     AudioStopPlay => "Stop Play to edit the project audio mixer.",
