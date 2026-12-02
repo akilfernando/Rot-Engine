@@ -52,7 +52,9 @@ connection, in `event.error`.
 3. Move with **WASD** or the arrow keys. Each window shows its own teal
    capsule and an orange one for the other game.
 
-You can also press **Play** in the editor and join it from a built game.
+Set the sample script's **Start** property to `host` or `join` to begin
+without a key press, for example in a build that only hosts. You can
+also press **Play** in the editor and join it from a built game.
 Stopping Play, loading another scene or closing the game ends that game's
 session. Play Checks always run offline.
 

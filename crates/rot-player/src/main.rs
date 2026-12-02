@@ -431,6 +431,9 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     if let Some(route) = transition {
         app.set_start_transition(root, route);
     }
+    if !options.headless {
+        app.enable_network();
+    }
     if options.headless {
         app.route_script_logs_to_stderr();
         if app.is_static_component()

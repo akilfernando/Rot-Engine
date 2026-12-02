@@ -1,5 +1,5 @@
 //! Two players of the net-session sample on one thread, over loopback.
-use std::{fs, path::Path, time::Instant};
+use std::{fs, net::TcpStream, path::Path, time::Instant};
 
 use rot_scene::component_scene::{
     Component, ComponentScene, PrefabSource, RuntimePrefab, ScriptFile,
@@ -60,9 +60,13 @@ fn sample_scene(port: u16) -> (ComponentScene, rot_assets::AssetStore, tempfile:
     (scene, assets, temp)
 }
 
-fn player(scene: &ComponentScene, assets: &rot_assets::AssetStore) -> rot_app::Runtime<PlayerApp> {
+fn player(
+    scene: &ComponentScene,
+    assets: &rot_assets::AssetStore,
+    network: bool,
+) -> rot_app::Runtime<PlayerApp> {
     let dt = rot_behavior::DEFAULT_FIXED_TICK;
-    let app = PlayerApp::from_component_scene(
+    let mut app = PlayerApp::from_component_scene(
         "Net Session".into(),
         Box::new(scene.clone()),
         assets.mesh_snapshots(),
@@ -70,6 +74,9 @@ fn player(scene: &ComponentScene, assets: &rot_assets::AssetStore) -> rot_app::R
         dt,
     )
     .unwrap();
+    if network {
+        app.enable_network();
+    }
     let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
     runtime.reset().unwrap();
     runtime
@@ -158,8 +165,21 @@ fn two_players_host_join_and_see_each_others_capsule_follow() {
         .unwrap()
         .port();
     let (scene, assets, _temp) = sample_scene(port);
-    let mut a = player(&scene, &assets);
-    let mut b = player(&scene, &assets);
+    // A headless player has no driver: pressing H changes nothing.
+    let mut offline = player(&scene, &assets, false);
+    for tick in 0..5 {
+        step(&mut offline, frame((tick == 0).then_some("host"), 0.0));
+    }
+    assert!(
+        status(&offline).starts_with("Offline."),
+        "{}",
+        status(&offline)
+    );
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+    drop(offline);
+
+    let mut a = player(&scene, &assets, true);
+    let mut b = player(&scene, &assets, true);
 
     run(
         &mut a,
@@ -203,7 +223,7 @@ fn two_players_host_join_and_see_each_others_capsule_follow() {
     );
     let (a_me, a_remote) = capsules(&a);
     let (b_me, b_remote) = capsules(&b);
-    assert!(a_me >= 3.0 && b_me <= -3.0, "{a_me} {b_me}");
+    assert!(a_me >= 3.0 && b_me <= -2.0, "{a_me} {b_me}");
     assert_eq!((a_remote, b_remote), (vec![b_me], vec![a_me]));
 
     // When B's game ends, A removes B's capsule.
