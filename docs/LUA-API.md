@@ -203,6 +203,7 @@ fresh session.
 | `host.audio` | Read-only access to the Play session mixer. |
 | `host.locale` | Read-only namespace for the game's languages and strings. See [Localization](#localization). |
 | `host.save` | Read-only namespace for persistent game save slots. |
+| `host.net` | Read-only namespace for hosting, joining and messages between running games. See [Networking](#networking). |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
 | `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
 | `host.time_scale()` | Returns the committed time scale. A new value applies from the next tick. |
@@ -239,6 +240,45 @@ A callback can read its staged changes immediately. Accepted changes are
 written at the end of the tick and on quit. The engine reserves
 `rot.settings` in the default slot for input binding overrides and mixer
 gains. Editor Play keeps its own save data under the project.
+
+### Networking
+
+One running game hosts a session and others join it over TCP. The host is
+peer 1 and gives each game that joins the next number. Messages go through
+the host, which passes them on to everyone else or to the one peer named.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `host.net.host(port [, address])` | Stages hosting on a port from 1 to 65535. The address defaults to `"127.0.0.1"`, this machine only. Pass `"0.0.0.0"` to accept games on the local network. |
+| `host.net.join(address, port)` | Stages joining a host, for example `host.net.join("127.0.0.1", 7777)`. |
+| `host.net.leave()` | Stages leaving the session, or closing it on the host. |
+| `host.net.send(name [, payload [, peer]])` | Stages a message to every other peer, or to one peer ID. Names are 1 to 64 bytes. |
+| `host.net.status()` | Returns `"offline"`, `"hosting"`, `"joining"` or `"connected"`. |
+| `host.net.id()` | Returns this game's peer ID while hosting or connected, else `nil`. |
+| `host.net.peers()` | Returns the other peers' IDs as a sorted array. |
+
+Listen with `host.on`:
+
+| Event | Payload |
+| --- | --- |
+| `net_status` | `{status, error}`. `error` explains a failed host or join, or a lost connection. |
+| `net_peer_joined` | `{peer}`. A game that joins also hears about every peer already there. |
+| `net_peer_left` | `{peer}`. |
+| `"net:" .. name` | `{from, data}`, where `data` is the sent payload. |
+
+Calls are staged and go out after the tick commits. A tick that fails sends
+nothing. Network events arrive before `on_update` on the next tick, up to
+256 a tick. Status, ID and peers come from the start of the tick, including
+that tick's events. A game makes up to 256 `host.net` calls a tick.
+
+Payloads can be `nil`, booleans, finite numbers, UTF-8 strings up to 4,096
+bytes, or plain tables nested up to three deep with 62 entries in total.
+Each table uses either string keys or a sequence without gaps. Object
+handles cannot be sent, because object IDs differ between games. The JSON
+form of a payload is at most 60 KiB. A peer that sends anything else is
+disconnected. Sessions hold up to 32 peers. Loading a scene or stopping
+Play closes the session. Play Checks and other runs without a window stay
+offline.
 
 ### Physics queries and Kinematic Sphere movement
 

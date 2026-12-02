@@ -1,0 +1,319 @@
+//! The driver over loopback. Every test listens on port 0 and reads the
+//! port it got, so parallel runs never collide.
+use super::*;
+use serde_json::json;
+use std::time::Instant;
+
+fn status(status: NetStatus, id: Option<u32>) -> NetEvent {
+    NetEvent::Status {
+        status,
+        id,
+        error: None,
+    }
+}
+
+fn message(from: u32, name: &str, payload: Json) -> NetEvent {
+    NetEvent::Message {
+        from,
+        name: name.into(),
+        payload,
+    }
+}
+
+fn send(to: Option<u32>, name: &str, payload: Json) -> NetCommand {
+    NetCommand::Send {
+        to,
+        name: name.into(),
+        payload,
+    }
+}
+
+fn host() -> (NetDriver, u16) {
+    let mut driver = NetDriver::default();
+    driver.apply(vec![NetCommand::Host {
+        address: "127.0.0.1".into(),
+        port: 0,
+    }]);
+    let port = driver.local_port().unwrap();
+    assert_eq!(driver.poll(), [status(NetStatus::Hosting, Some(1))]);
+    (driver, port)
+}
+
+fn join(port: u16) -> NetDriver {
+    let mut driver = NetDriver::default();
+    driver.apply(vec![NetCommand::Join {
+        address: "127.0.0.1".into(),
+        port,
+    }]);
+    driver
+}
+
+/// Polls every driver until `done` holds for what each has seen.
+fn pump<const N: usize>(
+    drivers: [&mut NetDriver; N],
+    done: impl Fn(&[Vec<NetEvent>; N]) -> bool,
+) -> [Vec<NetEvent>; N] {
+    let mut seen = std::array::from_fn(|_| Vec::new());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut drivers = drivers;
+    while !done(&seen) {
+        assert!(Instant::now() < deadline, "timed out with {seen:?}");
+        for (driver, seen) in drivers.iter_mut().zip(&mut seen) {
+            let events = driver.poll();
+            assert!(events.len() <= MAX_EVENTS_PER_TICK);
+            seen.extend(events);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    seen
+}
+
+fn has(events: &[NetEvent], event: &NetEvent) -> bool {
+    events.contains(event)
+}
+
+#[test]
+fn joining_numbers_peers_and_messages_reach_everyone_or_one() {
+    let (mut h, port) = host();
+    let mut a = join(port);
+    let [hs, as_] = pump([&mut h, &mut a], |[h, a]| {
+        has(h, &NetEvent::PeerJoined(2)) && has(a, &NetEvent::PeerJoined(1))
+    });
+    assert_eq!(hs, [NetEvent::PeerJoined(2)]);
+    assert_eq!(
+        as_,
+        [
+            status(NetStatus::Joining, None),
+            status(NetStatus::Connected, Some(2)),
+            NetEvent::PeerJoined(1),
+        ]
+    );
+    let mut b = join(port);
+    let [hs, as_, bs] = pump([&mut h, &mut a, &mut b], |[h, a, b]| {
+        has(h, &NetEvent::PeerJoined(3))
+            && has(a, &NetEvent::PeerJoined(3))
+            && has(b, &NetEvent::PeerJoined(2))
+    });
+    assert_eq!(hs, [NetEvent::PeerJoined(3)]);
+    assert_eq!(as_, [NetEvent::PeerJoined(3)]);
+    assert_eq!(
+        bs,
+        [
+            status(NetStatus::Joining, None),
+            status(NetStatus::Connected, Some(3)),
+            NetEvent::PeerJoined(1),
+            NetEvent::PeerJoined(2),
+        ]
+    );
+
+    a.apply(vec![
+        send(None, "pos", json!({"x": 1.5, "tags": ["a"]})),
+        send(Some(3), "a-to-b", json!(3)),
+        send(None, "end", Json::Null),
+    ]);
+    b.apply(vec![
+        send(Some(1), "b-to-host", json!("hi")),
+        send(None, "end", Json::Null),
+    ]);
+    h.apply(vec![
+        send(Some(3), "host-to-b", json!(2)),
+        send(None, "end", Json::Null),
+    ]);
+    // Each connection keeps its order, so once "end" from a sender arrives,
+    // anything that sender meant for this peer has arrived too.
+    let ended = |events: &[NetEvent], from: &[u32]| {
+        from.iter()
+            .all(|from| has(events, &message(*from, "end", Json::Null)))
+    };
+    let [hs, as_, bs] = pump([&mut h, &mut a, &mut b], |[h, a, b]| {
+        ended(h, &[2, 3]) && ended(a, &[1, 3]) && ended(b, &[1, 2])
+    });
+    let names = |events: &[NetEvent]| {
+        let mut names: Vec<_> = events
+            .iter()
+            .map(|event| match event {
+                NetEvent::Message { from, name, .. } => format!("{name} from {from}"),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        names(&hs),
+        ["b-to-host from 3", "end from 2", "end from 3", "pos from 2"]
+    );
+    assert_eq!(names(&as_), ["end from 1", "end from 3"]);
+    assert_eq!(
+        names(&bs),
+        [
+            "a-to-b from 2",
+            "end from 1",
+            "end from 2",
+            "host-to-b from 1",
+            "pos from 2"
+        ]
+    );
+    assert!(has(
+        &bs,
+        &message(2, "pos", json!({"x": 1.5, "tags": ["a"]}))
+    ));
+}
+
+#[test]
+fn leaving_is_announced_and_a_closed_host_ends_the_session() {
+    let (mut h, port) = host();
+    let mut a = join(port);
+    let mut b = join(port);
+    pump([&mut h, &mut a, &mut b], |[h, a, b]| {
+        h.len() == 2 && has(a, &NetEvent::PeerJoined(1)) && has(b, &NetEvent::PeerJoined(1))
+    });
+    b.apply(vec![NetCommand::Leave]);
+    let [hs, as_, bs] = pump([&mut h, &mut a, &mut b], |[h, a, b]| {
+        !h.is_empty() && !a.is_empty() && !b.is_empty()
+    });
+    // Whichever of a and b joined second has id 3.
+    let left = match &hs[..] {
+        [NetEvent::PeerLeft(id)] => *id,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(as_, [NetEvent::PeerLeft(left)]);
+    assert_eq!(bs, [status(NetStatus::Offline, None)]);
+
+    h.apply(vec![NetCommand::Leave]);
+    let [hs, as_] = pump([&mut h, &mut a], |[h, a]| !h.is_empty() && !a.is_empty());
+    assert_eq!(hs, [status(NetStatus::Offline, None)]);
+    assert!(matches!(
+        &as_[..],
+        [NetEvent::Status { status: NetStatus::Offline, id: None, error: Some(error) }]
+            if error.contains("closed")
+    ));
+}
+
+#[test]
+fn a_peer_that_breaks_the_protocol_is_dropped() {
+    let (mut h, port) = host();
+    let oversized = (MAX_FRAME_BYTES as u32 + 1).to_be_bytes().to_vec();
+    let mut not_json = 3u32.to_be_bytes().to_vec();
+    not_json.extend(b"{x}");
+    let welcome = frame(&Wire::Welcome { v: 1, id: 9 }).unwrap();
+    let long_name = frame(&Wire::Msg {
+        from: None,
+        to: None,
+        name: "n".repeat(65),
+        data: Json::Null,
+    })
+    .unwrap();
+    let deep = frame(&Wire::Msg {
+        from: None,
+        to: None,
+        name: "deep".into(),
+        data: json!({"a": {"b": {"c": {"d": 1}}}}),
+    })
+    .unwrap();
+    for (id, bytes) in (2..).zip([oversized, not_json, welcome, long_name, deep]) {
+        let mut raw = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        pump([&mut h], |[h]| has(h, &NetEvent::PeerJoined(id)));
+        raw.write_all(&bytes).unwrap();
+        let [hs] = pump([&mut h], |[h]| !h.is_empty());
+        assert_eq!(hs, [NetEvent::PeerLeft(id)], "peer {id}");
+    }
+}
+
+#[test]
+fn a_host_that_breaks_the_protocol_ends_the_session() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut a = join(port);
+    let (mut raw, _) = listener.accept().unwrap();
+    let mut bytes = frame(&Wire::Welcome { v: 1, id: 2 }).unwrap();
+    // A message claiming to come from this game itself.
+    bytes.extend(
+        frame(&Wire::Msg {
+            from: Some(2),
+            to: None,
+            name: "x".into(),
+            data: Json::Null,
+        })
+        .unwrap(),
+    );
+    raw.write_all(&bytes).unwrap();
+    let [events] = pump([&mut a], |[a]| a.len() == 3);
+    assert_eq!(
+        events[..2],
+        [
+            status(NetStatus::Joining, None),
+            status(NetStatus::Connected, Some(2))
+        ]
+    );
+    assert!(matches!(
+        &events[2],
+        NetEvent::Status { status: NetStatus::Offline, error: Some(error), .. }
+            if error.contains("does not understand")
+    ));
+}
+
+#[test]
+fn joining_nobody_reports_why() {
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut a = join(port);
+    let events = a.poll();
+    assert_eq!(events[0], status(NetStatus::Joining, None));
+    assert!(matches!(
+        &events[1],
+        NetEvent::Status { status: NetStatus::Offline, error: Some(error), .. }
+            if error.contains("could not join")
+    ));
+}
+
+#[test]
+fn a_full_session_turns_newcomers_away() {
+    let (mut h, port) = host();
+    let mut raws: Vec<_> = (0..MAX_PEERS - 1)
+        .map(|_| TcpStream::connect(("127.0.0.1", port)).unwrap())
+        .collect();
+    let [hs] = pump([&mut h], |[h]| h.len() == MAX_PEERS - 1);
+    assert!(hs
+        .iter()
+        .all(|event| matches!(event, NetEvent::PeerJoined(_))));
+    let mut extra = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    extra
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut byte = [0; 1];
+    loop {
+        assert!(h.poll().is_empty());
+        extra.set_nonblocking(true).unwrap();
+        match extra.read(&mut byte) {
+            Ok(0) => break,
+            Ok(_) => panic!("a refused peer was greeted"),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            Err(_) => break,
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    raws.clear();
+}
+
+#[test]
+fn a_flood_arrives_a_tick_at_a_time() {
+    let (mut h, port) = host();
+    let mut a = join(port);
+    pump([&mut h, &mut a], |[h, _]| !h.is_empty());
+    a.apply((0..300).map(|i| send(None, "n", json!(i))).collect());
+    let [hs] = pump([&mut h], |[h]| h.len() == 300);
+    let order: Vec<_> = hs
+        .iter()
+        .map(|event| match event {
+            NetEvent::Message { payload, .. } => payload.as_i64().unwrap(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(order, (0..300).collect::<Vec<_>>());
+}

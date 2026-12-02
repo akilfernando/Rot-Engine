@@ -10,3 +10,4 @@
 8. [Animate a model](animation.md) — preview clips and set up transitions.
 9. [Play and build](play-and-build.md) — test the scene and package a Linux game.
 10. [Work with an AI app](ai.md) — connect an app and review its changes.
+11. [Play together over a network](networking.md) — host, join and send messages between running games.

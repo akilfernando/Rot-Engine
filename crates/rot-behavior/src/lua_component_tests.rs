@@ -12,7 +12,7 @@ use rot_scene::{
 
 use crate::{DiagnosticCode, Engine, Limits, LiveComponentPatch, ScriptLogLevel};
 
-fn empty_component_scene(id: &str) -> ComponentScene {
+pub(super) fn empty_component_scene(id: &str) -> ComponentScene {
     ComponentScene {
         id: id.into(),
         objects: Vec::new(),
@@ -37,7 +37,7 @@ fn empty_component_scene(id: &str) -> ComponentScene {
     }
 }
 
-fn attach_file_script(
+pub(super) fn attach_file_script(
     scene: &mut ComponentScene,
     object_id: &str,
     component_id: &str,
@@ -77,7 +77,7 @@ fn attach_file_script(
     });
 }
 
-fn simple_object(id: &str, parent: Option<&str>) -> ObjectNode {
+pub(super) fn simple_object(id: &str, parent: Option<&str>) -> ObjectNode {
     ObjectNode {
         tags: Vec::new(),
         layer: 0,

@@ -25,6 +25,8 @@ use rot_support::save_data::SaveStore;
 mod commands;
 mod hud_controls;
 #[cfg(test)]
+mod net_session_tests;
+#[cfg(test)]
 mod visual_script_test;
 use commands::CommandUi;
 pub use commands::{dispatch_command, CommandRequest};
@@ -126,6 +128,9 @@ pub struct PlayerApp {
     host_tick_origin: u64,
     scene_switched: bool,
     scene_switch_pending_presentation: bool,
+    /// Only windowed games network; headless runs stay offline. A
+    /// destination scene gets a fresh driver, so a scene change closes it.
+    net: Option<rot_app::NetDriver>,
 }
 
 impl PlayerApp {
@@ -197,7 +202,12 @@ impl PlayerApp {
             host_tick_origin: 0,
             scene_switched: false,
             scene_switch_pending_presentation: false,
+            net: None,
         })
+    }
+
+    pub fn enable_network(&mut self) {
+        self.net = Some(Default::default());
     }
 
     /// Keep headless stdout available for the JSON report, including during scene transitions.
@@ -380,6 +390,7 @@ impl PlayerApp {
             Self::with_content(target.title, target.prepared, target.content, self.fixed_dt)?;
         candidate.save_publication = SavePublication::Candidate;
         candidate.save_store.clone_from(&self.save_store);
+        candidate.net = self.net.as_ref().map(|_| Default::default());
         candidate.catalog = self.catalog.clone();
         candidate.asynchronous_start = self.asynchronous_start;
         candidate.start_transition = self.start_transition.clone();
@@ -850,6 +861,7 @@ impl Application for PlayerApp {
 
     fn reset(&mut self) -> Result<(), String> {
         self.finish_play();
+        self.net = self.net.as_ref().map(|_| Default::default());
         self.queued_load = None;
         self.quit = false;
         self.host_tick_origin = 0;
@@ -954,9 +966,14 @@ impl Application for PlayerApp {
         if self.pending_start.is_some() {
             return;
         }
-        let Some(runtime) = self.runtime.as_ref() else {
+        let Some(runtime) = self.runtime.as_mut() else {
             return;
         };
+        let commands = runtime.take_net_outbox();
+        if let Some(net) = &mut self.net {
+            net.apply(commands);
+        }
+        let runtime = self.runtime.as_ref().expect("checked above");
         self.flush_saves();
         self.audio
             .frame(runtime.draw_frame(), std::time::Instant::now());
@@ -1265,6 +1282,9 @@ impl Application for PlayerApp {
             return self.start_transition(step.tick);
         }
         let runtime = self.runtime.as_mut().ok_or("Reset before running")?;
+        if let Some(net) = &mut self.net {
+            runtime.set_net_inbox(net.poll());
+        }
         let result = self
             .engine
             .as_mut()

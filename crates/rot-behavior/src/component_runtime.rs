@@ -3846,6 +3846,13 @@ impl Engine {
                 .dispatch_binding_change(change)
                 .map_err(|error| self.error(error, Phase::Update, DiagnosticCode::Runtime))?;
         }
+        if let (true, Some(modules), Some(callback)) =
+            (advance, modules.as_deref_mut(), callback.as_ref())
+        {
+            callback
+                .dispatch_net(|name| component_ui::mark_event_attempt(modules, name, next))
+                .map_err(|error| self.error(error, Phase::Update, DiagnosticCode::Runtime))?;
+        }
         if let (Some(event), Some(modules), Some(callback)) =
             (ui_event, modules.as_deref_mut(), callback.as_ref())
         {

@@ -1,0 +1,201 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "net-session",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [0.0, 9.0, 10.0],
+          "rotation": [-0.72, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [-0.9, -0.5, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [1.0, 1.0, 1.0],
+            "intensity": 0.9,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [0.0, -0.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [12.0, 1.0, 8.0]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [0.36, 0.4, 0.34, 1.0]
+          }
+        ]
+      },
+      {
+        "id": "me",
+        "name": "My Capsule",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [0.0, 1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components": [
+          {
+            "id": "me-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "capsule"
+            },
+            "tint": [0.3, 0.8, 0.72, 1.0]
+          },
+          {
+            "id": "me-session",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "me",
+              "source_id": "asset-6e6574736573736e30303031",
+              "enabled": true,
+              "properties": {
+                "remote": {
+                  "type": "prefab_ref",
+                  "value": "remote-capsule-prefab"
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "hud",
+        "name": "HUD",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components": [
+          {
+            "id": "hud-canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "sort_order": 0,
+            "reference_height": 1080.0
+          }
+        ]
+      },
+      {
+        "id": "status",
+        "name": "Status",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components": [
+          {
+            "id": "status-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [0.0, 1.0],
+            "anchor_max": [1.0, 1.0],
+            "offset_min": [32.0, -80.0],
+            "offset_max": [-32.0, -24.0]
+          },
+          {
+            "id": "status-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Offline. Press H to host or J to join on port 7777.",
+            "key": "",
+            "font_size": 34.0,
+            "color": [1.0, 1.0, 1.0, 1.0],
+            "align_x": "left",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      }
+    ],
+    "actions": {
+      "host": {
+        "label": "Host",
+        "kind": { "type": "button", "keys": ["h"] }
+      },
+      "join": {
+        "label": "Join",
+        "kind": { "type": "button", "keys": ["j"] }
+      },
+      "move_x": {
+        "label": "Move X",
+        "kind": {
+          "type": "axis1d",
+          "negative": ["a", "arrow_left"],
+          "positive": ["d", "arrow_right"],
+          "gamepad": "left_x"
+        }
+      },
+      "move_z": {
+        "label": "Move Z",
+        "kind": {
+          "type": "axis1d",
+          "negative": ["w", "arrow_up"],
+          "positive": ["s", "arrow_down"],
+          "gamepad": "left_y"
+        }
+      }
+    },
+    "background": [0.07, 0.08, 0.1],
+    "ambient": { "color": [1.0, 1.0, 1.0], "intensity": 0.15 },
+    "gameplay_camera": "camera-camera"
+  }
+}

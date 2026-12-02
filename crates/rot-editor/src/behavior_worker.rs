@@ -1362,6 +1362,7 @@ struct Execution {
     teardown_logs: Vec<rot_behavior::ScriptLog>,
     // A cancelled engine result is never published later by the Stop path.
     saves_cancelled: bool,
+    net: rot_app::NetDriver,
 }
 impl Execution {
     fn visit_number(&self) -> Option<u64> {
@@ -1444,6 +1445,12 @@ impl Execution {
             for warning in runtime.flush_saves() {
                 log::warn!(target: "Save", "{warning}");
             }
+        }
+    }
+
+    fn publish_net(&mut self) {
+        if let Some(runtime) = self.runtime.as_mut() {
+            self.net.apply(runtime.take_net_outbox());
         }
     }
 
@@ -1531,6 +1538,7 @@ impl Execution {
         self.playing = false;
         self.due = None;
         self.runtime = None;
+        self.net = Default::default();
         self.teardown_logs.clear();
         self.start_transition = None;
         self.play_scenes = None;
@@ -1581,6 +1589,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
     }
     execution.publish_script_logs(shared, info.key);
     execution.flush_saves();
+    execution.publish_net();
     let runtime = execution
         .runtime
         .as_ref()
@@ -1869,6 +1878,7 @@ fn finish_reset(
             execution.native_hud_action_epoch = None;
             execution.engine = Some(engine);
             execution.runtime = Some(runtime);
+            execution.net = Default::default();
             execution.saves_cancelled = false;
             execution.key = Some(key);
             execution.physics_revision = physics_revision;
@@ -2726,6 +2736,7 @@ fn step_with_admitted(
     }
     let was_playing = execution.playing;
     let runtime = execution.runtime.as_mut()?;
+    runtime.set_net_inbox(execution.net.poll());
     let previous_tick = runtime.tick();
     runtime.configure_physics_debug(shared.physics_debug_epoch.load(Ordering::Relaxed));
     let (result, captured) =
@@ -2960,6 +2971,7 @@ fn run(
         audio_last_batch: None,
         teardown_logs: Vec::new(),
         saves_cancelled: false,
+        net: Default::default(),
     };
     let mut pending: Option<Event> = None;
     loop {

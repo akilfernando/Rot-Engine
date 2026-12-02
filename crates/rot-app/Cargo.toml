@@ -17,6 +17,7 @@ cpal = "=0.18.2"
 kira = { version = "=0.12.6", default-features = false }
 glam = { version = "0.30", features = ["mint"] }
 rot-scene = { path = "../rot-scene" }
+rot-behavior = { path = "../rot-behavior" }
 rot-assets = { path = "../rot-assets" }
 rot-render = { path = "../rot-render" }
 eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "wgpu_no_default_features", "wayland", "x11", "accesskit", "clipboard"] }

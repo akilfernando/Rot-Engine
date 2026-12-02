@@ -104,6 +104,8 @@ pub(super) struct SceneFlow {
     globals: Rc<PlayGlobals>,
     saves: Rc<RefCell<Arc<SaveSession>>>,
     pub(super) request: Option<SceneRequest>,
+    /// Starts offline in every scene: hosts close their driver on a scene change.
+    pub(super) net: crate::net::NetSession,
 }
 
 impl Default for SceneFlow {
@@ -122,6 +124,7 @@ impl SceneFlow {
             }),
             session,
             request: None,
+            net: Default::default(),
         }
     }
 
@@ -185,6 +188,7 @@ impl SceneFlow {
             mixer: self.session.mixer.clone(),
             physics: self.session.physics.clone(),
             locale: self.session.locale.clone(),
+            net: self.net.view(),
             writes: RefCell::default(),
         }
     }
@@ -265,6 +269,7 @@ impl SceneFlow {
 
     pub(super) fn commit(&mut self, mut writes: SceneWrites) {
         self.commit_preferences(std::mem::take(&mut writes.saves), &writes.bus_volume);
+        self.net.commit(std::mem::take(&mut writes.net));
         if let Some(scale) = writes.scale {
             self.session.time_scale = scale;
         }
@@ -353,6 +358,7 @@ pub(super) struct SceneWrites {
     locale_tables: Vec<(String, BTreeMap<String, String>)>,
     locale_language: Option<String>,
     saves: SaveUpdates,
+    net: crate::net::NetWrites,
 }
 
 pub(super) struct SceneCallback {
@@ -366,10 +372,30 @@ pub(super) struct SceneCallback {
     mixer: Arc<AudioMixerState>,
     physics: Arc<PhysicsSettings>,
     locale: Arc<Locale>,
+    net: crate::net::NetView,
     writes: RefCell<SceneWrites>,
 }
 
 impl SceneCallback {
+    pub(super) fn net(&self) -> &crate::net::NetView {
+        &self.net
+    }
+
+    pub(super) fn stage_net(&self, command: crate::net::NetCommand) -> mlua::Result<()> {
+        let commands = &mut self.writes.borrow_mut().net.commands;
+        if commands.len() >= crate::net::MAX_COMMANDS_PER_TICK {
+            return Err(mlua::Error::runtime(
+                "host.net accepts at most 256 calls per tick",
+            ));
+        }
+        commands.push(command);
+        Ok(())
+    }
+
+    pub(super) fn deliver_net(&self, state: Arc<crate::net::NetState>) {
+        self.writes.borrow_mut().net.delivered = Some(state);
+    }
+
     pub(super) fn physics_settings(&self) -> &PhysicsSettings {
         &self.physics
     }

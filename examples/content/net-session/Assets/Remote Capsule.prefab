@@ -1,0 +1,32 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "remote-capsule",
+    "objects": [
+      {
+        "id": "remote",
+        "name": "Remote Peer",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "components": [
+          {
+            "id": "remote-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "capsule"
+            },
+            "tint": [0.95, 0.5, 0.2, 1.0]
+          }
+        ]
+      }
+    ]
+  }
+}
