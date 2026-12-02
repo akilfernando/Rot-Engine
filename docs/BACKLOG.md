@@ -1,7 +1,7 @@
 # Backlog
 
 Packages follow the [parity plan](PARITY-PLAN.md) and [playbook](PLAYBOOK.md).
-Take the first open package in your lane with completed dependencies. Default to Repair, then UX.
+Take the first ready package in your lane. Default to Repair, then UX.
 Start only with a [ready brief](PLAYBOOK.md#10-briefs). S is half a session; M is one.
 Use `open`, `open — from step N`, `in progress — who, date`, `review — commit` or
 `deferred — dependency`. Record evidence in the commit. On completion, remove
@@ -75,8 +75,7 @@ Anyone may add a line. The user or planner orders them.
 
 Keep shared editor workspace, Inspector and string edits small across lanes.
 
-Repair and UX are complete. The user finished the 2026-11-29 walkthrough.
-Phase 4 is complete with the [platformer sample](../examples/rot-platformer/README.md).
+Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The user finished the Nov 29 walkthrough.
 
 ## Next
 
@@ -91,12 +90,13 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 
 ### Phase 5B — Production tools
 
-Claude owns Tilemap, editor script arguments and networked spawns.
+Claude owns editor script arguments and networked spawns.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
+| [P5B-SEQUENCER](briefs/P5B-SEQUENCER.md) | Direct and scrub a two-camera short | open |
 
 - **Phase 6 — High end and reach.**
 
