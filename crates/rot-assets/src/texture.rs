@@ -366,15 +366,20 @@ fn preflight(bytes: &[u8], role: TextureRole, channel: PackedChannel) -> Result<
                 if !(depth == 8 || indexed && matches!(depth, 1 | 2 | 4))
                     || !(matches!(data[9], 2 | 6)
                         || indexed
-                        || (role.is_scalar_linear() && data[9] == 0))
+                        || (data[9] == 0 && role != TextureRole::Normal)
+                        || (data[9] == 4
+                            && !role.is_scalar_linear()
+                            && role != TextureRole::Normal))
                     || data[10] != 0
                     || data[11] != 0
                     || data[12] != 0
                 {
                     return Err(error(if role.is_scalar_linear() {
                         "supported scalar linear PNG is noninterlaced 8-bit grayscale/RGB/RGBA with standard compression/filtering"
+                    } else if role == TextureRole::Normal {
+                        "supported normal-map PNG is noninterlaced 8-bit RGB/RGBA or 1/2/4/8-bit indexed with standard compression/filtering"
                     } else {
-                        "supported PNG is noninterlaced 8-bit RGB/RGBA or 1/2/4/8-bit indexed with standard compression/filtering"
+                        "supported PNG is noninterlaced 8-bit grayscale/grayscale-alpha/RGB/RGBA or 1/2/4/8-bit indexed with standard compression/filtering"
                     }));
                 }
                 if indexed {
@@ -532,7 +537,8 @@ fn decode_png_channel(
         .finish()
         .map_err(|e| error(format!("PNG finish: {e}")))?;
     let channels = match info.color_type {
-        png::ColorType::Grayscale if role.is_scalar_linear() => 1,
+        png::ColorType::Grayscale => 1,
+        png::ColorType::GrayscaleAlpha => 2,
         png::ColorType::Indexed
             if !role.is_scalar_linear() || channel != PackedChannel::Primary =>
         {
@@ -596,7 +602,14 @@ fn decode_png_channel(
     } else {
         for pixel in decoded.chunks_exact(channels) {
             if let Some(ch) = scalar_index {
-                pixels.push(pixel[if channels == 1 { 0 } else { ch }]);
+                pixels.push(pixel[if channels <= 2 { 0 } else { ch }]);
+            } else if channels <= 2 {
+                let alpha = if channels == 2 && role == TextureRole::BaseColor {
+                    pixel[1]
+                } else {
+                    255
+                };
+                pixels.extend_from_slice(&[pixel[0], pixel[0], pixel[0], alpha]);
             } else {
                 let alpha = if channels == 4 && role == TextureRole::BaseColor {
                     pixel[3]
@@ -1150,6 +1163,46 @@ pub(crate) mod tests {
         [&bytes[..at], &chunk, &bytes[at..]].concat()
     }
     #[test]
+    fn gray_png_decodes_as_gray_color_and_still_as_roughness() {
+        let gray = png(
+            2,
+            1,
+            png::ColorType::Grayscale,
+            png::BitDepth::Eight,
+            &[10, 200],
+        );
+        let color = decode_png(&gray).unwrap();
+        assert_eq!(color.role, TextureRole::BaseColor);
+        assert_eq!(color.mips[0].bytes, [10, 10, 10, 255, 200, 200, 200, 255]);
+        let emissive = decode_png_with_role(&gray, TextureRole::Emissive).unwrap();
+        assert_eq!(
+            emissive.mips[0].bytes,
+            [10, 10, 10, 255, 200, 200, 200, 255]
+        );
+        let rough = decode_png_with_role(&gray, TextureRole::Roughness).unwrap();
+        assert_eq!(rough.mips[0].bytes, [10, 200]);
+        assert!(decode_png_with_role(&gray, TextureRole::Normal).is_err());
+    }
+    #[test]
+    fn gray_alpha_png_keeps_alpha_only_for_base_color() {
+        let ga = png(
+            2,
+            1,
+            png::ColorType::GrayscaleAlpha,
+            png::BitDepth::Eight,
+            &[10, 0, 200, 128],
+        );
+        let color = decode_png(&ga).unwrap();
+        assert_eq!(color.mips[0].bytes, [10, 10, 10, 0, 200, 200, 200, 128]);
+        let emissive = decode_png_with_role(&ga, TextureRole::Emissive).unwrap();
+        assert_eq!(
+            emissive.mips[0].bytes,
+            [10, 10, 10, 255, 200, 200, 200, 255]
+        );
+        assert!(decode_png_with_role(&ga, TextureRole::Normal).is_err());
+        assert!(decode_png_with_role(&ga, TextureRole::Roughness).is_err());
+    }
+    #[test]
     fn indexed_png_decodes_palette_colors_as_opaque_srgb() {
         let indexed = |indices: &[u8]| {
             let mut bytes = Vec::new();
@@ -1342,8 +1395,15 @@ pub(crate) mod tests {
             1,
             1,
             png::ColorType::Grayscale,
-            png::BitDepth::Eight,
-            &[0]
+            png::BitDepth::Sixteen,
+            &[0, 0]
+        ))
+        .is_err());
+        assert!(decode_png(&insert_chunk(
+            &png(1, 1, png::ColorType::Grayscale, png::BitDepth::Eight, &[0]),
+            b"gAMA",
+            &100_000u32.to_be_bytes(),
+            33
         ))
         .is_err());
         assert!(decode_png(&png(

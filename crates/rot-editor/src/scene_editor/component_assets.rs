@@ -2439,6 +2439,8 @@ mod tests {
         let mut encoder = png::Encoder::new(&mut png, 1, 1);
         encoder.set_color(png::ColorType::Grayscale);
         encoder.set_depth(png::BitDepth::Eight);
+        // gAMA 100000 fails sRGB preflight but passes linear.
+        encoder.set_source_gamma(png::ScaledFloat::from_scaled(100_000));
         encoder
             .write_header()
             .unwrap()
@@ -2483,6 +2485,57 @@ mod tests {
         browser.refresh(&store, Vec::new(), &[same_id_failure], &[], &[]);
         assert!(browser.rows[browser.by_id[&roughness]].last_good_available);
         assert!(browser.issues[source].last_good_available);
+    }
+
+    #[test]
+    fn gray_png_is_a_ready_base_color_and_can_still_import_as_roughness() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir(root.join("Assets")).unwrap();
+        let source = "Assets/Gray.png";
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, 1, 1);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&[128])
+            .unwrap();
+        fs::write(root.join(source), png).unwrap();
+        let (mut store, diagnostics) = rot_assets::AssetStore::open_project(root).unwrap();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let mut browser = Browser::default();
+        browser.refresh(&store, Vec::new(), &[], &[], &[]);
+        let color = browser
+            .rows
+            .iter()
+            .find(|row| row.source == source)
+            .unwrap();
+        assert_eq!(color.status, AssetStatus::Ready);
+        assert_eq!(color.settings, Some(Text::BaseColorSrgb.plain()));
+        assert!(color.can_import_roughness);
+
+        store
+            .interpret_project_texture(source, TextureRole::Roughness, || true)
+            .unwrap();
+        browser.refresh(&store, Vec::new(), &[], &[], &[]);
+        let ready: Vec<_> = browser
+            .rows
+            .iter()
+            .filter(|row| row.source == source)
+            .map(|row| (row.settings, row.status.clone()))
+            .collect();
+        assert_eq!(ready.len(), 2, "{ready:?}");
+        assert!(ready
+            .iter()
+            .all(|(_, status)| *status == AssetStatus::Ready));
+        assert!(ready
+            .iter()
+            .any(|(settings, _)| *settings == Some(Text::RoughnessMapLinear.plain())));
+        assert!(ready
+            .iter()
+            .any(|(settings, _)| *settings == Some(Text::BaseColorSrgb.plain())));
     }
 
     #[test]

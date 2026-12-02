@@ -1084,12 +1084,10 @@ pub(super) fn terrain_from_image(
 ) -> Result<rot_assets::Terrain, String> {
     let format = rot_assets::TextureSourceFormat::from_path(source)
         .ok_or("A terrain needs a PNG, JPEG or TGA image.")?;
-    // Colour images give their red channel. Gray images are only read as a
-    // single-channel map, so fall back to that.
-    let decode = |role| rot_assets::decode_texture_source(format, bytes, role);
-    let texture = decode(rot_assets::TextureRole::BaseColor)
-        .or_else(|_| decode(rot_assets::TextureRole::Roughness))
-        .map_err(|error| error.to_string())?;
+    // The red channel is the height; gray images expand to equal channels.
+    let texture =
+        rot_assets::decode_texture_source(format, bytes, rot_assets::TextureRole::BaseColor)
+            .map_err(|error| error.to_string())?;
     let fit = |pixels: u32| (pixels as usize).clamp(2, rot_assets::MAX_TERRAIN_SAMPLES);
     rot_assets::Terrain::from_texture(
         &texture,

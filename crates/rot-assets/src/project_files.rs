@@ -1368,6 +1368,10 @@ mod tests {
             let mut encoder = png::Encoder::new(&mut png, 1, 1);
             encoder.set_color(mode);
             encoder.set_depth(png::BitDepth::Eight);
+            if path == gray {
+                // gAMA 100000 fails sRGB preflight but passes linear.
+                encoder.set_source_gamma(png::ScaledFloat::from_scaled(100_000));
+            }
             encoder
                 .write_header()
                 .unwrap()

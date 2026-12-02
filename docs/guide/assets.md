@@ -24,7 +24,9 @@ The last successful import stays available while you fix the source.
    textures use sRGB. HDR textures show **Base Color (Linear HDR)** and
    keep highlights above display white for **Lit** shading with **Surface HDR**.
    To use TGA transparency in a material, export straight alpha and set the
-   material's alpha mode to **Mask** or **Blend**.
+   material's alpha mode to **Mask** or **Blend**. Gray images import as gray
+   color; **Asset Actions → Import as Roughness** reads an image as a
+   roughness map instead.
 5. If import fails, select the file and read **Error Details**. Repair or
    replace the source at the same path, then use **Asset Actions →
    Reimport** to retry.
