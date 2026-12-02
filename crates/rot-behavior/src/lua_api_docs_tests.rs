@@ -151,6 +151,14 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "Tilemap",
     )?;
+    check_userdata(
+        lua.create_userdata(super::water::WaterHandle {
+            session: Weak::new(),
+            id: String::new(),
+            owner: String::new(),
+        })?,
+        "Water",
+    )?;
     for kind in [
         "UiText",
         "UiImage",

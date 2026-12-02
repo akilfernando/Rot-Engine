@@ -33,6 +33,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ui_slider",
     "ui_text",
     "ui_toggle",
+    "water",
 ];
 const PARTICLE_SHAPES: &[&str] = &["cone", "sphere", "box"];
 pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "mesh"];
@@ -274,6 +275,18 @@ pub fn catalog() -> Value {
         "sorting_order": optional("integer", tilemap.sorting_order, "-32768..32767, as sprite_renderer"),
         "color": optional("RGBA", tilemap.color, "Multiplies the texture. Channels 0..1.")
     });
+    let water = crate::water::Water::default();
+    catalog["water"] = json!({
+        "size": optional("number[2]", water.size, "Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A flat, lit, see-through surface over the object's XZ plane; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only."),
+        "color": optional("RGB", water.color, "Colour of the wave crests, linear 0..1."),
+        "deep_color": optional("RGB", water.deep_color, "Colour the troughs mix toward, linear 0..1."),
+        "opacity": optional("number", water.opacity, "0..1; 1 hides what is below."),
+        "smoothness": optional("number", water.smoothness, "0..1; higher gives a sharper sun glint and a clearer sky reflection."),
+        "wave_height": optional("number", water.wave_height, "0..100 scene units the waves rise and fall; 0 is calm. Scripts read the same waves with Water:height_at(x, z)."),
+        "wave_length": optional("number", water.wave_length, "0.1..10000 scene units, crest to crest of the longest of three waves."),
+        "wave_speed": optional("number", water.wave_speed, "0..1000 scene units per second. Waves move with the Play clock."),
+        "direction": optional("number", water.direction, "-360..360 degrees the waves travel: 0 is +X, 90 is +Z.")
+    });
     catalog["particle_system"] = json!({
         "duration": optional("number", particle.duration, "0.001..1000000 seconds"),
         "looping": optional("boolean", particle.looping, "Restart emission at the end of Duration."),
@@ -331,6 +344,7 @@ mod tests {
             Component::Foliage(_) => "foliage",
             Component::SpriteRenderer(_) => "sprite_renderer",
             Component::Tilemap(_) => "tilemap",
+            Component::Water(_) => "water",
             Component::AudioListener => "audio_listener",
             Component::AudioSource(_) => "audio_source",
             Component::Animator { .. } => "animator",
@@ -420,6 +434,17 @@ mod tests {
                 collision: true,
                 sorting_order: 2,
                 ..Default::default()
+            }),
+            Component::Water(crate::water::Water {
+                size: [8.0, 30.0],
+                color: [0.1, 0.4, 0.5],
+                deep_color: [0.0, 0.1, 0.2],
+                opacity: 0.6,
+                smoothness: 0.7,
+                wave_height: 0.3,
+                wave_length: 6.0,
+                wave_speed: 2.0,
+                direction: 45.0,
             }),
             Component::UiButton(Default::default()),
             Component::UiSlider(Default::default()),

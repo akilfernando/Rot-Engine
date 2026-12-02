@@ -935,6 +935,23 @@ impl ComponentDrawPlan {
                         draw_skins.push(None);
                         tilemaps.push((component.id.as_str(), tilemap.sorting_order));
                     }
+                    // Water is the built-in Plane at its size with its own
+                    // lit, blended material; the waves are in its shading.
+                    Component::Water(water) => {
+                        let mut draw =
+                            Object::procedural(object.id.clone(), Some(object.name.clone()), None);
+                        draw.transform = object.transform.clone();
+                        draw.color = [1.0; 4];
+                        draw.primitive = Some(crate::Primitive::Plane);
+                        let material = crate::water::Water::material_id(&component.id);
+                        base.materials.insert(material.clone(), water.material());
+                        draw.material = Some(material);
+                        base.objects.push(draw);
+                        draw_owners.push(index);
+                        draw_locals.push(Some(water.plane_matrix()));
+                        draw_component_ids.push(component.id.clone());
+                        draw_skins.push(None);
+                    }
                     Component::Light {
                         color,
                         intensity,
@@ -1812,6 +1829,105 @@ mod tests {
         assert!(plan.sprites().is_none());
         let frame = plan.build_frame(&scene, &world, &rotations).unwrap();
         assert!(frame.sprites().is_none());
+    }
+
+    #[test]
+    fn water_draws_as_a_plane_at_its_size_with_a_shared_lit_blended_material() {
+        use crate::water::Water;
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("water")).unwrap()).unwrap();
+        let water = |object_id: &str, component_id: &str, at: [f32; 3], value: Water| ObjectNode {
+            tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
+            id: object_id.into(),
+            name: object_id.into(),
+            parent: None,
+            transform: Transform {
+                translation: at,
+                ..Transform::default()
+            },
+            enabled: true,
+            components: vec![ComponentInstance {
+                id: component_id.into(),
+                enabled: true,
+                kind: Component::Water(value),
+            }],
+        };
+        scene.objects = vec![
+            water(
+                "pond",
+                "pond-water",
+                [1.0, -2.0, 3.0],
+                Water {
+                    size: [8.0, 30.0],
+                    opacity: 0.5,
+                    ..Water::default()
+                },
+            ),
+            water(
+                "lake",
+                "lake-water",
+                [0.0; 3],
+                Water {
+                    wave_height: 0.4,
+                    direction: 90.0,
+                    ..Water::default()
+                },
+            ),
+        ];
+        let hierarchy = scene.validate().unwrap();
+        let indices = scene
+            .objects
+            .iter()
+            .enumerate()
+            .map(|(index, object)| (object.id.clone(), index))
+            .collect();
+        let plan = ComponentDrawPlan::new(&scene, &hierarchy, &indices, 1).unwrap();
+        let draws = &plan.base_scene.objects;
+        assert_eq!(plan.draw_component_ids, ["pond-water", "lake-water"]);
+        assert_eq!(draws[0].primitive, Some(crate::Primitive::Plane));
+        assert_eq!(draws[0].material.as_deref(), Some("water.pond-water"));
+        let pond = &plan.base_scene.materials["water.pond-water"];
+        let lake = &plan.base_scene.materials["water.lake-water"];
+        assert_eq!(pond.alpha_mode, crate::AlphaMode::Blend);
+        assert_eq!(pond.opacity, 0.5);
+        assert!(matches!(
+            pond.response,
+            crate::MaterialResponse::Dielectric { .. }
+        ));
+        // Both share one source; their values differ only as parameters.
+        assert!(Arc::ptr_eq(
+            pond.surface_shader.as_ref().unwrap(),
+            lake.surface_shader.as_ref().unwrap()
+        ));
+        assert_ne!(
+            pond.shader_parameters["waves"],
+            lake.shader_parameters["waves"]
+        );
+        // The plane's corners land on the surface's rectangle around the object.
+        let world = scene.world_matrices_in(&hierarchy).unwrap();
+        let matrix = plan.draw_world(0, world[0]);
+        let corner = matrix.transform_point3(glam::DVec3::new(5.0, 0.0, 5.0));
+        assert!(
+            (corner - glam::DVec3::new(5.0, -2.0, 18.0)).length() < 1e-9,
+            "{corner}"
+        );
+        let rotations = vec![DQuat::IDENTITY; scene.objects.len()];
+        let frame = plan.build_frame(&scene, &world, &rotations).unwrap();
+        assert_eq!(
+            frame.hierarchy().unwrap().matrices()[0],
+            component_draw_matrix(matrix, "pond").unwrap()
+        );
+        assert!(scene.materials.is_empty(), "the scene's own are untouched");
+        // A second Water, or one beside a mesh, is refused.
+        let mut doubled = scene.clone();
+        let extra = doubled.objects[1].components[0].clone();
+        doubled.objects[0].components.push(ComponentInstance {
+            id: "pond-water-2".into(),
+            ..extra
+        });
+        assert!(doubled.validate().is_err());
     }
 
     #[test]

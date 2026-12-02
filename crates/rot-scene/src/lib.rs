@@ -77,6 +77,7 @@ pub mod particles;
 pub mod sprite;
 pub mod tilemap;
 pub mod timeline;
+pub mod water;
 pub use animation::{
     apply_blended_motion_poses, apply_blended_poses, AnimationBinding, AnimatorBlendChild,
     AnimatorBlendTree, AnimatorCondition, AnimatorEvent, AnimatorParam, AnimatorState,

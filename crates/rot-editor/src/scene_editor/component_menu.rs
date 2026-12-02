@@ -122,6 +122,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::ParticleSystem(_) => AddComponent::ParticleSystem,
         Component::SpriteRenderer(_) => AddComponent::SpriteRenderer,
         Component::Tilemap(_) => AddComponent::Tilemap,
+        Component::Water(_) => AddComponent::Water,
         Component::UiCanvas(_) => AddComponent::UiCanvas,
         Component::UiRect(_) => AddComponent::UiRect,
         Component::UiText(_) => AddComponent::UiText,

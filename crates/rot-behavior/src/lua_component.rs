@@ -3720,6 +3720,7 @@ impl UserData for ObjectHandle {
                     b"ParticleSystem" => particles::component(lua, &snapshot, owner, id),
                     b"SpriteRenderer" => sprites::component(lua, &snapshot, owner, id),
                     b"Tilemap" => tilemap::component(lua, &snapshot, owner, id),
+                    b"Water" => water::component(lua, &snapshot, owner, id),
                     b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" | b"UiToggle"
                     | b"UiInputField" => {
                         game_ui::component(lua, &snapshot, owner, kind.as_bytes().as_ref(), id)
@@ -3738,6 +3739,9 @@ mod particles;
 mod sprites;
 #[path = "lua_tilemap.rs"]
 mod tilemap;
+
+#[path = "lua_water.rs"]
+mod water;
 
 #[path = "lua_source_audio.rs"]
 mod source_audio;

@@ -804,5 +804,25 @@ mod tests {
         scene.objects[1].components[0].enabled = false;
         assert!(frame(&scene).generated_meshes().is_empty());
         assert!(frame(&scene).scene().objects.is_empty());
+        // Water beside a Tilemap is allowed: each keeps its own draw.
+        scene.objects[1].components[0].enabled = true;
+        scene.objects[1].components.push(ComponentInstance {
+            id: "pond".into(),
+            enabled: true,
+            kind: Component::Water(crate::water::Water::default()),
+        });
+        let both = frame(&scene);
+        let materials: Vec<_> = both
+            .scene()
+            .objects
+            .iter()
+            .map(|draw| draw.material.clone().unwrap())
+            .collect();
+        assert_eq!(materials.len(), 2, "{materials:?}");
+        assert!(materials.contains(&"tilemap.ground-tiles".to_owned()));
+        assert!(both
+            .generated_meshes()
+            .get("tilemap.ground-tiles")
+            .is_some());
     }
 }

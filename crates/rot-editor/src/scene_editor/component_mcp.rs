@@ -2562,6 +2562,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
         Component::Tilemap(_) => "tilemap",
+        Component::Water(_) => "water",
         Component::UiCanvas(_) => "ui_canvas",
         Component::UiRect(_) => "ui_rect",
         Component::UiText(_) => "ui_text",

@@ -73,32 +73,46 @@ impl Harness {
         textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
         read_pixels: bool,
     ) -> Vec<u8> {
+        let shading = if frame.scene().objects.is_empty() {
+            ShadingMode::Lit
+        } else {
+            ShadingMode::Unlit
+        };
+        let camera = TransformCameraPose {
+            eye: [0.0, 0.0, 5.0],
+            forward: [0.0, 0.0, -1.0],
+            up: [0.0, 1.0, 0.0],
+            projection: TransformProjection::Orthographic { vertical_size: 3.0 },
+            aspect_ratio: None,
+            clip: Some(CameraClip {
+                near: 0.1,
+                far: Some(100.0),
+            }),
+        };
+        self.draw_from(frame, textures, read_pixels, shading, camera)
+    }
+
+    /// [`Self::draw`] with its own shading and camera.
+    pub(super) fn draw_from(
+        &self,
+        frame: &SceneDrawFrame,
+        textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+        read_pixels: bool,
+        shading_mode: ShadingMode,
+        camera: TransformCameraPose,
+    ) -> Vec<u8> {
         maintain_assets(&self.render, &self.context).unwrap();
         let mut navigation = NavigationOptions {
             show_controls: false,
             player_view: true,
-            shading_mode: if frame.scene().objects.is_empty() {
-                ShadingMode::Lit
-            } else {
-                ShadingMode::Unlit
-            },
+            shading_mode,
             ..Default::default()
         };
         self.composite(read_pixels, |ui| {
             egui::CentralPanel::no_frame().show(ui, |ui| {
                 let mut surface = allocate_viewport(ui, frame.scene(), &[], &mut navigation);
                 surface.allow_solid_sdr();
-                surface.set_transform_camera(Some(TransformCameraPose {
-                    eye: [0.0, 0.0, 5.0],
-                    forward: [0.0, 0.0, -1.0],
-                    up: [0.0, 1.0, 0.0],
-                    projection: TransformProjection::Orthographic { vertical_size: 3.0 },
-                    aspect_ratio: None,
-                    clip: Some(CameraClip {
-                        near: 0.1,
-                        far: Some(100.0),
-                    }),
-                }));
+                surface.set_transform_camera(Some(camera));
                 render_viewport_draw_frame(
                     ui,
                     frame,

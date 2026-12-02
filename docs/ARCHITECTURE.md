@@ -21,6 +21,8 @@ code wins: correct this file in the same commit.
 `third_party/` holds patched copies of `mlua`, `wgpu-hal`, `egui-winit`, `egui_tiles` and
 `transform-gizmo`. Read the crate's `ROT-PATCH.md` before touching one.
 
+The [rendering direction](RENDERING.md) traces the current colour pipeline from texture import to the framebuffer, the boundaries for artistic extensions, and how future SDR and HDR paths will be qualified.
+
 ## 2. How a game runs
 
 The editor's Play and the shipped player run the same runtime.
@@ -61,6 +63,12 @@ The editor's Play and the shipped player run the same runtime.
   `SpriteFrame` side table only while a cell or flip differs; the draw
   plan's own table holds non-zero Sorting Orders. The renderer sorts
   blended draws by Sorting Order, then depth.
+- **Water:** `rot-scene/src/water.rs` lowers a surface to the built-in
+  Plane with a blended material carrying the engine's own material
+  shader (`WATER_SHADER`, one source for every water; values are
+  parameters). `Water::height_at` evaluates the same waves for Lua;
+  `rot-render/src/water_shader_tests.rs` runs the WGSL on the CPU to
+  keep the two equal.
 - **Terrain:** `rot-assets/src/terrain.rs` reads a `.terrain` height file
   and builds its mesh. `parse_mesh_source` picks it by extension for
   import, packaging and the player. `rot-scene/src/foliage.rs` stores

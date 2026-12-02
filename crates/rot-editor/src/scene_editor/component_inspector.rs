@@ -28,6 +28,7 @@ pub(super) enum AddComponent {
     ParticleSystem,
     SpriteRenderer,
     Tilemap,
+    Water,
     UiCanvas,
     UiRect,
     UiText,
@@ -62,6 +63,7 @@ impl AddComponent {
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
             Self::Tilemap => Text::Tilemap,
+            Self::Water => Text::Water,
             Self::UiCanvas => Text::UiCanvas,
             Self::UiRect => Text::UiRect,
             Self::UiText => Text::UiCaption,
@@ -99,6 +101,7 @@ impl AddComponent {
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
                 Self::Tilemap => Component::Tilemap(Default::default()),
+                Self::Water => Component::Water(Default::default()),
                 Self::UiCanvas => Component::UiCanvas(Default::default()),
                 Self::UiRect => Component::UiRect(Default::default()),
                 Self::UiText => Component::UiText(Default::default()),
@@ -360,6 +363,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
         Component::Tilemap(_) => Text::Tilemap,
+        Component::Water(_) => Text::Water,
         Component::UiCanvas(_) => Text::UiCanvas,
         Component::UiRect(_) => Text::UiRect,
         Component::UiText(_) => Text::UiCaption,
@@ -434,6 +438,7 @@ pub(super) struct ComponentControls<'a> {
     pub(super) collider_fit_feedback: Option<(&'a str, Text)>,
     pub(super) clipboard: Option<&'a ComponentInstance>,
     pub(super) collider_edit: &'a super::component_workspace::component_collider::InspectorState,
+    pub(super) legacy_display: bool,
 }
 
 pub(super) struct ComponentEdits {
@@ -483,6 +488,7 @@ pub(super) fn components(
         allow_animation_preview,
         reveal,
         clipboard,
+        legacy_display,
     } = controls;
     use super::component_workspace::component_material::{Intent, Request};
     use super::component_workspace::component_sound::Request as SoundCueRequest;
@@ -542,6 +548,7 @@ pub(super) fn components(
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
                 | Component::Tilemap(_)
+                | Component::Water(_)
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)
                 | Component::UiText(_)
@@ -1226,6 +1233,9 @@ pub(super) fn components(
             }
             Component::SpriteRenderer(sprite) => {
                 component_game_ui::sprite_fields(ui, sprite, assets)
+            }
+            Component::Water(water) => {
+                super::component_workspace::component_water::fields(ui, water, legacy_display)
             }
             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
             Component::UiRect(value) => {
@@ -3286,6 +3296,7 @@ impl ComponentPicker {
                 AddComponent::ParticleSystem,
                 AddComponent::SpriteRenderer,
                 AddComponent::Tilemap,
+                AddComponent::Water,
                 AddComponent::UiButton,
                 AddComponent::UiSlider,
                 AddComponent::UiToggle,
@@ -3365,6 +3376,9 @@ impl ComponentPicker {
                     continue;
                 }
                 if matches!(kind, AddComponent::CharacterController) && (has_cc || has_rigid_body) {
+                    continue;
+                }
+                if !super::component_workspace::component_water::can_add(&kind, owner) {
                     continue;
                 }
                 if matches!(kind, AddComponent::NetSync)

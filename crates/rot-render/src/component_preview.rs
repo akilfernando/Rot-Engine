@@ -742,6 +742,25 @@ pub fn project_editor_with_world(
                     generated.insert(id, mesh);
                     tilemaps.push((component.id.as_str(), tilemap.sorting_order));
                 }
+                // Water is the built-in Plane at its size with its own lit,
+                // blended material, as in the Play draw plan.
+                Component::Water(water) => {
+                    let mut draw = Object::procedural(
+                        object.id.clone(),
+                        Some(object.name.clone()),
+                        Some(rot_scene::Primitive::Plane),
+                    );
+                    draw.transform = object.transform.clone();
+                    let local = water.plane_matrix();
+                    matrices.push(draw_matrix(world[index] * local, &object.id)?);
+                    locals.push(Some(local));
+                    draw_skins.push(None);
+                    draw.color = [1.0; 4];
+                    let material = rot_scene::water::Water::material_id(&component.id);
+                    scene.materials.insert(material.clone(), water.material());
+                    draw.material = Some(material);
+                    scene.objects.push(draw);
+                }
                 Component::Light {
                     color,
                     intensity,

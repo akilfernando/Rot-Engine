@@ -621,6 +621,7 @@ impl ComponentScene {
             crate::navigation::validate_nav_agents(&object.id, &object.components)?;
             crate::ai_controller::validate_owner(&object.id, &object.components)?;
             crate::net_sync::validate_net_sync(&object.id, &object.components)?;
+            crate::water::validate_water(&object.id, &object.components)?;
 
             let mut rigid_body_count = 0usize;
             let mut cc_count = 0usize;
@@ -651,6 +652,7 @@ impl ComponentScene {
                     | Component::NavAgent(_)
                     | Component::AiController(_)
                     | Component::NetSync(_)
+                    | Component::Water(_)
                     | Component::UiImage(_) => {}
                     Component::Timeline(timeline) => timeline.validate(
                         &component.id,
@@ -2145,6 +2147,7 @@ pub enum Component {
     ParticleSystem(crate::particles::ParticleSystem),
     SpriteRenderer(crate::sprite::SpriteRenderer),
     Tilemap(crate::tilemap::Tilemap),
+    Water(crate::water::Water),
     UiCanvas(crate::game_ui::UiCanvas),
     UiRect(crate::game_ui::UiRect),
     UiText(crate::game_ui::UiText),

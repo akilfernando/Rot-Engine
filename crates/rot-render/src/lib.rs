@@ -5,6 +5,8 @@ mod cluster_gpu;
 pub mod component_preview;
 #[cfg(test)]
 mod debug_views_probe;
+#[cfg(test)]
+mod display_probe;
 mod editor_grid;
 pub mod frame_debugger;
 mod frustum;
@@ -32,6 +34,10 @@ mod render_views_probe;
 mod sprite_probe;
 #[cfg(test)]
 mod tilemap_probe;
+#[cfg(test)]
+mod water_probe;
+#[cfg(test)]
+mod water_shader_tests;
 pub use primitives::{builtin_cube, builtin_mesh};
 #[cfg(test)]
 mod material_probe;
