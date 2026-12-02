@@ -273,7 +273,7 @@ mod tests {
                 })
                 .collect();
             let mut toggled = false;
-            let _ = ctx.run_ui(
+            let mut output = ctx.run_ui(
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -282,6 +282,7 @@ mod tests {
                     toggled = show(ui, &pattern, &mut cursor);
                 },
             );
+            output.textures_delta.clear();
             (cursor.pitch, cursor.step, toggled)
         };
         frame(None);

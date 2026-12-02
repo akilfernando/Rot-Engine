@@ -500,10 +500,20 @@ impl Composer {
                         }
                     });
                 } else {
+                    let content_height = (screen.height() - 130.0).clamp(120.0, 694.0);
+                    // A freshly opened composer can be only one row high. Give
+                    // the score viewport room even before egui measures that
+                    // larger modal on the next frame.
+                    let minimum = if self.draft.is_some() {
+                        content_height
+                    } else {
+                        0.0
+                    };
                     ui_kit::visible_scrollbar(
                         ui,
                         egui::ScrollArea::vertical()
-                            .max_height((screen.height() - 100.0).max(120.0))
+                            .min_scrolled_height(minimum)
+                            .max_height(content_height)
                             .auto_shrink([false, true]),
                         |ui| self.controls(ui, playing, &mut action),
                     );
@@ -524,6 +534,7 @@ impl Composer {
 
     fn apply_ui(&mut self, root: &Path, ctx: &egui::Context, action: Option<UiAction>) -> bool {
         let Some(action) = action else { return false };
+        ctx.request_repaint();
         match action {
             UiAction::Leave(leave) => return self.request_leave(root, leave),
             UiAction::Discard => {
@@ -817,7 +828,13 @@ fn picker(ui: &mut egui::Ui, id: &str, label: &str, contents: impl FnOnce(&mut e
     let focus = crate::scene_editor::combo_focus::ComboFocus::capture(ui, id);
     let response = egui::ComboBox::from_id_salt(id)
         .selected_text(label)
-        .show_ui(ui, contents);
+        .show_ui(ui, |ui| {
+            let selected = contents(ui);
+            if selected {
+                ui.close();
+            }
+            selected
+        });
     focus.restore(ui, &response.response, response.inner == Some(true));
 }
 
@@ -1180,6 +1197,44 @@ mod tests {
         assert!(std::fs::read(root.path().join("Music/score.mid"))
             .unwrap()
             .starts_with(b"MThd"));
+    }
+
+    #[test]
+    fn opening_a_score_expands_the_previously_empty_composer() {
+        let ctx = egui::Context::default();
+        let root = tempfile::tempdir().unwrap();
+        music::save_score(root.path(), "score", &Score::default(), None).unwrap();
+        let workspace = crate::workspace::Workspace::detached();
+        let mut composer = Composer::default();
+        composer.open(root.path());
+        let frame = |composer: &mut Composer| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1260.0, 900.0),
+                    )),
+                    ..Default::default()
+                },
+                |_| {
+                    composer.show(root.path(), &ctx, &workspace, false);
+                },
+            );
+            output.textures_delta.clear();
+            egui::AreaState::load(&ctx, egui::Id::unique("music-composer"))
+                .unwrap()
+                .rect()
+                .height()
+        };
+        frame(&mut composer);
+        assert!(frame(&mut composer) < 200.0);
+        composer.apply_ui(
+            root.path(),
+            &ctx,
+            Some(UiAction::Leave(Leave::Open("score".into()))),
+        );
+        frame(&mut composer);
+        assert!(frame(&mut composer) > 500.0);
     }
 
     #[test]

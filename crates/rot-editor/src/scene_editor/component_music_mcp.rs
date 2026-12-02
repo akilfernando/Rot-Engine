@@ -801,7 +801,7 @@ mod tests {
     fn workspace() -> (tempfile::TempDir, ComponentWorkspace) {
         let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
         fs::create_dir_all(&scratch).unwrap();
-        let project = tempfile::tempdir_in(scratch).unwrap();
+        let project = tempfile::tempdir_in(scratch.canonicalize().unwrap()).unwrap();
         fs::create_dir(project.path().join("Assets")).unwrap();
         let path = project.path().join("scene.json");
         ComponentScene::from_legacy(
@@ -838,7 +838,7 @@ mod tests {
         let (project, mut editor) = workspace();
         let ctx = egui::Context::default();
         let listed = call(&mut editor, &ctx, LIST, json!({}));
-        assert_eq!(listed["result"]["score_ids"], json!([]));
+        assert_eq!(listed["result"]["score_ids"], json!([]), "{listed}");
         let scope = json!({
             "expected_session_token":listed["result"]["session_token"],
             "expected_revision":listed["result"]["revision"],
