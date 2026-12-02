@@ -99,11 +99,12 @@ Claude owns Tilemap, editor script arguments and networked spawns.
 | [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
 | [P5B-NAV-LINKS](briefs/P5B-NAV-LINKS.md) | Carry a parcel across a broken bridge | in progress — Codex, 2026-12-03 |
-| [P5B-REFLECTION-PROBES](briefs/P5B-REFLECTION-PROBES.md) | Bake a room’s reflections from Scene | in progress — Codex, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
+
+- **P5B-REFLECTION-PROBES.** [Beacon Workshop](../examples/content/beacon-workshop/README.md) bakes local reflections.
 
 - **P5B-MATERIAL-GRAPH.** [Belt Crossing](../examples/content/belt-crossing/README.md) uses one graph and opposite speed settings.
 
