@@ -149,6 +149,17 @@ one that is on stays on until another is picked. Start exactly one of
 them with **Is On** ticked. Each Toggle that changes runs its own
 `on_value_changed`.
 
+To ship in several languages, give each Text a **Localization Key**, such
+as `menu.play`. From one script, register each language's strings with
+`host.locale.add("fr", { ["menu.play"] = "Jouer" })` and choose one with
+`host.locale.set("fr")`. Every keyed Text then shows that language, in
+every scene; a Text without a string for its key keeps the text you
+authored, which also serves as the editing view. Read a string yourself
+with `host.locale.text("menu.play")`. The
+[Lua API](../LUA-API.md#localization) has the details, and the
+[localization sample](../../examples/content/localization/menu.scene.json)
+switches a menu between English and French with a Toggle.
+
 Choose **Object → UI → Input Field** for a name, a seed or a search box.
 Set **Placeholder** for the hint shown while it is empty and **Max
 Length** for the most characters a player may type. In Play, click the
