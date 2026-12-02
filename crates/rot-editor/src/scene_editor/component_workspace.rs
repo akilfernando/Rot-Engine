@@ -4357,6 +4357,7 @@ impl ComponentWorkspace {
             && self.project_switch.is_none()
             && !self.clear_play_save_data_pending
             && !egui::Popup::is_any_open(&ctx)
+            && !component_timeline::sheet_drag_active(&ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             self.clear_animation_preview();

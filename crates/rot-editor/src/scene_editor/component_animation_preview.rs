@@ -119,6 +119,13 @@ pub(in crate::scene_editor) struct PreviewControls<'a> {
     reveal_controls: &'a Cell<bool>,
 }
 
+impl PreviewControls<'_> {
+    /// The previewed time, in seconds.
+    pub(in crate::scene_editor) fn seconds(&self) -> f32 {
+        self.seconds
+    }
+}
+
 pub(super) struct AnimationPreview {
     revision: u64,
     asset_revision: u64,
@@ -584,6 +591,14 @@ pub(in crate::scene_editor) enum PreviewEdit {
     Clear,
 }
 
+/// The Preview button that opens a preview at the start.
+fn start(ui: &mut egui::Ui, component_id: &str, enabled: bool) -> Option<PreviewEdit> {
+    ui.add_enabled(enabled, egui::Button::new(Text::AnimationPreview.plain()))
+        .on_hover_text(Text::AnimationPreviewTip.plain())
+        .clicked()
+        .then(|| PreviewEdit::Start(component_id.into()))
+}
+
 /// Scene preview controls are independent of the component draft.
 pub(in crate::scene_editor) fn controls(
     ui: &mut egui::Ui,
@@ -594,12 +609,8 @@ pub(in crate::scene_editor) fn controls(
     assets: Option<&rot_assets::AssetStore>,
 ) -> Option<PreviewEdit> {
     let Some(active) = active else {
-        return ui
-            .add_enabled(enabled, egui::Button::new(Text::AnimationPreview.plain()))
-            .clicked()
-            .then(|| PreviewEdit::Start(component_id.into()));
+        return start(ui, component_id, enabled);
     };
-    let reveal_controls = active.reveal_controls.replace(false);
     let source = state_machine.and_then(|machine| {
         ui.add_enabled_ui(enabled, |ui| {
             preview_source_picker(ui, active.source, machine, assets)
@@ -614,7 +625,7 @@ pub(in crate::scene_editor) fn controls(
             let response = ui
                 .add_enabled(
                     enabled,
-                    egui::Slider::new(&mut seconds, range.clone())
+                    egui::Slider::new(&mut seconds, range)
                         .handle_shape(egui::style::HandleShape::Circle)
                         .smart_aim(false)
                         .show_value(false),
@@ -623,27 +634,74 @@ pub(in crate::scene_editor) fn controls(
             paint_event_marks(ui, &response, active.events);
             response
         });
+    let (keys, typed) = key_controls(
+        ui,
+        component_id,
+        enabled,
+        active,
+        &mut seconds,
+        sliding.rect,
+    );
+    keys.or_else(|| source.map(|source| PreviewEdit::Source(component_id.into(), source)))
+        .or_else(|| {
+            (sliding.changed() || typed).then(|| PreviewEdit::Seek(component_id.into(), seconds))
+        })
+}
+
+/// A Timeline's controls below its sheet, which takes the place of the slider.
+pub(in crate::scene_editor) fn timeline_controls(
+    ui: &mut egui::Ui,
+    component_id: &str,
+    enabled: bool,
+    active: Option<PreviewControls<'_>>,
+    sheet: egui::Rect,
+) -> Option<PreviewEdit> {
+    let Some(active) = active else {
+        return start(ui, component_id, enabled);
+    };
+    let mut seconds = f64::from(active.seconds);
+    let (keys, typed) = key_controls(ui, component_id, enabled, active, &mut seconds, sheet);
+    keys.or_else(|| typed.then(|| PreviewEdit::Seek(component_id.into(), seconds)))
+}
+
+/// The typed time, then Previous Key, Next Key and Exit Preview. Returns a
+/// Step or Clear edit, and whether the typed time changed.
+fn key_controls(
+    ui: &mut egui::Ui,
+    component_id: &str,
+    enabled: bool,
+    active: PreviewControls<'_>,
+    seconds: &mut f64,
+    scrubber: egui::Rect,
+) -> (Option<PreviewEdit>, bool) {
+    let reveal_controls = active.reveal_controls.replace(false);
     let typing =
         ui_kit::property_row_with_label(ui, Text::AnimationPreviewSeconds.plain(), |ui, label| {
             ui.add_enabled(
                 enabled,
-                egui::DragValue::new(&mut seconds)
-                    .range(range)
+                egui::DragValue::new(seconds)
+                    .range(0.0..=f64::from(active.duration))
                     .speed(0.01)
                     .max_decimals(6),
             )
             .labelled_by(label)
         });
     let key_row = ui.horizontal_wrapped(|ui| {
-        let previous = ui.add_enabled(
-            enabled && active.adjacent.previous.is_some(),
-            egui::Button::new(Text::AnimationPreviewPreviousKey.plain()),
-        );
-        let next = ui.add_enabled(
-            enabled && active.adjacent.next.is_some(),
-            egui::Button::new(Text::AnimationPreviewNextKey.plain()),
-        );
-        let exit = ui.button(Text::AnimationPreviewExit.plain());
+        let previous = ui
+            .add_enabled(
+                enabled && active.adjacent.previous.is_some(),
+                egui::Button::new(Text::AnimationPreviewPreviousKey.plain()),
+            )
+            .on_hover_text(Text::AnimationPreviewPreviousKeyTip.plain());
+        let next = ui
+            .add_enabled(
+                enabled && active.adjacent.next.is_some(),
+                egui::Button::new(Text::AnimationPreviewNextKey.plain()),
+            )
+            .on_hover_text(Text::AnimationPreviewNextKeyTip.plain());
+        let exit = ui
+            .button(Text::AnimationPreviewExit.plain())
+            .on_hover_text(Text::AnimationPreviewExitTip.plain());
         for response in [&previous, &next, &exit] {
             if response.gained_focus() {
                 response.scroll_to_me(None);
@@ -653,27 +711,24 @@ pub(in crate::scene_editor) fn controls(
     });
     if reveal_controls {
         ui.scroll_to_rect(
-            sliding.rect.union(typing.rect).union(key_row.response.rect),
+            scrubber.union(typing.rect).union(key_row.response.rect),
             None,
         );
     }
-    let keys = key_row.inner;
-    if keys.2 {
+    let (previous, next, exit) = key_row.inner;
+    let edit = if exit {
         Some(PreviewEdit::Clear)
-    } else if keys.0 || keys.1 {
-        let key = if keys.0 {
+    } else if previous || next {
+        let key = if previous {
             PreviewKey::Previous
         } else {
             PreviewKey::Next
         };
         Some(PreviewEdit::Step(component_id.into(), key))
-    } else if let Some(source) = source {
-        Some(PreviewEdit::Source(component_id.into(), source))
-    } else if sliding.changed() || typing.changed() {
-        Some(PreviewEdit::Seek(component_id.into(), seconds))
     } else {
         None
-    }
+    };
+    (edit, typing.changed())
 }
 
 fn preview_source_picker(
@@ -918,6 +973,69 @@ impl ComponentWorkspace {
         Ok(true)
     }
 
+    /// The open Timeline preview, when the selected object's draft differs
+    /// from the scene only in that Timeline: its owner, component and time.
+    fn timeline_preview_to_keep(&self) -> Option<(String, String, f32)> {
+        let preview = self
+            .current_animation_preview()
+            .filter(|preview| matches!(preview.poses, Poses::Timeline { .. }))?;
+        let draft = self.draft.as_ref()?;
+        let committed = self.session.scene().objects.get(self.selected_index?)?;
+        if draft.id != preview.owner_id || committed.id != draft.id {
+            return None;
+        }
+        let timeline = |object: &rot_scene::component_scene::ObjectNode| {
+            object
+                .components
+                .iter()
+                .position(|component| {
+                    component.id == preview.component_id
+                        && matches!(component.kind, Component::Timeline(_))
+                })
+                .map(|index| (index, object.components[index].kind.clone()))
+        };
+        let (index, kind) = timeline(committed)?;
+        // The draft with the committed Timeline must be the committed object.
+        let mut rest = draft.clone();
+        let (draft_index, _) = timeline(&rest)?;
+        if draft_index != index {
+            return None;
+        }
+        rest.components[index].kind = kind;
+        (rest == *committed).then(|| {
+            (
+                preview.owner_id.clone(),
+                preview.component_id.clone(),
+                preview.seconds,
+            )
+        })
+    }
+
+    /// Run an Inspector commit. When it changes only the previewed Timeline,
+    /// the preview is prepared again at the same time instead of closing.
+    pub(super) fn keep_timeline_preview_across(&mut self, commit: impl FnOnce(&mut Self)) {
+        let kept = self.timeline_preview_to_keep();
+        let revision = self.session.revision();
+        commit(self);
+        let Some((owner, component, seconds)) = kept else {
+            return;
+        };
+        if self.session.revision() == revision || self.current_animation_preview().is_some() {
+            return;
+        }
+        let Ok(mut preview) =
+            AnimationPreview::prepare(self, &owner, &component, PreviewSource::Binding)
+        else {
+            return;
+        };
+        let seconds = seconds.min(preview.poses.duration());
+        if preview.seek(f64::from(seconds)).is_ok() {
+            self.animation_preview = Some(preview);
+            #[cfg(any(unix, windows))]
+            self.invalidate_display_capture();
+        }
+    }
+
     pub(super) fn apply_animation_preview_ui(&mut self, owner: &str, edit: PreviewEdit) {
         let result = match edit {
             PreviewEdit::Start(component) => {
@@ -1074,12 +1192,81 @@ mod tests {
     }
 
     #[test]
-    fn a_timeline_preview_ends_on_a_scene_edit_and_refuses_what_cannot_play() {
+    fn a_timeline_preview_stays_through_a_timeline_edit_ends_on_another_and_refuses_what_cannot_play(
+    ) {
         let (_project, mut editor, component, _) = timeline_editor(|_| {});
+        editor.select(Some("director".into()));
         editor
             .seek_animation_preview("director", &component, 2.5)
             .unwrap();
         assert!(editor.current_animation_preview().is_some());
+        // An Inspector edit to the Timeline prepares the preview again at the
+        // same time, showing the edited keys.
+        let edit_timeline = |editor: &mut ComponentWorkspace, change: &dyn Fn(&mut Timeline)| {
+            let draft = editor.draft.as_mut().unwrap();
+            for part in &mut draft.components {
+                if let Component::Timeline(timeline) = &mut part.kind {
+                    change(timeline);
+                }
+            }
+        };
+        let revision = editor.session.revision();
+        edit_timeline(&mut editor, &|timeline| {
+            timeline.tracks[0].keys[1].translation[1] += 1.0;
+        });
+        editor.keep_timeline_preview_across(|editor| assert!(editor.apply()));
+        assert_ne!(
+            editor.session.revision(),
+            revision,
+            "the edit was committed"
+        );
+        let preview = editor.current_animation_preview().expect("still open");
+        assert_eq!(preview.seconds, 2.5);
+        let lift = editor
+            .session
+            .scene()
+            .objects
+            .iter()
+            .find(|o| o.id == "lift")
+            .unwrap();
+        let track = match &editor.session.scene().objects[editor.selected_index.unwrap()]
+            .components
+            .iter()
+            .find(|part| part.id == component)
+            .unwrap()
+            .kind
+        {
+            Component::Timeline(timeline) => timeline.tracks[0].clone(),
+            _ => unreachable!(),
+        };
+        assert_eq!(track.target, lift.id);
+        let expected = f64::from(track.sample(2.5).unwrap().translation[1]);
+        assert!((height(&preview.projection, "lift") - expected).abs() < 1e-4);
+        // A shorter duration keeps the time inside it.
+        edit_timeline(&mut editor, &|timeline| {
+            timeline.duration = 2.0;
+            for track in &mut timeline.tracks {
+                track.keys.retain(|key| key.time <= 2.0);
+            }
+            for event in &mut timeline.events {
+                event.time = event.time.min(2.0);
+            }
+            timeline.activations.clear();
+            timeline.audio.clear();
+            timeline.camera_cuts.clear();
+        });
+        editor.keep_timeline_preview_across(|editor| assert!(editor.apply()));
+        assert_eq!(
+            editor.current_animation_preview().map(|p| p.seconds),
+            Some(2.0)
+        );
+        // Any other change to the object closes it, as before.
+        editor.draft.as_mut().unwrap().name = "Renamed".into();
+        editor.keep_timeline_preview_across(|editor| assert!(editor.apply()));
+        assert!(editor.current_animation_preview().is_none());
+        editor
+            .seek_animation_preview("director", &component, 1.0)
+            .unwrap();
         editor.command(crate::workspace::Action::CreateEmpty);
         assert!(
             editor.current_animation_preview().is_none(),

@@ -82,13 +82,26 @@ key, with no script.
    into a key you already have.
 4. Set a key's **Ease** to shape the stretch to the next key: **Linear**,
    **Smooth** to start and stop gently, or **Step** to hold and jump.
-5. Choose **Preview** under the tracks and drag **Preview Time** to see
-   the objects at any moment in the Scene view. **Previous Key** and
-   **Next Key** jump between keys. The scene is not changed, and physics
-   does not run, so only the timeline's targets and their children move.
-   Choose **Exit Preview** before editing keys.
-6. Press **Play**. A timeline plays from the start unless **Play On
+5. The sheet under the settings shows when things happen: a ruler in
+   seconds, a row for each track and for each list below, a diamond for
+   every key and entry, and a bar for each activation. Click or drag in
+   the ruler, or choose **Preview**, to see the objects at that moment in
+   the Scene view. **Previous Key** and **Next Key** jump between keys.
+   The scene is not changed, and physics does not run, so only the
+   timeline's targets and their children move. **Exit Preview** or
+   Escape ends it.
+6. Drag a mark to change its time; a key stays between its neighbours.
+   Drag an activation bar to move it, or one of its ends to resize it.
+   Escape during a drag puts the mark back, and **Undo** reverses a drag
+   in one step. The preview stays open while you edit the timeline.
+7. Press **Play**. A timeline plays from the start unless **Play On
    Start** is off.
+
+With the keyboard, Tab to the sheet. Left and Right move the playhead
+one frame; Ctrl+Left and Ctrl+Right jump to the previous or next mark
+and select it. Alt+Left and Alt+Right nudge the selected mark one frame,
+and Delete removes it. A track keeps its last key. The lists under the
+sheet hold the exact values.
 
 To make something happen at a moment, such as a sound or a line of
 dialogue, choose **Add Event** under **Events**, set its time and give it
