@@ -140,6 +140,31 @@ Behind them, two crates share
 [painted-stripes.wgsl](../../examples/content/material-shader/painted-stripes.wgsl)
 with red and blue stripe colours and different band counts.
 
+## Add water
+
+**Object → 3D Object → Water** adds a 20 by 20 water surface: a flat
+sheet with moving ripples, lit by the sun, reflecting the sky and see-through.
+
+1. Move the object to the water level, for example into a hollow in your
+   terrain. The surface lies in the object's XZ plane; ground above it
+   hides it, so the shore is wherever the ground rises through it.
+2. In the **Water** component, **Size X** and **Size Z** set the extent.
+   **Color** is the crests' colour and **Deep Color** the troughs'.
+   **Opacity** sets how much of the ground below shows; **Smoothness** how
+   sharp the sun's glint and the sky's reflection are.
+3. **Wave Height**, **Wave Length**, **Wave Speed** and **Direction** shape
+   three waves that cross at angles. Wave Height 0 is calm water.
+4. The waves move with the seconds of Play. To see them move in the Scene
+   view, tick **Animate Materials** in the view's **View Presets** menu.
+   They show with the **Surface HDR** display; Legacy SDR draws flat water.
+5. To float an object, give it a script that sets its height from
+   `Water:height_at(x, z)` each tick; it follows the same waves the
+   surface draws. The [buoy](../../examples/content/terrain/Assets/buoy.lua)
+   in the terrain sample's pond does this.
+
+The surface is flat: the waves are in its shading, so objects do not
+part it, and it does not reflect other objects.
+
 ## Make a surface glow
 
 Open **Edit Material…** and pick an **Emission Color**. The surface adds
