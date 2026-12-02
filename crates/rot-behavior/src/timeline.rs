@@ -96,6 +96,9 @@ impl TimelineWrites {
         scene: &ComponentScene,
         parents: &[Option<usize>],
     ) -> Option<CallbackWrites> {
+        if self.object_enabled.is_empty() && self.camera.is_none() {
+            return None;
+        }
         let mut writes = CallbackWrites::default();
         self.stage(&mut writes, scene, parents).then_some(writes)
     }
@@ -113,16 +116,19 @@ impl TimelineWrites {
 /// Indices of the moments in `times` that playback reached, in time order:
 /// those after `shown` up to `now`. After a wrap: those up to the end, then
 /// those from the start. With nothing shown yet, only one exactly at `now`.
-fn reached(
-    times: &mut dyn Iterator<Item = f32>,
-    shown: Option<f64>,
-    wrapped: bool,
-    now: f64,
-) -> impl Iterator<Item = usize> {
-    let mut reached: Vec<(u8, f64, usize)> = times
+fn reached<T>(
+    items: &[T],
+    time: impl Fn(&T) -> f32,
+    (shown, wrapped, now): (Option<f64>, bool, f64),
+) -> Vec<usize> {
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let mut reached: Vec<(u8, f64, usize)> = items
+        .iter()
         .enumerate()
-        .filter_map(|(index, time)| {
-            let at = f64::from(time);
+        .filter_map(|(index, item)| {
+            let at = f64::from(time(item));
             let rank = match shown {
                 None => (at == now).then_some(0),
                 Some(shown) if wrapped => {
@@ -138,7 +144,7 @@ fn reached(
         })
         .collect();
     reached.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-    reached.into_iter().map(|(_, _, index)| index)
+    reached.into_iter().map(|(_, _, index)| index).collect()
 }
 
 /// What a script asked of a timeline during a tick.
@@ -370,27 +376,20 @@ impl TimelineRuntime {
                 // Events, sounds and cuts between the time last shown and this
                 // one, in time order.
                 let now = state.time;
-                let (shown, wrapped) = (state.shown, state.wrapped);
-                let crossed =
-                    |times: &mut dyn Iterator<Item = f32>| reached(times, shown, wrapped, now);
+                let pass = (state.shown, state.wrapped, now);
                 fired.extend(
-                    crossed(&mut timeline.events.iter().map(|event| event.time))
+                    reached(&timeline.events, |event| event.time, pass)
+                        .into_iter()
                         .map(|index| (slot.owner, slot.component, index)),
                 );
-                writes
-                    .audio
-                    .extend(
-                        crossed(&mut timeline.audio.iter().map(|cue| cue.time)).map(|index| {
-                            let cue = &timeline.audio[index];
-                            AudioCommand {
-                                source_id: cue.source.clone(),
-                                action: SourceAction::OneShot(cue.volume),
-                            }
-                        }),
-                    );
-                if let Some(index) =
-                    crossed(&mut timeline.camera_cuts.iter().map(|cut| cut.time)).last()
-                {
+                for index in reached(&timeline.audio, |cue| cue.time, pass) {
+                    let cue = &timeline.audio[index];
+                    writes.audio.push(AudioCommand {
+                        source_id: cue.source.clone(),
+                        action: SourceAction::OneShot(cue.volume),
+                    });
+                }
+                if let Some(&index) = reached(&timeline.camera_cuts, |cut| cut.time, pass).last() {
                     let cut = &timeline.camera_cuts[index];
                     writes.camera = Some((cut.camera.clone(), f64::from(cut.blend)));
                 }
