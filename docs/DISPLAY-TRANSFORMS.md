@@ -21,3 +21,34 @@ Primary sources checked 2026-12-02. These six candidates solve different output 
 - **OpenDRT.** The tagged DCTL identifies GPLv3, and the repository supplies that license. Its preset parameters live in the source. The tagged release lists DCTL, StickShift DCTL and a Nuke node. No separately permissive LUT license was established. Keep the GPL implementation external for benchmarking unless the distribution model and exact artifact are reviewed. [Release files](https://github.com/jedypod/open-display-transform/releases/expanded_assets/v1.1.0) · [License](https://github.com/jedypod/open-display-transform/blob/v1.1.0/LICENSE)
 
 For comparisons, feed every candidate the same scene-linear pixels, exposure and declared input primaries, with only the conversion its reference requires. Isolate rendering from display encoding, test SDR and HDR in separate cohorts, and record peak, middle grey, exact transfer and any input clipping. Synthetic ramps and patches can establish numerical fidelity; physical display behavior and preference require separate observations.
+
+## First SDR comparison
+
+A CPU experiment sampled Tony's reference DDS at its documented texel centres using trilinear interpolation and evaluated Khronos's pinned GLSL equations in double precision. Both received the same nonnegative, scene-linear Rec.709 triplets at 0 EV. Results below are display-linear SDR before sRGB encoding. These values describe the response to a stimulus, independently of scene lighting or preference.
+
+# Tony McMapface and Khronos PBR Neutral, 2026-12-02
+
+Eight synthetic inputs. Both columns report relative linear SDR Rec.709 RGB before display encoding. Exposure multiplier is one.
+
+| Scene-linear Rec.709 RGB | Tony, linear SDR RGB | Khronos, linear SDR RGB |
+| --- | --- | --- |
+| (0.000000, 0.000000, 0.000000) | (0.000137, 0.000137, 0.000137) | (0.000000, 0.000000, 0.000000) |
+| (0.018000, 0.018000, 0.018000) | (0.019924, 0.019898, 0.019915) | (0.002025, 0.002025, 0.002025) |
+| (0.180000, 0.180000, 0.180000) | (0.170101, 0.170021, 0.170044) | (0.140000, 0.140000, 0.140000) |
+| (1.000000, 1.000000, 1.000000) | (0.554443, 0.553955, 0.554688) | (0.869091, 0.869091, 0.869091) |
+| (4.000000, 4.000000, 4.000000) | (0.856828, 0.855234, 0.855891) | (0.983256, 0.983256, 0.983256) |
+| (4.000000, 1.000000, 0.250000) | (0.948203, 0.496875, 0.255469) | (0.983256, 0.468299, 0.339560) |
+| (4.000000, 0.100000, 0.100000) | (0.980804, 0.227250, 0.171326) | (0.983256, 0.313812, 0.313812) |
+| (0.100000, 0.100000, 4.000000) | (0.133704, 0.283132, 0.968692) | (0.313812, 0.313812, 0.983256) |
+
+Tony uses the pinned 48³ RGB9E5 DDS, the HLSL shaper, texel centers and ideal trilinear interpolation in DDS axis order. Khronos uses a transcription of the pinned analytic GLSL. Both evaluations use CPU double precision. GPU float and filtering precision may differ. These values describe the specified samples only. No display, physical luminance or preference was measured.
+
+Run `python3 compare.py --fetch` once to acquire the three inputs. Run `python3 compare.py` to reproduce the output offline.
+
+- [tony_mc_mapface.dds](https://raw.githubusercontent.com/h3r2tic/tony-mc-mapface/0f249d366c9e960aa9828818786a6d5900fd85d9/shader/tony_mc_mapface.dds) SHA-256 `a492a9f4dd981e05ff5f1edbf6775ac26b8c8bbeaaecc8b48207873bf46dbdf0`
+- [tony_mc_mapface.hlsl](https://raw.githubusercontent.com/h3r2tic/tony-mc-mapface/0f249d366c9e960aa9828818786a6d5900fd85d9/shader/tony_mc_mapface.hlsl) SHA-256 `901604677fd9cfb5d1eb54deec98f1dbc1cbe84cd050fbf6a147f332d32a147e`
+- [pbrNeutral.glsl](https://raw.githubusercontent.com/KhronosGroup/ToneMapping/180b1a7bddec33f73fe41712a2963cc3ad8e5547/PBR_Neutral/pbrNeutral.glsl) SHA-256 `087a1542c8d12d2d0fb89f570057e4e8365cc04eee5bff76c6e365cfa69f3734`
+
+The two transforms place 18% grey and the bright neutral at different output levels. For the red stimulus (4, 0.1, 0.1), Khronos keeps green and blue equal while Tony returns unequal values. An artist choosing between these results should see the entire lit scene at the authored exposure. A second comparison may match middle grey to isolate differences in the highlights; record the exposure adjustment separately.
+
+Run `python3 scripts/compare_sdr_references.py --fetch` once, then `python3 scripts/compare_sdr_references.py` offline. The script verifies SHA-256 for the LUT and both upstream shaders. It decodes the 48³ shared-exponent DDS directly. The numerical comparison covers eight stimuli; it supplies neither GPU performance nor HDR-display or artist-preference evidence. [Reproduction script](../scripts/compare_sdr_references.py)
