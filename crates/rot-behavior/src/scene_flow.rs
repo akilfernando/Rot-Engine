@@ -6,6 +6,7 @@ use crate::{
 use mlua::{Lua, Table, Value};
 use rot_scene::audio_mixer::{AudioBus, AudioMixerSettings, AudioMixerState};
 use rot_scene::input::{ActionMap, BindingChange, BindingCommand, SessionBindings};
+use rot_scene::localization::{self, StringTable};
 use rot_scene::physics_settings::PhysicsSettings;
 use rot_support::save_data::{SaveMap, SaveStore};
 use std::{
@@ -27,9 +28,13 @@ pub(super) struct Locale {
 }
 
 impl Locale {
-    pub(super) const MAX_LANGUAGES: usize = 64;
-    pub(super) const MAX_KEYS: usize = 4096;
-    pub(super) const MAX_LANGUAGE_BYTES: usize = 32;
+    fn refresh(&mut self) {
+        self.current = self.tables.get(&self.language).cloned().unwrap_or_default();
+    }
+
+    pub(super) const MAX_LANGUAGES: usize = localization::MAX_LANGUAGES;
+    pub(super) const MAX_KEYS: usize = localization::MAX_KEYS;
+    pub(super) const MAX_LANGUAGE_BYTES: usize = localization::MAX_LANGUAGE_BYTES;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,6 +90,21 @@ impl SceneSession {
     /// Seed from a project profile already shared with the Reset request.
     pub fn with_shared_physics_settings(mut self, settings: Arc<PhysicsSettings>) -> Self {
         self.physics = settings;
+        self
+    }
+
+    /// Seed a fresh Play session with the project's string table. Every column
+    /// is a language and the first is shown until a script or the saved
+    /// choice says otherwise; `host.locale.add` still merges over it.
+    pub fn with_string_table(mut self, table: Arc<StringTable>) -> Self {
+        let locale = Arc::make_mut(&mut self.locale);
+        for (column, language) in table.languages.iter().enumerate() {
+            locale
+                .tables
+                .insert(language.clone(), Arc::new(table.strings_for(column)));
+        }
+        locale.language = table.languages.first().cloned().unwrap_or_default();
+        locale.refresh();
         self
     }
 
@@ -207,10 +227,26 @@ impl SceneFlow {
                 &mut bindings,
             );
         }
+        if let Some(language) = save_settings::language(&settings) {
+            let locale = Arc::make_mut(&mut self.session.locale);
+            if locale.tables.contains_key(language) {
+                locale.language = language.to_owned();
+                locale.refresh();
+            }
+        }
         if let Some(previous) = self.session.previous_bindings.take() {
             bindings.inherit_compatible(&previous);
         }
         bindings
+    }
+
+    /// Remember the language a script chose, unless it is already saved.
+    fn save_language(&self, language: &str) {
+        let mut saves = self.saves.borrow_mut();
+        let saves = Arc::make_mut(&mut saves);
+        if save_settings::language(&saves.settings()) != Some(language) {
+            saves.update_settings(|settings| save_settings::set_language(settings, language));
+        }
     }
 
     pub(super) fn commit_saved_bindings(
@@ -315,6 +351,9 @@ impl SceneFlow {
                 }
             }
         }
+        if let Some(language) = writes.locale_language.as_deref() {
+            self.save_language(language);
+        }
         if !writes.locale_tables.is_empty() || writes.locale_language.is_some() {
             let locale = Arc::make_mut(&mut self.session.locale);
             for (language, strings) in writes.locale_tables {
@@ -323,11 +362,7 @@ impl SceneFlow {
             if let Some(language) = writes.locale_language {
                 locale.language = language;
             }
-            locale.current = locale
-                .tables
-                .get(&locale.language)
-                .cloned()
-                .unwrap_or_default();
+            locale.refresh();
         }
         if let Some(request) = writes.request {
             if self.request != Some(SceneRequest::Quit) {

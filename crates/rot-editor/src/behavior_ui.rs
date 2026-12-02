@@ -2835,10 +2835,24 @@ impl RuntimeUi {
                         physics = observation.physics_settings()?;
                         let entries = observation.play_scene_list()?;
                         let saves = project.play_save_store()?;
+                        let strings = match observation.string_table() {
+                            Ok(found) => found.map(|(_, table)| table),
+                            Err(message) => {
+                                self.stop_logs.push(rot_behavior::ScriptLog {
+                                    binding_id: String::new(),
+                                    object_id: String::new(),
+                                    level: rot_behavior::ScriptLogLevel::Warning,
+                                    message: format!("{message} Play continues without it."),
+                                    location: None,
+                                });
+                                None
+                            }
+                        };
                         path.file_name().and_then(|name| name.to_str()).map(|name| {
                             crate::behavior_worker::PlayScenes {
                                 project: project.clone(),
                                 saves,
+                                strings,
                                 entries,
                                 observation,
                                 initial_file: name.to_owned(),

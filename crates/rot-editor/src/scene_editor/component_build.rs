@@ -234,6 +234,8 @@ struct BuildRequest {
     transition: Option<(StartupTransition, Box<BuildRequest>)>,
     catalog: Option<(SceneCatalog, Vec<(String, BuildRequest)>)>,
     run_lifecycle: bool,
+    /// The project's `strings.csv`: the bytes to copy and their parse.
+    strings: Option<(Arc<[u8]>, Arc<rot_scene::localization::StringTable>)>,
 }
 
 impl BuildRequest {
@@ -324,6 +326,7 @@ impl BuildRequest {
             input: Default::default(),
             audio: Default::default(),
             physics: Default::default(),
+            strings: None,
             project_root,
             source,
             bake_scripts,
@@ -433,6 +436,7 @@ impl BuildRequest {
         let transition = self.transition.take();
         let catalog = self.catalog.take();
         let game_name = self.game_name.take();
+        let strings = self.strings.clone();
         report(BuildStage::CookingScenes);
         self.stage_scene(stage, game_name.as_deref(), icon, cancel, cancelled)?;
         if let Some((route, mut target)) = transition {
@@ -466,6 +470,10 @@ impl BuildRequest {
                 serde_json::to_vec_pretty(&catalog).map_err(|error| error.to_string())?,
             )
             .map_err(|error| error.to_string())?;
+        }
+        if let Some((bytes, _)) = &strings {
+            fs::write(stage.join(rot_scene::localization::STRINGS_FILE), bytes)
+                .map_err(|error| error.to_string())?;
         }
         cancelled()?;
         report(BuildStage::CopyingPlayer);
@@ -772,9 +780,12 @@ impl BuildRequest {
         engine.set_clips(clips);
         engine.set_collision_meshes(std::sync::Arc::new(meshes.clone()));
         let frame = if self.run_lifecycle {
-            let session = rot_behavior::SceneSession::new(Vec::new(), scene.scene().id.clone())
+            let mut session = rot_behavior::SceneSession::new(Vec::new(), scene.scene().id.clone())
                 .with_audio_settings(manifest.audio.clone())
                 .with_physics_settings(manifest.physics.clone());
+            if let Some((_, table)) = &self.strings {
+                session = session.with_string_table(table.clone());
+            }
             engine
                 .reset_component_with_session(scene.scene(), 0, false, session)
                 .map_err(|diagnostic| asset_error(diagnostic.message))?
@@ -1640,6 +1651,10 @@ impl BuildUi {
                     request.input = input;
                     request.audio = audio.clone();
                     request.physics = physics.clone();
+                    request.strings = observation
+                        .observed
+                        .string_table()
+                        .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
                     if let Some(transition) = &observation.transition {
                         let mut target = BuildRequest::capture(&transition.session, assets)
                             .map_err(|failure| {
@@ -1649,6 +1664,7 @@ impl BuildUi {
                         target.input = input;
                         target.audio = audio.clone();
                         target.physics = physics.clone();
+                        target.strings.clone_from(&request.strings);
                         let route = StartupTransition::new(
                             source.scene().id.clone(),
                             transition.action_id.clone(),
@@ -2318,6 +2334,52 @@ mod tests {
             assert_eq!(manifest.game_name.as_deref(), Some("project"));
             assert_eq!(manifest.save_game_name(), "project");
         }
+    }
+
+    #[test]
+    fn build_copies_strings_csv_to_the_build_root_and_rejects_a_malformed_one() {
+        use super::super::project_startup::ProjectDirectory;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        fs::create_dir(&root).unwrap();
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("only")).unwrap()).unwrap();
+        scene.save_new(root.join("only.scene.json")).unwrap();
+        let only = ComponentSession::open(root.join("only.scene.json")).unwrap();
+        let project = ProjectDirectory::capture(&root).unwrap();
+        project
+            .edit_build_scenes(vec![("only.scene.json".into(), "only".into())])
+            .unwrap();
+        let ui = || {
+            let observed = project.observe().unwrap();
+            let scenes = observed.explicit_build_scenes().unwrap();
+            let saved = observed.load_startup().unwrap();
+            BuildUi {
+                startup: Some(StartupSelection::Ready(Ok(Box::new(BuildStartup {
+                    observed,
+                    saved: Some(Box::new(saved)),
+                    transition: None,
+                    scenes,
+                })))),
+                ..Default::default()
+            }
+        };
+        let csv = "key,English,Français\nmenu.play,Play,Jouer\n";
+        fs::write(root.join("strings.csv"), csv).unwrap();
+        let player = dir.path().join(PLAYER);
+        fs::write(&player, b"test player").unwrap();
+        executable_fixture(&player, 0o755);
+        let output = dir.path().join("built");
+        ui().capture_project_request(&only, None)
+            .unwrap()
+            .publish(&output, &player, &AtomicBool::new(false))
+            .unwrap();
+        assert_eq!(fs::read_to_string(output.join("strings.csv")).unwrap(), csv);
+        fs::write(root.join("strings.csv"), "key,en\na,A\na,B\n").unwrap();
+        let Err(failure) = ui().capture_project_request(&only, None) else {
+            panic!("a malformed strings.csv built");
+        };
+        assert!(failure.diagnostic.contains("line 3"), "{failure:?}");
     }
 
     #[test]

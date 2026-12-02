@@ -108,6 +108,12 @@ struct ObservedFile {
     stamp: Stamp,
 }
 
+/// The bytes of a project's `strings.csv` and the table they parse to.
+pub(crate) type StringsFile = (
+    std::sync::Arc<[u8]>,
+    std::sync::Arc<rot_scene::localization::StringTable>,
+);
+
 #[derive(Clone)]
 pub(crate) struct ProjectDirectory {
     root: PathBuf,
@@ -675,6 +681,24 @@ impl Drop for PublicationLock {
 impl Observation {
     pub(super) fn project_root(&self) -> &Path {
         &self.root
+    }
+
+    /// The bytes of the project's `strings.csv` and the table they parse to,
+    /// or `None` when the project has no such file. A malformed file is an
+    /// error that names the line.
+    pub(crate) fn string_table(&self) -> Result<Option<StringsFile>, String> {
+        use rot_scene::localization::{StringTable, MAX_FILE_BYTES, STRINGS_FILE};
+        let file = match self.open_regular(STRINGS_FILE) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(failure) => return Err(format!("Could not read {STRINGS_FILE}: {failure}")),
+        };
+        let mut bytes = Vec::new();
+        file.take(MAX_FILE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|failure| format!("Could not read {STRINGS_FILE}: {failure}"))?;
+        let table = StringTable::parse_bytes(&bytes)?;
+        Ok(Some((bytes.into(), table.into())))
     }
 
     pub(crate) fn play_scene_list(&self) -> Result<Vec<(String, String)>, String> {

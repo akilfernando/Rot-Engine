@@ -1987,11 +1987,15 @@ fn process(
                 .map_or_else(
                     || rot_behavior::SceneSession::new(Vec::new(), scene.id.clone()),
                     |scenes| {
-                        rot_behavior::SceneSession::new(
+                        let session = rot_behavior::SceneSession::new(
                             scenes.entries.clone(),
                             scenes.initial_file.clone(),
                         )
-                        .with_save_store(scenes.saves.clone())
+                        .with_save_store(scenes.saves.clone());
+                        match &scenes.strings {
+                            Some(table) => session.with_string_table(table.clone()),
+                            None => session,
+                        }
                     },
                 )
                 .with_audio_settings(settings)

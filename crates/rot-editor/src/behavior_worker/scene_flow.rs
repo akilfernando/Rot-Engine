@@ -10,6 +10,8 @@ pub(crate) struct SceneVisit {
 pub(crate) struct PlayScenes {
     pub project: ProjectDirectory,
     pub saves: rot_support::save_data::SaveStore,
+    /// The project's `strings.csv`, when it has one that parses.
+    pub strings: Option<Arc<rot_scene::localization::StringTable>>,
     pub entries: Vec<(String, String)>,
     pub observation: Arc<crate::scene_editor::project_startup::Observation>,
     pub initial_file: String,
