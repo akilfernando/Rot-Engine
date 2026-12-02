@@ -60,7 +60,9 @@ pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedCompon
 mod component_topology;
 mod lua_component;
 mod lua_modules;
+mod lua_net;
 mod lua_save;
+pub mod net;
 mod save_settings;
 pub mod script_profile;
 mod script_properties;
@@ -346,6 +348,16 @@ impl Runtime {
     /// Returns warnings from recovery and write failures for the host console.
     pub fn flush_saves(&self) -> Vec<String> {
         self.scene_flow.flush_saves()
+    }
+
+    /// Network events for the next step, from the host's driver.
+    pub fn set_net_inbox(&mut self, events: Vec<net::NetEvent>) {
+        self.scene_flow.net.set_inbox(events);
+    }
+
+    /// Commands from committed steps. Send them once the host accepts the step.
+    pub fn take_net_outbox(&mut self) -> Vec<net::NetCommand> {
+        self.scene_flow.net.take_outbox()
     }
 
     pub fn take_scene_request(&mut self) -> Option<SceneRequest> {
@@ -2278,6 +2290,8 @@ mod joint_motor_tests;
 mod kinematic_tests;
 #[cfg(test)]
 mod lua_component_tests;
+#[cfg(test)]
+mod lua_net_tests;
 #[cfg(test)]
 mod navigation_tests;
 #[cfg(test)]

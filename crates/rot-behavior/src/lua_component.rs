@@ -1208,6 +1208,7 @@ fn build_host_table(
 
     host.raw_set("ui", menu::namespace(lua)?)?;
     host.raw_set("save", crate::lua_save::namespace(lua)?)?;
+    host.raw_set("net", crate::lua_net::namespace(lua)?)?;
 
     let get_self = lua.create_function(|lua, ()| {
         let snapshot = current_callback(lua)?;
@@ -1928,7 +1929,7 @@ pub(super) fn push_slot_override<'a>(
     }
 }
 
-fn emit_event_lua(lua: &Lua, (name, payload): (LuaString, Value)) -> mlua::Result<()> {
+pub(super) fn emit_event_lua(lua: &Lua, (name, payload): (LuaString, Value)) -> mlua::Result<()> {
     let snapshot = current_callback(lua)?;
     let Some(events_rc) = snapshot.events.as_ref() else {
         return Err(mlua::Error::runtime(
@@ -3148,6 +3149,10 @@ impl CurrentCallback {
 
     pub(super) fn take_binding_command(&self) -> Option<BindingCommand> {
         self.snapshot().binding_command.take()
+    }
+
+    pub(super) fn dispatch_net(&self, attempt: impl FnMut(&str)) -> mlua::Result<()> {
+        crate::lua_net::dispatch(&self.0, attempt)
     }
 
     pub(super) fn dispatch_binding_change(&self, change: &BindingChange) -> mlua::Result<()> {
