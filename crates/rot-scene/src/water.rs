@@ -441,8 +441,10 @@ mod tests {
             ],
         );
         assert!(sprite.unwrap_err().to_string().contains("cannot combine"));
-        let mut bad = Water::default();
-        bad.opacity = 3.0;
+        let bad = Water {
+            opacity: 3.0,
+            ..Water::default()
+        };
         assert!(validate_water("pond", &[instance("w", Component::Water(bad))]).is_err());
     }
 }
