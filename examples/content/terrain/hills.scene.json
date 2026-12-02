@@ -109,11 +109,12 @@
               "asset": "asset-850675f0a4e4d6050474811c"
             },
             "tint": [
-              0.36,
-              0.5,
-              0.3,
+              1.0,
+              1.0,
+              1.0,
               1.0
-            ]
+            ],
+            "material": "ground"
           },
           {
             "id": "ground-collider",
@@ -267,6 +268,35 @@
       ],
       "intensity": 0.08
     },
-    "gameplay_camera": "camera-camera"
+    "gameplay_camera": "camera-camera",
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0.0
+    },
+    "materials": {
+      "ground": {
+        "name": "Ground",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "base_color_texture": "asset-7e44a1b2c3d4e5f6a7b8c9d0",
+        "terrain_layers": [
+          "asset-7e44a1b2c3d4e5f6a7b8c9d1",
+          "asset-7e44a1b2c3d4e5f6a7b8c9d2"
+        ],
+        "uv_tiling": [
+          12.0,
+          12.0
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.9
+        }
+      }
+    }
   }
 }
