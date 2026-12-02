@@ -96,6 +96,7 @@ Claude owns editor script arguments and networked spawns.
 | --- | --- | --- |
 | [P5B-83](briefs/P5B-83.md) | Terrain: drag sculpting | in progress — Opus helper, 2026-12-03 |
 | [P5B-84](briefs/P5B-84.md) | Networking: shared values | in progress — Opus helper, 2026-12-03 |
+| [P5B-85](briefs/P5B-85.md) | Editor scripts: a panel | in progress — Opus helper, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
