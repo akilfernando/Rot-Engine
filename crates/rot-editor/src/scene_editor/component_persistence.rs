@@ -56,7 +56,7 @@ fn validate_destination(root: &Path, active: &Path, associated: &Path) -> Result
 
 impl ComponentWorkspace {
     pub(in crate::scene_editor) fn saved_association(&self) -> Option<&Path> {
-        self.session.path()
+        self.host_session().path()
     }
 
     fn persistence_token(&self) -> String {
@@ -88,6 +88,12 @@ impl ComponentWorkspace {
     }
 
     fn save_destination(&self, grant: Option<&SaveGrant>) -> Result<&Path, Failure> {
+        if self.prefab_stage.is_some() {
+            return Err(error(
+                "prefab_stage_active",
+                "Use scene_prefab with action save_stage for the open prefab.",
+            ));
+        }
         if self.ai_transition_pending() || self.authored_edit_pending() {
             return Err(error(
                 "drafts_pending",
@@ -123,7 +129,7 @@ impl ComponentWorkspace {
         let save = self.save_destination(grant);
         self.ai_response(token, Ok(json!({
             "persistence_token":self.persistence_token(),
-            "associated_path":self.saved_association().map(|path| bounded(&path.display().to_string())),
+            "associated_path":self.session.path().map(|path| bounded(&path.display().to_string())),
             "granted_directory":grant.map(|grant| bounded(&grant.root().display().to_string())),
             "grant_valid":validate_grant(grant).is_ok(),
             "can_save":save.is_ok(),
@@ -132,7 +138,7 @@ impl ComponentWorkspace {
             "save_as_block":{"code":"save_as_unsupported","message":IN_PLACE_ONLY},
             "dirty":self.session.is_dirty(),
             "drafts_pending":self.authored_edit_pending(),
-            "last_committed_save":self.last_save,
+            "last_committed_save":self.last_save.as_ref().filter(|_| self.prefab_stage.is_none()),
             "receipt_scope":"Last successful save in this scene incarnation. Inspect the receipt after an unknown outcome before deciding whether to save again.",
         })))
     }

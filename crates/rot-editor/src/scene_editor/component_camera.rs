@@ -478,6 +478,9 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn begin_camera_capture(&mut self) {
+        if self.prefab_stage.is_some() {
+            return;
+        }
         if self.authored_edit_pending()
             || self.runtime.in_play_mode()
             || self.ai_transition_pending()

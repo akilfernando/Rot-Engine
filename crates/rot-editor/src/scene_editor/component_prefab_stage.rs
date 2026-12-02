@@ -1,0 +1,740 @@
+//! The prefab draft borrows the normal editing surfaces while its host scene is parked.
+use super::*;
+use rot_assets::PrefabFile;
+use rot_scene::component_scene::PrefabSource;
+
+pub(super) struct PrefabStage {
+    pub(super) file: PrefabFile,
+    host: ComponentSession,
+    selection: HashSet<String>,
+    selection_anchor: Option<String>,
+    selected_asset: Option<String>,
+    collapsed_objects: HashSet<String>,
+    scene_view: SceneViewState,
+    navigation: rot_render::NavigationOptions,
+    search: component_hierarchy_search::Search,
+    ai_activity: component_ai_activity::RecentActivity,
+    undo_history: component_undo_history::UndoHistory,
+    material_hashes: BTreeMap<String, String>,
+    exit: Option<StageExit>,
+}
+
+#[derive(Clone, Copy)]
+struct StageExit {
+    window: Option<bool>, // None returns to the scene, Some also exits the editor.
+    focus_save: bool,
+}
+
+impl PrefabStage {
+    pub(super) fn name(&self) -> &str {
+        std::path::Path::new(&self.file.source)
+            .file_stem()
+            .and_then(std::ffi::OsStr::to_str)
+            .unwrap_or(&self.file.source)
+    }
+}
+
+fn invalid(message: impl Into<String>) -> SceneError {
+    SceneError::Invalid(message.into())
+}
+
+impl ComponentWorkspace {
+    pub(super) fn asset_browser_actions(&self, blocked: bool) -> asset_panel::BrowserActions {
+        asset_panel::BrowserActions {
+            place: !blocked && !self.runtime.in_play_mode(),
+            prefabs: !blocked && self.can_open_prefab_stage(),
+        }
+    }
+
+    pub(super) fn open_requested_prefab_stage(&mut self, ctx: &egui::Context) {
+        if let Some(asset) = self.asset_browser.open_prefab.take() {
+            let result = self.open_prefab_stage(&asset);
+            self.report_prefab_result(Text::PrefabOpenError, result);
+            ctx.request_repaint();
+        }
+    }
+
+    pub(super) fn host_session(&self) -> &ComponentSession {
+        self.prefab_stage
+            .as_ref()
+            .map_or(&self.session, |stage| &stage.host)
+    }
+
+    pub(super) fn note_host_prefab_save_ai(&mut self, previous: u64, app: Option<String>) {
+        if let Some(stage) = &mut self.prefab_stage {
+            stage
+                .ai_activity
+                .note(&mut stage.host, previous, Text::SavePrefabStage, app);
+        } else {
+            self.note_ai_edit(previous, Text::SavePrefabStage, app);
+        }
+    }
+
+    pub(super) fn active_document(&self) -> serde_json::Value {
+        use serde_json::json;
+        if let Some(stage) = &self.prefab_stage {
+            json!({
+                "kind":"prefab", "asset_id":stage.file.id, "source":stage.file.source,
+                "source_hash":stage.file.hash, "root_id":self.session.prefab_root(),
+                "host_scene_id":stage.host.scene().id,
+            })
+        } else {
+            json!({"kind":"scene", "scene_id":self.session.scene().id})
+        }
+    }
+
+    pub(super) fn prefab_stage_exit_pending(&self) -> bool {
+        self.prefab_stage
+            .as_ref()
+            .is_some_and(|stage| stage.exit.is_some())
+    }
+
+    pub(super) fn prefab_stage_allows(&self, action: Action) -> bool {
+        self.prefab_stage.is_none()
+            || !matches!(
+                action,
+                Action::New
+                    | Action::Open
+                    | Action::SaveAs
+                    | Action::OpenProject
+                    | Action::Play
+                    | Action::Pause
+                    | Action::Step
+                    | Action::FocusRuntime
+                    | Action::Export
+                    | Action::BuildAndRun
+                    | Action::PlayChecks
+                    | Action::ProjectSettings
+                    | Action::InputActions
+                    | Action::ClearPlaySaveData
+                    | Action::RecoveryCheckpoints
+                    | Action::GameUi
+                    | Action::SetGameCameraFromView
+                    | Action::SculptTerrain
+            )
+    }
+
+    pub(super) fn can_open_prefab_stage(&self) -> bool {
+        #[cfg(unix)]
+        if self.pending_save.is_some() {
+            return false;
+        }
+        #[cfg(any(target_os = "linux", windows))]
+        if self.ai_asset_write.is_some() {
+            return false;
+        }
+        #[cfg(target_os = "linux")]
+        if self.terrain_reply.is_some() {
+            return false;
+        }
+        self.prefab_stage.is_none()
+            && self.runtime.play_save_data_idle()
+            && !self.authored_edit_pending()
+            && !self.ai_transition_pending()
+            && self.hierarchy_rename.is_none()
+            && self.visual_script.is_none()
+            && self.asset_uses_dialog.is_none()
+            && !self.play_checks.open
+            && self.project_settings.is_none()
+    }
+
+    pub(super) fn open_prefab_stage(&mut self, asset: &str) -> Result<(), SceneError> {
+        if !self.can_open_prefab_stage() || !self.apply() {
+            return Err(invalid(Text::PrefabOpenBlocked.plain()));
+        }
+        let file = self
+            .prefab_files
+            .get(asset)
+            .cloned()
+            .ok_or_else(|| invalid(Text::PrefabUnavailable.plain()))?;
+        let project = self
+            .startup_project
+            .as_ref()
+            .map_err(|error| invalid(error.clone()))?;
+        project.verify().map_err(invalid)?;
+        rot_assets::verify_project_prefab(
+            project_directory(&self.path),
+            &file.source,
+            &file.id,
+            &file.bytes,
+        )
+        .map_err(|error| invalid(error.to_string()))?;
+        let source = PrefabSource::read_json(&file.bytes)?;
+        let root = source.root().to_owned();
+        let host = std::mem::replace(&mut self.session, ComponentSession::prefab_draft(source));
+        self.prefab_stage = Some(PrefabStage {
+            file,
+            host,
+            selection: std::mem::take(&mut self.selection),
+            selection_anchor: self.selection_anchor.take(),
+            selected_asset: self.asset_browser.selected.take(),
+            collapsed_objects: std::mem::take(&mut self.collapsed_objects),
+            scene_view: std::mem::take(&mut self.scene_view),
+            navigation: self.navigation.clone(),
+            search: std::mem::take(&mut self.hierarchy_search),
+            ai_activity: std::mem::take(&mut self.ai_activity),
+            undo_history: std::mem::take(&mut self.undo_history),
+            material_hashes: std::mem::take(&mut self.applied_material_hashes),
+            exit: None,
+        });
+        self.navigation.camera = None;
+        self.navigation.reset = true;
+        self.navigation.frame_selected = false;
+        self.navigation.view_preset = None;
+        #[cfg(target_os = "linux")]
+        self.terrain_tool.exit();
+        self.sound_audition.stop();
+        self.select(Some(root));
+        self.reset_prefab_document_views();
+        Ok(())
+    }
+
+    fn reset_prefab_document_views(&mut self) {
+        self.document_epoch = self.document_epoch.wrapping_add(1);
+        self.hierarchy_search_index = Default::default();
+        self.hierarchy_search_reveal = None;
+        self.selection_after_property = None;
+        self.rejected_camera_output_revision = None;
+        self.camera_authoring = Default::default();
+        self.material_usage = Default::default();
+        self.asset_uses = None;
+        self.error = None;
+        self.refresh();
+    }
+
+    /// Save keeps the stage open. Its working history and the host transaction have
+    /// separate cursors so Undo can keep editing the draft or reverse the publication.
+    pub(super) fn save_prefab_stage(&mut self) -> Result<(), SceneError> {
+        if self.authored_edit_pending() || !self.apply() {
+            return Err(invalid(Text::PrefabOpenBlocked.plain()));
+        }
+        let stage = self
+            .prefab_stage
+            .as_mut()
+            .ok_or_else(|| invalid(Text::PrefabStageRequired.plain()))?;
+        let project = self
+            .startup_project
+            .as_ref()
+            .map_err(|error| invalid(error.clone()))?;
+        let root = project_directory(&self.path);
+        let revision = stage.host.revision();
+        let mut published = None;
+        stage.host.publish_prefab_draft(
+            &mut self.session,
+            stage.file.id.clone(),
+            stage.file.source.clone(),
+            stage.file.bytes.clone(),
+            |edit| {
+                project.verify().map_err(invalid)?;
+                if edit.before == edit.after {
+                    return rot_assets::verify_project_prefab(
+                        root,
+                        &edit.path_hint,
+                        &edit.asset,
+                        edit.before.as_deref().expect("observed prefab bytes"),
+                    )
+                    .map_err(|error| invalid(error.to_string()));
+                }
+                rot_assets::publish_project_prefab(
+                    root,
+                    &edit.path_hint,
+                    &edit.asset,
+                    edit.before.as_deref(),
+                    edit.after.as_deref(),
+                )
+                .map_err(|error| invalid(error.to_string()))?;
+                published = Some(PrefabFile::from_bytes(
+                    edit.asset.clone(),
+                    edit.path_hint.clone(),
+                    edit.after.clone().expect("saved prefab bytes"),
+                ));
+                Ok(())
+            },
+        )?;
+        if let Some(file) = published {
+            stage
+                .host
+                .label_edit(revision, Text::SavePrefabStage.plain());
+            stage.file = file.clone();
+            self.prefab_files.insert(file.id.clone(), file);
+        }
+        Ok(())
+    }
+
+    pub(super) fn leave_prefab_stage(&mut self) -> Result<(), SceneError> {
+        let stage = self
+            .prefab_stage
+            .take()
+            .ok_or_else(|| invalid(Text::PrefabStageRequired.plain()))?;
+        self.session = stage.host;
+        self.selection = stage.selection;
+        self.selection_anchor = stage.selection_anchor;
+        self.asset_browser.selected = stage.selected_asset;
+        self.collapsed_objects = stage.collapsed_objects;
+        self.scene_view = stage.scene_view;
+        self.navigation = stage.navigation;
+        self.hierarchy_search = stage.search;
+        self.ai_activity = stage.ai_activity;
+        self.undo_history = stage.undo_history;
+        self.applied_material_hashes = stage.material_hashes;
+        self.prefab_feedback = None;
+        self.prefab_details_open = false;
+        self.reset_prefab_document_views();
+        Ok(())
+    }
+
+    pub(super) fn request_prefab_stage_exit(&mut self, window: Option<bool>) {
+        if self.authored_edit_pending() || self.hierarchy_rename.is_some() || !self.apply() {
+            return;
+        }
+        if let Some(stage) = &mut self.prefab_stage {
+            if self.session.is_dirty() {
+                stage.exit.get_or_insert(StageExit {
+                    window,
+                    focus_save: true,
+                });
+            } else {
+                self.finish_prefab_stage_exit(window);
+            }
+        }
+    }
+
+    fn finish_prefab_stage_exit(&mut self, window: Option<bool>) {
+        if self.leave_prefab_stage().is_ok() {
+            if let Some(to_hub) = window {
+                self.request_exit(to_hub);
+            }
+        }
+    }
+
+    pub(super) fn show_prefab_stage_exit(&mut self, ctx: &egui::Context) {
+        let Some(mut exit) = self
+            .prefab_stage
+            .as_mut()
+            .and_then(|stage| stage.exit.take())
+        else {
+            return;
+        };
+        let modal = egui::Modal::new(egui::Id::unique("leave_prefab"))
+            .frame(editor_theme::dialog_frame(ctx))
+            .show(ctx, |ui| {
+                ui.heading(Text::PrefabUnsaved.plain());
+                if let Some(error) = &self.prefab_feedback {
+                    ui.colored_label(editor_theme::colors(ui).error, error.detail());
+                }
+                ui.horizontal(|ui| {
+                    let cancel = ui.button(Text::ComponentCancel.plain()).clicked();
+                    let discard = ui.button(Text::PrefabDiscard.plain()).clicked();
+                    let save = editor_theme::primary_button(ui, Text::SavePrefabStage.plain());
+                    if std::mem::take(&mut exit.focus_save) {
+                        save.request_focus();
+                    }
+                    (cancel, discard, save.clicked())
+                })
+                .inner
+            });
+        let (cancel, discard, save) = modal.inner;
+        if cancel || modal.should_close() {
+            return;
+        }
+        if discard || save && self.save() {
+            self.finish_prefab_stage_exit(exit.window);
+        } else if let Some(stage) = &mut self.prefab_stage {
+            stage.exit = Some(exit);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, path::Path};
+
+    const PREFAB: &str = "prefab-18ea72b6abf728b3";
+    const SOURCE: &str = "Assets/Riverside.prefab";
+    const BYTES: &[u8] = include_bytes!("../../../../examples/rot-yard/Assets/Riverside.prefab");
+
+    fn write_prefab(root: &Path) -> PrefabFile {
+        rot_assets::publish_project_prefab(root, SOURCE, PREFAB, None, Some(BYTES)).unwrap();
+        PrefabFile::from_bytes(PREFAB.into(), SOURCE.into(), BYTES.into())
+    }
+
+    fn project() -> (tempfile::TempDir, ComponentWorkspace) {
+        let temporary_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        fs::create_dir_all(&temporary_root).unwrap();
+        let temporary_root = temporary_root.canonicalize().unwrap();
+        let folder = tempfile::Builder::new()
+            .prefix("prefab-stage-")
+            .tempdir_in(temporary_root)
+            .unwrap();
+        let root = folder.path().join("Project");
+        fs::create_dir(&root).unwrap();
+        let prefab = write_prefab(&root);
+        let scene = rot_scene::component_scene::ComponentScene::from_legacy(
+            &rot_scene::Session::new(rot_scene::Scene::demo()).unwrap(),
+        )
+        .unwrap();
+        let path = root.join("Scene.scene.json");
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(path).unwrap());
+        editor.prefab_files.insert(PREFAB.into(), prefab);
+        (folder, editor)
+    }
+
+    #[test]
+    fn paste_preserves_sibling_placement_and_uses_the_prefab_root_as_fallback() {
+        fn pasted_parent(editor: &ComponentWorkspace) -> Option<&str> {
+            let selected = editor.selection_anchor.as_ref().unwrap();
+            editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .find(|object| &object.id == selected)
+                .unwrap()
+                .parent
+                .as_deref()
+        }
+
+        let (_folder, mut editor) = project();
+        let scene_parent = editor.session.scene().objects[0].id.clone();
+        editor.create(Action::CreateCube, Some(scene_parent.clone()));
+        let original = editor.selection_anchor.clone().unwrap();
+        editor.command(Action::Copy);
+        editor.command(Action::Paste);
+        assert_eq!(editor.error, None);
+        assert_eq!(pasted_parent(&editor), Some(scene_parent.as_str()));
+        let objects = &editor.session.scene().objects;
+        let original = objects
+            .iter()
+            .position(|object| object.id == original)
+            .unwrap();
+        assert_eq!(
+            editor.selection_anchor.as_ref(),
+            Some(&objects[original + 1].id)
+        );
+        let host = editor.session.scene().clone();
+
+        editor.open_prefab_stage(PREFAB).unwrap();
+        editor.create(Action::CreateCube, Some("roof".into()));
+        let nested = editor.selection_anchor.clone().unwrap();
+        editor.command(Action::Copy);
+        editor.command(Action::Paste);
+        assert_eq!(editor.error, None);
+        assert_eq!(pasted_parent(&editor), Some("roof"));
+        let objects = &editor.session.scene().objects;
+        let nested = objects
+            .iter()
+            .position(|object| object.id == nested)
+            .unwrap();
+        assert_eq!(
+            editor.selection_anchor.as_ref(),
+            Some(&objects[nested + 1].id)
+        );
+
+        for target in [Some("cottage".to_owned()), None] {
+            editor.select(target);
+            let before = editor.session.scene().clone();
+            editor.command(Action::Paste);
+            assert_eq!(editor.error, None);
+            assert_eq!(pasted_parent(&editor), Some("cottage"));
+            editor.command(Action::Undo);
+            assert_eq!(editor.session.scene(), &before);
+        }
+        editor.leave_prefab_stage().unwrap();
+        assert_eq!(editor.session.scene(), &host);
+    }
+
+    #[test]
+    fn stage_publication_updates_two_instances_with_one_host_history_step() {
+        let (_folder, mut editor) = project();
+        let first = editor
+            .place_prefab(PREFAB, Some("first"), Transform::default(), None)
+            .unwrap();
+        let second = editor
+            .place_prefab(PREFAB, Some("second"), Transform::default(), None)
+            .unwrap();
+        let roof = editor.session.scene().prefabs[&first].parts["roof"]
+            .object
+            .clone();
+        let mut edited = editor
+            .session
+            .scene()
+            .objects
+            .iter()
+            .find(|object| object.id == roof)
+            .unwrap()
+            .clone();
+        edited.transform.translation[0] = 0.5;
+        let override_pose = edited.transform.clone();
+        editor
+            .session
+            .put_object(editor.session.revision(), edited)
+            .unwrap();
+        let unrelated = editor.session.scene().objects[0].id.clone();
+        editor
+            .rename_object(
+                editor.session.revision(),
+                &unrelated,
+                "Unsaved scene edit".into(),
+            )
+            .unwrap();
+        editor.select(Some(unrelated.clone()));
+        editor.collapsed_objects.insert(second.clone());
+        editor.scene_view.hidden.insert(first.clone());
+        editor.navigation.movement_speed = 2.0;
+        let host = editor.session.scene().clone();
+        let host_history = editor.session.history_position();
+        let host_recovery = editor.recovery_status();
+        let host_file = fs::read(&editor.path).unwrap();
+        let source_path = project_directory(&editor.path).join(SOURCE);
+        editor.open_prefab_stage(PREFAB).unwrap();
+        assert!(!editor.session.is_dirty());
+        assert_eq!(editor.recovery_status(), host_recovery);
+        assert!(editor.recovery_capture().is_some());
+        assert!(!editor.can_recover_scene());
+
+        let mut root = editor.session.scene().objects[0].clone();
+        root.transform.translation[0] = 3.0;
+        assert!(editor.session.put_object(0, root).is_err());
+        assert_eq!(editor.session.history_position(), (0, 0));
+        editor.delete_subtrees(0, &["roof"]).unwrap();
+        assert!(!editor.save());
+        assert_eq!(fs::read(&source_path).unwrap(), BYTES);
+        editor.command(Action::Undo);
+        assert!(!editor.session.is_dirty());
+        editor.command(Action::CreateCube);
+        let child = editor.selection_anchor.clone().unwrap();
+        assert_eq!(
+            editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .find(|object| object.id == child)
+                .unwrap()
+                .parent
+                .as_deref(),
+            Some("cottage")
+        );
+        editor.command(Action::Undo);
+        assert!(!editor.session.is_dirty());
+        editor.command(Action::Redo);
+        assert!(editor.session.is_dirty());
+        editor.request_prefab_stage_exit(None);
+        assert!(editor.prefab_stage_exit_pending());
+        assert_eq!(fs::read(&source_path).unwrap(), BYTES);
+        let ctx = egui::Context::default();
+        for events in [
+            vec![],
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ] {
+            ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |_| editor.show_prefab_stage_exit(&ctx),
+            )
+            .textures_delta
+            .clear();
+        }
+        assert!(!editor.prefab_stage_exit_pending());
+        assert!(editor.session.is_dirty());
+
+        assert!(editor.save());
+        assert!(!editor.session.is_dirty());
+        let after = fs::read(&source_path).unwrap();
+        assert_ne!(after, BYTES);
+        editor.navigation.movement_speed = 3.0;
+        editor.request_prefab_stage_exit(None);
+        assert!(editor.prefab_stage.is_none());
+        assert_eq!(editor.selection, HashSet::from([unrelated]));
+        assert!(editor.collapsed_objects.contains(&second));
+        assert!(editor.scene_view.hidden.contains(&first));
+        assert!((editor.navigation.movement_speed - 2.0).abs() < f32::EPSILON);
+        assert_eq!(
+            editor.session.history_position(),
+            (host_history.0 + 1, host_history.1 + 1)
+        );
+        for root in [&first, &second] {
+            assert!(editor.session.scene().prefabs[root]
+                .parts
+                .contains_key(&child));
+        }
+        assert_eq!(
+            editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .find(|object| object.id == roof)
+                .unwrap()
+                .transform,
+            override_pose
+        );
+        assert_eq!(editor.session.scene().objects[0].name, "Unsaved scene edit");
+        assert_eq!(fs::read(&editor.path).unwrap(), host_file);
+        let materialized = editor.session.scene().clone();
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            editor.prefab_files.insert(
+                PREFAB.into(),
+                PrefabFile::from_bytes(PREFAB.into(), SOURCE.into(), BYTES.into()),
+            );
+            editor.prefab_refresh_pending = true;
+            editor.reconcile_prefabs();
+            assert_eq!(editor.session.scene(), &materialized);
+            assert_eq!(
+                editor.session.history_position(),
+                (host_history.0 + 1, host_history.1 + 1)
+            );
+        }
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &host);
+        assert_eq!(fs::read(&source_path).unwrap(), BYTES);
+        editor.command(Action::Redo);
+        assert_eq!(editor.session.scene(), &materialized);
+        assert_eq!(fs::read(&source_path).unwrap(), after);
+    }
+
+    #[test]
+    fn unplaced_save_and_external_conflict_leave_the_host_scene_clean() {
+        let (folder, mut editor) = project();
+        let root = project_directory(&editor.path).to_path_buf();
+        let source_path = root.join(SOURCE);
+        let host_file = fs::read(&editor.path).unwrap();
+        editor.open_prefab_stage(PREFAB).unwrap();
+        editor.command(Action::CreateCube);
+        assert!(editor
+            .session
+            .clone()
+            .save(root.join("Draft.scene.json"))
+            .is_err());
+        assert!(editor.save());
+        editor.leave_prefab_stage().unwrap();
+        assert!(!editor.session.is_dirty());
+        assert_eq!(editor.session.history_position(), (1, 1));
+        assert_eq!(fs::read(&editor.path).unwrap(), host_file);
+        editor.command(Action::Undo);
+        assert!(!editor.session.is_dirty());
+        assert_eq!(fs::read(&source_path).unwrap(), BYTES);
+
+        editor.open_prefab_stage(PREFAB).unwrap();
+        editor.command(Action::CreateCube);
+        let draft = editor.session.scene().clone();
+        let mut changed = BYTES.to_vec();
+        changed.push(b'\n');
+        fs::write(&source_path, &changed).unwrap();
+        assert!(!editor.save());
+        assert_eq!(editor.session.scene(), &draft);
+        assert!(editor.session.is_dirty());
+        assert_eq!(fs::read(&source_path).unwrap(), changed);
+        fs::write(&source_path, BYTES).unwrap();
+
+        // A replacement project with identical prefab bytes and asset ID is a different owner.
+        let original_root = folder.path().join("Original Project");
+        fs::rename(&root, &original_root).unwrap();
+        fs::create_dir(&root).unwrap();
+        write_prefab(&root);
+        assert!(!editor.save());
+        assert_eq!(editor.session.scene(), &draft);
+        assert_eq!(fs::read(&source_path).unwrap(), BYTES);
+        assert_eq!(fs::read(original_root.join(SOURCE)).unwrap(), BYTES);
+        editor.leave_prefab_stage().unwrap();
+        assert!(!editor.session.is_dirty());
+        assert_eq!(editor.session.history_position(), (0, 1));
+    }
+
+    #[test]
+    fn prefab_stage_mcp_edits_follow_the_active_document_guard() {
+        use crate::scene_editor::SceneEditor;
+        use serde_json::{json, Value};
+
+        let (_folder, workspace) = project();
+        let mut host =
+            SceneEditor::with_component_for_test(workspace.path.clone(), workspace.session.clone());
+        host.component = Some(Box::new(workspace));
+        let call = |host: &mut SceneEditor, op: &str, args: Value| {
+            let current = host.scene_guard_token("approved-app");
+            host.component
+                .as_mut()
+                .unwrap()
+                .ai_command(&current, op, &args)
+        };
+        let scene_id = host.component.as_ref().unwrap().session.scene().id.clone();
+        let host_token = host.scene_guard_token("approved-app");
+        let opened = call(
+            &mut host,
+            "scene_prefab",
+            json!({"action":"open", "asset_id":PREFAB,
+            "expected_session_token":host_token,"expected_revision":"0"}),
+        );
+        assert_eq!(opened["ok"], true, "{opened}");
+        let stage_token = host.scene_guard_token("approved-app");
+        assert_ne!(stage_token, host_token);
+        let observed = call(&mut host, "scene_inspect", json!({}));
+        assert_eq!(observed["result"]["document"]["kind"], "prefab");
+        assert_eq!(observed["result"]["document"]["asset_id"], PREFAB);
+        assert_eq!(observed["result"]["document"]["host_scene_id"], scene_id);
+        assert_eq!(observed["result"]["document"]["root_id"], "cottage");
+        assert_eq!(observed["result"]["revision"], "0");
+        let mut edit = json!({"expected_session_token":host_token,"expected_revision":"0",
+            "object_id":"marker","name":"New Marker","parent_id":"cottage"});
+        assert_eq!(
+            call(&mut host, "scene_create", edit.clone())["error"]["code"],
+            "stale_session"
+        );
+        edit["expected_session_token"] = json!(stage_token);
+        assert_eq!(call(&mut host, "scene_create", edit)["ok"], true);
+        let close =
+            json!({"action":"close","expected_session_token":stage_token,"expected_revision":"1"});
+        assert_eq!(
+            call(&mut host, "scene_prefab", close.clone())["error"]["code"],
+            "prefab_unsaved"
+        );
+        let saved = call(
+            &mut host,
+            "scene_prefab",
+            json!({"action":"save_stage","expected_session_token":stage_token,"expected_revision":"1"}),
+        );
+        assert_eq!(saved["result"]["changed"], true, "{saved}");
+        let closed = call(&mut host, "scene_prefab", close);
+        assert_eq!(closed["result"]["document"]["kind"], "scene");
+        assert_eq!(closed["result"]["revision"], "1");
+        let new_token = host.scene_guard_token("approved-app");
+        assert_ne!(new_token, host_token);
+        assert_ne!(new_token, stage_token);
+        let stale = call(
+            &mut host,
+            "scene_create",
+            json!({"expected_session_token":stage_token,
+            "expected_revision":"1","object_id":"marker","name":"Should Never Exist"}),
+        );
+        assert_eq!(stale["error"]["code"], "stale_session");
+        let workspace = host.component.as_ref().unwrap();
+        assert!(!workspace.session.is_dirty());
+        assert!(!workspace
+            .session
+            .scene()
+            .objects
+            .iter()
+            .any(|object| object.id == "marker"));
+        assert_eq!(
+            workspace.session.history_label(true),
+            Some(Text::SavePrefabStage.plain())
+        );
+        assert_eq!(
+            workspace.session.history_action(0).unwrap().origin,
+            rot_scene::component_scene::HistoryOrigin::Ai
+        );
+    }
+}

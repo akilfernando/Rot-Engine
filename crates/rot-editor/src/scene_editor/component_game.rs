@@ -103,6 +103,10 @@ impl ComponentWorkspace {
         ui: &mut egui::Ui,
         blocked: bool,
     ) -> Option<PaintedViewport> {
+        if self.prefab_stage.is_some() {
+            ui.weak(Text::PrefabGameUnavailable.plain());
+            return None;
+        }
         let ctx = ui.ctx().clone();
         let pane = ui.available_rect_before_wrap();
         let playing = self.runtime.is_playing();

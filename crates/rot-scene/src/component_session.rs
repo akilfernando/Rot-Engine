@@ -26,6 +26,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct ComponentSession {
     scene: Arc<ComponentScene>,
+    prefab_root: Option<String>,
     revision: u64,
     state: u64,
     save_generation: u64,
@@ -70,6 +71,45 @@ impl SavedComponentPin {
 
     pub fn with_verified_saved<T>(&self, run: impl FnOnce() -> T) -> Result<T, SceneError> {
         self.saved.with_verified_saved(run)
+    }
+
+    /// Resolve current linked assets into a cook-only scene. This keeps the
+    /// saved bytes and their identity as the build's source of truth.
+    pub fn materialize_prefabs<'a>(
+        &self,
+        resolve: impl Fn(&str) -> Option<(&'a str, &'a PrefabSource)>,
+    ) -> Result<ComponentScene, SceneError> {
+        if self.scene.prefabs.is_empty() {
+            return Ok((*self.scene).clone());
+        }
+        let mut draft = ComponentSession::detached(Arc::clone(&self.scene), None);
+        let changes = {
+            let current = draft.prefab_objects();
+            let mut updates = Vec::new();
+            for (root, instance) in &draft.scene.prefabs {
+                let (hash, source) = resolve(&instance.asset).ok_or_else(|| {
+                    SceneError::Invalid(format!(
+                        "Prefab asset {:?} is unavailable.",
+                        instance.asset
+                    ))
+                })?;
+                if instance.source_hash != hash {
+                    let mut instance = instance.clone();
+                    hash.clone_into(&mut instance.source_hash);
+                    updates.push((
+                        root.as_str(),
+                        source.materialize(root, instance, &current, None)?,
+                    ));
+                }
+            }
+            draft.prefab_changes(updates, false)?
+        };
+        if !changes.is_empty() {
+            draft.commit_with_file(changes, None, no_prefab_publisher)?;
+        }
+        let mut scene = draft.into_scene();
+        scene.prefabs.clear();
+        Ok(scene)
     }
 }
 
@@ -378,6 +418,7 @@ impl ComponentSession {
         scene.validate()?;
         Ok(Self {
             scene: Arc::new(scene),
+            prefab_root: None,
             revision: 0,
             state: 0,
             save_generation: 0,
@@ -388,10 +429,44 @@ impl ComponentSession {
         })
     }
 
+    /// Edit an accepted prefab with a local history and no scene file association.
+    pub fn prefab_draft(source: PrefabSource) -> Self {
+        let (scene, root) = source.into_document();
+        Self {
+            scene,
+            prefab_root: Some(root),
+            revision: 0,
+            state: 0,
+            save_generation: 0,
+            saved_state: Some(0),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            saved: None,
+        }
+    }
+
+    pub fn prefab_root(&self) -> Option<&str> {
+        self.prefab_root.as_deref()
+    }
+
+    fn validate_prefab_draft(&self, root: &str) -> Result<(), SceneError> {
+        if PrefabSource::validate_document(&self.scene)? != root {
+            return Err(SceneError::Invalid(
+                "The prefab root must stay in place.".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// A private editable copy of the current authored scene with no file or history.
     pub fn detached_copy(&self) -> Self {
+        Self::detached(Arc::clone(&self.scene), self.prefab_root.clone())
+    }
+
+    fn detached(scene: Arc<ComponentScene>, prefab_root: Option<String>) -> Self {
         Self {
-            scene: Arc::clone(&self.scene),
+            scene,
+            prefab_root,
             revision: 0,
             state: 0,
             save_generation: 0,
@@ -461,6 +536,7 @@ impl ComponentSession {
     fn from_saved(scene: ComponentScene, saved: SavedDocument) -> Self {
         Self {
             scene: Arc::new(scene),
+            prefab_root: None,
             revision: 0,
             state: 0,
             save_generation: 0,
@@ -1709,6 +1785,44 @@ impl ComponentSession {
         Ok(revision)
     }
 
+    /// Publish an isolated draft and refresh every linked copy in one Undo step.
+    /// The caller compares the observed file and sidecar before writing either.
+    pub fn publish_prefab_draft(
+        &mut self,
+        draft: &mut Self,
+        asset: String,
+        path_hint: String,
+        source_bytes: Arc<[u8]>,
+        publish: impl FnOnce(&PrefabFileEdit) -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
+        let before = PrefabSource::read_json(&source_bytes)?;
+        let source = PrefabSource::from_shared_document(Arc::clone(&draft.scene))?;
+        if draft.prefab_root() != Some(before.root()) || source.root() != before.root() {
+            return Err(SceneError::Conflict);
+        }
+        let changed = source != before;
+        let after = if changed {
+            source.bytes()?.into()
+        } else {
+            Arc::clone(&source_bytes)
+        };
+        let edit = PrefabFileEdit {
+            asset,
+            path_hint,
+            before: Some(source_bytes),
+            after: Some(after),
+        };
+        if changed {
+            let digest = prefab_hash(edit.after.as_deref().expect("prefab draft bytes"));
+            let changes = self.prefab_refresh_changes(&edit.asset, &digest, &source, None)?;
+            self.commit_with_file(changes, Some(edit), publish)?;
+        } else {
+            publish(&edit)?;
+        }
+        draft.saved_state = Some(draft.state);
+        Ok(self.revision)
+    }
+
     pub fn revert_prefab_override(
         &mut self,
         expected: u64,
@@ -2005,6 +2119,11 @@ impl ComponentSession {
         project: Option<ProjectFileEdit>,
         publish_project: impl FnOnce() -> Result<(), SceneError>,
     ) -> Result<u64, SceneError> {
+        if self.prefab_root.is_some() && (file.is_some() || project.is_some()) {
+            return Err(SceneError::Invalid(
+                "Finish editing the prefab first.".into(),
+            ));
+        }
         let next = self
             .revision
             .checked_add(1)
@@ -2072,9 +2191,11 @@ impl ComponentSession {
                 SceneChange::GameplayCamera(Arc::make_mut(&mut self.scene).gameplay_camera.take()),
             );
         }
-        if let Err(error) = self
-            .scene
-            .validate()
+        let validity = match self.prefab_root() {
+            Some(root) => self.validate_prefab_draft(root),
+            None => self.scene.validate().map(|_| ()),
+        };
+        if let Err(error) = validity
             .and_then(|_| file.as_ref().map_or(Ok(()), publish))
             .and_then(|_| publish_project())
         {
@@ -2083,7 +2204,7 @@ impl ComponentSession {
             }
             return Err(error);
         }
-        let marks_scene_dirty = project.is_none() || !inverse.is_empty();
+        let marks_scene_dirty = (file.is_none() && project.is_none()) || !inverse.is_empty();
         self.undo.push(HistoryEntry {
             label: None,
             origin: HistoryOrigin::Editor,
@@ -2285,6 +2406,11 @@ impl ComponentSession {
         &mut self,
         path: impl AsRef<Path>,
     ) -> Result<SavedComponentScene, SceneError> {
+        if self.prefab_root.is_some() {
+            return Err(SceneError::Invalid(
+                "Save the draft to its prefab asset.".into(),
+            ));
+        }
         let lock = SceneLock::acquire(path.as_ref())?;
         let baseline = self
             .saved

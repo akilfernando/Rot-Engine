@@ -189,6 +189,7 @@ impl Host {
                     return;
                 }
                 let token = self.editor.scene_guard_token(nonce);
+                let generation = self.editor.generation;
                 let Some(component) = &mut self.editor.component else {
                     lease.respond(json!({"ok":false,"error":{"code":"scene_unavailable","message":"Open a scene before sending scene commands."}}));
                     return;
@@ -234,7 +235,12 @@ impl Host {
                             json!({"ok":false,"error":{"code":"unauthorized","message":"AI connection ended."}})
                         }
                     } else {
-                        component.ai_command_from_app(&token, op, &args, app)
+                        let epoch = component.document_epoch;
+                        let mut response = component.ai_command_from_app(&token, op, &args, app);
+                        if component.document_epoch != epoch {
+                            response["result"]["session_token"] = json!(SceneEditor::document_guard_token(nonce, generation, component.document_epoch));
+                        }
+                        response
                     }
                 });
             });

@@ -842,7 +842,7 @@ pub(super) struct Draft {
 
 impl ComponentWorkspace {
     pub(super) fn begin_display(&mut self) {
-        if self.authored_edit_pending() {
+        if self.prefab_stage.is_some() || self.authored_edit_pending() {
             return;
         }
         self.display_draft = Some(self.display_values());
@@ -1418,6 +1418,7 @@ mod tests {
         assert_eq!(
             before["result"],
             json!({
+                "document":{"kind":"scene", "scene_id":scene.id},
                 "screen_color":source, "session_token":"scene", "revision":"0"
             })
         );

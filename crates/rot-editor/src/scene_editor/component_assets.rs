@@ -231,6 +231,7 @@ pub(in crate::scene_editor) struct Browser {
     pub(super) selected: Option<String>,
     reveal_focus: Option<String>,
     edit_material: Option<String>,
+    pub(super) open_prefab: Option<String>,
     /// The asset ID and file of a Visual Script to open in its editor.
     edit_visual_script: Option<(String, String)>,
     pub(super) issues: BTreeMap<String, ImportIssue>,
@@ -263,6 +264,7 @@ impl Default for Browser {
             selected: None,
             reveal_focus: None,
             edit_material: None,
+            open_prefab: None,
             edit_visual_script: None,
             issues: BTreeMap::new(),
             size: 64.0,
@@ -1001,7 +1003,7 @@ impl Browser {
         textures: &rot_app::TextureMap,
         loading: bool,
         failed: bool,
-        can_place: bool,
+        actions: BrowserActions,
     ) -> (Option<String>, Option<AssetDrag>) {
         let mut opened_folder = None;
         let mut filter_changed = false;
@@ -1260,7 +1262,12 @@ impl Browser {
                                 if reveal_index == Some(index) {
                                     response.request_focus();
                                 }
-                                let placeable = can_place && row.can_place(meshes);
+                                let prefab = row.kind == "Prefab";
+                                let openable =
+                                    prefab && row.status == AssetStatus::Ready && actions.prefabs;
+                                let placeable = actions.place
+                                    && (!prefab || actions.prefabs)
+                                    && row.can_place(meshes);
                                 let editable_material =
                                     row.kind == "Material" && row.status == AssetStatus::Ready;
                                 let visual_script =
@@ -1283,7 +1290,14 @@ impl Browser {
                                 if response.clicked() {
                                     selected = Some(row.id.clone());
                                 }
-                                if response.double_clicked() {
+                                if openable
+                                    && (response.double_clicked()
+                                        || response.has_focus()
+                                            && ui
+                                                .input(|input| input.key_pressed(egui::Key::Enter)))
+                                {
+                                    self.open_prefab = Some(row.id.clone());
+                                } else if response.double_clicked() && !prefab {
                                     if placeable {
                                         place = drag();
                                     } else if editable_material {
@@ -1293,6 +1307,17 @@ impl Browser {
                                     }
                                 }
                                 response.context_menu(|ui| {
+                                    if prefab
+                                        && ui
+                                            .add_enabled(
+                                                openable,
+                                                egui::Button::new(Text::PrefabOpen.plain()),
+                                            )
+                                            .clicked()
+                                    {
+                                        self.open_prefab = Some(row.id.clone());
+                                        ui.close();
+                                    }
                                     if visual_script.is_some()
                                         && ui.button(Text::VisualScriptEdit.plain()).clicked()
                                     {
@@ -1351,7 +1376,7 @@ impl Browser {
         &mut self,
         ui: &mut egui::Ui,
         meshes: &rot_app::MeshMap,
-        can_place: bool,
+        actions: BrowserActions,
     ) -> Option<AssetDrag> {
         let row = &self.rows[*self.by_id.get(self.selected.as_ref()?)?];
         ui.strong(&row.label);
@@ -1444,10 +1469,21 @@ impl Browser {
         {
             self.edit_visual_script = Some((row.id.clone(), row.source.clone()));
         }
-        if (row.kind == "Mesh" || row.model || row.kind == "Prefab")
+        let prefab = row.kind == "Prefab";
+        if prefab
             && ui
                 .add_enabled(
-                    can_place && row.can_place(meshes),
+                    actions.prefabs && row.status == AssetStatus::Ready,
+                    egui::Button::new(Text::PrefabOpen.plain()),
+                )
+                .clicked()
+        {
+            self.open_prefab = Some(row.id.clone());
+        }
+        if (row.kind == "Mesh" || row.model || prefab)
+            && ui
+                .add_enabled(
+                    actions.place && (!prefab || actions.prefabs) && row.can_place(meshes),
                     egui::Button::new(Text::AssetPlaceInScene.plain()),
                 )
                 .clicked()
@@ -1479,6 +1515,11 @@ impl Browser {
         }
         None
     }
+}
+
+pub(super) struct BrowserActions {
+    pub(super) place: bool,
+    pub(super) prefabs: bool,
 }
 
 #[cfg(target_os = "linux")]
@@ -2352,7 +2393,17 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    browser.show(ui, &BTreeMap::new(), &BTreeMap::new(), false, false, false);
+                    browser.show(
+                        ui,
+                        &BTreeMap::new(),
+                        &BTreeMap::new(),
+                        false,
+                        false,
+                        BrowserActions {
+                            place: false,
+                            prefabs: false,
+                        },
+                    );
                 },
             )
             .textures_delta
@@ -2492,7 +2543,17 @@ mod tests {
                 |ui| {
                     focused_selection = editor
                         .asset_browser
-                        .show(ui, &editor.meshes, &editor.textures, false, false, false)
+                        .show(
+                            ui,
+                            &editor.meshes,
+                            &editor.textures,
+                            false,
+                            false,
+                            BrowserActions {
+                                place: false,
+                                prefabs: false,
+                            },
+                        )
                         .0;
                 },
             );

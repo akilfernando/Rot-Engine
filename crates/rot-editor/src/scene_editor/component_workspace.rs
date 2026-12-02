@@ -171,6 +171,8 @@ pub(super) mod asset_writes;
 #[path = "component_model_placement.rs"]
 mod model_placement;
 
+#[path = "component_prefab_stage.rs"]
+mod prefab_stage;
 #[path = "component_prefabs.rs"]
 mod prefabs;
 
@@ -383,6 +385,8 @@ fn sibling_move_items(
 
 pub(super) struct ComponentWorkspace {
     session: ComponentSession,
+    prefab_stage: Option<prefab_stage::PrefabStage>,
+    pub(super) document_epoch: u64,
     ai_activity: component_ai_activity::RecentActivity,
     path: PathBuf,
     #[cfg(unix)]
@@ -748,6 +752,8 @@ impl ComponentWorkspace {
             input_actions: Default::default(),
             session,
             ai_activity: Default::default(),
+            prefab_stage: None,
+            document_epoch: 0,
             path,
             #[cfg(unix)]
             save_incarnation: super::GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -981,6 +987,7 @@ impl ComponentWorkspace {
 
     pub(super) fn play_check_blocked(&self) -> bool {
         let blocked = self.clear_play_save_data_pending
+            || self.prefab_stage.is_some()
             || self.close_pending
             || self.close_approved
             || self.project_switch.is_some()
@@ -1285,7 +1292,7 @@ impl ComponentWorkspace {
     pub(super) fn ai_document(&self) -> (&std::path::Path, &str, u64) {
         (
             &self.path,
-            &self.session.scene().id,
+            &self.host_session().scene().id,
             self.session.revision(),
         )
     }
@@ -1320,6 +1327,7 @@ impl ComponentWorkspace {
             || self.open_path.is_some()
             || self.scene_picker.is_some()
             || self.new_scene.is_some()
+            || self.prefab_stage_exit_pending()
             || self.asset_browser.file_dialog_open()
     }
 
@@ -1583,6 +1591,14 @@ impl ComponentWorkspace {
         revision: u64,
         undo: bool,
     ) -> Result<u64, HistoryStepError> {
+        if self.prefab_stage.is_some() {
+            return if undo {
+                self.session.undo(revision)
+            } else {
+                self.session.redo(revision)
+            }
+            .map_err(HistoryStepError::Scene);
+        }
         if self.runtime.in_play_mode() && self.session.action_history_pending(undo) {
             return Err(HistoryStepError::PlayActive);
         }
@@ -1733,21 +1749,26 @@ impl ComponentWorkspace {
     }
 
     fn set_view_flag(&mut self, flag: Flag, set: bool, ids: Vec<String>) {
-        let change = self
-            .workspace
-            .change_scene_view(&self.path, &mut self.scene_view, |state| {
-                let flags = match flag {
-                    Flag::Hidden => &mut state.hidden,
-                    Flag::Locked => &mut state.locked,
-                };
-                if set {
-                    flags.extend(ids);
-                } else {
-                    for id in ids {
-                        flags.remove(&id);
-                    }
+        let mutate = |state: &mut SceneViewState| {
+            let flags = match flag {
+                Flag::Hidden => &mut state.hidden,
+                Flag::Locked => &mut state.locked,
+            };
+            if set {
+                flags.extend(ids);
+            } else {
+                for id in ids {
+                    flags.remove(&id);
                 }
-            });
+            }
+        };
+        let change = if self.prefab_stage.is_some() {
+            mutate(&mut self.scene_view);
+            Ok(())
+        } else {
+            self.workspace
+                .change_scene_view(&self.path, &mut self.scene_view, mutate)
+        };
         match change {
             Ok(()) => {
                 self.error = None;
@@ -1936,17 +1957,19 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn recovery_status(&self) -> (u64, u64, bool) {
+        let session = self.host_session();
         (
-            self.session.revision(),
-            self.session.save_generation(),
-            self.session.is_dirty(),
+            session.revision(),
+            session.save_generation(),
+            session.is_dirty(),
         )
     }
 
     pub(super) fn recovery_capture(&self) -> Option<crate::recovery_worker::Capture> {
         let project = self.startup_project.as_ref().ok()?.clone();
-        let (path, digest, scene) = self.session.recovery_snapshot()?;
-        let revision = self.session.revision();
+        let session = self.host_session();
+        let (path, digest, scene) = session.recovery_snapshot()?;
+        let revision = session.revision();
         Some(Box::new(move || {
             if !project.direct_sibling(&path) {
                 return Err(
@@ -1958,7 +1981,8 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn can_recover_scene(&self) -> bool {
-        !self.session.is_dirty()
+        self.prefab_stage.is_none()
+            && !self.session.is_dirty()
             && !self.authored_edit_pending()
             && !self.ai_transition_pending()
             && !self.runtime.in_play_mode()
@@ -1975,6 +1999,12 @@ impl ComponentWorkspace {
     fn save(&mut self) -> bool {
         if self.authored_edit_pending() {
             return false;
+        }
+        if self.prefab_stage.is_some() {
+            let result = self.save_prefab_stage();
+            let saved = result.is_ok();
+            self.report_prefab_result(Text::PrefabSave, result);
+            return saved;
         }
         #[cfg(unix)]
         let sequence = match self.next_save_sequence() {
@@ -2114,7 +2144,10 @@ impl ComponentWorkspace {
         })
     }
 
-    fn insert_object(&mut self, node: ObjectNode) -> Result<String, SceneError> {
+    fn insert_object(&mut self, mut node: ObjectNode) -> Result<String, SceneError> {
+        if node.parent.is_none() {
+            node.parent = self.session.prefab_root().map(str::to_owned);
+        }
         let id = node.id.clone();
         let revision = self.session.revision();
         self.session.put_object(revision, node)?;
@@ -2741,6 +2774,9 @@ impl ComponentWorkspace {
         if self.authored_edit_pending() {
             return Handled::Done;
         }
+        if !self.prefab_stage_allows(action) {
+            return Handled::Done;
+        }
         match action {
             Action::ClearPlaySaveData => {
                 if self.can_clear_play_save_data() {
@@ -3175,7 +3211,12 @@ impl ComponentWorkspace {
                 action_menu_item(ui, &self.workspace, action, true)
             }
         } else {
-            action_menu_item(ui, &self.workspace, action, true)
+            action_menu_item(
+                ui,
+                &self.workspace,
+                action,
+                self.prefab_stage_allows(action),
+            )
         };
         if clicked {
             self.command_from_ui(ui.ctx(), action);
@@ -3384,8 +3425,9 @@ impl ComponentWorkspace {
                     .frame_is_current(frame, self.session.revision())
         });
         self.navigation.collider_overlay_available = true;
-        self.navigation.capture_camera_label =
-            (!self.runtime.in_play_mode()).then_some(Text::SetGameCameraFromView.plain());
+        self.navigation.capture_camera_label = (!self.runtime.in_play_mode()
+            && self.prefab_stage.is_none())
+        .then_some(Text::SetGameCameraFromView.plain());
         self.navigation.enabled = !blocked && !self.viewport_edit_active();
         let mut tool = None;
         let mut show_scene_icons = self.workspace.prefs.show_scene_icons;
@@ -4316,6 +4358,7 @@ impl ComponentWorkspace {
         }
         let blocked = self.clear_play_save_data_pending
             || self.close_pending
+            || self.prefab_stage_exit_pending()
             || self.project_switch.is_some()
             || self.open_path.is_some()
             || self.scene_picker.is_some()
@@ -4492,6 +4535,7 @@ impl ComponentWorkspace {
                 },
                 |action| {
                     !blocked
+                        && self.prefab_stage_allows(action)
                         && (action != Action::SnapSelectionToSurface || self.can_snap_to_surface())
                         && (action != Action::SculptTerrain || self.sculpt_terrain_available())
                         && (action != Action::CreateFoliage || self.can_create_foliage())
@@ -4586,6 +4630,8 @@ impl ComponentWorkspace {
         self.show_light_aim(&ctx);
         self.show_collider_fit(&ctx);
         self.show_unpack_prefab(&ctx);
+        self.open_requested_prefab_stage(&ctx);
+        self.show_prefab_stage_exit(&ctx);
         self.asset_use_reveal = None;
         self.show_asset_uses(&ctx);
         if let Some(document) = self.confirm_project_switch(&ctx) {

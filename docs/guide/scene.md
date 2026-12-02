@@ -108,6 +108,36 @@ sample its own image, directly or through another camera.
 4. Use **File → Save** to keep your scene changes. Keep the prefab's
    `.prefab` file and its `.rotmeta` file together.
 
+### Edit a prefab in isolation
+
+Double-click a prefab in **Assets**, focus its tile and press Enter, or
+choose **Open Prefab** in its context menu or Inspector. The **Prefab**
+section of a linked instance also has **Open Prefab**. Use **Place in Scene**
+or drag the asset into the scene when you want another instance.
+
+**Prefab Mode** shows only the reusable assembly in the Hierarchy, Inspector
+and Scene view. Add children or edit their components with the usual controls.
+The prefab keeps the same root at its local origin. Undo and Redo work on
+the open draft. Choose **Back to Scene** and then **Save Prefab**, **Discard**
+or **Cancel** if the draft has changes. Ctrl+S saves the asset and keeps the
+draft open.
+
+Saving updates open instances while keeping their local overrides. Return to
+the scene and choose **Undo Save Prefab** to restore the asset and instances
+together. Your scene's previous edits and Undo history are still available.
+If the asset changed on disk or a removed part still has instance overrides,
+Save keeps the draft open and reports the conflict. Build resolves the
+latest prefab assets for every included saved scene without changing the
+scene files.
+
+In an approved AI connection, `scene_prefab` with `action: open` accepts a
+prefab `asset_id` or a linked `object_id`. Inspect the active `document`
+with `scene_inspect` and use its current session token and revision for
+ordinary object and component edits. Use `save_stage` to save and keep the
+draft open. Supply the active session token and revision. The editor tracks
+the prefab source hash. Use `close` to return to the scene. Closing a dirty
+draft requires `disposition: save` or `disposition: discard`.
+
 ## Lay out a 2D scene with sprites
 
 1. Choose **Object → Sprite**. It makes an object with a **Sprite
