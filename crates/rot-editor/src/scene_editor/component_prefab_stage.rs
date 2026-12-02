@@ -104,6 +104,7 @@ impl ComponentWorkspace {
                     | Action::Export
                     | Action::BuildAndRun
                     | Action::PlayChecks
+                    | Action::MusicComposer
                     | Action::ProjectSettings
                     | Action::InputActions
                     | Action::ClearPlaySaveData
