@@ -120,7 +120,14 @@ sample its own image, directly or through another camera.
 3. In **Renderer**, choose Alpha or Additive blending and an optional
    Base Color texture. With the default texture setting, particles render
    as soft billboards.
-4. Select the object to preview its particle systems in **Scene**.
+4. To make particles land on the level, open **Collision** and turn on
+   **Collide With World**. In Play they hit solid colliders: **Bounce** is
+   the share of speed kept after a hit, and **Lifetime Loss** the share of
+   a particle's life each hit costs, so 1 ends it on contact. Triggers do
+   not stop particles, and the Scene preview does not collide. The
+   [fountain sample](../../examples/content/particle-collision/fountain.scene.json)
+   bounces sparks on a floor.
+5. Select the object to preview its particle systems in **Scene**.
    **Pause** holds the current frame and **Restart** starts the effect
    from time zero. Use **Play** to see the effect with the rest of the
    game. Temporary changes made in **Play Values** can be applied to the

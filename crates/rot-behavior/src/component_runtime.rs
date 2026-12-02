@@ -305,7 +305,7 @@ impl ComponentWorld {
         let collide = |from: glam::Vec3, to: glam::Vec3| {
             let step = to - from;
             let length = step.length();
-            if !(length > 1e-6) || !from.is_finite() {
+            if !step.is_finite() || length <= 1e-6 || !from.is_finite() {
                 return None;
             }
             let hit = physics
