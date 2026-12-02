@@ -348,7 +348,8 @@ the checks, updates section 2 from the code and writes the next phase's
 briefs; the user tries the result by hand.
 
 **Agent choices made on 2026-11-27,** when the user asked for the plan and
-its management to be put right. Each is open to veto.
+its management to be put right. The user reviewed them on 2026-12-02 and
+vetoed none. The new-scene daylight look (`P5B-08`) was kept the same day.
 
 1. A Repair lane and a UX lane now run before or beside the remaining Phase
    4 work. Phase 1 counts as reopened until `U-EXIT`.

@@ -18,10 +18,6 @@ instructions for a package are in its brief under `docs/briefs/`.
 
 ## Needs the user
 
-- **Veto window.** The 2026-11-27 review reordered work inside Phase 4 and
-  chose designs listed under "Agent choices" in the
-  [plan](PARITY-PLAN.md#7-changing-this-plan). Say so if any is wrong.
-- **New-scene look (agent, 2026-12-01).** New scenes and projects now start with a daylight sky, a sun, Surface HDR and neutral tone mapping (`P5B-08`). Say so if the old Legacy default should return.
 - **External leftovers.** Two MCP entries in `~/.codex/config.toml` and the
   projects in `~/Projects/Ruster-Creations` still use pre-rename names.
 
@@ -40,8 +36,8 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Earlier idle repaint report (3 frames per 10 s) needs a reproducer.
-- Decision for the user: should a gray PNG import as a gray Base Color, as Unity and Unreal do? Today it is refused on purpose and offered Import as Roughness, with a failed Base Color reservation and Clear Failed Base Color built on that. P5B-18 tried the change on 2026-12-01 and was withdrawn: it would leave that flow unreachable for PNG.
-- Decision for the user: a joint's limits and motor are measured as the connected body relative to the owning object, so with a world anchor a positive value moves the owning object the negative way. Should both flip to follow the owning object? It would change existing scenes with limits. Found in P5B-20; the motor follows the existing limits.
+- Gray PNG (user took the agent's recommendation, 2026-12-02): import as gray Base Color, as Unity and Unreal do, and keep Import as Roughness reachable for PNG. P5B-18 was withdrawn for losing that flow.
+- Joints (user took the agent's recommendation, 2026-12-02): limits and motor follow the owning object. Convert saved scenes so they behave as before. Found in P5B-20.
 - Audio effects next: reverb size and decay, echo time and feedback, EQ, effects on Master, a mixer panel, snapshots. Bus effects are measured in rendered audio by tests but nobody has listened to them, and no build with one was captured.
 - Material shaders next: Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, reading textures other than Base Color, Legacy SDR, a graph. Until a new function has compiled on its worker the material draws plain, also in a build's first frames; a pipeline for a mesh kind that appears later still compiles on first draw. Unchecked: the idle repaint when the worker finishes. Material thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box was driven by injected keys only.
 - Toggle next: dropdowns; `set_on` ignores the group.
