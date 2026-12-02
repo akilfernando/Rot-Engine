@@ -1418,6 +1418,7 @@ mod tests {
         assert_eq!(
             before["result"],
             json!({
+                "document":{"kind":"scene", "scene_id":scene.id},
                 "screen_color":source, "session_token":"scene", "revision":"0"
             })
         );
