@@ -37,6 +37,8 @@ pub(super) enum AddComponent {
     UiInputField,
     UiLayout,
     NavAgent,
+    AiController,
+    NetSync,
     Timeline,
     MeshRenderer,
     Foliage,
@@ -68,6 +70,8 @@ impl AddComponent {
             Self::UiInputField => Text::UiInputField,
             Self::UiLayout => Text::UiLayout,
             Self::NavAgent => Text::NavAgent,
+            Self::AiController => Text::AiController,
+            Self::NetSync => Text::NetSync,
             Self::Timeline => Text::Timeline,
             Self::MeshRenderer => Text::ComponentMeshRenderer,
             Self::Foliage => Text::ComponentFoliage,
@@ -102,6 +106,8 @@ impl AddComponent {
                 Self::UiInputField => Component::UiInputField(Default::default()),
                 Self::UiLayout => Component::UiLayout(Default::default()),
                 Self::NavAgent => Component::NavAgent(Default::default()),
+                Self::AiController => Component::AiController(Default::default()),
+                Self::NetSync => Component::NetSync(Default::default()),
                 Self::Timeline => Component::Timeline(Default::default()),
                 Self::Foliage => Component::Foliage(Default::default()),
                 Self::MeshRenderer => Component::MeshRenderer {
@@ -360,6 +366,8 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiInputField(_) => Text::UiInputField,
         Component::UiLayout(_) => Text::UiLayout,
         Component::NavAgent(_) => Text::NavAgent,
+        Component::AiController(_) => Text::AiController,
+        Component::NetSync(_) => Text::NetSync,
         Component::Timeline(_) => Text::Timeline,
         Component::Camera { .. } => Text::ComponentCamera,
         Component::Animator { .. } => Text::ComponentAnimator,
@@ -538,6 +546,8 @@ pub(super) fn components(
                 | Component::UiToggle(_)
                 | Component::UiInputField(_)
                 | Component::NavAgent(_)
+                | Component::AiController(_)
+                | Component::NetSync(_)
                 | Component::Timeline(_)
                 | Component::UiLayout(_)
                 | Component::Script {
@@ -1223,6 +1233,12 @@ pub(super) fn components(
                 crate::scene_editor::component_workspace::component_navigation::agent_fields(
                     ui, value,
                 )
+            }
+            Component::AiController(value) => {
+                super::component_ai_controller::fields(ui, value, scene_objects, &draft_id);
+            }
+            Component::NetSync(value) => {
+                crate::scene_editor::component_workspace::component_net_sync::fields(ui, value)
             }
             Component::Timeline(value) => {
                 crate::scene_editor::component_workspace::component_timeline::timeline_fields(
@@ -3270,6 +3286,8 @@ impl ComponentPicker {
                 AddComponent::Joint,
                 AddComponent::CharacterController,
                 AddComponent::NavAgent,
+                AddComponent::AiController,
+                AddComponent::NetSync,
                 AddComponent::Timeline,
                 AddComponent::Camera,
                 AddComponent::Light,
@@ -3321,7 +3339,27 @@ impl ComponentPicker {
                 {
                     continue;
                 }
+                if matches!(kind, AddComponent::AiController)
+                    && (has_cc
+                        || owner.components.iter().any(|part| {
+                            matches!(
+                                part.kind,
+                                Component::AiController(_)
+                                    | Component::RigidBody {
+                                        body_type: RigidBodyType::Dynamic,
+                                        ..
+                                    }
+                            )
+                        }))
+                {
+                    continue;
+                }
                 if matches!(kind, AddComponent::CharacterController) && (has_cc || has_rigid_body) {
+                    continue;
+                }
+                if matches!(kind, AddComponent::NetSync)
+                    && !crate::scene_editor::component_workspace::component_net_sync::can_add(owner)
+                {
                     continue;
                 }
                 if kind.label().plain().to_ascii_lowercase().contains(&search)

@@ -62,7 +62,7 @@ small projects need. **4** parity for the common jobs.
 | Assets and import | 2 | Files-first assets, stable IDs, Linux reimport, OBJ, glTF and GLB with hierarchy, lights, cameras, clips, skins, vertex colors and Unlit materials, standalone PNG, WAV, OGG, MP3 and FLAC. Sidecars store sound load type, texture role and mesh normal policy | FBX, morph targets, a second UV set, and import controls for texture size and mipmaps | 5A, 5B |
 | Prefabs | 2 | Prefab Mode edits assemblies in isolation. Linked instances, apply and revert for transform, tint and material, per-instance tags and script values, unpack, spawning a prefab subtree from Lua | Nested prefabs, variants, overrides for every property | 5B |
 | Materials | 2 | Metallic-roughness PBR with six maps, emission above white, Unlit shading, alpha modes, double-sided, tiling, material files | Material instances, a preview in the material editor, and the remaining glTF material extensions | 5B |
-| Shaders | 1 | Author a scene WGSL screen color function, and per-material WGSL functions for base color, emission, roughness, metallic and the shading normal that can read the material's texture at any UV and animate with Play time, in the editor or through MCP. Shared Undo, Save and standalone builds preserve both | Reading textures other than Base Color in material shaders, a material graph and per-camera shader settings | 5B |
+| Shaders | 1 | Author a scene WGSL screen color function, and per-material WGSL functions for base color, emission, roughness, metallic and the shading normal that can read each of the material's maps at any UV, take up to four named parameters edited per material, and animate with Play time, in the editor or through MCP. Shared Undo, Save and standalone builds preserve both | Textures a shader declares itself, a material graph and per-camera shader settings | 5B |
 | Lighting and shadows | 2 | One sun with four shadow cascades, up to 1,024 point and spot lights, a 16-tile local shadow atlas, procedural or HDRI sky with image-based lighting | Reflection probes, light probes and baked lighting, area lights, soft shadow options | 5B |
 | Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog | Per-camera or volume settings; depth of field, motion blur, TAA, auto exposure | 5B |
 | Rendering at scale | 2 | Instancing, frustum culling, 50,000 instanced objects in about 5 ms offscreen | Occlusion by meshes other than large cubes, streaming | 5A |
@@ -77,17 +77,17 @@ small projects need. **4** parity for the common jobs.
 | Save data | 2 | Transactional Lua key/value stores with named slots, backup recovery, persistent mixer/bindings and per-project editor Play saves. Canopy stores unlocks and best times across relocated launches | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
 | Particles and effects | 2 | Deterministic CPU systems, textured billboards, collision with solid colliders in Play, drag and a constant force, Lua controls and editor preview | Trails, sub-emitters, hit events, GPU simulation and deeper authoring | 5B |
 | Terrain, foliage, water | 1 | A height image becomes a `.terrain` file, by hand or through MCP, that imports as a mesh for the Mesh Renderer, Mesh collider and Nav Agent; a Scene view brush and `terrain_sculpt` raise, lower, smooth and flatten it and paint up to three extra ground textures. Brush or stamp instanced foliage in Scene or via MCP | Drag painting, per-layer tiling, level of detail, large worlds, water | 5B |
-| Navigation and AI | 1 | A Nav Agent walks to a destination from Lua over one baked layer of ground, around fixed colliders and other agents; the Scene view outlines the walkable ground while editing and in Play | Ground under roofs, moving obstacles, links, behaviour tools | 5B |
+| Navigation and AI | 2 | A Nav Agent walks to a destination from Lua over one baked layer of ground, around fixed colliders and other agents; the Scene view outlines walkable ground. An authored AI Controller patrols, pursues a tagged target and resumes its route without Lua | Ground under roofs, moving obstacles, links, behavior trees | 5B |
 | Timeline and cinematics | 1 | A Timeline component keys other objects' position, rotation and scale with three eases, loops or plays once without a script, has a Lua handle, calls scripts at named events, switches objects on for a range, starts Audio Sources and cuts between cameras, and scrubs in the Scene view | A dope sheet and curves, editing while previewing, animation clip tracks, blending, sequence assets | 5B |
 | Build and platforms | 1 | One-click Linux folder/archive and Build and Run, with a card for progress, time, destination and Open Build Folder. A relocated three-course build plays and persists settings | Physical Windows proof of export and editor, an installer | 5A |
 | Profiling and debugging | 2 | On Linux the Profiler records CPU, GPU, memory and Lua callback self time with source and owner lookup. Frame Debugger inspects Scene and Game draws. Lua supports breakpoints, locals and stepping | Standalone player capture, profile export and physical Windows verification | 5A |
 | AI workflow | 3 | Linux local discovery, approval, 34 advertised tools, shared Undo, screenshots, Play Checks, component and Lua references | Physical Windows proof of the transport | 5A |
 | Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Coverage for later phases | Ongoing |
 | Extensibility | 0 | Lua files in a project's `Editor/` folder add Tools commands that edit the scene as one Undo step. Asset packages: a folder of Assets exports to one file and imports into another project with its references intact (Linux) | Custom inspectors and panels, script arguments, a package registry | 5B |
-| Networking | 0 | Lua hosts or joins a TCP session, learns of peers and sends named messages; the player and editor Play own the driver. A two-window sample moves a capsule each | Replicated components, UDP, encryption, discovery, prediction | 5B, 6 |
+| Networking | 0 | Lua hosts or joins a TCP session, learns of peers and sends named messages; the player and editor Play own the driver. A Net Sync component replicates an object's transform from the game that controls it, smoothed elsewhere, without a script. A two-window sample moves a capsule each | Replicated fields other than the transform, synced spawns, UDP, encryption, discovery, prediction | 5B, 6 |
 | 2D, visual scripting, localization | 0 | Localization: edit the project string table in Project Settings or through MCP. Canvas Text resolves its key at runtime and the built player remembers the chosen language. Visual scripting: a `.vscript` file of events and actions runs as a script and is edited as lists of events and actions in a Visual Script editor. 2D: sprite sheets, frame animation and a sorting order. 2D: a Sprite Renderer draws a texture unlit and blended in the object's XY plane, layered by depth, under an orthographic camera | A node canvas, loops and math; sorting layers, 2D physics and tilemaps; plurals and fonts for other scripts | 5B, 6 |
 
-Of 32 areas, 0 are at level 4, 1 at level 3, 23 at level 2, 5 at level 1
+Of 32 areas, 0 are at level 4, 1 at level 3, 24 at level 2, 4 at level 1
 and 3 at level 0.
 
 The **Missing** column was checked against the code on 2026-12-02 by an
@@ -115,15 +115,15 @@ Refinements of usable areas wait in the Inbox for a later pass.
 4. Navigation: an edit-time bake with an overlay, ground under roofs. The Play overlay is done in `P5B-56` and the edit-time outline in `P5B-69`; ground under roofs needs a multi-level grid.
 5. Terrain: sculpting and texture layers in the editor. Sculpting is done in `P5B-57` and painted texture layers in `P5B-66`.
 6. Extensibility: packages of assets and scripts shared between projects. Done to the first step in `P5B-54`; editor scripts in `P5B-68`.
-7. Shaders: textures in material shaders. Done to the first step in `P5B-55` (the Base Color texture).
-8. Networking: a first replicated session on one machine. Done to the first step in `P5B-63` (host, join, messages).
+7. Shaders: textures in material shaders. Done to the first step in `P5B-55` (the Base Color texture); every map and named parameters in `P5B-70`.
+8. Networking: a first replicated session on one machine. Done to the first step in `P5B-63` (host, join, messages) and `P5B-72` (Net Sync).
 9. Visual scripting. Files run in `P5B-60`; the list editor in `P5B-62`.
 
 The user clarified on 2026-12-02 that a localization foundation is sufficient
 for now. P5B-73 provides shared authoring. Further language features wait for a later pass.
 P5B-74 added terrain foliage. Foxglove Ridge demonstrates painting and erasing a stand by hand or through MCP.
 The current navigation, timeline and terrain refinements remain in the Inbox.
-P5B-75 added isolated prefab editing. Builds resolve the current assembly in every included scene. The coordinator chose an AI Controller for scriptless patrol and pursuit next. A later Motion candidate is masked animation layers, so a
+P5B-75 added isolated prefab editing. Builds resolve the current assembly in every included scene. P5B-76 raised Navigation and AI to level 2 in the coordinator’s assessment. Guard Patrol matched editor and relocated Linux player positions at six simulation ticks, including pursuit and return. A later Motion candidate is masked animation layers, so a
 character can gesture with its upper body while its legs keep running.
 
 Windows export and authoring stay behind the physical Windows evidence.

@@ -89,6 +89,29 @@ pub(super) fn list() -> [Value; 2] {
             "kind":{"type":["object","string"]}
         }
     });
+    component["properties"]["entry"] = json!({
+        "type":"string","minLength":1,"maxLength":128,
+        "description":"AI Controller entry state ID. Defaults to idle."
+    });
+    component["properties"]["states"] = json!({
+        "type":"array","minItems":1,"maxItems":rot_scene::ai_controller::MAX_STATES,
+        "description":"AI Controller states. Add a same-object Nav Agent in the same edit batch when needed.",
+        "items":object_schema(json!({
+            "id":id,"name":{"type":"string","minLength":1,"maxLength":128},
+            "action":object_schema(json!({
+                "type":{"enum":["wait","move_to"]},"tag":{"type":"string","description":"Required for move_to"}
+            }),vec!["type"]),
+            "transitions":{"type":"array","description":"First matching condition wins","items":object_schema(json!({
+                "target":id,
+                "condition":object_schema(json!({
+                    "type":{"enum":["arrived","unreachable","after","target_within","target_outside"]},
+                    "seconds":{"type":"number","minimum":0,"description":"Required for after"},
+                    "tag":{"type":"string","description":"Required for target_within or target_outside"},
+                    "distance":{"type":"number","minimum":0,"description":"Required for target_within or target_outside"}
+                }),vec!["type"])
+            }),vec!["target","condition"])}
+        }), vec!["id","name","action"])
+    });
     component["properties"]["output"] = json!({"type":["object","null"]});
     component["properties"]["lod_levels"] = json!({
         "type":"array", "maxItems":rot_scene::component_scene::MAX_MESH_LOD_LEVELS,
@@ -566,5 +589,34 @@ mod tests {
             ]
         });
         assert!(valid("scene_components_edit", &local_shadow));
+    }
+
+    #[test]
+    fn ai_controller_graph_is_discoverable_and_accepted_by_generic_edits() {
+        let tools = list();
+        let component = &tools[1]["inputSchema"]["properties"]["edits"]["items"]["oneOf"][0]
+            ["properties"]["component"]["properties"];
+        assert!(component["type"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|name| name == "ai_controller"));
+        assert_eq!(
+            component["states"]["items"]["properties"]["transitions"]["items"]["properties"]
+                ["condition"]["properties"]["type"]["enum"][3],
+            "target_within"
+        );
+
+        let request = json!({"expected_session_token":"scene","expected_revision":"0","edits":[
+            {"operation":"add","object_id":"guard","component":{
+                "id":"guard-nav", "enabled":true,"type":"nav_agent"
+            }},
+            {"operation":"add","object_id":"guard","component":{
+                "id":"guard-ai", "enabled":true, "type":"ai_controller", "entry":"patrol",
+                "states":[{"id":"patrol","name":"Patrol","action":{"type":"move_to","tag":"post"},
+                    "transitions":[{"target":"patrol","condition":{"type":"unreachable"}}]}]
+            }}
+        ]});
+        assert!(valid("scene_components_edit", &request));
     }
 }

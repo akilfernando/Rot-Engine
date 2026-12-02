@@ -69,6 +69,8 @@ struct MaterialFields {
     response: MaterialResponse,
     #[serde(default)]
     surface_shader: Option<std::sync::Arc<str>>,
+    #[serde(default)]
+    shader_parameters: std::collections::BTreeMap<String, [f32; 4]>,
 }
 
 fn default_tint() -> [f32; 3] {
@@ -111,8 +113,41 @@ impl From<MaterialFields> for OpaqueMaterial {
             address: fields.address,
             response: fields.response,
             surface_shader: fields.surface_shader,
+            shader_parameters: fields.shader_parameters,
         }
     }
+}
+
+/// Safety limits on stored shader parameter values.
+pub const MAX_SHADER_PARAMETER_VALUES: usize = 64;
+pub const MAX_SHADER_PARAMETER_NAME_BYTES: usize = 64;
+
+/// Names are identifiers of bounded length; values are finite.
+pub(crate) fn validate_shader_parameters(
+    values: &std::collections::BTreeMap<String, [f32; 4]>,
+) -> Result<(), SceneError> {
+    if values.len() > MAX_SHADER_PARAMETER_VALUES {
+        return Err(SceneError::Invalid(format!(
+            "a material has at most {MAX_SHADER_PARAMETER_VALUES} shader parameter values"
+        )));
+    }
+    for (name, value) in values {
+        let identifier = !name.is_empty()
+            && name.len() <= MAX_SHADER_PARAMETER_NAME_BYTES
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+            && name.chars().all(|c| c == '_' || c.is_alphanumeric());
+        if !identifier {
+            return Err(SceneError::Invalid(format!(
+                "shader parameter name {name:?} must be a WGSL identifier of at most {MAX_SHADER_PARAMETER_NAME_BYTES} bytes"
+            )));
+        }
+        if !value.iter().all(|lane| lane.is_finite()) {
+            return Err(SceneError::Invalid(format!(
+                "shader parameter {name} must be finite"
+            )));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -205,6 +240,10 @@ mod tests {
                 "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base; }"
                     .into(),
             ),
+            shader_parameters: std::collections::BTreeMap::from([
+                ("stripe".into(), [1.0, 0.5, 0.0, 0.0]),
+                ("speed".into(), [2.5, 0.0, 0.0, 0.0]),
+            ]),
         };
         let source = MaterialSource::new(material.clone()).unwrap();
         let bytes = source.write_json().unwrap();
@@ -263,6 +302,84 @@ mod tests {
         assert!(MaterialSource::read_json(four).is_err());
         let bad_id = br#"{"format":"rot-material","format_version":1,"material":{"tint":[1,1,1],"terrain_layers":[""]}}"#;
         assert!(MaterialSource::read_json(bad_id).is_err());
+    }
+
+    #[test]
+    fn shader_parameters_are_optional_and_an_old_file_resaves_unchanged() {
+        // A file written before shader parameters existed: a shader, no values.
+        let old = r#"{
+  "format": "rot-material",
+  "format_version": 1,
+  "material": {
+    "name": "Crate",
+    "tint": [
+      0.8,
+      0.5,
+      0.2
+    ],
+    "filter": "linear",
+    "address": "repeat",
+    "response": {
+      "type": "dielectric",
+      "roughness": 0.5
+    },
+    "surface_shader": "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base; }"
+  }
+}
+"#;
+        let read = MaterialSource::read_json(old.as_bytes()).unwrap();
+        assert!(read.material().shader_parameters.is_empty());
+        assert_eq!(
+            String::from_utf8(read.write_json().unwrap()).unwrap(),
+            old,
+            "the same bytes"
+        );
+        let scene_json = serde_json::to_value(read.material()).unwrap();
+        assert!(scene_json.get("shader_parameters").is_none());
+        // Values round-trip in the file and in a scene, kept whether or not
+        // the shader declares them.
+        let with_values = OpaqueMaterial {
+            shader_parameters: std::collections::BTreeMap::from([
+                ("stripe".into(), [0.9, 0.1, 0.1, 0.0]),
+                ("not_declared".into(), [3.0, 0.0, 0.0, 0.0]),
+            ]),
+            ..read.material().clone()
+        };
+        let bytes = MaterialSource::new(with_values.clone())
+            .unwrap()
+            .write_json()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("\"shader_parameters\""));
+        assert_eq!(
+            MaterialSource::read_json(&bytes).unwrap().material(),
+            &with_values
+        );
+        let scene_json = serde_json::to_vec(&with_values).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<OpaqueMaterial>(&scene_json).unwrap(),
+            with_values
+        );
+        // Names are identifiers and values are finite.
+        for (name, value) in [
+            ("", [0.0; 4]),
+            ("2fast", [0.0; 4]),
+            ("has space", [0.0; 4]),
+            ("speed", [f32::NAN, 0.0, 0.0, 0.0]),
+            ("speed", [0.0, 0.0, 0.0, f32::INFINITY]),
+        ] {
+            let material = OpaqueMaterial {
+                shader_parameters: std::collections::BTreeMap::from([(name.into(), value)]),
+                ..Default::default()
+            };
+            assert!(material.validate().is_err(), "{name:?} {value:?}");
+        }
+        let many = OpaqueMaterial {
+            shader_parameters: (0..=crate::MAX_SHADER_PARAMETER_VALUES)
+                .map(|index| (format!("p{index}"), [0.0; 4]))
+                .collect(),
+            ..Default::default()
+        };
+        assert!(many.validate().is_err());
     }
 
     #[test]

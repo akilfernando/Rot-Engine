@@ -49,8 +49,12 @@ fn sample_scene(port: u16) -> (ComponentScene, rot_assets::AssetStore, tempfile:
         let prefab = RuntimePrefab::new(&file.id, source.scene().clone()).unwrap();
         scene.runtime_prefabs.insert(file.id.clone(), prefab);
     }
-    let me = scene.objects.iter_mut().find(|o| o.id == "me").unwrap();
-    for component in &mut me.components {
+    let session = scene
+        .objects
+        .iter_mut()
+        .find(|o| o.id == "session")
+        .unwrap();
+    for component in &mut session.components {
         if let Component::Script { binding, .. } = &mut component.kind {
             binding
                 .properties
@@ -109,17 +113,30 @@ fn game(runtime: &rot_app::Runtime<PlayerApp>) -> &rot_behavior::Runtime {
     runtime.app().runtime.as_ref().unwrap()
 }
 
-/// X of this game's own capsule, and of each capsule it spawned for a peer.
+/// X of this game's own capsule, and of each capsule another game plays,
+/// as the sample script decides: the host plays capsule 1, and a capsule
+/// the host gave to a peer is that peer's.
 fn capsules(runtime: &rot_app::Runtime<PlayerApp>) -> (f32, Vec<f32>) {
     let game = game(runtime);
-    let scene = game.component_scene().unwrap();
-    let remote: Vec<f32> = scene
-        .objects
-        .iter()
-        .filter(|object| object.name == "Remote Peer")
-        .map(|object| game.object_translation(&object.id).unwrap()[0])
-        .collect();
-    (game.object_translation("me").unwrap()[0], remote)
+    let owners = game.net_owners().unwrap();
+    let x = |id: &str| game.object_translation(id).unwrap()[0];
+    let ids = ["capsule-1", "capsule-2", "capsule-3", "capsule-4"];
+    let mut own = None;
+    let mut remote = Vec::new();
+    for (number, id) in (1..).zip(ids) {
+        match owners.get(id) {
+            None if number == 1 => own = Some(x(id)),
+            Some(&(peer, mine)) if number == 1 || peer != 1 => {
+                if mine {
+                    own = Some(x(id));
+                } else {
+                    remote.push(x(id));
+                }
+            }
+            _ => {}
+        }
+    }
+    (own.unwrap_or(f32::NAN), remote)
 }
 
 fn status(runtime: &rot_app::Runtime<PlayerApp>) -> String {
@@ -202,13 +219,36 @@ fn two_players_host_join_and_see_each_others_capsule_follow() {
         status(&b)
     );
 
-    // A walks right and B walks left for a second.
+    // A walks right and B walks left for a second. Net Sync sends 20
+    // poses a second, yet each copy moves on most ticks: it is smoothed
+    // between sends, not moved only when one arrives.
+    let seen = std::cell::RefCell::new((Vec::new(), Vec::new()));
     run(
         &mut a,
         &mut b,
         |_| (frame(None, 1.0), frame(None, -1.0)),
-        |a, _| capsules(a).0 >= 3.0,
+        |a, b| {
+            let mut seen = seen.borrow_mut();
+            seen.0.extend(capsules(b).1);
+            seen.1.extend(capsules(a).1);
+            capsules(a).0 >= 3.0
+        },
     );
+    let (b_sees_a, a_sees_b) = seen.into_inner();
+    for (copy, name) in [(&b_sees_a, "B's copy of A"), (&a_sees_b, "A's copy of B")] {
+        // From its first step to its last, the copy moves on almost every
+        // tick; moved only on arrival it would move on one in three.
+        let steps: Vec<bool> = copy.windows(2).map(|pair| pair[0] != pair[1]).collect();
+        let first = steps.iter().position(|&moved| moved).unwrap();
+        let last = steps.iter().rposition(|&moved| moved).unwrap();
+        let span = &steps[first..=last];
+        let moved = span.iter().filter(|&&moved| moved).count();
+        assert!(
+            span.len() >= 30 && moved * 10 >= span.len() * 9,
+            "{name} moved on {moved} of {} ticks: {copy:?}",
+            span.len()
+        );
+    }
     // Standing still, each copy catches up with the capsule it follows.
     let settled = |a: &Player, b: &Player| {
         let (a_me, a_remote) = capsules(a);
@@ -226,7 +266,7 @@ fn two_players_host_join_and_see_each_others_capsule_follow() {
     assert!(a_me >= 3.0 && b_me <= -2.0, "{a_me} {b_me}");
     assert_eq!((a_remote, b_remote), (vec![b_me], vec![a_me]));
 
-    // When B's game ends, A removes B's capsule.
+    // When B's game ends, its capsule returns to A, which hides it.
     drop(b);
     let deadline = Instant::now() + std::time::Duration::from_secs(20);
     while !capsules(&a).1.is_empty() {

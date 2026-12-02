@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 pub const COMPONENT_TYPES: &[&str] = &[
+    "ai_controller",
     "animator",
     "audio_listener",
     "audio_source",
@@ -15,6 +16,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "light",
     "mesh_renderer",
     "nav_agent",
+    "net_sync",
     "particle_system",
     "rigid_body",
     "script",
@@ -70,12 +72,20 @@ pub fn catalog() -> Value {
             "pressed": optional("RGBA", button.pressed, "Tint while pressed. Channels 0..1."),
             "disabled": optional("RGBA", button.disabled, "Tint when Interactable is off. Channels 0..1.")
         },
+        "ai_controller": {
+            "entry": optional("ID", "idle", "ID of the initial state."),
+            "states": optional("array", crate::ai_controller::AiController::default().states, "1..256 states {id,name,action,transitions}. Actions {type:wait} or {type:move_to,tag}. Up to 1024 ordered transitions {target,condition}. Conditions {type:arrived}, {type:unreachable}, {type:after,seconds}, {type:target_within,tag,distance} or {type:target_outside,tag,distance}. Time and distance must be finite and nonnegative. Requires a Nav Agent on the same object.")
+        },
         "nav_agent": {
             "speed": optional("number", 3.5, "Units per second along the path. 0..1000."),
             "stopping_distance": optional("number", 0.1, "Distance from the destination at which the agent stops. 0..1000."),
             "radius": optional("number", 0.4, "Clearance kept from obstacles. 0.05..100."),
             "max_slope_degrees": optional("number", 45, "Steepest walkable ground. 0..89."),
             "avoidance": optional("boolean", true, "Keep clear of other Nav Agents that also have it on. Scripts call set_destination on the NavAgent handle; one per object, not with a Character Controller or a Dynamic Rigid Body.")
+        },
+        "net_sync": {
+            "send_rate": optional("integer", 20, "Pose updates per second while the object moves. 1..60."),
+            "interpolate": optional("boolean", true, "Blend between received poses instead of jumping to each one. The game that owns the object sends its position and rotation; the host owns every synced object until a script calls host.net.set_owner. One per object, not with a Dynamic Rigid Body; objects spawned at runtime are not synced.")
         },
         "timeline": {
             "duration": optional("number", 5, "Length in seconds. 0.01..3600."),
@@ -325,7 +335,9 @@ mod tests {
             Component::UiSlider(_) => "ui_slider",
             Component::UiInputField(_) => "ui_input_field",
             Component::UiToggle(_) => "ui_toggle",
+            Component::AiController(_) => "ai_controller",
             Component::NavAgent(_) => "nav_agent",
+            Component::NetSync(_) => "net_sync",
             Component::Timeline(_) => "timeline",
             Component::UiLayout(_) => "ui_layout",
         };
@@ -351,7 +363,17 @@ mod tests {
             .unwrap()])
             .unwrap(),
         });
+        let ai = Component::AiController(crate::ai_controller::AiController {
+            entry: "patrol".into(),
+            states: vec![crate::ai_controller::AiState {
+                id: "patrol".into(),
+                name: "Patrol".into(),
+                action: crate::ai_controller::AiAction::MoveTo { tag: "post".into() },
+                transitions: Vec::new(),
+            }],
+        });
         let kinds = [
+            ai,
             Component::AudioListener,
             Component::AudioSource(crate::component_audio::AudioSource {
                 clip: Some("sound".into()),
@@ -381,6 +403,7 @@ mod tests {
             Component::UiInputField(Default::default()),
             Component::UiToggle(Default::default()),
             Component::NavAgent(Default::default()),
+            Component::NetSync(Default::default()),
             Component::Timeline(Default::default()),
             Component::UiLayout(Default::default()),
             Component::UiCanvas(Default::default()),

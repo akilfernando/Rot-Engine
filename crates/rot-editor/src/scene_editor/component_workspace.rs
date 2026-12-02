@@ -46,6 +46,8 @@ mod component_game;
 pub(super) mod component_game_ui;
 #[path = "component_navigation.rs"]
 pub(super) mod component_navigation;
+#[path = "component_net_sync.rs"]
+pub(super) mod component_net_sync;
 #[path = "component_timeline.rs"]
 pub(super) mod component_timeline;
 
@@ -2702,12 +2704,28 @@ impl ComponentWorkspace {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let id = (self.session.revision()..)
+        let revision = self.session.revision();
+        let mut ids = (revision..)
             .map(|suffix| format!("component-{stamp:x}-{suffix:x}"))
-            .find(|id| !used.contains(id.as_str()))
-            .expect("finite component IDs");
+            .filter(|id| !used.contains(id.as_str()));
+        let adding_controller = matches!(kind, component_inspector::AddComponent::AiController);
+        let needs_agent = adding_controller
+            && !draft
+                .components
+                .iter()
+                .any(|part| matches!(part.kind, Component::NavAgent(_)));
+        let companion_id = needs_agent.then(|| ids.next().expect("finite component IDs"));
+        let id = ids.next().expect("finite component IDs");
+        if let Some(companion_id) = companion_id {
+            draft
+                .components
+                .push(component_inspector::AddComponent::NavAgent.instance(companion_id));
+        }
         draft.components.push(kind.instance(id));
-        self.apply();
+        if self.apply() && adding_controller {
+            self.session
+                .label_edit(revision, Text::AiController.plain());
+        }
     }
 
     fn command_from_ui(&mut self, ctx: &egui::Context, action: Action) {

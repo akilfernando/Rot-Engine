@@ -1,9 +1,9 @@
 # Play together over a network
 
 One running game hosts a session and others join it. The host is peer 1
-and numbers each game that joins. Scripts send named messages, and every
-game hears who arrives and who leaves. The engine adds no hidden
-replication: your scripts decide what to send.
+and numbers each game that joins. Objects with a **Net Sync** component
+show the same movement in every game with no code, scripts send named
+messages, and every game hears who arrives and who leaves.
 
 The sample in `examples/content/net-session` shows two games on one
 machine, each moving its own capsule and seeing the other's.
@@ -43,14 +43,54 @@ updates small and send movement about ten times a second, not every
 tick. A `net_status` event reports a failed host or join, or a lost
 connection, in `event.error`.
 
+## Replicate movement with Net Sync
+
+Select an object, choose **Add Component > Net Sync**, and it replicates
+like Unity's Network Transform. The game that owns it sends its position
+and rotation; every other game in the session shows it, smoothed between
+updates and about two updates behind.
+
+- **Send Rate** is how many updates a second the owner sends while the
+  object moves, from 1 to 60. The default is 20. A still object is sent
+  once a second.
+- **Interpolate** blends between received positions. Turn it off to jump
+  to each one as it arrives.
+
+The host owns every synced object until a script hands one to another
+game. The game that owns an object moves it however it likes, by script,
+animation or a Kinematic Rigid Body; the others follow:
+
+```lua
+host.on("net_peer_joined", function(event, h)
+    if h.net.status() == "hosting" then
+        h.net.set_owner(h.find("capsule-2"), event.peer)
+    end
+end)
+-- In on_update: only move what this game owns.
+if host.net.is_owner(capsule) then capsule:set_transform(pose) end
+```
+
+`host.net.owner(object)` tells you which peer owns it. When a game
+leaves, its objects return to the host, and a game that joins late
+receives every owner and position at once. During Play the Inspector
+shows which game each synced object is **Controlled By**.
+
+Net Sync replicates objects placed in the scene, which have the same ID
+in every game; objects spawned while playing aren't synced. It moves
+position and rotation only, not scale or other components, and it can't
+be used beside a Dynamic Rigid Body, whose physics would fight the
+received position. Use a Kinematic Rigid Body or a Character Controller
+instead.
+
 ## Try it with two windows
 
 1. Build the sample, or any game that uses `host.net`, from
    [Play and build](play-and-build.md).
 2. Start the built game twice. Press **H** in one window to host and
    **J** in the other to join.
-3. Move with **WASD** or the arrow keys. Each window shows its own teal
-   capsule and an orange one for the other game.
+3. Move with **WASD** or the arrow keys. The host moves the teal
+   capsule and the game that joined the orange one; each window shows
+   both, kept in step by Net Sync.
 
 Set the sample script's **Start** property to `host` or `join` to begin
 without a key press, for example in a build that only hosts. You can
@@ -59,7 +99,7 @@ Stopping Play, loading another scene or closing the game ends that game's
 session. Play Checks always run offline.
 
 Messages travel over TCP and arrive in the order they were sent. There's
-no encryption, no NAT traversal for internet play and no automatic
-transform replication. Host on `127.0.0.1` unless you mean to accept
+no encryption, no NAT traversal for internet play and no prediction:
+what another game owns shows a little behind. Host on `127.0.0.1` unless you mean to accept
 games from other machines. [docs/LUA-API.md](../LUA-API.md#networking)
 lists every function and limit.
