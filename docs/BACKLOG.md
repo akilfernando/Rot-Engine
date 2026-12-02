@@ -109,8 +109,7 @@ Phase 4 is complete.
 ### Phase 5A — Ship and scale
 
 P4-EXIT is complete. Within a lane, use the first open
-package whose dependencies are done. The package order and lane names are
-the reviewer's proposed implementation sequence.
+package whose dependencies are done. The reviewer proposed the sequence and lanes.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
@@ -135,7 +134,7 @@ Claude owns Timeline, Tilemap and Water.
 
 ## Done
 
-- **RENDER-DISPLAY-LAB.** Quantitative SDR composite reference.
+- **RENDER-QUALITY, RENDER-DISPLAY-LAB.** Performance AA preserves the authored look. Quantitative SDR reference.
 
 - **UX-EDITOR-FEEDBACK.** Orthographic orbit, Inspector cards, field alignment and AI activity.
 
