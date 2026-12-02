@@ -27,6 +27,10 @@ edits can be used together in the same scene.
 along the right edge in wider windows. Press Tab to reach its controls and
 Enter on **Close** to dismiss the panel.
 
+While an app's request runs, the viewport names the app using the editor.
+A successful request or edit leaves a brief completion message. The
+**AI Connection** control shows connected apps and approval requests.
+
 ## Review recent AI edits
 
 Choose **Recent Activity** in **AI Connection** to see which approved app

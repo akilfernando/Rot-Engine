@@ -63,6 +63,7 @@ impl UndoHistory {
             let stride = row_height + ui.spacing().item_spacing.y;
             scroll = scroll.vertical_scroll_offset(self.focused.saturating_sub(1) as f32 * stride);
         }
+        let stripe = crate::ui_kit::list_stripe(ui);
         scroll.show_rows(ui, row_height, total + 1, |ui, rows| {
             self.visible = rows.clone();
             for position in rows {
@@ -96,12 +97,19 @@ impl UndoHistory {
                     } else {
                         format!("{label} · {status}")
                     };
-                    let response = ui.add_sized(
-                        [width, row_height],
-                        egui::Button::selectable(position == cursor, label)
-                            .shortcut_text(status)
-                            .truncate()
-                            .sense(egui::Sense::CLICK),
+                    let selected = position == cursor;
+                    let response = crate::ui_kit::striped_row(
+                        ui,
+                        (!selected && position % 2 == 1).then_some(stripe),
+                        |ui| {
+                            ui.add_sized(
+                                [width, row_height],
+                                egui::Button::selectable(selected, label)
+                                    .shortcut_text(status)
+                                    .truncate()
+                                    .sense(egui::Sense::CLICK),
+                            )
+                        },
                     );
                     if response.clicked() {
                         self.focused = position;

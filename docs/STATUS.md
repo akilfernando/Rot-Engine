@@ -7,10 +7,9 @@ Updated 2026-12-02. Plan reviewed against code on 2026-11-27.
 
 ## Where to work
 
-- **Trunk:** `main`, on `origin`. Branch from it and merge back to it.
-- **Push policy (user, 2026-11-17):** fully autonomous. Push, open pull
-  requests, review, merge and keep branches tidy without asking.
-- **Leftovers:** use `python3 scripts/tidy.py` and remove your leftovers.
+- **Trunk:** `main`, on `origin`. Merge there.
+- **Push policy (user, 2026-11-17):** push, review and merge autonomously.
+- **Leftovers:** run `python3 scripts/tidy.py`.
   Keep worktrees under
   `~/Projects/Ruster-Audits` and `~/Projects/Ruster-Creations`.
 
@@ -25,18 +24,17 @@ Multi-edit Point and Spot Lights. Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
 Play imported animations. Export Windows and Linux builds.
-Undo History attributes edits. AI Connection lists apps.
+Scene shows which AI app is working. Undo History attributes edits.
 `rot_tools` has [Lua](LUA-API.md) and component docs. Help → Documentation
 opens the [creator guide](guide/README.md).
-Inspector fields commit on Enter, Tab, blur or drag release. Component
-menus support Reset, Copy, Paste Values, Move and Remove.
+Inspector cards group components. Fields commit on Enter, Tab, blur or drag release. Component menus reset, copy, paste, move or remove.
 Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt terrain, paint textures, stamp foliage. Nav Agents show walkable ground. Author guard patrols and pursuit without Lua. Timelines move objects, switch them on, play sounds and cut cameras.
 The Visual Script editor gives behaviour without Lua. Sprites animate from sheets with a sorting order. `Editor/*.lua` adds Tools commands. `host.net` hosts, joins and sends messages between games. Project Settings and MCP edit translations. Build shows its progress and where it went. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Stream audio, mix buses and cook FLAC. Preview and script particles.
 Author and ship WGSL screen color via Scene Display or MCP.
 Preview models and materials in Assets. Profiler times frames and Lua.
-Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces and pick component icons in Scene.
+Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces, pick component icons and orbit in Orthographic.
 Mesh Renderers have LODs and occlusion by opaque cube walls.
 Dock Scene, Game and Camera Preview. Split Game or show camera feeds on materials.
 Set export name, version, icon, window and anti-aliasing. Games open into the authored canvas.
@@ -92,6 +90,6 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 
 ## Installed on this machine
 
-The Rot Engine desktop launcher uses the editor, MCP adapter and player
-built together at `e798dfa6` on 2026-12-02. Restore the previous release
-with `python3 scripts/install_local.py --rollback`.
+Compare `sha256sum ~/.local/bin/rot-{editor,mcp,player}` with the release
+build's hashes to identify the installed binaries. Restore the previous
+release with `python3 scripts/install_local.py --rollback`.

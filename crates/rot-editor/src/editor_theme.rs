@@ -10,7 +10,7 @@ pub use crate::ui_kit::palette::{
 };
 use eframe::egui::{self, Color32, CornerRadius, FontId, Stroke, Theme, Vec2};
 use egui::theme::{DefaultStyle, StyleProvider};
-use egui::widget_style::{ButtonStyle, StyleArgs, WidgetState};
+use egui::widget_style::{ButtonStyle, StyleArgs, TextEditStyle, WidgetState};
 
 /// The creator's theme preference. `System` follows the platform report and
 /// falls back to Dark when the platform reports nothing.
@@ -140,7 +140,7 @@ pub fn apply(ctx: &egui::Context, choice: ThemeChoice, style: Style) {
             // Keep editor chrome transitions immediate for reduced-motion users.
             style.animation_time = 0.0;
             style.spacing.item_spacing = Vec2::new(SPACE_S, SPACE_XS);
-            style.spacing.button_padding = Vec2::new(SPACE_S, 3.0);
+            style.spacing.button_padding = Vec2::new(SPACE_S, SPACE_XS);
             style.spacing.interact_size = Vec2::new(MIN_HIT, CONTROL_HEIGHT);
             style.spacing.indent = TREE_INDENT;
             style.spacing.menu_margin = egui::Margin::same(SPACE_XS as i8);
@@ -172,6 +172,7 @@ pub fn apply(ctx: &egui::Context, choice: ThemeChoice, style: Style) {
         data.insert_temp(style_id(), style);
     });
     ctx.replace_widget_theme::<ButtonStyle>(EditorButtons);
+    ctx.replace_widget_theme::<TextEditStyle>(EditorFields);
 }
 
 fn visuals(p: &Palette, theme: Theme) -> egui::Visuals {
@@ -223,6 +224,17 @@ fn visuals(p: &Palette, theme: Theme) -> egui::Visuals {
     // neutral, like Unity's title bars, rather than the pressed accent.
     visuals.widgets.open = visuals.widgets.hovered;
     visuals
+}
+
+// Most editor fields are single-line. Multiline editors explicitly start at the top.
+struct EditorFields;
+
+impl StyleProvider<TextEditStyle> for EditorFields {
+    fn style(&mut self, args: &StyleArgs<'_>) -> TextEditStyle {
+        let mut field: TextEditStyle = DefaultStyle.style(args);
+        field.atom_layout.align2 = Some(egui::Align2::LEFT_CENTER);
+        field
+    }
 }
 
 // Use egui's default sizing, classes and hit areas. Change only button paint,
@@ -434,6 +446,51 @@ mod tests {
         .unwrap();
         assert_eq!(saved.style, Some(Style::Plain));
         assert!(!saved.themed_wording);
+    }
+
+    #[test]
+    fn single_line_hints_and_values_share_the_center_of_their_fields() {
+        for (style, theme) in [
+            (Style::Rot, ThemeChoice::Dark),
+            (Style::Plain, ThemeChoice::Light),
+        ] {
+            let ctx = egui::Context::default();
+            apply(&ctx, theme, style);
+            let mut empty = String::new();
+            let mut filled = String::from("Filled field");
+            let mut field_centers = [0.0; 2];
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                for (i, text) in [&mut empty, &mut filled].into_iter().enumerate() {
+                    field_centers[i] = ui
+                        .add_sized(
+                            [160.0, 32.0],
+                            egui::TextEdit::singleline(text).hint_text("Empty field"),
+                        )
+                        .rect
+                        .center()
+                        .y;
+                }
+            });
+            output.textures_delta.clear();
+            for (i, label) in ["Empty field", "Filled field"].iter().enumerate() {
+                let text = output
+                    .shapes
+                    .iter()
+                    .find_map(|clipped| match &clipped.shape {
+                        egui::epaint::Shape::Text(text) if text.galley.text() == *label => {
+                            Some(text)
+                        }
+                        _ => None,
+                    })
+                    .expect("field text should be painted");
+                let center = text.pos.y + text.galley.rect.center().y;
+                assert!(
+                    (center - field_centers[i]).abs() <= 1.0,
+                    "{label}: {center} vs {}",
+                    field_centers[i]
+                );
+            }
+        }
     }
 
     #[test]

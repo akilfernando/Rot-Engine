@@ -323,6 +323,10 @@ struct Dock<'a> {
     env: PaneEnv,
     draw_viewport: bool,
     maximized: bool,
+    viewport_ai: Option<(
+        &'a crate::scene_editor::ai_indicator::AiStatus,
+        rot_render::ViewKey,
+    )>,
 }
 
 impl egui_tiles::Behavior<Pane> for Dock<'_> {
@@ -402,6 +406,9 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
                         Pane::Game => editor.game_viewport(ui, blocked),
                         _ => editor.viewport(ui, blocked),
                     };
+                    if let Some((ai, _)) = self.viewport_ai.filter(|(_, target)| *target == key) {
+                        ai.paint_viewport_activity(ui, rect);
+                    }
                 }
             }
             Pane::Hierarchy => {
@@ -557,7 +564,7 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
         state: &egui_tiles::TabState,
     ) -> egui::Stroke {
         if state.active {
-            egui::Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color)
+            egui::Stroke::new(1.0, visuals.selection.stroke.color)
         } else {
             egui::Stroke::NONE
         }
@@ -590,6 +597,7 @@ impl ComponentWorkspace {
         ui: &mut egui::Ui,
         env: PaneEnv,
         draw_viewport: bool,
+        ai: Option<&crate::scene_editor::ai_indicator::AiStatus>,
     ) -> [Option<PaintedViewport>; 2] {
         self.ensure_dock();
         self.follow_window_width(ui.ctx().content_rect().width());
@@ -622,6 +630,14 @@ impl ComponentWorkspace {
         let maximized = self.game_should_maximize(&tree);
         let scene_visible = !maximized && view_visible(&tree, Pane::Scene);
         let game_visible = maximized || view_visible(&tree, Pane::Game);
+        let viewport_ai = ai.map(|ai| {
+            let target = if scene_visible {
+                rot_render::ViewKey::Scene
+            } else {
+                rot_render::ViewKey::Game
+            };
+            (ai, target)
+        });
         let frame_id = ui.ctx().cumulative_frame_nr();
         if draw_viewport && self.viewport_presentation_frame != Some(frame_id) {
             self.viewport_presentation_frame = Some(frame_id);
@@ -657,6 +673,7 @@ impl ComponentWorkspace {
                         env,
                         draw_viewport,
                         maximized,
+                        viewport_ai,
                     },
                     ui,
                 );
@@ -1805,9 +1822,13 @@ impl ComponentWorkspace {
                             }
                             super::component_declared_properties::tags(ui, draft);
                         });
-                        ui.separator();
                         transform_before = Some(draft.transform.clone());
-                        transform_edit = component_inspector::transform(ui, draft);
+                        transform_edit = crate::ui_kit::inspector_card(ui)
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                component_inspector::transform(ui, draft)
+                            })
+                            .inner;
                         submit |= transform_edit.submit;
                     }
                     if scrub_suppressed {
@@ -1873,7 +1894,6 @@ impl ComponentWorkspace {
                         self.local_transform_menu(ui);
                         self.parent_ui(ui);
                         self.prefab_inspector(ui, blocked);
-                        ui.separator();
                         if self.draft.is_some() {
                             let allow_new = self.material_controls();
                             let collider_edit = self.collider_inspector_state();

@@ -10,6 +10,8 @@
 
 2. Start **Rot Engine** from your app launcher. On first launch, choose
    **Rot** or **Plain**, select a display **Mode**, and click **Continue**.
+   To keep the Rot style with a still mushroom, turn off **Animate Rot Logo**
+   in **Edit → Preferences → Appearance**.
 
 ## Open a project on Windows
 

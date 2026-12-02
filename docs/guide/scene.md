@@ -45,6 +45,18 @@ paste. The error identifies the first object and dependency to address.
    **Undo** restores the entire selection in one step. Press **Escape** to
    cancel while dragging, or release over empty space.
 
+## Navigate the Scene view
+
+Choose an axis on the orientation gizmo or in **View Presets** to start in
+**Orthographic**. In this projection, right-drag and Alt+left-drag orbit
+the view. Panning, zooming and **Frame Selected** also keep the current
+projection.
+
+Use the projection menu or click the center of the orientation gizmo to
+switch projections deliberately. **View Presets → Free Perspective** and
+**Reset Camera** return to perspective. Use **2D** to keep the view on the
+XY plane.
+
 ## Browse Undo History
 
 Open **Window → Undo History** or search for **Undo History** in the command
