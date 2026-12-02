@@ -4142,7 +4142,7 @@ impl ComponentWorkspace {
         ) && editable)
             || (page == ProjectPage::Physics && physics_editable && self.physics_removal.is_none())
         {
-            if let Some(action) = self.workspace.project_history_shortcut(ctx) {
+            if let Some(action) = self.workspace.history_shortcut(ctx) {
                 self.command_from_ui(ctx, action);
             }
         }
@@ -4381,6 +4381,7 @@ impl ComponentWorkspace {
             && self.project_switch.is_none()
             && !self.clear_play_save_data_pending
             && !egui::Popup::is_any_open(&ctx)
+            && !component_timeline::sheet_drag_active(&ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             self.clear_animation_preview();
@@ -4452,10 +4453,15 @@ impl ComponentWorkspace {
             || self.runtime.input_owned()
             || self.palette.is_some();
         let object_clipboard = self.object_clipboard_shortcuts(&ctx, shortcuts_blocked);
-        if let Some(action) =
+        let canvas_history = if !shortcuts_blocked && self.game_view.canvas_has_focus(&ctx) {
+            self.workspace.history_shortcut(&ctx)
+        } else {
+            None
+        };
+        if let Some(action) = canvas_history.or_else(|| {
             self.workspace
                 .component_shortcuts(&ctx, shortcuts_blocked, object_clipboard)
-        {
+        }) {
             self.command_from_ui(&ctx, action);
         }
         self.menu_bar(ui, blocked, transform_active);
@@ -4612,7 +4618,7 @@ impl ComponentWorkspace {
             self.manual_property_menu_focus = None;
             ctx.memory_mut(|memory| memory.request_focus(trigger));
         }
-        let viewport = self.dock_ui(ui, env, draw_viewport);
+        let viewport = self.dock_ui(ui, env, draw_viewport, ai);
         if let Some(selection) = self.selection_after_property.take() {
             self.apply_panel_selection(&ctx, selection);
         }

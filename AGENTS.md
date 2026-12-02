@@ -36,6 +36,10 @@ These are confirmed by the user. Do not trade them away.
   Tab traverses, shortcuts are discoverable and remappable) are part of every
   feature, not polish.
 - Performance and efficiency are core requirements. Lean code, measured.
+- Rot should deliver recognizable visual quality across different art styles.
+  Keep authored appearance stable across fidelity settings. Compare established,
+  adapted and bespoke technology on measurable product value. The
+  [rendering direction](docs/RENDERING.md) sets out the defaults and experiments.
 - Both workflows are first class. The editor works fully without any AI.
   Connecting an AI app must be as hands-off as possible.
 - The editor UI follows industry standards and looks finished. Clean, simple,

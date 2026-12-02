@@ -3731,6 +3731,7 @@ impl Engine {
             &world.scene,
             &world.object_indices,
             &world.local_transforms,
+            &world.animations,
             if simulate { dt } else { 0.0 },
             |owner| {
                 world

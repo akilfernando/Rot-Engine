@@ -1,0 +1,645 @@
+use super::*;
+use rot_scene::timeline::{TimelineActivation, TimelineEvent, TimelineKey, TimelineTrack};
+use rot_scene::Transform;
+
+fn sample() -> Timeline {
+    let key = |time| TimelineKey::at(time, &Transform::default());
+    Timeline {
+        duration: 4.0,
+        tracks: vec![
+            TimelineTrack {
+                target: "a".into(),
+                keys: vec![key(0.0), key(1.0), key(2.0)],
+            },
+            TimelineTrack {
+                target: "b".into(),
+                keys: vec![key(3.0)],
+            },
+        ],
+        events: vec![TimelineEvent {
+            time: 3.0,
+            name: "ring".into(),
+        }],
+        activations: vec![TimelineActivation {
+            target: "c".into(),
+            start: 1.0,
+            end: 3.0,
+        }],
+        ..Timeline::default()
+    }
+}
+
+#[test]
+fn time_and_x_convert_both_ways_and_clamp_to_the_ruler() {
+    let span = egui::Rangef::new(100.0, 300.0);
+    assert_eq!(time_to_x(0.0, 4.0, span), 100.0);
+    assert_eq!(time_to_x(1.0, 4.0, span), 150.0);
+    assert_eq!(time_to_x(4.0, 4.0, span), 300.0);
+    assert_eq!(time_to_x(9.0, 4.0, span), 300.0);
+    assert_eq!(x_to_time(150.0, 4.0, span), 1.0);
+    assert_eq!(x_to_time(50.0, 4.0, span), 0.0);
+    assert_eq!(x_to_time(900.0, 4.0, span), 4.0);
+    for time in [0.0, 0.37, 2.5, 3.99] {
+        let back = x_to_time(time_to_x(time, 4.0, span), 4.0, span);
+        assert!((back - time).abs() < 1e-5, "{time} came back as {back}");
+    }
+}
+
+#[test]
+fn ticks_thin_out_as_the_ruler_narrows() {
+    assert_eq!(tick_step(10.0, 1000.0, 48.0), 0.5);
+    assert_eq!(tick_step(10.0, 200.0, 48.0), 5.0);
+    assert_eq!(tick_step(0.1, 400.0, 48.0), 0.02);
+    // A long timeline on a narrow ruler still gets a step.
+    assert_eq!(tick_step(3600.0, 60.0, 48.0), 3600.0);
+    let mut previous = 0.0;
+    for width in (40..2000).rev().step_by(40) {
+        let step = tick_step(6.0, width as f32, 48.0);
+        assert!(step >= previous, "{width}: {step} < {previous}");
+        assert!(step * width as f32 / 6.0 >= 48.0 || step == 3600.0);
+        previous = step;
+    }
+}
+
+#[test]
+fn the_mark_under_a_point_is_the_nearest_within_reach() {
+    let timeline = sample();
+    let span = egui::Rangef::new(0.0, 400.0);
+    let track = Row::Track(0);
+    assert_eq!(
+        mark_at(&timeline, track, 100.0, span, HIT),
+        Some((1, Part::Whole))
+    );
+    assert_eq!(
+        mark_at(&timeline, track, 104.0, span, HIT),
+        Some((1, Part::Whole))
+    );
+    assert_eq!(
+        mark_at(&timeline, track, 196.0, span, HIT),
+        Some((2, Part::Whole))
+    );
+    assert_eq!(mark_at(&timeline, track, 150.0, span, HIT), None);
+    let range = Row::List(List::Activations);
+    assert_eq!(
+        mark_at(&timeline, range, 200.0, span, HIT),
+        Some((0, Part::Whole))
+    );
+    assert_eq!(
+        mark_at(&timeline, range, 102.0, span, HIT),
+        Some((0, Part::Start))
+    );
+    assert_eq!(
+        mark_at(&timeline, range, 97.0, span, HIT),
+        Some((0, Part::Start))
+    );
+    assert_eq!(
+        mark_at(&timeline, range, 299.0, span, HIT),
+        Some((0, Part::End))
+    );
+    assert_eq!(mark_at(&timeline, range, 50.0, span, HIT), None);
+    assert_eq!(
+        mark_at(&timeline, Row::List(List::Audio), 100.0, span, HIT),
+        None
+    );
+    // The hit width stays at least 8 points.
+    const { assert!(HIT * 2.0 >= 8.0) };
+}
+
+#[test]
+fn a_key_stays_between_its_neighbours_and_inside_the_timeline() {
+    assert_eq!(
+        clamp_key(5.0, Some(1.0), Some(2.0), 4.0, 1.5),
+        2.0 - KEY_GAP
+    );
+    assert_eq!(
+        clamp_key(-1.0, Some(1.0), Some(2.0), 4.0, 1.5),
+        1.0 + KEY_GAP
+    );
+    assert_eq!(clamp_key(1.25, Some(1.0), Some(2.0), 4.0, 1.5), 1.25);
+    assert_eq!(clamp_key(9.0, None, None, 4.0, 1.0), 4.0);
+    assert_eq!(clamp_key(-9.0, None, None, 4.0, 1.0), 0.0);
+    // No room between the neighbours: the key stays.
+    assert_eq!(clamp_key(1.0, Some(1.0), Some(1.0005), 4.0, 1.0002), 1.0002);
+
+    let timeline = sample();
+    let bar = Mark {
+        row: Row::List(List::Activations),
+        index: 0,
+    };
+    // A bar keeps its length and stays inside the timeline.
+    assert_eq!(
+        moved(&timeline, bar, Part::Whole, (1.0, 3.0), 5.0, 0.0),
+        (2.0, 4.0)
+    );
+    assert_eq!(
+        moved(&timeline, bar, Part::Whole, (1.0, 3.0), -5.0, 0.0),
+        (0.0, 2.0)
+    );
+    // Its ends never cross.
+    let (start, end) = moved(&timeline, bar, Part::Start, (1.0, 3.0), 5.0, 0.0);
+    assert!(start < end && end == 3.0, "{start} {end}");
+    let (start, end) = moved(&timeline, bar, Part::End, (1.0, 3.0), -5.0, 0.0);
+    assert!(start == 1.0 && start < end, "{start} {end}");
+    // A dragged moment lands on hundredths.
+    let event = Mark {
+        row: Row::List(List::Events),
+        index: 0,
+    };
+    let (time, _) = moved(
+        &timeline,
+        event,
+        Part::Whole,
+        (3.0, 3.0),
+        -0.1234,
+        DRAG_STEP,
+    );
+    assert!((time - 2.88).abs() < 1e-5, "{time}");
+}
+
+#[test]
+fn ctrl_arrows_find_the_previous_and_next_mark_of_any_row() {
+    let timeline = sample();
+    let next = |time, forward| adjacent_mark(&timeline, time, forward).map(|(time, _)| time);
+    assert_eq!(next(0.0, true), Some(1.0));
+    assert_eq!(next(1.0, true), Some(2.0));
+    assert_eq!(next(2.0, true), Some(3.0));
+    assert_eq!(next(3.0, true), None);
+    assert_eq!(next(3.0, false), Some(2.0));
+    assert_eq!(next(0.0, false), None);
+}
+
+/// The sheet alone, drawn by egui with no editor around it.
+struct Harness {
+    ctx: egui::Context,
+    timeline: Timeline,
+    playhead: Option<f32>,
+    enabled: bool,
+    time: f64,
+    seeks: Vec<f32>,
+    labels: Vec<Text>,
+    shapes: Vec<egui::epaint::ClippedShape>,
+}
+
+const COMPONENT: &str = "sheet-test";
+
+impl Harness {
+    fn new(timeline: Timeline) -> Self {
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let mut harness = Self {
+            ctx,
+            timeline,
+            playhead: None,
+            enabled: true,
+            time: 0.0,
+            seeks: Vec::new(),
+            labels: Vec::new(),
+            shapes: Vec::new(),
+        };
+        harness.frame(vec![]);
+        harness
+    }
+
+    fn id() -> egui::Id {
+        egui::Id::unique(("timeline-sheet", COMPONENT))
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>) {
+        self.time += 0.02;
+        let mut edit = None;
+        let mut label = None;
+        let mut output = self.ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 400.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                edit = sheet(
+                    ui,
+                    COMPONENT,
+                    &mut self.timeline,
+                    &[],
+                    self.playhead,
+                    self.enabled,
+                )
+                .0;
+                label = component_field::take_label(ui);
+            },
+        );
+        output.textures_delta.clear();
+        self.shapes = output.shapes;
+        if let Some(PreviewEdit::Seek(_, seconds)) = edit {
+            self.seeks.push(seconds as f32);
+            self.playhead = Some(seconds as f32);
+        }
+        self.labels.extend(label);
+    }
+
+    fn point(&self, row: usize, time: f32) -> egui::Pos2 {
+        let (_, lanes, span): (egui::Rect, egui::Rect, egui::Rangef) = self
+            .ctx
+            .data(|data| data.get_temp(Self::id().with("test-geometry")))
+            .expect("the sheet was drawn");
+        egui::pos2(
+            time_to_x(time, self.timeline.duration, span),
+            lanes.top() + (row as f32 + 0.5) * ROW_HEIGHT,
+        )
+    }
+
+    fn seconds_per_point(&self) -> f32 {
+        let (_, _, span): (egui::Rect, egui::Rect, egui::Rangef) = self
+            .ctx
+            .data(|data| data.get_temp(Self::id().with("test-geometry")))
+            .unwrap();
+        self.timeline.duration / span.span()
+    }
+
+    fn key(&mut self, key: egui::Key, modifiers: egui::Modifiers) {
+        self.frame(vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }]);
+    }
+
+    fn focused(&self) -> bool {
+        self.ctx.memory(|memory| memory.has_focus(Self::id()))
+    }
+}
+
+fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+#[test]
+fn a_key_drag_writes_once_on_release_and_escape_leaves_it() {
+    let mut sheet = Harness::new(sample());
+    let before = sheet.timeline.clone();
+    let start = sheet.point(0, 1.0);
+    sheet.frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
+    for step in 1..=3 {
+        let at = start + egui::vec2(10.0 * step as f32, 0.0);
+        sheet.frame(vec![egui::Event::PointerMoved(at)]);
+        assert_eq!(sheet.timeline, before, "nothing is written while dragging");
+        assert!(sheet.labels.is_empty());
+        assert!(drag_active(&sheet.ctx));
+    }
+    let end = start + egui::vec2(30.0, 0.0);
+    sheet.frame(vec![button(end, false)]);
+    let expected = (1.0 + 30.0 * sheet.seconds_per_point()) / DRAG_STEP;
+    let moved = sheet.timeline.tracks[0].keys[1].time;
+    assert!(
+        (moved - expected.round() * DRAG_STEP).abs() < 1e-5,
+        "{moved}"
+    );
+    assert_eq!(sheet.labels, [Text::TimelineMoveKey]);
+    assert!(!drag_active(&sheet.ctx));
+    assert!(sheet.focused(), "a press focuses the sheet");
+    let mut rest = sheet.timeline.clone();
+    rest.tracks[0].keys[1].time = 1.0;
+    assert_eq!(rest, before, "only that key moved");
+
+    // Escape during a drag cancels it, and the release writes nothing.
+    let before = sheet.timeline.clone();
+    let start = sheet.point(0, 2.0);
+    sheet.frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
+    sheet.frame(vec![egui::Event::PointerMoved(
+        start - egui::vec2(40.0, 0.0),
+    )]);
+    sheet.key(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(
+        !drag_active(&sheet.ctx),
+        "Escape is the sheet's while it drags"
+    );
+    sheet.frame(vec![egui::Event::PointerMoved(
+        start - egui::vec2(60.0, 0.0),
+    )]);
+    sheet.frame(vec![button(start - egui::vec2(60.0, 0.0), false)]);
+    assert_eq!(sheet.timeline, before);
+    assert_eq!(sheet.labels.len(), 1);
+
+    // An activation's end drags alone; the whole bar keeps its length.
+    let end = sheet.point(3, 3.0);
+    sheet.frame(vec![egui::Event::PointerMoved(end), button(end, true)]);
+    sheet.frame(vec![egui::Event::PointerMoved(end + egui::vec2(20.0, 0.0))]);
+    sheet.frame(vec![button(end + egui::vec2(20.0, 0.0), false)]);
+    let range = &sheet.timeline.activations[0];
+    assert_eq!(range.start, 1.0);
+    assert!(range.end > 3.0, "{}", range.end);
+    assert_eq!(sheet.labels.last(), Some(&Text::TimelineMoveEntry));
+}
+
+#[test]
+fn the_ruler_and_arrows_move_the_playhead_only_when_focused() {
+    let mut sheet = Harness::new(sample());
+    sheet.key(egui::Key::ArrowRight, egui::Modifiers::NONE);
+    assert!(sheet.seeks.is_empty(), "arrows are not taken without focus");
+
+    // Tab reaches the sheet and shows the focus ring.
+    sheet.key(egui::Key::Tab, egui::Modifiers::NONE);
+    assert!(sheet.focused());
+    sheet.frame(vec![]);
+    let ring = egui::Stroke::new(FOCUS_RING, crate::editor_theme::palette(&sheet.ctx).accent);
+    assert!(sheet.shapes.iter().any(|clipped| matches!(&clipped.shape,
+        egui::Shape::Rect(rect) if rect.stroke == ring)));
+
+    sheet.key(egui::Key::ArrowRight, egui::Modifiers::NONE);
+    sheet.key(egui::Key::ArrowRight, egui::Modifiers::NONE);
+    assert_eq!(sheet.seeks, [FRAME, 2.0 * FRAME]);
+    sheet.key(egui::Key::ArrowLeft, egui::Modifiers::NONE);
+    assert_eq!(sheet.playhead, Some(FRAME));
+    assert!(sheet.focused(), "arrows do not move focus");
+    sheet.key(egui::Key::ArrowRight, egui::Modifiers::COMMAND);
+    assert_eq!(
+        sheet.playhead,
+        Some(1.0),
+        "Ctrl+Right jumps to the next mark"
+    );
+    sheet.key(egui::Key::ArrowRight, egui::Modifiers::COMMAND);
+    assert_eq!(sheet.playhead, Some(2.0));
+    sheet.key(egui::Key::ArrowLeft, egui::Modifiers::COMMAND);
+    assert_eq!(sheet.playhead, Some(1.0));
+
+    // A press in the ruler seeks at once, on a frame.
+    let (ruler, _, _): (egui::Rect, egui::Rect, egui::Rangef) = sheet
+        .ctx
+        .data(|data| data.get_temp(Harness::id().with("test-geometry")))
+        .unwrap();
+    let at = egui::pos2(sheet.point(0, 3.0).x, ruler.center().y);
+    sheet.frame(vec![egui::Event::PointerMoved(at), button(at, true)]);
+    sheet.frame(vec![button(at, false)]);
+    let time = sheet.playhead.unwrap();
+    assert!((time - 3.0).abs() <= FRAME / 2.0 + 1e-4, "{time}");
+    assert!(((time / FRAME).round() * FRAME - time).abs() < 1e-5);
+    assert!(sheet.timeline == sample(), "seeking edits nothing");
+    assert!(sheet.labels.is_empty());
+
+    // Without a preview to open, the playhead stays put.
+    sheet.enabled = false;
+    let count = sheet.seeks.len();
+    sheet.key(egui::Key::ArrowRight, egui::Modifiers::NONE);
+    assert_eq!(sheet.seeks.len(), count);
+}
+
+#[test]
+fn delete_removes_the_selected_mark_and_alt_arrows_nudge_it() {
+    let mut sheet = Harness::new(sample());
+    let key = sheet.point(0, 1.0);
+    sheet.frame(vec![egui::Event::PointerMoved(key), button(key, true)]);
+    sheet.frame(vec![button(key, false)]);
+    assert!(sheet.focused());
+    sheet.key(egui::Key::ArrowRight, egui::Modifiers::ALT);
+    assert!((sheet.timeline.tracks[0].keys[1].time - (1.0 + FRAME)).abs() < 1e-6);
+    assert_eq!(sheet.labels, [Text::TimelineMoveKey]);
+    assert!(
+        sheet.seeks.is_empty(),
+        "Alt+Right moves the mark, not the playhead"
+    );
+    sheet.key(egui::Key::Delete, egui::Modifiers::NONE);
+    assert_eq!(
+        sheet.timeline.tracks[0]
+            .keys
+            .iter()
+            .map(|key| key.time)
+            .collect::<Vec<_>>(),
+        [0.0, 2.0]
+    );
+    assert_eq!(sheet.labels.last(), Some(&Text::TimelineDeleteKey));
+    // Delete with nothing selected does nothing.
+    sheet.key(egui::Key::Delete, egui::Modifiers::NONE);
+    assert_eq!(sheet.timeline.tracks[0].keys.len(), 2);
+
+    // A track keeps its last key.
+    let only = sheet.point(1, 3.0);
+    sheet.frame(vec![egui::Event::PointerMoved(only), button(only, true)]);
+    sheet.frame(vec![button(only, false)]);
+    sheet.key(egui::Key::Delete, egui::Modifiers::NONE);
+    assert_eq!(sheet.timeline.tracks[1].keys.len(), 1);
+
+    // An event goes whole.
+    let event = sheet.point(2, 3.0);
+    sheet.frame(vec![egui::Event::PointerMoved(event), button(event, true)]);
+    sheet.frame(vec![button(event, false)]);
+    sheet.key(egui::Key::Delete, egui::Modifiers::NONE);
+    assert!(sheet.timeline.events.is_empty());
+    assert_eq!(sheet.labels.last(), Some(&Text::TimelineDeleteEntry));
+}
+
+#[test]
+fn more_than_eight_rows_scroll_under_the_wheel() {
+    let mut timeline = sample();
+    for number in 0..10 {
+        timeline.tracks.push(TimelineTrack {
+            target: format!("extra-{number}"),
+            keys: vec![TimelineKey::at(0.5, &Transform::default())],
+        });
+    }
+    let mut sheet = Harness::new(timeline);
+    let (ruler, lanes, _): (egui::Rect, egui::Rect, egui::Rangef) = sheet
+        .ctx
+        .data(|data| data.get_temp(Harness::id().with("test-geometry")))
+        .unwrap();
+    assert_eq!(lanes.height(), VISIBLE_ROWS as f32 * ROW_HEIGHT);
+    assert_eq!(ruler.height(), ROW_HEIGHT);
+    let inside = lanes.center();
+    sheet.frame(vec![
+        egui::Event::PointerMoved(inside),
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -200.0),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        },
+    ]);
+    for _ in 0..30 {
+        sheet.frame(vec![]);
+    }
+    let scroll: f32 = sheet
+        .ctx
+        .data(|data| data.get_temp(Harness::id().with("scroll")))
+        .unwrap();
+    assert!(scroll > 0.0, "the rows scrolled");
+    assert!(scroll <= (row_count(&sheet.timeline) - VISIBLE_ROWS) as f32 * ROW_HEIGHT);
+}
+
+/// The timeline sample open in the whole editor, the director selected.
+struct Editor {
+    _dir: tempfile::TempDir,
+    editor: crate::scene_editor::component_workspace::ComponentWorkspace,
+    ctx: egui::Context,
+    time: f64,
+    component: String,
+}
+
+impl Editor {
+    fn new() -> Self {
+        use crate::scene_editor::component_workspace::ComponentWorkspace;
+        use rot_scene::component_scene::{Component, ComponentScene, ComponentSession};
+        let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/timeline/lift-and-door.scene.json");
+        let scene = ComponentScene::read_json(std::fs::File::open(sample).unwrap()).unwrap();
+        let component = scene
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .find(|component| matches!(component.kind, Component::Timeline(_)))
+            .unwrap()
+            .id
+            .clone();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scene.json");
+        scene.save_new(&path).unwrap();
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let mut rig = Self {
+            _dir: dir,
+            editor,
+            ctx,
+            time: 0.0,
+            component,
+        };
+        rig.frame(vec![]);
+        rig.editor.select(Some("director".into()));
+        rig.frame(vec![]);
+        rig.frame(vec![]);
+        rig
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>) {
+        self.time += 0.02;
+        let mut output = self.ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1920.0, 1080.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                self.editor.show_workspace(ui, false);
+            },
+        );
+        output.textures_delta.clear();
+    }
+
+    fn point(&self, row: usize, time: f32) -> egui::Pos2 {
+        let (_, lanes, span): (egui::Rect, egui::Rect, egui::Rangef) = self
+            .ctx
+            .data(|data| {
+                data.get_temp(
+                    egui::Id::unique(("timeline-sheet", self.component.as_str()))
+                        .with("test-geometry"),
+                )
+            })
+            .expect("the Inspector shows the sheet");
+        egui::pos2(
+            time_to_x(time, 6.0, span),
+            lanes.top() + (row as f32 + 0.5) * ROW_HEIGHT,
+        )
+    }
+
+    fn draft_is_committed(&self) -> bool {
+        let index = self.editor.selected_index.expect("a selection");
+        self.editor.draft.as_ref() == self.editor.session.scene().objects.get(index)
+    }
+
+    fn preview_seconds(&self) -> Option<f32> {
+        self.editor
+            .current_animation_preview()
+            .map(|preview| preview.seconds)
+    }
+
+    fn timeline(&self) -> Timeline {
+        self.editor
+            .session
+            .scene()
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .find_map(|component| match &component.kind {
+                rot_scene::component_scene::Component::Timeline(timeline) => Some(timeline.clone()),
+                _ => None,
+            })
+            .unwrap()
+    }
+}
+
+#[test]
+fn a_sheet_drag_is_one_undo_step_and_keeps_the_preview_open() {
+    let mut rig = Editor::new();
+    let component = rig.component.clone();
+    rig.editor
+        .seek_animation_preview("director", &component, 1.0)
+        .unwrap();
+    rig.frame(vec![]);
+    let original = rig.editor.session.scene().clone();
+    let revision = rig.editor.session.revision();
+    let undo = rig.editor.session.history_position().0;
+
+    // The lift's key at 2.5 s moves right, towards its next key at 3.5 s.
+    let start = rig.point(0, 2.5);
+    rig.frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
+    for step in 1..=3 {
+        rig.frame(vec![egui::Event::PointerMoved(
+            start + egui::vec2(8.0 * step as f32, 0.0),
+        )]);
+        assert_eq!(rig.editor.session.revision(), revision, "no edit mid-drag");
+        assert!(rig.draft_is_committed(), "the draft is untouched mid-drag");
+        assert_eq!(rig.preview_seconds(), Some(1.0));
+    }
+    rig.frame(vec![button(start + egui::vec2(24.0, 0.0), false)]);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.history_position().0, undo + 1);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::TimelineMoveKey.plain())
+    );
+    let moved = rig.timeline().tracks[0].keys[1].time;
+    assert!(moved > 2.5 && moved < 3.5, "{moved}");
+    assert_eq!(rig.preview_seconds(), Some(1.0), "the preview stays open");
+
+    // Escape during a drag leaves the key, and the preview, as they were.
+    let revision = rig.editor.session.revision();
+    let start = rig.point(0, moved);
+    rig.frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
+    rig.frame(vec![egui::Event::PointerMoved(
+        start - egui::vec2(30.0, 0.0),
+    )]);
+    rig.frame(vec![egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    assert_eq!(
+        rig.preview_seconds(),
+        Some(1.0),
+        "Escape ends the drag first"
+    );
+    rig.frame(vec![button(start - egui::vec2(30.0, 0.0), false)]);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.revision(), revision);
+    assert_eq!(rig.timeline().tracks[0].keys[1].time, moved);
+
+    rig.editor.command(crate::workspace::Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &original);
+}

@@ -1,14 +1,16 @@
 //! Inspector lists under a Timeline's Events: objects switched on for a
-//! stretch of time, sounds played and camera cuts, each with Add and Remove.
+//! stretch of time, sounds played, camera cuts and Animator states started,
+//! each with Add and Remove.
 use crate::scene_editor::combo_focus::ComboFocus;
 use crate::scene_editor::component_field;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::{Component, ObjectNode};
 use rot_scene::timeline::{
-    Timeline, TimelineActivation, TimelineAudio, TimelineCameraCut, MAX_TIMELINE_DURATION,
-    MAX_TIMELINE_ENTRIES,
+    Timeline, TimelineActivation, TimelineAnimation, TimelineAudio, TimelineCameraCut,
+    MAX_TIMELINE_DURATION, MAX_TIMELINE_ENTRIES,
 };
+use rot_scene::{AnimatorStateMachine, MAX_TRANSITION_DURATION_SECS};
 
 /// What a picker offers: an ID and the name shown for it.
 type Choice = (String, String);
@@ -59,7 +61,32 @@ fn components_of(objects: &[ObjectNode], kind: impl Fn(&Component) -> bool) -> V
     choices
 }
 
+/// The state machine of the Animator component with this ID.
+fn machine<'a>(objects: &'a [ObjectNode], animator: &str) -> Option<&'a AnimatorStateMachine> {
+    objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .find(|component| component.id == animator)
+        .and_then(|component| match &component.kind {
+            Component::Animator { state_machine, .. } => state_machine.as_ref(),
+            _ => None,
+        })
+}
+
 fn picker(ui: &mut egui::Ui, label: Text, salt: String, choices: &[Choice], value: &mut String) {
+    picker_or_missing(ui, label, salt, choices, value, None);
+}
+
+/// A picker whose value, when `missing` names why, shows in the warning
+/// colour with that reason as its tooltip.
+fn picker_or_missing(
+    ui: &mut egui::Ui,
+    label: Text,
+    salt: String,
+    choices: &[Choice],
+    value: &mut String,
+    missing: Option<String>,
+) {
     ui_kit::property_row_with_label(ui, label.plain(), |ui, label| {
         let focus = ComboFocus::capture(ui, &salt);
         let mut selected = false;
@@ -67,6 +94,10 @@ fn picker(ui: &mut egui::Ui, label: Text, salt: String, choices: &[Choice], valu
             .iter()
             .find(|(id, _)| id == value)
             .map_or(value.as_str(), |(_, name)| name.as_str());
+        let mut shown = egui::RichText::new(shown);
+        if missing.is_some() {
+            shown = shown.color(ui.visuals().warn_fg_color);
+        }
         let response = egui::ComboBox::from_id_salt(&salt)
             .width(ui.available_width())
             .truncate()
@@ -81,7 +112,10 @@ fn picker(ui: &mut egui::Ui, label: Text, salt: String, choices: &[Choice], valu
                 }
             });
         focus.restore(ui, &response.response, selected);
-        response.response.labelled_by(label);
+        let response = response.response.labelled_by(label);
+        if let Some(reason) = missing {
+            response.on_hover_text(reason);
+        }
     });
 }
 
@@ -256,6 +290,82 @@ pub(super) fn timeline_lists(
             );
         },
     );
+
+    let animators = components_of(objects, |kind| {
+        matches!(
+            kind,
+            Component::Animator {
+                state_machine: Some(_),
+                ..
+            }
+        )
+    });
+    let new_animation = animators.first().and_then(|(id, _)| {
+        Some(TimelineAnimation {
+            time: 0.0,
+            animator: id.clone(),
+            state: machine(objects, id)?.entry_state.clone(),
+            crossfade: 0.0,
+        })
+    });
+    list(
+        ui,
+        Text::TimelineAnimations,
+        format!("timeline_animations_{component_id}"),
+        &mut value.animations,
+        (
+            Text::TimelineAddAnimation,
+            Text::TimelineAddAnimationHelp,
+            Text::TimelineAddAnimationNone,
+        ),
+        Text::TimelineRemoveAnimation,
+        new_animation,
+        |ui, index, entry| {
+            let salt = format!("timeline_animation_{component_id}_{index}");
+            let before = entry.animator.clone();
+            picker(
+                ui,
+                Text::TimelineAnimationAnimator,
+                format!("{salt}_animator"),
+                &animators,
+                &mut entry.animator,
+            );
+            let states = machine(objects, &entry.animator);
+            let known =
+                |name: &str| states.is_some_and(|m| m.states.iter().any(|s| s.name == name));
+            // Another Animator: keep the state when it has one by that name.
+            if entry.animator != before && !known(&entry.state) {
+                if let Some(states) = states {
+                    entry.state.clone_from(&states.entry_state);
+                }
+            }
+            let choices: Vec<Choice> = states
+                .into_iter()
+                .flat_map(|m| &m.states)
+                .map(|state| (state.name.clone(), state.name.clone()))
+                .collect();
+            let missing = (!known(&entry.state)).then(|| {
+                Text::TimelineAnimationStateMissing
+                    .plain()
+                    .replace("{name}", &entry.state)
+            });
+            picker_or_missing(
+                ui,
+                Text::TimelineAnimationState,
+                format!("{salt}_state"),
+                &choices,
+                &mut entry.state,
+                missing,
+            );
+            seconds(ui, Text::TimelineCueTime, &mut entry.time, 0.0..=duration);
+            seconds(
+                ui,
+                Text::TimelineAnimationCrossfade,
+                &mut entry.crossfade,
+                0.0..=MAX_TRANSITION_DURATION_SECS,
+            );
+        },
+    );
 }
 
 #[cfg(test)]
@@ -315,8 +425,19 @@ mod tests {
 
         let project = tempfile::tempdir().unwrap();
         let path = project.path().join("scene.json");
-        let scene =
+        let mut scene =
             ComponentScene::from_legacy(&Session::new(Scene::empty("cutscene")).unwrap()).unwrap();
+        // A dancer with a two-state Animator, written into the file: adding
+        // one through MCP needs its clips imported.
+        let animator = serde_json::from_value(json!({"id":"dancer-animator", "enabled":true,
+            "type":"animator", "binding":{"clip":"idle", "looping":true, "targets":{"Arm":"arm"}},
+            "state_machine":{"entry_state":"Idle", "states":[
+                {"name":"Idle", "clip":"idle"}, {"name":"Wave", "clip":"wave"}]}}))
+        .unwrap();
+        scene.objects.extend([
+            object("dancer", None, vec![animator]),
+            object("arm", Some("dancer"), Vec::new()),
+        ]);
         scene.save_new(&path).unwrap();
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
@@ -390,6 +511,10 @@ mod tests {
                 "camera_cuts",
                 json!({"time":2, "camera":"close-camera", "blend":0.5}),
             ),
+            (
+                "animations",
+                json!({"time":1.5, "animator":"dancer-animator", "state":"Wave"}),
+            ),
         ] {
             let before = editor.session.scene().clone();
             lists[list] = json!([entry]);
@@ -406,6 +531,10 @@ mod tests {
         assert_eq!(made.activations[0].end, 1.5);
         assert_eq!(made.audio[0].volume, 1.0, "volume defaults to one");
         assert_eq!(made.camera_cuts[0].blend, 0.5);
+        assert_eq!(
+            made.animations[0].crossfade, 0.0,
+            "cross-fade defaults to none"
+        );
 
         let revision = editor.session.revision();
         for invalid in [
@@ -413,6 +542,8 @@ mod tests {
             json!({"activations":[{"target":"lamp", "start":1, "end":1}]}),
             json!({"audio":[{"time":1, "source":"close-camera"}]}),
             json!({"camera_cuts":[{"time":3, "camera":"close-camera"}]}),
+            json!({"animations":[{"time":1, "animator":"close-camera", "state":"Idle"}]}),
+            json!({"animations":[{"time":1, "animator":"dancer-animator", "state":"Wave", "crossfade":11}]}),
         ] {
             assert!(
                 !call(
@@ -435,6 +566,15 @@ mod tests {
         let left = stored(&editor);
         assert!(left.audio.is_empty());
         assert_eq!((left.activations.len(), left.camera_cuts.len()), (1, 1));
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &whole, "one Undo step");
+        // Deleting the dancer takes its animation entry, as one Undo step.
+        assert!(call(
+            &mut editor,
+            "scene_delete",
+            json!({"object_id":"dancer"})
+        ));
+        assert!(stored(&editor).animations.is_empty());
         editor.command(Action::Undo);
         assert_eq!(editor.session.scene(), &whole, "one Undo step");
         editor.command(Action::Redo);

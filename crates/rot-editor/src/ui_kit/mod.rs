@@ -86,6 +86,26 @@ pub fn semibold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
 }
 
+pub fn list_stripe(ui: &egui::Ui) -> Color32 {
+    let palette = colors(ui);
+    palette.surface.lerp_to_gamma(palette.raised, 0.6)
+}
+
+/// Place a stripe behind the widget at its actual row bounds.
+pub fn striped_row(
+    ui: &mut egui::Ui,
+    fill: Option<Color32>,
+    add_row: impl FnOnce(&mut egui::Ui) -> egui::Response,
+) -> egui::Response {
+    let background = fill.map(|fill| (ui.painter().add(egui::Shape::Noop), fill));
+    let response = add_row(ui);
+    if let Some((shape, fill)) = background.filter(|_| ui.is_rect_visible(response.rect)) {
+        ui.painter()
+            .set(shape, egui::Shape::rect_filled(response.rect, 0.0, fill));
+    }
+    response
+}
+
 /// A standard text button at control height.
 pub fn button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ui.add(egui::Button::new(label).min_size(egui::vec2(MIN_HIT, CONTROL_HEIGHT)))
@@ -259,7 +279,18 @@ pub fn axis_cell(
     AxisCell { field, scrub }
 }
 
-/// A collapsible section, used for every Inspector component.
+/// An Inspector card holds one component's heading and properties. Its
+/// outline replaces the body indentation, leaving room for narrow fields.
+pub fn inspector_card(ui: &egui::Ui) -> egui::Frame {
+    let palette = colors(ui);
+    egui::Frame::new()
+        .fill(palette.raised)
+        .stroke(egui::Stroke::new(1.0, palette.divider))
+        .corner_radius(RADIUS_CONTROL)
+        .inner_margin(egui::Margin::symmetric(SPACE_S as i8, SPACE_XS as i8))
+}
+
+/// A collapsible subsection within a panel or card.
 pub fn section<R>(
     ui: &mut egui::Ui,
     title: &str,

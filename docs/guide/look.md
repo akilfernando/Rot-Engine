@@ -42,8 +42,11 @@ edit shared properties on a selection of **Point Lights**.
 3. Under **Fog**, choose **Exponential**, then try the **Mist** preset.
    Change **Density** or **Fog Color** to tune the haze.
 4. Under **Post-Processing**, choose **Custom** and try **Cinematic**.
-   You can tune **Anti-Aliasing**, **Tonemapper**, **SSAO**, **Bloom** and
-   color adjustments here.
+   **Cinematic** sets a complete look. **Performance AA** selects FXAA
+   and keeps your current tonemapper, grading, bloom and SSAO. AI apps can
+   read the full `post_process` in `material_inspect`, set `anti_aliasing`
+   to `fxaa`, and send the complete value with the inspected scene guards
+   through `scene_display_set`.
 5. Use the scrollbar or press Tab through the later controls. **Done** stays
    below the form. Select **Done**, then choose **File → Save** to keep the
    display settings.

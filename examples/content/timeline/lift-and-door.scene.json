@@ -801,6 +801,20 @@
                 "camera": "camera-camera",
                 "blend": 0.0
               }
+            ],
+            "animations": [
+              {
+                "time": 1.0,
+                "animator": "model-18ed79ecd0733854-0-animator",
+                "state": "Walk",
+                "crossfade": 0.25
+              },
+              {
+                "time": 4.0,
+                "animator": "model-18ed79ecd0733854-0-animator",
+                "state": "Idle",
+                "crossfade": 0.25
+              }
             ]
           },
           {
@@ -816,8 +830,379 @@
             "source_kind": "asset"
           }
         ]
+      },
+      {
+        "id": "model-18ed79ecd0733854-0",
+        "name": "Walker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            3.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "model-18ed79ecd0733854-0-animator",
+            "enabled": true,
+            "type": "animator",
+            "binding": {
+              "clip": "glb-clip-59967bbad8cbd9f1884bd281c53c99069535c54fe10de78b5169c18da1cc2955",
+              "looping": true,
+              "targets": {
+                "character": "model-18ed79ecd0733854-0-node-0",
+                "character/root": "model-18ed79ecd0733854-0-node-1",
+                "character/root/leg-left": "model-18ed79ecd0733854-0-node-2",
+                "character/root/leg-right": "model-18ed79ecd0733854-0-node-3",
+                "character/root/torso": "model-18ed79ecd0733854-0-node-4",
+                "character/root/torso/antenna": "model-18ed79ecd0733854-0-node-5",
+                "character/root/torso/arm-left": "model-18ed79ecd0733854-0-node-6",
+                "character/root/torso/arm-right": "model-18ed79ecd0733854-0-node-7"
+              }
+            },
+            "state_machine": {
+              "entry_state": "Idle",
+              "states": [
+                {
+                  "name": "Idle",
+                  "clip": "glb-clip-59967bbad8cbd9f1884bd281c53c99069535c54fe10de78b5169c18da1cc2955",
+                  "looping": true
+                },
+                {
+                  "name": "Walk",
+                  "clip": "glb-clip-328dd00a2d2b8fd68beaf3b4259d2fc5f857ac91e1e90b1d4f42b81828363b87",
+                  "looping": true
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "model-18ed79ecd0733854-0-node-0",
+        "name": "character",
+        "enabled": true,
+        "parent": "model-18ed79ecd0733854-0",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "model-18ed79ecd0733854-0-node-1",
+        "name": "root",
+        "enabled": true,
+        "parent": "model-18ed79ecd0733854-0-node-0",
+        "transform": {
+          "translation": [
+            0.0,
+            0.02375,
+            9.0238926e-17
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "model-18ed79ecd0733854-0-node-2",
+        "name": "leg-left",
+        "enabled": true,
+        "parent": "model-18ed79ecd0733854-0-node-1",
+        "transform": {
+          "translation": [
+            0.125,
+            0.17625,
+            -0.02375
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "model-18ed79ecd0733854-0-node-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-a4d1de3fe3d35dbdc1be0274f2ce856f2d58e2288c1f8abe84f2231406ca1903"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "model-18ed79ecd0733854-0-material-0"
+          }
+        ]
+      },
+      {
+        "id": "model-18ed79ecd0733854-0-node-3",
+        "name": "leg-right",
+        "enabled": true,
+        "parent": "model-18ed79ecd0733854-0-node-1",
+        "transform": {
+          "translation": [
+            -0.125,
+            0.17625,
+            -0.023750002
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "model-18ed79ecd0733854-0-node-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-e11987dad087320fc2f7307a2d29ce6998efbb2f93ea096cdd311ea3ad746487"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "model-18ed79ecd0733854-0-material-0"
+          }
+        ]
+      },
+      {
+        "id": "model-18ed79ecd0733854-0-node-4",
+        "name": "torso",
+        "enabled": true,
+        "parent": "model-18ed79ecd0733854-0-node-1",
+        "transform": {
+          "translation": [
+            -1.8047786e-15,
+            0.17625,
+            -0.02375
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "model-18ed79ecd0733854-0-node-4-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-affed48e1df2b67155ecc7d4a2dd519c308c21a8c517aa84b8e7c9fdc410ce08"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "model-18ed79ecd0733854-0-material-0"
+          }
+        ]
+      },
+      {
+        "id": "model-18ed79ecd0733854-0-node-5",
+        "name": "antenna",
+        "enabled": true,
+        "parent": "model-18ed79ecd0733854-0-node-4",
+        "transform": {
+          "translation": [
+            0.0,
+            0.6,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "model-18ed79ecd0733854-0-node-5-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-7be6f7186bbb2740d239498274e90aa4f70da0141a9b708ad81580c831b6b7c1"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "model-18ed79ecd0733854-0-material-0"
+          }
+        ]
+      },
+      {
+        "id": "model-18ed79ecd0733854-0-node-6",
+        "name": "arm-left",
+        "enabled": true,
+        "parent": "model-18ed79ecd0733854-0-node-4",
+        "transform": {
+          "translation": [
+            0.3,
+            0.17500001,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "model-18ed79ecd0733854-0-node-6-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-069ef53a6718c4568cb253b89a68dfa7d5fb4cfc7c6419bd3ea1ac6624f34df5"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "model-18ed79ecd0733854-0-material-0"
+          }
+        ]
+      },
+      {
+        "id": "model-18ed79ecd0733854-0-node-7",
+        "name": "arm-right",
+        "enabled": true,
+        "parent": "model-18ed79ecd0733854-0-node-4",
+        "transform": {
+          "translation": [
+            -0.3,
+            0.1195,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "model-18ed79ecd0733854-0-node-7-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-b231e64220c3095e41645b5c286ba309d8184d4447a30f5e1e0f45db1527a695"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "model-18ed79ecd0733854-0-material-0"
+          }
+        ]
       }
     ],
+    "materials": {
+      "model-18ed79ecd0733854-0-material-0": {
+        "name": "colormap",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-3f8d3f5f35a72a0c8fb35bcaba81675f3bfd2a85191f9407c1f53b4fa3b32441",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 1.0
+        }
+      }
+    },
     "background": [
       0.06,
       0.08,

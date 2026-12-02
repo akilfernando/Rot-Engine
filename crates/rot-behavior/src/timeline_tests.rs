@@ -791,3 +791,165 @@ fn a_failed_tick_takes_back_what_the_timeline_staged() {
     assert_eq!(camera.component_id, "main-camera", "no cut");
     assert_eq!(runtime.tick(), 16);
 }
+
+/// The Animator scene of the animation tests (Idle at x 0, Run at 4, Attack
+/// at 10 for half a second then Idle, Dash at 20; a tick is 0.125 s) with a
+/// two-second Timeline on a director.
+fn dance(
+    entries: &[(f32, &str, f32)],
+    edit: impl FnOnce(&mut Timeline),
+) -> (ComponentScene, Engine) {
+    use rot_scene::timeline::TimelineAnimation;
+    let (mut scene, engine) = crate::animation_tests::build_sm_scene(None, false);
+    let mut timeline = Timeline {
+        duration: 2.0,
+        animations: entries
+            .iter()
+            .map(|&(time, state, crossfade)| TimelineAnimation {
+                time,
+                animator: "rig-anim".into(),
+                state: state.into(),
+                crossfade,
+            })
+            .collect(),
+        ..Timeline::default()
+    };
+    edit(&mut timeline);
+    let mut director = scene.objects[1].clone();
+    (director.id, director.name, director.parent) = ("director".into(), "Director".into(), None);
+    director.components = vec![ComponentInstance {
+        id: "director-timeline".into(),
+        enabled: true,
+        kind: Component::Timeline(timeline),
+    }];
+    scene.objects.push(director);
+    scene.validate().unwrap();
+    (scene, engine)
+}
+
+/// Per tick: the Animator's state and the arm's x.
+fn dance_run(scene: &ComponentScene, engine: &mut Engine, ticks: usize) -> Vec<(String, f32)> {
+    let mut runtime = engine.reset_component(scene, 0).unwrap();
+    (0..ticks)
+        .map(|_| {
+            engine.step(&mut runtime).unwrap();
+            let state = runtime
+                .animator_snapshots()
+                .first()
+                .map_or_else(String::new, |snapshot| snapshot.current_state.clone());
+            (state, runtime.object_translation("arm").unwrap()[0])
+        })
+        .collect()
+}
+
+#[test]
+fn an_animation_entry_starts_its_state_with_a_cross_fade_without_a_script() {
+    // Run at 0.4 s and Dash at 0.5 s are both crossed in tick 4 (0.375 to
+    // 0.5 s): the later wins, and the fade starts from Idle, not from Run.
+    let (scene, mut engine) = dance(&[(0.5, "Dash", 0.5), (0.4, "Run", 0.0)], |_| {});
+    let seen = dance_run(&scene, &mut engine, 12);
+    assert_eq!(seen[3], ("Idle".into(), 0.0), "before its time");
+    assert_eq!(seen[4], ("Dash".into(), 0.0), "starts at 0.5 s, fade at 0");
+    assert!(
+        (seen[5].1 - 5.0).abs() < 1e-4,
+        "a quarter in: {}",
+        seen[5].1
+    );
+    assert!(
+        (seen[6].1 - 10.0).abs() < 1e-4,
+        "halfway from Idle: {}",
+        seen[6].1
+    );
+    assert_eq!(seen[8], ("Dash".into(), 20.0), "the fade is done");
+    assert_eq!(seen[11], ("Dash".into(), 20.0));
+}
+
+#[test]
+fn an_animation_entry_fires_once_per_pass_and_a_seek_skips_it() {
+    let attack = [(0.5, "Attack", 0.0)];
+    // Attack lasts half a second, then the Animator goes back to Idle.
+    let starts = |seen: &[(String, f32)]| -> Vec<usize> {
+        (0..seen.len())
+            .filter(|&tick| seen[tick].0 == "Attack" && (tick == 0 || seen[tick - 1].0 != "Attack"))
+            .collect()
+    };
+    let (once, mut engine) = dance(&attack, |_| {});
+    let seen = dance_run(&once, &mut engine, 40);
+    assert_eq!(starts(&seen), [4], "a one-shot timeline plays it once");
+    assert_eq!(seen[4].1, 10.0);
+    assert_eq!(seen[12].0, "Idle", "and the Animator carries on");
+    let (looping, mut engine) = dance(&attack, |timeline| timeline.looping = true);
+    assert_eq!(
+        starts(&dance_run(&looping, &mut engine, 40)),
+        [4, 20, 36],
+        "once per pass"
+    );
+
+    let (mut seek, mut engine) = dance(&attack, |_| {});
+    script(
+        &mut seek,
+        "director",
+        r#"return { on_update = function(o, p, dt, host)
+            if host.frame() == 2 then host.self:component("Timeline"):set_time(0.75) end
+        end }"#,
+    );
+    let seen = dance_run(&seek, &mut engine, 20);
+    assert!(
+        starts(&seen).is_empty(),
+        "a seek past it skips it: {seen:?}"
+    );
+}
+
+#[test]
+fn a_disabled_animator_and_an_unknown_state_are_skipped() {
+    let (mut off, mut engine) = dance(&[(0.5, "Run", 0.0)], |_| {});
+    off.objects[0].components[0].enabled = false;
+    let seen = dance_run(&off, &mut engine, 8);
+    assert!(
+        seen.iter().all(|(state, x)| state.is_empty() && *x == 0.0),
+        "{seen:?}"
+    );
+
+    let (renamed, mut engine) = dance(&[(0.5, "Sprint", 0.0), (0.75, "Run", 0.0)], |_| {});
+    let seen = dance_run(&renamed, &mut engine, 8);
+    assert_eq!(seen[4].0, "Idle", "a state the Animator lacks is skipped");
+    assert_eq!(
+        seen[6],
+        ("Run".into(), 4.0),
+        "and the next entry still plays"
+    );
+}
+
+#[test]
+fn a_failed_tick_takes_back_an_animation_and_a_script_play_wins() {
+    let (mut failing, mut engine) = dance(&[(0.5, "Run", 0.0)], |_| {});
+    script(
+        &mut failing,
+        "director",
+        r#"return { on_update = function(o, p, dt, host)
+            if host.frame() == 5 then error("boom") end
+        end }"#,
+    );
+    let mut runtime = engine.reset_component(&failing, 0).unwrap();
+    for _ in 0..4 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let error = engine.step(&mut runtime).unwrap_err();
+    assert!(error.message.contains("boom"), "{}", error.message);
+    assert_eq!(runtime.animator_snapshots()[0].current_state, "Idle");
+    assert_eq!(runtime.object_translation("arm").unwrap()[0], 0.0);
+    assert_eq!(runtime.tick(), 4);
+
+    // A script's play in the tick of the entry is applied after it.
+    let (mut chosen, mut engine) = dance(&[(0.5, "Run", 0.5)], |_| {});
+    script(
+        &mut chosen,
+        "rig",
+        r#"return { on_update = function(o, p, dt, host)
+            if host.frame() == 5 then host.self:component("Animator"):play("Dash") end
+        end }"#,
+    );
+    let seen = dance_run(&chosen, &mut engine, 6);
+    assert_eq!(seen[4], ("Dash".into(), 20.0), "the script's state");
+    assert_eq!(seen[5], ("Dash".into(), 20.0));
+}

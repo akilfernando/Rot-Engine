@@ -1,6 +1,7 @@
 //! The Timeline sample runs in a player built from its project files: a
 //! lift and a door move, a script hears the events, and with no script a
-//! lamp switches on, a chime plays and the view cuts between cameras.
+//! lamp switches on, a chime plays, the view cuts between cameras and a
+//! walker switches between two Animator states.
 use super::PlayerApp;
 use rot_scene::component_audio::{AudioCommand, SourceAction};
 use rot_scene::component_scene::{ComponentScene, ScriptFile};
@@ -10,15 +11,7 @@ use std::{fs, path::Path};
 fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/timeline");
     let temp = tempfile::tempdir().unwrap();
-    fs::create_dir(temp.path().join("Assets")).unwrap();
-    for entry in fs::read_dir(example.join("Assets")).unwrap() {
-        let entry = entry.unwrap();
-        fs::copy(
-            entry.path(),
-            temp.path().join("Assets").join(entry.file_name()),
-        )
-        .unwrap();
-    }
+    copy_dir(&example.join("Assets"), &temp.path().join("Assets"));
     let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
     assert!(issues.is_empty(), "{issues:?}");
     let mut scene = ComponentScene::read_json(
@@ -40,14 +33,15 @@ fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
         .collect();
     scene.bake_script_assets(sources).unwrap();
     let dt = rot_behavior::DEFAULT_FIXED_TICK;
-    let app = PlayerApp::from_component_scene(
+    let mut app = PlayerApp::from_component_scene(
         "Timeline".into(),
         Box::new(scene),
-        Default::default(),
-        Default::default(),
+        assets.mesh_snapshots(),
+        assets.texture_snapshots(),
         dt,
     )
     .unwrap();
+    app.set_clips(rot_behavior::decode_clips(&assets.clip_snapshots()).unwrap());
     let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
     runtime.reset().unwrap();
     let y = |runtime: &rot_app::Runtime<PlayerApp>, id: &str| {
@@ -58,6 +52,7 @@ fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
     let mut door = Vec::new();
     let mut signal = Vec::new();
     let (mut lamp, mut camera, mut chimes) = (Vec::new(), Vec::new(), Vec::new());
+    let mut walker = Vec::new();
     for tick in 0..720 {
         runtime.step().unwrap();
         lift.push(y(&runtime, "lift"));
@@ -78,6 +73,12 @@ fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
             c.source_id == "chime-audio" && matches!(c.action, SourceAction::OneShot(_))
         };
         chimes.extend(batch.iter().filter(one_shot).map(|_| tick));
+        let snapshots = game.animator_snapshots();
+        let snapshot = snapshots
+            .iter()
+            .find(|snapshot| snapshot.component_id == WALKER_ANIMATOR)
+            .expect("the walker's Animator is active");
+        walker.push((snapshot.current_state.clone(), snapshot.is_transitioning));
         // The ball rests on the lift all the way up and down: its centre
         // is half the lift's thickness plus its radius above the lift.
         let gap = y(&runtime, "ball") - y(&runtime, "lift");
@@ -134,4 +135,31 @@ fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
         (at(360 + 30), at(360 + 65)),
         ("camera-camera", "close-up-camera")
     );
+    // The walker idles, walks from 1 s with a quarter-second cross-fade and
+    // idles again from 4 s, in both loops.
+    let state = |tick: usize| walker[tick].0.as_str();
+    for start in [0, 360] {
+        assert_eq!(
+            (state(start + 30), state(start + 150), state(start + 300)),
+            ("Idle", "Walk", "Idle"),
+            "loop from tick {start}"
+        );
+        assert!(walker[start + 62].1, "fading into Walk");
+        assert!(!walker[start + 90].1, "the fade is done");
+    }
+}
+
+const WALKER_ANIMATOR: &str = "model-18ed79ecd0733854-0-animator";
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
 }

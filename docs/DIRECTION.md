@@ -14,6 +14,10 @@ An open Rust/Vulkan engine for interactive simulation and visualization, where d
 
 User experience is the primary product pillar. Performance, reliability and openness support that experience. AI automation is an interface to the same coherent engine, not a separate required workflow.
 
+## Rendering and product identity — 2026-12-02
+
+The user wants recognizable quality across games with different art directions. Excellent defaults, low runtime cost, a clear manual workflow and inspectable agent-assisted editing are part of that promise. Across Rot, compare established, adapted and bespoke approaches on the improvement they deliver, their measured cost and the alternatives they displace. Substantial engineering effort is justified when it yields a substantially better product. The [rendering direction](RENDERING.md) records the user's preferences and the coordinator's proposed experiments.
+
 ## Breadth-first development — 2026-11-23
 
 The user directs Rot Engine to build a well-rounded set of creator
