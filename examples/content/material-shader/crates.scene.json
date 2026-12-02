@@ -156,6 +156,86 @@
             "material": "striped-paint"
           }
         ]
+      },
+      {
+        "id": "red-stripes",
+        "name": "Red Stripes Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.2,
+            0.5,
+            -2.4
+          ],
+          "rotation": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            1.5,
+            1.5,
+            1.5
+          ]
+        },
+        "components": [
+          {
+            "id": "red-stripes-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "red-stripes-paint"
+          }
+        ]
+      },
+      {
+        "id": "blue-stripes",
+        "name": "Blue Stripes Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.2,
+            0.5,
+            -2.4
+          ],
+          "rotation": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            1.5,
+            1.5,
+            1.5
+          ]
+        },
+        "components": [
+          {
+            "id": "blue-stripes-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "blue-stripes-paint"
+          }
+        ]
       }
     ],
     "materials": {
@@ -187,6 +267,64 @@
           "roughness": 0.6
         },
         "surface_shader": "// Diagonal warning stripes over the material's own colour, scrolling in Play.\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32) -> vec3<f32> {\n    let band = step(0.5, fract((uv.x + uv.y) * 4.0 + time * 0.5));\n    let dark = base * 0.08;\n    return mix(dark, base, band);\n}\n\n// The bright stripes also give off a warm light that breathes.\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32) -> vec3<f32> {\n    let band = step(0.5, fract((uv.x + uv.y) * 4.0 + time * 0.5));\n    let breath = 0.6 + 0.4 * sin(time * 2.0);\n    return base + vec3(1.2, 0.5, 0.05) * band * breath;\n}\n"
+      },
+      "red-stripes-paint": {
+        "name": "Red Stripes Paint",
+        "tint": [
+          0.85,
+          0.85,
+          0.8
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.6
+        },
+        "surface_shader": "// Stripes in a colour each material sets, over the material's own colour.\n// Paste into a material's Surface Shader, Apply, then set stripe and bands\n// under Shader Parameters. One shader, many materials.\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, stripe: vec3<f32>, bands: f32) -> vec3<f32> {\n    let band = step(0.5, fract((uv.x - uv.y) * bands));\n    return mix(base, stripe, band);\n}\n",
+        "shader_parameters": {
+          "bands": [
+            4.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "stripe": [
+            0.8,
+            0.05,
+            0.03,
+            0.0
+          ]
+        }
+      },
+      "blue-stripes-paint": {
+        "name": "Blue Stripes Paint",
+        "tint": [
+          0.85,
+          0.85,
+          0.8
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.6
+        },
+        "surface_shader": "// Stripes in a colour each material sets, over the material's own colour.\n// Paste into a material's Surface Shader, Apply, then set stripe and bands\n// under Shader Parameters. One shader, many materials.\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, stripe: vec3<f32>, bands: f32) -> vec3<f32> {\n    let band = step(0.5, fract((uv.x - uv.y) * bands));\n    return mix(base, stripe, band);\n}\n",
+        "shader_parameters": {
+          "bands": [
+            7.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "stripe": [
+            0.05,
+            0.2,
+            0.9,
+            0.0
+          ]
+        }
       }
     },
     "display": {

@@ -561,8 +561,23 @@ mod tests {
             .values()
             .filter_map(|material| material.surface_shader.as_deref())
             .collect();
-        assert_eq!(sources.len(), 1, "one crate is striped, one is plain");
-        validate_surface_shader(sources[0]).unwrap();
+        assert_eq!(sources.len(), 3, "three crates are shaded, one is plain");
+        for source in &sources {
+            validate_surface_shader(source).unwrap();
+        }
+        // Two crates share one shader file and differ only by their values.
+        let painted = include_str!("../../../examples/content/material-shader/painted-stripes.wgsl");
+        let [red, blue] = ["red-stripes-paint", "blue-stripes-paint"].map(|id| &scene.materials[id]);
+        assert_eq!(red.surface_shader.as_deref(), Some(painted));
+        assert_eq!(blue.surface_shader.as_deref(), Some(painted));
+        let declared: Vec<_> = surface_shader_parameters(painted)
+            .unwrap()
+            .into_iter()
+            .map(|parameter| parameter.name)
+            .collect();
+        assert_eq!(declared, ["stripe", "bands"]);
+        assert_ne!(parameter_bits(red), parameter_bits(blue));
+        assert_ne!(parameter_bits(red), [0; 16]);
         assert!(matches!(
             scene.display,
             rot_scene::DisplayProfile::SurfaceHdr { .. }

@@ -101,17 +101,31 @@ stripes, checks, gradients or a grid in world space.
    a UV of your own. It returns the Base Color texture there as a
    `vec4<f32>`, before the tint; a material without a texture reads
    white. The [flow sample](../../examples/content/material-shader/flow.wgsl)
-   makes a texture flow like water.
+   makes a texture flow like water. The other maps read the same way:
+   `roughness_texture`, `metallic_texture`, `emissive_texture` and
+   `occlusion_texture` return a `vec4<f32>` (single-channel maps in `.r`),
+   white when the slot is empty. `normal_texture(uv)` returns the decoded
+   tangent-space normal as a `vec3<f32>`, before **Normal Scale**, and
+   `vec3(0, 0, 1)` without a map.
 8. To make the surface move, add a fourth argument, `time: f32`. It is the
    seconds of Play, the same clock scripts read with `host.time()`: it
    pauses with **Pause** and is 0 while you edit. To see the motion without
    pressing **Play**, tick **Animate Materials** in the Scene view's
    **View Presets** menu. It is off again the next time you open the
    editor.
+9. To reuse one shader with different values, add arguments after
+   `world` (and `time`): `fn surface(base: vec3<f32>, uv: vec2<f32>,
+   world: vec3<f32>, stripe: vec3<f32>, bands: f32)`. Each is a named
+   parameter of type `f32`, `vec2<f32>`, `vec3<f32>` or `vec4<f32>`, up to
+   four per shader; a name used in two functions has one type. After
+   **Compile and Apply**, **Shader Parameters** under the source shows a
+   row for each: a colour picker for `vec3<f32>`, numbers for the others.
+   Changing a value does not recompile. A parameter without a value is 0,
+   and a value the shader no longer declares is kept.
 
 The rules are those of the screen color shader: one straight-line
 `surface` function of `let` statements and a `return`, at most 8 KiB.
-It may call `base_texture` and nothing else. It cannot change transparency or shape, so shadows and cutouts
+It may call the map functions above and nothing else. It cannot change transparency or shape, so shadows and cutouts
 stay correct. It shows with the **Surface HDR** display; Legacy SDR draws
 the plain material. A new function compiles in the background: for a
 moment the material shows without it, then switches.
@@ -119,6 +133,9 @@ moment the material shows without it, then switches.
 Open the [material shader sample](../../examples/content/material-shader/crates.scene.json)
 for a crate whose stripes scroll and glow in Play beside a plain one. Its source is also in
 [stripes.wgsl](../../examples/content/material-shader/stripes.wgsl).
+Behind them, two crates share
+[painted-stripes.wgsl](../../examples/content/material-shader/painted-stripes.wgsl)
+with red and blue stripe colours and different band counts.
 
 ## Make a surface glow
 

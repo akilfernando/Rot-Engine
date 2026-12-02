@@ -91,10 +91,19 @@ returns the light the surface gives off, and values above 1 glow.
 and return an `f32`. `fn normal` has the arguments of `fn surface`; its
 `base` is the world-space shading normal and it returns the normal to
 light with. Any function may call `base_texture(uv)`, which returns the
-material's Base Color texture at that UV as a `vec4<f32>`; no other call
-is allowed. A source that fails is
+material's Base Color texture at that UV as a `vec4<f32>`, and the
+matching `roughness_texture`, `metallic_texture`, `emissive_texture`,
+`occlusion_texture` and `normal_texture` (a decoded `vec3<f32>`); no other
+call is allowed. A source that fails is
 refused with `invalid_shader` and the compiler's message, and nothing
 changes.
+
+Arguments after `world` and `time` are named parameters (`f32` to
+`vec4<f32>`, up to four). `material_inspect` lists them per material in
+`shader_parameters_declared` with their types. Set values with
+`shader_parameters` in `scene_material_set`, for example
+`{"stripe": [0.8, 0.05, 0.03], "bands": 4}`; omitted keeps them, null
+clears them. Changing a value never recompiles the shader.
 
 ## Debug a script with an AI app
 
