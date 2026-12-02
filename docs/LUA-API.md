@@ -363,7 +363,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Water`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -528,6 +528,24 @@ read the state at callback start.
 | `SpriteRenderer:play()` | Play the Animation. It resumes inside First Frame to Last Frame, or starts over from First Frame, including after a one-shot finished. Without an Animation it does nothing. |
 | `SpriteRenderer:stop()` | Stop on the current cell. |
 | `SpriteRenderer:set_flip(x, y)` | Mirror the sprite left to right and top to bottom, replacing Flip X and Flip Y. |
+
+### Water
+
+Use `host.find("pond"):component("Water")`, or pass its component ID as
+the second argument. The fields read the authored values.
+
+| Signature | Behavior |
+| --- | --- |
+| `Water:height_at(x, z)` | The world height of the surface at world `x`, `z` now: the object's height plus the waves the shader draws at `host.time()`, within **Wave Height** of it. Set an object's height to it to float the object. |
+| `Water.size` | `{x, z}` in scene units, before the object's scale. |
+| `Water.color` | Crest colour, `{r, g, b}` in `[0, 1]`. |
+| `Water.deep_color` | Trough colour, `{r, g, b}` in `[0, 1]`. |
+| `Water.opacity` | `[0, 1]`. |
+| `Water.smoothness` | `[0, 1]`. |
+| `Water.wave_height` | Scene units the waves rise and fall. |
+| `Water.wave_length` | Scene units from crest to crest of the longest wave. |
+| `Water.wave_speed` | Scene units per second. |
+| `Water.direction` | Degrees the waves travel: 0 is +X, 90 is +Z. |
 
 ### UI Text and Image
 

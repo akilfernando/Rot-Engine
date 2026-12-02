@@ -30,6 +30,8 @@ pub mod profiler;
 mod render_views_probe;
 #[cfg(test)]
 mod sprite_probe;
+#[cfg(test)]
+mod water_shader_tests;
 pub use primitives::{builtin_cube, builtin_mesh};
 #[cfg(test)]
 mod material_probe;

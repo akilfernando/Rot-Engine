@@ -1,0 +1,448 @@
+//! A water surface: a flat sheet whose ripples, colour and glint are in
+//! its shading. The waves are three directional sines built from one
+//! length, speed and direction; [`Water::height_at`] evaluates the same
+//! waves for scripts that float objects on them.
+use crate::component_scene::{Component, ComponentInstance};
+use crate::{AlphaMode, MaterialResponse, OpaqueMaterial, SceneError};
+use glam::{DMat4, DVec3};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::{Arc, LazyLock};
+
+/// Draws a water surface over the object's XZ plane, centred on it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Water {
+    /// Width along X and depth along Z in scene units, before the object's scale.
+    pub size: [f32; 2],
+    /// The colour of the wave crests, linear RGB.
+    pub color: [f32; 3],
+    /// The colour the troughs mix toward, linear RGB.
+    pub deep_color: [f32; 3],
+    /// 0 is invisible, 1 hides what is below.
+    pub opacity: f32,
+    /// 1 is a mirror-like surface with a small, sharp sun glint.
+    pub smoothness: f32,
+    /// How far the waves rise and fall from the surface, in scene units.
+    pub wave_height: f32,
+    /// Crest to crest of the longest wave, in scene units.
+    pub wave_length: f32,
+    /// How fast the longest wave travels, in scene units per second.
+    pub wave_speed: f32,
+    /// Which way the waves travel, in degrees: 0 is +X, 90 is +Z.
+    pub direction: f32,
+}
+
+impl Default for Water {
+    fn default() -> Self {
+        Self {
+            size: [20.0, 20.0],
+            color: [0.06, 0.30, 0.36],
+            deep_color: [0.01, 0.06, 0.12],
+            opacity: 0.8,
+            smoothness: 0.9,
+            wave_height: 0.15,
+            wave_length: 4.0,
+            wave_speed: 1.0,
+            direction: 0.0,
+        }
+    }
+}
+
+/// One of the three waves, relative to the authored length, height,
+/// speed and direction. The WGSL source below spells the same numbers.
+struct Wave {
+    /// Radians added to the direction.
+    turn: f32,
+    /// Fraction of the wave length.
+    length: f32,
+    /// Fraction of the wave height. The three sum to 1, so the surface
+    /// stays within the wave height of its rest level.
+    height: f32,
+    /// Fraction of the wave speed. Shorter waves travel slower, as on
+    /// deep water, where speed goes with the square root of the length.
+    speed: f32,
+    /// Radians, so the crests do not all line up at the origin.
+    phase: f32,
+}
+
+const WAVES: [Wave; 3] = [
+    Wave {
+        turn: 0.0,
+        length: 1.0,
+        height: 0.5,
+        speed: 1.0,
+        phase: 0.0,
+    },
+    Wave {
+        turn: 0.6,
+        length: 0.61,
+        height: 0.3,
+        speed: 0.78,
+        phase: 1.3,
+    },
+    Wave {
+        turn: -0.9,
+        length: 0.37,
+        height: 0.2,
+        speed: 0.61,
+        phase: 4.1,
+    },
+];
+
+/// The shortest wave length the shader divides by.
+const MIN_WAVE_LENGTH: f32 = 0.001;
+
+/// The engine's own material shader for every water surface. Values come
+/// from two parameters: `deep`, the trough colour, and `waves`: height,
+/// length, speed and direction in radians. It is checked by the same
+/// rules as a creator's shader, in `rot-render`'s water tests.
+pub const WATER_SHADER: &str = "// Rot Engine water: three directional sine waves from one length, speed and direction.
+// waves: x height, y length, z speed, w direction in radians.
+fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, deep: vec3<f32>, waves: vec4<f32>) -> vec3<f32> {
+    let k = 6.2831855 / max(waves.y * vec3<f32>(1.0, 0.61, 0.37), vec3<f32>(0.001));
+    let d0 = vec2<f32>(cos(waves.w), sin(waves.w));
+    let d1 = vec2<f32>(cos(waves.w + 0.6), sin(waves.w + 0.6));
+    let d2 = vec2<f32>(cos(waves.w - 0.9), sin(waves.w - 0.9));
+    let along = vec3<f32>(dot(d0, world.xz), dot(d1, world.xz), dot(d2, world.xz));
+    let phase = k * (along - waves.z * vec3<f32>(1.0, 0.78, 0.61) * time) + vec3<f32>(0.0, 1.3, 4.1);
+    let height = dot(waves.x * vec3<f32>(0.5, 0.3, 0.2), sin(phase));
+    let trough = clamp(0.5 - 0.5 * height / max(waves.x, 0.0001), 0.0, 1.0);
+    return mix(base, deep, trough);
+}
+fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, waves: vec4<f32>) -> vec3<f32> {
+    let k = 6.2831855 / max(waves.y * vec3<f32>(1.0, 0.61, 0.37), vec3<f32>(0.001));
+    let d0 = vec2<f32>(cos(waves.w), sin(waves.w));
+    let d1 = vec2<f32>(cos(waves.w + 0.6), sin(waves.w + 0.6));
+    let d2 = vec2<f32>(cos(waves.w - 0.9), sin(waves.w - 0.9));
+    let along = vec3<f32>(dot(d0, world.xz), dot(d1, world.xz), dot(d2, world.xz));
+    let phase = k * (along - waves.z * vec3<f32>(1.0, 0.78, 0.61) * time) + vec3<f32>(0.0, 1.3, 4.1);
+    let slope = waves.x * vec3<f32>(0.5, 0.3, 0.2) * k * cos(phase);
+    let rise = d0 * slope.x + d1 * slope.y + d2 * slope.z;
+    return base - vec3<f32>(rise.x, 0.0, rise.y);
+}
+";
+
+/// One shared source, so every water surface compiles one shader.
+static SHADER: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(WATER_SHADER));
+
+impl Water {
+    /// Largest side of a water surface, in scene units.
+    pub const MAX_SIZE: f32 = 100_000.0;
+    pub const MAX_WAVE_HEIGHT: f32 = 100.0;
+    pub const MIN_WAVE_LENGTH: f32 = 0.1;
+    pub const MAX_WAVE_LENGTH: f32 = 10_000.0;
+    pub const MAX_WAVE_SPEED: f32 = 1_000.0;
+    pub const MAX_DIRECTION: f32 = 360.0;
+
+    pub fn validate(&self, id: &str) -> Result<(), SceneError> {
+        let invalid = |field| SceneError::Invalid(format!("Water {id} has invalid {field}."));
+        let unit = |value: &f32| (0.0..=1.0).contains(value);
+        if !self
+            .size
+            .iter()
+            .all(|side| *side > 0.0 && *side <= Self::MAX_SIZE)
+        {
+            return Err(invalid("size"));
+        }
+        if !self.color.iter().all(unit) {
+            return Err(invalid("color"));
+        }
+        if !self.deep_color.iter().all(unit) {
+            return Err(invalid("deep_color"));
+        }
+        if !unit(&self.opacity) {
+            return Err(invalid("opacity"));
+        }
+        if !unit(&self.smoothness) {
+            return Err(invalid("smoothness"));
+        }
+        if !(0.0..=Self::MAX_WAVE_HEIGHT).contains(&self.wave_height) {
+            return Err(invalid("wave_height"));
+        }
+        if !(Self::MIN_WAVE_LENGTH..=Self::MAX_WAVE_LENGTH).contains(&self.wave_length) {
+            return Err(invalid("wave_length"));
+        }
+        if !(0.0..=Self::MAX_WAVE_SPEED).contains(&self.wave_speed) {
+            return Err(invalid("wave_speed"));
+        }
+        if !(-Self::MAX_DIRECTION..=Self::MAX_DIRECTION).contains(&self.direction) {
+            return Err(invalid("direction"));
+        }
+        Ok(())
+    }
+
+    /// The ID its material takes in a draw plan.
+    pub fn material_id(component_id: &str) -> String {
+        format!("water.{component_id}")
+    }
+
+    /// The `waves` parameter: height, length, speed, direction in radians.
+    pub fn wave_parameter(&self) -> [f32; 4] {
+        [
+            self.wave_height,
+            self.wave_length,
+            self.wave_speed,
+            self.direction.to_radians(),
+        ]
+    }
+
+    /// Lit and blended, smooth, with the shared water shader. Every value
+    /// travels as a parameter, so changing one does not recompile.
+    pub fn material(&self) -> OpaqueMaterial {
+        let [r, g, b] = self.deep_color;
+        OpaqueMaterial {
+            tint: self.color,
+            opacity: self.opacity,
+            alpha_mode: AlphaMode::Blend,
+            response: MaterialResponse::Dielectric {
+                roughness: (1.0 - self.smoothness).clamp(0.08, 1.0),
+            },
+            surface_shader: Some(Arc::clone(&SHADER)),
+            shader_parameters: BTreeMap::from([
+                ("deep".to_owned(), [r, g, b, 0.0]),
+                ("waves".to_owned(), self.wave_parameter()),
+            ]),
+            ..OpaqueMaterial::default()
+        }
+    }
+
+    /// Takes the built-in Plane, 10 by 10 in XZ, to this surface's size.
+    pub fn plane_matrix(&self) -> DMat4 {
+        let [width, depth] = self.size.map(|side| f64::from(side) / 10.0);
+        DMat4::from_scale(DVec3::new(width, 1.0, depth))
+    }
+
+    /// How far the waves lift the surface above its rest level at world
+    /// `x`, `z` after `time` seconds of Play: within `±wave_height`. The
+    /// shader draws the same waves.
+    pub fn height_at(&self, x: f32, z: f32, time: f32) -> f32 {
+        let [height, length, speed, direction] = self.wave_parameter();
+        let mut sum = 0.0;
+        for wave in &WAVES {
+            let (sin, cos) = (direction + wave.turn).sin_cos();
+            let k = std::f32::consts::TAU / (length * wave.length).max(MIN_WAVE_LENGTH);
+            let along = cos * x + sin * z;
+            let phase = k * (along - speed * wave.speed * time) + wave.phase;
+            sum += height * wave.height * phase.sin();
+        }
+        sum
+    }
+}
+
+/// One Water per object, and not beside a Mesh Renderer or a Sprite
+/// Renderer, which would draw in the same place.
+pub(crate) fn validate_water(
+    object_id: &str,
+    components: &[ComponentInstance],
+) -> Result<(), SceneError> {
+    let mut count = 0;
+    for component in components {
+        if let Component::Water(water) = &component.kind {
+            water.validate(&component.id)?;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return Ok(());
+    }
+    if count > 1 {
+        return Err(SceneError::Invalid(format!(
+            "object {object_id} cannot have more than one Water component"
+        )));
+    }
+    if components.iter().any(|component| {
+        matches!(
+            component.kind,
+            Component::MeshRenderer { .. } | Component::SpriteRenderer(_)
+        )
+    }) {
+        return Err(SceneError::Invalid(format!(
+            "object {object_id} cannot combine Water with a Mesh Renderer or Sprite Renderer"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn water_round_trips_and_is_bounded() {
+        let water = Water {
+            size: [8.0, 30.0],
+            color: [0.1, 0.4, 0.5],
+            deep_color: [0.0, 0.1, 0.2],
+            opacity: 0.6,
+            smoothness: 0.7,
+            wave_height: 0.3,
+            wave_length: 6.0,
+            wave_speed: 2.0,
+            direction: 45.0,
+        };
+        water.validate("w").unwrap();
+        let wire = serde_json::to_value(&water).unwrap();
+        assert_eq!(serde_json::from_value::<Water>(wire).unwrap(), water);
+        let empty: Water = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty, Water::default());
+        empty.validate("w").unwrap();
+        assert!(serde_json::from_str::<Water>(r#"{"foam":1}"#).is_err());
+        let reject = |field: &str, change: fn(&mut Water)| {
+            let mut water = Water::default();
+            change(&mut water);
+            let error = water.validate("pond-water").unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("pond-water has invalid {field}.")),
+                "{field}: {error}"
+            );
+        };
+        reject("size", |w| w.size = [0.0, 1.0]);
+        reject("size", |w| w.size = [1.0, 100_001.0]);
+        reject("size", |w| w.size = [f32::NAN, 1.0]);
+        reject("color", |w| w.color[1] = 1.5);
+        reject("deep_color", |w| w.deep_color[2] = -0.1);
+        reject("opacity", |w| w.opacity = f32::NAN);
+        reject("smoothness", |w| w.smoothness = 2.0);
+        reject("wave_height", |w| w.wave_height = -0.1);
+        reject("wave_length", |w| w.wave_length = 0.0);
+        reject("wave_speed", |w| w.wave_speed = f32::INFINITY);
+        reject("direction", |w| w.direction = 400.0);
+    }
+
+    #[test]
+    fn its_material_is_lit_blended_and_shares_one_shader() {
+        let water = Water {
+            opacity: 0.6,
+            smoothness: 0.75,
+            direction: 90.0,
+            ..Water::default()
+        };
+        let material = water.material();
+        assert_eq!(material.alpha_mode, AlphaMode::Blend);
+        assert_eq!(material.opacity, 0.6);
+        assert_eq!(material.tint, water.color);
+        assert_eq!(
+            material.response,
+            MaterialResponse::Dielectric { roughness: 0.25 }
+        );
+        let mirror = Water {
+            smoothness: 1.0,
+            ..Water::default()
+        };
+        assert_eq!(
+            mirror.material().response,
+            MaterialResponse::Dielectric { roughness: 0.08 },
+            "the shader's roughness floor"
+        );
+        let waves = material.shader_parameters["waves"];
+        assert_eq!(waves[..3], [0.15, 4.0, 1.0]);
+        assert!((waves[3] - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert_eq!(material.shader_parameters["deep"], [0.01, 0.06, 0.12, 0.0]);
+        let other = Water::default().material();
+        assert!(
+            Arc::ptr_eq(
+                material.surface_shader.as_ref().unwrap(),
+                other.surface_shader.as_ref().unwrap()
+            ),
+            "one source for every water"
+        );
+        assert!(WATER_SHADER.len() <= crate::MAX_SURFACE_SHADER_BYTES);
+        assert_eq!(Water::material_id("pond-water"), "water.pond-water");
+    }
+
+    #[test]
+    fn the_shader_spells_the_wave_table() {
+        // Guards the numbers; `rot-render` evaluates the WGSL itself
+        // against `height_at`.
+        let vector = |values: [f32; 3]| {
+            let [a, b, c] = values.map(|value| format!("{value:?}"));
+            format!("vec3<f32>({a}, {b}, {c})")
+        };
+        for (what, values) in [
+            ("length", WAVES.map(|wave| wave.length)),
+            ("height", WAVES.map(|wave| wave.height)),
+            ("speed", WAVES.map(|wave| wave.speed)),
+            ("phase", WAVES.map(|wave| wave.phase)),
+        ] {
+            let spelled = vector(values);
+            assert!(WATER_SHADER.contains(&spelled), "{what}: {spelled}");
+        }
+        assert!(WATER_SHADER.contains("waves.w + 0.6") && WATER_SHADER.contains("waves.w - 0.9"));
+        assert_eq!(WAVES.map(|wave| wave.turn), [0.0, 0.6, -0.9]);
+        assert!(WATER_SHADER.contains(&format!("{MIN_WAVE_LENGTH:?}")));
+        let total: f32 = WAVES.iter().map(|wave| wave.height).sum();
+        assert!((total - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn height_at_stays_within_the_wave_height_and_moves() {
+        let water = Water {
+            direction: 30.0,
+            ..Water::default()
+        };
+        let mut highest = f32::MIN;
+        let mut lowest = f32::MAX;
+        for step in 0..2_000 {
+            let t = step as f32 * 0.05;
+            let h = water.height_at(1.5, -2.0, t);
+            assert!(h.abs() <= water.wave_height + 1e-6, "{h} at {t}");
+            highest = highest.max(h);
+            lowest = lowest.min(h);
+        }
+        assert!(highest - lowest > water.wave_height, "it rises and falls");
+        let calm = Water {
+            wave_height: 0.0,
+            ..water
+        };
+        assert_eq!(calm.height_at(1.5, -2.0, 3.0), 0.0);
+        let still = Water {
+            wave_speed: 0.0,
+            ..Water::default()
+        };
+        assert_eq!(
+            still.height_at(3.0, 4.0, 0.0),
+            still.height_at(3.0, 4.0, 9.0)
+        );
+    }
+
+    #[test]
+    fn the_plane_takes_the_size_in_xz() {
+        let water = Water {
+            size: [8.0, 30.0],
+            ..Water::default()
+        };
+        let corner = water
+            .plane_matrix()
+            .transform_point3(DVec3::new(5.0, 0.0, 5.0));
+        assert!((corner - DVec3::new(4.0, 0.0, 15.0)).length() < 1e-12);
+        assert!(water.plane_matrix().determinant() > 0.0);
+    }
+
+    #[test]
+    fn one_water_per_object_and_not_beside_a_renderer() {
+        let instance = |id: &str, kind| ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind,
+        };
+        let water = || instance("w", Component::Water(Water::default()));
+        validate_water("pond", &[water()]).unwrap();
+        let two = validate_water(
+            "pond",
+            &[water(), instance("w2", Component::Water(Water::default()))],
+        );
+        assert!(two.unwrap_err().to_string().contains("more than one Water"));
+        let sprite = validate_water(
+            "pond",
+            &[
+                water(),
+                instance("s", Component::SpriteRenderer(Default::default())),
+            ],
+        );
+        assert!(sprite.unwrap_err().to_string().contains("cannot combine"));
+        let mut bad = Water::default();
+        bad.opacity = 3.0;
+        assert!(validate_water("pond", &[instance("w", Component::Water(bad))]).is_err());
+    }
+}

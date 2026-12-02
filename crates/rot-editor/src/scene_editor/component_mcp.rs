@@ -2527,6 +2527,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::AudioListener => "audio_listener",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
+        Component::Water(_) => "water",
         Component::UiCanvas(_) => "ui_canvas",
         Component::UiRect(_) => "ui_rect",
         Component::UiText(_) => "ui_text",
