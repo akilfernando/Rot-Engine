@@ -136,6 +136,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "asset_refresh",
     "scene_mesh",
     "terrain_create",
+    "terrain_sculpt",
 ];
 
 static GENERATION: AtomicU64 = AtomicU64::new(1);

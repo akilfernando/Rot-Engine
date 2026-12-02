@@ -38,6 +38,66 @@ pub(in crate::scene_editor) fn supported(op: &str) -> bool {
 pub(super) struct TerrainReply {
     token: String,
     commit: CommitLease,
+    /// The asset and file a `terrain_sculpt` changed.
+    sculpted: Option<(String, std::path::PathBuf)>,
+}
+
+/// The asset and brush of a `terrain_sculpt` request.
+#[cfg(target_os = "linux")]
+fn sculpt_request(args: &Value) -> Result<(String, rot_assets::TerrainBrush), (String, String)> {
+    let invalid = |message: &str| ("invalid_arguments".to_owned(), message.to_owned());
+    const REQUIRED: [&str; 8] = [
+        "expected_session_token",
+        "expected_revision",
+        "expected_asset_revision",
+        "asset_id",
+        "mode",
+        "center",
+        "radius",
+        "strength",
+    ];
+    let map = args
+        .as_object()
+        .ok_or_else(|| invalid("Expected object arguments"))?;
+    if REQUIRED.iter().any(|key| !map.contains_key(*key))
+        || map
+            .keys()
+            .any(|key| !REQUIRED.contains(&key.as_str()) && key != "height")
+    {
+        return Err(invalid("Unknown or missing argument"));
+    }
+    let number = |value: &Value| value.as_f64().map(|number| number as f32);
+    let asset = map["asset_id"]
+        .as_str()
+        .filter(|id| !id.is_empty() && id.len() <= 128)
+        .ok_or_else(|| invalid("asset_id must name a terrain mesh asset"))?;
+    let mode = map["mode"]
+        .as_str()
+        .and_then(rot_assets::TerrainBrushMode::from_name)
+        .ok_or_else(|| invalid("mode must be raise, lower, smooth or flatten"))?;
+    let center = map["center"]
+        .as_array()
+        .filter(|center| center.len() == 2)
+        .and_then(|center| Some([number(&center[0])?, number(&center[1])?]))
+        .ok_or_else(|| invalid("center must be [x, z] in the terrain's own space"))?;
+    let height = match map.get("height") {
+        Some(value) => number(value).ok_or_else(|| invalid("height must be a number"))?,
+        None if mode == rot_assets::TerrainBrushMode::Flatten => {
+            return Err(invalid("flatten needs a height"))
+        }
+        None => 0.0,
+    };
+    let brush = rot_assets::TerrainBrush {
+        mode,
+        center,
+        radius: number(&map["radius"]).ok_or_else(|| invalid("radius must be a number"))?,
+        strength: number(&map["strength"]).ok_or_else(|| invalid("strength must be a number"))?,
+        height,
+    };
+    brush
+        .validate()
+        .map_err(|error| invalid(&error.to_string()))?;
+    Ok((asset.to_owned(), brush))
 }
 
 /// The image and settings of a `terrain_create` request.
@@ -183,18 +243,36 @@ impl ComponentWorkspace {
         }
     }
 
-    /// `terrain_create`: queue the same asset job as the editor's Create
-    /// Terrain and answer once the new file has imported.
+    /// The `.terrain` source behind a mesh asset.
     #[cfg(target_os = "linux")]
-    pub(in crate::scene_editor) fn dispatch_terrain_create(
+    pub(super) fn terrain_source(&self, asset: &str) -> Option<std::path::PathBuf> {
+        self.assets
+            .as_ref()?
+            .asset_info(asset)
+            .filter(|info| {
+                info.kind == rot_assets::AssetKind::Mesh && info.source.ends_with(".terrain")
+            })
+            .map(|info| info.source.as_str().into())
+    }
+
+    /// `terrain_create` and `terrain_sculpt`: queue the same asset job as the
+    /// editor's own command and answer once the file has imported.
+    #[cfg(target_os = "linux")]
+    pub(in crate::scene_editor) fn dispatch_terrain_job(
         &mut self,
         token: &str,
         args: &Value,
         lease: RequestLease,
+        sculpt: bool,
     ) {
+        use crate::scene_editor::project_assets::FileAction;
         let failed = |code: &str, message: &str| (code.to_owned(), message.to_owned());
         let prepared = (|| {
-            let (image, settings) = terrain_request(args)?;
+            let (create, stamp) = if sculpt {
+                (None, Some(sculpt_request(args)?))
+            } else {
+                (Some(terrain_request(args)?), None)
+            };
             if args["expected_session_token"].as_str() != Some(token) {
                 return Err(failed("stale_session", "Inspect the open scene again."));
             }
@@ -231,9 +309,31 @@ impl ComponentWorkspace {
                     "Wait for the project assets to load.",
                 ));
             }
-            Ok((image, settings, store.state_identity()))
+            let catalog = store.state_identity();
+            match (create, stamp) {
+                (Some((image, settings)), _) => {
+                    Ok((FileAction::CreateTerrain { image, settings }, None, catalog))
+                }
+                (None, Some((asset, brush))) => {
+                    let source = self.terrain_source(&asset).ok_or_else(|| {
+                        failed(
+                            "invalid_arguments",
+                            "asset_id must name a mesh asset made from a .terrain file",
+                        )
+                    })?;
+                    Ok((
+                        FileAction::SculptTerrain {
+                            source: source.clone(),
+                            brush,
+                        },
+                        Some((asset, source)),
+                        catalog,
+                    ))
+                }
+                (None, None) => unreachable!("one request was parsed"),
+            }
         })();
-        let (image, settings, catalog) = match prepared {
+        let (action, sculpted, catalog) = match prepared {
             Ok(prepared) => prepared,
             Err(failure) => {
                 lease.respond(self.ai_response(token, Err(failure)));
@@ -244,8 +344,6 @@ impl ComponentWorkspace {
         let Ok(commit) = lease.try_commit() else {
             return;
         };
-        let action =
-            crate::scene_editor::project_assets::FileAction::CreateTerrain { image, settings };
         let queued = self
             .asset_watcher
             .as_ref()
@@ -258,6 +356,7 @@ impl ComponentWorkspace {
                 self.terrain_reply = Some(TerrainReply {
                     token: token.into(),
                     commit,
+                    sculpted,
                 });
             }
             Err(error) => {
@@ -273,10 +372,15 @@ impl ComponentWorkspace {
         errors: &[String],
         created: Option<(String, std::path::PathBuf)>,
     ) {
-        let Some(TerrainReply { token, commit }) = self.terrain_reply.take() else {
+        let Some(TerrainReply {
+            token,
+            commit,
+            sculpted,
+        }) = self.terrain_reply.take()
+        else {
             return;
         };
-        let reply = match (errors.first(), created) {
+        let reply = match (errors.first(), created.or(sculpted)) {
             (None, Some((id, source))) => Ok(json!({
                 "asset_id": id,
                 "source": source.to_string_lossy(),
@@ -288,7 +392,7 @@ impl ComponentWorkspace {
             (Some(error), _) => Err(("asset_error".to_owned(), error.clone())),
             (None, None) => Err((
                 "asset_error".to_owned(),
-                "The terrain file was not created.".to_owned(),
+                "The terrain file was not written.".to_owned(),
             )),
         };
         commit.complete(self.ai_response(&token, reply));
@@ -733,7 +837,7 @@ mod tests {
             edit(&mut args);
             let (lease, mut reply, _authority) =
                 crate::bridge::owned_test_lease_from_app(limit(), Some("codex-mcp-client"));
-            editor.dispatch_terrain_create("test-token", &args, lease);
+            editor.dispatch_terrain_job("test-token", &args, lease, false);
             let deadline = limit();
             loop {
                 if let Some(answer) = reply() {
@@ -894,6 +998,85 @@ mod tests {
                 .unwrap(),
             terrain
         );
+
+        // terrain_sculpt lowers the high corner; the object's mesh follows.
+        let sculpt = |editor: &mut ComponentWorkspace, edit: &dyn Fn(&mut Value)| {
+            let mut args = json!({
+                "expected_session_token":"test-token",
+                "expected_revision":editor.session.revision().to_string(),
+                "expected_asset_revision":editor.assets.as_ref().unwrap().revision().to_string(),
+                "asset_id":id, "mode":"lower", "center":[16, -8], "radius":4, "strength":2,
+            });
+            edit(&mut args);
+            let (lease, mut reply, _authority) =
+                crate::bridge::owned_test_lease_from_app(limit(), Some("codex-mcp-client"));
+            editor.dispatch_terrain_job("test-token", &args, lease, true);
+            let deadline = limit();
+            loop {
+                if let Some(answer) = reply() {
+                    break answer;
+                }
+                assert!(Instant::now() < deadline, "terrain_sculpt never answered");
+                editor.asset_import_frame(&ctx, false);
+                editor.poll_assets(&ctx);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let file = || fs::read(root.join("Assets/Hills.terrain")).unwrap();
+        let before = file();
+        for (edit, code) in [
+            (
+                Box::new(|args: &mut Value| args["asset_id"] = json!("nothing"))
+                    as Box<dyn Fn(&mut Value)>,
+                "invalid_arguments",
+            ),
+            (
+                Box::new(|args: &mut Value| args["mode"] = json!("dig")),
+                "invalid_arguments",
+            ),
+            (
+                Box::new(|args: &mut Value| args["mode"] = json!("flatten")),
+                "invalid_arguments",
+            ),
+            (
+                Box::new(|args: &mut Value| args["strength"] = json!(0)),
+                "invalid_arguments",
+            ),
+            (
+                Box::new(|args: &mut Value| args["expected_asset_revision"] = json!("99")),
+                "stale_asset_revision",
+            ),
+            (
+                Box::new(|args: &mut Value| args["center"] = json!([500, 0])),
+                "asset_error",
+            ),
+        ] {
+            let refused = sculpt(&mut editor, &*edit);
+            assert_eq!(refused["ok"], false, "{code}: {refused}");
+            assert_eq!(refused["error"]["code"], code, "{refused}");
+            assert_eq!(file(), before, "{code} changed the file");
+        }
+        let lowered = sculpt(&mut editor, &|_| {});
+        assert_eq!(lowered["ok"], true, "{lowered}");
+        assert_eq!(lowered["result"]["asset_id"], id, "{lowered}");
+        assert_eq!(lowered["result"]["source"], "Assets/Hills.terrain");
+        let store = editor.assets.as_ref().unwrap();
+        assert_eq!(
+            lowered["result"]["asset_revision"],
+            store.revision().to_string()
+        );
+        let after = rot_assets::Terrain::parse(&file()).unwrap();
+        assert!(
+            (after.height_at(4, 0) - 3.0).abs() < 1e-3,
+            "{}",
+            after.height_at(4, 0)
+        );
+        let changed = (0..20)
+            .filter(|&i| after.heights[i] != terrain.heights[i])
+            .count();
+        assert_eq!(changed, 1, "only the sample under the brush moved");
+        let corner = store.mesh_snapshots()[id].vertices[4].position;
+        assert!((corner[1] - 3.0).abs() < 1e-3, "{corner:?}");
     }
 
     #[test]

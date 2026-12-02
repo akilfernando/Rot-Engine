@@ -53,7 +53,10 @@ pub use project_files::{
     verify_project_prefab, watched_project_source, MaterialFile, PrefabFile, ProjectFileIssue,
     MATERIAL_EXTENSION, MAX_PROJECT_SIDECAR_BYTES,
 };
-pub use terrain::{Terrain, MAX_TERRAIN_SAMPLES, TERRAIN_EXTENT};
+pub use terrain::{
+    publish_project_terrain, read_project_terrain, Terrain, TerrainBrush, TerrainBrushMode,
+    MAX_TERRAIN_SAMPLES, TERRAIN_EXTENT,
+};
 pub use texture::cooked as cooked_texture;
 pub use texture::{
     decode_png, decode_png_with_role, decode_texture_source, display_rgba8, validate_texture,

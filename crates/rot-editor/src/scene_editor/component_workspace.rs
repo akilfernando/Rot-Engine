@@ -1053,7 +1053,7 @@ impl ComponentWorkspace {
                 }) => {
                     self.asset_import = None;
                     if self.terrain_reply.is_some() {
-                        if errors.is_empty() && created_terrain.is_some() {
+                        if errors.is_empty() {
                             self.poll_assets(ctx);
                         }
                         self.finish_terrain_create(&errors, created_terrain);

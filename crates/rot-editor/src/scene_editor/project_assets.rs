@@ -101,6 +101,13 @@ pub(super) enum FileAction {
         image: PathBuf,
         settings: TerrainSettings,
     },
+    /// Apply one brush stamp to a `.terrain` file and import the result.
+    SculptTerrain {
+        source: PathBuf,
+        brush: rot_assets::TerrainBrush,
+    },
+    /// Put back what the newest stamp on this file replaced.
+    UndoTerrain(PathBuf),
     ClearFailedBaseColor {
         source: PathBuf,
         id: String,
@@ -320,6 +327,8 @@ fn run(
     let mut store = AssetStore::open(&root).map_err(|err| err.to_string())?;
     let mut paths = BTreeSet::new();
     let mut delivered = None;
+    #[cfg(target_os = "linux")]
+    let mut terrain_undo = Vec::new();
     let mut watcher = match watcher {
         Ok(watcher) => watcher,
         Err(error) => {
@@ -406,7 +415,12 @@ fn run(
                 let is_create_material = matches!(&job.action, FileAction::CreateMaterial { .. });
                 let is_create_terrain = matches!(&job.action, FileAction::CreateTerrain { .. });
                 let is_launch = matches!(&job.action, FileAction::OpenScript { .. });
-                let explicit_reimport = matches!(&job.action, FileAction::Reimport(_));
+                let explicit_reimport = matches!(
+                    &job.action,
+                    FileAction::Reimport(_)
+                        | FileAction::SculptTerrain { .. }
+                        | FileAction::UndoTerrain(_)
+                );
                 let move_source = match &job.action {
                     FileAction::Move { id, source, .. } => {
                         let hash = store.asset_info(id).and_then(|info| info.hash.clone());
@@ -421,7 +435,14 @@ fn run(
                     _ => None,
                 };
                 let outcome = if store.matches_identity(&job.catalog) && active() {
-                    file_action(&mut store, &held_root, &mut watcher, job.action, active)
+                    file_action(
+                        &mut store,
+                        &held_root,
+                        &mut watcher,
+                        &mut terrain_undo,
+                        job.action,
+                        active,
+                    )
                 } else {
                     Err("The project or asset catalog changed. Try again.".into())
                 };
@@ -699,11 +720,47 @@ fn file_action(
     store: &mut AssetStore,
     held_root: &fs::File,
     watcher: &mut AssetWatcher,
+    terrain_undo: &mut Vec<(PathBuf, Vec<u8>)>,
     action: FileAction,
     active: impl Fn() -> bool,
 ) -> Result<PathBuf, String> {
     let root = store.root();
     match action {
+        FileAction::SculptTerrain { source, brush } => {
+            let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
+            let (mut terrain, before) = rot_assets::read_project_terrain(root, relative)
+                .map_err(|error| error.to_string())?;
+            if !terrain.sculpt(&brush).map_err(|error| error.to_string())? {
+                return Err(crate::strings::Text::TerrainSculptNothing.plain().into());
+            }
+            let after = terrain.to_bytes().map_err(|error| error.to_string())?;
+            if !active() {
+                return Err("Project closed before the terrain was changed.".into());
+            }
+            rot_assets::publish_project_terrain(root, relative, &before, &after)
+                .map_err(|error| error.to_string())?;
+            if terrain_undo.len() == TERRAIN_UNDO_LIMIT {
+                terrain_undo.remove(0);
+            }
+            terrain_undo.push((source.clone(), before));
+            Ok(source)
+        }
+        FileAction::UndoTerrain(source) => {
+            let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
+            let newest = terrain_undo
+                .iter()
+                .rposition(|(path, _)| path == &source)
+                .ok_or(crate::strings::Text::TerrainSculptNoUndo.plain())?;
+            let (_, now) = rot_assets::read_project_terrain(root, relative)
+                .map_err(|error| error.to_string())?;
+            if !active() {
+                return Err("Project closed before the terrain was changed.".into());
+            }
+            rot_assets::publish_project_terrain(root, relative, &now, &terrain_undo[newest].1)
+                .map_err(|error| error.to_string())?;
+            terrain_undo.remove(newest);
+            Ok(source)
+        }
         FileAction::Reimport(source) => {
             AssetStore::project_source_limit(source.to_str().unwrap_or_default())
                 .map_err(|error| error.to_string())?;
@@ -1012,6 +1069,9 @@ fn create_material(
 
 /// Footprint and height a new terrain starts with. Edit the file, or scale
 /// the object, to change them.
+/// Stamps the asset worker can put back, across all terrains.
+#[cfg(target_os = "linux")]
+const TERRAIN_UNDO_LIMIT: usize = 32;
 pub(super) const NEW_TERRAIN_SIZE: [f32; 2] = [64.0, 64.0];
 pub(super) const NEW_TERRAIN_HEIGHT: f32 = 8.0;
 
@@ -2269,6 +2329,104 @@ mod tests {
             1
         );
         assert!(!external.path().join("Another 2.obj").exists());
+    }
+
+    #[test]
+    fn sculpting_a_terrain_changes_its_file_and_mesh_and_undo_puts_them_back() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir(root.join("Assets")).unwrap();
+        let flat = rot_assets::Terrain {
+            size: [16.0, 16.0],
+            height: 10.0,
+            columns: 9,
+            rows: 9,
+            heights: vec![0; 81],
+        };
+        let file = root.join("Assets/Field.terrain");
+        let first = flat.to_bytes().unwrap();
+        fs::write(&file, &first).unwrap();
+        let ctx = Context::default();
+        let worker = ProjectAssets::start(root.to_owned(), &ctx).unwrap();
+        let next = || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(update) = worker.take_update() {
+                    break update.unwrap();
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let mut snapshot = next();
+        let run = |snapshot: &Snapshot, action: FileAction| {
+            worker
+                .file_action(action, snapshot.store.state_identity())
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+        };
+        let brush = |center: [f32; 2]| rot_assets::TerrainBrush {
+            mode: rot_assets::TerrainBrushMode::Raise,
+            center,
+            radius: 5.0,
+            strength: 4.0,
+            height: 0.0,
+        };
+        let top = |snapshot: &Snapshot| {
+            let info = snapshot
+                .store
+                .infos()
+                .find(|info| info.source == "Assets/Field.terrain")
+                .expect("the terrain is an asset");
+            // The middle sample of a 9 by 9 grid.
+            snapshot.store.mesh_snapshots()[&info.id].vertices[40].position[1]
+        };
+        assert_eq!(top(&snapshot), 0.0);
+        let stamp = |center| FileAction::SculptTerrain {
+            source: "Assets/Field.terrain".into(),
+            brush: brush(center),
+        };
+        let undo = || FileAction::UndoTerrain("Assets/Field.terrain".into());
+
+        let sculpted = run(&snapshot, stamp([0.0, 0.0]));
+        assert!(sculpted.errors.is_empty(), "{:?}", sculpted.errors);
+        snapshot = next();
+        let second = fs::read(&file).unwrap();
+        assert_ne!(second, first);
+        assert!((top(&snapshot) - 4.0).abs() < 1e-3, "{}", top(&snapshot));
+
+        // A stamp that reaches nothing says so and changes nothing.
+        let missed = run(&snapshot, stamp([100.0, 0.0]));
+        assert_eq!(
+            missed.errors,
+            [crate::strings::Text::TerrainSculptNothing.plain()],
+            "{:?}",
+            missed.errors
+        );
+        assert_eq!(fs::read(&file).unwrap(), second);
+
+        let again = run(&snapshot, stamp([0.0, 0.0]));
+        assert!(again.errors.is_empty(), "{:?}", again.errors);
+        snapshot = next();
+        assert!((top(&snapshot) - 8.0).abs() < 1e-3, "{}", top(&snapshot));
+
+        // Undo steps back one stamp at a time, then has nothing left.
+        let back = run(&snapshot, undo());
+        assert!(back.errors.is_empty(), "{:?}", back.errors);
+        snapshot = next();
+        assert_eq!(fs::read(&file).unwrap(), second);
+        assert!((top(&snapshot) - 4.0).abs() < 1e-3, "{}", top(&snapshot));
+        let back = run(&snapshot, undo());
+        assert!(back.errors.is_empty(), "{:?}", back.errors);
+        snapshot = next();
+        assert_eq!(fs::read(&file).unwrap(), first);
+        assert_eq!(top(&snapshot), 0.0);
+        let empty = run(&snapshot, undo());
+        assert_eq!(
+            empty.errors,
+            [crate::strings::Text::TerrainSculptNoUndo.plain()]
+        );
     }
 
     #[test]

@@ -231,6 +231,274 @@ impl Terrain {
     }
 }
 
+/// What a brush does to the heights under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TerrainBrushMode {
+    /// Lift the centre by `strength` units.
+    Raise,
+    /// Sink the centre by `strength` units.
+    Lower,
+    /// Blend each sample toward the mean of its neighbours.
+    Smooth,
+    /// Blend each sample toward `height`.
+    Flatten,
+}
+
+impl TerrainBrushMode {
+    pub const ALL: [Self; 4] = [Self::Raise, Self::Lower, Self::Smooth, Self::Flatten];
+
+    /// The name used in files and by tools.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Raise => "raise",
+            Self::Lower => "lower",
+            Self::Smooth => "smooth",
+            Self::Flatten => "flatten",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.name() == name)
+    }
+}
+
+/// One stamp of a round brush, strongest at its centre and fading smoothly
+/// to nothing at its rim.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TerrainBrush {
+    pub mode: TerrainBrushMode,
+    /// Where the brush lands, in the terrain's own X and Z.
+    pub center: [f32; 2],
+    pub radius: f32,
+    /// Units of height for Raise and Lower; 0 to 1 for Smooth and Flatten.
+    pub strength: f32,
+    /// The height Flatten moves toward.
+    pub height: f32,
+}
+
+impl TerrainBrush {
+    pub fn validate(&self) -> Result<(), AssetError> {
+        let blend = matches!(
+            self.mode,
+            TerrainBrushMode::Smooth | TerrainBrushMode::Flatten
+        );
+        if !self.center.iter().all(|value| value.is_finite())
+            || !TERRAIN_EXTENT.contains(&self.radius)
+            || !self.strength.is_finite()
+            || self.strength <= 0.0
+            || self.strength > if blend { 1.0 } else { *TERRAIN_EXTENT.end() }
+            || !(0.0..=*TERRAIN_EXTENT.end()).contains(&self.height)
+        {
+            return Err(error(
+                "a terrain brush needs a finite centre, a radius in 0.01..=10000, a strength above 0 (at most 1 for smooth and flatten) and a height in 0..=10000",
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl Terrain {
+    /// Distance between neighbouring samples along X and Z.
+    fn step(&self) -> [f32; 2] {
+        [
+            self.size[0] / (self.columns - 1) as f32,
+            self.size[1] / (self.rows - 1) as f32,
+        ]
+    }
+
+    /// Height of the ground at a point in the terrain's own X and Z, or
+    /// `None` outside its footprint.
+    pub fn height_at_point(&self, x: f32, z: f32) -> Option<f32> {
+        let step = self.step();
+        let u = (x + self.size[0] / 2.0) / step[0];
+        let v = (z + self.size[1] / 2.0) / step[1];
+        let (last_column, last_row) = ((self.columns - 1) as f32, (self.rows - 1) as f32);
+        if !(0.0..=last_column).contains(&u) || !(0.0..=last_row).contains(&v) {
+            return None;
+        }
+        let (column, row) = (
+            (u.floor() as usize).min(self.columns - 2),
+            (v.floor() as usize).min(self.rows - 2),
+        );
+        let (fx, fz) = (u - column as f32, v - row as f32);
+        let near = self.height_at(column, row)
+            + (self.height_at(column + 1, row) - self.height_at(column, row)) * fx;
+        let far = self.height_at(column, row + 1)
+            + (self.height_at(column + 1, row + 1) - self.height_at(column, row + 1)) * fx;
+        Some(near + (far - near) * fz)
+    }
+
+    /// Where a ray first meets the ground, in the terrain's own space.
+    pub fn ray_hit(&self, origin: [f32; 3], direction: [f32; 3]) -> Option<[f32; 3]> {
+        let length = direction
+            .iter()
+            .map(|value| value * value)
+            .sum::<f32>()
+            .sqrt();
+        if !length.is_finite() || length <= f32::EPSILON || !origin.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let direction = direction.map(|value| value / length);
+        // The part of the ray inside the terrain's box.
+        let low = [-self.size[0] / 2.0, 0.0, -self.size[1] / 2.0];
+        let high = [self.size[0] / 2.0, self.height, self.size[1] / 2.0];
+        let (mut enter, mut leave) = (0.0f32, f32::INFINITY);
+        for axis in 0..3 {
+            if direction[axis].abs() <= f32::EPSILON {
+                if origin[axis] < low[axis] || origin[axis] > high[axis] {
+                    return None;
+                }
+                continue;
+            }
+            let a = (low[axis] - origin[axis]) / direction[axis];
+            let b = (high[axis] - origin[axis]) / direction[axis];
+            enter = enter.max(a.min(b));
+            leave = leave.min(a.max(b));
+        }
+        if enter > leave {
+            return None;
+        }
+        let at = |t: f32| [0, 1, 2].map(|axis| origin[axis] + direction[axis] * t);
+        // Negative once the ray is at or under the ground.
+        let above = |t: f32| {
+            let point = at(t);
+            let x = point[0].clamp(low[0], high[0]);
+            let z = point[2].clamp(low[2], high[2]);
+            self.height_at_point(x, z).map(|ground| point[1] - ground)
+        };
+        let step = self.step();
+        let stride = step[0].min(step[1]) * 0.5;
+        let mut before = enter;
+        if above(before)? <= 0.0 {
+            // Already under the ground where it enters the box: its side.
+            return Some(at(before));
+        }
+        let mut t = enter;
+        while t < leave {
+            t = (t + stride).min(leave);
+            if above(t)? <= 0.0 {
+                let mut after = t;
+                for _ in 0..16 {
+                    let middle = (before + after) * 0.5;
+                    if above(middle)? <= 0.0 {
+                        after = middle;
+                    } else {
+                        before = middle;
+                    }
+                }
+                return Some(at(after));
+            }
+            before = t;
+        }
+        None
+    }
+
+    /// Apply one stamp. Returns whether any stored height changed.
+    pub fn sculpt(&mut self, brush: &TerrainBrush) -> Result<bool, AssetError> {
+        self.validate()?;
+        brush.validate()?;
+        let step = self.step();
+        let origin = [-self.size[0] / 2.0, -self.size[1] / 2.0];
+        let span = |axis: usize, count: usize| {
+            let from = ((brush.center[axis] - brush.radius - origin[axis]) / step[axis]).ceil();
+            let to = ((brush.center[axis] + brush.radius - origin[axis]) / step[axis]).floor();
+            (from.max(0.0) as usize, to.min((count - 1) as f32))
+        };
+        let ((first_column, last_column), (first_row, last_row)) =
+            (span(0, self.columns), span(1, self.rows));
+        if last_column < 0.0 || last_row < 0.0 {
+            return Ok(false);
+        }
+        let (last_column, last_row) = (last_column as usize, last_row as usize);
+        // Smooth reads its neighbours as they were before this stamp.
+        let original = (brush.mode == TerrainBrushMode::Smooth).then(|| self.heights.clone());
+        let unit = self.height / f32::from(u16::MAX);
+        let mut changed = false;
+        for row in first_row..=last_row {
+            for column in first_column..=last_column {
+                let dx = origin[0] + column as f32 * step[0] - brush.center[0];
+                let dz = origin[1] + row as f32 * step[1] - brush.center[1];
+                let distance = dx.hypot(dz);
+                if distance >= brush.radius {
+                    continue;
+                }
+                let weight = 0.5 * (1.0 + (std::f32::consts::PI * distance / brush.radius).cos());
+                let index = row * self.columns + column;
+                let now = f32::from(self.heights[index]) * unit;
+                let next = match brush.mode {
+                    TerrainBrushMode::Raise => now + brush.strength * weight,
+                    TerrainBrushMode::Lower => now - brush.strength * weight,
+                    TerrainBrushMode::Flatten => {
+                        now + (brush.height - now) * brush.strength * weight
+                    }
+                    TerrainBrushMode::Smooth => {
+                        let original = original.as_ref().expect("cloned for smooth");
+                        let (mut total, mut count) = (0.0f32, 0.0f32);
+                        for near_row in row.saturating_sub(1)..=(row + 1).min(self.rows - 1) {
+                            for near_column in
+                                column.saturating_sub(1)..=(column + 1).min(self.columns - 1)
+                            {
+                                total += f32::from(original[near_row * self.columns + near_column]);
+                                count += 1.0;
+                            }
+                        }
+                        now + (total / count * unit - now) * brush.strength * weight
+                    }
+                };
+                let stored = (next.clamp(0.0, self.height) / unit).round() as u16;
+                changed |= stored != self.heights[index];
+                self.heights[index] = stored;
+            }
+        }
+        Ok(changed)
+    }
+}
+
+/// Largest `.terrain` file read back for sculpting.
+const MAX_TERRAIN_BYTES: usize = crate::MAX_SOURCE_BYTES;
+
+fn terrain_path(
+    project_root: &std::path::Path,
+    source: &str,
+) -> Result<std::path::PathBuf, AssetError> {
+    if !source.starts_with("Assets/")
+        || !source.ends_with(".terrain")
+        || source.split('/').any(|part| part.starts_with('.'))
+    {
+        return Err(error("Choose a .terrain file in Assets."));
+    }
+    let root = std::fs::canonicalize(project_root)?;
+    crate::confined_path(&root, source, false)
+}
+
+/// Read a project's `.terrain` source: the terrain and the bytes it came from.
+pub fn read_project_terrain(
+    project_root: &std::path::Path,
+    source: &str,
+) -> Result<(Terrain, Vec<u8>), AssetError> {
+    let path = terrain_path(project_root, source)?;
+    let bytes = crate::read_bounded(&path, MAX_TERRAIN_BYTES)?;
+    Ok((Terrain::parse(&bytes)?, bytes))
+}
+
+/// Replace a project's `.terrain` source in one step, when it still holds
+/// `before`.
+pub fn publish_project_terrain(
+    project_root: &std::path::Path,
+    source: &str,
+    before: &[u8],
+    after: &[u8],
+) -> Result<(), AssetError> {
+    Terrain::parse(after)?;
+    let path = terrain_path(project_root, source)?;
+    let root = std::fs::canonicalize(project_root)?;
+    let _lock = crate::lock(&root)?;
+    if crate::read_bounded(&path, MAX_TERRAIN_BYTES)? != before {
+        return Err(error("The terrain file changed on disk. Try again."));
+    }
+    crate::atomic_write(path.parent().expect("inside Assets"), &path, after)
+}
+
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 fn encode_base64(bytes: &[u8]) -> String {
@@ -287,6 +555,223 @@ mod tests {
             columns: 3,
             rows: 3,
             heights: [0, u16::MAX / 2 + 1, u16::MAX].repeat(3),
+        }
+    }
+
+    /// 9 by 9 samples over 16 by 16 units, 10 high, all at height 5.
+    fn plateau() -> Terrain {
+        Terrain {
+            size: [16.0, 16.0],
+            height: 10.0,
+            columns: 9,
+            rows: 9,
+            heights: vec![u16::MAX / 2; 81],
+        }
+    }
+
+    fn brush(mode: TerrainBrushMode, strength: f32) -> TerrainBrush {
+        TerrainBrush {
+            mode,
+            center: [0.0, 0.0],
+            radius: 5.0,
+            strength,
+            height: 8.0,
+        }
+    }
+
+    #[test]
+    fn a_brush_moves_only_what_is_under_it_and_the_centre_most() {
+        for (mode, strength, sign) in [
+            (TerrainBrushMode::Raise, 2.0, 1.0),
+            (TerrainBrushMode::Lower, 2.0, -1.0),
+            (TerrainBrushMode::Flatten, 1.0, 1.0),
+        ] {
+            let before = plateau();
+            let mut after = before.clone();
+            assert!(after.sculpt(&brush(mode, strength)).unwrap(), "{mode:?}");
+            let mut touched = 0;
+            for row in 0..9 {
+                for column in 0..9 {
+                    let (x, z) = (column as f32 * 2.0 - 8.0, row as f32 * 2.0 - 8.0);
+                    let moved =
+                        (after.height_at(column, row) - before.height_at(column, row)) * sign;
+                    if x.hypot(z) >= 5.0 {
+                        assert_eq!(moved, 0.0, "{mode:?} at {x}, {z}");
+                    } else {
+                        assert!(moved > 0.0, "{mode:?} at {x}, {z}");
+                        touched += 1;
+                    }
+                    assert!(moved <= (after.height_at(4, 4) - before.height_at(4, 4)) * sign);
+                }
+            }
+            assert_eq!(touched, 21, "{mode:?}");
+        }
+        let mut raised = plateau();
+        raised.sculpt(&brush(TerrainBrushMode::Raise, 2.0)).unwrap();
+        assert!((raised.height_at(4, 4) - 7.0).abs() < 1e-3);
+        let mut flat = plateau();
+        flat.sculpt(&brush(TerrainBrushMode::Flatten, 1.0)).unwrap();
+        assert!((flat.height_at(4, 4) - 8.0).abs() < 1e-3);
+        // Half way to the rim the falloff is a half.
+        let mut wide = plateau();
+        wide.sculpt(&TerrainBrush {
+            radius: 8.0,
+            ..brush(TerrainBrushMode::Raise, 2.0)
+        })
+        .unwrap();
+        assert!(
+            (wide.height_at(6, 4) - 6.0).abs() < 1e-3,
+            "{}",
+            wide.height_at(6, 4)
+        );
+    }
+
+    #[test]
+    fn raise_and_lower_stop_at_the_top_and_the_bottom() {
+        let mut terrain = plateau();
+        terrain
+            .sculpt(&brush(TerrainBrushMode::Raise, 100.0))
+            .unwrap();
+        assert_eq!(terrain.heights[40], u16::MAX);
+        assert!(!terrain
+            .sculpt(&TerrainBrush {
+                radius: 1.0,
+                ..brush(TerrainBrushMode::Raise, 1.0)
+            })
+            .unwrap());
+        terrain
+            .sculpt(&brush(TerrainBrushMode::Lower, 100.0))
+            .unwrap();
+        assert_eq!(terrain.heights[40], 0);
+    }
+
+    #[test]
+    fn smooth_pulls_a_spike_toward_its_neighbours_and_leaves_flat_ground() {
+        let mut flat = plateau();
+        assert!(!flat.sculpt(&brush(TerrainBrushMode::Smooth, 1.0)).unwrap());
+        let mut spike = plateau();
+        spike.heights[40] = u16::MAX;
+        assert!(spike.sculpt(&brush(TerrainBrushMode::Smooth, 1.0)).unwrap());
+        // The mean of eight at 5 and one at 10.
+        assert!(
+            (spike.height_at(4, 4) - 50.0 / 9.0).abs() < 1e-2,
+            "{}",
+            spike.height_at(4, 4)
+        );
+        assert!(spike.height_at(5, 4) > 5.0, "the neighbours rise a little");
+    }
+
+    #[test]
+    fn a_brush_off_the_terrain_or_between_samples_changes_nothing_and_bad_ones_are_refused() {
+        let mut terrain = plateau();
+        let off = TerrainBrush {
+            center: [40.0, 0.0],
+            ..brush(TerrainBrushMode::Raise, 1.0)
+        };
+        assert!(!terrain.sculpt(&off).unwrap());
+        let between = TerrainBrush {
+            center: [1.0, 1.0],
+            radius: 0.5,
+            ..brush(TerrainBrushMode::Raise, 1.0)
+        };
+        assert!(!terrain.sculpt(&between).unwrap());
+        assert_eq!(terrain, plateau());
+        for bad in [
+            TerrainBrush {
+                radius: 0.0,
+                ..brush(TerrainBrushMode::Raise, 1.0)
+            },
+            TerrainBrush {
+                strength: 0.0,
+                ..brush(TerrainBrushMode::Raise, 1.0)
+            },
+            TerrainBrush {
+                strength: 1.5,
+                ..brush(TerrainBrushMode::Smooth, 1.0)
+            },
+            TerrainBrush {
+                center: [f32::NAN, 0.0],
+                ..brush(TerrainBrushMode::Raise, 1.0)
+            },
+            TerrainBrush {
+                height: -1.0,
+                ..brush(TerrainBrushMode::Flatten, 1.0)
+            },
+        ] {
+            assert!(terrain.sculpt(&bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(
+            TerrainBrushMode::from_name("smooth"),
+            Some(TerrainBrushMode::Smooth)
+        );
+        assert_eq!(TerrainBrushMode::from_name("dig"), None);
+    }
+
+    #[test]
+    fn a_ray_finds_the_ground_and_a_hill_on_it() {
+        let mut terrain = plateau();
+        let down = terrain
+            .ray_hit([3.0, 50.0, -2.0], [0.0, -1.0, 0.0])
+            .unwrap();
+        assert!(
+            (down[1] - 5.0).abs() < 1e-2 && down[0] == 3.0 && down[2] == -2.0,
+            "{down:?}"
+        );
+        // A slanted ray reaches height 5 where it should.
+        let slant = terrain
+            .ray_hit([-6.0, 11.0, 0.0], [1.0, -1.0, 0.0])
+            .unwrap();
+        assert!(
+            (slant[0] - 0.0).abs() < 2e-2 && (slant[1] - 5.0).abs() < 2e-2,
+            "{slant:?}"
+        );
+        terrain
+            .sculpt(&brush(TerrainBrushMode::Raise, 4.0))
+            .unwrap();
+        // The same ray now stops on the near side of the hill, higher up.
+        let hill = terrain
+            .ray_hit([-6.0, 11.0, 0.0], [1.0, -1.0, 0.0])
+            .unwrap();
+        assert!(hill[0] < -1.0 && hill[1] > 6.0, "{hill:?}");
+        let ground = terrain.height_at_point(hill[0], hill[2]).unwrap();
+        assert!((ground - hill[1]).abs() < 2e-2, "{hill:?} over {ground}");
+        // Misses: beside the terrain, pointing away, and from underneath.
+        assert!(terrain
+            .ray_hit([30.0, 50.0, 0.0], [0.0, -1.0, 0.0])
+            .is_none());
+        assert!(terrain.ray_hit([0.0, 50.0, 0.0], [0.0, 1.0, 0.0]).is_none());
+        assert!(terrain.ray_hit([0.0, 50.0, 0.0], [0.0, 0.0, 0.0]).is_none());
+        assert_eq!(terrain.height_at_point(9.0, 0.0), None);
+    }
+
+    #[test]
+    fn a_project_terrain_is_read_and_replaced_only_when_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("Assets")).unwrap();
+        let first = plateau().to_bytes().unwrap();
+        std::fs::write(root.join("Assets/Hills.terrain"), &first).unwrap();
+        let (mut terrain, bytes) = read_project_terrain(root, "Assets/Hills.terrain").unwrap();
+        assert_eq!((&terrain, &bytes), (&plateau(), &first));
+        terrain
+            .sculpt(&brush(TerrainBrushMode::Raise, 2.0))
+            .unwrap();
+        let second = terrain.to_bytes().unwrap();
+        publish_project_terrain(root, "Assets/Hills.terrain", &first, &second).unwrap();
+        assert_eq!(
+            std::fs::read(root.join("Assets/Hills.terrain")).unwrap(),
+            second
+        );
+        // The file is no longer what the caller read.
+        assert!(publish_project_terrain(root, "Assets/Hills.terrain", &first, &first).is_err());
+        assert!(publish_project_terrain(root, "Assets/Hills.terrain", &second, b"{}").is_err());
+        for bad in [
+            "Hills.terrain",
+            "Assets/Hills.png",
+            "Assets/../x.terrain",
+            "Assets/.x/a.terrain",
+        ] {
+            assert!(read_project_terrain(root, bad).is_err(), "{bad}");
         }
     }
 

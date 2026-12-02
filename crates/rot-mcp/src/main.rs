@@ -632,6 +632,51 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             && samples("columns")
             && samples("rows");
     }
+    if name == "terrain_sculpt" {
+        let number = |key: &str, low: f64, high: f64| {
+            args.get(key)
+                .and_then(Value::as_f64)
+                .is_some_and(|n| n >= low && n <= high)
+        };
+        let mode = args.get("mode").and_then(Value::as_str);
+        let blend = matches!(mode, Some("smooth" | "flatten"));
+        return exact_keys(
+            args,
+            &[
+                "expected_session_token",
+                "expected_revision",
+                "expected_asset_revision",
+                "asset_id",
+                "mode",
+                "center",
+                "radius",
+                "strength",
+            ],
+            &["height"],
+        ) && args["expected_session_token"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty() && value.len() <= 256)
+            && canonical_u64(&args["expected_revision"])
+            && canonical_u64(&args["expected_asset_revision"])
+            && args["asset_id"]
+                .as_str()
+                .is_some_and(|id| !id.is_empty() && id.len() <= 128)
+            && matches!(mode, Some("raise" | "lower" | "smooth" | "flatten"))
+            && args["center"].as_array().is_some_and(|center| {
+                center.len() == 2
+                    && center
+                        .iter()
+                        .all(|value| value.as_f64().is_some_and(|n| n.abs() <= 10_000.0))
+            })
+            && number("radius", 0.01, 10_000.0)
+            && args["strength"]
+                .as_f64()
+                .is_some_and(|n| n > 0.0 && n <= if blend { 1.0 } else { 10_000.0 })
+            && match args.get("height") {
+                Some(_) => number("height", 0.0, 10_000.0),
+                None => mode != Some("flatten"),
+            };
+    }
     if name == "scene_prefab" {
         let Some(action) = args.get("action").and_then(Value::as_str) else {
             return false;
@@ -905,6 +950,7 @@ fn tools() -> Value {
         ("scene_prefab", "Save, place, apply, revert or unpack a v23 prefab."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("terrain_create", "Make a .terrain height file beside a project image and import it as a mesh; bright pixels are high ground. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
+        ("terrain_sculpt", "Apply one round brush stamp to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. center is [x, z] in the terrain's own space, with [0, 0] its middle. The .terrain file is rewritten and reimported, so every object showing the mesh follows; returns asset_id, source and asset_revision."),
         ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb amount or echo amount (each 0 to 1), in shared Undo. Master takes no effect. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
         ("scene_inspect", "Page scene objects and edit guards. Set screen_color true for the source."),
@@ -983,6 +1029,16 @@ fn tools() -> Value {
             properties.insert("columns".into(), samples.clone());
             properties.insert("rows".into(), samples);
             required.extend(["expected_asset_revision", "image"]);
+        }
+        if name == "terrain_sculpt" {
+            properties.insert("expected_asset_revision".into(), decimal.clone());
+            properties.insert("asset_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"The mesh asset terrain_create returned."}));
+            properties.insert("mode".into(), json!({"enum":["raise","lower","smooth","flatten"]}));
+            properties.insert("center".into(), json!({"type":"array","items":{"type":"number","minimum":-10000,"maximum":10000},"minItems":2,"maxItems":2,"description":"[x, z] in the terrain's own space; [0, 0] is its middle."}));
+            properties.insert("radius".into(), json!({"type":"number","minimum":0.01,"maximum":10000,"description":"Units. Must reach at least one height sample."}));
+            properties.insert("strength".into(), json!({"type":"number","exclusiveMinimum":0,"maximum":10000,"description":"Units of height at the centre for raise and lower; 0 to 1 for smooth and flatten."}));
+            properties.insert("height".into(), json!({"type":"number","minimum":0,"maximum":10000,"description":"The height flatten moves toward. Required for flatten."}));
+            required.extend(["expected_asset_revision", "asset_id", "mode", "center", "radius", "strength"]);
         }
         if name == "asset_inspect" {
             properties.insert("model_offset".into(), decimal.clone());
@@ -2128,6 +2184,69 @@ mod tests {
     }
 
     #[test]
+    fn terrain_sculpt_is_an_additional_command_with_checked_arguments() {
+        assert!(!tool_catalog::advertised("terrain_sculpt"));
+        let all = tool_definitions();
+        let tool = all
+            .iter()
+            .find(|tool| tool["name"] == "terrain_sculpt")
+            .expect("terrain_sculpt is defined");
+        let schema = &tool["inputSchema"];
+        assert_eq!(
+            schema["required"],
+            json!([
+                "expected_session_token",
+                "expected_revision",
+                "expected_asset_revision",
+                "asset_id",
+                "mode",
+                "center",
+                "radius",
+                "strength"
+            ])
+        );
+        assert_eq!(schema["additionalProperties"], false);
+        let good = json!({
+            "expected_session_token":"token", "expected_revision":"3",
+            "expected_asset_revision":"7", "asset_id":"hills", "mode":"raise",
+            "center":[4, -2.5], "radius":6, "strength":2,
+        });
+        assert!(valid_arguments("terrain_sculpt", &good));
+        let mut flat = good.clone();
+        flat["mode"] = json!("flatten");
+        flat["strength"] = json!(0.5);
+        assert!(
+            !valid_arguments("terrain_sculpt", &flat),
+            "flatten needs a height"
+        );
+        flat["height"] = json!(3);
+        assert!(valid_arguments("terrain_sculpt", &flat));
+        for (key, value) in [
+            ("mode", json!("dig")),
+            ("center", json!([1])),
+            ("center", json!([1, "2"])),
+            ("center", json!([1, 20000])),
+            ("radius", json!(0)),
+            ("strength", json!(0)),
+            ("strength", json!(-1)),
+            ("height", json!(-1)),
+            ("asset_id", json!("")),
+            ("expected_asset_revision", json!(7)),
+            ("image", json!("Assets/Hills.png")),
+        ] {
+            let mut bad = good.clone();
+            bad[key] = value.clone();
+            assert!(!valid_arguments("terrain_sculpt", &bad), "{key}: {value}");
+        }
+        let mut strong = flat.clone();
+        strong["strength"] = json!(1.5);
+        assert!(!valid_arguments("terrain_sculpt", &strong));
+        let mut missing = good.clone();
+        missing.as_object_mut().unwrap().remove("radius");
+        assert!(!valid_arguments("terrain_sculpt", &missing));
+    }
+
+    #[test]
     fn terrain_create_is_an_additional_command_with_checked_arguments() {
         assert!(!tool_catalog::advertised("terrain_create"));
         let all = tool_definitions();
@@ -2555,6 +2674,7 @@ mod tests {
                 "scene_prefab",
                 "scene_mesh",
                 "terrain_create",
+                "terrain_sculpt",
                 "project_audio_edit",
                 "project_player_edit",
                 "scene_inspect",

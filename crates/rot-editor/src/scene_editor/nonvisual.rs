@@ -214,8 +214,8 @@ impl Host {
                     return;
                 }
                 #[cfg(target_os = "linux")]
-                if op == "terrain_create" {
-                    component.dispatch_terrain_create(&token, &args, lease);
+                if op == "terrain_create" || op == "terrain_sculpt" {
+                    component.dispatch_terrain_job(&token, &args, lease, op == "terrain_sculpt");
                     return;
                 }
                 let app = lease.client_display_name();

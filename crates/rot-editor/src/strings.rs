@@ -357,6 +357,8 @@ editor_text! {
     AssetCreateTerrain => "Create Terrain",
     AssetTerrainFromImage => "Terrain from Selected Image",
     AssetTerrainNeedsImage => "Select a PNG, JPEG or TGA image in Assets first.",
+    TerrainSculptNothing => "The brush did not reach any of the terrain.",
+    TerrainSculptNoUndo => "No stamp on this terrain is left to undo.",
     AssetClearFailedBaseColor => "Clear Failed Base Color Import",
     AssetBaseColorImportFailed => "Couldn’t import this file as Base Color.",
     AssetRoughnessStillReady => "The Roughness import is ready. Clearing this entry keeps the source file.",
