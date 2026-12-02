@@ -17,6 +17,8 @@ mod game_ui_navigation;
 pub use game_ui_navigation::{GameUiInput, GameUiNavigation};
 mod host;
 pub mod hud;
+mod net;
+pub use net::NetDriver;
 mod resources;
 #[cfg(test)]
 mod tests;
