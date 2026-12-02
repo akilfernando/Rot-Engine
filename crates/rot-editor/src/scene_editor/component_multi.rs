@@ -18,10 +18,10 @@ use std::{collections::BTreeMap, convert::identity, ops::RangeInclusive};
 mod audio;
 #[path = "component_multi_ui.rs"]
 mod game_ui;
-#[path = "component_multi_lock.rs"]
-mod lock;
 #[path = "component_multi_light.rs"]
 mod light;
+#[path = "component_multi_lock.rs"]
+mod lock;
 
 struct Field<T> {
     common: Option<T>,
@@ -1251,8 +1251,10 @@ mod tests {
             assert_eq!(*lock_translation, [false, false, true], "{}", object.id);
             assert_eq!(lock_rotation[..2], [true, true], "{}", object.id);
         }
-        let Some(Component::RigidBody { lock_rotation, .. }) =
-            session.scene().objects[1].components.last().map(|c| &c.kind)
+        let Some(Component::RigidBody { lock_rotation, .. }) = session.scene().objects[1]
+            .components
+            .last()
+            .map(|c| &c.kind)
         else {
             panic!("rigid body")
         };

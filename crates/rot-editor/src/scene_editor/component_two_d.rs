@@ -3,8 +3,8 @@ use super::ComponentWorkspace;
 use crate::scene_editor::component_workspace::component_inspector::AddComponent;
 use crate::workspace::Action;
 use rot_scene::component_scene::{
-    CameraView, Component, ComponentInstance, ObjectNode, OrthographicClip, RigidBodyType,
-    TransformLens, TransformOrthographic,
+    CameraView, Component, ComponentInstance, ObjectNode, OrthographicClip, TransformLens,
+    TransformOrthographic,
 };
 use rot_scene::{ColliderRole, ColliderShape, SceneError, Transform};
 
@@ -84,6 +84,31 @@ pub(super) fn camera_2d_object(id: String, component_id: String, name: &str) -> 
     }
 }
 
+/// The Sprite Renderer to fit a Box Collider to, and the box's half extents,
+/// when the object has exactly one sprite and no Mesh Renderer. The sprite's
+/// width and height are in object space, so the object's scale applies to the
+/// collider as it applies to the sprite; the depth is 1.
+pub(super) fn sprite_box(owner: &ObjectNode) -> Option<(String, [f32; 3])> {
+    let mut sprites = owner
+        .components
+        .iter()
+        .filter_map(|component| match &component.kind {
+            Component::SpriteRenderer(sprite) => Some((component.id.as_str(), sprite.size)),
+            _ => None,
+        });
+    let (id, [width, height]) = sprites.next()?;
+    let has_mesh = owner
+        .components
+        .iter()
+        .any(|component| matches!(component.kind, Component::MeshRenderer { .. }));
+    (sprites.next().is_none() && !has_mesh).then(|| {
+        (
+            id.to_owned(),
+            [width / 2.0, height / 2.0, COLLIDER_DEPTH / 2.0],
+        )
+    })
+}
+
 impl ComponentWorkspace {
     /// Creates the 2D object `action` names. `None` when `action` is not one.
     pub(super) fn create_two_d(
@@ -134,6 +159,7 @@ impl ComponentWorkspace {
 mod tests {
     use super::*;
     use crate::workspace::Workspace;
+    use rot_scene::RigidBodyType;
     use rot_scene::component_scene::{ComponentScene, ComponentSession};
     use rot_scene::{Scene, Session};
 
@@ -233,5 +259,50 @@ mod tests {
                 ..
             }]
         ));
+    }
+
+    #[test]
+    fn fit_sizes_a_box_to_the_sprite_when_there_is_no_mesh_renderer() {
+        use crate::scene_editor::component_workspace::component_collider_fit::FitKind;
+        let folder = tempfile::tempdir().unwrap();
+        let mut editor = editor(&folder);
+        editor.command(Action::CreatePhysicsSprite);
+        let mut object = editor.session.scene().objects.last().unwrap().clone();
+        for component in &mut object.components {
+            match &mut component.kind {
+                Component::SpriteRenderer(sprite) => sprite.size = [2.0, 3.0],
+                Component::Collider { shape, .. } => {
+                    *shape = ColliderShape::Box {
+                        half_extents: [9.0; 3],
+                    }
+                }
+                _ => {}
+            }
+        }
+        object.transform.scale = [2.0, 2.0, 1.0];
+        let revision = editor.session.revision();
+        let next = editor.session.put_object(revision, object.clone()).unwrap();
+        let collider = object.components[1].id.clone();
+        let fit =
+            editor.fit_collider_to_mesh(FitKind::Box, next, None, &object.id, &collider, None);
+        assert!(fit.is_ok(), "{:?}", fit.err());
+        let fitted = editor
+            .session
+            .scene()
+            .objects
+            .iter()
+            .find(|o| o.id == object.id)
+            .unwrap();
+        let Component::Collider { shape, offset, .. } = &fitted.components[1].kind else {
+            panic!("collider")
+        };
+        // Object space: the object's scale multiplies sprite and collider alike.
+        assert_eq!(
+            *shape,
+            ColliderShape::Box {
+                half_extents: [1.0, 1.5, 0.5]
+            }
+        );
+        assert_eq!(*offset, [0.0; 3]);
     }
 }
