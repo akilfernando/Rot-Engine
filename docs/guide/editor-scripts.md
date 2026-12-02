@@ -5,7 +5,7 @@ command to the **Tools** menu and the command palette. Running it edits the
 open scene, and one **Undo** reverses the whole run. Unity's `[MenuItem]`
 editor scripts and Unreal's Editor Utilities serve the same purpose.
 
-The Rot Yard sample has two:
+The Rot Yard sample has three:
 [`examples/rot-yard/Editor/scatter_copies.lua`](../../examples/rot-yard/Editor/scatter_copies.lua).
 Select an object and choose **Tools → Scatter Copies…**. A dialog asks for
 **count** and **radius**; press **Enter**. The copies appear in a ring
@@ -14,7 +14,8 @@ them all.
 [`examples/rot-yard/Editor/sliding_gate.lua`](../../examples/rot-yard/Editor/sliding_gate.lua)
 puts **Open** and **Close** buttons in the Inspector: open `lift.scene.json`,
 select **Sliding Gate** and click **Open** under its **Sliding Gate Motion**
-Script.
+Script. [`scene_report.lua`](../../examples/rot-yard/Editor/scene_report.lua)
+is a tool in a panel; see [Keep a tool open in a panel](#keep-a-tool-open-in-a-panel).
 
 ## Write a script
 
@@ -98,6 +99,53 @@ The editor reads these tables when it reads the file, and never runs the
 script to draw them. If the file changed since then, choosing the command
 reads it again and asks you to run it again.
 
+## Keep a tool open in a panel
+
+A `panel` table turns a script into a tool you keep open beside the scene,
+as you would an EditorWindow in Unity or an Editor Utility Widget in Unreal.
+Open it with **Window → Script Panels**. The pane docks like any other: drag
+its tab wherever you want it.
+
+```lua
+return {
+    name = "Scene Report",
+    panel = { buttons = { "Refresh", "Select Them" } },
+    run = function(editor, args, context)
+        for _, object in ipairs(editor.call("scene_inspect").objects) do
+            editor.report_object(object.id, object.name)
+        end
+        editor.report("Pressed " .. context.button)
+    end,
+}
+```
+
+The Rot Yard sample
+[`examples/rot-yard/Editor/scene_report.lua`](../../examples/rot-yard/Editor/scene_report.lua)
+lists the objects that draw a mesh but have no collider. Open
+**Window → Script Panels** and click **Refresh**; click a row to select that
+object, or **Select Them** to select them all.
+
+- The choice at the top lists every script with a `panel`. The pane keeps
+  your choice until the editor closes.
+- The script's `arguments` appear as fields above the buttons. A button runs
+  with the values in the fields, and the Tools dialog remembers them too.
+- A button runs the script with `context.button` set to its label and
+  `context.panel` set to `true`. A script declares 1 to 8 buttons, as for
+  the Inspector.
+- `editor.report(text)` adds a line under the buttons, and
+  `editor.report_object(id, text)` adds a line that selects the object when
+  you click it. A report holds up to 500 lines of 512 bytes; past that the
+  run goes on and the report ends with a note. Outside a panel both print to
+  the Console.
+- A run that succeeds replaces the report. A run that fails is undone as
+  usual and leaves the last report, with the error above it.
+- Each click is one **Undo** step, or none if the script changed nothing.
+  The buttons are disabled during Play, with the reason in their tooltip.
+- A script with a `panel` is not in the **Tools** menu unless it also sets
+  `menu = true`.
+
+The report is plain text. The editor shows it and never runs it.
+
 ## The `editor` table
 
 | Call | Does |
@@ -105,6 +153,8 @@ reads it again and asks you to run it again.
 | `editor.selection()` | The selected object ids, the active object first. |
 | `editor.select(ids)` | Selects these objects. The first becomes active. |
 | `editor.call(operation, args)` | Runs one scene operation and returns its result table. An error stops the script. |
+| `editor.report(text)` | Adds a line to the panel's report. Outside a panel, prints it. |
+| `editor.report_object(id, text)` | Adds a report line that selects the object when clicked. Outside a panel, prints the text. |
 | `print(...)` | Writes a line to the Console under **Editor Script**. |
 
 `editor.call` takes the operations AI apps use, with the same arguments,
@@ -131,8 +181,8 @@ plays or undoes is refused by name.
 - A run stops after 10 million Lua instructions, 64 MiB of memory or 1,024
   `editor.call` calls, so a script stuck in a loop cannot freeze the editor.
 - Scripts are off during Play and while another edit is in progress, such as
-  a drag in the Scene view. Their Inspector buttons are disabled then, and
-  their tooltip says why.
+  a drag in the Scene view. Their Inspector and panel buttons are disabled
+  then, and their tooltip says why.
 - The editor lists up to 64 files of at most 64 KiB each.
 
 Scripts run only when you choose them. Treat a project's `Editor/` folder
