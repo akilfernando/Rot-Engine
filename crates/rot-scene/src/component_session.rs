@@ -1538,35 +1538,12 @@ impl ComponentSession {
         for index in hierarchy.order {
             remove[index] |= hierarchy.parents[index].is_some_and(|parent| remove[parent]);
         }
-        // A Timeline that stays loses its tracks for the objects that go, in
+        // A Timeline that stays loses its tracks and entries for what goes, in
         // the same step, so one Undo brings the objects and their tracks back.
-        let mut changes = Vec::new();
-        for (index, object) in self.scene.objects.iter().enumerate() {
-            if remove[index] {
-                continue;
-            }
-            let gone = |target: &str| {
-                self.scene
-                    .objects
-                    .iter()
-                    .zip(&remove)
-                    .any(|(object, &remove)| remove && object.id == target)
-            };
-            let tracked = object.components.iter().any(|component| {
-                matches!(&component.kind, Component::Timeline(timeline)
-                    if timeline.tracks.iter().any(|track| gone(&track.target)))
-            });
-            if !tracked {
-                continue;
-            }
-            let mut object = object.clone();
-            for component in &mut object.components {
-                if let Component::Timeline(timeline) = &mut component.kind {
-                    timeline.tracks.retain(|track| !gone(&track.target));
-                }
-            }
-            changes.push(SceneChange::Replace { index, object });
-        }
+        let mut changes: Vec<_> = crate::timeline::without_removed_objects(&self.scene, &remove)
+            .into_iter()
+            .map(|(index, object)| SceneChange::Replace { index, object })
+            .collect();
         changes.extend(
             remove
                 .into_iter()
@@ -1972,6 +1949,26 @@ impl ComponentSession {
         changes: impl IntoIterator<Item = SceneChange>,
     ) -> Result<u64, SceneError> {
         let mut changes: Vec<_> = changes.into_iter().collect();
+        // Removing a component drops the Timeline entries that name it.
+        if !changes.iter().any(|change| {
+            matches!(
+                change,
+                SceneChange::Remove { .. } | SceneChange::RemoveCopies(_)
+            )
+        }) {
+            let mut edited: Vec<_> = changes
+                .iter_mut()
+                .filter_map(|change| match change {
+                    SceneChange::Replace { index, object } => Some((*index, object)),
+                    _ => None,
+                })
+                .collect();
+            let more = crate::timeline::without_removed_components(&self.scene, &mut edited);
+            changes.extend(
+                more.into_iter()
+                    .map(|(index, object)| SceneChange::Replace { index, object }),
+            );
+        }
         if !self.scene.prefabs.is_empty() {
             changes.extend(self.prefab_object_edits(&changes)?);
         }

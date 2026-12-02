@@ -645,9 +645,15 @@ impl ComponentScene {
                     | Component::UiLayout(_)
                     | Component::NavAgent(_)
                     | Component::UiImage(_) => {}
-                    Component::Timeline(timeline) => {
-                        timeline.validate(&component.id, |id| object_indices.contains_key(id))?
-                    }
+                    Component::Timeline(timeline) => timeline.validate(
+                        &component.id,
+                        &crate::timeline::SceneLookup {
+                            scene: self,
+                            indices: &object_indices,
+                            parents: &hierarchy.parents,
+                            owner,
+                        },
+                    )?,
 
                     Component::MeshRenderer {
                         geometry,

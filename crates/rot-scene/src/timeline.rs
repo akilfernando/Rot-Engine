@@ -9,6 +9,8 @@ pub const MAX_TIMELINE_TRACKS: usize = 64;
 pub const MAX_TIMELINE_KEYS: usize = 256;
 pub const MAX_TIMELINE_EVENTS: usize = 64;
 pub const MAX_TIMELINE_EVENT_NAME: usize = 128;
+/// Most activations, audio entries or camera cuts in each list.
+pub const MAX_TIMELINE_ENTRIES: usize = 64;
 
 /// How a key's value turns into the next key's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +123,125 @@ pub struct TimelineEvent {
     pub name: String,
 }
 
+/// A stretch of time an object is switched on: from `start`, up to but not
+/// including `end`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimelineActivation {
+    /// ID of the object switched on.
+    pub target: String,
+    pub start: f32,
+    pub end: f32,
+}
+
+/// An Audio Source played once at a moment.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimelineAudio {
+    pub time: f32,
+    /// ID of an Audio Source component.
+    pub source: String,
+    /// Volume of the one-shot, 0..1.
+    #[serde(default = "full_volume")]
+    pub volume: f32,
+}
+
+fn full_volume() -> f32 {
+    1.0
+}
+
+/// A moment the view cuts or blends to a camera.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimelineCameraCut {
+    pub time: f32,
+    /// ID of a Camera component.
+    pub camera: String,
+    /// Seconds to blend from the previous camera; 0 cuts.
+    #[serde(default)]
+    pub blend: f32,
+}
+
+/// What validation needs to know about the scene around a Timeline.
+pub trait TimelineScene {
+    /// The object exists.
+    fn object_exists(&self, id: &str) -> bool;
+    /// The object holds the Timeline, itself or through a child.
+    fn holds_timeline(&self, id: &str) -> bool;
+    /// The component exists and is an Audio Source.
+    fn is_audio_source(&self, id: &str) -> bool;
+    /// The component exists and is a Camera.
+    fn is_camera(&self, id: &str) -> bool;
+}
+
+/// A closure answers only for objects: no object holds the Timeline and no
+/// component exists.
+impl<F: Fn(&str) -> bool> TimelineScene for F {
+    fn object_exists(&self, id: &str) -> bool {
+        self(id)
+    }
+    fn holds_timeline(&self, _: &str) -> bool {
+        false
+    }
+    fn is_audio_source(&self, _: &str) -> bool {
+        false
+    }
+    fn is_camera(&self, _: &str) -> bool {
+        false
+    }
+}
+
+/// A Timeline's place in a scene being validated.
+pub(crate) struct SceneLookup<'a> {
+    pub(crate) scene: &'a crate::component_scene::ComponentScene,
+    pub(crate) indices: &'a std::collections::HashMap<&'a str, usize>,
+    pub(crate) parents: &'a [Option<usize>],
+    /// Index of the object holding the Timeline.
+    pub(crate) owner: usize,
+}
+
+impl SceneLookup<'_> {
+    fn component(&self, id: &str) -> Option<&crate::component_scene::Component> {
+        self.scene
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .find(|component| component.id == id)
+            .map(|component| &component.kind)
+    }
+}
+
+impl TimelineScene for SceneLookup<'_> {
+    fn object_exists(&self, id: &str) -> bool {
+        self.indices.contains_key(id)
+    }
+    fn holds_timeline(&self, id: &str) -> bool {
+        let Some(&target) = self.indices.get(id) else {
+            return false;
+        };
+        let mut at = Some(self.owner);
+        while let Some(index) = at {
+            if index == target {
+                return true;
+            }
+            at = self.parents[index];
+        }
+        false
+    }
+    fn is_audio_source(&self, id: &str) -> bool {
+        matches!(
+            self.component(id),
+            Some(crate::component_scene::Component::AudioSource(_))
+        )
+    }
+    fn is_camera(&self, id: &str) -> bool {
+        matches!(
+            self.component(id),
+            Some(crate::component_scene::Component::Camera { .. })
+        )
+    }
+}
+
 /// Keyed motion for objects in the scene, played in Play and in builds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -134,6 +255,12 @@ pub struct Timeline {
     pub tracks: Vec<TimelineTrack>,
     /// Moments that call scripts, in any order.
     pub events: Vec<TimelineEvent>,
+    /// Objects switched on for stretches of time, in any order.
+    pub activations: Vec<TimelineActivation>,
+    /// Sounds played at moments, in any order.
+    pub audio: Vec<TimelineAudio>,
+    /// Camera changes at moments, in any order.
+    pub camera_cuts: Vec<TimelineCameraCut>,
 }
 
 impl Default for Timeline {
@@ -145,17 +272,82 @@ impl Default for Timeline {
             speed: 1.0,
             tracks: Vec::new(),
             events: Vec::new(),
+            activations: Vec::new(),
+            audio: Vec::new(),
+            camera_cuts: Vec::new(),
         }
     }
 }
 
 impl Timeline {
-    /// Check every field. `object_exists` answers for an object ID in the scene.
+    /// Whether the object is on at `time` by this Timeline's ranges for it,
+    /// or `None` when no range names it.
+    pub fn activation_at(&self, target: &str, time: f32) -> Option<bool> {
+        let mut named = false;
+        for range in self
+            .activations
+            .iter()
+            .filter(|range| range.target == target)
+        {
+            if range.start <= time && time < range.end {
+                return Some(true);
+            }
+            named = true;
+        }
+        named.then_some(false)
+    }
+
+    /// Drop the tracks and entries that name a removed object or component.
+    /// Returns whether anything was dropped.
+    pub fn drop_references(
+        &mut self,
+        object_gone: impl Fn(&str) -> bool,
+        component_gone: impl Fn(&str) -> bool,
+    ) -> bool {
+        let before = (
+            self.tracks.len(),
+            self.activations.len(),
+            self.audio.len(),
+            self.camera_cuts.len(),
+        );
+        self.tracks.retain(|track| !object_gone(&track.target));
+        self.activations.retain(|range| !object_gone(&range.target));
+        self.audio.retain(|cue| !component_gone(&cue.source));
+        self.camera_cuts.retain(|cut| !component_gone(&cut.camera));
+        before
+            != (
+                self.tracks.len(),
+                self.activations.len(),
+                self.audio.len(),
+                self.camera_cuts.len(),
+            )
+    }
+
+    /// Whether the Timeline names an object or component that is going.
+    pub fn names_any(
+        &self,
+        object_gone: impl Fn(&str) -> bool,
+        component_gone: impl Fn(&str) -> bool,
+    ) -> bool {
+        self.tracks.iter().any(|track| object_gone(&track.target))
+            || self
+                .activations
+                .iter()
+                .any(|range| object_gone(&range.target))
+            || self.audio.iter().any(|cue| component_gone(&cue.source))
+            || self
+                .camera_cuts
+                .iter()
+                .any(|cut| component_gone(&cut.camera))
+    }
+
+    /// Check every field against the scene around the Timeline.
     pub fn validate(
         &self,
         component_id: &str,
-        object_exists: impl Fn(&str) -> bool,
+        scene: &impl TimelineScene,
     ) -> Result<(), SceneError> {
+        let object_exists = |id: &str| scene.object_exists(id);
         let invalid =
             |message: String| SceneError::Invalid(format!("Timeline {component_id} {message}"));
         if !(0.01..=MAX_TIMELINE_DURATION).contains(&self.duration) {
@@ -231,8 +423,190 @@ impl Timeline {
                 )));
             }
         }
+        let within = |time: f32| (0.0..=self.duration).contains(&time);
+        for (list, length) in [
+            ("activations", self.activations.len()),
+            ("audio entries", self.audio.len()),
+            ("camera cuts", self.camera_cuts.len()),
+        ] {
+            if length > MAX_TIMELINE_ENTRIES {
+                return Err(invalid(format!(
+                    "has more than {MAX_TIMELINE_ENTRIES} {list}"
+                )));
+            }
+        }
+        for (number, range) in self.activations.iter().enumerate() {
+            let number = number + 1;
+            if !object_exists(&range.target) {
+                return Err(invalid(format!(
+                    "activation {number} targets missing object {:?}",
+                    range.target
+                )));
+            }
+            if scene.holds_timeline(&range.target) {
+                return Err(invalid(format!(
+                    "activation {number} cannot switch the Timeline's own object or a parent of it"
+                )));
+            }
+            if !(within(range.start) && within(range.end) && range.start < range.end) {
+                return Err(invalid(format!(
+                    "activation {number} needs 0 <= start < end <= duration"
+                )));
+            }
+        }
+        for (number, cue) in self.audio.iter().enumerate() {
+            let number = number + 1;
+            if !scene.is_audio_source(&cue.source) {
+                return Err(invalid(format!(
+                    "audio {number} names missing Audio Source {:?}",
+                    cue.source
+                )));
+            }
+            if !within(cue.time) {
+                return Err(invalid(format!(
+                    "audio {number} time must be within 0..=duration"
+                )));
+            }
+            if !(0.0..=1.0).contains(&cue.volume) {
+                return Err(invalid(format!("audio {number} volume must be in 0..=1")));
+            }
+        }
+        for (number, cut) in self.camera_cuts.iter().enumerate() {
+            let number = number + 1;
+            if !scene.is_camera(&cut.camera) {
+                return Err(invalid(format!(
+                    "camera cut {number} names missing Camera {:?}",
+                    cut.camera
+                )));
+            }
+            if !within(cut.time) {
+                return Err(invalid(format!(
+                    "camera cut {number} time must be within 0..=duration"
+                )));
+            }
+            if !(0.0..=MAX_TIMELINE_DURATION).contains(&cut.blend) {
+                return Err(invalid(format!(
+                    "camera cut {number} blend must be finite in 0..={MAX_TIMELINE_DURATION} seconds"
+                )));
+            }
+        }
         Ok(())
     }
+}
+
+use crate::component_scene::{Component, ComponentScene, ObjectNode};
+
+fn drop_in(
+    object: &mut ObjectNode,
+    object_gone: &dyn Fn(&str) -> bool,
+    component_gone: &dyn Fn(&str) -> bool,
+) {
+    for component in &mut object.components {
+        if let Component::Timeline(timeline) = &mut component.kind {
+            timeline.drop_references(object_gone, component_gone);
+        }
+    }
+}
+
+fn names_any(
+    object: &ObjectNode,
+    object_gone: &dyn Fn(&str) -> bool,
+    component_gone: &dyn Fn(&str) -> bool,
+) -> bool {
+    object.components.iter().any(|component| {
+        matches!(&component.kind, Component::Timeline(timeline)
+            if timeline.names_any(object_gone, component_gone))
+    })
+}
+
+/// The objects that stay, by index, whose Timelines name an object marked in
+/// `remove` or a component on one, with those tracks and entries dropped.
+pub(crate) fn without_removed_objects(
+    scene: &ComponentScene,
+    remove: &[bool],
+) -> Vec<(usize, ObjectNode)> {
+    let gone: std::collections::HashSet<&str> = scene
+        .objects
+        .iter()
+        .zip(remove)
+        .filter(|(_, &remove)| remove)
+        .map(|(object, _)| object.id.as_str())
+        .collect();
+    if gone.is_empty() {
+        return Vec::new();
+    }
+    let parts: std::collections::HashSet<&str> = scene
+        .objects
+        .iter()
+        .zip(remove)
+        .filter(|(_, &remove)| remove)
+        .flat_map(|(object, _)| {
+            object
+                .components
+                .iter()
+                .map(|component| component.id.as_str())
+        })
+        .collect();
+    let object_gone = |id: &str| gone.contains(id);
+    let component_gone = |id: &str| parts.contains(id);
+    scene
+        .objects
+        .iter()
+        .enumerate()
+        .filter(|&(index, object)| {
+            !remove[index] && names_any(object, &object_gone, &component_gone)
+        })
+        .map(|(index, object)| {
+            let mut object = object.clone();
+            drop_in(&mut object, &object_gone, &component_gone);
+            (index, object)
+        })
+        .collect()
+}
+
+/// For objects being replaced by `edited` (index, new object): the entries
+/// naming a component the edit removes are dropped from the edited objects'
+/// Timelines, and the other objects whose Timelines name one are returned
+/// with those entries dropped.
+pub(crate) fn without_removed_components(
+    scene: &ComponentScene,
+    edited: &mut [(usize, &mut ObjectNode)],
+) -> Vec<(usize, ObjectNode)> {
+    let mut removed = Vec::new();
+    for (index, object) in edited.iter() {
+        let Some(previous) = scene.objects.get(*index) else {
+            continue;
+        };
+        removed.extend(
+            previous
+                .components
+                .iter()
+                .filter(|old| !object.components.iter().any(|new| new.id == old.id))
+                .map(|old| old.id.clone()),
+        );
+    }
+    if removed.is_empty() {
+        return Vec::new();
+    }
+    let object_gone = |_: &str| false;
+    let component_gone = |id: &str| removed.iter().any(|gone| gone == id);
+    for (_, object) in edited.iter_mut() {
+        drop_in(object, &object_gone, &component_gone);
+    }
+    scene
+        .objects
+        .iter()
+        .enumerate()
+        .filter(|(index, object)| {
+            !edited.iter().any(|(edited, _)| edited == index)
+                && names_any(object, &object_gone, &component_gone)
+        })
+        .map(|(index, object)| {
+            let mut object = object.clone();
+            drop_in(&mut object, &object_gone, &component_gone);
+            (index, object)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -292,12 +666,12 @@ mod tests {
             ..Timeline::default()
         };
         let exists = |id: &str| id == "door";
-        good.validate("t", exists).unwrap();
-        Timeline::default().validate("t", exists).unwrap();
+        good.validate("t", &exists).unwrap();
+        Timeline::default().validate("t", &exists).unwrap();
         let broken = |edit: &dyn Fn(&mut Timeline)| {
             let mut timeline = good.clone();
             edit(&mut timeline);
-            timeline.validate("t", exists).unwrap_err().to_string()
+            timeline.validate("t", &exists).unwrap_err().to_string()
         };
         assert!(broken(&|t| t.duration = 0.0).contains("duration"));
         assert!(broken(&|t| t.duration = f32::NAN).contains("duration"));
@@ -330,13 +704,13 @@ mod tests {
         };
         let text = serde_json::to_string(&timeline).unwrap();
         assert_eq!(serde_json::from_str::<Timeline>(&text).unwrap(), timeline);
-        timeline.validate("t", |_| true).unwrap();
+        timeline.validate("t", &|_: &str| true).unwrap();
         let broken = |events: Vec<TimelineEvent>| {
             Timeline {
                 events,
                 ..Timeline::default()
             }
-            .validate("t", |_| true)
+            .validate("t", &|_: &str| true)
             .unwrap_err()
             .to_string()
         };
@@ -351,5 +725,201 @@ mod tests {
             serde_json::from_str::<Timeline>(r#"{"events":[{"time":1,"name":"a","x":1}]}"#)
                 .is_err()
         );
+    }
+
+    /// A scene with a stage holding a director (with the Timeline), a lamp,
+    /// a bell with an Audio Source and a camera.
+    fn stage(timeline: Timeline) -> ComponentScene {
+        let session = crate::Session::new(crate::Scene::empty("timeline")).unwrap();
+        let mut scene = ComponentScene::from_legacy(&session).unwrap();
+        let object = |id: &str, parent: Option<&str>, components: serde_json::Value| {
+            serde_json::from_value::<ObjectNode>(serde_json::json!({
+                "id": id, "name": id, "enabled": true, "parent": parent,
+                "transform": {"translation":[0,0,0], "rotation":[0,0,0], "scale":[1,1,1]},
+                "components": components,
+            }))
+            .unwrap()
+        };
+        scene.objects.extend([
+            object("stage", None, serde_json::json!([])),
+            object(
+                "director",
+                Some("stage"),
+                serde_json::json!([{"id":"director-timeline", "enabled":true,
+                    "type":"timeline", "duration": timeline.duration}]),
+            ),
+            object("lamp", Some("stage"), serde_json::json!([])),
+            object(
+                "bell",
+                None,
+                serde_json::json!([{"id":"bell-audio", "enabled":true, "type":"audio_source",
+                    "clip":"chime"}]),
+            ),
+            object(
+                "shot",
+                None,
+                serde_json::json!([{"id":"shot-camera", "enabled":true, "type":"camera",
+                    "view":{"type":"transform_perspective", "vertical_fov_degrees":40.0}}]),
+            ),
+        ]);
+        let director = scene
+            .objects
+            .iter_mut()
+            .find(|o| o.id == "director")
+            .unwrap();
+        director.components[0].kind = Component::Timeline(timeline);
+        scene
+    }
+
+    fn cues() -> Timeline {
+        Timeline {
+            duration: 4.0,
+            activations: vec![TimelineActivation {
+                target: "lamp".into(),
+                start: 1.0,
+                end: 3.0,
+            }],
+            audio: vec![TimelineAudio {
+                time: 2.0,
+                source: "bell-audio".into(),
+                volume: 0.5,
+            }],
+            camera_cuts: vec![TimelineCameraCut {
+                time: 4.0,
+                camera: "shot-camera".into(),
+                blend: 1.5,
+            }],
+            ..Timeline::default()
+        }
+    }
+
+    #[test]
+    fn activation_audio_and_camera_lists_round_trip_and_default_to_empty() {
+        let old: Timeline = serde_json::from_str(r#"{"duration":2.0,"events":[]}"#).unwrap();
+        assert!(old.activations.is_empty() && old.audio.is_empty() && old.camera_cuts.is_empty());
+        let empty = serde_json::to_value(Timeline::default()).unwrap();
+        for list in ["activations", "audio", "camera_cuts"] {
+            assert_eq!(
+                empty[list],
+                serde_json::json!([]),
+                "{list} is always written"
+            );
+        }
+        let timeline = cues();
+        let text = serde_json::to_string(&timeline).unwrap();
+        assert_eq!(serde_json::from_str::<Timeline>(&text).unwrap(), timeline);
+        let cue: TimelineAudio = serde_json::from_str(r#"{"time":1,"source":"a"}"#).unwrap();
+        assert_eq!(cue.volume, 1.0, "a one-shot at full volume by default");
+        let cut: TimelineCameraCut = serde_json::from_str(r#"{"time":1,"camera":"c"}"#).unwrap();
+        assert_eq!(cut.blend, 0.0, "a cut by default");
+        assert!(serde_json::from_str::<TimelineActivation>(
+            r#"{"target":"a","start":0,"end":1,"x":1}"#
+        )
+        .is_err());
+        assert_eq!(timeline.activation_at("lamp", 0.99), Some(false));
+        assert_eq!(timeline.activation_at("lamp", 1.0), Some(true));
+        assert_eq!(
+            timeline.activation_at("lamp", 3.0),
+            Some(false),
+            "the end is excluded"
+        );
+        assert_eq!(timeline.activation_at("bell", 2.0), None);
+    }
+
+    #[test]
+    fn the_lists_validate_against_the_scene() {
+        stage(cues()).validate().unwrap();
+        let broken = |edit: &dyn Fn(&mut Timeline)| {
+            let mut timeline = cues();
+            edit(&mut timeline);
+            stage(timeline).validate().unwrap_err().to_string()
+        };
+        let own = broken(&|t| t.activations[0].target = "director".into());
+        assert!(own.contains("own object"), "{own}");
+        let parent = broken(&|t| t.activations[0].target = "stage".into());
+        assert!(parent.contains("own object"), "{parent}");
+        assert!(broken(&|t| t.activations[0].target = "ghost".into()).contains("missing object"));
+        assert!(broken(&|t| t.activations[0].end = 1.0).contains("start < end"));
+        assert!(broken(&|t| t.activations[0].end = 4.5).contains("start < end"));
+        assert!(broken(&|t| t.activations[0].start = -0.5).contains("start < end"));
+        assert!(broken(&|t| t.activations[0].start = f32::NAN).contains("start < end"));
+        assert!(broken(&|t| t.audio[0].source = "ghost".into()).contains("Audio Source"));
+        assert!(
+            broken(&|t| t.audio[0].source = "shot-camera".into()).contains("Audio Source"),
+            "a Camera is not an Audio Source"
+        );
+        assert!(broken(&|t| t.audio[0].time = 4.5).contains("audio 1 time"));
+        assert!(broken(&|t| t.audio[0].volume = 1.5).contains("volume"));
+        assert!(broken(&|t| t.camera_cuts[0].camera = "bell-audio".into()).contains("Camera"));
+        assert!(broken(&|t| t.camera_cuts[0].time = -1.0).contains("camera cut 1 time"));
+        assert!(broken(&|t| t.camera_cuts[0].blend = -1.0).contains("blend"));
+        assert!(broken(&|t| t.camera_cuts[0].blend = f32::INFINITY).contains("blend"));
+        assert!(
+            broken(&|t| t.audio = vec![t.audio[0].clone(); MAX_TIMELINE_ENTRIES + 1])
+                .contains("audio entries")
+        );
+        // Two ranges for one object are allowed.
+        let mut twice = cues();
+        twice.activations.push(TimelineActivation {
+            target: "lamp".into(),
+            start: 3.5,
+            end: 4.0,
+        });
+        stage(twice).validate().unwrap();
+    }
+
+    #[test]
+    fn deleting_an_object_or_a_component_drops_the_entries_naming_it_in_one_step() {
+        use crate::component_scene::ComponentSession;
+        let timeline_of = |session: &ComponentSession| {
+            session
+                .scene()
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .find_map(|component| match &component.kind {
+                    Component::Timeline(timeline) => Some(timeline.clone()),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let mut session = ComponentSession::new(stage(cues())).unwrap();
+        let whole = session.scene().clone();
+        // The lamp goes: its activation goes with it.
+        let revision = session.remove_subtree(session.revision(), "lamp").unwrap();
+        let left = timeline_of(&session);
+        assert!(left.activations.is_empty());
+        assert_eq!((left.audio.len(), left.camera_cuts.len()), (1, 1));
+        session.undo(revision).unwrap();
+        assert_eq!(session.scene(), &whole, "one Undo step");
+        // The bell's object goes: the audio entry naming its source goes.
+        let revision = session.remove_subtree(session.revision(), "bell").unwrap();
+        assert!(timeline_of(&session).audio.is_empty());
+        session.undo(revision).unwrap();
+        // The camera component is removed from its object: the cut goes.
+        let mut shot = session
+            .scene()
+            .objects
+            .iter()
+            .find(|object| object.id == "shot")
+            .unwrap()
+            .clone();
+        shot.components.clear();
+        let revision = session.put_object(session.revision(), shot).unwrap();
+        let left = timeline_of(&session);
+        assert!(left.camera_cuts.is_empty());
+        assert_eq!((left.activations.len(), left.audio.len()), (1, 1));
+        session.undo(revision).unwrap();
+        assert_eq!(session.scene(), &whole, "one Undo step");
+        // An edit that removes no component leaves the Timeline alone.
+        let mut lamp = whole
+            .objects
+            .iter()
+            .find(|o| o.id == "lamp")
+            .unwrap()
+            .clone();
+        lamp.name = "Lamp".into();
+        session.put_object(session.revision(), lamp).unwrap();
+        assert_eq!(timeline_of(&session), cues());
     }
 }
