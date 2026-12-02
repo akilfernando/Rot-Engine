@@ -26,6 +26,18 @@ determines how it moves. A solid floor can use a Collider by itself.
 3. Use the **Connected Body** dropdown to join it to another body in the
    scene instead. Press **Play** again to test the connection.
 
+## Freeze axes
+
+A **Dynamic** Rigid Body has **Freeze Position** and **Freeze Rotation**
+rows with an X, Y and Z box each. A frozen axis never moves or turns, even
+when a script sets the body's velocity or angular velocity: that part of
+the value is ignored. Turn a freeze on or off during Play and the body
+follows at once. The rows are also shown when you select several bodies.
+
+For a side-on 2D game, press **Constrain to 2D** under the rows. It freezes
+Position Z and Rotation X and Y; also freeze Rotation Z to keep the body
+upright. **Object → 2D → Physics Sprite** is already set up this way.
+
 ## Power a joint
 
 Tick **Motor** on a **Hinge** or **Slider** joint to make it drive itself:
