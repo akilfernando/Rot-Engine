@@ -198,6 +198,7 @@ impl ObjectSession {
                     | Component::ParticleSystem(_)
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
+                    | Component::Tilemap(_)
                     | Component::Water(_) => continue,
                 };
                 return Err(format!(
@@ -474,7 +475,8 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::NetSync(_)
                 | Component::Timeline(_)
                 | Component::UiLayout(_)
-                    | Component::UiImage(_) => {}
+                    | Component::UiImage(_)
+                    | Component::Tilemap(_) => {}
                 Component::Camera { view, .. } => {
                     if view.followed_target().is_some_and(|id| !live.contains(id)) {
                         return false;

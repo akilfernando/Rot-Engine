@@ -466,6 +466,7 @@ impl DrawDependencies {
                 Component::SpriteRenderer(sprite) => {
                     sprite.texture.as_ref().map(|id| (id, "Sprite Renderer"))
                 }
+                Component::Tilemap(tilemap) => tilemap.texture.as_ref().map(|id| (id, "Tilemap")),
                 _ => None,
             })
             .chain(scene.sky_image.iter().map(|image| (&image.texture, "Sky")))
@@ -1641,11 +1642,21 @@ mod tests {
             }],
         };
         scene.objects = vec![sprite("hero", Some("hero-image")), sprite("block", None)];
+        let mut tiles = sprite("level", None);
+        tiles.components[0].kind = Component::Tilemap(rot_scene::tilemap::Tilemap {
+            texture: Some("tile-sheet".into()),
+            ..Default::default()
+        });
+        scene.objects.push(tiles);
         let dependencies = DrawDependencies::from_components(&scene).unwrap();
         assert_eq!(
             dependencies.texture_roles,
-            [("hero-image".into(), TextureRole::BaseColor)].into(),
-            "a sprite without a texture adds none"
+            [
+                ("hero-image".into(), TextureRole::BaseColor),
+                ("tile-sheet".into(), TextureRole::BaseColor)
+            ]
+            .into(),
+            "a sprite without a texture adds none; a Tilemap's sheet is one"
         );
         // The same image cannot also be a normal map.
         scene.materials.insert(

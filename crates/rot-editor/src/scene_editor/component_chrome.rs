@@ -733,6 +733,7 @@ pub(super) fn viewport_tool_menu(
     enabled: bool,
     surface_enabled: bool,
     sculpt_enabled: bool,
+    tiles_enabled: bool,
 ) {
     ui.menu_button(Text::ViewportTools.plain(), |ui| {
         for (_, action) in TOOL_ACTIONS {
@@ -748,6 +749,11 @@ pub(super) fn viewport_tool_menu(
         let action = Action::SculptTerrain;
         if action_menu_item(ui, workspace, action, sculpt_enabled) {
             *tool = Some(action);
+        }
+        for action in [Action::PaintTiles, Action::EraseTiles] {
+            if action_menu_item(ui, workspace, action, tiles_enabled) {
+                *tool = Some(action);
+            }
         }
     });
 }

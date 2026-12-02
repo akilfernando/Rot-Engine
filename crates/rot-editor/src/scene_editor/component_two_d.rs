@@ -120,6 +120,7 @@ impl ComponentWorkspace {
             Action::CreateSprite => "sprite",
             Action::CreatePhysicsSprite => "physics-sprite",
             Action::Create2dCamera => "camera",
+            Action::CreateTilemap => "tilemap",
             _ => return None,
         };
         Some(
@@ -131,10 +132,14 @@ impl ComponentWorkspace {
                             ..camera_2d_object(id, component_id, action.label())
                         },
                         _ => {
-                            let components = if action == Action::CreatePhysicsSprite {
-                                physics_sprite_components(&component_id)
-                            } else {
-                                vec![AddComponent::SpriteRenderer.instance(component_id)]
+                            let components = match action {
+                                Action::CreatePhysicsSprite => {
+                                    physics_sprite_components(&component_id)
+                                }
+                                Action::CreateTilemap => {
+                                    vec![AddComponent::Tilemap.instance(component_id)]
+                                }
+                                _ => vec![AddComponent::SpriteRenderer.instance(component_id)],
                             };
                             ObjectNode {
                                 tags: Vec::new(),

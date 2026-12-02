@@ -243,6 +243,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::Skin { .. }, Component::Skin { .. })
             | (Component::ParticleSystem(_), Component::ParticleSystem(_))
             | (Component::SpriteRenderer(_), Component::SpriteRenderer(_))
+            | (Component::Tilemap(_), Component::Tilemap(_))
             | (Component::Water(_), Component::Water(_))
             | (Component::AudioSource(_), Component::AudioSource(_))
             | (Component::AudioListener, Component::AudioListener)
@@ -387,7 +388,7 @@ pub(super) fn show(
                         | Component::CharacterController { .. }
                         | Component::Skin { .. }
                         | Component::ParticleSystem(_)
-                        | Component::SpriteRenderer(_) | Component::Water(_) | Component::AudioSource(_) | Component::AudioListener
+                        | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::AudioSource(_) | Component::AudioListener
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
                 );
                 if !collapsible_open {
@@ -412,7 +413,7 @@ pub(super) fn show(
                                 | Component::CharacterController { .. }
                                 | Component::Skin { .. }
                                 | Component::ParticleSystem(_)
-                                | Component::SpriteRenderer(_) | Component::Water(_) | Component::AudioSource(_) | Component::AudioListener
+                                | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::AudioSource(_) | Component::AudioListener
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
                         );
                         if supports_toggle {
@@ -429,6 +430,7 @@ pub(super) fn show(
                             }
                             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
                             Component::SpriteRenderer(sprite) => component_game_ui::sprite_fields(ui, sprite, assets),
+                            Component::Tilemap(value) => crate::scene_editor::component_workspace::component_tilemap::fields(ui, value, assets),
                             Component::Water(water) => crate::scene_editor::component_workspace::component_water::fields(ui, water, false),
                             Component::AudioSource(source) => component_audio::values(ui, source),
                             Component::AudioListener => {}

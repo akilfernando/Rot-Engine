@@ -1,0 +1,98 @@
+//! Inspector fields for the Tilemap component, and Object > 2D > Tilemap.
+use super::component_field;
+use super::component_game_ui::texture_field;
+use crate::{strings::Text, ui_kit};
+use eframe::egui;
+use rot_assets::AssetStore;
+use rot_scene::tilemap::Tilemap;
+use std::ops::RangeInclusive;
+
+fn number<N: component_field::FieldNumber>(
+    ui: &mut egui::Ui,
+    label: Text,
+    value: &mut N,
+    speed: f64,
+    range: RangeInclusive<N>,
+) {
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+        component_field::number(ui, value, label, speed, range)
+            .labelled_by(id)
+            .on_hover_text(label.plain());
+    });
+}
+
+/// Texture, sheet grid, cell size, map size, Collision, Sorting Order and
+/// Color. A new map size keeps each painted cell where it was.
+pub(in crate::scene_editor) fn fields(
+    ui: &mut egui::Ui,
+    value: &mut Tilemap,
+    assets: Option<&AssetStore>,
+) {
+    texture_field(ui, &mut value.texture, assets, false);
+    let sheet = 1..=Tilemap::MAX_SHEET;
+    number(
+        ui,
+        Text::SpriteColumns,
+        &mut value.columns,
+        0.05,
+        sheet.clone(),
+    );
+    number(ui, Text::SpriteRows, &mut value.rows, 0.05, sheet);
+    let size = Tilemap::CELL_SIZE;
+    number(ui, Text::TilemapCellSize, &mut value.cell_size, 0.01, size);
+    let (width, height) = (value.width, value.height);
+    let side = 1..=Tilemap::MAX_SIDE;
+    number(ui, Text::UiWidth, &mut value.width, 0.05, side.clone());
+    number(ui, Text::UiHeight, &mut value.height, 0.05, side);
+    if (value.width, value.height) != (width, height) {
+        let grid = Tilemap {
+            width,
+            height,
+            ..value.clone()
+        };
+        value.cells = grid.resized(value.width, value.height);
+    }
+    // Tiles past a smaller sheet would no longer exist; clear them.
+    let tiles = value.tiles();
+    if value
+        .cells
+        .as_slice()
+        .iter()
+        .any(|&cell| u32::from(cell) > tiles)
+    {
+        let cleared = value
+            .cells
+            .as_slice()
+            .iter()
+            .map(|&cell| if u32::from(cell) > tiles { 0 } else { cell })
+            .collect();
+        value.cells = rot_scene::tilemap::TileCells::new(cleared);
+    }
+    if ui
+        .checkbox(&mut value.collision, Text::TilemapCollision.plain())
+        .on_hover_text(Text::TilemapCollisionHint.plain())
+        .changed()
+    {
+        component_field::note(ui, Text::TilemapCollision);
+    }
+    let order = Tilemap::SORTING_ORDER;
+    number(
+        ui,
+        Text::SpriteSortingOrder,
+        &mut value.sorting_order,
+        0.05,
+        order,
+    );
+    ui_kit::property_row_with_label(ui, Text::UiColor.plain(), |ui, label| {
+        let mut edited = value.color;
+        if ui
+            .color_edit_button_rgba_unmultiplied(&mut edited)
+            .labelled_by(label)
+            .on_hover_text(Text::UiColor.plain())
+            .changed()
+        {
+            value.color = edited.map(|channel| channel.clamp(0.0, 1.0));
+            component_field::note(ui, Text::UiColor);
+        }
+    });
+}
