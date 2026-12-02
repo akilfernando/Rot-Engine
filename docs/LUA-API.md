@@ -362,6 +362,10 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Light:set_color({r, g, b})` | Stages three RGB channels in `[0, 1]`. |
 | `Light:set_enabled(enabled)` | Stages the Boolean enabled flag. |
 
+A Foliage group's object controls all its placements. Use
+`Object:set_enabled(enabled)` to show or hide the group during Play. Paint
+and erase stored placements in the [terrain guide](guide/physics.md#paint-foliage-on-terrain).
+
 ### MeshRenderer
 
 | Signature | Behavior and limits |
@@ -425,7 +429,9 @@ with no script and show the first language column until the player chooses
 another. An empty cell means no string for that language, and a cell may be
 quoted to hold commas, quotes and line breaks. A malformed file is one
 Console warning in Play, and Build refuses it with the line number. An AI
-app or any text editor can write the file; the editor does not edit it yet.
+app can edit the table in shared Undo with `project_localization_inspect`
+and `project_localization_edit` in `rot_tools`. Creators can also edit it
+under Edit → Project Settings → Localization or in a text editor.
 A file holds at most 64 languages and 4,096 keys, keys of 1 to 128 bytes,
 and 4 MiB.
 

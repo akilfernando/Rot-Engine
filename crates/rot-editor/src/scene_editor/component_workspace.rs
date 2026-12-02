@@ -65,6 +65,8 @@ mod component_build_scenes;
 mod component_display;
 #[path = "component_input_settings.rs"]
 mod component_input_settings;
+#[path = "component_localization.rs"]
+mod component_localization;
 #[path = "component_new_scene.rs"]
 pub(super) mod component_new_scene;
 #[path = "component_physics_settings.rs"]
@@ -440,6 +442,7 @@ pub(super) struct ComponentWorkspace {
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
     build_scenes_settings: Option<Result<component_build_scenes::BuildScenesSettings, String>>,
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
+    localization_settings: Option<component_localization::LocalizationSettings>,
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
     physics_debug: component_collider::physics_debug_overlay::Overlay,
     physics_removal: Option<component_physics_settings::LayerRemoval>,
@@ -471,6 +474,7 @@ pub(super) struct ComponentWorkspace {
     collider_tool: component_collider::ColliderTool,
     #[cfg(target_os = "linux")]
     terrain_tool: component_collider::terrain_sculpt::Tool,
+    foliage_tool: component_collider::foliage::Tool,
     collider_fit: Option<component_collider_fit::Picker>,
     collider_fit_feedback: Option<(u64, String, Text)>,
     rows: Vec<(usize, usize)>,
@@ -702,6 +706,7 @@ impl ComponentWorkspace {
             collider_tool: Default::default(),
             #[cfg(target_os = "linux")]
             terrain_tool: Default::default(),
+            foliage_tool: Default::default(),
             collider_fit: None,
             collider_fit_feedback: None,
             rows,
@@ -727,6 +732,7 @@ impl ComponentWorkspace {
             player_settings: None,
             build_scenes_settings: None,
             audio_settings,
+            localization_settings: None,
             physics_settings,
             physics_debug: Default::default(),
             physics_removal: None,
@@ -2751,12 +2757,22 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
 
+            Action::CreateFoliage => {
+                self.create_foliage();
+                return Handled::Done;
+            }
+            Action::PaintFoliage => {
+                self.toggle_foliage_tool();
+                return Handled::Done;
+            }
             Action::SculptTerrain => {
+                self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
                 self.toggle_terrain_tool();
                 return Handled::Done;
             }
             Action::SelectTool => {
+                self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
                 self.terrain_tool.exit();
                 self.transform_tool.cancel_surface();
@@ -2768,6 +2784,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Move | Action::Rotate | Action::Scale => {
+                self.foliage_tool.exit();
                 #[cfg(target_os = "linux")]
                 self.terrain_tool.exit();
                 self.transform_tool.cancel_surface();
@@ -2784,6 +2801,7 @@ impl ComponentWorkspace {
                 if self.transform_tool.surface_armed {
                     self.transform_tool.cancel_surface();
                 } else if self.can_snap_to_surface() {
+                    self.foliage_tool.exit();
                     #[cfg(target_os = "linux")]
                     self.terrain_tool.exit();
                     self.collider_tool.exit();
@@ -3574,6 +3592,7 @@ impl ComponentWorkspace {
                 )
             })
             .flatten();
+        self.walkable_ground_frame(&ctx, editing);
         self.physics_debug.draw(
             ui,
             &interaction,
@@ -3600,6 +3619,8 @@ impl ComponentWorkspace {
         let sculpting = !moving && self.draw_terrain_tool(ui, &interaction, edit_blocked);
         #[cfg(not(target_os = "linux"))]
         let sculpting = false;
+        let sculpting =
+            sculpting || (!moving && self.draw_foliage_tool(ui, &interaction, edit_blocked));
         let marker_owner = marker
             .filter(|_| !moving && !collider_hovered && !self.transform_tool.handle_hovered())
             .and_then(|marker| {
@@ -4025,7 +4046,11 @@ impl ComponentWorkspace {
         let pending = self.input_actions.pending();
         if !matches!(
             page,
-            ProjectPage::Build | ProjectPage::Player | ProjectPage::Audio | ProjectPage::Physics
+            ProjectPage::Build
+                | ProjectPage::Player
+                | ProjectPage::Audio
+                | ProjectPage::Physics
+                | ProjectPage::Localization
         ) && !pending
             && self.scene_picker.is_none()
             && !self.input_actions.capturing()
@@ -4042,7 +4067,10 @@ impl ComponentWorkspace {
         let physics_editable = self.physics_settings_editable();
         if (matches!(
             page,
-            ProjectPage::Build | ProjectPage::Player | ProjectPage::Audio
+            ProjectPage::Build
+                | ProjectPage::Player
+                | ProjectPage::Audio
+                | ProjectPage::Localization
         ) && editable)
             || (page == ProjectPage::Physics && physics_editable && self.physics_removal.is_none())
         {
@@ -4081,6 +4109,7 @@ impl ComponentWorkspace {
                     }
                     self.show_audio_settings(ui, editable);
                 }
+                ProjectPage::Localization => self.show_localization_settings(ui, editable),
                 ProjectPage::Physics => {
                     if self.project_settings != Some(ProjectPage::Physics) {
                         self.physics_error = self
@@ -4137,7 +4166,11 @@ impl ComponentWorkspace {
         }
         if matches!(
             page,
-            ProjectPage::Build | ProjectPage::Player | ProjectPage::Audio | ProjectPage::Physics
+            ProjectPage::Build
+                | ProjectPage::Player
+                | ProjectPage::Audio
+                | ProjectPage::Physics
+                | ProjectPage::Localization
         ) && !removing_layer
             && !egui::Popup::is_any_open(ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
@@ -4156,6 +4189,9 @@ impl ComponentWorkspace {
         }
         if self.project_settings != Some(ProjectPage::InputActions) {
             self.input_settings_observation = None;
+        }
+        if self.project_settings != Some(ProjectPage::Localization) {
+            self.localization_settings = None;
         }
         if self.project_settings != Some(ProjectPage::Project) {
             self.startup_settings = None;
@@ -4408,6 +4444,8 @@ impl ComponentWorkspace {
                             | Action::PlaceSelectionOnGround
                             | Action::SnapSelectionToSurface
                             | Action::SculptTerrain
+                            | Action::CreateFoliage
+                            | Action::PaintFoliage
                             | Action::Duplicate
                             | Action::Rename
                             | Action::Delete
@@ -4461,6 +4499,8 @@ impl ComponentWorkspace {
                     !blocked
                         && (action != Action::SnapSelectionToSurface || self.can_snap_to_surface())
                         && (action != Action::SculptTerrain || self.sculpt_terrain_available())
+                        && (action != Action::CreateFoliage || self.can_create_foliage())
+                        && (action != Action::PaintFoliage || self.can_paint_foliage())
                         && (action != Action::Rename || self.selected_index.is_some())
                         && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())
                         && (!matches!(

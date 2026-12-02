@@ -1,0 +1,317 @@
+//! The walkable-ground outline of a scene as authored, for the editor's
+//! Scene view. It bakes the same grids Play would, from the same colliders,
+//! without Lua: scripts that move obstacles in `on_start` are not seen.
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+use rot_scene::component_scene::{Component, ComponentScene};
+use rot_scene::navigation::NavAgent;
+use rot_scene::physics_settings::PhysicsSettings;
+use rot_scene::Transform;
+
+use super::component_runtime::validate_component_colliders;
+use super::navigation::{skipped, GridKey, NavGrid};
+use super::physics::{CollisionLayers, PhysicsState};
+use super::spatial::collider_slots;
+use super::{CollisionMeshes, Limits, Phase};
+
+/// The outline [`walkable_outline`] returns when its cancel flag was set.
+pub const CANCELLED: &str = "walkable outline cancelled";
+
+/// World-space edges of the ground Nav Agents can stand on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WalkablePreview {
+    pub segments: Vec<[[f64; 3]; 2]>,
+    /// More edges than the limit; the rest were left out.
+    pub truncated: bool,
+}
+
+/// Bake one grid for each distinct radius and slope among the enabled Nav
+/// Agents, or for the default agent when there are none, and outline them up
+/// to `limit` segments. Returns [`CANCELLED`] as the error as soon as
+/// `cancel` is seen set.
+pub fn walkable_outline(
+    scene: &ComponentScene,
+    meshes: &CollisionMeshes,
+    limit: usize,
+    cancel: &AtomicBool,
+) -> Result<WalkablePreview, String> {
+    let stopped = || {
+        if cancel.load(Relaxed) {
+            Err(CANCELLED.to_owned())
+        } else {
+            Ok(())
+        }
+    };
+    stopped()?;
+    let hierarchy = scene.validate().map_err(|error| error.to_string())?;
+    let local: Vec<Transform> = scene
+        .objects
+        .iter()
+        .map(|object| object.transform.clone())
+        .collect();
+    let (mut world, mut rotations) = (Vec::new(), Vec::new());
+    scene
+        .resolve_world_matrices_into(&hierarchy, &local, &mut world)
+        .map_err(|error| error.to_string())?;
+    scene.resolve_world_rotations_into(&hierarchy, &local, &mut rotations);
+    let colliders = collider_slots(scene, &hierarchy.effectively_enabled);
+    validate_component_colliders(
+        scene,
+        &colliders,
+        &local,
+        &world,
+        &rotations,
+        &hierarchy.parents,
+        Phase::Setup,
+    )
+    .map_err(|error| error.message)?;
+    stopped()?;
+    let settings = PhysicsSettings::default();
+    let Some(physics) = PhysicsState::build(
+        scene,
+        &hierarchy,
+        &local,
+        &world,
+        &rotations,
+        &colliders,
+        meshes,
+        Limits::default().fixed_dt,
+        false,
+        CollisionLayers {
+            settings: &settings,
+            overrides: None,
+        },
+    )
+    .map_err(|error| error.message)?
+    else {
+        return Ok(WalkablePreview::default());
+    };
+
+    let mut owners = Vec::new();
+    let mut agents: Vec<(GridKey, NavAgent)> = Vec::new();
+    for (owner, object) in scene.objects.iter().enumerate() {
+        for component in &object.components {
+            let Component::NavAgent(agent) = &component.kind else {
+                continue;
+            };
+            owners.push(owner);
+            let key = GridKey::new(agent);
+            if component.enabled
+                && hierarchy.effectively_enabled[owner]
+                && agents.iter().all(|(known, _)| *known != key)
+            {
+                agents.push((key, agent.clone()));
+            }
+        }
+    }
+    if agents.is_empty() {
+        let agent = NavAgent::default();
+        agents.push((GridKey::new(&agent), agent));
+    }
+    let skip = skipped(owners, &hierarchy.parents);
+    let mut preview = WalkablePreview::default();
+    for (_, agent) in &agents {
+        let grid = NavGrid::bake_from(&physics, &skip, agent, Some(cancel));
+        stopped()?;
+        if let Some(grid) = grid {
+            preview.truncated |= grid.outline(&mut preview.segments, limit);
+        }
+    }
+    Ok(preview)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use rot_scene::component_scene::{ComponentInstance, ScriptFile};
+
+    use super::*;
+    use crate::physics::tests::{base_scene, box_object};
+    use crate::physics_debug::Snapshot;
+    use crate::Engine;
+
+    /// A sample scene with its patrol script baked in, as the editor holds it.
+    fn sample_in(folder: &str, file: &str) -> ComponentScene {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content")
+            .join(folder);
+        let mut scene =
+            ComponentScene::read_json(std::fs::File::open(folder.join(file)).unwrap()).unwrap();
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let file = ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: "patrol.lua".into(),
+                    text: std::fs::read_to_string(folder.join("Assets/patrol.lua")).unwrap(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
+        scene
+    }
+
+    fn sample() -> ComponentScene {
+        sample_in("navigation", "patrol.scene.json")
+    }
+
+    #[test]
+    fn the_navigation_sample_outlines_as_play_does_after_its_first_path() {
+        let scene = sample();
+        let meshes = CollisionMeshes::default();
+        let preview = walkable_outline(
+            &scene,
+            &meshes,
+            Snapshot::WALKABLE_LIMIT,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(preview.segments.len() > 100, "{}", preview.segments.len());
+        assert!(!preview.truncated);
+
+        // The walker asks for its first stop in on_start; the first tick
+        // resolves it, baking the ground.
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        runtime.configure_physics_debug(1);
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(runtime.tick(), 1);
+        let play = runtime.physics_debug().unwrap();
+        assert_eq!(play.walkable, preview.segments);
+        assert_eq!(play.truncated, preview.truncated);
+    }
+
+    #[test]
+    fn a_scene_without_agents_outlines_for_the_default_agent() {
+        let mut scene = base_scene();
+        scene
+            .objects
+            .push(box_object("floor", [0.0, -0.5, 0.0], [4.0, 0.5, 4.0], None));
+        let preview = walkable_outline(
+            &scene,
+            &CollisionMeshes::default(),
+            4096,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(!preview.segments.is_empty());
+        // The default agent keeps its radius from the edge of the floor.
+        let radius = f64::from(NavAgent::default().radius);
+        for end in preview.segments.iter().flatten() {
+            // On the square the radius leaves, within one cell.
+            let edge = end[0].abs().max(end[2].abs());
+            assert!((end[1] - 0.03).abs() < 1e-6, "{end:?}");
+            assert!((edge - (4.0 - radius)).abs() <= 0.2, "{end:?}");
+        }
+
+        // An agent with a wider radius, disabled, changes nothing; enabled,
+        // it is the one outlined and its own collider is not an obstacle.
+        let mut walker = box_object("walker", [0.0, 0.5, 0.0], [0.3, 0.5, 0.3], None);
+        walker.components.push(ComponentInstance {
+            id: "walker-nav".into(),
+            enabled: false,
+            kind: Component::NavAgent(NavAgent {
+                radius: 1.0,
+                ..NavAgent::default()
+            }),
+        });
+        scene.objects.push(walker);
+        let disabled = walkable_outline(
+            &scene,
+            &CollisionMeshes::default(),
+            4096,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(disabled, preview);
+        scene
+            .objects
+            .last_mut()
+            .unwrap()
+            .components
+            .last_mut()
+            .unwrap()
+            .enabled = true;
+        let wide = walkable_outline(
+            &scene,
+            &CollisionMeshes::default(),
+            4096,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(wide.segments.len() < preview.segments.len());
+        for end in wide.segments.iter().flatten() {
+            let edge = end[0].abs().max(end[2].abs());
+            assert!((edge - 3.0).abs() <= 0.2, "{end:?}");
+        }
+        // The cap holds and says so.
+        let capped = walkable_outline(
+            &scene,
+            &CollisionMeshes::default(),
+            3,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(capped.segments.len(), 3);
+        assert!(capped.truncated);
+    }
+
+    #[test]
+    fn a_set_cancel_flag_returns_early() {
+        let scene = sample();
+        let cancelled = walkable_outline(
+            &scene,
+            &Arc::new(BTreeMap::new()),
+            4096,
+            &AtomicBool::new(true),
+        );
+        assert_eq!(cancelled, Err(CANCELLED.to_owned()));
+    }
+
+    #[test]
+    #[ignore = "release timing: walkable_outline on the navigation and terrain samples"]
+    fn bench_walkable_outline_on_the_samples() {
+        let folder =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/terrain/Assets");
+        let terrain =
+            rot_assets::Terrain::parse(&std::fs::read(folder.join("Hills.terrain")).unwrap())
+                .unwrap()
+                .to_mesh()
+                .unwrap();
+        let hills: CollisionMeshes = Arc::new(BTreeMap::from([(
+            "asset-850675f0a4e4d6050474811c".to_owned(),
+            Arc::new(terrain),
+        )]));
+        for (name, scene, meshes) in [
+            ("navigation", sample(), CollisionMeshes::default()),
+            ("terrain", sample_in("terrain", "hills.scene.json"), hills),
+        ] {
+            let mut samples = Vec::new();
+            let mut edges = 0;
+            for _ in 0..20 {
+                let start = std::time::Instant::now();
+                let preview = walkable_outline(
+                    &scene,
+                    &meshes,
+                    Snapshot::WALKABLE_LIMIT,
+                    &AtomicBool::new(false),
+                )
+                .unwrap();
+                samples.push(start.elapsed().as_secs_f64() * 1_000.0);
+                edges = preview.segments.len();
+                assert!(edges > 0, "{name}");
+            }
+            samples.sort_by(f64::total_cmp);
+            println!(
+                "walkable_outline {name}: {edges} edges, median {:.2} ms, worst {:.2} ms",
+                samples[samples.len() / 2],
+                samples[samples.len() - 1]
+            );
+        }
+    }
+}

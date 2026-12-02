@@ -1,6 +1,6 @@
 //! Scene view brush for the selected object's terrain. A click queues one
 //! stamp with the asset worker, which rewrites and reimports the file.
-use super::{outlines::projected_segment, ComponentWorkspace, Projector};
+use super::{ComponentWorkspace, Projector};
 use crate::{editor_theme, scene_editor::project_assets::FileAction, strings::Text};
 use eframe::egui;
 use glam::{DMat4, DVec3};
@@ -8,9 +8,6 @@ use rot_assets::{Terrain, TerrainBrush, TerrainBrushMode};
 use rot_render::ViewportInteraction;
 use rot_scene::component_scene::{Component, Geometry, ObjectNode};
 use std::path::PathBuf;
-
-/// Straight pieces in the brush ring.
-const RING_SEGMENTS: usize = 48;
 
 pub(in crate::scene_editor::component_workspace) struct Tool {
     target: Option<Target>,
@@ -291,29 +288,9 @@ impl Tool {
         let Some(terrain) = self.target.as_ref().and_then(|t| t.terrain.as_ref()) else {
             return;
         };
-        let painter = ui.painter().with_clip_rect(projector.rect);
-        let color = editor_theme::colors(ui).accent;
-        let point = |index: usize| {
-            let angle = index as f32 / RING_SEGMENTS as f32 * std::f32::consts::TAU;
-            let (x, z) = (
-                center[0] + self.radius * angle.cos(),
-                center[2] + self.radius * angle.sin(),
-            );
-            // Off the terrain's edge the ring stays at the centre's height.
-            let y = terrain.height_at_point(x, z).unwrap_or(center[1]);
-            world.transform_point3(DVec3::new(f64::from(x), f64::from(y), f64::from(z)))
-        };
-        for index in 0..RING_SEGMENTS {
-            if let Some(points) = projected_segment(projector, point(index), point(index + 1)) {
-                painter.line_segment(points, egui::Stroke::new(3.5, egui::Color32::BLACK));
-                painter.line_segment(points, egui::Stroke::new(1.5, color));
-            }
-        }
-        let middle = world.transform_point3(DVec3::from_array(center.map(f64::from)));
-        if let Some((pixel, _)) = projector.screen(middle) {
-            painter.circle_filled(pixel, 4.0, egui::Color32::BLACK);
-            painter.circle_filled(pixel, 2.5, color);
-        }
+        super::draw_terrain_brush_ring(ui, projector, world, center, self.radius, |x, z| {
+            terrain.height_at_point(x, z)
+        });
     }
 }
 

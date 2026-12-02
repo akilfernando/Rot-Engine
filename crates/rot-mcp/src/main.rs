@@ -9,6 +9,7 @@ mod export_tools;
 mod hierarchy_tools;
 mod hud_tools;
 mod lighting_tools;
+mod localization_tools;
 mod material_tools;
 mod persistence_tools;
 mod play_check_tools;
@@ -397,6 +398,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if player_view_tools::supported(name) {
         return player_view_tools::valid(name, arguments);
+    }
+    if localization_tools::supported(name) {
+        return localization_tools::valid(name, arguments);
     }
     if animation_tools::supported(name) {
         return animation_tools::valid(name, arguments);
@@ -1158,6 +1162,7 @@ fn tools() -> Value {
     tools.extend(runtime_tools::list());
     tools.extend(hud_tools::list());
     tools.extend(player_view_tools::list());
+    tools.extend(localization_tools::list());
     tools.extend(animation_tools::list());
     tools.push(json!({"name":"viewport_screenshot","description":"","inputSchema":object_schema(json!({"view":view_tools::view_schema()}),vec![]),"annotations":{"readOnlyHint":true}}));
     tools.push(json!({"name":"project_disconnect","description":"","inputSchema":object_schema(json!({}),vec![])}));
@@ -1244,15 +1249,17 @@ fn listed() -> Value {
                         .map(|(name, value)| (name.clone(), value.clone())),
                 );
             }
-            // The exact Animator and LOD shapes are available through rot_tools describe.
+            // The exact Animator, LOD and Foliage shapes are in rot_tools describe.
             let component =
                 &mut properties.get_mut("component").expect("component schema")["properties"];
             component["state_machine"] = json!({"type":["object","null"]});
             component["lod_levels"] = json!({"type":"array","items":{"type":"object"}});
+            component["placements"] = json!({"type":"array"});
             component.as_object_mut().unwrap().remove("start_playback");
             // The list of component types grows with the engine; the tool
             // list names where to read it instead of repeating it.
             component["type"] = json!({"type":"string","description":"rot_tools describe topic:components lists the types."});
+            properties.insert("brush".into(), json!({"type":"object"}));
             properties.insert("operation".into(), json!({"enum":operations}));
             properties.insert(
                 "value".into(),
@@ -1370,7 +1377,7 @@ impl Server {
         let Some(map) = arguments.as_object() else {
             return false;
         };
-        if matches!(name, "project_audio_edit" | "project_player_edit")
+        if tool_catalog::explicit_scene_guards(name)
             || !guarded(name)
             || SCENE_GUARDS
                 .iter()
@@ -2760,6 +2767,8 @@ mod tests {
                 "hud_panel_move",
                 "player_view_inspect",
                 "scene_player_view_set",
+                "project_localization_inspect",
+                "project_localization_edit",
                 "scene_animation_set",
                 "viewport_screenshot",
                 "project_disconnect",

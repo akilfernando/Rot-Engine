@@ -39,6 +39,7 @@ pub struct ComponentPreview {
     /// A draw's own matrix under its object's, such as a sprite's rectangle.
     locals: Vec<Option<DMat4>>,
     lod_rows: rot_scene::MeshLodRows,
+    foliage_rows: rot_scene::foliage::FoliageRows,
     skin: Option<Box<PreviewSkin>>,
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
@@ -313,6 +314,7 @@ impl ComponentPreview {
             sprites: self.sprites.as_deref(),
             matrices: Some(&self.matrices),
             lod_rows: (!self.lod_rows.is_empty()).then_some(&self.lod_rows),
+            foliage: self.foliage_rows.as_slice(),
             skin_matrices: self.skin.as_deref().map_or(&[][..], |s| &s.skin_matrices),
             skin_ranges: self.skin.as_deref().map_or(&[][..], |s| &s.skin_ranges),
             unpickable: (!self.unpickable.is_empty()).then_some(&self.unpickable),
@@ -351,24 +353,24 @@ impl ComponentPreview {
         current: Option<CameraState>,
         direction: Option<ViewPreset>,
     ) -> Option<CameraState> {
-        let mut objects = self
-            .draw_scene()
-            .objects()
-            .filter(|(object, _)| mesh_owner_ids.contains(object.id.as_str()))
+        let draw = self.draw_scene();
+        let included = |object: &Object| mesh_owner_ids.contains(object.id.as_str());
+        let mut objects = draw
+            .ordinary_objects()
+            .filter(|(object, _)| included(object))
             .peekable();
-        let mut points = light_component_ids
+        let lights = light_component_ids
             .filter_map(|id| self.scene.lighting.light(id))
             .filter(|light| light.enabled)
-            .map(|light| DVec3::from(light.transform.translation.map(f64::from)))
+            .map(|light| DVec3::from(light.transform.translation.map(f64::from)));
+        let mut points = lights
+            .chain(draw.lod_fit_points(meshes, included))
+            .chain(draw.foliage_fit_points(meshes, included))
             .peekable();
         if objects.peek().is_none() && points.peek().is_none() {
             return None;
         }
-        let lod_points = self
-            .draw_scene()
-            .lod_fit_points(meshes, |object| mesh_owner_ids.contains(object.id.as_str()));
-        let fit =
-            Camera::fit_objects_with_points(objects, points.chain(lod_points), meshes, aspect)?;
+        let fit = Camera::fit_objects_with_points(objects, points, meshes, aspect)?;
         let mut camera = current.map_or(fit, Camera::from_state);
         camera.frame(fit);
         if let Some(direction) = direction {
@@ -630,6 +632,7 @@ pub fn project_editor_with_world(
     let mut light_budget_exceeded = false;
     let mut authored_lighting = component_scene.ambient.is_some();
     let mut ordered_sprites = Vec::new();
+    let mut foliage_groups = Vec::new();
     for (index, object) in component_scene.objects.iter().enumerate() {
         authored_lighting |= object
             .components
@@ -668,6 +671,11 @@ pub fn project_editor_with_world(
             });
         for component in object.components.iter().filter(|item| item.enabled) {
             match &component.kind {
+                Component::Foliage(foliage) => {
+                    if !foliage.placements.is_empty() {
+                        foliage_groups.push((index, object, foliage));
+                    }
+                }
                 Component::MeshRenderer {
                     geometry,
                     tint,
@@ -773,6 +781,14 @@ pub fn project_editor_with_world(
             }
         }
     }
+    let mut foliage_rows = Vec::with_capacity(foliage_groups.len());
+    for (index, object, foliage) in foliage_groups {
+        scene.objects.push(foliage.draw_object(object));
+        matrices.push(draw_matrix(world[index], &object.id)?);
+        locals.push(None);
+        draw_skins.push(None);
+        foliage_rows.push(foliage.placements.clone());
+    }
     if authored_lighting {
         scene.lighting = Lighting::Authored {
             ambient: component_scene.ambient.clone().unwrap_or_default(),
@@ -818,6 +834,7 @@ pub fn project_editor_with_world(
             matrices,
             locals,
             lod_rows: rot_scene::MeshLodRows::new(lod_rows),
+            foliage_rows: rot_scene::foliage::FoliageRows::new(foliage_rows),
             skin,
             unpickable,
             light_budget_exceeded,
@@ -1181,6 +1198,7 @@ mod tests {
             skin_matrices: &[],
             skin_ranges: &[],
             lod_rows: None,
+            foliage: &[],
             unpickable: None,
             transform_camera: None,
             camera_outputs: &[],
@@ -1371,3 +1389,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "foliage_draw_tests.rs"]
+mod foliage_draw_tests;

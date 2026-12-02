@@ -175,6 +175,7 @@ impl ObjectSession {
                     Component::Joint { .. } => "Joint",
                     Component::CharacterController { .. } => "CharacterController",
                     Component::MeshRenderer { .. }
+                    | Component::Foliage(_)
                     | Component::Light { .. }
                     | Component::Collider { .. }
                     | Component::RigidBody { .. }
@@ -485,6 +486,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                     binding.properties.retain(|_, value| !matches!(value, PropertyValue::SensorRef(id) if !live.contains(id)));
                 }
                 Component::MeshRenderer { .. }
+                    | Component::Foliage(_)
                 | Component::Light { .. }
                 | Component::Collider { .. }
                 | Component::RigidBody { .. }

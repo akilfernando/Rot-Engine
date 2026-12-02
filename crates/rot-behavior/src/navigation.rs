@@ -6,6 +6,7 @@
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 use std::f64::consts::{PI, TAU};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 
 use glam::{DMat4, DVec3};
@@ -70,13 +71,49 @@ impl NavGrid {
     /// Sample the highest ground over `min..max` (X and Z) once per cell, then
     /// keep the cells with level ground all around them out to the radius.
     /// Walls, ledges and the edge of the ground are all a height change.
+    #[cfg(test)]
     pub(crate) fn bake(
+        key: GridKey,
+        radius: f64,
+        max_slope_degrees: f64,
+        bounds: ([f64; 3], [f64; 3]),
+        ground: &Ground<'_>,
+    ) -> Self {
+        Self::bake_until(key, radius, max_slope_degrees, bounds, ground, None)
+            .expect("a bake without a cancel flag runs to the end")
+    }
+
+    /// The grid for one agent over every fixed collider physics holds, minus
+    /// the objects `skip` marks. `None` when there is no ground at all, or
+    /// when `cancel` is set before the bake ends.
+    pub(crate) fn bake_from(
+        physics: &PhysicsState,
+        skip: &[bool],
+        agent: &NavAgent,
+        cancel: Option<&AtomicBool>,
+    ) -> Option<Self> {
+        let bounds = physics.nav_bounds(skip)?;
+        Self::bake_until(
+            GridKey::new(agent),
+            f64::from(agent.radius),
+            f64::from(agent.max_slope_degrees),
+            bounds,
+            &|x, top, z| physics.nav_ground(skip, x, top, z),
+            cancel,
+        )
+    }
+
+    /// Sample the highest ground over `min..max` (X and Z) once per cell, then
+    /// keep the cells with level ground all around them out to the radius,
+    /// checking `cancel` once per row of cells.
+    fn bake_until(
         key: GridKey,
         radius: f64,
         max_slope_degrees: f64,
         (min, max): ([f64; 3], [f64; 3]),
         ground: &Ground<'_>,
-    ) -> Self {
+        cancel: Option<&AtomicBool>,
+    ) -> Option<Self> {
         let extent = [(max[0] - min[0]).max(CELL), (max[2] - min[2]).max(CELL)];
         let cell = CELL.max(extent[0].max(extent[1]) / MAX_CELLS as f64);
         let width = ((extent[0] / cell).ceil() as usize).clamp(1, MAX_CELLS);
@@ -87,6 +124,9 @@ impl NavGrid {
         let mut raw = vec![f32::NAN; width * depth];
         let mut steep = vec![false; width * depth];
         for z in 0..depth {
+            if cancel.is_some_and(|cancel| cancel.load(Relaxed)) {
+                return None;
+            }
             for x in 0..width {
                 let px = min[0] + (x as f64 + 0.5) * cell;
                 let pz = min[2] + (z as f64 + 0.5) * cell;
@@ -135,7 +175,7 @@ impl NavGrid {
             regions: vec![0; width * depth],
         };
         grid.label_regions();
-        grid
+        Some(grid)
     }
 
     /// Number every connected stretch of walkable ground, so a goal on
@@ -620,24 +660,32 @@ impl NavTick<'_> {
         .to_array()
     }
 
-    /// Objects whose colliders are not obstacles: agents and their children.
     fn skipped(&self) -> Vec<bool> {
-        let mut skip = vec![false; self.parents.len()];
-        for slot in self.agents {
-            skip[slot.owner] = true;
-        }
-        for index in 0..skip.len() {
-            let mut at = self.parents[index];
-            while let Some(parent) = at {
-                if skip[parent] {
-                    skip[index] = true;
-                    break;
-                }
-                at = self.parents[parent];
-            }
-        }
-        skip
+        skipped(self.agents.iter().map(|slot| slot.owner), self.parents)
     }
+}
+
+/// Objects whose colliders are not obstacles: the owners of Nav Agents and
+/// their children.
+pub(crate) fn skipped(
+    owners: impl IntoIterator<Item = usize>,
+    parents: &[Option<usize>],
+) -> Vec<bool> {
+    let mut skip = vec![false; parents.len()];
+    for owner in owners {
+        skip[owner] = true;
+    }
+    for index in 0..skip.len() {
+        let mut at = parents[index];
+        while let Some(parent) = at {
+            if skip[parent] {
+                skip[index] = true;
+                break;
+            }
+            at = parents[parent];
+        }
+    }
+    skip
 }
 
 impl NavRuntime {
@@ -662,15 +710,7 @@ impl NavRuntime {
             return Some(Arc::clone(grid));
         }
         let physics = tick.physics?;
-        let skip = tick.skipped();
-        let bounds = physics.nav_bounds(&skip)?;
-        let grid = Arc::new(NavGrid::bake(
-            key,
-            f64::from(agent.radius),
-            f64::from(agent.max_slope_degrees),
-            bounds,
-            &|x, top, z| physics.nav_ground(&skip, x, top, z),
-        ));
+        let grid = Arc::new(NavGrid::bake_from(physics, &tick.skipped(), agent, None)?);
         self.grids.push(Arc::clone(&grid));
         Some(grid)
     }
@@ -1011,6 +1051,23 @@ mod tests {
         let mut few = Vec::new();
         assert!(grid.outline(&mut few, 10));
         assert_eq!(few.len(), 10);
+    }
+
+    #[test]
+    fn a_bake_stops_at_the_next_row_once_cancelled() {
+        let cancel = AtomicBool::new(false);
+        let rows = std::cell::Cell::new(0);
+        let ground = |x: f64, top: f64, z: f64| {
+            // Cancel while the first row is sampled.
+            rows.set(rows.get() + 1);
+            cancel.store(true, Relaxed);
+            level(x, top, z)
+        };
+        let key = GridKey::new(&NavAgent::default());
+        let bounds = ([-5.0, 0.0, -5.0], [5.0, 0.0, 5.0]);
+        let grid = NavGrid::bake_until(key, 0.3, 45.0, bounds, &ground, Some(&cancel));
+        assert!(grid.is_none());
+        assert_eq!(rows.get(), 50, "one row of a 50 by 50 grid was sampled");
     }
 
     #[test]

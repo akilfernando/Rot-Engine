@@ -24,6 +24,25 @@ pub(super) fn text_with_id(
     value: &mut String,
     widget: impl FnOnce(egui::TextEdit<'_>) -> egui::TextEdit<'_>,
 ) -> egui::Response {
+    edit_text(ui, id, value, false, widget)
+}
+
+pub(super) fn multiline_text(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    value: &mut String,
+    widget: impl FnOnce(egui::TextEdit<'_>) -> egui::TextEdit<'_>,
+) -> egui::Response {
+    edit_text(ui, id, value, true, widget)
+}
+
+fn edit_text(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    value: &mut String,
+    multiline: bool,
+    widget: impl FnOnce(egui::TextEdit<'_>) -> egui::TextEdit<'_>,
+) -> egui::Response {
     blur_on_pointer_press(ui, id);
     let state_id = id.with("property-input");
     let mut input = ui
@@ -37,9 +56,34 @@ pub(super) fn text_with_id(
     if escape {
         input.value.clone_from(value);
     }
-    let response = ui.add(widget(egui::TextEdit::singleline(&mut input.value).id(id)));
+    let submit = multiline
+        && ui.memory(|memory| memory.has_focus(id))
+        && ui.input_mut(|input| {
+            let count = input.events.len();
+            // consume_key also matches Shift+Enter. Keep those events for
+            // the multiline editor, even if Shift was released this frame.
+            input.events.retain(|event| {
+                !matches!(event, egui::Event::Key { key: egui::Key::Enter, pressed: true, modifiers, .. }
+                    if modifiers.is_none())
+            });
+            input.events.len() != count
+        });
+    let field = if multiline {
+        egui::TextEdit::multiline(&mut input.value)
+            .desired_rows(1)
+            .return_key(egui::KeyboardShortcut::new(
+                egui::Modifiers::SHIFT,
+                egui::Key::Enter,
+            ))
+    } else {
+        egui::TextEdit::singleline(&mut input.value)
+    };
+    let response = ui.add(widget(field.id(id)));
+    if submit {
+        ui.memory_mut(|memory| memory.surrender_focus(id));
+    }
     remember_input(&response);
-    if response.lost_focus() && !escape {
+    if (submit || response.lost_focus()) && !escape {
         *value = input.value;
     } else if response.has_focus() {
         ui.data_mut(|data| data.insert_temp(state_id, input));

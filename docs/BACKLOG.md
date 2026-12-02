@@ -1,8 +1,7 @@
 # Backlog
 
 The ordered work for the [parity plan](PARITY-PLAN.md). How to work is in the
-[PLAYBOOK](PLAYBOOK.md). This file is an index: one line per package. The
-instructions for a package are in its brief under `docs/briefs/`.
+[PLAYBOOK](PLAYBOOK.md). One line per package. Read its brief in `docs/briefs/`.
 
 - **Pick.** Take the first `open` package in your lane, top to bottom. Skip
   one whose brief names a dependency that is not done. With no lane given:
@@ -37,10 +36,9 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Material shaders next: Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, reading textures other than Base Color, Legacy SDR, a graph. Until a new function has compiled on its worker the material draws plain, also in a build's first frames; a pipeline for a mesh kind that appears later still compiles on first draw. Unchecked: the idle repaint when the worker finishes. Material thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box was driven by injected keys only.
 - Toggle next: dropdowns; `set_on` ignores the group.
 - Packages next: an MCP tool, picking single assets, dependencies outside the folder, Windows. The native dialogs were not driven by the test driver.
-- Terrain next: drag painting, per-layer tiling and normal maps, layers on Legacy SDR, a built game of the sample (not checked in P5B-66).
 - Editor scripts next: custom inspectors, script arguments, shortcuts, a file watcher, clearer `editor.call` error messages.
 - 2D next: an edit-mode animation preview, named clips, native size, nearest filtering (sheets look soft), sorting layers, 2D physics, tilemaps. Play Values shows the authored Frame, not the playing one.
-- Localization next (after P5B-64; a relaunched built player restoring the language was not run): an editor table and Project Settings page, a default-language setting, a Game view preview language, MCP edits, plurals, non-Latin fonts.
+- Localization later: a separate default-language setting, edit-mode preview, plurals and non-Latin font coverage. The user considers the existing foundation sufficient for now.
 - Input Field next (P5B-36 left out): a movable caret, selection, copy and paste, IME, multi-line, masking. Gamepad buttons still reach gameplay while a field has focus. The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own.
 - Particles next (P5B-42, 43 left out): a sphere cast, collision in the Scene preview, hit callbacks, sub-emitters, trails.
 - MCP refusals name wrong or missing keys only (P5B-42), not wrong values.
@@ -50,8 +48,8 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - UI layout next: a fixed row count and fill direction for grids, wrapping, flexible sizes, a group that fits its content, scroll views, per-child alignment.
 - Joint motors next (P5B-20 left out): position and spring drives, Ball joints, breakable joints. Scripts that set a motor velocity reversed in P5B-61; only files are converted. The joint's Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard.
 - Timeline next: editing keys while previewing, playing the preview in real time, a dope sheet, event parameters and marks on the preview slider, showing activation and cuts while scrubbing, animation clip tracks, quaternion rotation, timeline assets. P5B-67's sound was asserted, not heard; its sample was not run in editor Play.
-- Terrain next: drag painting, stamps on Edit → Undo, texture layers, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window.
-- Navigation next: ground under roofs and bridges, moving obstacles, repathing round a standing crowd, velocity-based avoidance, an edit-time bake, MCP path queries. The agent has no Height because one layer cannot use it.
+- Terrain next: drag painting, stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66's sample was not run as a built game.
+- Navigation next: ground under roofs and bridges, moving obstacles, repathing round a standing crowd, velocity-based avoidance, MCP path queries. The agent has no Height because one layer cannot use it.
 - Shortcuts are ignored while the editor window is unfocused (`workspace_shortcuts`), so injected Ctrl+Z and Delete on the hidden test window do nothing; use the rig in `component_dock.rs` tests or the menus. Shortcuts still do nothing while an Inspector control has focus.
   Stock Canopy and a custom button scene presented zero buffers over 30 s idle on private KWin.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
@@ -84,8 +82,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
 
 ## Now
 
-Three lanes. They mostly touch different files and can run at the same
-time. Files several packages edit: `rot-editor/src/strings.rs`,
+Lanes can run concurrently. Commonly edited files: `rot-editor/src/strings.rs`,
 `scene_editor/component_workspace.rs` and `component_inspector.rs`. Keep
 changes there small and merge often.
 
@@ -124,22 +121,22 @@ the reviewer's proposed implementation sequence.
 
 ### Phase 5B — Production tools
 
-The user deferred the remaining Windows check on 2026-11-30 so independent
-production tools can proceed.
+The user deferred physical Windows checks on 2026-11-30.
 
-Helpers implement these in their own worktrees; the coordinator closes them.
+Claude owns 70–72. Codex owns 75 (Prefab Mode). Check origin/main for claims.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-69](briefs/P5B-69.md) | Navigation: show walkable ground while editing | in progress — Opus helper, 2026-12-02 |
 | [P5B-70](briefs/P5B-70.md) | Material shaders: read every map and take named parameters | in progress — Opus helper, 2026-12-02 |
 | [P5B-71](briefs/P5B-71.md) | 2D: a physics workflow and a platformer sample | in progress — Sonnet helper, 2026-12-02 |
+| [P5B-72](briefs/P5B-72.md) | Networking: Net Sync replicates an object's transform | in progress — Opus helper, 2026-12-02 |
+| [P5B-75](briefs/P5B-75.md) | Edit prefab contents in isolation | in progress — Codex / Sol, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
-- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization: 52. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Localization strings.csv: 64. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Timeline activation, audio, camera cuts: 67. Terrain texture layers: 66. Editor scripts: 68. Terrain sculpting: 57.
+- **Phase 5B.** Git history has each package. Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization runtime and table authoring: 52, 64, 73. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Timeline activation, audio, camera cuts: 67. Terrain texture layers: 66. Instanced foliage: 74. Editor scripts: 68. Walkable ground while editing: 69.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),

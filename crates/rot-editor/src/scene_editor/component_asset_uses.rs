@@ -180,10 +180,7 @@ impl TextureUses {
             };
         for (owner, object) in scene.objects.iter().enumerate() {
             for (renderer, component) in object.components.iter().enumerate() {
-                let Component::MeshRenderer {
-                    material: Some(id), ..
-                } = &component.kind
-                else {
+                let Some((_, Some(id), _)) = component.kind.render_geometry() else {
                     continue;
                 };
                 if let Some(&(material, flags)) = slots.get(id.as_str()) {
