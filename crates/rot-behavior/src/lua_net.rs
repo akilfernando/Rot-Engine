@@ -96,6 +96,10 @@ fn stage(lua: &Lua, command: NetCommand) -> mlua::Result<()> {
 fn port_number(value: Value) -> mlua::Result<u16> {
     match value {
         Value::Integer(port) => u16::try_from(port).ok().filter(|port| *port > 0),
+        // A number Script property arrives as a float.
+        Value::Number(port) if port.fract() == 0.0 && (1.0..=65535.0).contains(&port) => {
+            Some(port as u16)
+        }
         _ => None,
     }
     .ok_or_else(|| mlua::Error::runtime("network ports are integers from 1 to 65535"))

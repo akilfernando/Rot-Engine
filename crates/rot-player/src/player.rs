@@ -24,6 +24,8 @@ use rot_support::save_data::SaveStore;
 
 mod commands;
 mod hud_controls;
+#[cfg(test)]
+mod net_session_tests;
 use commands::CommandUi;
 pub use commands::{dispatch_command, CommandRequest};
 use hud_controls::HudControls;
@@ -124,6 +126,8 @@ pub struct PlayerApp {
     host_tick_origin: u64,
     scene_switched: bool,
     scene_switch_pending_presentation: bool,
+    /// Not carried into a destination scene, so a scene change closes it.
+    net: rot_app::NetDriver,
 }
 
 impl PlayerApp {
@@ -195,6 +199,7 @@ impl PlayerApp {
             host_tick_origin: 0,
             scene_switched: false,
             scene_switch_pending_presentation: false,
+            net: Default::default(),
         })
     }
 
@@ -848,6 +853,7 @@ impl Application for PlayerApp {
 
     fn reset(&mut self) -> Result<(), String> {
         self.finish_play();
+        self.net = Default::default();
         self.queued_load = None;
         self.quit = false;
         self.host_tick_origin = 0;
@@ -952,9 +958,11 @@ impl Application for PlayerApp {
         if self.pending_start.is_some() {
             return;
         }
-        let Some(runtime) = self.runtime.as_ref() else {
+        let Some(runtime) = self.runtime.as_mut() else {
             return;
         };
+        self.net.apply(runtime.take_net_outbox());
+        let runtime = self.runtime.as_ref().expect("checked above");
         self.flush_saves();
         self.audio
             .frame(runtime.draw_frame(), std::time::Instant::now());
@@ -1263,6 +1271,7 @@ impl Application for PlayerApp {
             return self.start_transition(step.tick);
         }
         let runtime = self.runtime.as_mut().ok_or("Reset before running")?;
+        runtime.set_net_inbox(self.net.poll());
         let result = self
             .engine
             .as_mut()

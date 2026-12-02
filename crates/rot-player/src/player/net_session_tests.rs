@@ -1,0 +1,218 @@
+//! Two players of the net-session sample on one thread, over loopback.
+use std::{fs, path::Path, time::Instant};
+
+use rot_scene::component_scene::{
+    Component, ComponentScene, PrefabSource, RuntimePrefab, ScriptFile,
+};
+use rot_scene::input::{ActionFrame, ActionValue, ButtonState};
+use rot_scene::PropertyValue;
+
+use super::{step_with_input, PlayerApp};
+
+/// The sample on a port the OS just handed out, so parallel runs never
+/// share one.
+fn sample_scene(port: u16) -> (ComponentScene, rot_assets::AssetStore, tempfile::TempDir) {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/net-session");
+    let temp = tempfile::tempdir().unwrap();
+    fs::create_dir(temp.path().join("Assets")).unwrap();
+    for entry in fs::read_dir(example.join("Assets")).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(
+            entry.path(),
+            temp.path().join("Assets").join(entry.file_name()),
+        )
+        .unwrap();
+    }
+    let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let mut scene =
+        ComponentScene::read_json(fs::File::open(example.join("session.scene.json")).unwrap())
+            .unwrap();
+    let sources = scene
+        .script_asset_ids()
+        .into_iter()
+        .map(|id| {
+            let (info, text) = assets.verify_script(id).unwrap();
+            let file = ScriptFile {
+                asset_id: id.to_owned(),
+                path: info.source.clone(),
+                text: text.to_string(),
+            };
+            (id.to_owned(), file)
+        })
+        .collect();
+    scene.bake_script_assets(sources).unwrap();
+    let (prefabs, issues) = assets.read_project_prefabs();
+    assert!(issues.is_empty(), "{issues:?}");
+    for file in prefabs {
+        let source = PrefabSource::read_json(&file.bytes).unwrap();
+        let prefab = RuntimePrefab::new(&file.id, source.scene().clone()).unwrap();
+        scene.runtime_prefabs.insert(file.id.clone(), prefab);
+    }
+    let me = scene.objects.iter_mut().find(|o| o.id == "me").unwrap();
+    for component in &mut me.components {
+        if let Component::Script { binding, .. } = &mut component.kind {
+            binding
+                .properties
+                .insert("port".into(), PropertyValue::Number(f64::from(port)));
+        }
+    }
+    (scene, assets, temp)
+}
+
+fn player(scene: &ComponentScene, assets: &rot_assets::AssetStore) -> rot_app::Runtime<PlayerApp> {
+    let dt = rot_behavior::DEFAULT_FIXED_TICK;
+    let app = PlayerApp::from_component_scene(
+        "Net Session".into(),
+        Box::new(scene.clone()),
+        assets.mesh_snapshots(),
+        assets.texture_snapshots(),
+        dt,
+    )
+    .unwrap();
+    let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+    runtime.reset().unwrap();
+    runtime
+}
+
+fn frame(press: Option<&str>, move_x: f64) -> ActionFrame {
+    let mut frame = ActionFrame::default();
+    if let Some(action) = press {
+        frame.0.insert(
+            action.into(),
+            ActionValue::Button(ButtonState {
+                held: true,
+                pressed: true,
+                released: false,
+            }),
+        );
+    }
+    frame
+        .0
+        .insert("move_x".into(), ActionValue::Axis1d { value: move_x });
+    frame
+}
+
+fn step(runtime: &mut rot_app::Runtime<PlayerApp>, frame: ActionFrame) {
+    let tick = runtime.tick();
+    step_with_input(runtime, tick, frame).unwrap();
+}
+
+fn game(runtime: &rot_app::Runtime<PlayerApp>) -> &rot_behavior::Runtime {
+    runtime.app().runtime.as_ref().unwrap()
+}
+
+/// X of this game's own capsule, and of each capsule it spawned for a peer.
+fn capsules(runtime: &rot_app::Runtime<PlayerApp>) -> (f32, Vec<f32>) {
+    let game = game(runtime);
+    let scene = game.component_scene().unwrap();
+    let remote: Vec<f32> = scene
+        .objects
+        .iter()
+        .filter(|object| object.name == "Remote Peer")
+        .map(|object| game.object_translation(&object.id).unwrap()[0])
+        .collect();
+    (game.object_translation("me").unwrap()[0], remote)
+}
+
+fn status(runtime: &rot_app::Runtime<PlayerApp>) -> String {
+    let ui = game(runtime).draw_frame().ui().unwrap();
+    let text = ui
+        .overrides
+        .get("status-text")
+        .and_then(|e| e.text.as_deref());
+    text.unwrap_or_default().to_owned()
+}
+
+type Player = rot_app::Runtime<PlayerApp>;
+
+/// Runs both games a tick at a time, as two windows would, until `done`.
+fn run(
+    a: &mut Player,
+    b: &mut Player,
+    input: impl Fn(u32) -> (ActionFrame, ActionFrame),
+    done: impl Fn(&Player, &Player) -> bool,
+) {
+    let deadline = Instant::now() + std::time::Duration::from_secs(20);
+    let mut tick = 0;
+    while !done(a, b) {
+        assert!(
+            Instant::now() < deadline,
+            "timed out: {:?} / {:?}",
+            capsules(a),
+            capsules(b)
+        );
+        let (fa, fb) = input(tick);
+        step(a, fa);
+        step(b, fb);
+        tick += 1;
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn two_players_host_join_and_see_each_others_capsule_follow() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let (scene, assets, _temp) = sample_scene(port);
+    let mut a = player(&scene, &assets);
+    let mut b = player(&scene, &assets);
+
+    run(
+        &mut a,
+        &mut b,
+        |tick| match tick {
+            0 => (frame(Some("host"), 0.0), frame(None, 0.0)),
+            2 => (frame(None, 0.0), frame(Some("join"), 0.0)),
+            _ => (frame(None, 0.0), frame(None, 0.0)),
+        },
+        |a, b| capsules(a).1.len() == 1 && capsules(b).1.len() == 1,
+    );
+    assert!(
+        status(&a).starts_with("Hosting as peer 1."),
+        "{}",
+        status(&a)
+    );
+    assert!(
+        status(&b).starts_with("Connected as peer 2."),
+        "{}",
+        status(&b)
+    );
+
+    // A walks right and B walks left for a second.
+    run(
+        &mut a,
+        &mut b,
+        |_| (frame(None, 1.0), frame(None, -1.0)),
+        |a, _| capsules(a).0 >= 3.0,
+    );
+    // Standing still, each copy catches up with the capsule it follows.
+    let settled = |a: &Player, b: &Player| {
+        let (a_me, a_remote) = capsules(a);
+        let (b_me, b_remote) = capsules(b);
+        a_remote == [b_me] && b_remote == [a_me]
+    };
+    run(
+        &mut a,
+        &mut b,
+        |_| (frame(None, 0.0), frame(None, 0.0)),
+        settled,
+    );
+    let (a_me, a_remote) = capsules(&a);
+    let (b_me, b_remote) = capsules(&b);
+    assert!(a_me >= 3.0 && b_me <= -3.0, "{a_me} {b_me}");
+    assert_eq!((a_remote, b_remote), (vec![b_me], vec![a_me]));
+
+    // When B's game ends, A removes B's capsule.
+    drop(b);
+    let deadline = Instant::now() + std::time::Duration::from_secs(20);
+    while !capsules(&a).1.is_empty() {
+        assert!(Instant::now() < deadline);
+        step(&mut a, frame(None, 0.0));
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(status(&a).ends_with("Others here: 0."), "{}", status(&a));
+}

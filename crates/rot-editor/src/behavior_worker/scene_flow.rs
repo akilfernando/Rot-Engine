@@ -281,6 +281,8 @@ fn install_scene(
     execution.scene_visit = Some(Arc::new(SceneVisit { number, sources }));
     execution.engine = Some(engine);
     execution.runtime = Some(runtime);
+    // A scene change closes the network session.
+    execution.net = Default::default();
     execution.script_profile = None;
     if let Some((epoch, _, report)) = captured {
         execution.profile_result(
