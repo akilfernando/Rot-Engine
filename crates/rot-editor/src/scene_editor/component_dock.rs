@@ -1818,9 +1818,13 @@ impl ComponentWorkspace {
                             }
                             super::component_declared_properties::tags(ui, draft);
                         });
-                        ui.separator();
                         transform_before = Some(draft.transform.clone());
-                        transform_edit = component_inspector::transform(ui, draft);
+                        transform_edit = crate::ui_kit::inspector_card(ui)
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                component_inspector::transform(ui, draft)
+                            })
+                            .inner;
                         submit |= transform_edit.submit;
                     }
                     if scrub_suppressed {
@@ -1886,7 +1890,6 @@ impl ComponentWorkspace {
                         self.local_transform_menu(ui);
                         self.parent_ui(ui);
                         self.prefab_inspector(ui, blocked);
-                        ui.separator();
                         if self.draft.is_some() {
                             let allow_new = self.material_controls();
                             let collider_edit = self.collider_inspector_state();

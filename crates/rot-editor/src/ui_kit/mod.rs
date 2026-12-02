@@ -279,7 +279,18 @@ pub fn axis_cell(
     AxisCell { field, scrub }
 }
 
-/// A collapsible section, used for every Inspector component.
+/// An Inspector card holds one component's heading and properties. Its
+/// outline replaces the body indentation, leaving room for narrow fields.
+pub fn inspector_card(ui: &egui::Ui) -> egui::Frame {
+    let palette = colors(ui);
+    egui::Frame::new()
+        .fill(palette.raised)
+        .stroke(egui::Stroke::new(1.0, palette.divider))
+        .corner_radius(RADIUS_CONTROL)
+        .inner_margin(egui::Margin::symmetric(SPACE_S as i8, SPACE_XS as i8))
+}
+
+/// A collapsible subsection within a panel or card.
 pub fn section<R>(
     ui: &mut egui::Ui,
     title: &str,

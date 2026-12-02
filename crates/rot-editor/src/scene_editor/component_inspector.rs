@@ -202,7 +202,7 @@ impl TransformEdit {
 }
 
 pub(super) fn transform(ui: &mut egui::Ui, draft: &mut ObjectNode) -> TransformEdit {
-    ui.heading(Text::ComponentTransform.plain());
+    ui.strong(Text::ComponentTransform.plain());
     let transform = &mut draft.transform;
     let mut edit = transform_vector(
         ui,
@@ -560,6 +560,7 @@ pub(super) fn components(
                 }
         );
         let id = ui.make_persistent_id((&draft.id, &component.id));
+        let mut card = ui_kit::inspector_card(ui).begin(ui);
         let can_paste =
             clipboard.is_some_and(|entry| component_menu::matches(&entry.kind, &component.kind));
         let mut header = egui::collapsing_header::CollapsingState::load_with_default_open(
@@ -567,8 +568,11 @@ pub(super) fn components(
             id,
             editable,
         )
-        .show_header(ui, |ui| {
-            let title = ui.add(egui::Label::new(heading.as_ref()).sense(egui::Sense::click()));
+        .show_header(&mut card.content_ui, |ui| {
+            let title = ui.add(
+                egui::Label::new(egui::RichText::new(heading.as_ref()).strong())
+                    .sense(egui::Sense::click()),
+            );
             // A wide field elsewhere in the scroll area can expand its content
             // width. Keep the header actions inside the visible Inspector.
             let mut actions = ui.available_rect_before_wrap();
@@ -611,7 +615,7 @@ pub(super) fn components(
         if reveal == Some(component.id.as_str()) {
             header.set_open(true);
         }
-        let (_, title, _) = header.body(|ui| match &mut component.kind {
+        let (_, title, _) = header.body_unindented(|ui| match &mut component.kind {
             Component::Foliage(foliage) => {
                 mesh_reveal = mesh_fields(
                     ui,
@@ -1264,6 +1268,7 @@ pub(super) fn components(
                 skin_fields(ui, joints, scene_objects);
             }
         });
+        card.end(ui);
         if title.inner.clicked() {
             if let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id) {
                 state.toggle(ui);
