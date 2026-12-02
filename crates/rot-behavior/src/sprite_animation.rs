@@ -1,0 +1,515 @@
+//! Sprite sheet frames in Play: Animation playback and script changes.
+//! Published as the draw frame's sprite table only while some sprite shows
+//! a different cell or flip from its material; otherwise the frame keeps the
+//! draw plan's authored Sorting Orders and this costs one branch.
+use rot_scene::{
+    component_scene::{Component, ComponentScene, ObjectHierarchy},
+    sprite::{SpriteDraw, SpriteFrame, SpriteRenderer},
+};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, Weak},
+};
+
+pub(super) const MAX_SPRITE_COMMANDS: usize = 4_096;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Action {
+    SetFrame(u32),
+    Play,
+    Stop,
+    Flip(bool, bool),
+}
+
+#[derive(Debug)]
+pub(super) struct Command {
+    pub id: String,
+    pub action: Action,
+}
+
+/// What a script reads at the start of a tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct SpriteState {
+    pub frame: u32,
+    pub cells: u32,
+    pub playing: bool,
+}
+
+pub(super) type SpriteStates = BTreeMap<String, SpriteState>;
+
+#[derive(Clone, Debug)]
+struct Sprite {
+    authored: SpriteRenderer,
+    frame: u32,
+    /// Seconds into the current frame.
+    time: f64,
+    playing: bool,
+    flip: (bool, bool),
+}
+
+impl Sprite {
+    fn new(authored: &SpriteRenderer) -> Self {
+        let mut sprite = Self {
+            authored: authored.clone(),
+            frame: authored.frame,
+            time: 0.0,
+            playing: false,
+            flip: (authored.flip_x, authored.flip_y),
+        };
+        if authored
+            .animation
+            .as_ref()
+            .is_some_and(|animation| animation.play_on_start)
+        {
+            sprite.play();
+        }
+        sprite
+    }
+
+    fn play(&mut self) {
+        let Some(animation) = &self.authored.animation else {
+            return;
+        };
+        let (first, last) = animation.range(self.authored.cells());
+        // Play starts over unless it is resuming inside its run.
+        if !(first..=last).contains(&self.frame) || !animation.looping && self.frame == last {
+            self.frame = first;
+            self.time = 0.0;
+        }
+        self.playing = true;
+    }
+
+    /// Advance by whole frames; true when the shown frame changed or a
+    /// one-shot finished.
+    fn advance(&mut self, dt: f64) -> bool {
+        let Some(animation) = self.authored.animation.as_ref().filter(|_| self.playing) else {
+            return false;
+        };
+        let fps = f64::from(animation.fps);
+        self.time += dt;
+        // Ticks rarely sum to a frame's length exactly; allow for rounding.
+        let steps = (self.time * fps + 1e-6).floor();
+        if steps < 1.0 {
+            return false;
+        }
+        self.time = (self.time - steps / fps).max(0.0);
+        let (first, last) = animation.range(self.authored.cells());
+        let before = self.frame;
+        let frame = u64::from(self.frame.clamp(first, last));
+        let steps = steps.min(u64::MAX as f64 / 2.0) as u64;
+        if animation.looping {
+            let span = u64::from(last - first) + 1;
+            self.frame = first + ((frame - u64::from(first) + steps) % span) as u32;
+        } else {
+            self.frame = (frame + steps).min(u64::from(last)) as u32;
+            if self.frame == last {
+                self.playing = false;
+                self.time = 0.0;
+            }
+        }
+        self.frame != before || !self.playing
+    }
+
+    /// The material already shows the authored cell and flips.
+    fn differs(&self) -> bool {
+        self.frame != self.authored.frame
+            || self.flip != (self.authored.flip_x, self.authored.flip_y)
+    }
+
+    fn state(&self) -> SpriteState {
+        SpriteState {
+            frame: self.frame,
+            cells: self.authored.cells(),
+            playing: self.playing,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct SpriteRuntime {
+    sprites: BTreeMap<String, Sprite>,
+    scene: Weak<ComponentScene>,
+    playing: usize,
+    states: Option<Arc<SpriteStates>>,
+    /// The last table published, while some sprite differs from its material.
+    frame: Option<Arc<SpriteFrame>>,
+}
+
+impl SpriteRuntime {
+    pub(super) fn new(scene: &Arc<ComponentScene>, hierarchy: &ObjectHierarchy) -> Self {
+        let mut runtime = Self::default();
+        runtime.sync(scene, hierarchy);
+        runtime
+    }
+
+    pub(super) fn states(&self) -> Option<Arc<SpriteStates>> {
+        self.states.clone()
+    }
+
+    fn sync(&mut self, scene: &Arc<ComponentScene>, hierarchy: &ObjectHierarchy) -> bool {
+        if std::ptr::eq(self.scene.as_ptr(), Arc::as_ptr(scene)) {
+            return false;
+        }
+        self.scene = Arc::downgrade(scene);
+        let mut previous = std::mem::take(&mut self.sprites);
+        for (owner, object) in scene.objects.iter().enumerate() {
+            if !hierarchy.effectively_enabled[owner] {
+                continue;
+            }
+            for component in object.components.iter().filter(|item| item.enabled) {
+                let Component::SpriteRenderer(authored) = &component.kind else {
+                    continue;
+                };
+                let sprite = match previous.remove(&component.id) {
+                    Some(mut kept) if kept.authored.animation == authored.animation => {
+                        kept.frame = kept.frame.min(authored.cells() - 1);
+                        kept.authored = authored.clone();
+                        kept
+                    }
+                    _ => Sprite::new(authored),
+                };
+                self.sprites.insert(component.id.clone(), sprite);
+            }
+        }
+        self.refresh(true);
+        true
+    }
+
+    fn refresh(&mut self, rebuild: bool) {
+        self.playing = self
+            .sprites
+            .values()
+            .filter(|sprite| sprite.playing)
+            .count();
+        self.states = (!self.sprites.is_empty()).then(|| {
+            Arc::new(
+                self.sprites
+                    .iter()
+                    .map(|(id, sprite)| (id.clone(), sprite.state()))
+                    .collect(),
+            )
+        });
+        if rebuild {
+            self.frame = self.table();
+        }
+    }
+
+    /// Every changed sprite's cell, beside every sprite's non-zero order.
+    fn table(&self) -> Option<Arc<SpriteFrame>> {
+        if !self.sprites.values().any(Sprite::differs) {
+            return None;
+        }
+        let draws: HashMap<_, _> = self
+            .sprites
+            .iter()
+            .filter(|(_, sprite)| sprite.differs() || sprite.authored.sorting_order != 0)
+            .map(|(id, sprite)| {
+                let (flip_x, flip_y) = sprite.flip;
+                let uv = sprite.differs().then(|| {
+                    sprite
+                        .authored
+                        .uv_transform_flipped(sprite.frame, flip_x, flip_y)
+                });
+                let draw = SpriteDraw {
+                    uv_transform: uv,
+                    sorting_order: sprite.authored.sorting_order,
+                };
+                (SpriteRenderer::material_id(id), draw)
+            })
+            .collect();
+        Some(Arc::new(SpriteFrame(draws)))
+    }
+
+    /// Advance playing sprites by `dt`, then apply this tick's script
+    /// commands. Returns the table to draw, or none when the draw plan's own
+    /// table is right.
+    pub(super) fn advance(
+        &mut self,
+        scene: &Arc<ComponentScene>,
+        hierarchy: &ObjectHierarchy,
+        dt: f64,
+        commands: &[Command],
+    ) -> Option<Arc<SpriteFrame>> {
+        self.sync(scene, hierarchy);
+        if self.playing == 0 && commands.is_empty() {
+            return self.frame.clone();
+        }
+        let mut changed = false;
+        if dt > 0.0 && self.playing != 0 {
+            for sprite in self.sprites.values_mut() {
+                changed |= sprite.advance(dt);
+            }
+        }
+        for command in commands {
+            let Some(sprite) = self.sprites.get_mut(&command.id) else {
+                continue;
+            };
+            match command.action {
+                Action::SetFrame(frame) => {
+                    sprite.frame = frame.min(sprite.authored.cells() - 1);
+                    sprite.time = 0.0;
+                }
+                Action::Play => sprite.play(),
+                Action::Stop => sprite.playing = false,
+                Action::Flip(x, y) => sprite.flip = (x, y),
+            }
+            changed = true;
+        }
+        if changed {
+            self.refresh(true);
+        }
+        self.frame.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Engine, Limits, Runtime};
+    use rot_scene::component_scene::{ComponentInstance, ObjectNode};
+    use rot_scene::sprite::SpriteAnimation;
+    use rot_scene::{Scene, Session, Transform};
+
+    fn sheet(animation: Option<SpriteAnimation>) -> SpriteRenderer {
+        SpriteRenderer {
+            columns: 4,
+            rows: 2,
+            animation,
+            ..SpriteRenderer::default()
+        }
+    }
+
+    fn object(id: &str, components: Vec<ComponentInstance>) -> ObjectNode {
+        ObjectNode {
+            tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
+            id: id.into(),
+            name: id.into(),
+            parent: None,
+            transform: Transform::default(),
+            enabled: true,
+            components,
+        }
+    }
+
+    fn scene(sprite: SpriteRenderer, extra: Vec<ComponentInstance>) -> ComponentScene {
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("sprites")).unwrap()).unwrap();
+        let mut components = vec![ComponentInstance {
+            id: "hero-sprite".into(),
+            enabled: true,
+            kind: Component::SpriteRenderer(sprite),
+        }];
+        components.extend(extra);
+        scene.objects = vec![object("hero", components)];
+        scene.validate().unwrap();
+        scene
+    }
+
+    /// The cell the published frame shows, or the authored one without a table.
+    fn shown(runtime: &Runtime) -> Option<[f32; 4]> {
+        runtime
+            .draw_frame()
+            .sprites()?
+            .get("sprite.hero-sprite")?
+            .uv_transform
+    }
+
+    fn cell(frame: u32) -> Option<[f32; 4]> {
+        Some(sheet(None).uv_transform(frame))
+    }
+
+    fn twelve_per_second(looping: bool) -> Option<SpriteAnimation> {
+        Some(SpriteAnimation {
+            fps: 12.0,
+            first: 1,
+            last: Some(3),
+            looping,
+            play_on_start: true,
+        })
+    }
+
+    #[test]
+    fn a_static_scene_loops_its_sprite_animation_at_its_rate() {
+        let scene = scene(sheet(twelve_per_second(true)), Vec::new());
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        assert_eq!(shown(&runtime), cell(1), "play on start shows First Frame");
+        // 60 ticks a second at 12 frames a second: a new cell every 5 ticks.
+        let mut seen = Vec::new();
+        for _ in 0..20 {
+            engine.step(&mut runtime).unwrap();
+            seen.push(shown(&runtime));
+        }
+        // Frames 1..3 wrap: 1 for four more ticks, then 2, 3, 1, 2.
+        assert_eq!(seen[..4], [cell(1); 4]);
+        assert_eq!(seen[4..9], [cell(2); 5]);
+        assert_eq!(seen[9..14], [cell(3); 5]);
+        assert_eq!(seen[14..19], [cell(1); 5], "it wraps to First Frame");
+        assert_eq!(seen[19], cell(2));
+        let world = runtime.component_world.as_ref().unwrap();
+        assert_eq!(world.sprites.states().unwrap()["hero-sprite"].frame, 2);
+    }
+
+    #[test]
+    fn a_one_shot_stops_on_its_last_frame_on_the_physics_only_path() {
+        let body = ComponentInstance {
+            id: "body".into(),
+            enabled: true,
+            kind: Component::RigidBody {
+                body_type: rot_scene::RigidBodyType::Dynamic,
+                mass: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                gravity_scale: 1.0,
+                lock_translation: [false; 3],
+                lock_rotation: [false; 3],
+                ccd: false,
+            },
+        };
+        let collider = ComponentInstance {
+            id: "collider".into(),
+            enabled: true,
+            kind: Component::Collider {
+                role: rot_scene::ColliderRole::Blocker,
+                offset: [0.0; 3],
+                shape: rot_scene::ColliderShape::Sphere { radius: 0.5 },
+                friction: 0.5,
+                bounciness: 0.0,
+            },
+        };
+        let scene = scene(sheet(twelve_per_second(false)), vec![body, collider]);
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        assert!(!runtime.component_world.as_ref().unwrap().is_static());
+        for _ in 0..60 {
+            engine.step(&mut runtime).unwrap();
+        }
+        assert_eq!(shown(&runtime), cell(3), "held on Last Frame");
+        let state = runtime.component_world.as_ref().unwrap().sprites.states();
+        assert!(!state.unwrap()["hero-sprite"].playing);
+        // The body fell, so this was the physics path, not the static one.
+        assert!(runtime.component_transforms().unwrap()[0].translation[1] < -1.0);
+    }
+
+    #[test]
+    fn a_sprite_without_changes_publishes_only_the_plans_orders() {
+        let ordered = SpriteRenderer {
+            sorting_order: 4,
+            ..sheet(None)
+        };
+        let scene = scene(ordered, Vec::new());
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        engine.step(&mut runtime).unwrap();
+        let world = runtime.component_world.as_ref().unwrap();
+        assert!(world.sprites.frame.is_none(), "no runtime table");
+        let table = runtime.draw_frame().sprites().unwrap();
+        assert!(Arc::ptr_eq(table, world.draw_plan.sprites().unwrap()));
+        assert_eq!(table.get("sprite.hero-sprite").unwrap().sorting_order, 4);
+
+        let plain = self::scene(sheet(None), Vec::new());
+        let mut runtime = engine.reset_component(&plain, 0).unwrap();
+        engine.step(&mut runtime).unwrap();
+        assert!(runtime.draw_frame().sprites().is_none());
+    }
+
+    #[test]
+    fn a_script_sets_the_frame_stops_plays_and_flips_on_the_full_path() {
+        use rot_scene::{BehaviorBinding, BindingTarget};
+        let mut scene = scene(sheet(twelve_per_second(true)), Vec::new());
+        scene.script_files.insert(
+            "flipper".into(),
+            rot_scene::component_scene::ScriptFile {
+                asset_id: "asset-flipper".into(),
+                path: "flipper.lua".into(),
+                text: r#"local sprite, tick = nil, 0
+return {
+    on_start = function(_, _, host)
+        sprite = assert(host.self:component("SpriteRenderer"))
+        assert(sprite.is_playing and sprite.frame == 1)
+    end,
+    on_update = function(_, _, _, host)
+        tick = tick + 1
+        if tick == 1 then
+            sprite:stop()
+            sprite:set_frame(6)
+            sprite:set_flip(true, false)
+            assert(sprite.is_playing, "getters read the tick's start")
+        elseif tick == 2 then
+            assert(sprite.frame == 6 and not sprite.is_playing)
+            sprite:play()
+        elseif tick == 3 then
+            assert(sprite.frame == 1 and sprite.is_playing)
+        elseif tick == 8 then
+            sprite:set_frame(8)
+        end
+    end,
+}"#
+                .into(),
+            },
+        );
+        scene.objects[0].components.push(ComponentInstance {
+            id: "script".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object("hero".into()),
+                    source_id: "flipper".into(),
+                    enabled: true,
+                    properties: Default::default(),
+                    state_defaults: Default::default(),
+                    commands: Default::default(),
+                },
+                source_kind: None,
+                movement: rot_scene::component_scene::ScriptMovement::Ordinary,
+            },
+        });
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        engine.step(&mut runtime).unwrap();
+        let flipped = |frame| Some(sheet(None).uv_transform_flipped(frame, true, false));
+        assert_eq!(shown(&runtime), flipped(6));
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(
+            shown(&runtime),
+            flipped(1),
+            "Play starts over at First Frame"
+        );
+        for _ in 0..5 {
+            engine.step(&mut runtime).unwrap();
+        }
+        assert_eq!(
+            shown(&runtime),
+            flipped(2),
+            "and keeps the flip as it plays"
+        );
+        let error = engine.step(&mut runtime).unwrap_err();
+        assert!(error.message.contains("between 0 and 7"), "{error:?}");
+        assert_eq!(
+            shown(&runtime),
+            flipped(2),
+            "the failed tick changed nothing"
+        );
+    }
+
+    #[test]
+    fn advancing_by_whole_frames_wraps_and_survives_a_huge_step() {
+        let mut sprite = Sprite::new(&sheet(twelve_per_second(true)));
+        assert_eq!(sprite.frame, 1);
+        // Three frames at 12 per second come back round to the same cell.
+        sprite.advance(0.25);
+        assert_eq!(sprite.frame, 1);
+        assert!(sprite.advance(1.0 / 12.0));
+        assert_eq!(sprite.frame, 2);
+        assert!((sprite.time).abs() < 1e-9);
+        sprite.advance(1e300);
+        assert!((1..=3).contains(&sprite.frame) && sprite.time.is_finite());
+        let mut once = Sprite::new(&sheet(twelve_per_second(false)));
+        once.advance(10.0);
+        assert_eq!((once.frame, once.playing), (3, false));
+        once.play();
+        assert_eq!((once.frame, once.playing), (1, true), "Play starts over");
+    }
+}

@@ -2751,6 +2751,7 @@ pub(super) struct CallbackWrites {
     pub(super) animator_writes: Vec<AnimatorWrite>,
     pub(super) audio: Vec<rot_scene::component_audio::AudioCommand>,
     pub(super) particles: Vec<crate::particles::Command>,
+    pub(super) sprites: Vec<crate::sprite_animation::Command>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -2794,6 +2795,7 @@ pub(super) struct CallbackSnapshot {
     audio: Option<CueContext>,
     audio_sources: Arc<crate::source_audio::SourceStates>,
     playing_particles: Option<Arc<BTreeSet<String>>>,
+    sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
     events: Option<Rc<RefCell<EventBus>>>,
     coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     host_per_slot: Option<Rc<Vec<Option<Table>>>>,
@@ -2994,6 +2996,7 @@ pub(super) struct CallbackContext<'a> {
     pub(super) audio: Option<CueContext>,
     pub(super) audio_sources: Arc<crate::source_audio::SourceStates>,
     pub(super) playing_particles: Option<Arc<BTreeSet<String>>>,
+    pub(super) sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
     pub(super) events: Option<Rc<RefCell<EventBus>>>,
     pub(super) coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     pub(super) host_per_slot: Option<Rc<Vec<Option<Table>>>>,
@@ -3027,6 +3030,7 @@ impl CurrentCallback {
             audio: ctx.audio,
             audio_sources: ctx.audio_sources,
             playing_particles: ctx.playing_particles,
+            sprite_states: ctx.sprite_states,
             events: ctx.events,
             coroutines: ctx.coroutines,
             host_per_slot: ctx.host_per_slot,
@@ -3256,7 +3260,8 @@ impl CurrentCallback {
             || !writes.joint_motors.is_empty()
             || !writes.animator_writes.is_empty()
             || !writes.audio.is_empty()
-            || !writes.particles.is_empty();
+            || !writes.particles.is_empty()
+            || !writes.sprites.is_empty();
         has_other.then_some(writes)
     }
 
@@ -3724,6 +3729,7 @@ impl UserData for ObjectHandle {
                             .transpose()
                     }
                     b"ParticleSystem" => particles::component(lua, &snapshot, owner, id),
+                    b"SpriteRenderer" => sprites::component(lua, &snapshot, owner, id),
                     b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" | b"UiToggle"
                     | b"UiInputField" => {
                         game_ui::component(lua, &snapshot, owner, kind.as_bytes().as_ref(), id)
@@ -3737,6 +3743,9 @@ impl UserData for ObjectHandle {
 
 #[path = "lua_particles.rs"]
 mod particles;
+
+#[path = "lua_sprites.rs"]
+mod sprites;
 
 #[path = "lua_source_audio.rs"]
 mod source_audio;
