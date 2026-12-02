@@ -66,7 +66,10 @@ an **Audio Source** chooses where it plays. Renaming a bus preserves its
 assignments. Sources assigned to a removed bus route to Master. Tick
 **Low Pass** on a bus to muffle it above a cutoff, or do it from a script
 with `host.audio.set_bus_low_pass("Music", 600)` when a menu opens and
-`host.audio.set_bus_low_pass("Music", nil)` when it closes. **Reverb**
+`host.audio.set_bus_low_pass("Music", nil)` when it closes. **High
+Pass** thins a bus out below a cutoff, and with Low Pass makes a radio or
+telephone voice; `host.audio.set_bus_high_pass("SFX", 500)` does the same
+from a script. **Reverb**
 from 0 to 1 makes a bus ring on, as in a cave or a hall;
 `host.audio.set_bus_reverb("SFX", 0.4)` does the same from a script.
 **Echo** from 0 to 1 repeats a bus a third of a second later, each repeat

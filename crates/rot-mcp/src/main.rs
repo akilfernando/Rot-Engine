@@ -345,7 +345,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             Some("add" | "rename") => &["action", "bus_id", "name"][..],
             Some("remove") => &["action", "bus_id"],
             Some("set_volume") => &["action", "bus_id", "volume"],
-            Some("set_low_pass") => &["action", "bus_id", "cutoff_hz"],
+            Some("set_low_pass" | "set_high_pass") => &["action", "bus_id", "cutoff_hz"],
             Some("set_reverb" | "set_echo") => &["action", "bus_id", "amount"],
             _ => return false,
         };
@@ -386,7 +386,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 || edit["amount"]
                     .as_f64()
                     .is_some_and(|amount| (0.0..=1.0).contains(&amount)))
-            && (action != Some("set_low_pass")
+            && (!matches!(action, Some("set_low_pass" | "set_high_pass"))
                 || edit["cutoff_hz"].is_null()
                 || edit["cutoff_hz"]
                     .as_f64()
@@ -905,7 +905,7 @@ fn tools() -> Value {
         ("scene_prefab", "Save, place, apply, revert or unpack a v23 prefab."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("terrain_create", "Make a .terrain height file beside a project image and import it as a mesh; bright pixels are high ground. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
-        ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass cutoff (hertz, or null for none), reverb amount or echo amount (each 0 to 1), in shared Undo. Master takes no effect. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
+        ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb amount or echo amount (each 0 to 1), in shared Undo. Master takes no effect. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
         ("scene_inspect", "Page scene objects and edit guards. Set screen_color true for the source."),
         ("scene_create", "Create one procedural cube (default/null primitive), sphere, capsule, triangular prism, cylinder or plane with a new immutable object ID and display name. Revisioned, unsaved and shares human undo; preview unchanged."),
@@ -950,6 +950,7 @@ fn tools() -> Value {
                 object_schema(json!({"action":{"const":"remove"},"bus_id":id}),vec!["action","bus_id"]),
                 object_schema(json!({"action":{"const":"set_volume"},"bus_id":id,"volume":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","volume"]),
                 object_schema(json!({"action":{"const":"set_low_pass"},"bus_id":id,"cutoff_hz":{"type":["number","null"],"minimum":20,"maximum":20000}}),vec!["action","bus_id","cutoff_hz"]),
+                object_schema(json!({"action":{"const":"set_high_pass"},"bus_id":id,"cutoff_hz":{"type":["number","null"],"minimum":20,"maximum":20000}}),vec!["action","bus_id","cutoff_hz"]),
                 object_schema(json!({"action":{"const":"set_reverb"},"bus_id":id,"amount":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","amount"]),
                 object_schema(json!({"action":{"const":"set_echo"},"bus_id":id,"amount":{"type":"number","minimum":0,"maximum":1}}),vec!["action","bus_id","amount"])
             ]}));
@@ -2082,6 +2083,8 @@ mod tests {
             json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":20}),
             json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":20000}),
             json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":null}),
+            json!({"action":"set_high_pass", "bus_id":"music", "cutoff_hz":300}),
+            json!({"action":"set_high_pass", "bus_id":"music", "cutoff_hz":null}),
         ] {
             assert!(
                 valid_arguments("project_audio_edit", &request(good.clone())),
@@ -2109,6 +2112,9 @@ mod tests {
             json!({"action":"set_reverb", "bus_id":"sfx", "amount":0.5, "cutoff_hz":400}),
             json!({"action":"set_low_pass", "bus_id":"music"}),
             json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":19}),
+            json!({"action":"set_high_pass", "bus_id":"music"}),
+            json!({"action":"set_high_pass", "bus_id":"music", "cutoff_hz":20001}),
+            json!({"action":"set_high_pass", "bus_id":"music", "amount":0.5}),
             json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":20001}),
             json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":"low"}),
             json!({"action":"set_low_pass", "bus_id":"music", "cutoff_hz":400, "volume":1}),

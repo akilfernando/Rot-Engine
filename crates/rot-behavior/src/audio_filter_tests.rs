@@ -195,6 +195,93 @@ fn echo(runtime: &Runtime, bus: &str) -> f32 {
         .echo
 }
 
+fn high_pass(runtime: &Runtime, bus: &str) -> Option<f32> {
+    runtime
+        .audio_mixer()
+        .settings
+        .buses
+        .iter()
+        .find(|entry| entry.id == bus)
+        .unwrap()
+        .high_pass_hz
+}
+
+#[test]
+fn a_script_sets_reads_and_clears_a_bus_high_pass() {
+    let scene = scene_with(
+        r#"local ticks = 0
+return {
+    on_update = function(o, props, dt, host)
+        ticks = ticks + 1
+        if ticks == 1 then
+            assert(host.audio.bus_high_pass("SFX") == nil)
+            host.audio.set_bus_high_pass("SFX", 500)
+            assert(host.audio.bus_high_pass("SFX") == nil, "committed after the tick")
+        elseif ticks == 2 then
+            assert(host.audio.bus_high_pass("SFX") == 500)
+            assert(host.audio.bus_low_pass("SFX") == nil, "its own setting")
+            host.audio.set_bus_high_pass("SFX", nil)
+            host.audio.set_bus_low_pass("SFX", 3000)
+        end
+    end,
+}"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(
+        (high_pass(&runtime, "sfx"), high_pass(&runtime, "music")),
+        (Some(500.0), None)
+    );
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(high_pass(&runtime, "sfx"), None);
+    assert_eq!(cutoff(&runtime, "sfx"), Some(3_000.0));
+}
+
+#[test]
+fn bad_high_pass_requests_fail_and_a_failed_tick_changes_nothing() {
+    for (call, reason) in [
+        (
+            "host.audio.set_bus_high_pass('SFX', 19)",
+            "between 20 and 20000",
+        ),
+        (
+            "host.audio.set_bus_high_pass('SFX', 20001)",
+            "between 20 and 20000",
+        ),
+        (
+            "host.audio.set_bus_high_pass('SFX', 0 / 0)",
+            "between 20 and 20000",
+        ),
+        (
+            "host.audio.set_bus_high_pass('SFX', 'low')",
+            "a number or nil",
+        ),
+        (
+            "host.audio.set_bus_high_pass('sfx', 500)",
+            "Unknown audio bus",
+        ),
+        (
+            "host.audio.set_bus_high_pass('Master', 500)",
+            "Master cannot have a high-pass",
+        ),
+        ("host.audio.bus_high_pass('Drums')", "Unknown audio bus"),
+        (
+            "host.audio.set_bus_high_pass('SFX', 500) error('later')",
+            "later",
+        ),
+    ] {
+        let scene = scene_with(&format!(
+            "return {{ on_update = function(o, props, dt, host) {call} end }}"
+        ));
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let error = engine.step(&mut runtime).unwrap_err();
+        assert!(error.message.contains(reason), "{call}: {}", error.message);
+        assert_eq!(high_pass(&runtime, "sfx"), None, "{call}");
+    }
+}
+
 #[test]
 fn a_script_sets_and_reads_a_bus_echo() {
     let scene = scene_with(

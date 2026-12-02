@@ -2957,6 +2957,53 @@ mod tests {
         assert_eq!(cleared["ok"], true, "{cleared}");
         assert_eq!(cutoff(&editor), None);
 
+        // High-pass: its own cutoff, set in one Undo step and refused when wrong.
+        let high = |editor: &ComponentWorkspace| {
+            editor
+                .audio_settings
+                .buses
+                .iter()
+                .find(|bus| bus.id == "music")
+                .unwrap()
+                .high_pass_hz
+        };
+        let set = edit(
+            &mut editor,
+            json!({"action":"set_high_pass", "bus_id":"music", "cutoff_hz":300}),
+        );
+        assert_eq!(set["ok"], true, "{set}");
+        assert_eq!((high(&editor), cutoff(&editor)), (Some(300.0), None));
+        let observed = editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone();
+        let listed = observed["project_audio"]["buses"].to_string();
+        assert!(listed.contains("\"high_pass_hz\":300"), "{listed}");
+        editor.command(Action::Undo);
+        assert_eq!(high(&editor), None, "one Undo step");
+        editor.command(Action::Redo);
+        for (bad, why) in [
+            (
+                json!({"action":"set_high_pass", "bus_id":"music", "cutoff_hz":10}),
+                "too low",
+            ),
+            (
+                json!({"action":"set_high_pass", "bus_id":"master", "cutoff_hz":300}),
+                "Master",
+            ),
+            (
+                json!({"action":"set_high_pass", "bus_id":"music"}),
+                "no cutoff given",
+            ),
+        ] {
+            let refused = edit(&mut editor, bad);
+            assert_eq!(refused["ok"], false, "{why}: {refused}");
+            assert_eq!(high(&editor), Some(300.0), "{why}");
+        }
+        let cleared = edit(
+            &mut editor,
+            json!({"action":"set_high_pass", "bus_id":"music", "cutoff_hz":null}),
+        );
+        assert_eq!(cleared["ok"], true, "{cleared}");
+        assert_eq!(high(&editor), None);
+
         // Reverb: set in one Undo step, read back, and refused when wrong.
         let reverb = |editor: &ComponentWorkspace| {
             editor
