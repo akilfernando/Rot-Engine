@@ -1,0 +1,400 @@
+//! Binding and searching directed links, and advancing a route with crossings.
+use std::collections::{BTreeMap, HashSet};
+
+use rot_scene::component_scene::{Component, ComponentScene};
+use rot_scene::navigation::NavLink;
+
+use super::{Arc, Cell, DMat4, NavCommand, NavGrid, NonZeroU64, STEP};
+
+const POSITION_EPSILON: f64 = 1e-6;
+
+#[cfg(test)]
+thread_local! {
+    static BINDING_ATTEMPTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_binding_attempts() -> usize {
+    BINDING_ATTEMPTS.with(|attempts| attempts.replace(0))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NavLinkBindingStatus {
+    Bound,
+    Disabled,
+    InvalidTransform,
+    UnboundStart,
+    UnboundEnd,
+    UnboundBoth,
+    SameCell,
+}
+
+pub(crate) struct NavLinkSlot<'a> {
+    pub(crate) id: &'a str,
+    link: &'a NavLink,
+    enabled: bool,
+    owner: DMat4,
+}
+
+impl<'a> NavLinkSlot<'a> {
+    pub(crate) fn collect(
+        scene: &'a ComponentScene,
+        world: &[DMat4],
+        enabled: impl Fn(usize) -> bool,
+    ) -> Vec<Self> {
+        scene
+            .objects
+            .iter()
+            .enumerate()
+            .flat_map(|(index, object)| {
+                let enabled = &enabled;
+                object.components.iter().filter_map(move |part| {
+                    let Component::NavLink(link) = &part.kind else {
+                        return None;
+                    };
+                    Some(Self {
+                        id: &part.id,
+                        link,
+                        enabled: part.enabled && enabled(index),
+                        owner: world[index],
+                    })
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn status(&self, grid: Option<&NavGrid>) -> NavLinkBindingStatus {
+        self.bind(grid)
+            .map_or_else(|error| error, |_| NavLinkBindingStatus::Bound)
+    }
+
+    fn bind(&self, grid: Option<&NavGrid>) -> Result<[Endpoint; 2], NavLinkBindingStatus> {
+        use NavLinkBindingStatus::*;
+        if !self.enabled {
+            return Err(Disabled);
+        }
+        let [start, end] = self
+            .link
+            .world_endpoints(self.owner)
+            .ok_or(InvalidTransform)?;
+        let grid = grid.ok_or(UnboundBoth)?;
+        match (grid.link_endpoint(start), grid.link_endpoint(end)) {
+            (Some(start), Some(end)) if start.cell != end.cell => Ok([start, end]),
+            (Some(_), Some(_)) => Err(SameCell),
+            (None, None) => Err(UnboundBoth),
+            (None, Some(_)) => Err(UnboundStart),
+            (Some(_), None) => Err(UnboundEnd),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Endpoint {
+    cell: Cell,
+    point: [f64; 3],
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Crossing {
+    id: Arc<str>,
+    start: [f64; 3],
+    end: [f64; 3],
+    arc_height: f64,
+    length: f64,
+}
+
+#[derive(Debug)]
+pub(super) struct DirectedLink {
+    from: usize,
+    pub(super) to: Cell,
+    pub(super) cost: f64,
+    crossing: Crossing,
+}
+
+#[derive(Debug)]
+pub(super) struct GridLinks {
+    edges: Vec<DirectedLink>,
+    regions: BTreeMap<u32, Vec<u32>>,
+}
+
+impl GridLinks {
+    pub(super) fn leaving(&self, cell: usize) -> impl Iterator<Item = (usize, &DirectedLink)> + '_ {
+        let start = self.edges.partition_point(|edge| edge.from < cell);
+        self.edges[start..]
+            .iter()
+            .take_while(move |edge| edge.from == cell)
+            .enumerate()
+            .map(move |(index, edge)| (start + index, edge))
+    }
+
+    fn reachable(&self, start: u32) -> HashSet<u32> {
+        let mut seen = HashSet::from([start]);
+        let mut pending = vec![start];
+        while let Some(region) = pending.pop() {
+            if let Some(next) = self.regions.get(&region) {
+                pending.extend(next.iter().copied().filter(|&region| seen.insert(region)));
+            }
+        }
+        seen
+    }
+}
+
+impl NavGrid {
+    fn link_endpoint(&self, [x, y, z]: [f64; 3]) -> Option<Endpoint> {
+        let cell = self.cell_of(x, z)?;
+        let height = self.height_at(cell)?;
+        ((height - y).abs() <= STEP).then_some(Endpoint {
+            cell,
+            point: [x, height, z],
+        })
+    }
+
+    pub(super) fn bind_links(&mut self, slots: &[NavLinkSlot<'_>]) {
+        if slots.is_empty() {
+            return;
+        }
+        let mut edges = Vec::new();
+        let mut regions: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for slot in slots {
+            #[cfg(test)]
+            BINDING_ATTEMPTS.with(|attempts| attempts.set(attempts.get() + 1));
+            let Ok([start, end]) = slot.bind(Some(self)) else {
+                continue;
+            };
+            let id: Arc<str> = slot.id.into();
+            let mut directed = |from: Endpoint, to: Endpoint| {
+                let length = horizontal_distance(from.point, to.point);
+                // Travel from and back to the cell centres through the
+                // authored anchors. Euclidean centre distance is a lower bound.
+                let cost = (horizontal_distance(self.cell_point(from.cell), from.point)
+                    + length
+                    + horizontal_distance(to.point, self.cell_point(to.cell)))
+                    / self.cell;
+                let from_index = self.index(from.cell);
+                let from_region = self.regions[from_index];
+                let to_region = self.regions[self.index(to.cell)];
+                if from_region != to_region {
+                    regions.entry(from_region).or_default().push(to_region);
+                }
+                edges.push(DirectedLink {
+                    from: from_index,
+                    to: to.cell,
+                    cost,
+                    crossing: Crossing {
+                        id: Arc::clone(&id),
+                        start: from.point,
+                        end: to.point,
+                        arc_height: f64::from(slot.link.arc_height),
+                        length,
+                    },
+                });
+            };
+            directed(start, end);
+            if slot.link.bidirectional {
+                directed(end, start);
+            }
+        }
+        if !edges.is_empty() {
+            edges.sort_by(|a, b| {
+                a.from
+                    .cmp(&b.from)
+                    .then_with(|| a.crossing.id.cmp(&b.crossing.id))
+            });
+            self.links = Some(Box::new(GridLinks { edges, regions }));
+        }
+    }
+
+    pub(super) fn route(&self, start: [f64; 3], goal: [f64; 3]) -> Option<NavRoute> {
+        let Some(links) = &self.links else {
+            return self.path(start, goal).map(NavRoute::Walking);
+        };
+        let from = self.standing_cell(start)?;
+        let reachable = links.reachable(self.regions[self.index(from)]);
+        let to = self.goal_cell(goal, |region| reachable.contains(&region))?;
+        let (cells, incoming) = self.search::<true>(from, to)?;
+        if incoming.iter().all(Option::is_none) {
+            return Some(NavRoute::Walking(self.ground_points(&cells, to, goal)));
+        }
+        let mut segments = Vec::new();
+        let mut anchor = 0;
+        let mut links_left = 0;
+        for (index, edge) in incoming.into_iter().enumerate() {
+            let Some(edge) = edge else {
+                continue;
+            };
+            if anchor > 0 && anchor < index {
+                segments.push(Segment::Walk(self.cell_point(cells[anchor])));
+            }
+            self.smooth(&cells[anchor..=index], |point| {
+                segments.push(Segment::Walk(point))
+            });
+            segments.push(Segment::Cross(links.edges[edge].crossing.clone()));
+            links_left += 1;
+            anchor = index + 1;
+        }
+        if anchor + 1 < cells.len() {
+            segments.push(Segment::Walk(self.cell_point(cells[anchor])));
+        }
+        segments.extend(
+            self.ground_points(&cells[anchor..], to, goal)
+                .into_iter()
+                .map(Segment::Walk),
+        );
+        Some(NavRoute::Linked(Box::new(LinkRoute {
+            segments: segments.into(),
+            next: 0,
+            travelled: 0.0,
+            links_left,
+            queued: None,
+        })))
+    }
+}
+
+pub(super) fn horizontal_distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (a[0] - b[0]).hypot(a[2] - b[2])
+}
+
+pub(super) enum NavRoute {
+    Walking(Vec<[f64; 3]>),
+    Linked(Box<LinkRoute>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Segment {
+    Walk([f64; 3]),
+    Cross(Crossing),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct QueuedNavCommand {
+    pub(super) command: NavCommand,
+    pub(super) token: Option<NonZeroU64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct LinkRoute {
+    segments: Arc<[Segment]>,
+    next: usize,
+    travelled: f64,
+    links_left: usize,
+    pub(super) queued: Option<QueuedNavCommand>,
+}
+
+pub(super) struct LinkedMove {
+    pub(super) position: [f64; 3],
+    pub(super) heading: [f64; 2],
+    pub(super) crossing: bool,
+}
+
+impl LinkRoute {
+    pub(super) fn is_crossing(&self) -> bool {
+        self.travelled > 0.0
+    }
+
+    pub(super) fn has_links(&self) -> bool {
+        self.links_left > 0
+    }
+
+    pub(super) fn remaining(&self, mut from: [f64; 3]) -> f64 {
+        let mut total = 0.0;
+        for (offset, segment) in self.segments[self.next..].iter().enumerate() {
+            match segment {
+                Segment::Walk(point) => {
+                    total += horizontal_distance(from, *point);
+                    from = *point;
+                }
+                Segment::Cross(crossing) => {
+                    total += if offset == 0 && self.is_crossing() {
+                        crossing.length - self.travelled
+                    } else {
+                        horizontal_distance(from, crossing.start) + crossing.length
+                    };
+                    from = crossing.end;
+                }
+            }
+        }
+        total
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        origin: [f64; 3],
+        mut budget: f64,
+        stopping: f64,
+        lift: f64,
+    ) -> Option<LinkedMove> {
+        if !self.has_links() {
+            budget = budget.min((self.remaining(origin) - stopping).max(0.0));
+        }
+        let mut at = origin;
+        let mut heading = None;
+        while budget > 1e-9 {
+            let Some(segment) = self.segments.get(self.next) else {
+                break;
+            };
+            let (target, takeoff) = match segment {
+                Segment::Walk(point) => (*point, false),
+                Segment::Cross(crossing) => {
+                    let rounding = f64::from(f32::EPSILON)
+                        * 4.0
+                        * (crossing.start[0].abs().max(crossing.start[2].abs()) + 1.0);
+                    if self.is_crossing()
+                        || horizontal_distance(origin, crossing.start)
+                            <= POSITION_EPSILON.max(rounding)
+                    {
+                        self.travelled = (self.travelled + budget).min(crossing.length);
+                        let t = self.travelled / crossing.length;
+                        let mut position = std::array::from_fn(|axis| {
+                            crossing.start[axis] + (crossing.end[axis] - crossing.start[axis]) * t
+                        });
+                        position[1] += lift + 4.0 * crossing.arc_height * t * (1.0 - t);
+                        let heading = [
+                            (crossing.end[0] - crossing.start[0]) / crossing.length,
+                            (crossing.end[2] - crossing.start[2]) / crossing.length,
+                        ];
+                        if self.travelled + 1e-9 >= crossing.length {
+                            position = crossing.end;
+                            position[1] += lift;
+                            self.next += 1;
+                            self.links_left -= 1;
+                            self.travelled = 0.0;
+                        }
+                        return Some(LinkedMove {
+                            position,
+                            heading,
+                            crossing: true,
+                        });
+                    }
+                    (crossing.start, true)
+                }
+            };
+            let distance = horizontal_distance(at, target);
+            if distance > 1e-9 {
+                heading = Some([
+                    (target[0] - at[0]) / distance,
+                    (target[2] - at[2]) / distance,
+                ]);
+            }
+            let mut target = target;
+            target[1] += lift;
+            if distance > budget {
+                let t = budget / distance;
+                at = std::array::from_fn(|axis| at[axis] + (target[axis] - at[axis]) * t);
+                break;
+            }
+            at = target;
+            // Let normal walking avoidance accept the takeoff position before
+            // starting the crossing on the next fixed tick.
+            if takeoff {
+                break;
+            }
+            budget -= distance;
+            self.next += 1;
+        }
+        heading.map(|heading| LinkedMove {
+            position: at,
+            heading,
+            crossing: false,
+        })
+    }
+}

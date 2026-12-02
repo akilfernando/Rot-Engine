@@ -16,6 +16,17 @@ use rot_scene::Transform;
 
 use super::physics::PhysicsState;
 
+#[path = "navigation_links.rs"]
+mod links;
+#[cfg(test)]
+pub(crate) use links::take_binding_attempts;
+pub use links::NavLinkBindingStatus;
+pub(crate) use links::NavLinkSlot;
+use links::{GridLinks, LinkRoute, LinkedMove, NavRoute, QueuedNavCommand};
+
+type Cell = (usize, usize);
+type SearchPath = (Vec<Cell>, Vec<Option<usize>>);
+
 /// Cell size wanted; a large level grows it to stay within [`MAX_CELLS`].
 pub(crate) const CELL: f64 = 0.2;
 /// Cells along one side at most.
@@ -66,6 +77,7 @@ pub(crate) struct NavGrid {
     climb: f64,
     /// Which connected stretch of ground a cell belongs to; 0 for none.
     regions: Vec<u32>,
+    links: Option<Box<GridLinks>>,
 }
 
 impl NavGrid {
@@ -174,6 +186,7 @@ impl NavGrid {
             heights,
             climb: (STEP / cell).max(slope),
             regions: vec![0; width * depth],
+            links: None,
         };
         grid.label_regions();
         Some(grid)
@@ -399,63 +412,113 @@ impl NavGrid {
         true
     }
 
-    /// World-space waypoints from `start` to `goal`, without the start itself.
-    /// `None` when either end is off the walkable ground or no route joins them.
-    pub(crate) fn path(&self, start: [f64; 3], goal: [f64; 3]) -> Option<Vec<[f64; 3]>> {
-        let from = self.standing_cell(start)?;
-        // Only ground joined to the agent's own counts, so a goal inside a
-        // wall takes the floor beside it, not the top of the wall.
-        let region = self.regions[from.1 * self.width + from.0];
-        let to = self.nearest(goal[0], goal[2], |(x, z), _| {
-            self.regions[z * self.width + x] == region
-        })?;
-        let index = |(x, z): (usize, usize)| z * self.width + x;
-        let estimate = |(x, z): (usize, usize)| {
+    fn index(&self, (x, z): Cell) -> usize {
+        z * self.width + x
+    }
+
+    fn cell(&self, index: usize) -> Cell {
+        (index % self.width, index / self.width)
+    }
+
+    fn cell_point(&self, cell: Cell) -> [f64; 3] {
+        let [x, z] = self.center(cell);
+        [
+            x,
+            self.height_at(cell).expect("searched cells are walkable"),
+            z,
+        ]
+    }
+
+    fn goal_cell(&self, goal: [f64; 3], reachable: impl Fn(u32) -> bool) -> Option<Cell> {
+        // A valid ground destination across a gap must be reachable as
+        // requested. A point inside a taller wall still snaps beside it.
+        if let Some(exact) = self.cell_of(goal[0], goal[2]) {
+            if self
+                .height_at(exact)
+                .is_some_and(|height| height <= goal[1] + STEP)
+            {
+                return reachable(self.regions[self.index(exact)]).then_some(exact);
+            }
+        }
+        self.nearest(goal[0], goal[2], |cell, _| {
+            reachable(self.regions[self.index(cell)])
+        })
+    }
+
+    fn search<const LINKED: bool>(&self, from: Cell, to: Cell) -> Option<SearchPath> {
+        let estimate = |(x, z): Cell| {
             let (dx, dz) = (x.abs_diff(to.0) as f64, z.abs_diff(to.1) as f64);
-            dx.max(dz) + (std::f64::consts::SQRT_2 - 1.0) * dx.min(dz)
+            if LINKED {
+                dx.hypot(dz)
+            } else {
+                dx.max(dz) + (std::f64::consts::SQRT_2 - 1.0) * dx.min(dz)
+            }
         };
         let mut cost = vec![f64::INFINITY; self.heights.len()];
         let mut parent = vec![usize::MAX; self.heights.len()];
+        let mut incoming = if LINKED {
+            vec![None; self.heights.len()]
+        } else {
+            Vec::new()
+        };
         let mut open = BinaryHeap::new();
-        cost[index(from)] = 0.0;
+        cost[self.index(from)] = 0.0;
         open.push(Open {
             rank: estimate(from),
             cell: from,
         });
-        let mut found = false;
         while let Some(Open { rank, cell }) = open.pop() {
             if cell == to {
-                found = true;
-                break;
+                let mut at = self.index(to);
+                let mut cells = vec![to];
+                let mut edges = Vec::new();
+                while parent[at] != usize::MAX {
+                    if LINKED {
+                        edges.push(incoming[at]);
+                    }
+                    at = parent[at];
+                    cells.push(self.cell(at));
+                }
+                cells.reverse();
+                edges.reverse();
+                return Some((cells, edges));
             }
-            let here = cost[index(cell)];
+            let index = self.index(cell);
+            let here = cost[index];
             if rank > here + estimate(cell) + 1e-9 {
                 continue;
             }
-            for (next, length) in self.neighbours(cell) {
+            let mut add = |next, length, edge| {
                 let through = here + length;
-                if through + 1e-9 < cost[index(next)] {
-                    cost[index(next)] = through;
-                    parent[index(next)] = index(cell);
+                let destination = self.index(next);
+                if through + 1e-9 < cost[destination] {
+                    cost[destination] = through;
+                    parent[destination] = index;
+                    if LINKED {
+                        incoming[destination] = edge;
+                    }
                     open.push(Open {
                         rank: through + estimate(next),
                         cell: next,
                     });
                 }
+            };
+            for (next, length) in self.neighbours(cell) {
+                add(next, length, None);
+            }
+            if LINKED {
+                if let Some(links) = &self.links {
+                    for (edge, link) in links.leaving(index) {
+                        add(link.to, link.cost, Some(edge));
+                    }
+                }
             }
         }
-        if !found {
-            return None;
-        }
-        let mut cells = vec![to];
-        let mut at = index(to);
-        while parent[at] != usize::MAX {
-            at = parent[at];
-            cells.push((at % self.width, at / self.width));
-        }
-        cells.reverse();
-        // Keep only the corners: skip every cell the agent can walk straight past.
-        let mut corners = Vec::new();
+        None
+    }
+
+    /// Keep only the corners of a continuous walking part of the route.
+    fn smooth(&self, cells: &[Cell], mut push: impl FnMut([f64; 3])) {
         let mut anchor = 0;
         while anchor + 1 < cells.len() {
             let mut reach = anchor + 1;
@@ -465,17 +528,14 @@ impl NavGrid {
                     break;
                 }
             }
-            corners.push(cells[reach]);
+            push(self.cell_point(cells[reach]));
             anchor = reach;
         }
-        let mut points: Vec<[f64; 3]> = corners
-            .into_iter()
-            .map(|cell| {
-                let [x, z] = self.center(cell);
-                [x, self.height_at(cell).unwrap_or(start[1]), z]
-            })
-            .collect();
-        // Finish on the exact point asked for when it is itself walkable.
+    }
+
+    fn ground_points(&self, cells: &[Cell], to: Cell, goal: [f64; 3]) -> Vec<[f64; 3]> {
+        let mut points = Vec::new();
+        self.smooth(cells, |point| points.push(point));
         if self.cell_of(goal[0], goal[2]) == Some(to) {
             let end = [goal[0], self.height_at(to).unwrap_or(goal[1]), goal[2]];
             match points.last_mut() {
@@ -483,7 +543,16 @@ impl NavGrid {
                 None => points.push(end),
             }
         }
-        Some(points)
+        points
+    }
+
+    /// The existing walking path without its start.
+    fn path(&self, start: [f64; 3], goal: [f64; 3]) -> Option<Vec<[f64; 3]>> {
+        let from = self.standing_cell(start)?;
+        let region = self.regions[self.index(from)];
+        let to = self.goal_cell(goal, |target| target == region)?;
+        let (cells, _) = self.search::<false>(from, to)?;
+        Some(self.ground_points(&cells, to, goal))
     }
 }
 
@@ -549,6 +618,8 @@ pub(crate) struct NavAgentState {
     pub(crate) destination: Option<[f64; 3]>,
     /// Waypoints still ahead, nearest first.
     pub(crate) path: Vec<[f64; 3]>,
+    // Walking-only agents use the original path buffer.
+    linked: Option<Box<LinkRoute>>,
     /// Speed set from a script, replacing the authored one for this Play.
     pub(crate) speed: Option<f32>,
     /// How far above the ground the object's origin rides.
@@ -560,6 +631,9 @@ pub(crate) struct NavAgentState {
 impl NavAgentState {
     /// Distance left along the path from `position`.
     pub(crate) fn remaining(&self, position: [f64; 3]) -> f64 {
+        if let Some(route) = &self.linked {
+            return route.remaining(position);
+        }
         let mut from = position;
         let mut total = 0.0;
         for point in &self.path {
@@ -567,6 +641,47 @@ impl NavAgentState {
             from = *point;
         }
         total
+    }
+
+    fn is_crossing(&self) -> bool {
+        self.linked
+            .as_ref()
+            .is_some_and(|route| route.is_crossing())
+    }
+
+    fn set_route(&mut self, route: NavRoute) {
+        self.clear_route();
+        match route {
+            NavRoute::Walking(path) => self.path = path,
+            NavRoute::Linked(route) => self.linked = Some(route),
+        }
+    }
+
+    fn clear_route(&mut self) {
+        self.path.clear();
+        self.linked = None;
+    }
+
+    fn motion(&mut self, from: [f64; 3], speed: f64, stopping: f64, dt: f64) -> Option<LinkedMove> {
+        if let Some(route) = &mut self.linked {
+            let movement = route.advance(from, speed * dt, stopping, self.lift);
+            let at = movement.as_ref().map_or(from, |movement| movement.position);
+            if !route.has_links()
+                && route.queued.is_none()
+                && route.remaining(at) <= stopping + 1e-6
+            {
+                self.status = NavStatus::Arrived;
+                self.clear_route();
+            }
+            movement
+        } else {
+            self.advance(from, speed, stopping, dt)
+                .map(|(position, heading)| LinkedMove {
+                    position,
+                    heading,
+                    crossing: false,
+                })
+        }
     }
 
     /// Move up to `speed × dt` along the path. Returns the new position and
@@ -670,6 +785,7 @@ pub(crate) struct NavRuntime {
 /// What one tick of navigation reads.
 pub(crate) struct NavTick<'a> {
     pub(crate) agents: &'a [NavAgentSlot],
+    pub(crate) scene: &'a rot_scene::component_scene::ComponentScene,
     pub(crate) controller_commands: &'a [ControllerCommand],
     pub(crate) follow_staged_parents: bool,
     pub(crate) parents: &'a [Option<usize>],
@@ -753,15 +869,39 @@ impl NavRuntime {
         self.grids.iter().find(|grid| grid.key == key)
     }
 
-    fn baked(&mut self, tick: &NavTick<'_>, agent: &NavAgent) -> Option<Arc<NavGrid>> {
+    fn baked(
+        &mut self,
+        tick: &NavTick<'_>,
+        agent: &NavAgent,
+        object_enabled: impl Fn(usize) -> bool,
+    ) -> Option<Arc<NavGrid>> {
         let key = GridKey::new(agent);
         if let Some(grid) = self.grid(key) {
             return Some(Arc::clone(grid));
         }
         let physics = tick.physics?;
-        let grid = Arc::new(NavGrid::bake_from(physics, &tick.skipped(), agent, None)?);
+        let mut grid = NavGrid::bake_from(physics, &tick.skipped(), agent, None)?;
+        let links = NavLinkSlot::collect(tick.scene, tick.world_matrices, object_enabled);
+        grid.bind_links(&links);
+        let grid = Arc::new(grid);
         self.grids.push(Arc::clone(&grid));
         Some(grid)
+    }
+
+    /// Ground or link changes retarget pending crossings from a valid bank.
+    /// An agent already in the air completes the committed crossing first.
+    pub(crate) fn invalidate_grids(&mut self) {
+        self.grids.clear();
+        if self.states.values().any(|state| state.linked.is_some()) {
+            for state in Arc::make_mut(&mut self.states).values_mut() {
+                if let Some((route, goal)) = state.linked.as_mut().zip(state.destination) {
+                    route.queued.get_or_insert(QueuedNavCommand {
+                        command: NavCommand::Destination(goal),
+                        token: state.controller_request,
+                    });
+                }
+            }
+        }
     }
 
     pub(crate) fn clear_controller_route(&mut self, id: &str) {
@@ -773,14 +913,81 @@ impl NavRuntime {
             let state = Arc::make_mut(&mut self.states)
                 .get_mut(id)
                 .expect("known route");
+            if let Some(route) = state.linked.as_mut().filter(|route| route.is_crossing()) {
+                route.queued.get_or_insert(QueuedNavCommand {
+                    command: NavCommand::Stop,
+                    token: None,
+                });
+                return;
+            }
             if state.status == NavStatus::Moving {
                 self.moving -= 1;
             }
             state.controller_request = None;
             state.status = NavStatus::Idle;
             state.destination = None;
-            state.path.clear();
+            state.clear_route();
             state.stalled = 0.0;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn apply_command(
+        &mut self,
+        tick: &NavTick<'_>,
+        slot: &NavAgentSlot,
+        staged: &Option<Vec<Transform>>,
+        state: &mut NavAgentState,
+        request: QueuedNavCommand,
+        object_enabled: impl Fn(usize) -> bool,
+    ) {
+        let QueuedNavCommand { command, token } = request;
+        if let NavCommand::Speed(speed) = command {
+            state.speed = Some(speed);
+            return;
+        }
+        if let Some(route) = state.linked.as_mut().filter(|route| route.is_crossing()) {
+            route.queued = Some(request);
+            return;
+        }
+        if token.is_some() || state.controller_request.is_some() {
+            state.stalled = 0.0;
+        }
+        match command {
+            NavCommand::Stop | NavCommand::MissingTarget => {
+                let missing = command == NavCommand::MissingTarget;
+                state.controller_request = token.filter(|_| missing);
+                state.status = if missing {
+                    NavStatus::Unreachable
+                } else {
+                    NavStatus::Idle
+                };
+                state.destination = None;
+                state.clear_route();
+            }
+            NavCommand::Destination(goal) => {
+                state.controller_request = token;
+                let from = tick.position(staged, slot.owner);
+                let route = self
+                    .baked(tick, &slot.agent, object_enabled)
+                    .and_then(|grid| {
+                        let route = grid.route(from, goal)?;
+                        Some((route, from[1] - grid.standing(from)?))
+                    });
+                state.destination = Some(goal);
+                match route {
+                    Some((route, lift)) => {
+                        state.set_route(route);
+                        state.lift = lift;
+                        state.status = NavStatus::Moving;
+                    }
+                    None => {
+                        state.clear_route();
+                        state.status = NavStatus::Unreachable;
+                    }
+                }
+            }
+            NavCommand::Speed(_) => unreachable!("speed command handled above"),
         }
     }
 
@@ -817,46 +1024,17 @@ impl NavRuntime {
             .map(|(slot, command, token)| (&tick.agents[*slot], command, Some(*token)));
         for (slot, command, token) in controller.chain(explicit) {
             let state = states.entry(slot.id.clone()).or_default();
-            match *command {
-                NavCommand::Speed(speed) => state.speed = Some(speed),
-                NavCommand::Stop | NavCommand::MissingTarget => {
-                    if token.is_some() || state.controller_request.is_some() {
-                        state.stalled = 0.0;
-                    }
-                    let missing = *command == NavCommand::MissingTarget;
-                    state.controller_request = token.filter(|_| missing);
-                    state.status = if missing {
-                        NavStatus::Unreachable
-                    } else {
-                        NavStatus::Idle
-                    };
-                    state.destination = None;
-                    state.path.clear();
-                }
-                NavCommand::Destination(goal) => {
-                    if token.is_some() || state.controller_request.is_some() {
-                        state.stalled = 0.0;
-                    }
-                    state.controller_request = token;
-                    let from = tick.position(staged, slot.owner);
-                    let route = next.baked(tick, &slot.agent).and_then(|grid| {
-                        let path = grid.path(from, goal)?;
-                        Some((path, from[1] - grid.standing(from)?))
-                    });
-                    state.destination = Some(goal);
-                    match route {
-                        Some((path, lift)) => {
-                            state.path = path;
-                            state.lift = lift;
-                            state.status = NavStatus::Moving;
-                        }
-                        None => {
-                            state.path.clear();
-                            state.status = NavStatus::Unreachable;
-                        }
-                    }
-                }
-            }
+            next.apply_command(
+                tick,
+                slot,
+                staged,
+                state,
+                QueuedNavCommand {
+                    command: *command,
+                    token,
+                },
+                &object_enabled,
+            );
         }
         // Every agent that others keep clear of: where it is, its radius and
         // whether it is on a path this tick (a moving neighbour shares a
@@ -864,25 +1042,38 @@ impl NavRuntime {
         let mut field: Vec<(usize, [f64; 3], f64, bool)> = tick
             .agents
             .iter()
-            .filter(|slot| slot.agent.avoidance && slot.enabled && object_enabled(slot.owner))
-            .map(|slot| {
-                (
+            .filter_map(|slot| {
+                if !slot.agent.avoidance || !slot.enabled || !object_enabled(slot.owner) {
+                    return None;
+                }
+                let state = states.get(&slot.id);
+                if state.is_some_and(NavAgentState::is_crossing) {
+                    return None;
+                }
+                Some((
                     slot.owner,
                     tick.position(staged, slot.owner),
                     f64::from(slot.agent.radius),
-                    states
-                        .get(&slot.id)
-                        .is_some_and(|state| state.status == NavStatus::Moving),
-                )
+                    state.is_some_and(|state| state.status == NavStatus::Moving),
+                ))
             })
             .collect();
         for slot in tick.agents {
             let Some(state) = states.get_mut(&slot.id) else {
                 continue;
             };
+            if state.status != NavStatus::Moving || !slot.enabled || !object_enabled(slot.owner) {
+                continue;
+            }
+            if let Some(queued) = state
+                .linked
+                .as_mut()
+                .filter(|route| !route.is_crossing())
+                .and_then(|route| route.queued.take())
+            {
+                next.apply_command(tick, slot, staged, state, queued, &object_enabled);
+            }
             if state.status != NavStatus::Moving
-                || !slot.enabled
-                || !object_enabled(slot.owner)
                 || (tick.dt == 0.0 && state.controller_request.is_some())
             {
                 continue;
@@ -891,12 +1082,17 @@ impl NavRuntime {
             let speed = f64::from(state.speed.unwrap_or(slot.agent.speed));
             let stopping = f64::from(slot.agent.stopping_distance);
             let before = state.remaining(from);
-            let Some((mut at, mut heading)) = state.advance(from, speed, stopping, tick.dt) else {
+            let Some(LinkedMove {
+                position: mut at,
+                mut heading,
+                crossing,
+            }) = state.motion(from, speed, stopping, tick.dt)
+            else {
                 continue;
             };
             let key = GridKey::new(&slot.agent);
             let grid = next.grid(key);
-            if slot.agent.avoidance {
+            if slot.agent.avoidance && !crossing {
                 // The others near enough to matter this tick.
                 let near = speed * tick.dt * 2.0 + 1e-3;
                 let own = f64::from(slot.agent.radius);
@@ -1007,17 +1203,22 @@ impl NavRuntime {
                     } else {
                         state.stalled = 0.0;
                     }
-                    if state.stalled >= STALL_SECONDS && state.remaining(at) <= CROWD_REACH {
+                    if state.stalled >= STALL_SECONDS
+                        && state.remaining(at) <= CROWD_REACH
+                        && !state.linked.as_ref().is_some_and(|route| route.has_links())
+                    {
                         state.status = NavStatus::Arrived;
-                        state.path.clear();
+                        state.clear_route();
                     }
                 }
             }
             if state.status != NavStatus::Moving {
                 state.stalled = 0.0;
             }
-            if let Some(ground) = grid.and_then(|grid| grid.ground(at[0], at[2])) {
-                at[1] = ground + state.lift;
+            if !crossing {
+                if let Some(ground) = grid.and_then(|grid| grid.ground(at[0], at[2])) {
+                    at[1] = ground + state.lift;
+                }
             }
             let mut pose = tick.local(staged, slot.owner).clone();
             match tick.parent_matrix(staged, slot.owner) {
@@ -1036,8 +1237,17 @@ impl NavRuntime {
             }
             if pose.validate().is_ok() {
                 staged.get_or_insert_with(|| tick.committed.to_vec())[slot.owner] = pose;
-                if let Some(entry) = field.iter_mut().find(|entry| entry.0 == slot.owner) {
+                if state.is_crossing() {
+                    field.retain(|entry| entry.0 != slot.owner);
+                } else if let Some(entry) = field.iter_mut().find(|entry| entry.0 == slot.owner) {
                     entry.1 = at;
+                }
+                if crossing && !state.is_crossing() {
+                    if let Some(queued) =
+                        state.linked.as_mut().and_then(|route| route.queued.take())
+                    {
+                        next.apply_command(tick, slot, staged, state, queued, &object_enabled);
+                    }
                 }
             }
         }
@@ -1251,6 +1461,7 @@ mod tests {
             status: NavStatus::Moving,
             destination: Some([4.0, 0.0, 3.0]),
             path: vec![[4.0, 0.0, 0.0], [4.0, 0.0, 3.0]],
+            linked: None,
             speed: None,
             lift: 0.5,
             stalled: 0.0,

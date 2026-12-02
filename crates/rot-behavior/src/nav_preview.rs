@@ -9,7 +9,8 @@ use rot_scene::physics_settings::PhysicsSettings;
 use rot_scene::Transform;
 
 use super::component_runtime::validate_component_colliders;
-use super::navigation::{skipped, GridKey, NavGrid};
+pub use super::navigation::NavLinkBindingStatus;
+use super::navigation::{skipped, GridKey, NavGrid, NavLinkSlot};
 use super::physics::{CollisionLayers, PhysicsState};
 use super::spatial::collider_slots;
 use super::{CollisionMeshes, Limits, Phase};
@@ -23,6 +24,16 @@ pub struct WalkablePreview {
     pub segments: Vec<[[f64; 3]; 2]>,
     /// More edges than the limit; the rest were left out.
     pub truncated: bool,
+    /// Binding against each baked radius and slope, including disabled links.
+    pub link_bindings: Vec<NavLinkBinding>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NavLinkBinding {
+    pub component_id: String,
+    pub radius: f32,
+    pub max_slope_degrees: f32,
+    pub status: NavLinkBindingStatus,
 }
 
 /// Bake one grid for each distinct radius and slope among the enabled Nav
@@ -67,7 +78,7 @@ pub fn walkable_outline(
     .map_err(|error| error.message)?;
     stopped()?;
     let settings = PhysicsSettings::default();
-    let Some(physics) = PhysicsState::build(
+    let physics = PhysicsState::build(
         scene,
         &hierarchy,
         &local,
@@ -82,10 +93,7 @@ pub fn walkable_outline(
             overrides: None,
         },
     )
-    .map_err(|error| error.message)?
-    else {
-        return Ok(WalkablePreview::default());
-    };
+    .map_err(|error| error.message)?;
 
     let mut owners = Vec::new();
     let mut agents: Vec<(GridKey, NavAgent)> = Vec::new();
@@ -109,10 +117,21 @@ pub fn walkable_outline(
         agents.push((GridKey::new(&agent), agent));
     }
     let skip = skipped(owners, &hierarchy.parents);
+    let links = NavLinkSlot::collect(scene, &world, |owner| hierarchy.effectively_enabled[owner]);
     let mut preview = WalkablePreview::default();
     for (_, agent) in &agents {
-        let grid = NavGrid::bake_from(&physics, &skip, agent, Some(cancel));
+        let grid = physics
+            .as_ref()
+            .and_then(|physics| NavGrid::bake_from(physics, &skip, agent, Some(cancel)));
         stopped()?;
+        preview
+            .link_bindings
+            .extend(links.iter().map(|link| NavLinkBinding {
+                component_id: link.id.to_owned(),
+                radius: agent.radius,
+                max_slope_degrees: agent.max_slope_degrees,
+                status: link.status(grid.as_ref()),
+            }));
         if let Some(grid) = grid {
             preview.truncated |= grid.outline(&mut preview.segments, limit);
         }
