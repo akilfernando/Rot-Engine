@@ -79,13 +79,13 @@ small projects need. **4** parity for the common jobs.
 | Terrain, foliage, water | 1 | A height image becomes a `.terrain` file, by hand or through MCP, that imports as a mesh for the Mesh Renderer, Mesh collider and Nav Agent; a Scene view brush and `terrain_sculpt` raise, lower, smooth and flatten it | Drag painting, texture layers, level of detail, large worlds, foliage, water | 5B |
 | Navigation and AI | 1 | A Nav Agent walks to a destination from Lua over one baked layer of ground, around fixed colliders and other agents; a Play overlay outlines the walkable ground | Ground under roofs, moving obstacles, links, an edit-time bake, behaviour tools | 5B |
 | Timeline and cinematics | 1 | A Timeline component keys other objects' position, rotation and scale with three eases, loops or plays once without a script, has a Lua handle, calls scripts at named events, and scrubs in the Scene view | A dope sheet and curves, editing while previewing, tracks for activation, audio, animation and camera cuts, blending, sequence assets | 5B |
-| Build and platforms | 1 | One-click Linux folder/archive and Build and Run. A relocated three-course build plays and persists settings | Physical Windows proof of export and editor, an installer | 5A |
+| Build and platforms | 1 | One-click Linux folder/archive and Build and Run, with a card for progress, time, destination and Open Build Folder. A relocated three-course build plays and persists settings | Physical Windows proof of export and editor, an installer | 5A |
 | Profiling and debugging | 1 | Stats overlay, debug view modes, a docked Lua debugger with shared breakpoints, locals and stepping | None found by the 2026-12-02 check; due a review | 5A |
 | AI workflow | 3 | Linux local discovery, approval, 34 advertised tools, shared Undo, screenshots, Play Checks, component and Lua references | Physical Windows proof of the transport | 5A |
 | Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Coverage for later phases | Ongoing |
 | Extensibility | 0 | Asset packages: a folder of Assets exports to one file and imports into another project with its references intact (Linux) | Editor plugins, custom inspectors, a package registry | 5B |
-| Networking | 0 | | Everything | 6 |
-| 2D, visual scripting, localization | 0 | Localization: Canvas Text shows the current language's string for its key, with languages registered and chosen from Lua and kept across scenes. 2D: a Sprite Renderer draws a texture unlit and blended in the object's XY plane, layered by depth, under an orthographic camera | Visual scripting entirely; sprite sheets and animation, sorting layers, 2D physics and tilemaps; string table files, an editor table, plurals, fonts for other scripts | 5B, 6 |
+| Networking | 0 | Lua hosts or joins a TCP session, learns of peers and sends named messages; the player and editor Play own the driver. A two-window sample moves a capsule each | Replicated components, UDP, encryption, discovery, prediction | 5B, 6 |
+| 2D, visual scripting, localization | 0 | Localization: Canvas Text shows the current language's string for its key, from a project `strings.csv` or from Lua, and the chosen language is saved. Visual scripting: a `.vscript` file of events and actions runs as a script, by hand-written JSON or an AI app. 2D: a Sprite Renderer draws a texture unlit and blended in the object's XY plane, layered by depth, under an orthographic camera | A Visual Script editor and a node canvas; sprite sheets and animation, sorting layers, 2D physics and tilemaps; an editor table for strings, plurals, fonts for other scripts | 5B, 6 |
 
 Of 32 areas, 0 are at level 4, 1 at level 3, 22 at level 2, 6 at level 1
 and 3 at level 0.
@@ -113,8 +113,8 @@ Refinements of usable areas wait in the Inbox for a later pass.
 5. Terrain: sculpting and texture layers in the editor. Sculpting is done in `P5B-57`; texture layers need a terrain material.
 6. Extensibility: packages of assets and scripts shared between projects. Done to the first step in `P5B-54`.
 7. Shaders: textures in material shaders. Done to the first step in `P5B-55` (the Base Color texture).
-8. Networking: a first replicated session on one machine.
-9. Visual scripting.
+8. Networking: a first replicated session on one machine. Done to the first step in `P5B-63` (host, join, messages).
+9. Visual scripting. Files run in `P5B-60`; the editor is `P5B-62`.
 
 Windows export and authoring stay behind the physical Windows evidence.
 
