@@ -1,11 +1,12 @@
 //! Native flat-array runtime for `ComponentScene`, retiring projection caps.
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::num::NonZeroU64;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use glam::{DMat4, DQuat};
+use glam::{DMat4, DQuat, DVec3};
 use rot_scene::component_scene::{
     AnimatorStart, Component, ComponentInstance, ComponentScene, ObjectHierarchy, ScriptFile,
     ScriptMovement,
@@ -24,6 +25,7 @@ use rot_scene::{
 mod component_prepared;
 pub use component_prepared::PreparedComponentScene;
 
+use super::ai_controller::{AiRuntime, AiStage};
 use super::animator::{
     self, AnimatorRuntimeSnapshot, AnimatorWrite, LiveAnimatorParamPatch, ResolvedAnimatorMode,
     ResolvedComponentAnimation, RuntimeAnimatorState, RuntimeParamValue,
@@ -33,7 +35,7 @@ use super::lua_component::{
     self, CallbackContext, CallbackWrites, CoroutineScheduler, CurrentCallback, EventBus,
     Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, SlotMeta,
 };
-use super::navigation::{NavRuntime, NavTick};
+use super::navigation::{NavAgentSlot, NavRuntime, NavTick};
 use super::particles::{self, ParticleRuntime};
 use super::physics::{CollisionLayers, LayerOverrides, PhysicsState};
 use super::runtime_camera::{CameraPresentation, CameraReload};
@@ -124,6 +126,8 @@ pub(crate) struct ComponentWorld {
     pub(super) particles: ParticleRuntime,
     pub(super) sprites: SpriteRuntime,
     pub(crate) nav: NavRuntime,
+    pub(super) ai: AiRuntime,
+    nav_agents: Arc<[NavAgentSlot]>,
     pub(crate) timeline: TimelineRuntime,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
     audio_requests: Option<audio::CueRequests>,
@@ -133,6 +137,13 @@ pub(crate) struct ComponentWorld {
 }
 
 impl Runtime {
+    /// Current local state IDs of the active AI Controllers in Play.
+    pub fn ai_controller_states(&self) -> BTreeMap<String, String> {
+        self.component_world
+            .as_ref()
+            .map_or_else(BTreeMap::new, |world| world.ai.snapshots())
+    }
+
     /// Live snapshot of all enabled `Animator` components for `Play Values` inspection.
     pub fn animator_snapshots(&self) -> Vec<AnimatorRuntimeSnapshot> {
         let Some(world) = &self.component_world else {
@@ -276,6 +287,12 @@ impl RebuiltPopulation {
 
     fn install_without_scripts(self, world: &mut ComponentWorld) -> rot_scene::SceneDrawFrame {
         world.lifecycle_pending = false;
+        world.sync_ai(
+            &self.scene,
+            &self.hierarchy,
+            &self.object_indices,
+            Arc::clone(&self.lookup.nav_agents),
+        );
         world.scene = self.scene;
         world.timeline.sync(&world.scene);
         world.hierarchy = self.hierarchy;
@@ -299,10 +316,29 @@ fn retain_animation_rows<T>(rows: &mut Vec<T>, keep: &[bool]) {
 }
 
 impl ComponentWorld {
+    fn sync_ai(
+        &mut self,
+        scene: &ComponentScene,
+        hierarchy: &ObjectHierarchy,
+        object_indices: &HashMap<String, usize>,
+        nav_agents: Arc<[NavAgentSlot]>,
+    ) {
+        self.ai.sync(
+            &self.scene,
+            scene,
+            hierarchy,
+            object_indices,
+            &nav_agents,
+            &mut self.nav,
+        );
+        self.nav_agents = nav_agents;
+    }
+
     pub(crate) fn is_static(&self) -> bool {
         self.scripts.is_empty()
             && self.animations.is_empty()
             && self.timeline.is_empty()
+            && self.ai.is_empty()
             && !self
                 .physics
                 .as_ref()
@@ -1622,6 +1658,7 @@ impl Engine {
                         }
                     }
                     Component::NavAgent(_)
+                    | Component::AiController(_)
                     | Component::Timeline(_)
                     | Component::UiLayout(_)
                     | Component::Skin { .. }
@@ -1872,6 +1909,16 @@ impl Engine {
         runtime.draw_frame = next_draw;
         let colliders_changed = staged_colliders.is_some();
         if let Some(next_scene) = staged_scene {
+            let agents = NavAgentSlot::collect(&next_scene);
+            world_mut.ai.sync(
+                &world_mut.scene,
+                &next_scene,
+                staged_hierarchy.as_deref().unwrap_or(&world_mut.hierarchy),
+                &world_mut.object_indices,
+                &agents,
+                &mut world_mut.nav,
+            );
+            world_mut.nav_agents = agents;
             world_mut.scene = Arc::new(next_scene);
             world_mut.timeline.sync(&world_mut.scene);
         }
@@ -3244,6 +3291,11 @@ impl Engine {
                 coroutines_sched.unwrap_or_default(),
             )
         });
+        let nav_agents = built_modules.as_ref().map_or_else(
+            || NavAgentSlot::collect(scene),
+            |modules| Arc::clone(&modules.borrow().lookup.nav_agents),
+        );
+        let ai = AiRuntime::new(scene, &nav_agents);
         let camera_switch = reset_writes
             .as_ref()
             .and_then(|writes| writes.cameras.switch.as_ref());
@@ -3310,6 +3362,8 @@ impl Engine {
                         .unwrap_or_default(),
                     ..NavRuntime::default()
                 },
+                ai,
+                nav_agents,
                 timeline: TimelineRuntime::default(),
                 audio_emitters,
                 audio_requests,
@@ -3530,6 +3584,7 @@ impl Engine {
             && world.scripts.is_empty()
             && world.animations.is_empty()
             && world.timeline.is_empty()
+            && world.ai.is_empty()
         {
             self.check_cancelled()?;
             runtime.audio_batch = None;
@@ -4334,16 +4389,63 @@ impl Engine {
                 Default::default(),
             )
         };
+        let object_enabled = |owner| {
+            world
+                .visual_overrides
+                .object_enabled
+                .get(&owner)
+                .copied()
+                .unwrap_or(world.hierarchy.effectively_enabled[owner])
+        };
+        let object_toggles = writes
+            .as_ref()
+            .map(|writes| &writes.object_enabled)
+            .filter(|toggles| !world.ai.is_empty() && !toggles.is_empty());
+        let controller_enabled = |owner| {
+            let Some(toggles) = object_toggles else {
+                return object_enabled(owner);
+            };
+            std::iter::successors(Some(owner), |&row| world.hierarchy.parents[row]).all(|row| {
+                toggles
+                    .get(&row)
+                    .copied()
+                    .unwrap_or(world.scene.objects[row].enabled)
+            })
+        };
+        let staged_ai = if simulate && !world.ai.is_empty() {
+            let position = |owner: usize| {
+                let Some(local) = staged_transforms.as_deref() else {
+                    return world.world_matrices[owner].w_axis.truncate();
+                };
+                let mut point = DVec3::from_array(local[owner].translation.map(f64::from));
+                let mut parent = world.hierarchy.parents[owner];
+                while let Some(row) = parent {
+                    point = local[row].affine_matrix().transform_point3(point);
+                    parent = world.hierarchy.parents[row];
+                }
+                point
+            };
+            world.ai.stage(
+                &world.nav,
+                time,
+                NonZeroU64::new(next).expect("simulation ticks start at one"),
+                controller_enabled,
+                position,
+            )
+        } else {
+            AiStage::default()
+        };
         // Nav Agents move after scripts have written and before the commit.
-        let staged_nav = modules.as_ref().and_then(|modules| {
-            let lookup = &modules.lookup;
-            if lookup.nav_agents.is_empty() {
-                return None;
-            }
+        // Explicit script destinations follow controller destinations.
+        let staged_nav = if world.nav_agents.is_empty() || (modules.is_none() && !simulate) {
+            None
+        } else {
             let physics = world.physics.as_ref().map(|physics| physics.borrow());
             world.nav.step(
                 &NavTick {
-                    agents: &lookup.nav_agents,
+                    agents: &world.nav_agents,
+                    controller_commands: &staged_ai.commands,
+                    follow_staged_parents: !world.ai.is_empty(),
                     parents: &world.hierarchy.parents,
                     world_matrices: &world.world_matrices,
                     committed: &world.local_transforms,
@@ -4354,16 +4456,9 @@ impl Engine {
                     .as_ref()
                     .map_or(&[], |writes| writes.nav_commands.as_slice()),
                 &mut staged_transforms,
-                |owner| {
-                    world
-                        .visual_overrides
-                        .object_enabled
-                        .get(&owner)
-                        .copied()
-                        .unwrap_or(world.hierarchy.effectively_enabled[owner])
-                },
+                controller_enabled,
             )
-        });
+        };
         // Scripts run in a batch keep their own copy of each pose; a pose
         // moved here must be handed back to them.
         force_resync |= staged_nav.is_some();
@@ -4646,6 +4741,7 @@ impl Engine {
         if let Some(nav) = staged_nav {
             world_mut.nav = nav;
         }
+        world_mut.ai.commit(staged_ai);
         if let Some(timeline) = staged_timeline {
             world_mut.timeline = timeline;
         }
