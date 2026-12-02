@@ -46,8 +46,9 @@ mod imported;
 pub use imported::ImportedPlacement;
 mod draw_frame;
 pub use draw_frame::{
-    draw_matrix, ActiveCamera, CameraBlend, ComponentDrawPlan, HierarchyDraw, LightRuntimeOverride,
-    MeshLodRows, MeshRuntimeOverride, RuntimeVisualOverrides, SceneDrawFrame,
+    chase_sample, draw_matrix, ActiveCamera, CameraBlend, ChaseCameraSample, ComponentDrawPlan,
+    HierarchyDraw, LightRuntimeOverride, MeshLodRows, MeshRuntimeOverride, PlannedChaseCamera,
+    RuntimeVisualOverrides, SceneDrawFrame,
 };
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
@@ -55,6 +56,7 @@ mod animation;
 pub mod audio_mixer;
 mod authoring;
 pub mod camera_output;
+mod chase_camera;
 mod collider;
 pub mod component_audio;
 pub mod component_catalog;

@@ -1,6 +1,7 @@
 //! Component scene data and hierarchy for C-02. The existing scene loader
 //! remains the entry point until migration and consumer integration land.
 
+pub use crate::chase_camera::{ChaseArm, ThirdPersonFollowView};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -170,12 +171,13 @@ struct SceneFile<S> {
     scene: S,
 }
 
-/// A v23 camera either uses the legacy orbit parameters or the owner's pose.
+/// A v23 camera uses an orbit, the owner's pose or a target-driven arm.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum CameraView {
     Orbit(PlayerView),
     Transform(TransformLens),
+    ThirdPersonFollow(ThirdPersonFollowView),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -370,6 +372,18 @@ impl CameraView {
         match self {
             Self::Orbit(view) => view.followed_target(),
             Self::Transform(_) => None,
+            Self::ThirdPersonFollow(view) => Some(&view.target),
+        }
+    }
+
+    pub fn followed_target_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Orbit(PlayerView {
+                anchor: crate::PlayerAnchor::Follow { target_id, .. },
+                ..
+            }) => Some(target_id),
+            Self::ThirdPersonFollow(view) => Some(&mut view.target),
+            Self::Orbit(_) | Self::Transform(_) => None,
         }
     }
 
@@ -380,6 +394,7 @@ impl CameraView {
     pub fn validate_settings(&self) -> Result<(), SceneError> {
         match self {
             Self::Orbit(view) => view.validate_settings(),
+            Self::ThirdPersonFollow(view) => view.validate_settings(),
             Self::Transform(TransformLens::Perspective(lens)) => {
                 let valid = (10. ..=120.).contains(&lens.vertical_fov_degrees)
                     && lens
@@ -1632,6 +1647,36 @@ impl ComponentScene {
         lens: &TransformLens,
     ) -> Result<TransformCameraPose, SceneError> {
         lens.resolve_pose(world[index], self.world_rotation(index, &hierarchy.parents))
+    }
+
+    /// Resolve a camera without a running physics world, including stopped Game
+    /// and the selected-camera preview.
+    pub fn camera_view_pose(
+        &self,
+        owner: usize,
+        hierarchy: &ObjectHierarchy,
+        world: &[DMat4],
+        view: &CameraView,
+    ) -> Result<TransformCameraPose, SceneError> {
+        let target = view
+            .followed_target()
+            .and_then(|id| self.objects.iter().position(|object| object.id == id));
+        match view {
+            CameraView::Transform(lens) => {
+                self.transform_camera_pose(owner, hierarchy, world, lens)
+            }
+            CameraView::Orbit(orbit) => orbit
+                .resolve_world_anchor(target.map(|index| world[index].w_axis.truncate().to_array()))
+                .map(crate::draw_frame::orbit_pose),
+            CameraView::ThirdPersonFollow(view) => {
+                let index = target.ok_or_else(|| {
+                    SceneError::Invalid("Third Person Follow target is missing.".into())
+                })?;
+                let arm =
+                    view.resolve_arm(world[index], self.world_rotation(index, &hierarchy.parents))?;
+                arm.pose(arm.distance, None)
+            }
+        }
     }
 
     /// Compose rotations from the authored hierarchy independently of scale.

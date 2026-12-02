@@ -2531,6 +2531,9 @@ impl ObjectLookup {
                             rot_scene::component_scene::CameraView::Transform(
                                 TransformLens::Perspective(lens),
                             ) => Some(lens.vertical_fov_degrees),
+                            rot_scene::component_scene::CameraView::ThirdPersonFollow(view) => {
+                                Some(view.vertical_fov_degrees)
+                            }
                             _ => None,
                         };
                         first_camera_indices.entry(index).or_insert(cameras.len());

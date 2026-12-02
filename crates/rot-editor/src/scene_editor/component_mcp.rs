@@ -1685,6 +1685,7 @@ impl ComponentWorkspace {
             CameraView::Transform(lens) => lens.projection().mode(),
             CameraView::Orbit(view) if view.followed_target().is_some() => "follow",
             CameraView::Orbit(_) => "fixed",
+            CameraView::ThirdPersonFollow(_) => "third_person_follow",
         });
         let authored = selected_view.and_then(|view| {
             let CameraView::Orbit(view) = view else {
@@ -1919,6 +1920,29 @@ impl ComponentWorkspace {
                     "tick":frame.tick.to_string(),
                     "current_state":current.map(|state| json!({"id":state.id,"name":state.name})),
                 });
+            }
+            if matches!(
+                &component.kind,
+                Component::Camera {
+                    view: rot_scene::component_scene::CameraView::ThirdPersonFollow(_),
+                    ..
+                }
+            ) {
+                if let Some(frame) = self
+                    .live_inspector_frame()
+                    .filter(|_| self.runtime.in_play_mode())
+                {
+                    if let Some(pose) = frame
+                        .draw_frame
+                        .as_ref()
+                        .and_then(|draw| draw.chase_camera_pose(component_id))
+                    {
+                        response["play"] = json!({
+                            "tick": frame.tick.to_string(),
+                            "camera": transform_camera_observation(pose),
+                        });
+                    }
+                }
             }
             if super::component_sound::sound_script(component).is_some() {
                 if let Component::Script {

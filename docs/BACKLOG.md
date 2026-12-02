@@ -100,13 +100,15 @@ Claude owns Tilemap, editor script arguments and networked spawns.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-ANIMATOR-MASKS](briefs/P5B-ANIMATOR-MASKS.md) | Wave while running with a masked Animator layer | in progress — Codex, 2026-12-03 |
-| [P5B-CHASE-CAMERA](briefs/P5B-CHASE-CAMERA.md) | Follow a turning target and avoid walls | in progress — Codex, 2026-12-02 |
 | [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
+| [P5B-MATERIAL-GRAPH](briefs/P5B-MATERIAL-GRAPH.md) | Wire a moving surface material without writing WGSL | in progress — Codex, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
+
+- **P5B-CHASE-CAMERA.** An authored third-person camera follows a target, avoids walls and recovers its distance. [Cart course](../examples/content/chase-camera/README.md)
 
 - **P5B-MUSIC-COMPOSER.** Edit patterns and arrange a game cue in the editor or through MCP. [Harbor Bell](../examples/content/harbor-bell/README.md) ships an editable score and its rendered Sound.
 

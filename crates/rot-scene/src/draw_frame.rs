@@ -3,14 +3,15 @@ mod camera;
 use crate::camera_output::{ordered_outputs, CameraOutput, CameraOutputView};
 use crate::component_scene::{
     CameraView, Component, ComponentScene, Geometry, MeshLodLevel, ObjectHierarchy,
-    TransformCameraPose, TransformLens, TransformProjection,
+    ThirdPersonFollowView, TransformCameraPose, TransformLens, TransformProjection,
 };
 use crate::foliage::{FoliageRows, Placements};
 use crate::{
     Light, LightKind, Lighting, Object, PlayerView, ResolvedPlayerView, ResolvedPoses, Scene,
     SceneError, Transform, MAX_CLUSTERED_LOCAL_LIGHTS, MAX_DIRECTIONAL_LIGHTS,
 };
-use camera::{orbit_pose, ActiveSelection};
+pub(crate) use camera::orbit_pose;
+use camera::ActiveSelection;
 pub use camera::{ActiveCamera, CameraBlend};
 use glam::{DMat4, DQuat, EulerRot, Mat3, Mat4, Quat, Vec3};
 use std::collections::{BTreeMap, HashMap};
@@ -59,6 +60,7 @@ pub struct SceneDrawFrame {
     primary_viewport: Option<([f32; 4], i32)>,
     camera_blend: Option<Arc<CameraBlend>>,
     camera_outputs: Option<Arc<[CameraOutputView]>>,
+    chase_cameras: Option<Arc<[ChaseCameraSample]>>,
     ui: Option<crate::game_ui::UiFrame>,
     audio: Option<Arc<crate::component_audio::AudioFrame>>,
     particles: Option<Arc<crate::particles::ParticleFrame>>,
@@ -83,6 +85,7 @@ impl SceneDrawFrame {
             active_camera: None,
             primary_viewport: None,
             camera_outputs: None,
+            chase_cameras: None,
             camera_blend: None,
             ui: None,
             audio: None,
@@ -107,6 +110,7 @@ impl SceneDrawFrame {
             active_camera: None,
             primary_viewport: None,
             camera_outputs: None,
+            chase_cameras: None,
             camera_blend: None,
             ui: None,
             audio: None,
@@ -260,6 +264,38 @@ impl SceneDrawFrame {
     pub fn camera_pose(&self) -> Option<TransformCameraPose> {
         self.transform_camera
             .or_else(|| self.hierarchy.as_ref()?.player_view().map(orbit_pose))
+    }
+
+    /// The physics-resolved pose of an enabled chase rig at the committed tick.
+    pub fn chase_camera_pose(&self, id: &str) -> Option<TransformCameraPose> {
+        let samples = self.chase_cameras.as_deref()?;
+        chase_sample(samples, id).map(|sample| sample.pose)
+    }
+
+    pub fn chase_camera_samples(&self) -> Option<&Arc<[ChaseCameraSample]>> {
+        self.chase_cameras.as_ref()
+    }
+
+    /// Update the active view and any secondary camera outputs from the same samples.
+    pub fn set_chase_camera_samples(&mut self, samples: Arc<[ChaseCameraSample]>) {
+        if let Some(pose) = self.active_camera().and_then(|camera| {
+            chase_sample(&samples, &camera.component_id).map(|sample| sample.pose)
+        }) {
+            self.transform_camera = Some(pose);
+        }
+        if let Some(outputs) = &mut self.camera_outputs {
+            if outputs
+                .iter()
+                .any(|output| chase_sample(&samples, &output.component_id).is_some())
+            {
+                for output in Arc::make_mut(outputs) {
+                    if let Some(sample) = chase_sample(&samples, &output.component_id) {
+                        output.pose = sample.pose;
+                    }
+                }
+            }
+        }
+        self.chase_cameras = (!samples.is_empty()).then_some(samples);
     }
 
     pub fn camera_blend(&self) -> Option<&CameraBlend> {
@@ -661,6 +697,36 @@ enum RuntimeCamera {
         view: PlayerView,
         follow_index: Option<usize>,
     },
+    Chase(usize),
+}
+
+#[derive(Clone, Debug)]
+pub struct PlannedChaseCamera {
+    pub id: Arc<str>,
+    pub owner_index: usize,
+    pub target_id: Arc<str>,
+    pub target_index: usize,
+    pub enabled: bool,
+    pub view: ThirdPersonFollowView,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChaseCameraSample {
+    pub id: Arc<str>,
+    pub target_id: Arc<str>,
+    pub distance: f64,
+    pub pose: TransformCameraPose,
+}
+
+/// Samples are sorted by camera ID before being attached to a frame.
+pub fn chase_sample<'a>(
+    samples: &'a [ChaseCameraSample],
+    id: &str,
+) -> Option<&'a ChaseCameraSample> {
+    let index = samples
+        .binary_search_by(|sample| sample.id.as_ref().cmp(id))
+        .ok()?;
+    Some(&samples[index])
 }
 
 #[derive(Clone, Debug)]
@@ -699,6 +765,7 @@ pub struct ComponentDrawPlan {
     skin_bindings: Vec<SkinBinding>,
     light_owners: Vec<LightOwner>,
     cameras: BTreeMap<String, RuntimeCamera>,
+    chase_cameras: Vec<PlannedChaseCamera>,
     active_camera: ActiveSelection,
     primary_viewport: Option<([f32; 4], i32)>,
     camera_outputs: Vec<PlannedCameraOutput>,
@@ -762,6 +829,17 @@ impl ComponentScene {
                             .map(|&index| world[index].w_axis.truncate().to_array());
                         orbit_pose(view.resolve_world_anchor(position)?)
                     }
+                    CameraView::ThirdPersonFollow(view) => {
+                        let index = chase_target_index(
+                            &view.target,
+                            indices.get(view.target.as_str()).copied(),
+                        )?;
+                        let arm = view.resolve_arm(
+                            world[index],
+                            self.world_rotation(index, &hierarchy.parents),
+                        )?;
+                        arm.pose(arm.distance, None)?
+                    }
                 };
                 Ok(CameraOutputView {
                     component_id: entry.component.id.as_str().into(),
@@ -772,6 +850,10 @@ impl ComponentScene {
             .collect::<Result<Vec<_>, SceneError>>()?;
         Ok((!outputs.is_empty()).then(|| outputs.into()))
     }
+}
+
+fn chase_target_index(id: &str, index: Option<usize>) -> Result<usize, SceneError> {
+    index.ok_or_else(|| SceneError::Invalid(format!("Third Person Follow target {id} is missing.")))
 }
 
 impl ComponentDrawPlan {
@@ -792,6 +874,7 @@ impl ComponentDrawPlan {
         base.post_process = scene.post_process;
         base.screen_color = scene.screen_color.clone();
         let mut cameras = BTreeMap::new();
+        let mut chase_cameras = Vec::new();
         let mut has_camera_outputs = false;
         let mut draw_owners = Vec::new();
         let mut draw_locals = Vec::new();
@@ -824,6 +907,22 @@ impl ComponentDrawPlan {
                                 .followed_target()
                                 .and_then(|id| indices.get(id).copied()),
                         },
+                        CameraView::ThirdPersonFollow(view) => {
+                            let target_index = chase_target_index(
+                                &view.target,
+                                indices.get(&view.target).copied(),
+                            )?;
+                            let slot = chase_cameras.len();
+                            chase_cameras.push(PlannedChaseCamera {
+                                id: Arc::from(component.id.as_str()),
+                                owner_index: index,
+                                target_id: Arc::from(view.target.as_str()),
+                                target_index,
+                                enabled: component.enabled,
+                                view: view.clone(),
+                            });
+                            RuntimeCamera::Chase(slot)
+                        }
                     };
                     cameras.insert(component.id.clone(), camera);
                 }
@@ -1085,6 +1184,7 @@ impl ComponentDrawPlan {
             skin_bindings,
             light_owners,
             cameras,
+            chase_cameras,
             active_camera,
             primary_viewport,
             camera_outputs,
@@ -1112,9 +1212,13 @@ impl ComponentDrawPlan {
         self.active_camera.as_ref().is_some_and(|camera| {
             matches!(
                 self.cameras.get(&camera.component_id),
-                Some(RuntimeCamera::Transform { .. })
+                Some(RuntimeCamera::Transform { .. } | RuntimeCamera::Chase(_))
             )
         })
+    }
+
+    pub fn chase_cameras(&self) -> &[PlannedChaseCamera] {
+        &self.chase_cameras
     }
 
     fn resolve_camera(
@@ -1144,6 +1248,12 @@ impl ComponentDrawPlan {
             Some(RuntimeCamera::Orbit { view, follow_index }) => {
                 let pos = follow_index.map(|i| world[i].w_axis.truncate().to_array());
                 Ok((Some(view.resolve_world_anchor(pos)?), None))
+            }
+            Some(RuntimeCamera::Chase(index)) => {
+                let plan = &self.chase_cameras[*index];
+                let target = plan.target_index;
+                let arm = plan.view.resolve_arm(world[target], rotations[target])?;
+                Ok((None, Some(arm.pose(arm.distance, fov)?)))
             }
         }
     }

@@ -1,0 +1,396 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "chase-camera-course",
+    "display": {"type": "surface_hdr", "exposure_stops": 0},
+    "sky": {"zenith": [0.18, 0.42, 0.64], "horizon": [0.49, 0.62, 0.75], "ground": [0.12, 0.18, 0.2], "intensity": 0.52, "show_backdrop": true},
+    "ambient": {"color": [0.65, 0.77, 1], "intensity": 0.16},
+    "gameplay_camera": "chase-view",
+    "objects": [
+      {
+        "id": "chase",
+        "name": "Chase Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [
+          {"id": "chase-view", "enabled": true, "type": "camera", "view": {"type": "third_person_follow", "target": "cart", "pivot_height": 1.25, "arm_distance": 4.5, "elevation_degrees": 0, "vertical_fov_degrees": 55, "probe_radius": 0.25, "recovery_speed": 3}}
+        ]
+      },
+      {
+        "id": "cart",
+        "name": "Cart",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-3.2, 0.38, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [
+          {"id": "cart-collider", "enabled": true, "type": "collider", "role": "blocker", "offset": [0, 0, 0], "shape": {"type": "box", "half_extents": [0.55, 0.59, 0.73]}}
+        ]
+      },
+      {
+        "id": "chassis",
+        "name": "Cart Chassis",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [0, 0.08, 0], "rotation": [0, 0, 0], "scale": [1.05, 0.34, 1.38]},
+        "components": [
+          {"id": "chassis-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "orange"}
+        ]
+      },
+      {
+        "id": "cab",
+        "name": "Cart Seat",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [0, 0.3, 0.23], "rotation": [0, 0, 0], "scale": [0.78, 0.36, 0.43]},
+        "components": [
+          {"id": "cab-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "dark"}
+        ]
+      },
+      {
+        "id": "hood",
+        "name": "Front Hood",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [0, 0.26, -0.45], "rotation": [0, 0, 0], "scale": [0.77, 0.32, 0.44]},
+        "components": [
+          {"id": "hood-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "orange"}
+        ]
+      },
+      {
+        "id": "bumper",
+        "name": "Front Bumper",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [0, 0.04, -0.72], "rotation": [0, 0, 0], "scale": [1.12, 0.12, 0.11]},
+        "components": [
+          {"id": "bumper-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "white"}
+        ]
+      },
+      {
+        "id": "wheel-1",
+        "name": "Wheel 1",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [-0.58, -0.09, -0.45], "rotation": [0, 0, 1.5707963267948966], "scale": [0.35, 0.21, 0.35]},
+        "components": [
+          {"id": "wheel-1-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "dark"}
+        ]
+      },
+      {
+        "id": "wheel-2",
+        "name": "Wheel 2",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [0.58, -0.09, -0.45], "rotation": [0, 0, 1.5707963267948966], "scale": [0.35, 0.21, 0.35]},
+        "components": [
+          {"id": "wheel-2-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "dark"}
+        ]
+      },
+      {
+        "id": "wheel-3",
+        "name": "Wheel 3",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [-0.58, -0.09, 0.45], "rotation": [0, 0, 1.5707963267948966], "scale": [0.35, 0.21, 0.35]},
+        "components": [
+          {"id": "wheel-3-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "dark"}
+        ]
+      },
+      {
+        "id": "wheel-4",
+        "name": "Wheel 4",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [0.58, -0.09, 0.45], "rotation": [0, 0, 1.5707963267948966], "scale": [0.35, 0.21, 0.35]},
+        "components": [
+          {"id": "wheel-4-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "cylinder"}, "tint": [1, 1, 1, 1], "material": "dark"}
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Test Course Slab",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, -0.18, -2.5], "rotation": [0, 0, 0], "scale": [22, 0.36, 20]},
+        "components": [
+          {"id": "floor-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "asphalt"},
+          {"id": "floor-collider", "enabled": true, "type": "collider", "role": "blocker", "offset": [0, 0, 0], "shape": {"type": "box", "half_extents": [0.5, 0.5, 0.5]}}
+        ]
+      },
+      {
+        "id": "wall",
+        "name": "Occlusion Wall",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 1.4, -0.7], "rotation": [0, 0, 0], "scale": [2.4, 2.8, 0.55]},
+        "components": [
+          {"id": "wall-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "wall"},
+          {"id": "wall-collider", "enabled": true, "type": "collider", "role": "blocker", "offset": [0, 0, 0], "shape": {"type": "box", "half_extents": [0.5, 0.5, 0.5]}}
+        ]
+      },
+      {
+        "id": "post-left",
+        "name": "Left Wall Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-1.25, 1.4, -0.7], "rotation": [0, 0, 0], "scale": [0.16, 2.82, 0.63]},
+        "components": [
+          {"id": "post-left-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "orange"}
+        ]
+      },
+      {
+        "id": "post-right",
+        "name": "Right Wall Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [1.25, 1.4, -0.7], "rotation": [0, 0, 0], "scale": [0.16, 2.82, 0.63]},
+        "components": [
+          {"id": "post-right-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "orange"}
+        ]
+      },
+      {
+        "id": "mark-west-1",
+        "name": "West Lane Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-3.65, 0.004, 1.2], "rotation": [0, 0, 0], "scale": [0.1, 0.008, 0.68]},
+        "components": [
+          {"id": "mark-west-1-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "white"}
+        ]
+      },
+      {
+        "id": "mark-east-1",
+        "name": "East Turn Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [2.65, 0.004, -6.25], "rotation": [0, 0, 0], "scale": [0.62, 0.008, 0.1]},
+        "components": [
+          {"id": "mark-east-1-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "white"}
+        ]
+      },
+      {
+        "id": "mark-west-2",
+        "name": "West Lane Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-3.65, 0.004, 0.1499999999999999], "rotation": [0, 0, 0], "scale": [0.1, 0.008, 0.68]},
+        "components": [
+          {"id": "mark-west-2-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "white"}
+        ]
+      },
+      {
+        "id": "mark-east-2",
+        "name": "East Turn Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3.59, 0.004, -6.25], "rotation": [0, 0, 0], "scale": [0.62, 0.008, 0.1]},
+        "components": [
+          {"id": "mark-east-2-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "white"}
+        ]
+      },
+      {
+        "id": "mark-west-3",
+        "name": "West Lane Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-3.65, 0.004, -0.9000000000000001], "rotation": [0, 0, 0], "scale": [0.1, 0.008, 0.68]},
+        "components": [
+          {"id": "mark-west-3-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "white"}
+        ]
+      },
+      {
+        "id": "mark-east-3",
+        "name": "East Turn Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [4.529999999999999, 0.004, -6.25], "rotation": [0, 0, 0], "scale": [0.62, 0.008, 0.1]},
+        "components": [
+          {"id": "mark-east-3-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "white"}
+        ]
+      },
+      {
+        "id": "mark-west-4",
+        "name": "West Lane Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-3.65, 0.004, -1.9500000000000004], "rotation": [0, 0, 0], "scale": [0.1, 0.008, 0.68]},
+        "components": [
+          {"id": "mark-west-4-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "white"}
+        ]
+      },
+      {
+        "id": "mark-east-4",
+        "name": "East Turn Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [5.47, 0.004, -6.25], "rotation": [0, 0, 0], "scale": [0.62, 0.008, 0.1]},
+        "components": [
+          {"id": "mark-east-4-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "white"}
+        ]
+      },
+      {
+        "id": "mark-west-5",
+        "name": "West Lane Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-3.65, 0.004, -3.0], "rotation": [0, 0, 0], "scale": [0.1, 0.008, 0.68]},
+        "components": [
+          {"id": "mark-west-5-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "white"}
+        ]
+      },
+      {
+        "id": "mark-east-5",
+        "name": "East Turn Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [6.41, 0.004, -6.25], "rotation": [0, 0, 0], "scale": [0.62, 0.008, 0.1]},
+        "components": [
+          {"id": "mark-east-5-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "white"}
+        ]
+      },
+      {
+        "id": "rib-1",
+        "name": "Wall Rib",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-0.8, 1.35, -1.0], "rotation": [0, 0, 0], "scale": [0.07, 2.64, 0.05]},
+        "components": [
+          {"id": "rib-1-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "steel"}
+        ]
+      },
+      {
+        "id": "pad-1",
+        "name": "Course Boundary",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-6.6, 0.16, -8.3], "rotation": [0, 0, 0], "scale": [1.45, 0.32, 0.55]},
+        "components": [
+          {"id": "pad-1-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "steel"}
+        ]
+      },
+      {
+        "id": "rib-2",
+        "name": "Wall Rib",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-0.4, 1.35, -1.0], "rotation": [0, 0, 0], "scale": [0.07, 2.64, 0.05]},
+        "components": [
+          {"id": "rib-2-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "steel"}
+        ]
+      },
+      {
+        "id": "pad-2",
+        "name": "Course Boundary",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-3.3, 0.16, -8.3], "rotation": [0, 0, 0], "scale": [1.45, 0.32, 0.55]},
+        "components": [
+          {"id": "pad-2-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "steel"}
+        ]
+      },
+      {
+        "id": "rib-3",
+        "name": "Wall Rib",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.0, 1.35, -1.0], "rotation": [0, 0, 0], "scale": [0.07, 2.64, 0.05]},
+        "components": [
+          {"id": "rib-3-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "steel"}
+        ]
+      },
+      {
+        "id": "pad-3",
+        "name": "Course Boundary",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.0, 0.16, -8.3], "rotation": [0, 0, 0], "scale": [1.45, 0.32, 0.55]},
+        "components": [
+          {"id": "pad-3-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "steel"}
+        ]
+      },
+      {
+        "id": "rib-4",
+        "name": "Wall Rib",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.40000000000000013, 1.35, -1.0], "rotation": [0, 0, 0], "scale": [0.07, 2.64, 0.05]},
+        "components": [
+          {"id": "rib-4-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "steel"}
+        ]
+      },
+      {
+        "id": "pad-4",
+        "name": "Course Boundary",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3.299999999999999, 0.16, -8.3], "rotation": [0, 0, 0], "scale": [1.45, 0.32, 0.55]},
+        "components": [
+          {"id": "pad-4-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "steel"}
+        ]
+      },
+      {
+        "id": "rib-5",
+        "name": "Wall Rib",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.8, 1.35, -1.0], "rotation": [0, 0, 0], "scale": [0.07, 2.64, 0.05]},
+        "components": [
+          {"id": "rib-5-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "steel"}
+        ]
+      },
+      {
+        "id": "pad-5",
+        "name": "Course Boundary",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [6.6, 0.16, -8.3], "rotation": [0, 0, 0], "scale": [1.45, 0.32, 0.55]},
+        "components": [
+          {"id": "pad-5-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "steel"}
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Course Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 5, 0], "rotation": [-0.9, 0.45, 0], "scale": [1, 1, 1]},
+        "components": [
+          {"id": "sun-light", "enabled": true, "type": "light", "color": [1, 0.9, 0.72], "intensity": 2.5, "kind": {"type": "directional"}}
+        ]
+      },
+      {
+        "id": "timeline",
+        "name": "Course Timeline",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [
+          {"id": "course-timeline", "enabled": true, "type": "timeline", "duration": 6.0, "play_on_start": true, "looping": false, "speed": 1.0,
+            "tracks": [{
+              "target": "cart",
+              "keys": [
+                {"time": 0, "translation": [-3.2, 0.38, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1], "ease": "linear"},
+                {"time": 1, "translation": [-3.2, 0.38, -1.5], "rotation": [0, 0, 0], "scale": [1, 1, 1], "ease": "linear"},
+                {"time": 2, "translation": [0, 0.38, -3], "rotation": [0, 0, 0], "scale": [1, 1, 1], "ease": "linear"},
+                {"time": 3, "translation": [3.1, 0.38, -4.3], "rotation": [0, 0, 0], "scale": [1, 1, 1], "ease": "linear"},
+                {"time": 4, "translation": [3.1, 0.38, -5.5], "rotation": [0, 0, 0], "scale": [1, 1, 1], "ease": "linear"},
+                {"time": 5, "translation": [3.3, 0.38, -5.5], "rotation": [0, -1.5707963267948966, 0], "scale": [1, 1, 1], "ease": "linear"},
+                {"time": 6, "translation": [5.7, 0.38, -5.5], "rotation": [0, -1.5707963267948966, 0], "scale": [1, 1, 1], "ease": "linear"}
+              ]
+            }]
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "asphalt": {"name": "Blue-gray road", "tint": [0.102, 0.142, 0.171], "response": {"type": "dielectric", "roughness": 0.75}, "filter": "linear", "address": "repeat"},
+      "wall": {"name": "Concrete", "tint": [0.47, 0.55, 0.57], "response": {"type": "dielectric", "roughness": 0.75}, "filter": "linear", "address": "repeat"},
+      "steel": {"name": "Steel safeguards", "tint": [0.24, 0.33, 0.38], "response": {"type": "dielectric", "roughness": 0.5}, "filter": "linear", "address": "repeat", "metallic": 0.35},
+      "orange": {"name": "Safety orange", "tint": [0.92, 0.26, 0.042], "response": {"type": "dielectric", "roughness": 0.5}, "filter": "linear", "address": "repeat"},
+      "dark": {"name": "Rubber", "tint": [0.059, 0.069, 0.086], "response": {"type": "dielectric", "roughness": 0.86}, "filter": "linear", "address": "repeat"},
+      "white": {"name": "Road paint", "tint": [0.78, 0.83, 0.79], "response": {"type": "dielectric", "roughness": 0.75}, "filter": "linear", "address": "repeat"}
+    }
+  }
+}
