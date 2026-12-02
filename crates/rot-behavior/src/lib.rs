@@ -78,6 +78,7 @@ mod navigation;
 mod net_sync;
 mod physics;
 pub mod physics_debug;
+mod physics_lock;
 mod physics_mesh;
 mod timeline;
 pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
@@ -2311,6 +2312,8 @@ mod lua_net_tests;
 mod navigation_tests;
 #[cfg(test)]
 mod net_sync_tests;
+#[cfg(test)]
+mod physics_lock_tests;
 #[cfg(test)]
 mod spatial_tests;
 #[cfg(test)]

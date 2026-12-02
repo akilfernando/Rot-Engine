@@ -292,7 +292,15 @@ impl SceneEditor {
 
     /// Optimistic-concurrency identity, not the socket authorization capability.
     fn scene_guard_token(&self, nonce: &str) -> String {
-        format!("{nonce}:scene:{}", self.generation)
+        let epoch = self
+            .component
+            .as_ref()
+            .map_or(0, |component| component.document_epoch);
+        Self::document_guard_token(nonce, self.generation, epoch)
+    }
+
+    fn document_guard_token(nonce: &str, generation: u64, epoch: u64) -> String {
+        format!("{nonce}:scene:{generation}:{epoch}")
     }
 
     fn close_in_progress(&self) -> bool {

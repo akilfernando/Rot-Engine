@@ -691,12 +691,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
         let Some(action) = args.get("action").and_then(Value::as_str) else {
             return false;
         };
-        let common = [
-            "expected_session_token",
-            "expected_revision",
-            "action",
-            "object_id",
-        ];
+        let common = ["expected_session_token", "expected_revision", "action"];
         let keys = |extra: &[&str], optional: &[&str]| {
             let required = [common.as_slice(), extra].concat();
             exact_keys(args, &required, optional)
@@ -718,39 +713,63 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                         .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
             })
         };
-        return bounded("object_id", 128)
-            && match action {
-                "save" => {
-                    keys(&[], &["source"])
-                        && (!args.contains_key("source") || bounded("source", 256))
+        return match action {
+            "open" => {
+                (keys(&["asset_id"], &[]) && bounded("asset_id", 128))
+                    || (keys(&["object_id"], &[]) && bounded("object_id", 128))
+            }
+            "save_stage" => keys(&[], &[]),
+            "close" => {
+                keys(&[], &["disposition"])
+                    && args
+                        .get("disposition")
+                        .is_none_or(|value| matches!(value.as_str(), Some("save" | "discard")))
+            }
+            "save" => {
+                keys(&["object_id"], &["source"])
+                    && bounded("object_id", 128)
+                    && (!args.contains_key("source") || bounded("source", 256))
+            }
+            "place" => {
+                keys(&["object_id", "asset_id"], &["parent_id", "transform"])
+                    && bounded("object_id", 128)
+                    && bounded("asset_id", 128)
+                    && hierarchy_tools::valid_creation_options(args)
+            }
+            "unpack" => {
+                keys(&["object_id", "asset_id", "expected_source_hash"], &[])
+                    && bounded("object_id", 128)
+                    && bounded("asset_id", 128)
+                    && has_source_hash()
+            }
+            "apply" | "revert" => {
+                if !bounded("object_id", 128) {
+                    return false;
                 }
-                "place" => {
-                    keys(&["asset_id"], &["parent_id", "transform"])
-                        && bounded("asset_id", 128)
-                        && hierarchy_tools::valid_creation_options(args)
-                }
-                "unpack" => {
-                    keys(&["asset_id", "expected_source_hash"], &[])
-                        && bounded("asset_id", 128)
+                if args["property"] == "material" {
+                    keys(
+                        &[
+                            "object_id",
+                            "property",
+                            "component_id",
+                            "expected_source_hash",
+                        ],
+                        &[],
+                    ) && bounded("component_id", 128)
                         && has_source_hash()
+                } else if args["property"] == "tint" {
+                    keys(&["object_id", "property", "component_id"], &[])
+                        && bounded("component_id", 128)
+                } else {
+                    keys(&["object_id", "property"], &[])
+                        && matches!(
+                            args["property"].as_str(),
+                            Some("position" | "rotation" | "scale")
+                        )
                 }
-                "apply" | "revert" => {
-                    if args["property"] == "material" {
-                        keys(&["property", "component_id", "expected_source_hash"], &[])
-                            && bounded("component_id", 128)
-                            && has_source_hash()
-                    } else if args["property"] == "tint" {
-                        keys(&["property", "component_id"], &[]) && bounded("component_id", 128)
-                    } else {
-                        keys(&["property"], &[])
-                            && matches!(
-                                args["property"].as_str(),
-                                Some("position" | "rotation" | "scale")
-                            )
-                    }
-                }
-                _ => false,
-            };
+            }
+            _ => false,
+        };
     }
     if matches!(
         name,
@@ -957,7 +976,7 @@ fn tools() -> Value {
         ("asset_import", "Import a project-relative OBJ, PNG, JPEG, TGA, HDR, WAV, OGG, MP3, FLAC, Lua or GLB. OBJ defaults to flat normals; textures default to Base Color. Import a new ID for another role. Import persists the asset; use scene_model_place for GLB placement."),
         ("asset_refresh", "Reimport one asset, retaining last-good content on failure. For sound, set Load Type, Compression or Precision together in one Undo. GLB refresh preserves named structure, transforms, materials and placed scene copies."),
         ("scene_model_place", "Place a registered static GLB model as ordinary editable scene hierarchy/material copies under a creator-owned root. Requires inspected session, scene and asset revisions plus clean human drafts. Optional name labels the root. One atomic unsaved Undo entry; does not reimport or save. Reimport updates shared resources, not local scene values."),
-        ("scene_prefab", "Save, place, apply, revert or unpack a v23 prefab."),
+        ("scene_prefab", "Open, save or close Prefab Mode. Create, place, apply, revert or unpack a prefab from the scene."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("terrain_create", "Make a .terrain height file beside a project image and import it as a mesh; bright pixels are high ground. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
         ("terrain_sculpt", "Apply one round brush stamp to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. center is [x, z] in the terrain's own space, with [0, 0] its middle. The .terrain file is rewritten and reimported, so every object showing the mesh follows; returns asset_id, source and asset_revision."),
@@ -1064,15 +1083,16 @@ fn tools() -> Value {
         if name == "scene_model_place" { properties.insert("name".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"Optional display name for the creator-owned placement root."})); }
         if name == "scene_prefab" {
             let id = json!({"type":"string","minLength":1,"maxLength":128});
-            properties.insert("action".into(), json!({"enum":["save","place","apply","revert","unpack"]}));
-            properties.insert("object_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"Use the instance root for unpack or a new ID for place."}));
-            properties.insert("asset_id".into(), id.clone());
+            properties.insert("action".into(), json!({"enum":["open","save_stage","close","save","place","apply","revert","unpack"],"description":"Open from a prefab asset or linked object. Edit with ordinary scene object and component tools. save_stage uses only the active document guards. The editor keeps the prefab source hash from open. save creates a prefab from a scene object."}));
+            properties.insert("object_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"For open, supply a linked object ID or asset_id. Use the instance root for unpack, a new ID for place, or the target object for save, apply and revert."}));
+            properties.insert("asset_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"Use a prefab asset ID for open, place or unpack."}));
+            properties.insert("disposition".into(), json!({"enum":["save","discard"],"description":"Required when closing a dirty draft. Omit to close a clean draft."}));
             properties.insert("source".into(), json!({"type":"string","maxLength":256,"description":"Optional new Assets/*.prefab path for save."}));
             properties.insert("property".into(), json!({"enum":["position","rotation","scale","tint","material"]}));
             properties.insert("component_id".into(), id);
             properties.insert("expected_source_hash".into(), json!({"type":"string","pattern":"^[0-9a-f]{64}$","description":"Read prefab_instance for unpack or prefab_material for material Apply/Revert."}));
             hierarchy_tools::creation_properties(&mut properties);
-            required.extend(["action","object_id"]);
+            required.push("action");
         }
         if matches!(name, "asset_import" | "asset_refresh") {
             properties.insert("sound_load_type".into(), json!({
@@ -2665,6 +2685,27 @@ mod tests {
             .unwrap();
         assert_eq!(reply["result"]["isError"], false, "{reply}");
         assert_eq!(refusals, 0);
+    }
+
+    #[test]
+    fn prefab_stage_schema_admits_only_the_fields_for_the_requested_action() {
+        let mut request = json!({"expected_session_token":"scene","expected_revision":"0",
+            "action":"open","asset_id":"riverside"});
+        assert!(valid_arguments("scene_prefab", &request));
+        request["object_id"] = json!("instance");
+        assert!(!valid_arguments("scene_prefab", &request));
+        request.as_object_mut().unwrap().remove("asset_id");
+        assert!(valid_arguments("scene_prefab", &request));
+        request.as_object_mut().unwrap().remove("object_id");
+        assert!(!valid_arguments("scene_prefab", &request));
+        request["action"] = json!("save_stage");
+        assert!(valid_arguments("scene_prefab", &request));
+        request["disposition"] = json!("discard");
+        assert!(!valid_arguments("scene_prefab", &request));
+        request["action"] = json!("close");
+        assert!(valid_arguments("scene_prefab", &request));
+        request["disposition"] = json!("unknown");
+        assert!(!valid_arguments("scene_prefab", &request));
     }
 
     #[test]

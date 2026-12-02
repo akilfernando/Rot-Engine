@@ -16,11 +16,11 @@ Updated 2026-12-02. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Phase 5B work covers Prefab Mode, material shaders, 2D physics and Net Sync.
+Phase 5B work covers material shaders, 2D physics and Net Sync.
 
 ## What a creator can do today
 
-Create HDR scenes and prefabs. Copy, cut and paste objects or hierarchies across scenes. Import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR, emissive and Unlit materials, lights, HDRI, fog and post-processing.
+Create HDR scenes. Edit prefabs in isolation and update every linked instance with one Undo step. Copy, cut and paste objects or hierarchies across scenes. Import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR, emissive and Unlit materials, lights, HDRI, fog and post-processing.
 Multi-edit Point and Spot Lights. Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
@@ -30,7 +30,7 @@ Undo History attributes edits. AI Connection lists apps.
 opens the [creator guide](guide/README.md).
 Inspector fields commit on Enter, Tab, blur or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Canvas menus and sliders take mouse, keys and gamepad. Sculpt terrain, paint textures and stamp instanced foliage. Timelines move objects, switch them on, play sounds and cut cameras.
+Canvas menus and sliders take mouse, keys and gamepad. Sculpt terrain, paint textures, stamp foliage. Nav Agents show walkable area. Timelines move objects, switch them on, play sounds and cut cameras.
 The Visual Script editor gives behaviour without Lua. Sprites animate from sheets with a sorting order. `Editor/*.lua` adds Tools commands. `host.net` hosts, joins and sends messages between games. Project Settings and MCP edit translations. Build shows its progress and where it went. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Stream audio, mix buses and cook FLAC. Preview and script particles.

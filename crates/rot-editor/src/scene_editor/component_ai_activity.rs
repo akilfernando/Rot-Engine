@@ -30,6 +30,21 @@ pub(super) struct RecentActivity {
 }
 
 impl RecentActivity {
+    pub(super) fn note(
+        &mut self,
+        session: &mut ComponentSession,
+        previous: u64,
+        label: Text,
+        app: Option<String>,
+    ) {
+        if let Some(edit) = session.mark_ai_edit(previous, label.plain()) {
+            self.push(Entry {
+                app: app.unwrap_or_else(|| Text::AiActivityApp.plain().to_owned()),
+                edit,
+            });
+        }
+    }
+
     fn push(&mut self, entry: Entry) {
         if self.entries.len() == MAX_RECENT_EDITS {
             self.entries.pop_front();
@@ -63,12 +78,8 @@ impl RecentActivity {
 
 impl ComponentWorkspace {
     pub(super) fn note_ai_edit(&mut self, previous: u64, label: Text, app: Option<String>) {
-        if let Some(edit) = self.session.mark_ai_edit(previous, label.plain()) {
-            self.ai_activity.push(Entry {
-                app: app.unwrap_or_else(|| Text::AiActivityApp.plain().to_owned()),
-                edit,
-            });
-        }
+        self.ai_activity
+            .note(&mut self.session, previous, label, app);
     }
 
     #[cfg(all(test, target_os = "linux"))]

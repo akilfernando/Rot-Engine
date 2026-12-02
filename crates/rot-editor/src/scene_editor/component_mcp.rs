@@ -56,9 +56,19 @@ impl ComponentWorkspace {
         app: Option<String>,
     ) -> Value {
         let previous = self.session.revision();
+        let epoch = self.document_epoch;
+        let host_revision = self.host_session().revision();
         let result = self.route_ai_command(token, op, args);
         if result.is_ok() {
-            self.note_ai_edit(previous, history_edit_label(op), app);
+            if op == "scene_prefab"
+                && matches!(args["action"].as_str(), Some("save_stage" | "close"))
+            {
+                if host_revision != self.host_session().revision() {
+                    self.note_host_prefab_save_ai(host_revision, app);
+                }
+            } else if epoch == self.document_epoch {
+                self.note_ai_edit(previous, history_edit_label(op), app);
+            }
         }
         self.ai_response(token, result)
     }
@@ -71,6 +81,48 @@ impl ComponentWorkspace {
         op: &str,
         args: &Value,
     ) -> Result<Value, (String, String)> {
+        if self.prefab_stage.is_some()
+            && matches!(
+                op,
+                "scene_player_view_set"
+                    | "scene_display_set"
+                    | "play_check_start"
+                    | "play_check_cancel"
+                    | "behavior_runtime_reset"
+                    | "behavior_runtime_play"
+                    | "behavior_runtime_pause"
+                    | "behavior_runtime_step"
+                    | "behavior_runtime_stop"
+                    | "hud_activate"
+                    | "hud_settings_set"
+                    | "hud_panel_set"
+                    | "hud_label_set"
+                    | "hud_label_move"
+                    | "hud_panel_move"
+                    | "behavior_action_set"
+                    | "behavior_action_remove"
+                    | "project_audio_edit"
+                    | "project_player_edit"
+                    | "project_localization_edit"
+            )
+        {
+            if args["expected_session_token"].as_str() != Some(token) {
+                return Err((
+                    "stale_session".into(),
+                    "Inspect the open document again.".into(),
+                ));
+            }
+            if decimal(&args["expected_revision"]) != Some(self.session.revision()) {
+                return Err((
+                    "stale_revision".into(),
+                    "Inspect the current revision again.".into(),
+                ));
+            }
+            return Err((
+                "prefab_stage_active".into(),
+                Text::PrefabFinishStage.plain().into(),
+            ));
+        }
         if matches!(
             op,
             "script_debugger_inspect" | "script_debugger_breakpoint" | "script_debugger_resume"
@@ -116,6 +168,12 @@ impl ComponentWorkspace {
             self.material_command(token, op, args)
         } else {
             self.execute_ai_command(token, op, args)
+                .map(|mut result| {
+                    if op == "scene_inspect" {
+                        result["document"] = self.active_document();
+                    }
+                    result
+                })
                 .map_err(|(code, message)| (code.to_owned(), message))
         }
     }
@@ -433,6 +491,8 @@ impl ComponentWorkspace {
         }
         let creation = matches!(op, "scene_create" | "scene_group_create");
         let prefab_fields: &[&str] = match args["action"].as_str() {
+            Some("open") => &["asset_id", "object_id"],
+            Some("close") => &["disposition"],
             Some("save") => &["object_id", "source"],
             Some("place") => &["asset_id", "object_id", "parent_id", "transform"],
             Some("unpack") => &["object_id", "asset_id", "expected_source_hash"],
@@ -448,7 +508,7 @@ impl ComponentWorkspace {
         let expected_len = match op {
             "scene_model_place" if map.contains_key("name") => 5,
             "scene_model_place" => 4,
-            "scene_prefab" if !prefab_fields.is_empty() => {
+            "scene_prefab" => {
                 3 + prefab_fields
                     .iter()
                     .filter(|key| map.contains_key(**key))
@@ -779,8 +839,85 @@ impl ComponentWorkspace {
                 return Err(("play_active", "Stop Play to edit prefabs.".into()));
             }
             let string = |field: &str| args[field].as_str().ok_or_else(invalid);
+            let action = string("action")?;
+            let stage_error = |error: SceneError| ("prefab_edit_failed", error.to_string());
+            match action {
+                "open" => {
+                    if self.prefab_stage.is_some() {
+                        return Err((
+                            "prefab_stage_active",
+                            Text::PrefabFinishStage.plain().into(),
+                        ));
+                    }
+                    let asset = match (args.get("asset_id"), args.get("object_id")) {
+                        (Some(asset), None) => asset.as_str().ok_or_else(invalid)?,
+                        (None, Some(object)) => {
+                            let object = object.as_str().ok_or_else(invalid)?;
+                            self.session
+                                .scene()
+                                .prefabs
+                                .values()
+                                .find(|link| link.parts.values().any(|part| part.object == object))
+                                .map(|link| link.asset.as_str())
+                                .ok_or((
+                                    "prefab_not_found",
+                                    "Choose a linked prefab instance.".into(),
+                                ))?
+                        }
+                        _ => return Err(invalid()),
+                    }
+                    .to_owned();
+                    self.open_prefab_stage(&asset).map_err(stage_error)?;
+                    return Ok(json!({"document":self.active_document(),"dirty":false}));
+                }
+                "save_stage" | "close" => {
+                    if self.prefab_stage.is_none() {
+                        return Err((
+                            "prefab_stage_required",
+                            Text::PrefabStageRequired.plain().into(),
+                        ));
+                    }
+                    let disposition = if action == "save_stage" {
+                        Some("save")
+                    } else {
+                        match args.get("disposition") {
+                            Some(Value::String(value))
+                                if matches!(value.as_str(), "save" | "discard") =>
+                            {
+                                Some(value.as_str())
+                            }
+                            None => None,
+                            _ => return Err(invalid()),
+                        }
+                    };
+                    let host_revision = self.host_session().revision();
+                    if disposition == Some("save") {
+                        self.save_prefab_stage().map_err(stage_error)?;
+                    }
+                    if action == "close" {
+                        if self.session.is_dirty() && disposition.is_none() {
+                            return Err((
+                                "prefab_unsaved",
+                                "Choose Save or Discard for the open prefab.".into(),
+                            ));
+                        }
+                        self.leave_prefab_stage().map_err(stage_error)?;
+                    }
+                    return Ok(
+                        json!({"document":self.active_document(),"dirty":self.session.is_dirty(),
+                        "changed":host_revision != self.host_session().revision()}),
+                    );
+                }
+                _ if self.prefab_stage.is_some() => {
+                    return Err((
+                        "prefab_stage_active",
+                        Text::PrefabFinishStage.plain().into(),
+                    ));
+                }
+                _ => {}
+            }
             let object = string("object_id")?;
-            let outcome = match string("action")? {
+            let outcome = match action {
                 "save" => {
                     let path = args.get("source").map(|_| string("source")).transpose()?;
                     self.save_prefab(object, path)

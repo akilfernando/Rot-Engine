@@ -24,7 +24,7 @@ impl ComponentWorkspace {
                 editor_theme::text_menu(ui, Text::ComponentFileMenu.plain(), |ui| {
                     self.menu_action(ui, Action::New);
                     self.menu_action(ui, Action::Open);
-                    self.open_recent_menu(ui);
+                    ui.add_enabled_ui(self.prefab_stage.is_none(), |ui| self.open_recent_menu(ui));
                     self.menu_action(ui, Action::Save);
                     self.menu_action(ui, Action::SaveAs);
                     ui.separator();
@@ -84,7 +84,9 @@ impl ComponentWorkspace {
                     ui.separator();
                     if ui
                         .add_enabled(
-                            !blocked && !self.authored_edit_pending(),
+                            !blocked
+                                && !self.authored_edit_pending()
+                                && self.prefab_stage.is_none(),
                             egui::Button::new(Text::SceneDisplay.plain()),
                         )
                         .clicked()
@@ -260,11 +262,30 @@ impl ComponentWorkspace {
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or(Text::Project.plain());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let title = format!("{project} · {label}{marker}");
-                    ui.add(egui::Label::new(&title).truncate())
-                        .on_hover_text(title);
-                });
+                let back = ui
+                    .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (title, back) = if let Some(stage) = &self.prefab_stage {
+                            let title =
+                                format!("{} · {}{marker}", Text::PrefabMode.plain(), stage.name());
+                            let back = ui
+                                .add_enabled(
+                                    !blocked && !self.authored_edit_pending(),
+                                    egui::Button::new(Text::PrefabBack.plain()),
+                                )
+                                .on_hover_text(Text::PrefabBack.plain());
+                            editor_theme::paint_focus_ring(ui, &back);
+                            (title, back.clicked())
+                        } else {
+                            (format!("{project} · {label}{marker}"), false)
+                        };
+                        ui.add(egui::Label::new(&title).truncate())
+                            .on_hover_text(title);
+                        back
+                    })
+                    .inner;
+                if back {
+                    self.request_prefab_stage_exit(None);
+                }
             });
         });
     }
@@ -375,6 +396,7 @@ impl ComponentWorkspace {
                         ),
                         RUNTIME_GENERATION,
                         blocked
+                            || self.prefab_stage.is_some()
                             || assets_loading
                             || transform_active
                             || self.inspector_scrub.is_some(),

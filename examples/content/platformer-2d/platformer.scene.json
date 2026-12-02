@@ -1,0 +1,655 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "platformer-2d",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "2D Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            10
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_orthographic",
+              "vertical_size": 10.0,
+              "clip": {
+                "near": 0.1,
+                "far": 100.0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "runner",
+        "name": "Runner",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -6.0,
+            -1.9,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "size": [
+              1.2,
+              1.2
+            ],
+            "flip_x": false,
+            "flip_y": false,
+            "texture": "asset-bb14d9c66e40a88c44561737",
+            "columns": 4,
+            "rows": 2,
+            "animation": {
+              "fps": 8.0,
+              "first": 0,
+              "last": 3,
+              "looping": true,
+              "play_on_start": true
+            }
+          },
+          {
+            "id": "runner-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.3,
+                0.6,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "runner-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "lock_translation": [
+              false,
+              false,
+              true
+            ],
+            "lock_rotation": [
+              true,
+              true,
+              true
+            ]
+          },
+          {
+            "id": "runner-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "runner",
+              "source_id": "asset-2d00a1b2c3d4e5f607182931",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "player"
+        ]
+      },
+      {
+        "id": "ground",
+        "name": "Ground",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -3.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            18.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "color": [
+              0.36,
+              0.42,
+              0.34,
+              1.0
+            ],
+            "size": [
+              1.0,
+              1.0
+            ],
+            "flip_x": false,
+            "flip_y": false
+          },
+          {
+            "id": "ground-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "platform-1",
+        "name": "Platform 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.0,
+            -1.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "platform-1-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "color": [
+              0.55,
+              0.45,
+              0.32,
+              1.0
+            ],
+            "size": [
+              1.0,
+              1.0
+            ],
+            "flip_x": false,
+            "flip_y": false
+          },
+          {
+            "id": "platform-1-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "platform-2",
+        "name": "Platform 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            5.5,
+            0.4,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "platform-2-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "color": [
+              0.55,
+              0.45,
+              0.32,
+              1.0
+            ],
+            "size": [
+              1.0,
+              1.0
+            ],
+            "flip_x": false,
+            "flip_y": false
+          },
+          {
+            "id": "platform-2-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "platform-3",
+        "name": "Platform 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -4.0,
+            0.2,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "platform-3-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "color": [
+              0.55,
+              0.45,
+              0.32,
+              1.0
+            ],
+            "size": [
+              1.0,
+              1.0
+            ],
+            "flip_x": false,
+            "flip_y": false
+          },
+          {
+            "id": "platform-3-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "coin-1",
+        "name": "Coin",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.0,
+            0.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "coin-1-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "color": [
+              1.0,
+              0.82,
+              0.2,
+              1.0
+            ],
+            "size": [
+              0.5,
+              0.5
+            ],
+            "flip_x": false,
+            "flip_y": false
+          },
+          {
+            "id": "coin-1-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.25,
+                0.25,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "coin-1-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-1",
+              "source_id": "asset-2d00a1b2c3d4e5f607182932",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "coin-2",
+        "name": "Coin",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            5.5,
+            1.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "coin-2-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "color": [
+              1.0,
+              0.82,
+              0.2,
+              1.0
+            ],
+            "size": [
+              0.5,
+              0.5
+            ],
+            "flip_x": false,
+            "flip_y": false
+          },
+          {
+            "id": "coin-2-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.25,
+                0.25,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "coin-2-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-2",
+              "source_id": "asset-2d00a1b2c3d4e5f607182932",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      },
+      {
+        "id": "coin-3",
+        "name": "Coin",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -4.0,
+            1.3,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "coin-3-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "color": [
+              1.0,
+              0.82,
+              0.2,
+              1.0
+            ],
+            "size": [
+              0.5,
+              0.5
+            ],
+            "flip_x": false,
+            "flip_y": false
+          },
+          {
+            "id": "coin-3-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.25,
+                0.25,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "coin-3-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "coin-3",
+              "source_id": "asset-2d00a1b2c3d4e5f607182932",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ],
+        "tags": [
+          "coin"
+        ]
+      }
+    ],
+    "background": [
+      0.52,
+      0.72,
+      0.86
+    ],
+    "actions": {
+      "move_x": {
+        "label": "Move X",
+        "kind": {
+          "type": "axis1d",
+          "negative": [
+            "a",
+            "arrow_left"
+          ],
+          "positive": [
+            "d",
+            "arrow_right"
+          ],
+          "gamepad": "left_x"
+        }
+      },
+      "jump": {
+        "label": "Jump",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "space"
+          ],
+          "gamepad_buttons": [
+            "south"
+          ]
+        }
+      }
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

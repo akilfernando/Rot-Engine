@@ -304,6 +304,12 @@ impl ComponentWorkspace {
                     "Inspect the current scene revision again.",
                 ));
             }
+            if self.prefab_stage.is_some() {
+                return Err(failed(
+                    "prefab_stage_active",
+                    Text::PrefabFinishStage.plain(),
+                ));
+            }
             let store = self.assets.as_ref().ok_or_else(|| {
                 failed("assets_unavailable", "Wait for the project assets to load.")
             })?;
@@ -431,6 +437,12 @@ impl ComponentWorkspace {
         deadline: std::time::Instant,
     ) -> Result<PendingWrite, (String, String)> {
         let failed = |code: &str, message: &str| (code.to_owned(), message.to_owned());
+        if self.prefab_stage.is_some() {
+            return Err(failed(
+                "prefab_stage_active",
+                Text::PrefabFinishStage.plain(),
+            ));
+        }
         #[cfg(target_os = "linux")]
         let importing = self.asset_import.is_some();
         #[cfg(windows)]

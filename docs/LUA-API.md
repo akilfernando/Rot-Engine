@@ -177,6 +177,8 @@ retain their hierarchy, tags, components, and internal references. An active
 prefab script runs `on_enable` and `on_start` before its first update.
 Build includes prefab assets reached through Script properties, along with
 their required meshes, textures, scripts, animation clips and sound cues.
+Each included scene also builds from the current source of its placed
+prefabs and retains their local overrides.
 Authored object templates support Mesh Renderer, Light, Collider, Rigid
 Body and Skin. The queue and live spawned population each allow 100,000
 combined object and component rows.
@@ -666,6 +668,8 @@ restores the saved priorities.
 | `RigidBody:set_angular_velocity(vec3)` | Stages a world angular velocity. Use three finite numbers representable as `f32`. |
 | `RigidBody:add_force(vec3)` | Adds a finite world force for this tick. Calls accumulate. |
 | `RigidBody:add_impulse(vec3)` | Adds a finite world impulse for this tick. Calls accumulate. |
+
+A frozen axis (Freeze Position or Freeze Rotation on the Rigid Body) ignores the matching part of a velocity set by `set_velocity` or `set_angular_velocity`, and of a force or impulse.
 
 ### Joint
 

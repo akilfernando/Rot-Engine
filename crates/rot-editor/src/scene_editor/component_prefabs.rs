@@ -151,6 +151,7 @@ impl ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn reconcile_prefabs(&mut self) {
         if !self.prefab_refresh_pending
+            || self.prefab_stage.is_some()
             || self.authored_edit_pending()
             || self.runtime.in_play_mode()
         {
@@ -173,6 +174,18 @@ impl ComponentWorkspace {
         let mut failed = false;
         for id in pending {
             let file = &self.prefab_files[&id];
+            // A watcher scan begun before a save can arrive after it. Only a
+            // snapshot that still matches the source may replace host history.
+            if rot_assets::verify_project_prefab(
+                project_directory(&self.path),
+                &file.source,
+                &id,
+                &file.bytes,
+            )
+            .is_err()
+            {
+                continue;
+            }
             let result = PrefabSource::read_json(&file.bytes).and_then(|source| {
                 self.session
                     .refresh_prefab(self.session.revision(), &id, &file.hash, &source)
@@ -214,6 +227,10 @@ impl ComponentWorkspace {
             revision,
             undo,
             |edit| {
+                project
+                    .map_err(|error| invalid(error.clone()))?
+                    .verify()
+                    .map_err(invalid)?;
                 let edit = publish(root, files, edit)?;
                 let path = edit.path_hint.clone();
                 published = Some(edit);
@@ -336,6 +353,9 @@ impl ComponentWorkspace {
         transform: Transform,
         parent: Option<String>,
     ) -> Result<String, SceneError> {
+        if self.prefab_stage.is_some() {
+            return Err(invalid("Nested prefabs are unavailable."));
+        }
         let file = self
             .prefab_files
             .get(asset)
@@ -557,6 +577,15 @@ impl ComponentWorkspace {
                     .and_then(|name| name.to_str())
                     .unwrap_or(&file.source),
             );
+            if ui
+                .add_enabled(
+                    !blocked && self.can_open_prefab_stage(),
+                    egui::Button::new(Text::PrefabOpen.plain()),
+                )
+                .clicked()
+            {
+                self.asset_browser.open_prefab = Some(link.asset.clone());
+            }
         } else {
             ui.colored_label(ui.visuals().warn_fg_color, Text::PrefabUnavailable.plain());
             ui.label(Text::PrefabRecovery.plain());

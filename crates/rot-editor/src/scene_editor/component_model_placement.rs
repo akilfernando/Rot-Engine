@@ -20,6 +20,7 @@ impl ComponentWorkspace {
         if self.runtime.in_play_mode() {
             return Err(invalid("Stop Play before placing a model."));
         }
+        let parent = parent.or_else(|| self.session.prefab_root().map(str::to_owned));
         let store = self
             .assets
             .as_ref()
