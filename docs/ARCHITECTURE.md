@@ -100,7 +100,14 @@ The editor's Play and the shipped player run the same runtime.
   before a step, `apply(take_net_outbox())` beside the save flush. The
   session state commits on every advancing tick, with or without scripts.
   `rot-behavior/src/net_sync.rs` (Net Sync) poses objects owned elsewhere
-  after Nav Agents and stages the owner's `Sync` after the commit.
+  after Nav Agents and stages the owner's `Sync` after the commit; its
+  slots follow the population when it is rebuilt.
+  `rot-behavior/src/net_spawn.rs` is `host.net.spawn` and the destroy
+  rule; the session's table of spawned objects lives in `net.rs`, and
+  objects other games spawned join the tick's topology edits before the
+  population is rebuilt. The host's driver keeps its own table to check
+  clients' spawns, greet late joiners and remove a leaving peer's
+  objects.
 - **Screen-space UI:** `rot-scene/src/game_ui.rs` flattens Canvas
   objects in draw order. The shared `rot-app` painter lays out that plan in
   Game and the player, beneath the legacy HUD. The stopped Game pane's

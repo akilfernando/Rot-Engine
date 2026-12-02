@@ -75,12 +75,43 @@ leaves, its objects return to the host, and a game that joins late
 receives every owner and position at once. During Play the Inspector
 shows which game each synced object is **Controlled By**.
 
-Net Sync replicates objects placed in the scene, which have the same ID
-in every game; objects spawned while playing aren't synced. It moves
-position and rotation only, not scale or other components, and it can't
+Net Sync replicates objects placed in the scene and objects spawned
+with `host.net.spawn`, which have the same ID in every game. Objects
+from `host.spawn` exist only in the game that spawned them. Net Sync
+moves position and rotation only, not scale or other components, and it can't
 be used beside a Dynamic Rigid Body, whose physics would fight the
 received position. Use a Kinematic Rigid Body or a Character Controller
 instead.
+
+## Spawn objects in every game
+
+Players, projectiles and pickups are spawned while playing, like
+Unity's `NetworkObject.Spawn`. Give your script a prefab property and
+call `host.net.spawn` instead of `host.spawn`:
+
+```lua
+properties = { ball = "prefab" },
+-- In on_update:
+if host.button("fire").pressed then
+    local ball = host.net.spawn(props.ball, pose)
+end
+```
+
+The prefab appears in every game in the session with the same ID, and a
+game that joins later receives it too. The game that spawned it controls
+it: if the prefab has **Net Sync**, that game moves it and the others
+follow. The host can hand it to another game with `host.net.set_owner`.
+
+`host.destroy` on a spawned object removes it from every game. Only the
+game that controls it, or the host, may destroy it. When a game leaves,
+the objects it controls go with it, and a game that leaves the session
+removes every spawned object it was showing. Outside a session
+`host.net.spawn` is the same as `host.spawn`.
+
+A session holds up to 1,024 spawned objects, and a game spawns up to 64
+a tick. The prefab must be one a Script property in the scene refers to,
+in every game. If a game receives a spawn it can't create, it skips it
+and writes one warning to the Console.
 
 ## Try it with two windows
 
@@ -91,6 +122,8 @@ instead.
 3. Move with **WASD** or the arrow keys. The host moves the teal
    capsule and the game that joined the orange one; each window shows
    both, kept in step by Net Sync.
+4. Press **B** to roll a ball from your capsule. Both windows show it
+   rolling, and after three seconds it disappears from both.
 
 Set the sample script's **Start** property to `host` or `join` to begin
 without a key press, for example in a build that only hosts. You can

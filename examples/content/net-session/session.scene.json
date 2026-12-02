@@ -147,7 +147,12 @@
               "object_id": "session",
               "source_id": "asset-6e6574736573736e30303031",
               "enabled": true,
-              "properties": {}
+              "properties": {
+                "ball": {
+                  "type": "prefab_ref",
+                  "value": "net-ball-prefab"
+                }
+              }
             },
             "source_kind": "asset"
           }
@@ -438,6 +443,15 @@
       }
     ],
     "actions": {
+      "ball": {
+        "label": "Roll Ball",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "b"
+          ]
+        }
+      },
       "host": {
         "label": "Host",
         "kind": {

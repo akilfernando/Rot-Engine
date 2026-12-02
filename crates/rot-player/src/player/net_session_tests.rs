@@ -266,6 +266,34 @@ fn two_players_host_join_and_see_each_others_capsule_follow() {
     assert!(a_me >= 3.0 && b_me <= -2.0, "{a_me} {b_me}");
     assert_eq!((a_remote, b_remote), (vec![b_me], vec![a_me]));
 
+    // B rolls a ball: both games show it under one ID, A's copy follows
+    // B's rolling through Net Sync, and when B destroys it, it goes from
+    // both games.
+    let z = |player: &Player| {
+        game(player)
+            .object_translation("rot-net-2-1")
+            .map(|pose| pose[2])
+    };
+    run(
+        &mut a,
+        &mut b,
+        |tick| (frame(None, 0.0), frame((tick == 0).then_some("ball"), 0.0)),
+        |a, b| z(a).is_some() && z(b).is_some(),
+    );
+    let start = z(&a).unwrap();
+    run(
+        &mut a,
+        &mut b,
+        |_| (frame(None, 0.0), frame(None, 0.0)),
+        |a, _| z(a).is_some_and(|z| z < start - 1.0),
+    );
+    run(
+        &mut a,
+        &mut b,
+        |_| (frame(None, 0.0), frame(None, 0.0)),
+        |a, b| z(a).is_none() && z(b).is_none(),
+    );
+
     // When B's game ends, its capsule returns to A, which hides it.
     drop(b);
     let deadline = Instant::now() + std::time::Duration::from_secs(20);

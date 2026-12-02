@@ -1,0 +1,56 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "ball",
+    "objects": [
+      {
+        "id": "ball",
+        "name": "Ball",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ball-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.95,
+              0.85,
+              0.3,
+              1.0
+            ]
+          },
+          {
+            "id": "ball-sync",
+            "enabled": true,
+            "type": "net_sync",
+            "send_rate": 20,
+            "interpolate": true
+          }
+        ]
+      }
+    ]
+  }
+}
