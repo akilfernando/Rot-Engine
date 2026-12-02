@@ -123,7 +123,7 @@ The user clarified on 2026-12-02 that a localization foundation is sufficient
 for now. P5B-73 provides shared authoring. Further language features wait for a later pass.
 P5B-74 added terrain foliage. Foxglove Ridge demonstrates painting and erasing a stand by hand or through MCP.
 The current navigation, timeline and terrain refinements remain in the Inbox.
-P5B-75 added isolated prefab editing. Builds resolve the current assembly in every included scene. A later Motion candidate is masked animation layers, so a
+P5B-75 added isolated prefab editing. Builds resolve the current assembly in every included scene. The coordinator chose an AI Controller for scriptless patrol and pursuit next. A later Motion candidate is masked animation layers, so a
 character can gesture with its upper body while its legs keep running.
 
 Windows export and authoring stay behind the physical Windows evidence.
