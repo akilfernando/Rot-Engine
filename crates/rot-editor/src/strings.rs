@@ -862,6 +862,7 @@ editor_text! {
     ParticleStartColor => "Start Color",
     ParticleGravity => "Gravity Modifier",
     ParticleDrag => "Drag",
+    ParticleForce => "Force",
     ParticleSimulationSpace => "Simulation Space",
     ParticleLocal => "Local",
     ParticleWorld => "World",
