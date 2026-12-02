@@ -42,6 +42,8 @@ pub struct ComponentPreview {
     skin: Option<Box<PreviewSkin>>,
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
+    /// Sorting Orders other than 0, as in the Play draw plan.
+    sprites: Option<Arc<rot_scene::sprite::SpriteFrame>>,
     cameras: Option<Arc<PreviewCameras>>,
     static_hud: Option<Arc<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>>,
 }
@@ -308,6 +310,7 @@ impl ComponentPreview {
             scene: &self.scene,
             prepared: None,
             particles: None,
+            sprites: self.sprites.as_deref(),
             matrices: Some(&self.matrices),
             lod_rows: (!self.lod_rows.is_empty()).then_some(&self.lod_rows),
             skin_matrices: self.skin.as_deref().map_or(&[][..], |s| &s.skin_matrices),
@@ -626,6 +629,7 @@ pub fn project_editor_with_world(
     let mut directional_lights = 0;
     let mut light_budget_exceeded = false;
     let mut authored_lighting = component_scene.ambient.is_some();
+    let mut ordered_sprites = Vec::new();
     for (index, object) in component_scene.objects.iter().enumerate() {
         authored_lighting |= object
             .components
@@ -709,6 +713,7 @@ pub fn project_editor_with_world(
                     scene.materials.insert(material.clone(), sprite.material());
                     draw.material = Some(material);
                     scene.objects.push(draw);
+                    ordered_sprites.push((component.id.as_str(), sprite));
                 }
                 Component::Light {
                     color,
@@ -816,6 +821,7 @@ pub fn project_editor_with_world(
             skin,
             unpickable,
             light_budget_exceeded,
+            sprites: rot_scene::sprite::SpriteFrame::sorting_orders(ordered_sprites),
             cameras: (selection.is_some() || camera_outputs.is_some()).then(|| {
                 Arc::new(PreviewCameras {
                     transform: transform_camera,
@@ -1170,6 +1176,7 @@ mod tests {
             scene: preview.scene(),
             prepared: None,
             particles: None,
+            sprites: None,
             matrices: Some(&preview.matrices),
             skin_matrices: &[],
             skin_ranges: &[],

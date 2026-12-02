@@ -28,6 +28,8 @@ mod primitives;
 pub mod profiler;
 #[cfg(test)]
 mod render_views_probe;
+#[cfg(test)]
+mod sprite_probe;
 pub use primitives::{builtin_cube, builtin_mesh};
 #[cfg(test)]
 mod material_probe;
@@ -1377,6 +1379,8 @@ struct DrawScene<'a> {
     skin_ranges: &'a [(u32, u32)],
     lod_rows: Option<&'a rot_scene::MeshLodRows>,
     particles: Option<&'a Arc<rot_scene::particles::ParticleFrame>>,
+    /// Sprite cells and Sorting Orders that differ from their materials.
+    sprites: Option<&'a rot_scene::sprite::SpriteFrame>,
     unpickable: Option<&'a BTreeSet<String>>,
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
     camera_outputs: &'a [rot_scene::camera_output::CameraOutputView],
@@ -1395,6 +1399,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             skin_ranges: &[],
             lod_rows: None,
             particles: None,
+            sprites: None,
             unpickable: None,
             transform_camera: None,
             camera_outputs: &[],
@@ -1416,6 +1421,7 @@ impl<'a> DrawScene<'a> {
                 .map(rot_scene::HierarchyDraw::lod_rows)
                 .filter(|rows| !rows.is_empty()),
             particles: frame.particles(),
+            sprites: frame.sprites().map(Arc::as_ref),
             shader_time: frame.shader_time(),
             camera_outputs: frame.camera_outputs(),
             ..frame.scene().into()
@@ -3376,7 +3382,7 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
         }
         let is_selected = visible && !selected.is_empty() && selected.contains(&object.id.as_str());
         base_color[3] = if is_selected { 0.35 } else { 0.0 };
-        let instance = make_instance(
+        let mut instance = make_instance(
             object,
             matrix,
             skin_range,
@@ -3385,10 +3391,17 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
             base_color,
             is_selected,
         );
+        let sprite = draw
+            .sprites
+            .and_then(|sprites| sprites.get(object.material.as_deref()?));
+        if let Some(uv) = sprite.and_then(|sprite| sprite.uv_transform) {
+            instance.uv_transform = uv;
+        }
         if alpha_mode == rot_scene::AlphaMode::Blend {
             let world_pos = skinned_aabb.map_or_else(|| matrix.w_axis.truncate(), |(c, _)| c);
             let depth = transparent_depth(world_pos);
             blended.push((
+                sprite.map_or(0, |sprite| sprite.sorting_order),
                 depth,
                 order_idx,
                 key,
@@ -3474,8 +3487,25 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
     let mut transparent = Vec::new();
     let mut particle_cursor = particle_draws.iter().enumerate().peekable();
     if !blended.is_empty() {
-        blended.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        for (depth, order_idx, key, primitive, binding, double_sided, mesh, instance) in blended {
+        // Sorting Order first, so a higher order draws later and on top;
+        // then farther before nearer; then plan order.
+        blended.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| b.1.total_cmp(&a.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+        for (
+            sorting_order,
+            depth,
+            order_idx,
+            key,
+            primitive,
+            binding,
+            double_sided,
+            mesh,
+            instance,
+        ) in blended
+        {
             if CAPTURE {
                 source_order
                     .as_mut()
@@ -3483,10 +3513,10 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
                     .push(order_idx);
             }
             // Mesh Hierarchy order and particle snapshot order both remain stable at ties.
-            while particle_cursor
-                .peek()
-                .is_some_and(|(_, draw)| draw.depth.total_cmp(&depth).is_gt())
-            {
+            // Particles sort by depth among draws of Sorting Order 0.
+            while particle_cursor.peek().is_some_and(|(_, draw)| {
+                sorting_order > 0 || (sorting_order == 0 && draw.depth.total_cmp(&depth).is_gt())
+            }) {
                 let (index, _) = particle_cursor.next().expect("peeked particle draw");
                 transparent.push(TransparentDraw::Particles(index));
             }
