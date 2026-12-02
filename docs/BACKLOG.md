@@ -130,6 +130,7 @@ Helpers implement these in their own worktrees; the coordinator closes them.
 | --- | --- | --- |
 | [P5B-58](briefs/P5B-58.md) | Gray PNG imports as gray Base Color | in progress — Sonnet helper, 2026-12-02 |
 | [P5B-59](briefs/P5B-59.md) | Build shows progress, result and destination | in progress — Opus helper, 2026-12-02 |
+| [P5B-60](briefs/P5B-60.md) | Visual Script files run as scripts | in progress — Opus helper, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
