@@ -31,7 +31,6 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Future feature requested by the user: a built-in MIDI song composer inspired by Bosca Ceoil, with editable note patterns, song arrangement, instrument selection and playback, MIDI import and export, and full MCP operation. Let creators hum or play a melody into a microphone, review and correct the detected pitches and rhythms, then use the result as a MIDI track for the instrument they choose.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
-- Earlier idle repaint report (3 frames per 10 s) needs a reproducer.
 - Audio effects next: reverb size and decay, echo time and feedback, EQ, effects on Master, a mixer panel, snapshots. Bus effects are measured in rendered audio by tests but nobody has listened to them, and no build with one was captured.
 - Material shaders next: Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, textures a shader declares itself, Legacy SDR, a graph. `normal_texture` was not probed on the GPU; the parameter rows sit below the material dialog's first screen. Until a new function has compiled on its worker the material draws plain, also in a build's first frames; a pipeline for a mesh kind that appears later still compiles on first draw. Unchecked: the idle repaint when the worker finishes. Material thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box was driven by injected keys only.
 - Toggle next: dropdowns; `set_on` ignores the group.
@@ -51,7 +50,6 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Terrain next: drag painting, stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66's sample was not run as a built game.
 - Navigation next: ground under roofs and bridges, moving obstacles, repathing round a standing crowd, velocity-based avoidance, MCP path queries. The agent has no Height because one layer cannot use it.
 - Shortcuts are ignored while the editor window is unfocused (`workspace_shortcuts`), so injected Ctrl+Z and Delete on the hidden test window do nothing; use the rig in `component_dock.rs` tests or the menus. Shortcuts still do nothing while an Inspector control has focus.
-  Stock Canopy and a custom button scene presented zero buffers over 30 s idle on private KWin.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
   a scene, an idle adapter kept its socket for 35 s. A second client could
@@ -130,6 +128,8 @@ Claude owns 70–72. Codex owns 76 (AI Controller). Check origin/main for claims
 | [P5B-76](briefs/P5B-76.md) | Author a guard that patrols and pursues without Lua | in progress — Codex / Sol, 2026-12-02 |
 | [P5B-77](briefs/P5B-77.md) | Timeline: play Animator states at set times | in progress — Opus helper, 2026-12-02 |
 | [P5B-78](briefs/P5B-78.md) | Timeline: a dope sheet in the Inspector | in progress — Opus helper, 2026-12-02 |
+| [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
+| [P5B-80](briefs/P5B-80.md) | Water: waves, sky reflection and a height for scripts | in progress — Opus helper, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
