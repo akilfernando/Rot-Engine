@@ -1250,23 +1250,19 @@ pub(super) fn components(
                 crate::scene_editor::component_workspace::component_net_sync::fields(ui, value)
             }
             Component::Timeline(value) => {
-                crate::scene_editor::component_workspace::component_timeline::timeline_fields(
+                // The sheet scrubs the tracks in the Scene view without Play.
+                let preview = (
+                    allow_animation_preview && component.enabled && !value.tracks.is_empty(),
+                    animation_preview.filter(|preview| preview.component_id == component.id),
+                );
+                preview_edit = super::component_workspace::component_timeline::timeline_fields(
                     ui,
                     &component.id,
                     value,
                     scene_objects,
-                );
-                // Scrub the tracks in the Scene view without Play.
-                if let Some(edit) = component_animation_preview::controls(
-                    ui,
-                    &component.id,
-                    allow_animation_preview && component.enabled && !value.tracks.is_empty(),
-                    animation_preview.filter(|preview| preview.component_id == component.id),
-                    None,
-                    None,
-                ) {
-                    preview_edit = Some(edit);
-                }
+                    preview,
+                )
+                .or(preview_edit.take());
             }
             Component::Skin { joints, .. } => {
                 skin_fields(ui, joints, scene_objects);
