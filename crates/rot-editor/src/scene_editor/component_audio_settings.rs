@@ -42,6 +42,12 @@ pub(super) enum AudioEdit {
         #[serde(deserialize_with = "given")]
         cutoff_hz: Option<f32>,
     },
+    /// The same for the high-pass filter.
+    SetHighPass {
+        bus_id: String,
+        #[serde(deserialize_with = "given")]
+        cutoff_hz: Option<f32>,
+    },
     /// The share of the bus that is reverberated, 0 to 1.
     SetReverb {
         bus_id: String,
@@ -67,6 +73,7 @@ impl AudioEdit {
             | Self::Remove { bus_id }
             | Self::SetVolume { bus_id, .. }
             | Self::SetLowPass { bus_id, .. }
+            | Self::SetHighPass { bus_id, .. }
             | Self::SetReverb { bus_id, .. }
             | Self::SetEcho { bus_id, .. } => bus_id,
         };
@@ -84,6 +91,7 @@ impl AudioEdit {
                     name: name.trim().into(),
                     volume: 1.0,
                     low_pass_hz: None,
+                    high_pass_hz: None,
                     reverb: 0.0,
                     echo: 0.0,
                 });
@@ -99,6 +107,9 @@ impl AudioEdit {
             }
             Self::SetLowPass { cutoff_hz, .. } => {
                 settings.buses[index.ok_or_else(missing)?].low_pass_hz = cutoff_hz
+            }
+            Self::SetHighPass { cutoff_hz, .. } => {
+                settings.buses[index.ok_or_else(missing)?].high_pass_hz = cutoff_hz
             }
             Self::SetReverb { amount, .. } => {
                 settings.buses[index.ok_or_else(missing)?].reverb = amount
@@ -321,6 +332,40 @@ impl ComponentWorkspace {
                                         cutoff_hz: Some(cutoff),
                                     });
                                 }
+                            }
+                        }
+                    });
+                    // The high-pass has a line of its own, so the row above
+                    // stays inside the window with both cutoffs showing.
+                    ui.horizontal(|ui| {
+                        ui.add_space(EFFECTS_INDENT);
+                        // A new filter starts at a cutoff that is clearly heard.
+                        let mut filtered = bus.high_pass_hz.is_some();
+                        if ui
+                            .checkbox(&mut filtered, Text::AudioHighPass.plain())
+                            .on_hover_text(Text::AudioHighPassHelp.plain())
+                            .changed()
+                        {
+                            edit = Some(AudioEdit::SetHighPass {
+                                bus_id: bus.id.clone(),
+                                cutoff_hz: filtered.then_some(300.0),
+                            });
+                        }
+                        if let Some(current) = bus.high_pass_hz {
+                            let mut cutoff = current;
+                            component_field::number_with_suffix(
+                                ui,
+                                &mut cutoff,
+                                Text::AudioHighPass,
+                                10.0,
+                                rot_scene::audio_mixer::LOW_PASS_RANGE,
+                                " Hz",
+                            );
+                            if cutoff != current {
+                                edit = Some(AudioEdit::SetHighPass {
+                                    bus_id: bus.id.clone(),
+                                    cutoff_hz: Some(cutoff),
+                                });
                             }
                         }
                     });

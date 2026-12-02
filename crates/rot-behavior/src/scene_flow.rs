@@ -251,6 +251,10 @@ impl SceneFlow {
                 .get(&bus.id)
                 .is_some_and(|cutoff| *cutoff != bus.low_pass_hz)
                 || writes
+                    .bus_high_pass
+                    .get(&bus.id)
+                    .is_some_and(|cutoff| *cutoff != bus.high_pass_hz)
+                || writes
                     .bus_reverb
                     .get(&bus.id)
                     .is_some_and(|amount| *amount != bus.reverb)
@@ -268,6 +272,9 @@ impl SceneFlow {
                 }
                 if let Some(cutoff) = writes.bus_low_pass.get(&bus.id) {
                     bus.low_pass_hz = *cutoff;
+                }
+                if let Some(cutoff) = writes.bus_high_pass.get(&bus.id) {
+                    bus.high_pass_hz = *cutoff;
                 }
                 if let Some(amount) = writes.bus_reverb.get(&bus.id) {
                     bus.reverb = *amount;
@@ -292,6 +299,8 @@ pub(super) struct SceneWrites {
     bus_volume: HashMap<String, f32>,
     /// A bus's new low-pass cutoff, or `None` to clear it.
     bus_low_pass: HashMap<String, Option<f32>>,
+    /// The same for its high-pass.
+    bus_high_pass: HashMap<String, Option<f32>>,
     bus_reverb: HashMap<String, f32>,
     bus_echo: HashMap<String, f32>,
     mixer_paused: Option<bool>,
@@ -467,6 +476,33 @@ impl SceneCallback {
         self.writes
             .borrow_mut()
             .bus_low_pass
+            .insert(id, cutoff.map(|hz| hz as f32));
+        Ok(())
+    }
+
+    pub(super) fn bus_high_pass(&self, name: &str) -> mlua::Result<Option<f32>> {
+        Ok(self.bus(name)?.high_pass_hz)
+    }
+
+    pub(super) fn set_bus_high_pass(&self, name: &str, cutoff: Option<f64>) -> mlua::Result<()> {
+        let range = rot_scene::audio_mixer::LOW_PASS_RANGE;
+        if cutoff
+            .is_some_and(|hz| !(f64::from(*range.start())..=f64::from(*range.end())).contains(&hz))
+        {
+            return Err(mlua::Error::runtime(
+                "Audio bus high-pass cutoff must be between 20 and 20000 Hz, or nil",
+            ));
+        }
+        let bus = self.bus(name)?;
+        if bus.id == rot_scene::audio_mixer::MASTER_BUS {
+            return Err(mlua::Error::runtime(
+                "Master cannot have a high-pass filter; filter the other buses",
+            ));
+        }
+        let id = bus.id.clone();
+        self.writes
+            .borrow_mut()
+            .bus_high_pass
             .insert(id, cutoff.map(|hz| hz as f32));
         Ok(())
     }

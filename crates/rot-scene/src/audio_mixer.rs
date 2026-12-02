@@ -18,6 +18,9 @@ pub struct AudioBus {
     /// Cutoff of a low-pass filter on the bus, in hertz. `None` is no filter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub low_pass_hz: Option<f32>,
+    /// Cutoff of a high-pass filter on the bus, in hertz. `None` is no filter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub high_pass_hz: Option<f32>,
     /// Share of the bus that is reverberated, 0 to 1. 0 is no reverb.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub reverb: f32,
@@ -30,7 +33,7 @@ fn is_zero(value: &f32) -> bool {
     *value == 0.0
 }
 
-/// The cutoffs a bus's low-pass filter accepts, in hertz.
+/// The cutoffs a bus's low-pass and high-pass filters accept, in hertz.
 pub const LOW_PASS_RANGE: std::ops::RangeInclusive<f32> = 20.0..=20_000.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -60,6 +63,7 @@ impl Default for AudioMixerSettings {
             name: name.into(),
             volume: 1.0,
             low_pass_hz: None,
+            high_pass_hz: None,
             reverb: 0.0,
             echo: 0.0,
         })
@@ -111,6 +115,19 @@ impl AudioMixerSettings {
                     "Audio bus {:?} reverb must be between 0 and 1.",
                     bus.name
                 )));
+            }
+            if let Some(cutoff) = bus.high_pass_hz {
+                if bus.id == MASTER_BUS {
+                    return Err(SceneError::Invalid(
+                        "Master cannot have a high-pass filter; filter the other buses.".into(),
+                    ));
+                }
+                if !LOW_PASS_RANGE.contains(&cutoff) {
+                    return Err(SceneError::Invalid(format!(
+                        "Audio bus {:?} high-pass cutoff must be between 20 and 20000 Hz.",
+                        bus.name
+                    )));
+                }
             }
             if bus.reverb > 0.0 && bus.id == MASTER_BUS {
                 return Err(SceneError::Invalid(
@@ -218,6 +235,41 @@ mod tests {
             .to_string()
             .contains("Master"));
         with(0, 0.0).validate().unwrap();
+    }
+
+    #[test]
+    fn high_pass_is_optional_ranged_and_not_for_master() {
+        let defaults = AudioMixerSettings::default();
+        assert!(!serde_json::to_string(&defaults)
+            .unwrap()
+            .contains("high_pass_hz"));
+        let with = |bus: usize, cutoff: f32| {
+            let mut settings = defaults.clone();
+            settings.buses[bus].high_pass_hz = Some(cutoff);
+            settings
+        };
+        for cutoff in [20.0, 300.0, 20_000.0] {
+            let settings = with(1, cutoff);
+            settings.validate().unwrap();
+            let text = serde_json::to_string(&settings).unwrap();
+            assert!(text.contains("high_pass_hz") && !text.contains("low_pass_hz"));
+            assert_eq!(
+                serde_json::from_str::<AudioMixerSettings>(&text).unwrap(),
+                settings
+            );
+        }
+        for cutoff in [19.9, 20_000.1, f32::NAN, f32::INFINITY, -300.0] {
+            assert!(with(1, cutoff).validate().is_err(), "{cutoff}");
+        }
+        assert!(with(0, 300.0)
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("Master cannot have a high-pass"));
+        // A bus may have both filters.
+        let mut both = with(1, 300.0);
+        both.buses[1].low_pass_hz = Some(3_000.0);
+        both.validate().unwrap();
     }
 
     #[test]
