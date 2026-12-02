@@ -309,7 +309,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -442,6 +442,22 @@ The system's Max Particles and the scene-wide safety ceiling of 1,000,000
 live particles apply to both scripted and automatic emission. Emission
 time and particle ages use scaled simulation time. Explicit calls can
 emit during a paused UI callback.
+
+### Sprite Renderer
+
+Use `host.self:component("SpriteRenderer")`, or pass its component ID as the
+second argument. Frames count the sheet's cells from 0, left to right, then
+top to bottom. Changes take effect when the callback commits; the getters
+read the state at callback start.
+
+| Signature | Behavior |
+| --- | --- |
+| `SpriteRenderer.frame` | The cell shown. |
+| `SpriteRenderer.is_playing` | True while its Animation is playing. |
+| `SpriteRenderer:set_frame(frame)` | Show a cell from 0 to Columns × Rows − 1. A playing Animation continues from it. |
+| `SpriteRenderer:play()` | Play the Animation. It resumes inside First Frame to Last Frame, or starts over from First Frame, including after a one-shot finished. Without an Animation it does nothing. |
+| `SpriteRenderer:stop()` | Stop on the current cell. |
+| `SpriteRenderer:set_flip(x, y)` | Mirror the sprite left to right and top to bottom, replacing Flip X and Flip Y. |
 
 ### UI Text and Image
 

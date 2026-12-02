@@ -29,6 +29,7 @@ mod animation_tests;
 mod assembly_gate_tests;
 mod audio;
 mod particles;
+mod sprite_animation;
 pub use particles::ParticlePreview;
 mod source_audio;
 pub use source_audio::{AudioSourceSnapshot, SoundDurations};
