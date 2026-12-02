@@ -5,19 +5,28 @@
 //! the one peer it names. Each frame is a 4-byte big-endian length and a
 //! JSON object of at most 64 KiB. Peers are untrusted: anything outside the
 //! protocol or its limits drops that peer.
+//!
+//! The host also keeps the table of objects spawned with `host.net.spawn`:
+//! it relays a client's spawn only when the ID carries that client's peer
+//! number and the prefab is one the scene can spawn, sends the table to a
+//! game that joins, and removes a leaving peer's objects.
 use rot_behavior::net::{
-    check_name, check_object_id, check_payload, check_sync, NetCommand, NetEvent, NetStatus,
-    SyncPose, MAX_EVENTS_PER_TICK, MAX_PEERS, MAX_SYNC_EVENTS_PER_TICK,
+    check_name, check_object_id, check_payload, check_spawn, check_sync, NetCommand, NetEvent,
+    NetStatus, SyncPose, MAX_EVENTS_PER_TICK, MAX_PEERS, MAX_SPAWNED, MAX_SPAWN_EVENTS_PER_TICK,
+    MAX_SYNC_EVENTS_PER_TICK, MAX_TRACKED_SPAWNED,
 };
+use rot_scene::Transform;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::Arc;
 use std::time::Duration;
 
-/// 2 added Net Sync's `Sync` and `Owner` frames.
-const PROTOCOL: u32 = 2;
+/// 2 added Net Sync's `Sync` and `Owner` frames; 3 added `Spawn` and
+/// `Despawn`.
+const PROTOCOL: u32 = 3;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 /// Bytes read from one connection in one poll.
 const MAX_READ_PER_POLL: usize = 4 * (MAX_FRAME_BYTES + 4);
@@ -61,6 +70,47 @@ enum Wire {
         object: String,
         peer: u32,
     },
+    /// A prefab spawned as `object`, whose ID names the spawner: position,
+    /// rotation (radians) and scale. A client leaves `from` out.
+    Spawn {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        object: String,
+        asset: String,
+        pose: [[f32; 3]; 3],
+    },
+    /// A spawned object removed by its controller or the host.
+    Despawn {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        object: String,
+    },
+}
+
+fn spawn_wire(from: Option<u32>, object: String, asset: String, pose: &Transform) -> Wire {
+    Wire::Spawn {
+        from,
+        object,
+        asset,
+        pose: [pose.translation, pose.rotation, pose.scale],
+    }
+}
+
+fn pose([translation, rotation, scale]: [[f32; 3]; 3]) -> Transform {
+    Transform {
+        translation,
+        rotation,
+        scale,
+    }
+}
+
+/// An object in the host's spawn table.
+struct Spawned {
+    asset: String,
+    pose: Transform,
+    /// The peer in the object's ID.
+    spawner: u32,
+    controller: u32,
 }
 
 fn sync_wire(from: Option<u32>, tick: u64, objects: &[SyncPose]) -> Wire {
@@ -199,6 +249,8 @@ struct Hosting {
     listener: TcpListener,
     peers: Vec<Peer>,
     next_id: u32,
+    /// Live spawned objects by ID, at most [`MAX_TRACKED_SPAWNED`].
+    spawned: BTreeMap<String, Spawned>,
 }
 
 impl Hosting {
@@ -223,14 +275,75 @@ enum Role {
     Client(Joined),
 }
 
+/// Events waiting for a poll, with a count of each kind that has its own
+/// per-tick limit.
+#[derive(Default)]
+struct Events {
+    queue: VecDeque<NetEvent>,
+    /// `Sync` and `Owner` events.
+    replication: usize,
+    /// `Spawn` and `Despawn` events.
+    spawning: usize,
+}
+
+impl Events {
+    fn push(&mut self, event: NetEvent) {
+        if event.is_replication() {
+            self.replication += 1;
+        } else if event.is_spawning() {
+            self.spawning += 1;
+        }
+        self.queue.push_back(event);
+    }
+
+    /// Whether a tick's worth of any kind waits; further frames wait in
+    /// the socket.
+    fn full(&self) -> bool {
+        self.queue.len() - self.replication - self.spawning >= MAX_EVENTS_PER_TICK
+            || self.replication >= MAX_SYNC_EVENTS_PER_TICK
+            || self.spawning >= MAX_SPAWN_EVENTS_PER_TICK
+    }
+
+    /// At most a tick's worth of each kind, oldest first.
+    fn take_tick(&mut self) -> Vec<NetEvent> {
+        let (mut scripts, mut replication, mut spawning) = (0, 0, 0);
+        let count = self
+            .queue
+            .iter()
+            .position(|event| {
+                let count = if event.is_replication() {
+                    &mut replication
+                } else if event.is_spawning() {
+                    &mut spawning
+                } else {
+                    &mut scripts
+                };
+                *count += 1;
+                scripts > MAX_EVENTS_PER_TICK
+                    || replication > MAX_SYNC_EVENTS_PER_TICK
+                    || spawning > MAX_SPAWN_EVENTS_PER_TICK
+            })
+            .unwrap_or(self.queue.len());
+        let drained: Vec<NetEvent> = self.queue.drain(..count).collect();
+        for event in &drained {
+            if event.is_replication() {
+                self.replication -= 1;
+            } else if event.is_spawning() {
+                self.spawning -= 1;
+            }
+        }
+        drained
+    }
+}
+
 /// Owned by a game host (the player or editor Play). Dropping it closes
 /// every connection.
 #[derive(Default)]
 pub struct NetDriver {
     role: Role,
-    events: VecDeque<NetEvent>,
-    /// `Sync` and `Owner` events in `events`, which have their own limit.
-    replication: usize,
+    events: Events,
+    /// The prefab assets the scene can spawn, from the last `Prefabs`.
+    prefabs: Arc<BTreeSet<String>>,
 }
 
 impl NetDriver {
@@ -256,6 +369,13 @@ impl NetDriver {
                 NetCommand::Send { to, name, payload } => self.send(to, name, payload),
                 NetCommand::Sync { tick, objects } => self.sync(tick, &objects),
                 NetCommand::Owner { object, peer } => self.owner(object, peer),
+                NetCommand::Spawn {
+                    object,
+                    asset,
+                    pose,
+                } => self.spawn(object, asset, pose),
+                NetCommand::Despawn { object } => self.despawn(object),
+                NetCommand::Prefabs(assets) => self.prefabs = assets,
             }
         }
         self.flush();
@@ -284,42 +404,11 @@ impl NetDriver {
             },
         }
         self.flush();
-        let (mut scripts, mut replication) = (0, 0);
-        let count = self
-            .events
-            .iter()
-            .position(|event| {
-                let count = if event.is_replication() {
-                    &mut replication
-                } else {
-                    &mut scripts
-                };
-                *count += 1;
-                scripts > MAX_EVENTS_PER_TICK || replication > MAX_SYNC_EVENTS_PER_TICK
-            })
-            .unwrap_or(self.events.len());
-        let drained: Vec<NetEvent> = self.events.drain(..count).collect();
-        self.replication -= drained
-            .iter()
-            .filter(|event| event.is_replication())
-            .count();
-        drained
-    }
-
-    /// Whether this poll holds a tick's worth of script or Net Sync events;
-    /// further frames wait in the socket.
-    fn full(&self) -> bool {
-        self.events.len() - self.replication >= MAX_EVENTS_PER_TICK
-            || self.replication >= MAX_SYNC_EVENTS_PER_TICK
-    }
-
-    fn push_replication(&mut self, event: NetEvent) {
-        self.replication += 1;
-        self.events.push_back(event);
+        self.events.take_tick()
     }
 
     fn status(&mut self, status: NetStatus, id: Option<u32>, error: Option<&str>) {
-        self.events.push_back(NetEvent::Status {
+        self.events.push(NetEvent::Status {
             status,
             id,
             error: error.map(str::to_owned),
@@ -344,6 +433,7 @@ impl NetDriver {
                     listener,
                     peers: Vec::new(),
                     next_id: HOST_ID + 1,
+                    spawned: BTreeMap::new(),
                 });
                 self.status(NetStatus::Hosting, Some(HOST_ID), None);
             }
@@ -376,25 +466,30 @@ impl NetDriver {
         }
     }
 
+    /// Sends a client's frame to the host once it has been welcomed.
+    fn to_host(&mut self, wire: &Wire) {
+        let Role::Client(client) = &mut self.role else {
+            return;
+        };
+        if client.id.is_none() {
+            return;
+        }
+        if let Some(bytes) = frame(wire) {
+            if client.conn.queue(&bytes).is_err() {
+                self.close(Some("the host stopped reading"));
+            }
+        }
+    }
+
     fn send(&mut self, to: Option<u32>, name: String, data: Json) {
         match &mut self.role {
             Role::Offline => {}
-            Role::Client(client) => {
-                if client.id.is_none() {
-                    return;
-                }
-                let wire = Wire::Msg {
-                    from: None,
-                    to,
-                    name,
-                    data,
-                };
-                if let Some(bytes) = frame(&wire) {
-                    if client.conn.queue(&bytes).is_err() {
-                        self.close(Some("the host stopped reading"));
-                    }
-                }
-            }
+            Role::Client(_) => self.to_host(&Wire::Msg {
+                from: None,
+                to,
+                name,
+                data,
+            }),
             Role::Host(host) => {
                 let wire = Wire::Msg {
                     from: Some(HOST_ID),
@@ -420,16 +515,7 @@ impl NetDriver {
     fn sync(&mut self, tick: u64, objects: &[SyncPose]) {
         match &mut self.role {
             Role::Offline => {}
-            Role::Client(client) => {
-                if client.id.is_none() {
-                    return;
-                }
-                if let Some(bytes) = frame(&sync_wire(None, tick, objects)) {
-                    if client.conn.queue(&bytes).is_err() {
-                        self.close(Some("the host stopped reading"));
-                    }
-                }
-            }
+            Role::Client(_) => self.to_host(&sync_wire(None, tick, objects)),
             Role::Host(host) => {
                 broadcast(
                     host,
@@ -444,7 +530,52 @@ impl NetDriver {
     /// Only a host hands out objects.
     fn owner(&mut self, object: String, peer: u32) {
         if let Role::Host(host) = &mut self.role {
+            if let Some(spawned) = host.spawned.get_mut(&object) {
+                spawned.controller = peer;
+            }
             broadcast(host, &mut self.events, &Wire::Owner { object, peer }, None);
+        }
+    }
+
+    /// This game's own spawn, which the engine has already checked.
+    fn spawn(&mut self, object: String, asset: String, pose: Transform) {
+        match &mut self.role {
+            Role::Offline => {}
+            Role::Client(_) => self.to_host(&spawn_wire(None, object, asset, &pose)),
+            Role::Host(host) => {
+                if host.spawned.len() >= MAX_TRACKED_SPAWNED || host.spawned.contains_key(&object) {
+                    return;
+                }
+                let wire = spawn_wire(Some(HOST_ID), object.clone(), asset.clone(), &pose);
+                host.spawned.insert(
+                    object,
+                    Spawned {
+                        asset,
+                        pose,
+                        spawner: HOST_ID,
+                        controller: HOST_ID,
+                    },
+                );
+                broadcast(host, &mut self.events, &wire, None);
+            }
+        }
+    }
+
+    /// A host removes any spawned object; a client asks the host to remove
+    /// one it controls.
+    fn despawn(&mut self, object: String) {
+        match &mut self.role {
+            Role::Offline => {}
+            Role::Client(_) => self.to_host(&Wire::Despawn { from: None, object }),
+            Role::Host(host) => {
+                if host.spawned.remove(&object).is_some() {
+                    let wire = Wire::Despawn {
+                        from: Some(HOST_ID),
+                        object,
+                    };
+                    broadcast(host, &mut self.events, &wire, None);
+                }
+            }
         }
     }
 
@@ -485,10 +616,31 @@ impl NetDriver {
             };
             let id = host.next_id;
             host.next_id += 1;
+            // Welcome, the peers, every spawned object, then the spawned
+            // objects whose controller changed; the engine sends the
+            // scene's owners and poses on its next tick.
             let mut greeting = Vec::new();
+            let spawns = host.spawned.iter().map(|(object, spawned)| {
+                spawn_wire(
+                    Some(spawned.spawner),
+                    object.clone(),
+                    spawned.asset.clone(),
+                    &spawned.pose,
+                )
+            });
+            let handed = host
+                .spawned
+                .iter()
+                .filter(|(_, spawned)| spawned.controller != spawned.spawner)
+                .map(|(object, spawned)| Wire::Owner {
+                    object: object.clone(),
+                    peer: spawned.controller,
+                });
             for wire in std::iter::once(Wire::Welcome { v: PROTOCOL, id })
                 .chain(std::iter::once(Wire::Joined { peer: HOST_ID }))
                 .chain(host.peers.iter().map(|peer| Wire::Joined { peer: peer.id }))
+                .chain(spawns)
+                .chain(handed)
             {
                 greeting.extend(frame(&wire).expect("small frame"));
             }
@@ -497,7 +649,7 @@ impl NetDriver {
             }
             broadcast(host, &mut self.events, &Wire::Joined { peer: id }, None);
             host.peers.push(Peer { id, conn });
-            self.events.push_back(NetEvent::PeerJoined(id));
+            self.events.push(NetEvent::PeerJoined(id));
         }
     }
 
@@ -515,7 +667,7 @@ impl NetDriver {
         let Some(filled) = host.conn(from).map(Conn::fill) else {
             return Ok(());
         };
-        while !self.full() {
+        while !self.events.full() {
             let Some(conn) = host.conn(from) else {
                 return Ok(());
             };
@@ -529,7 +681,7 @@ impl NetDriver {
                 Wire::Sync { tick, objects, .. } => {
                     let objects = sync_poses(objects)?;
                     let wire = sync_wire(Some(from), tick, &objects);
-                    self.push_replication(NetEvent::Sync {
+                    self.events.push(NetEvent::Sync {
                         from,
                         tick,
                         objects,
@@ -537,12 +689,66 @@ impl NetDriver {
                     broadcast(host, &mut self.events, &wire, Some((from, None)));
                     continue;
                 }
+                Wire::Spawn {
+                    object,
+                    asset,
+                    pose: values,
+                    ..
+                } => {
+                    let pose = pose(values);
+                    // Only with its own ID, a prefab the scene has, and
+                    // room in the table.
+                    check_spawn(from, &object, &asset, &pose).map_err(|_| Closed::Bad)?;
+                    if !self.prefabs.contains(&asset)
+                        || host.spawned.contains_key(&object)
+                        || host.spawned.len() >= MAX_SPAWNED
+                    {
+                        return Err(Closed::Bad);
+                    }
+                    let wire = spawn_wire(Some(from), object.clone(), asset.clone(), &pose);
+                    host.spawned.insert(
+                        object.clone(),
+                        Spawned {
+                            asset: asset.clone(),
+                            pose: pose.clone(),
+                            spawner: from,
+                            controller: from,
+                        },
+                    );
+                    self.events.push(NetEvent::Spawn {
+                        from,
+                        object,
+                        asset,
+                        pose,
+                    });
+                    broadcast(host, &mut self.events, &wire, Some((from, None)));
+                    continue;
+                }
+                Wire::Despawn { object, .. } => {
+                    check_object_id(&object).map_err(|_| Closed::Bad)?;
+                    // Only the controller removes an object. An object
+                    // already gone, or handed on meanwhile, is left alone.
+                    if host
+                        .spawned
+                        .get(&object)
+                        .is_some_and(|spawned| spawned.controller == from)
+                    {
+                        host.spawned.remove(&object);
+                        let wire = Wire::Despawn {
+                            from: Some(from),
+                            object: object.clone(),
+                        };
+                        self.events.push(NetEvent::Despawn { from, object });
+                        broadcast(host, &mut self.events, &wire, Some((from, None)));
+                    }
+                    continue;
+                }
                 // Clients never change ownership.
                 _ => return Err(Closed::Bad),
             };
             checked(&name, &data)?;
             if to.is_none_or(|to| to == HOST_ID) {
-                self.events.push_back(NetEvent::Message {
+                self.events.push(NetEvent::Message {
                     from,
                     name: name.clone(),
                     payload: data.clone(),
@@ -564,7 +770,7 @@ impl NetDriver {
 
     fn read_host(&mut self, client: &mut Joined) -> Result<(), Closed> {
         let filled = client.conn.fill();
-        while !self.full() {
+        while !self.events.full() {
             let Some(wire) = client.conn.next()? else {
                 break;
             };
@@ -605,21 +811,42 @@ impl NetDriver {
                     },
                 ) if from != own && from > 0 => {
                     let objects = sync_poses(objects)?;
-                    self.push_replication(NetEvent::Sync {
+                    NetEvent::Sync {
                         from,
                         tick,
                         objects,
-                    });
-                    continue;
+                    }
                 }
                 (Some(_), Wire::Owner { object, peer }) if peer > 0 => {
                     check_object_id(&object).map_err(|_| Closed::Bad)?;
-                    self.push_replication(NetEvent::Owner { object, peer });
-                    continue;
+                    NetEvent::Owner { object, peer }
                 }
+                // The engine checks spawns from the host and ignores, with
+                // a warning, any it cannot take.
+                (
+                    Some(_),
+                    Wire::Spawn {
+                        from: Some(from),
+                        object,
+                        asset,
+                        pose: values,
+                    },
+                ) if from > 0 => NetEvent::Spawn {
+                    from,
+                    object,
+                    asset,
+                    pose: pose(values),
+                },
+                (
+                    Some(_),
+                    Wire::Despawn {
+                        from: Some(from),
+                        object,
+                    },
+                ) if from > 0 => NetEvent::Despawn { from, object },
                 _ => return Err(Closed::Bad),
             };
-            self.events.push_back(event);
+            self.events.push(event);
         }
         filled
     }
@@ -637,7 +864,7 @@ fn resolve(address: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
 /// sender, or only to `to`. Peers that cannot take it are dropped.
 fn broadcast(
     host: &mut Hosting,
-    events: &mut VecDeque<NetEvent>,
+    events: &mut Events,
     wire: &Wire,
     route: Option<(u32, Option<u32>)>,
 ) {
@@ -658,13 +885,32 @@ fn broadcast(
     }
 }
 
-fn drop_peer(host: &mut Hosting, events: &mut VecDeque<NetEvent>, id: u32) {
+/// Removes a peer, tells the others, and removes the objects it controls.
+fn drop_peer(host: &mut Hosting, events: &mut Events, id: u32) {
     let Some(index) = host.peers.iter().position(|peer| peer.id == id) else {
         return;
     };
     host.peers.remove(index);
-    events.push_back(NetEvent::PeerLeft(id));
+    events.push(NetEvent::PeerLeft(id));
     broadcast(host, events, &Wire::Left { peer: id }, None);
+    let objects: Vec<String> = host
+        .spawned
+        .iter()
+        .filter(|(_, spawned)| spawned.controller == id)
+        .map(|(object, _)| object.clone())
+        .collect();
+    for object in objects {
+        host.spawned.remove(&object);
+        let wire = Wire::Despawn {
+            from: Some(HOST_ID),
+            object: object.clone(),
+        };
+        events.push(NetEvent::Despawn {
+            from: HOST_ID,
+            object,
+        });
+        broadcast(host, events, &wire, None);
+    }
 }
 
 #[cfg(test)]

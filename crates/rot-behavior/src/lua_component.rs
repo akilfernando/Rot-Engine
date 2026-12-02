@@ -2314,7 +2314,7 @@ pub(super) struct ObjectLookup {
     pub(super) session: Rc<ObjectSession>,
     pub(super) scene: Arc<ComponentScene>,
     ui_components: HashSet<String>,
-    ids: Arc<HashMap<String, usize>>,
+    pub(super) ids: Arc<HashMap<String, usize>>,
     names: HashMap<String, usize>,
     tags: HashMap<String, Vec<usize>>,
     parents: Vec<Option<usize>>,
@@ -2805,10 +2805,10 @@ pub(super) struct CallbackSnapshot {
     pub(super) active_slot: Cell<usize>,
     writes_dirty: Cell<bool>,
     transforms_dirty: Cell<bool>,
-    topology_dirty: Cell<bool>,
+    pub(super) topology_dirty: Cell<bool>,
     logs_dirty: Cell<bool>,
     writes: RefCell<CallbackWrites>,
-    topology: RefCell<TopologyEdits>,
+    pub(super) topology: RefCell<TopologyEdits>,
     logs: RefCell<Vec<ScriptLog>>,
 }
 
@@ -2853,11 +2853,11 @@ impl CallbackSnapshot {
         &self.lookup.slots[self.active_slot_index()]
     }
 
-    fn active_binding_id(&self) -> &str {
+    pub(super) fn active_binding_id(&self) -> &str {
         &self.active_slot().component_id
     }
 
-    fn owns(&self, session: &Weak<ObjectSession>) -> bool {
+    pub(super) fn owns(&self, session: &Weak<ObjectSession>) -> bool {
         session
             .upgrade()
             .is_some_and(|owner| Rc::ptr_eq(&owner, &self.lookup.session))
@@ -3329,9 +3329,9 @@ pub(super) fn live_object_id(lua: &Lua, object: &Value, call: &str) -> mlua::Res
     })
 }
 
-struct ObjectHandle {
-    session: Weak<ObjectSession>,
-    id: String,
+pub(super) struct ObjectHandle {
+    pub(super) session: Weak<ObjectSession>,
+    pub(super) id: String,
 }
 
 impl ObjectHandle {
@@ -5453,7 +5453,7 @@ fn read_color4(table: &Table, default_alpha: f32) -> mlua::Result<[f32; 4]> {
     ])
 }
 
-fn spawn_object(
+pub(super) fn spawn_object(
     lua: &Lua,
     (template, pose, parent): (AnyUserData, Table, Option<AnyUserData>),
 ) -> mlua::Result<AnyUserData> {
@@ -5525,6 +5525,7 @@ fn destroy_object(lua: &Lua, object: AnyUserData) -> mlua::Result<()> {
             "destroy requires a live or pending object from the current Play session",
         ));
     }
+    crate::net_spawn::stage_destroy(&snapshot, &object.id)?;
     snapshot.topology_dirty.set(true);
     topology.destroy(&object.id);
     Ok(())
@@ -5568,9 +5569,9 @@ pub(super) fn build_props_table(
     Ok(table)
 }
 
-struct PrefabHandle {
-    session: Weak<ObjectSession>,
-    asset: String,
+pub(super) struct PrefabHandle {
+    pub(super) session: Weak<ObjectSession>,
+    pub(super) asset: String,
 }
 impl UserData for PrefabHandle {}
 

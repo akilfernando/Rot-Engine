@@ -5,7 +5,7 @@
 //! the pose received two send intervals ago, blended between the poses
 //! either side. Once the tick commits, the owner stages one `Sync` of its
 //! objects whose pose changed, and of every one once a second. Memory is
-//! bounded by the scene's Net Sync objects: eight poses each.
+//! bounded by the population's Net Sync objects: eight poses each.
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -114,8 +114,8 @@ struct Slot {
     sent: Option<Sent>,
 }
 
-/// The scene's Net Sync objects as authored; objects spawned at runtime are
-/// never added.
+/// The Net Sync objects in the population: the scene's, and those spawned
+/// while playing, added and removed as the population is rebuilt.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct NetSyncRuntime {
     slots: Vec<Slot>,
@@ -197,6 +197,26 @@ impl NetSyncRuntime {
         }
     }
 
+    /// After the population changes: a slot for every object with Net
+    /// Sync, spawned ones included. Objects still present keep the poses
+    /// they received and sent.
+    pub(crate) fn refresh(&mut self, scene: &ComponentScene) {
+        let fresh = Self::new(scene);
+        if fresh.slots.is_empty() && self.slots.is_empty() {
+            return;
+        }
+        let mut old: HashMap<String, Slot> = std::mem::take(&mut self.slots)
+            .into_iter()
+            .map(|slot| (slot.id.clone(), slot))
+            .collect();
+        self.slots = fresh
+            .slots
+            .into_iter()
+            .map(|slot| old.remove(&slot.id).unwrap_or(slot))
+            .collect();
+        self.index = fresh.index;
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.slots.is_empty()
     }
@@ -261,7 +281,11 @@ impl NetSyncRuntime {
                         );
                     }
                 }
-                NetEvent::PeerLeft(_) | NetEvent::Message { .. } | NetEvent::Owner { .. } => {}
+                NetEvent::PeerLeft(_)
+                | NetEvent::Message { .. }
+                | NetEvent::Owner { .. }
+                | NetEvent::Spawn { .. }
+                | NetEvent::Despawn { .. } => {}
             }
         }
         if state.live() {

@@ -76,6 +76,7 @@ pub use script_properties::inspect_script_properties;
 mod ai_controller;
 pub mod nav_preview;
 mod navigation;
+mod net_spawn;
 mod net_sync;
 mod physics;
 pub mod physics_debug;
@@ -2311,6 +2312,8 @@ mod lua_component_tests;
 mod lua_net_tests;
 #[cfg(test)]
 mod navigation_tests;
+#[cfg(test)]
+mod net_spawn_tests;
 #[cfg(test)]
 mod net_sync_tests;
 #[cfg(test)]

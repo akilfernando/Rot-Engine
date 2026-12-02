@@ -3395,6 +3395,8 @@ impl Engine {
             world.timeline = TimelineRuntime::new(&world.scene);
             world.net_sync = NetSyncRuntime::new(&world.scene);
             runtime.scene_flow.net.set_synced(world.net_sync.ids());
+            let spawnable = world.scene.runtime_prefabs.keys().cloned().collect();
+            runtime.scene_flow.net.set_spawnable(spawnable);
             if let Some(writes) = reset_writes.as_ref() {
                 world.timeline.pending = writes.timeline_commands.clone();
             }
@@ -3570,7 +3572,8 @@ impl Engine {
         })?;
         let debug_epoch = runtime.physics_debug_epoch;
         // Net Sync costs nothing until a session has peers or events.
-        let net_active = !world.net_sync.is_empty() && !runtime.scene_flow.net.is_idle();
+        let net_active = (!world.net_sync.is_empty() || runtime.scene_flow.net.spawns())
+            && !runtime.scene_flow.net.is_idle();
         if world.is_static() && advance && !net_active {
             runtime.scene_flow.net.consume_unheard();
             runtime
@@ -4620,13 +4623,27 @@ impl Engine {
                     .lifecycle_pending
                     .then(|| world.scene.as_ref().clone())
             });
+        let mut net_warnings = Vec::new();
         let pre_commit: Result<_, Diagnostic> = (|| {
             let trial_overrides = trial_overrides_owned
                 .as_ref()
                 .unwrap_or(&world.visual_overrides);
-            let rebuilt = if !topology.is_empty() || scene_with_enabled.is_some() {
+            let net_spawns = net_view.as_ref().map_or(&[][..], |view| &view.spawns[..]);
+            let rebuilt = if !topology.is_empty()
+                || scene_with_enabled.is_some()
+                || !net_spawns.is_empty()
+            {
                 let (session, slots) =
                     ObjectSession::for_rebuild(modules.as_deref(), &world.scene, &world.hierarchy);
+                let mut topology = topology;
+                crate::net_spawn::receive(
+                    &mut topology,
+                    net_spawns,
+                    &session,
+                    &world.scene,
+                    &world.object_indices,
+                    &mut net_warnings,
+                );
                 world.rebuild_population(
                     self,
                     topology,
@@ -4816,6 +4833,7 @@ impl Engine {
             );
             world_mut.physics = rebuilt_physics.expect("staged topology rebuilt physics");
             world_mut.nav.grids.clear();
+            world_mut.net_sync.refresh(&world_mut.scene);
         } else if let Some((next_world, next_rot, next_draw)) = staged_frames {
             runtime.draw_frame = next_draw;
             let changed_owners = if had_pre_physics_transforms && world_mut.physics.is_some() {
@@ -5001,6 +5019,7 @@ impl Engine {
             runtime.last_step_commit_revision = Some(commit_revision);
         }
         if let Some(view) = net_view {
+            net_warnings.extend(view.warnings.iter().cloned());
             runtime.scene_flow.net.consume(view);
         }
         runtime.scene_flow.commit(scene_writes);
@@ -5047,6 +5066,10 @@ impl Engine {
             runtime.state = next_state;
         }
         runtime.script_logs = script_logs;
+        if !net_warnings.is_empty() {
+            let warnings = runtime.scene_flow.net.new_warnings(&net_warnings);
+            crate::net_spawn::log_warnings(&mut runtime.script_logs, warnings);
+        }
         if let Some(modules) = &mut modules {
             if use_batch && !force_resync && !topology_changed {
                 if let Some(batch) = &modules.batch {

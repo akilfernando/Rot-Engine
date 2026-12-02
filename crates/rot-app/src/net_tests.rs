@@ -516,3 +516,314 @@ fn a_host_with_bad_net_sync_frames_or_the_old_protocol_ends_the_session() {
         assert!(!events.iter().any(NetEvent::is_replication), "{events:?}");
     }
 }
+
+fn at(x: f32) -> Transform {
+    Transform {
+        translation: [x, 0.0, 0.0],
+        ..Transform::default()
+    }
+}
+
+fn spawn(object: &str, x: f32) -> NetCommand {
+    NetCommand::Spawn {
+        object: object.into(),
+        asset: "ball".into(),
+        pose: at(x),
+    }
+}
+
+fn spawned(from: u32, object: &str, x: f32) -> NetEvent {
+    NetEvent::Spawn {
+        from,
+        object: object.into(),
+        asset: "ball".into(),
+        pose: at(x),
+    }
+}
+
+fn despawned(from: u32, object: &str) -> NetEvent {
+    NetEvent::Despawn {
+        from,
+        object: object.into(),
+    }
+}
+
+fn despawn(object: &str) -> NetCommand {
+    NetCommand::Despawn {
+        object: object.into(),
+    }
+}
+
+fn prefabs() -> NetCommand {
+    NetCommand::Prefabs(Arc::new(["ball".to_owned()].into()))
+}
+
+fn spawning(events: &[NetEvent]) -> Vec<NetEvent> {
+    events.iter().filter(|e| e.is_spawning()).cloned().collect()
+}
+
+#[test]
+fn spawns_relay_and_only_the_controller_or_host_removes_them() {
+    let (mut h, mut a, mut b, _) = session();
+    h.apply(vec![prefabs()]);
+    // A client's spawn reaches the host and is relayed with its sender.
+    a.apply(vec![spawn("rot-net-2-1", 1.5)]);
+    h.apply(vec![spawn("rot-net-1-1", -1.0)]);
+    let [hs, as_, bs] = pump([&mut h, &mut a, &mut b], |[h, a, b]| {
+        h.len() == 1 && a.len() == 1 && b.len() == 2
+    });
+    assert_eq!(hs, [spawned(2, "rot-net-2-1", 1.5)]);
+    assert_eq!(as_, [spawned(1, "rot-net-1-1", -1.0)]);
+    assert!(has(&bs, &spawned(2, "rot-net-2-1", 1.5)));
+    assert!(has(&bs, &spawned(1, "rot-net-1-1", -1.0)));
+
+    // B controls neither, so the host ignores its removals. A removes its own.
+    b.apply(vec![
+        despawn("rot-net-2-1"),
+        despawn("rot-net-1-1"),
+        send(None, "end", Json::Null),
+    ]);
+    a.apply(vec![despawn("rot-net-2-1"), send(None, "end", Json::Null)]);
+    let [hs, _, bs] = pump([&mut h, &mut a, &mut b], |[h, _, b]| {
+        has(h, &message(2, "end", Json::Null))
+            && has(h, &message(3, "end", Json::Null))
+            && has(b, &message(2, "end", Json::Null))
+    });
+    assert_eq!(spawning(&hs), [despawned(2, "rot-net-2-1")]);
+    assert_eq!(spawning(&bs), [despawned(2, "rot-net-2-1")]);
+
+    // Once the host hands its object to B, B may remove it.
+    h.apply(vec![NetCommand::Owner {
+        object: "rot-net-1-1".into(),
+        peer: 3,
+    }]);
+    b.apply(vec![despawn("rot-net-1-1")]);
+    let [hs, as_] = pump([&mut h, &mut a], |[h, a]| {
+        has(h, &despawned(3, "rot-net-1-1")) && has(a, &despawned(3, "rot-net-1-1"))
+    });
+    assert_eq!(spawning(&hs), [despawned(3, "rot-net-1-1")]);
+    assert_eq!(spawning(&as_), [despawned(3, "rot-net-1-1")]);
+}
+
+#[test]
+fn a_peer_with_a_forged_or_unknown_spawn_is_dropped() {
+    let (mut h, port) = host();
+    h.apply(vec![prefabs()]);
+    let raw_spawn = |object: &str, asset: &str, pose: Json| {
+        let body = serde_json::to_vec(
+            &json!({"t": "spawn", "object": object, "asset": asset, "pose": pose}),
+        )
+        .unwrap();
+        let mut bytes = (body.len() as u32).to_be_bytes().to_vec();
+        bytes.extend(body);
+        bytes
+    };
+    let still = json!([[0, 0, 0], [0, 0, 0], [1, 1, 1]]);
+    // Case n connects as peer n + 2.
+    let cases = [
+        // Another peer's ID, the host's, and other spellings of its own.
+        raw_spawn("rot-net-9-1", "ball", still.clone()),
+        raw_spawn("rot-net-1-1", "ball", still.clone()),
+        raw_spawn("rot-net-04-1", "ball", still.clone()),
+        raw_spawn("rot-net-5-0", "ball", still.clone()),
+        raw_spawn("rot-net-+6-1", "ball", still.clone()),
+        raw_spawn("ball", "ball", still.clone()),
+        // A prefab the scene cannot spawn, and a malformed asset ID.
+        raw_spawn("rot-net-8-1", "rocket", still.clone()),
+        raw_spawn("rot-net-9-1", "bad asset", still.clone()),
+        // Poses outside the transform limits or not numbers.
+        raw_spawn(
+            "rot-net-10-1",
+            "ball",
+            json!([[1e30, 0, 0], [0, 0, 0], [1, 1, 1]]),
+        ),
+        raw_spawn(
+            "rot-net-11-1",
+            "ball",
+            json!([[0, 0, 0], [0, 0, 0], [0, 1, 1]]),
+        ),
+        raw_spawn(
+            "rot-net-12-1",
+            "ball",
+            json!([[0, 0, null], [0, 0, 0], [1, 1, 1]]),
+        ),
+        raw_spawn("rot-net-13-1", "ball", json!([[0, 0, 0], [0, 0, 0]])),
+        // A removal naming no valid ID.
+        frame(&Wire::Despawn {
+            from: None,
+            object: "bad id".into(),
+        })
+        .unwrap(),
+        // The same object twice.
+        [
+            raw_spawn("rot-net-15-1", "ball", still.clone()),
+            raw_spawn("rot-net-15-1", "ball", still.clone()),
+        ]
+        .concat(),
+    ];
+    for (id, bytes) in (2..).zip(cases) {
+        let mut raw = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        pump([&mut h], |[h]| has(h, &NetEvent::PeerJoined(id)));
+        raw.write_all(&bytes).unwrap();
+        let [hs] = pump([&mut h], |[h]| has(h, &NetEvent::PeerLeft(id)));
+        if id == 15 {
+            // The first twin arrived; the peer leaving removed it again.
+            let first = NetEvent::Spawn {
+                from: 15,
+                object: "rot-net-15-1".into(),
+                asset: "ball".into(),
+                pose: Transform::default(),
+            };
+            let gone = despawned(1, "rot-net-15-1");
+            assert_eq!(hs, [first, NetEvent::PeerLeft(15), gone]);
+        } else {
+            assert_eq!(hs, [NetEvent::PeerLeft(id)], "peer {id}");
+        }
+    }
+}
+
+#[test]
+fn the_host_table_holds_at_most_1024_client_spawns() {
+    let (mut h, port) = host();
+    h.apply(vec![prefabs()]);
+    let mut raw = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    pump([&mut h], |[h]| has(h, &NetEvent::PeerJoined(2)));
+    let frames: Vec<u8> = (1..=MAX_SPAWNED as u64 + 1)
+        .flat_map(|n| {
+            let wire = spawn_wire(None, format!("rot-net-2-{n}"), "ball".into(), &at(0.0));
+            frame(&wire).unwrap()
+        })
+        .collect();
+    // Written beside the polls, so a full socket buffer cannot stall it.
+    let writer = std::thread::spawn(move || {
+        raw.write_all(&frames).unwrap();
+        raw
+    });
+    let mut seen = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !has(&seen, &NetEvent::PeerLeft(2)) {
+        assert!(Instant::now() < deadline, "{}", seen.len());
+        let events = h.poll();
+        assert!(spawning(&events).len() <= MAX_SPAWN_EVENTS_PER_TICK);
+        seen.extend(events);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let spawns = seen
+        .iter()
+        .filter(|e| matches!(e, NetEvent::Spawn { .. }))
+        .count();
+    assert_eq!(spawns, MAX_SPAWNED);
+    drop(writer.join().unwrap());
+}
+
+#[test]
+fn a_late_joiner_gets_every_spawn_and_a_leaving_peers_objects_go() {
+    let (mut h, port) = host();
+    h.apply(vec![prefabs()]);
+    let mut a = join(port);
+    pump([&mut h, &mut a], |[_, a]| has(a, &NetEvent::PeerJoined(1)));
+    a.apply(vec![spawn("rot-net-2-1", 2.0)]);
+    h.apply(vec![
+        spawn("rot-net-1-1", 1.0),
+        spawn("rot-net-1-2", 3.0),
+        despawn("rot-net-1-2"),
+        NetCommand::Owner {
+            object: "rot-net-1-1".into(),
+            peer: 2,
+        },
+    ]);
+    pump([&mut h, &mut a], |[h, a]| {
+        has(h, &spawned(2, "rot-net-2-1", 2.0)) && has(a, &despawned(1, "rot-net-1-2"))
+    });
+
+    // B joins: after the peers, every live object, then the one whose
+    // controller changed.
+    let mut b = join(port);
+    let [_, bs] = pump([&mut h, &mut b], |[_, b]| b.len() == 7);
+    assert_eq!(
+        bs,
+        [
+            status(NetStatus::Joining, None),
+            status(NetStatus::Connected, Some(3)),
+            NetEvent::PeerJoined(1),
+            NetEvent::PeerJoined(2),
+            spawned(1, "rot-net-1-1", 1.0),
+            spawned(2, "rot-net-2-1", 2.0),
+            NetEvent::Owner {
+                object: "rot-net-1-1".into(),
+                peer: 2,
+            },
+        ]
+    );
+
+    // A leaves: everything it controls goes, in every game.
+    drop(a);
+    let gone = [
+        NetEvent::PeerLeft(2),
+        despawned(1, "rot-net-1-1"),
+        despawned(1, "rot-net-2-1"),
+    ];
+    let [hs, bs] = pump([&mut h, &mut b], |[h, b]| h.len() == 3 && b.len() == 3);
+    assert_eq!(hs, gone);
+    assert_eq!(bs, gone);
+}
+
+#[test]
+fn a_protocol_2_host_is_refused() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut a = join(port);
+    let (mut raw, _) = listener.accept().unwrap();
+    raw.write_all(&frame(&Wire::Welcome { v: 2, id: 2 }).unwrap())
+        .unwrap();
+    let [events] = pump([&mut a], |[a]| a.len() == 2);
+    assert!(
+        matches!(
+            &events[1],
+            NetEvent::Status { status: NetStatus::Offline, error: Some(error), .. }
+                if error.contains("does not understand")
+        ),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_client_hands_a_hosts_spawns_to_the_engine_to_check() {
+    // The engine ignores a bad spawn with one warning; the driver drops
+    // only a host whose frames it cannot read or that name no sender.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut a = join(port);
+    let (mut raw, _) = listener.accept().unwrap();
+    let wires = [
+        Wire::Welcome { v: PROTOCOL, id: 2 },
+        spawn_wire(Some(1), "rot-net-7-1".into(), "rocket".into(), &at(1.0)),
+        Wire::Despawn {
+            from: Some(1),
+            object: "x".into(),
+        },
+        spawn_wire(None, "rot-net-1-1".into(), "ball".into(), &at(1.0)),
+    ];
+    let bytes: Vec<u8> = wires.iter().flat_map(|w| frame(w).unwrap()).collect();
+    raw.write_all(&bytes).unwrap();
+    let [events] = pump([&mut a], |[a]| a.len() == 5);
+    assert_eq!(
+        events[2..4],
+        [
+            NetEvent::Spawn {
+                from: 1,
+                object: "rot-net-7-1".into(),
+                asset: "rocket".into(),
+                pose: at(1.0),
+            },
+            despawned(1, "x"),
+        ]
+    );
+    assert!(matches!(
+        &events[4],
+        NetEvent::Status {
+            status: NetStatus::Offline,
+            ..
+        }
+    ));
+}

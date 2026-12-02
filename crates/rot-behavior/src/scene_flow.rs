@@ -427,6 +427,15 @@ impl SceneCallback {
         Ok(())
     }
 
+    /// This callback pass's staged `host.net` commands, for checks across
+    /// calls such as the spawn limits.
+    pub(super) fn net_commands<T>(
+        &self,
+        read: impl FnOnce(&mut Vec<crate::net::NetCommand>) -> T,
+    ) -> T {
+        read(&mut self.writes.borrow_mut().net.commands)
+    }
+
     pub(super) fn physics_settings(&self) -> &PhysicsSettings {
         &self.physics
     }
