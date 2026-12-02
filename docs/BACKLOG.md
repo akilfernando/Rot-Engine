@@ -29,7 +29,6 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Portable component Play Checks need per-scene packaging and an independently verified cooked-content identity. The standalone `--play-check` command uses legacy sessions. Current component checks run in the editor and through MCP.
 
 - Motion Lab source packaging still needs readable redistribution texts for gilrs-core 0.6.8, profiling-procmacros 1.0.18 and rapier3d-f64 0.36.1.
-- P4-EXIT walkthrough feedback: “I no longer hear the ticking.” “I clicked on build and nothing seemed to happen. There's no progress bar to show build status, it hasn't told me the build is complete or where it is stored or given me a button to go to it in file explorer.” The output folder was created. The user confirmed: “Ok the build runs as expected. App launches and I can play the game as usual and quitting closes the window.” Asked whether they had saved an edit and finished Level 1 with the controller in editor Play, the user replied “Yes to both”. Make build progress, completion, destination and Open Build Folder visible in the Build flow.
 - Future feature requested by the user: a built-in MIDI song composer inspired by Bosca Ceoil, with editable note patterns, song arrangement, instrument selection and playback, MIDI import and export, and full MCP operation. Let creators hum or play a melody into a microphone, review and correct the detected pitches and rhythms, then use the result as a MIDI track for the instrument they choose.
 - User on 2026-11-29 wrote “Looks all good to me. One thing I noticed was that the camera look axes were both inverted but that might be intended. It was the same for both mouse and controller”. Fixed Canopy horizontal look and upward range.
 - Canopy audio: the user heard a clean music loop and rapid ticking that stayed at the same level after lowering Music and stopped on game pause. They heard it before the new music. The Canopy Wind recording has audible-band bursts repeating at 11 Hz. The ambience was replaced for P4-EXIT; the user confirmed the ticking was gone.
@@ -130,6 +129,7 @@ Helpers implement these in their own worktrees; the coordinator closes them.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-58](briefs/P5B-58.md) | Gray PNG imports as gray Base Color | in progress — Sonnet helper, 2026-12-02 |
+| [P5B-59](briefs/P5B-59.md) | Build shows progress, result and destination | in progress — Opus helper, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
