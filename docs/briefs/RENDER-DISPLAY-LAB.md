@@ -1,7 +1,0 @@
-# First display-transform laboratory fixture
-
-Establish a repeatable SDR baseline before choosing a new transform. Rot currently implements Khronos PBR Neutral in `crates/rot-render/src/composite.wgsl`. The existing post GPU probe exercises complete scenes and checks that different operators produce different output.
-
-1. Read the actual input, exposure, grading and presentation contracts. Exercise the shipping WGSL using a deterministic swatch fixture; use real prepared bindings, an offscreen scene, or the actual composite as appropriate. Disable unrelated artistic processing. Prefer existing render test fixtures.
-2. Include black, near-black or the toe transition, midgray, values straddling highlight compression, bright highlights, saturated non-gray values and a short fixed exposure sweep. Record the input working space, output encoding and target precision. Compare to independent reference values derived from the upstream equations (cite upstream and license if reproducing source). Check finite, neutral and monotonic behavior where mathematically expected. Pick an explicit tolerance explained by the target quantization. Verify the test fails for a meaningful perturbation.
-3. Report how to run it, which samples and targets were tested and the adapter used. A screen capture is optional. Leave actual HDR display output, timing and artistic comparisons for subsequent experiments. Keep production transforms and existing projects unchanged. If practical register the probe with the existing named GPU test convention.

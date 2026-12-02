@@ -89,14 +89,14 @@ changes there small and merge often.
 Work reported done that the 2026-11-27 review found broken, unverified or
 undocumented.
 
-All ten Repair packages are complete.
+Repair is complete.
 
 ### UX lane
 
 The editor shell that Phase 1 built and the Phase 2 cutover removed, plus
 the gaps the user named in their own walkthrough.
 
-All UX packages are complete. The user finished the six-task walkthrough on 2026-11-29.
+UX is complete. The user finished its walkthrough on 2026-11-29.
 
 ### Play lane (Phase 4)
 
@@ -119,20 +119,23 @@ the reviewer's proposed implementation sequence.
 
 ### Phase 5B — Production tools
 
-The user deferred physical Windows checks on 2026-11-30.
+Physical Windows checks are deferred.
 
 Claude owns Timeline, Tilemap and Water.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-77](briefs/P5B-77.md) | Timeline: play Animator states at set times | in progress — Opus helper, 2026-12-02 |
-| [P5B-78](briefs/P5B-78.md) | Timeline: a dope sheet in the Inspector | in progress — Opus helper, 2026-12-02 |
-| [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
-| [P5B-80](briefs/P5B-80.md) | Water: waves, sky reflection and a height for scripts | in progress — Opus helper, 2026-12-02 |
+| [P5B-77](briefs/P5B-77.md) | Timeline: play Animator states at set times | in progress — Opus, 2026-12-02 |
+| [P5B-78](briefs/P5B-78.md) | Timeline: a dope sheet in the Inspector | in progress — Opus, 2026-12-02 |
+| [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus, 2026-12-02 |
+| [P5B-80](briefs/P5B-80.md) | Water: waves, sky reflection and a height for scripts | in progress — Opus, 2026-12-02 |
+| [RENDER-COMPARE-SDR](briefs/RENDER-COMPARE-SDR.md) | Compare two transforms in matched game scenes | open, research |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
+
+- **RENDER-DISPLAY-LAB.** Quantitative SDR composite reference.
 
 - **UX-EDITOR-FEEDBACK.** Orthographic orbit, Inspector cards, field alignment and AI activity.
 
