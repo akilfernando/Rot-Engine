@@ -151,15 +151,19 @@ them with **Is On** ticked. Each Toggle that changes runs its own
 `on_value_changed`.
 
 To ship in several languages, give each Text a **Localization Key**, such
-as `menu.play`. From one script, register each language's strings with
-`host.locale.add("fr", { ["menu.play"] = "Jouer" })` and choose one with
-`host.locale.set("fr")`. Every keyed Text then shows that language, in
-every scene; a Text without a string for its key keeps the text you
-authored, which also serves as the editing view. Read a string yourself
-with `host.locale.text("menu.play")`. The
+as `menu.play`. Put the strings in `strings.csv` at the project root: a
+`key` column and one column per language (`key,en,fr`), which a
+spreadsheet exports directly. Play and a built game load it with no
+script and show the first language. Choose another with
+`host.locale.set("fr")`; the game remembers the choice for the next
+launch. Every keyed Text shows that language, in every scene; a Text
+without a string for its key keeps the text you authored, which also
+serves as the editing view. Read a string yourself with
+`host.locale.text("menu.play")`. The
 [Lua API](../LUA-API.md#localization) has the details, and the
 [localization sample](../../examples/content/localization/menu.scene.json)
-switches a menu between English and French with a Toggle.
+switches a menu between English and French with a Toggle, with its
+strings in [strings.csv](../../examples/content/localization/strings.csv).
 
 Choose **Object → UI → Input Field** for a name, a seed or a search box.
 Set **Placeholder** for the hint shown while it is empty and **Max

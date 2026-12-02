@@ -423,6 +423,17 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     app.set_input_settings(manifest.input);
     app.set_audio_settings(manifest.audio.clone());
     app.set_physics_settings(manifest.physics.clone());
+    {
+        use rot_scene::localization::{StringTable, MAX_FILE_BYTES, STRINGS_FILE};
+        match root.read_optional(STRINGS_FILE, MAX_FILE_BYTES) {
+            Ok(Some(bytes)) => match StringTable::parse_bytes(&bytes) {
+                Ok(table) => app.set_string_table(std::sync::Arc::new(table)),
+                Err(error) => eprintln!("[Localization] {error}"),
+            },
+            Ok(None) => {}
+            Err(error) => eprintln!("[Localization] {error}"),
+        }
+    }
     app.set_clips(rot_behavior::decode_clips(
         &manifest.load_animations(&root)?,
     )?);

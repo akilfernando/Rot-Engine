@@ -419,13 +419,23 @@ only when the callback pass succeeds.
 
 ### Localization
 
-Register each language's strings once, usually from a script on an object
-in the first scene, then choose the language. Every Canvas Text whose
-**Localization Key** has a string in the current language shows that
-string; a Text set with `set_text` keeps the script's text, and a key the
-language lacks keeps the authored text. The languages and the choice last
-for the Play session across scene loads. They are not saved: store the
-chosen language with the save data API and set it again at start.
+Keep the strings in `strings.csv` at the project root: a `key` column and
+one column per language, such as `key,en,fr`. Play and a built game load it
+with no script and show the first language column until the player chooses
+another. An empty cell means no string for that language, and a cell may be
+quoted to hold commas, quotes and line breaks. A malformed file is one
+Console warning in Play, and Build refuses it with the line number. An AI
+app or any text editor can write the file; the editor does not edit it yet.
+A file holds at most 64 languages and 4,096 keys, keys of 1 to 128 bytes,
+and 4 MiB.
+
+Scripts can also register strings with `host.locale.add`, merged over the
+file. Every Canvas Text whose **Localization Key** has a string in the
+current language shows that string; a Text set with `set_text` keeps the
+script's text, and a key the language lacks keeps the authored text. The
+languages and the choice last across scene loads. A language chosen with
+`host.locale.set` is saved with the game's settings and shown again at the
+next launch, when its strings are still known.
 
 | Signature | Behavior |
 | --- | --- |

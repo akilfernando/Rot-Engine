@@ -8,6 +8,16 @@ use serde_json::Value;
 
 const BINDINGS: &str = "bindings";
 const VOLUMES: &str = "volumes";
+const LANGUAGE: &str = "language";
+
+/// The language the player last chose, if one is saved.
+pub(super) fn language(settings: &SaveMap) -> Option<&str> {
+    settings.get(LANGUAGE).and_then(Value::as_str)
+}
+
+pub(super) fn set_language(settings: &mut SaveMap, language: &str) {
+    settings.insert(LANGUAGE.into(), Value::from(language));
+}
 
 pub(super) fn apply(
     settings: &SaveMap,

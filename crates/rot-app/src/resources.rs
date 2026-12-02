@@ -205,11 +205,7 @@ impl ResourceRoot {
             .map_err(|error| format!("resource {relative}: {error}"))
     }
 
-    pub(crate) fn read_optional(
-        &self,
-        relative: &str,
-        limit: usize,
-    ) -> Result<Option<Vec<u8>>, String> {
+    pub fn read_optional(&self, relative: &str, limit: usize) -> Result<Option<Vec<u8>>, String> {
         validate_relative(Path::new(relative))?;
         match self.0.join(relative).symlink_metadata() {
             Ok(_) => self.read(relative, limit).map(Some),

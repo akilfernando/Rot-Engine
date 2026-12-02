@@ -4237,3 +4237,6 @@ fn lua_camera_switch_uses_destination_viewport_and_ignores_auxiliary_priority() 
     assert!(rejected.message.contains("Auxiliary cameras"));
     assert_eq!(runtime.tick(), 3);
 }
+
+#[path = "lua_component_locale_tests.rs"]
+mod locale_table_tests;

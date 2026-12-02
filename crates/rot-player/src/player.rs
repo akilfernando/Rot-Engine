@@ -99,6 +99,7 @@ pub struct PlayerApp {
     input_settings: InputSettings,
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
+    string_table: Option<Arc<rot_scene::localization::StringTable>>,
     gamepad_connected: bool,
     physical_input_owned: bool,
     script_logs_to_stderr: bool,
@@ -173,6 +174,7 @@ impl PlayerApp {
             input_settings: InputSettings::default(),
             audio_settings: Default::default(),
             physics_settings: Default::default(),
+            string_table: None,
             gamepad_connected: false,
             physical_input_owned: false,
             script_logs_to_stderr: false,
@@ -485,6 +487,13 @@ impl PlayerApp {
 
     pub fn set_physics_settings(&mut self, settings: rot_scene::physics_settings::PhysicsSettings) {
         self.physics_settings = settings;
+    }
+
+    /// The game's `strings.csv`, shown in its first language until the
+    /// player's saved choice or a script says otherwise.
+    pub fn set_string_table(&mut self, table: Arc<rot_scene::localization::StringTable>) {
+        self.string_table = Some(table);
+        self.needs_reset = true;
     }
 
     pub fn set_audio_settings(&mut self, settings: rot_scene::audio_mixer::AudioMixerSettings) {
@@ -898,9 +907,12 @@ impl Application for PlayerApp {
             let file = self
                 .current_file()
                 .unwrap_or_else(|| self.prepared.scene().id.clone());
-            let session = SceneSession::new(entries, file)
+            let mut session = SceneSession::new(entries, file)
                 .with_audio_settings(self.audio_settings.clone())
                 .with_physics_settings(self.physics_settings.clone());
+            if let Some(table) = &self.string_table {
+                session = session.with_string_table(table.clone());
+            }
             match &self.save_store {
                 Some(store) => session.with_save_store(store.clone()),
                 None => session,
@@ -1794,7 +1806,7 @@ mod tests {
             .collect();
         scene.bake_script_assets(sources).unwrap();
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
-        let app = PlayerApp::from_component_scene(
+        let mut app = PlayerApp::from_component_scene(
             "Menu".into(),
             Box::new(scene),
             Default::default(),
@@ -1802,6 +1814,11 @@ mod tests {
             dt,
         )
         .unwrap();
+        // The strings come from the file; no script registers a language.
+        let csv = fs::read(example.join("strings.csv")).unwrap();
+        app.set_string_table(std::sync::Arc::new(
+            rot_scene::localization::StringTable::parse_bytes(&csv).unwrap(),
+        ));
         let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
         runtime.reset().unwrap();
         // The title, Play, Quit and the toggle's label, as the Canvas paints them.

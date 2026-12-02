@@ -67,6 +67,7 @@ pub mod hud;
 pub mod input;
 mod lighting;
 mod lighting_authoring;
+pub mod localization;
 mod material_asset;
 pub mod navigation;
 pub mod particles;
