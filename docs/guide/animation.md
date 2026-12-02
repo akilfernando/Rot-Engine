@@ -184,7 +184,8 @@ playback and the Left and Right arrows jump between marks. Scroll over the sheet
 to zoom around the pointer, middle-drag to pan, or choose **Fit Sequence**.
 
 Drag a camera cut along its track and use **Edit → Undo** to restore it. An
-instant cut changes cameras at its cue. A blended cut moves between the
+instant cut changes cameras on the first Play tick that reaches its cue.
+Seeking to the cue shows that tick. A blended cut moves between the
 outgoing and incoming poses. Signal Run switches to the cart at 1.25 s and
 starts the return to the wide view at 3.25 s. **Play** on the main toolbar
 runs the full game, including scripts and audio. Closing the Timeline ends the

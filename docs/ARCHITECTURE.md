@@ -81,6 +81,8 @@ The editor's Play and the shipped player run the same runtime.
   start of each tick, before animators and scripts, and stages their
   activations and camera cuts as script writes (`TimelineWrites`), so a
   scene with no script rebuilds its population without Lua modules.
+  `rot-scene/src/timeline_preview.rs` evaluates authored poses, visibility
+  and shot changes for the docked Timeline, Game and MCP without ticking Play.
 - **Navigation:** `rot-behavior/src/navigation.rs` bakes a grid of walkable
   ground from fixed colliders on the first path request and moves Nav
   Agents each tick, after script writes and before the transform commit.
