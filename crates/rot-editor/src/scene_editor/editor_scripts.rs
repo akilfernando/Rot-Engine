@@ -296,7 +296,7 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
             .map(|object| object.id.as_str())
             .collect();
         if let Some(missing) = ids.iter().find(|id| !present.contains(id.as_str())) {
-            return Err(format!("no object has id {missing}"));
+            return Err(Text::EditorScriptNoObject.plain().replace("{id}", missing));
         }
         editor.asset_browser.selected = None;
         editor.selection_anchor = ids.first().cloned();
@@ -307,13 +307,15 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
 
     fn call(&mut self, operation: &str, mut args: Value) -> Result<Value, String> {
         if !rot_behavior::EDITOR_SCRIPT_OPERATIONS.contains(&operation) {
-            return Err("this operation is not available to editor scripts".into());
+            return Err(Text::EditorScriptRefused.plain().into());
         }
         let inspect = matches!(
             operation,
             "scene_inspect" | "scene_components_inspect" | "asset_inspect"
         );
-        let map = args.as_object_mut().ok_or("arguments must be a table")?;
+        let map = args
+            .as_object_mut()
+            .ok_or(Text::EditorScriptRefused.plain())?;
         if !inspect || map.contains_key("expected_revision") {
             map.insert("expected_session_token".into(), json!(SESSION_TOKEN));
         }
@@ -341,7 +343,7 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
         #[cfg(not(any(unix, windows)))]
         {
             let _ = args;
-            Err("editor scripts are not available on this platform".into())
+            Err(Text::EditorScriptRefused.plain().into())
         }
     }
 

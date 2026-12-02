@@ -89,6 +89,8 @@ editor_text! {
     EditorScriptTooLarge => "{file} is over 64 KiB and was not loaded.",
     EditorScriptTooMany => "Only the first 64 scripts in Editor/ are listed.",
     EditorScriptsReloaded => "Editor scripts reloaded: {count}",
+    EditorScriptNoObject => "no object has id {id}",
+    EditorScriptRefused => "this operation is not available to editor scripts",
     ComponentHelpMenu => "Help",
     LabelShading => "Shading",
     ObjectsStopPlay => "Stop Play before changing objects.",
