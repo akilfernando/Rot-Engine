@@ -73,6 +73,7 @@ mod save_settings;
 pub mod script_profile;
 mod script_properties;
 pub use script_properties::inspect_script_properties;
+pub mod nav_preview;
 mod navigation;
 mod physics;
 pub mod physics_debug;

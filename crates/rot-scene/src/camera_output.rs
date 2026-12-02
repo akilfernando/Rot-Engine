@@ -158,11 +158,7 @@ pub(crate) fn ordered_outputs<'a, V>(
     if has_readers {
         for object in &scene.objects {
             for component in &object.components {
-                if let Component::MeshRenderer {
-                    material: Some(material),
-                    ..
-                } = &component.kind
-                {
+                if let Some((_, Some(material), _)) = component.kind.render_geometry() {
                     if let Some(name) = scene
                         .materials
                         .get(material)

@@ -10,6 +10,13 @@ const LUA_TOPIC: &str = "topic:lua_api";
 const COMPONENT_TOPIC: &str = "topic:components";
 const VISUAL_SCRIPT_TOPIC: &str = "topic:visual_script";
 
+pub(super) fn explicit_scene_guards(name: &str) -> bool {
+    matches!(
+        name,
+        "project_audio_edit" | "project_player_edit" | "project_localization_edit"
+    )
+}
+
 pub(super) fn advertised(name: &str) -> bool {
     matches!(
         name,
@@ -126,7 +133,7 @@ pub(super) fn handle(
     match args["action"].as_str() {
         Some("describe") if exact_keys(map, &["action", "name"], &[]) => {
             let mut schema = tool["inputSchema"].clone();
-            if !matches!(name, "project_audio_edit" | "project_player_edit") {
+            if !explicit_scene_guards(name) {
                 if let Some(required) = schema["required"].as_array_mut() {
                     required.retain(|key| !SCENE_GUARDS.iter().any(|(guard, _)| key == *guard));
                 }

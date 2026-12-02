@@ -36,10 +36,7 @@ impl Usage {
         self.objects.clear();
         for (index, object) in scene.objects.iter().enumerate() {
             for component in &object.components {
-                if let Component::MeshRenderer {
-                    material: Some(id), ..
-                } = &component.kind
-                {
+                if let Some((_, Some(id), _)) = component.kind.render_geometry() {
                     let users = match self.objects.get_mut(id) {
                         Some(users) => users,
                         None => self.objects.entry(id.clone()).or_default(),
@@ -200,21 +197,12 @@ fn changed_bindings<'a>(
     next: &'a ObjectNode,
 ) -> impl Iterator<Item = (&'a str, &'a Geometry, bool)> {
     next.components.iter().filter_map(|component| {
-        let Component::MeshRenderer {
-            geometry,
-            material: Some(id),
-            ..
-        } = &component.kind
-        else {
+        let Some((geometry, Some(id), _)) = component.kind.render_geometry() else {
             return None;
         };
-        let existing_geometry = previous.components.iter().find_map(|old| match &old.kind {
-            Component::MeshRenderer {
-                geometry,
-                material: Some(old_id),
-                ..
-            } if old.id == component.id && old_id == id => Some(geometry),
-            _ => None,
+        let existing_geometry = previous.components.iter().find_map(|old| {
+            let (geometry, material, _) = old.kind.render_geometry()?;
+            (old.id == component.id && material.as_ref() == Some(id)).then_some(geometry)
         });
         (existing_geometry != Some(geometry)).then_some((
             id.as_str(),
@@ -368,10 +356,7 @@ impl ComponentWorkspace {
         let mut imported = BTreeMap::new();
         for object in objects {
             for component in &object.components {
-                if let Component::MeshRenderer {
-                    material: Some(id), ..
-                } = &component.kind
-                {
+                if let Some((_, Some(id), _)) = component.kind.render_geometry() {
                     if !self.session.scene().materials.contains_key(id)
                         && !imported.contains_key(id)
                     {
@@ -473,12 +458,7 @@ impl ComponentWorkspace {
                 for &index in self.material_usage.users(id) {
                     let object = &scene.objects[index];
                     for mesh in &object.components {
-                        if let Component::MeshRenderer {
-                            material: Some(bound),
-                            geometry,
-                            ..
-                        } = &mesh.kind
-                        {
+                        if let Some((geometry, Some(bound), _)) = mesh.kind.render_geometry() {
                             if bound == id {
                                 self.validate_user(object, geometry)?;
                             }
@@ -612,12 +592,7 @@ impl ComponentWorkspace {
         for &index in self.material_usage.users(old_id) {
             let object = &scene.objects[index];
             for mesh in &object.components {
-                if let Component::MeshRenderer {
-                    material: Some(bound),
-                    geometry,
-                    ..
-                } = &mesh.kind
-                {
+                if let Some((geometry, Some(bound), _)) = mesh.kind.render_geometry() {
                     if bound == old_id && value.has_any_texture() {
                         self.validate_user(object, geometry)?;
                     }
@@ -695,7 +670,10 @@ impl ComponentWorkspace {
             }
             let mut touched = false;
             for component in &mut object.components {
-                if let Component::MeshRenderer { material, .. } = &mut component.kind {
+                if let Component::MeshRenderer { material, .. }
+                | Component::Foliage(rot_scene::foliage::Foliage { material, .. }) =
+                    &mut component.kind
+                {
                     if material.as_deref() == Some(old_id) {
                         *material = Some(asset_id.clone());
                         touched = true;

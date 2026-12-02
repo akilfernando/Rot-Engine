@@ -1,4 +1,8 @@
-//! Scene-only overlay for the exact displayed Play step.
+//! Scene-only overlay for the exact displayed Play step, and Walkable Ground
+//! while editing.
+#[path = "nav_overlay.rs"]
+mod nav_overlay;
+
 use super::{outlines::projected_segment, Projector};
 use crate::{behavior_worker::Frame, editor_theme, strings::Text};
 use eframe::egui;
@@ -16,6 +20,9 @@ pub(in crate::scene_editor::component_workspace) struct Overlay {
     selected_only: bool,
     layer: Option<LayerAssignment>,
     generation: u64,
+    /// Walkable Ground outside Play.
+    preview: nav_overlay::NavOverlay,
+    preview_visible: bool,
 }
 
 impl Overlay {
@@ -80,12 +87,21 @@ impl Overlay {
                     if sample.truncated {
                         ui.label(Text::PhysicsDebugTruncated.plain());
                     }
+                } else if in_play {
+                    ui.label(Text::PhysicsDebugStep.plain());
                 } else {
-                    ui.label(if in_play {
-                        Text::PhysicsDebugStep.plain()
-                    } else {
-                        Text::PhysicsDebugPlay.plain()
-                    });
+                    // Walkable Ground works while editing; the rest need Play.
+                    if self.walkable
+                        && self
+                            .preview
+                            .outline()
+                            .is_some_and(|outline| outline.truncated)
+                    {
+                        ui.label(Text::PhysicsDebugTruncated.plain());
+                    }
+                    if self.contacts || self.normals || self.sensors || self.joints {
+                        ui.label(Text::PhysicsDebugPlay.plain());
+                    }
                 }
             }
         });
@@ -124,13 +140,31 @@ impl Overlay {
         settings: &PhysicsSettings,
         selection: &std::collections::HashSet<String>,
     ) {
-        let Some(sample) = self.sample(frame) else {
-            return;
-        };
         let mut projector = Projector::new(viewport);
         projector.rect = viewport.player_content.unwrap_or(viewport.rect);
         let painter = ui.painter().with_clip_rect(projector.rect);
         let palette = editor_theme::colors(ui);
+        // The ground a Nav Agent can stand on, under everything else.
+        let walkable = |segments: &[[[f64; 3]; 2]]| {
+            let stroke = egui::Stroke::new(1.5, palette.axis[2]);
+            for [from, to] in segments {
+                if let Some(points) =
+                    projected_segment(projector, DVec3::from_array(*from), DVec3::from_array(*to))
+                {
+                    painter.line_segment(points, stroke);
+                }
+            }
+        };
+        let Some(sample) = self.sample(frame) else {
+            if let Some(outline) = self
+                .preview
+                .outline()
+                .filter(|_| self.walkable && self.preview_visible)
+            {
+                walkable(&outline.segments);
+            }
+            return;
+        };
         let pair_matches = |shapes: &[Shape; 2]| {
             self.matches_endpoints(
                 &shapes
@@ -146,16 +180,8 @@ impl Overlay {
                 painter.line_segment(points, egui::Stroke::new(1.5, color));
             }
         };
-        // Under everything else: the ground a Nav Agent can stand on.
         if self.walkable {
-            let stroke = egui::Stroke::new(1.5, palette.axis[2]);
-            for [from, to] in &sample.walkable {
-                if let Some(points) =
-                    projected_segment(projector, DVec3::from_array(*from), DVec3::from_array(*to))
-                {
-                    painter.line_segment(points, stroke);
-                }
-            }
+            walkable(&sample.walkable);
         }
         if self.contacts || self.normals {
             for (sweep, contact) in sample

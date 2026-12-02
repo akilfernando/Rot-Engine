@@ -1380,6 +1380,7 @@ struct DrawScene<'a> {
     skin_matrices: &'a [Mat4],
     skin_ranges: &'a [(u32, u32)],
     lod_rows: Option<&'a rot_scene::MeshLodRows>,
+    foliage: &'a [rot_scene::foliage::Placements],
     particles: Option<&'a Arc<rot_scene::particles::ParticleFrame>>,
     /// Sprite cells and Sorting Orders that differ from their materials.
     sprites: Option<&'a rot_scene::sprite::SpriteFrame>,
@@ -1400,6 +1401,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             skin_matrices: &[],
             skin_ranges: &[],
             lod_rows: None,
+            foliage: &[],
             particles: None,
             sprites: None,
             unpickable: None,
@@ -1422,6 +1424,7 @@ impl<'a> DrawScene<'a> {
             lod_rows: prepared
                 .map(rot_scene::HierarchyDraw::lod_rows)
                 .filter(|rows| !rows.is_empty()),
+            foliage: prepared.map_or(&[], rot_scene::HierarchyDraw::foliage_rows),
             particles: frame.particles(),
             sprites: frame.sprites().map(Arc::as_ref),
             shader_time: frame.shader_time(),
@@ -1446,6 +1449,67 @@ impl<'a> DrawScene<'a> {
                     .matrices
                     .map_or_else(|| model(object), |matrices| matrices[index]);
                 (object, matrix)
+            })
+    }
+
+    fn first_foliage(self) -> usize {
+        self.scene.objects.len() - self.foliage.len()
+    }
+
+    fn ordinary_objects(self) -> impl Iterator<Item = (&'a Object, Mat4)> {
+        self.objects().take(self.first_foliage())
+    }
+
+    fn foliage_groups(
+        self,
+    ) -> impl Iterator<Item = ((&'a Object, Mat4), &'a rot_scene::foliage::Placements)> {
+        self.objects().skip(self.first_foliage()).zip(self.foliage)
+    }
+
+    fn instanced_objects(self) -> impl Iterator<Item = (usize, (&'a Object, Mat4))> {
+        self.instanced_objects_where(|_, _| true)
+    }
+
+    fn instanced_objects_where<F: Fn(usize, &Object) -> bool + Copy>(
+        self,
+        include: F,
+    ) -> impl Iterator<Item = (usize, (&'a Object, Mat4))> + use<'a, F> {
+        let first = self.first_foliage();
+        self.ordinary_objects()
+            .enumerate()
+            .filter(move |(row, (object, _))| include(*row, object))
+            .chain(
+                self.foliage_groups()
+                    .enumerate()
+                    .filter(move |(group, ((object, _), _))| include(first + *group, object))
+                    .flat_map(move |(group, ((object, world), placements))| {
+                        placements.as_slice().iter().map(move |placement| {
+                            (first + group, (object, world * placement.matrix()))
+                        })
+                    }),
+            )
+    }
+
+    fn foliage_fit_points<F: Fn(&Object) -> bool>(
+        self,
+        meshes: &'a BTreeMap<String, Arc<rot_assets::Mesh>>,
+        include: F,
+    ) -> impl Iterator<Item = DVec3> + use<'a, F> {
+        self.foliage_groups()
+            .filter(move |((object, _), _)| include(object))
+            .flat_map(move |((object, world), placements)| {
+                let (center, extents) = object_mesh(object, meshes)
+                    .and_then(|mesh| frustum::mesh_local_bounds(mesh))
+                    .unwrap_or(primitives::CUBE_BOUNDS);
+                let mut lo = Vec3::splat(f32::INFINITY);
+                let mut hi = Vec3::splat(f32::NEG_INFINITY);
+                for placement in placements.as_slice() {
+                    let (center, extents) =
+                        frustum::world_aabb(world * placement.matrix(), center, extents);
+                    lo = lo.min(center - extents);
+                    hi = hi.max(center + extents);
+                }
+                [lo.as_dvec3(), hi.as_dvec3()]
             })
     }
 
@@ -2341,10 +2405,13 @@ fn objects_in_rect(
         Vec3::new(0.5, 0.5, 0.5),
     ];
     let mut mesh_bounds = mesh_lod::MeshBoundsCache::new();
-    draw.objects()
-        .enumerate()
+    let mut selected_groups = BTreeSet::new();
+    draw.instanced_objects()
         .filter(|(_, (object, _))| draw.unpickable.is_none_or(|ids| !ids.contains(&object.id)))
         .filter(|(index, (object, matrix))| {
+            if *index >= draw.first_foliage() && selected_groups.contains(&object.id) {
+                return false;
+            }
             let matrix = *matrix;
             let (geometry, _) = draw.geometry_at(
                 *index,
@@ -2354,7 +2421,7 @@ fn objects_in_rect(
                 view_projection,
                 &mut mesh_bounds,
             );
-            match geometry.mesh {
+            let selected = match geometry.mesh {
                 Some(mesh) => {
                     inside(matrix, Vec3::ZERO)
                         || mesh
@@ -2363,7 +2430,11 @@ fn objects_in_rect(
                             .any(|vertex| inside(matrix, Vec3::from(vertex.position)))
                 }
                 None => CUBE.iter().any(|point| inside(matrix, *point)),
+            };
+            if selected && *index >= draw.first_foliage() {
+                selected_groups.insert(object.id.clone());
             }
+            selected
         })
         .map(|(_, (object, _))| object.id.clone())
         .collect()
@@ -2606,8 +2677,10 @@ fn render_draw_scene(
     if fitted {
         let include = |object: &Object| !selected_fit || selected.contains(&object.id.as_str());
         let fit = Camera::fit_objects_with_points(
-            draw.objects().filter(|(object, _)| include(object)),
-            draw.lod_fit_points(meshes, include),
+            draw.ordinary_objects()
+                .filter(|(object, _)| include(object)),
+            draw.lod_fit_points(meshes, include)
+                .chain(draw.foliage_fit_points(meshes, include)),
             meshes,
             rect.aspect_ratio(),
         );
@@ -3058,6 +3131,48 @@ fn build_draw_groups<const CAPTURE: bool>(
     camera_eye_mode: [f32; 4],
     shadow_enabled: bool,
 ) -> PreparedDraws {
+    if draw.foliage.is_empty() {
+        build_draw_groups_for_rows::<CAPTURE>(
+            draw,
+            scene,
+            meshes,
+            textures,
+            selected,
+            selection_feedback,
+            view_projection,
+            camera_eye_mode,
+            shadow_enabled,
+            draw.objects().enumerate(),
+        )
+    } else {
+        build_draw_groups_for_rows::<CAPTURE>(
+            draw,
+            scene,
+            meshes,
+            textures,
+            selected,
+            selection_feedback,
+            view_projection,
+            camera_eye_mode,
+            shadow_enabled,
+            draw.instanced_objects(),
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_draw_groups_for_rows<'a, const CAPTURE: bool>(
+    draw: &DrawScene<'a>,
+    scene: &Scene,
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+    selected: &[&str],
+    selection_feedback: bool,
+    view_projection: Mat4,
+    camera_eye_mode: [f32; 4],
+    shadow_enabled: bool,
+    rows: impl Iterator<Item = (usize, (&'a Object, Mat4))>,
+) -> PreparedDraws {
     if draw.lod_rows.is_some_and(|rows| !rows.is_empty()) {
         build_draw_groups_inner::<CAPTURE, true>(
             draw,
@@ -3069,6 +3184,7 @@ fn build_draw_groups<const CAPTURE: bool>(
             view_projection,
             camera_eye_mode,
             shadow_enabled,
+            rows,
         )
     } else {
         build_draw_groups_inner::<CAPTURE, false>(
@@ -3081,13 +3197,14 @@ fn build_draw_groups<const CAPTURE: bool>(
             view_projection,
             camera_eye_mode,
             shadow_enabled,
+            rows,
         )
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
-    draw: &DrawScene<'_>,
+fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
+    draw: &DrawScene<'a>,
     scene: &Scene,
     meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
     textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
@@ -3096,6 +3213,7 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
     view_projection: Mat4,
     camera_eye_mode: [f32; 4],
     shadow_enabled: bool,
+    rows: impl Iterator<Item = (usize, (&'a Object, Mat4))>,
 ) -> PreparedDraws {
     let frustum = frustum::Frustum::from_view_projection(view_projection);
     let occluder_view =
@@ -3106,8 +3224,6 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
     let mut culled_objects = 0usize;
     let mut grouped = BTreeMap::new();
     let mut source_groups = CAPTURE.then(BTreeMap::new);
-    let source_objects =
-        CAPTURE.then(|| draw.objects().map(|(object, _)| object).collect::<Vec<_>>());
     let mut source_order = CAPTURE.then(Vec::new);
     let mut blended = Vec::new();
     let mut triangles = 0u64;
@@ -3279,7 +3395,7 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
         range: 0..0,
         visible_range: 0..0,
     };
-    for (order_idx, (object, matrix)) in draw.objects().enumerate() {
+    for (order_idx, (object, matrix)) in rows {
         if draw.excluded_objects.contains(&object.id) {
             continue;
         }
@@ -3570,12 +3686,12 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
     });
     let debug_sources = if CAPTURE {
         let order = source_order.expect("armed draw order");
-        let objects = source_objects.expect("armed draw objects");
+        let objects = &draw.scene.objects;
         let mut intern = BTreeMap::<&str, Arc<str>>::new();
         let mut used = 0usize;
         let mut sources = Vec::new();
         for index in order {
-            let object = objects[index];
+            let object = &objects[index];
             used = used.saturating_add(
                 std::mem::size_of::<frame_debugger::InstanceSource>()
                     + object.id.len()
@@ -3585,7 +3701,10 @@ fn build_draw_groups_inner<const CAPTURE: bool, const HAS_LOD: bool>(
                 break;
             }
             sources.push(frame_debugger::InstanceSource {
-                object: object.id.as_str().into(),
+                object: intern
+                    .entry(&object.id)
+                    .or_insert_with(|| object.id.as_str().into())
+                    .clone(),
                 material: object
                     .material
                     .as_deref()

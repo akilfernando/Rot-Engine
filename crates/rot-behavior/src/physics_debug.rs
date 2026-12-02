@@ -54,5 +54,6 @@ impl Snapshot {
     pub(super) const SCAN_LIMIT: usize = 4096;
     // Two object/component IDs per record, at most 640 records.
     pub(super) const ID_LIMIT: usize = 256;
-    pub(super) const WALKABLE_LIMIT: usize = 4096;
+    /// Walkable-ground edges kept, in Play and in the editor's outline.
+    pub const WALKABLE_LIMIT: usize = 4096;
 }
