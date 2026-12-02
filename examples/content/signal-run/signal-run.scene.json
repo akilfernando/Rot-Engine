@@ -1,0 +1,1358 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "signal-run",
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0
+    },
+    "sky": {
+      "zenith": [0.13, 0.3, 0.52],
+      "horizon": [0.55, 0.66, 0.8],
+      "ground": [0.13, 0.16, 0.19],
+      "intensity": 0.58,
+      "show_backdrop": true
+    },
+    "ambient": {
+      "color": [0.65, 0.81, 1],
+      "intensity": 0.21
+    },
+    "gameplay_camera": "wide-camera",
+    "objects": [
+      {
+        "id": "wide",
+        "name": "Wide Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [6.8, 5.55, 10.4],
+          "rotation": [-0.394, 0.579, 0],
+          "scale": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "wide-camera",
+            "enabled": true,
+            "type": "camera",
+            "priority": 10,
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 44
+            }
+          }
+        ]
+      },
+      {
+        "id": "director",
+        "name": "Director",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [0, 0, 0],
+          "rotation": [0, 0, 0],
+          "scale": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "arrival-timeline",
+            "enabled": true,
+            "type": "timeline",
+            "duration": 6.5,
+            "camera_cuts": [
+              {
+                "time": 0.0,
+                "camera": "wide-camera"
+              },
+              {
+                "time": 1.25,
+                "camera": "tracking-camera"
+              },
+              {
+                "time": 3.25,
+                "camera": "wide-camera",
+                "blend": 1.5
+              }
+            ],
+            "tracks": [
+              {
+                "target": "service-cart",
+                "keys": [
+                  {
+                    "time": 0.0,
+                    "translation": [-4.8, 0, 0],
+                    "ease": "smooth"
+                  },
+                  {
+                    "time": 1.25,
+                    "translation": [-2.6, 0, 0]
+                  },
+                  {
+                    "time": 3.25,
+                    "translation": [0.65, 0, 0]
+                  },
+                  {
+                    "time": 4.75,
+                    "translation": [3.4, 0, 0],
+                    "ease": "smooth"
+                  },
+                  {
+                    "time": 6.0,
+                    "translation": [4.85, 0, 0]
+                  },
+                  {
+                    "time": 6.5,
+                    "translation": [4.85, 0, 0]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Late sunlight",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [0, 7, 0],
+          "rotation": [-0.75, -0.45, 0],
+          "scale": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "platform-sun",
+            "enabled": true,
+            "type": "light",
+            "kind": {
+              "type": "directional"
+            },
+            "color": [1, 0.86, 0.68],
+            "intensity": 2.2
+          }
+        ]
+      },
+      {
+        "id": "platform",
+        "name": "Signal platform",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [0, 0, 0],
+          "rotation": [0, 0, 0],
+          "scale": [1, 1, 1]
+        },
+        "components": []
+      },
+      {
+        "id": "foundation",
+        "name": "Platform foundation",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [0, -0.22, 0],
+          "rotation": [0, 0, 0],
+          "scale": [13.2, 0.45, 6.4]
+        },
+        "components": [
+          {
+            "id": "foundation-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "foundation",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "runway",
+        "name": "Service runway",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [0, 0.02, 0],
+          "rotation": [0, 0, 0],
+          "scale": [12.85, 0.05, 2.9]
+        },
+        "components": [
+          {
+            "id": "runway-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "runway",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "service-walk",
+        "name": "Service walk",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [0, 0.17, -2.23],
+          "rotation": [0, 0, 0],
+          "scale": [12.85, 0.34, 1.6]
+        },
+        "components": [
+          {
+            "id": "service-walk-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "walkway",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "near-curb",
+        "name": "Near curb",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [0, 0.1, 1.57],
+          "rotation": [0, 0, 0],
+          "scale": [12.85, 0.2, 0.24]
+        },
+        "components": [
+          {
+            "id": "near-curb-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "far-rail",
+        "name": "Far edge trim",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [0, 0.21, -2.92],
+          "rotation": [0, 0, 0],
+          "scale": [12.85, 0.22, 0.16]
+        },
+        "components": [
+          {
+            "id": "far-rail-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "teal",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "signal-mast",
+        "name": "Signal mast",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [2.6, 1.44, -1.7],
+          "rotation": [0, 0, 0],
+          "scale": [0.29, 2.87, 0.28]
+        },
+        "components": [
+          {
+            "id": "signal-mast-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "blue-steel",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "signal-arm",
+        "name": "Signal boom",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [2.6, 2.92, -0.83],
+          "rotation": [0, 0, 0],
+          "scale": [0.35, 0.29, 2.02]
+        },
+        "components": [
+          {
+            "id": "signal-arm-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "teal",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "signal-head",
+        "name": "Signal housing",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [2.6, 2.71, 0.12],
+          "rotation": [0, 0, 0],
+          "scale": [0.33, 0.28, 0.35]
+        },
+        "components": [
+          {
+            "id": "signal-head-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "blue-steel",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "signal-face",
+        "name": "Green signal",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [2.6, 2.71, 0.3],
+          "rotation": [0, 0, 0],
+          "scale": [0.19, 0.17, 0.04]
+        },
+        "components": [
+          {
+            "id": "signal-face-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "signal",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "signal-base",
+        "name": "Signal base",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [2.6, 0.25, -1.7],
+          "rotation": [0, 0, 0],
+          "scale": [0.55, 0.27, 0.49]
+        },
+        "components": [
+          {
+            "id": "signal-base-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "station",
+        "name": "Service booth",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [4.78, 0.78, -2.34],
+          "rotation": [0, 0, 0],
+          "scale": [1.52, 1.22, 1.14]
+        },
+        "components": [
+          {
+            "id": "station-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "blue-steel",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "station-roof",
+        "name": "Service booth roof",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [4.78, 1.44, -2.34],
+          "rotation": [0, 0, 0],
+          "scale": [1.75, 0.16, 1.32]
+        },
+        "components": [
+          {
+            "id": "station-roof-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "teal",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "station-window",
+        "name": "Service booth window",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [4.78, 1.05, -1.75],
+          "rotation": [0, 0, 0],
+          "scale": [0.94, 0.4, 0.045]
+        },
+        "components": [
+          {
+            "id": "station-window-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "cab-glass",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "station-trim",
+        "name": "Service booth sill",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [4.78, 0.8, -1.73],
+          "rotation": [0, 0, 0],
+          "scale": [1.02, 0.07, 0.1]
+        },
+        "components": [
+          {
+            "id": "station-trim-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "lane-1",
+        "name": "Runway marking",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [-5.3, 0.05, 1.12],
+          "rotation": [0, 0, 0],
+          "scale": [0.44, 0.012, 0.055]
+        },
+        "components": [
+          {
+            "id": "lane-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "lane-2",
+        "name": "Runway marking",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [-3.8, 0.05, 1.12],
+          "rotation": [0, 0, 0],
+          "scale": [0.44, 0.012, 0.055]
+        },
+        "components": [
+          {
+            "id": "lane-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "lane-3",
+        "name": "Runway marking",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [-2.3, 0.05, 1.12],
+          "rotation": [0, 0, 0],
+          "scale": [0.44, 0.012, 0.055]
+        },
+        "components": [
+          {
+            "id": "lane-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "lane-4",
+        "name": "Runway marking",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [-0.8, 0.05, 1.12],
+          "rotation": [0, 0, 0],
+          "scale": [0.44, 0.012, 0.055]
+        },
+        "components": [
+          {
+            "id": "lane-4-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "lane-5",
+        "name": "Runway marking",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [0.7, 0.05, 1.12],
+          "rotation": [0, 0, 0],
+          "scale": [0.44, 0.012, 0.055]
+        },
+        "components": [
+          {
+            "id": "lane-5-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "lane-6",
+        "name": "Runway marking",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [2.2, 0.05, 1.12],
+          "rotation": [0, 0, 0],
+          "scale": [0.44, 0.012, 0.055]
+        },
+        "components": [
+          {
+            "id": "lane-6-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "lane-7",
+        "name": "Runway marking",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [3.7, 0.05, 1.12],
+          "rotation": [0, 0, 0],
+          "scale": [0.44, 0.012, 0.055]
+        },
+        "components": [
+          {
+            "id": "lane-7-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "lane-8",
+        "name": "Runway marking",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [5.2, 0.05, 1.12],
+          "rotation": [0, 0, 0],
+          "scale": [0.44, 0.012, 0.055]
+        },
+        "components": [
+          {
+            "id": "lane-8-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "locker-1",
+        "name": "Power locker",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [-4.65, 0.56, -2.42],
+          "rotation": [0, 0, 0],
+          "scale": [0.6, 0.77, 0.7]
+        },
+        "components": [
+          {
+            "id": "locker-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "teal",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "locker-latch-1",
+        "name": "Locker latch",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [-4.49, 0.58, -2.05],
+          "rotation": [0, 0, 0],
+          "scale": [0.07, 0.1, 0.055]
+        },
+        "components": [
+          {
+            "id": "locker-latch-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "locker-2",
+        "name": "Power locker",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [-3.97, 0.56, -2.42],
+          "rotation": [0, 0, 0],
+          "scale": [0.6, 0.77, 0.7]
+        },
+        "components": [
+          {
+            "id": "locker-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "copper",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "locker-latch-2",
+        "name": "Locker latch",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [-3.81, 0.58, -2.05],
+          "rotation": [0, 0, 0],
+          "scale": [0.07, 0.1, 0.055]
+        },
+        "components": [
+          {
+            "id": "locker-latch-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "locker-3",
+        "name": "Power locker",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [-3.28, 0.56, -2.42],
+          "rotation": [0, 0, 0],
+          "scale": [0.6, 0.77, 0.7]
+        },
+        "components": [
+          {
+            "id": "locker-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "teal",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "locker-latch-3",
+        "name": "Locker latch",
+        "enabled": true,
+        "parent": "platform",
+        "transform": {
+          "translation": [-3.1199999999999997, 0.58, -2.05],
+          "rotation": [0, 0, 0],
+          "scale": [0.07, 0.1, 0.055]
+        },
+        "components": [
+          {
+            "id": "locker-latch-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "service-cart",
+        "name": "Amber Service Cart",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [-4.8, 0, 0],
+          "rotation": [0, 0, 0],
+          "scale": [1, 1, 1]
+        },
+        "components": []
+      },
+      {
+        "id": "tracking",
+        "name": "Tracking Camera",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [-1.34, 1.73, 3.2],
+          "rotation": [-0.303, -0.404, 0],
+          "scale": [1, 1, 1]
+        },
+        "components": [
+          {
+            "id": "tracking-camera",
+            "enabled": true,
+            "type": "camera",
+            "priority": -1,
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 43
+            }
+          }
+        ]
+      },
+      {
+        "id": "cart-chassis",
+        "name": "Cart chassis",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [0, 0.4, 0],
+          "rotation": [0, 0, 0],
+          "scale": [1.72, 0.24, 0.87]
+        },
+        "components": [
+          {
+            "id": "cart-chassis-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "blue-steel",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-body",
+        "name": "Amber body",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [0.16, 0.61, 0],
+          "rotation": [0, 0, 0],
+          "scale": [1.46, 0.29, 0.89]
+        },
+        "components": [
+          {
+            "id": "cart-body-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "amber",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-cab",
+        "name": "Driver cab",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [0.47, 0.94, 0],
+          "rotation": [0, 0, 0],
+          "scale": [0.54, 0.58, 0.76]
+        },
+        "components": [
+          {
+            "id": "cart-cab-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "amber",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-window",
+        "name": "Cab side window",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [0.47, 1.0, 0.39],
+          "rotation": [0, 0, 0],
+          "scale": [0.4, 0.3, 0.026]
+        },
+        "components": [
+          {
+            "id": "cart-window-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "cab-glass",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-windshield",
+        "name": "Windshield",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [0.75, 1.0, 0],
+          "rotation": [0, 0, 0],
+          "scale": [0.04, 0.3, 0.55]
+        },
+        "components": [
+          {
+            "id": "cart-windshield-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "cab-glass",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-cargo",
+        "name": "Cargo case",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [-0.37, 0.91, 0],
+          "rotation": [0, 0, 0],
+          "scale": [0.61, 0.36, 0.63]
+        },
+        "components": [
+          {
+            "id": "cart-cargo-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "copper",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-strap",
+        "name": "Cargo strap",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [-0.42, 0.93, 0],
+          "rotation": [0, 0, 0],
+          "scale": [0.11, 0.39, 0.65]
+        },
+        "components": [
+          {
+            "id": "cart-strap-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-wheel-1",
+        "name": "Cart wheel",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [-0.54, 0.28, 0.47],
+          "rotation": [1.57079633, 0, 0],
+          "scale": [0.48, 0.09, 0.48]
+        },
+        "components": [
+          {
+            "id": "cart-wheel-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "material": "rubber",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-hub-1",
+        "name": "Wheel hub",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [-0.54, 0.28, 0.569],
+          "rotation": [1.57079633, 0, 0],
+          "scale": [0.23, 0.024, 0.23]
+        },
+        "components": [
+          {
+            "id": "cart-hub-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-wheel-2",
+        "name": "Cart wheel",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [0.56, 0.28, 0.47],
+          "rotation": [1.57079633, 0, 0],
+          "scale": [0.48, 0.09, 0.48]
+        },
+        "components": [
+          {
+            "id": "cart-wheel-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "material": "rubber",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-hub-2",
+        "name": "Wheel hub",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [0.56, 0.28, 0.569],
+          "rotation": [1.57079633, 0, 0],
+          "scale": [0.23, 0.024, 0.23]
+        },
+        "components": [
+          {
+            "id": "cart-hub-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-wheel-3",
+        "name": "Cart wheel",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [-0.54, 0.28, -0.47],
+          "rotation": [1.57079633, 0, 0],
+          "scale": [0.48, 0.09, 0.48]
+        },
+        "components": [
+          {
+            "id": "cart-wheel-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "material": "rubber",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-hub-3",
+        "name": "Wheel hub",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [-0.54, 0.28, -0.569],
+          "rotation": [1.57079633, 0, 0],
+          "scale": [0.23, 0.024, 0.23]
+        },
+        "components": [
+          {
+            "id": "cart-hub-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-wheel-4",
+        "name": "Cart wheel",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [0.56, 0.28, -0.47],
+          "rotation": [1.57079633, 0, 0],
+          "scale": [0.48, 0.09, 0.48]
+        },
+        "components": [
+          {
+            "id": "cart-wheel-4-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "material": "rubber",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-hub-4",
+        "name": "Wheel hub",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [0.56, 0.28, -0.569],
+          "rotation": [1.57079633, 0, 0],
+          "scale": [0.23, 0.024, 0.23]
+        },
+        "components": [
+          {
+            "id": "cart-hub-4-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "material": "ivory",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-lamp-1",
+        "name": "Cart headlamp",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [0.905, 0.6, -0.28],
+          "rotation": [0, 0, 0],
+          "scale": [0.05, 0.14, 0.14]
+        },
+        "components": [
+          {
+            "id": "cart-lamp-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "headlamp",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      },
+      {
+        "id": "cart-lamp-2",
+        "name": "Cart headlamp",
+        "enabled": true,
+        "parent": "service-cart",
+        "transform": {
+          "translation": [0.905, 0.6, 0.28],
+          "rotation": [0, 0, 0],
+          "scale": [0.05, 0.14, 0.14]
+        },
+        "components": [
+          {
+            "id": "cart-lamp-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "material": "headlamp",
+            "tint": [1, 1, 1, 1]
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "foundation": {
+        "name": "Deep blue foundation",
+        "tint": [0.037, 0.07, 0.105],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.62
+        }
+      },
+      "runway": {
+        "name": "Slate runway",
+        "tint": [0.112, 0.166, 0.218],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.62
+        }
+      },
+      "walkway": {
+        "name": "Blue concrete",
+        "tint": [0.17, 0.27, 0.32],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.62
+        }
+      },
+      "blue-steel": {
+        "name": "Midnight steel",
+        "tint": [0.037, 0.11, 0.16],
+        "metallic": 0.35,
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.62
+        }
+      },
+      "ivory": {
+        "name": "Warm ivory",
+        "tint": [0.92, 0.74, 0.5],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.62
+        }
+      },
+      "teal": {
+        "name": "Sea-glass enamel",
+        "tint": [0.035, 0.5, 0.48],
+        "metallic": 0.16,
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.62
+        }
+      },
+      "signal": {
+        "name": "Mint signal glass",
+        "tint": [0.015, 0.36, 0.3],
+        "emission_color": [0.1, 0.83, 0.61],
+        "emission_intensity": 1.6,
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.62
+        }
+      },
+      "amber": {
+        "name": "Amber service enamel",
+        "tint": [1.0, 0.34, 0.045],
+        "metallic": 0.14,
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.62
+        }
+      },
+      "copper": {
+        "name": "Oxide cargo panels",
+        "tint": [0.59, 0.117, 0.055],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.62
+        }
+      },
+      "cab-glass": {
+        "name": "Blue cab glass",
+        "tint": [0.12, 0.48, 0.66],
+        "metallic": 0.3,
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.24
+        },
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "rubber": {
+        "name": "Wheel rubber",
+        "tint": [0.024, 0.037, 0.047],
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.92
+        },
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "headlamp": {
+        "name": "Warm headlamp",
+        "tint": [0.88, 0.64, 0.35],
+        "emission_color": [1.0, 0.66, 0.22],
+        "emission_intensity": 1.5,
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.62
+        }
+      }
+    }
+  }
+}

@@ -204,6 +204,7 @@ pub(super) fn verify_vulkan(device: &wgpu::Device, queue: &wgpu::Queue) {
             skin_matrices: Vec::new(),
             sky: None,
             sky_image: None,
+            reflection_probes: Default::default(),
             fog: None,
             post_process: None,
             shading_mode: ShadingMode::Lit,

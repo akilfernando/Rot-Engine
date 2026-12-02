@@ -38,7 +38,7 @@ Anyone may add a line. The user or planner orders them.
 - Scrolling next: drag to scroll, a draggable bar, inertia, scroll position from Lua. Under 6 units of trailing padding the bar overlays the children's edge. The wheel was tested with injected events only.
 - UI layout next: a fixed row count and fill direction for grids, wrapping, flexible sizes, a group that fits its content, scroll views, per-child alignment.
 - Joint motors next (P5B-20 left out): position and spring drives, Ball joints, breakable joints. Scripts that set a motor velocity reversed in P5B-61; only files are converted. The joint's Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard.
-- Timeline next: playing the preview in real time, zoom and pan of the sheet, curves, multi-select, a dock panel, the animation shown while scrubbing, clip entries for an Animator without states, event parameters, timeline assets. An MCP edit still closes the preview. Sheet drags, keys and focus ring: in-process tests only.
+- Timeline next: curves, multi-select, Animator state previews and clips without states, event parameters and reusable sequence assets.
 - Water next: a scene depth copy for shore fade, foam and depth colour; a sun glint; vertex waves; buoyancy. From above it looks quilted. Not run as a built game.
 - Terrain next: drag painting, stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66 standalone untested.
 - Navigation next: ground under roofs and bridges, moving obstacles, crowd avoidance, MCP path queries. Height awaits stacked ground.
@@ -96,14 +96,17 @@ Claude owns editor script arguments and networked spawns.
 | --- | --- | --- |
 | [P5B-83](briefs/P5B-83.md) | Terrain: drag sculpting | in progress — Opus helper, 2026-12-03 |
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
-| [P5B-REFLECTION-PROBES](briefs/P5B-REFLECTION-PROBES.md) | Bake a room’s reflections from Scene | in progress — Codex, 2026-12-03 |
-| [P5B-SEQUENCER](briefs/P5B-SEQUENCER.md) | Direct a two-camera short | in progress — Codex, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
-- **P5B-NAV-LINKS.** [Bridge Delivery](../examples/content/bridge-delivery/README.md) crosses the gap using a directed Navigation Link.
+- **P5B-SEQUENCER.** [Signal Run](../examples/content/signal-run/README.md) directs two cameras in the docked Timeline.
+
+- **P5B-REFLECTION-PROBES.** [Beacon Workshop](../examples/content/beacon-workshop/README.md) bakes local reflections.
+
+- **P5B-NAV-LINKS.** [Bridge Delivery](../examples/content/bridge-delivery/README.md) crosses gaps using a directed Navigation Link.
+
 - **P5B-MATERIAL-GRAPH.** [Belt Crossing](../examples/content/belt-crossing/README.md) uses one graph and opposite speed settings.
 
 - **P5B-ANIMATOR-MASKS.** Layer an arm gesture over the stride. [Runner Wave](../examples/content/runner-wave/README.md) supports native and MCP authoring and standalone playback.

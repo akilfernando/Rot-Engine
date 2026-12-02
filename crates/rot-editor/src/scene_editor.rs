@@ -27,6 +27,7 @@ mod component_lod;
 mod component_material_graph;
 mod component_menu;
 mod component_multi;
+mod component_reflection_probe;
 mod component_view;
 mod component_workspace;
 mod connection;
@@ -85,6 +86,9 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "player_view_inspect",
     "scene_player_view_set",
     "scene_animation_set",
+    "scene_timeline_shot_inspect",
+    #[cfg(any(target_os = "linux", windows))]
+    "scene_reflection_probe_bake",
     "viewport_capture_start",
     "viewport_capture_inspect",
     "viewport_capture_pick",

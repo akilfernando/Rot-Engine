@@ -17,6 +17,7 @@ mod instancing;
 #[cfg(test)]
 mod khronos_probe;
 mod lighting_gpu;
+mod local_reflections;
 #[cfg(test)]
 mod matched_sdr;
 mod material_gpu;
@@ -29,6 +30,7 @@ mod particle_probe;
 mod particles;
 mod post_gpu;
 mod primitives;
+pub mod probe_capture;
 pub mod profiler;
 #[cfg(test)]
 mod render_views_probe;
@@ -67,6 +69,10 @@ pub use shadow_gpu::ShadowStatus;
 mod material_graph_bench;
 #[cfg(test)]
 mod material_shader_probe;
+#[cfg(test)]
+mod reflection_bench;
+#[cfg(test)]
+mod reflection_probe_tests;
 #[cfg(test)]
 mod shadow_acne_probe;
 #[cfg(test)]
@@ -127,6 +133,19 @@ pub fn surface_shader() -> &'static str {
         "\n",
         include_str!("surface.wgsl")
     )
+}
+
+fn surface_shader_with_reflections() -> &'static str {
+    static SOURCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    SOURCE.get_or_init(|| {
+        let shader = surface_shader();
+        let disabled = "const LOCAL_REFLECTIONS: bool = false;";
+        assert!(
+            shader.contains(disabled),
+            "surface shader declares its local reflection variation"
+        );
+        shader.replacen(disabled, "const LOCAL_REFLECTIONS: bool = true;", 1)
+    })
 }
 
 /// Latest prepared display state; this is not GPU completion or HDR monitor output.
@@ -292,6 +311,12 @@ pub struct Metrics {
     pub sample_count: u32,
     pub objects: usize,
     pub timestamp_enabled: bool,
+    /// Shared resident local cubemap allocation (logical texture bytes).
+    pub reflection_cube_bytes: u64,
+    /// Number of local GGX prefilters issued since this renderer was installed.
+    pub reflection_bakes: u64,
+    /// Requested local panoramas unavailable in the last prepared view.
+    pub reflection_unavailable: usize,
 }
 pub type MetricsHandle = Arc<Mutex<Metrics>>;
 
@@ -1412,6 +1437,7 @@ mod assembly_gate_tests;
 #[derive(Clone, Copy)]
 struct DrawScene<'a> {
     scene: &'a Scene,
+    reflection_probes: &'a [rot_scene::ResolvedReflectionProbe],
     prepared: Option<&'a rot_scene::HierarchyDraw>,
     matrices: Option<&'a [Mat4]>,
     skin_matrices: &'a [Mat4],
@@ -1435,6 +1461,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
     fn from(scene: &'a Scene) -> Self {
         Self {
             scene,
+            reflection_probes: &scene.reflection_probes,
             prepared: None,
             matrices: None,
             skin_matrices: &[],
@@ -1457,6 +1484,11 @@ impl<'a> DrawScene<'a> {
     fn from_frame(frame: &'a rot_scene::SceneDrawFrame) -> Self {
         let prepared = frame.hierarchy().map(Arc::as_ref);
         Self {
+            reflection_probes: if frame.is_component_frame() {
+                prepared.map_or(&[], rot_scene::HierarchyDraw::reflection_probes)
+            } else {
+                &frame.scene().reflection_probes
+            },
             prepared,
             matrices: prepared.map(rot_scene::HierarchyDraw::matrices),
             skin_matrices: prepared.map_or(&[][..], rot_scene::HierarchyDraw::skin_matrices),
@@ -3060,6 +3092,7 @@ fn render_draw_scene(
             background: scene.background,
             sky: scene.sky,
             sky_image: resolve_sky_image(scene, textures),
+            reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
             fog: scene.fog,
             post_process: scene.post_process,
             shading_mode: navigation.shading_mode,
@@ -4241,6 +4274,7 @@ pub use screen_color::{
 struct SharedResources {
     builtin_sdr: ScenePipelines,
     hdr_pipelines: BTreeMap<u32, ScenePipelines>,
+    reflection_pipelines: BTreeMap<u32, ScenePipelines>,
     /// Pipelines for materials with a surface function, made during prepare.
     surface_banks: material_shader::SurfaceBanks,
     wireframe_supported: bool,
@@ -4463,6 +4497,7 @@ impl SharedResources {
         Self {
             builtin_sdr: pipeline.clone(),
             hdr_pipelines: BTreeMap::new(),
+            reflection_pipelines: BTreeMap::new(),
             surface_banks: Default::default(),
             wireframe_supported: device
                 .features()
@@ -4508,12 +4543,35 @@ impl SharedResources {
     }
     /// The bank for a material's surface function, when `base` is an HDR bank.
     fn surface_pipelines(&self, base: &ScenePipelines, source: &str) -> Option<&ScenePipelines> {
-        let (&samples, _) = self
+        let target = self
             .hdr_pipelines
             .iter()
-            .find(|(_, bank)| bank.same(base))?;
-        self.surface_banks.get(samples, source)
+            .find(|(_, bank)| bank.same(base))
+            .map(|(&samples, _)| (samples, false))
+            .or_else(|| {
+                self.reflection_pipelines
+                    .iter()
+                    .find(|(_, bank)| bank.same(base))
+                    .map(|(&samples, _)| (samples, true))
+            })?;
+        self.surface_banks.get_for(target, source).or_else(|| {
+            // Keep a material's authored functions while its other variant
+            // warms. The local shader also respects the view's disabled flag.
+            self.surface_banks.get_for((target.0, !target.1), source)
+        })
     }
+    fn ensure_reflection_pipelines(&mut self, device: &wgpu::Device, samples: u32) {
+        self.reflection_pipelines.entry(samples).or_insert_with(|| {
+            scene_pipeline::scene_pipeline_lazy(
+                device,
+                &self.pipeline_layout,
+                surface_shader_with_reflections(),
+                samples,
+                HDR_COLOR,
+            )
+        });
+    }
+
     fn ensure_hdr_pipelines(&mut self, device: &wgpu::Device, samples: u32) {
         self.hdr_pipelines.entry(samples).or_insert_with(|| {
             scene_pipeline_format(
@@ -5065,6 +5123,7 @@ struct SceneCallback {
     sky: Option<rot_scene::Sky>,
     /// The scene's HDRI sky, resolved to its texture.
     sky_image: Option<ibl_gpu::SkyPanorama>,
+    reflection_probes: local_reflections::Plan,
     fog: Option<rot_scene::Fog>,
     post_process: Option<rot_scene::PostProcess>,
     shading_mode: ShadingMode,
@@ -5100,6 +5159,37 @@ impl SceneCallback {
             r.sample_count
         };
         (applied_hdr, format, samples)
+    }
+
+    fn prepare_surface_shaders(
+        &self,
+        device: &wgpu::Device,
+        r: &mut SharedResources,
+        target: (u32, bool),
+    ) {
+        // Each surface function with the pipelines this frame draws it
+        // with, so its worker has them ready before its first draw.
+        let mut wanted: BTreeMap<&str, Vec<scene_pipeline::WarmKey>> = BTreeMap::new();
+        for group in &self.groups {
+            if let Some(source) = &group.binding.surface {
+                let mesh = r.builtins.group_mesh(group, &r.meshes);
+                let key = ScenePipelines::warm_key(mesh, group.double_sided, group.alpha_mode);
+                let keys = wanted.entry(source).or_default();
+                if !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
+        }
+        for (source, keys) in wanted {
+            r.surface_banks.ensure(
+                device,
+                &r.pipeline_layout,
+                target,
+                source,
+                keys,
+                &self.context,
+            );
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -5142,29 +5232,6 @@ impl SceneCallback {
         let wireframe_fallback = effective_mode == ShadingMode::Wireframe && !r.wireframe_supported;
         if applied_hdr {
             r.ensure_hdr_pipelines(device, samples);
-            // Each surface function with the pipelines this frame draws it
-            // with, so its worker has them ready before its first draw.
-            let mut wanted: BTreeMap<&str, Vec<scene_pipeline::WarmKey>> = BTreeMap::new();
-            for group in &self.groups {
-                if let Some(source) = &group.binding.surface {
-                    let mesh = r.builtins.group_mesh(group, &r.meshes);
-                    let key = ScenePipelines::warm_key(mesh, group.double_sided, group.alpha_mode);
-                    let keys = wanted.entry(source).or_default();
-                    if !keys.contains(&key) {
-                        keys.push(key);
-                    }
-                }
-            }
-            for (source, keys) in wanted {
-                r.surface_banks.ensure(
-                    device,
-                    &r.pipeline_layout,
-                    samples,
-                    source,
-                    keys,
-                    &self.context,
-                );
-            }
         }
         r.ensure_debug_pipelines(
             device,
@@ -5332,6 +5399,8 @@ impl SceneCallback {
                 counts.1 + group.visible_range.len(),
             )
         });
+        let local_probes =
+            applied_hdr && effective_mode == ShadingMode::Lit && !self.reflection_probes.is_empty();
         let color_ranges = if r.occlusion_enabled
             && r.builtin_appearance
             && effective_mode == ShadingMode::Lit
@@ -5340,11 +5409,11 @@ impl SceneCallback {
             occlusion::prepare(
                 r,
                 &self.groups,
-                self.camera,
-                size,
+                (self.camera, size),
                 instance_count,
                 visible_count,
                 &device.limits(),
+                local_probes,
             )
         } else {
             occlusion::ColorRanges::default()
@@ -5376,7 +5445,37 @@ impl SceneCallback {
             bytemuck::cast_slice(&self.camera_eye_mode),
         );
         let lighting_uploaded = view.lighting.prepare(queue, &self.lighting.uniform);
-        if view.ibl.prepare(
+        let local_bind_changed = if local_probes {
+            let slots = ibl_gpu::IblGpu::prepare_local_maps(
+                &mut r.ibl_shared,
+                device,
+                queue,
+                encoder,
+                self.context.cumulative_frame_nr(),
+                self.reflection_probes.images(),
+            );
+            view.ibl.local.prepare(
+                device,
+                queue,
+                &self.reflection_probes,
+                &slots,
+                r,
+                &self.groups,
+                &self.skin_matrices,
+                &color_ranges,
+                total_instances,
+            )
+        } else {
+            view.ibl.local.disable()
+        };
+        let use_local_reflections = view.ibl.local.enabled;
+        if use_local_reflections {
+            r.ensure_reflection_pipelines(device, samples);
+        }
+        if applied_hdr {
+            self.prepare_surface_shaders(device, r, (samples, use_local_reflections));
+        }
+        let sky_bind_changed = view.ibl.prepare(
             &mut r.ibl_shared,
             device,
             queue,
@@ -5389,7 +5488,8 @@ impl SceneCallback {
             ),
             &self.lighting.uniform,
             debugger.as_mut(),
-        ) {
+        );
+        if local_bind_changed || sky_bind_changed {
             view.lighting.rebuild_bind(device, &view.ibl, &view.cluster);
         }
         let draw_sky = r.builtin_appearance
@@ -5512,6 +5612,8 @@ impl SceneCallback {
             } else {
                 r.wireframe_sdr.as_ref().expect("wireframe sdr pipeline")
             }
+        } else if use_local_reflections {
+            &r.reflection_pipelines[&samples]
         } else if applied_hdr {
             &r.hdr_pipelines[&samples]
         } else if effective_mode != ShadingMode::Lit {
@@ -5849,6 +5951,9 @@ impl SceneCallback {
                 .filter(|_| particles_ready)
                 .map_or(0, |particles| particles.draws.len());
         metrics.objects = visible_count;
+        metrics.reflection_cube_bytes = r.ibl_shared.local.bytes();
+        metrics.reflection_bakes = r.ibl_shared.local.bakes;
+        metrics.reflection_unavailable = view.ibl.local.unavailable;
         metrics.color_submitted_instances = color_instances;
         metrics.culled_objects = self.culled_objects;
         metrics.occlusion_candidates = color_ranges.candidates;

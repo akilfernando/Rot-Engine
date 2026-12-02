@@ -12,7 +12,7 @@ use crate::{
 };
 pub(crate) use camera::orbit_pose;
 use camera::ActiveSelection;
-pub use camera::{ActiveCamera, CameraBlend};
+pub use camera::{raise_camera_priorities, ActiveCamera, CameraBlend};
 use glam::{DMat4, DQuat, EulerRot, Mat3, Mat4, Quat, Vec3};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -497,6 +497,7 @@ impl SceneDrawFrame {
 
 #[derive(Clone, Debug)]
 pub struct HierarchyDraw {
+    reflection_probes: Vec<crate::ResolvedReflectionProbe>,
     matrices: Arc<Vec<Mat4>>,
     lighting: Arc<Lighting>,
     player_view: Option<ResolvedPlayerView>,
@@ -555,12 +556,17 @@ impl HierarchyDraw {
             matrices: Arc::new(matrices),
             lighting: Arc::new(lighting),
             player_view,
+            reflection_probes: Vec::new(),
             has_attached_lights: false,
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
             lod_rows: MeshLodRows::default(),
             foliage_rows: FoliageRows::default(),
         }
+    }
+
+    pub fn reflection_probes(&self) -> &[crate::ResolvedReflectionProbe] {
+        &self.reflection_probes
     }
 
     pub fn attached_lighting(&self) -> Option<&Lighting> {
@@ -609,6 +615,7 @@ impl HierarchyDraw {
             matrices: Arc::new(matrices),
             lighting,
             player_view,
+            reflection_probes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
@@ -631,6 +638,7 @@ impl HierarchyDraw {
             matrices: Arc::new(matrices),
             lighting,
             player_view,
+            reflection_probes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(skin_matrices),
             skin_ranges: Arc::new(skin_ranges),
@@ -764,6 +772,7 @@ pub struct ComponentDrawPlan {
     foliage_rows: FoliageRows,
     skin_bindings: Vec<SkinBinding>,
     light_owners: Vec<LightOwner>,
+    probe_owners: Vec<(usize, usize, bool)>,
     cameras: BTreeMap<String, RuntimeCamera>,
     chase_cameras: Vec<PlannedChaseCamera>,
     active_camera: ActiveSelection,
@@ -857,6 +866,24 @@ fn chase_target_index(id: &str, index: Option<usize>) -> Result<usize, SceneErro
 }
 
 impl ComponentDrawPlan {
+    fn attach_probes(
+        &self,
+        mut draw: HierarchyDraw,
+        scene: &ComponentScene,
+        world: &[DMat4],
+        enabled: Option<&[bool]>,
+    ) -> HierarchyDraw {
+        for &(owner, slot, initially_enabled) in &self.probe_owners {
+            let part = &scene.objects[owner].components[slot];
+            if let Component::ReflectionProbe(probe) = &part.kind {
+                if enabled.map_or(initially_enabled, |flags| flags[owner]) {
+                    draw.reflection_probes
+                        .extend(probe.resolve(&part.id, world[owner]));
+                }
+            }
+        }
+        draw
+    }
     pub fn new(
         scene: &ComponentScene,
         hierarchy: &ObjectHierarchy,
@@ -883,6 +910,7 @@ impl ComponentDrawPlan {
         let mut lod_rows = Vec::new();
         let mut skin_bindings = Vec::new();
         let mut light_owners = Vec::new();
+        let mut probe_owners = Vec::new();
         let mut lights = BTreeMap::new();
         let mut point_lights = 0;
         let mut directional_lights = 0;
@@ -893,7 +921,10 @@ impl ComponentDrawPlan {
         let mut generated = BTreeMap::new();
         let mut foliage_groups = Vec::new();
         for (index, object) in scene.objects.iter().enumerate() {
-            for component in &object.components {
+            for (slot, component) in object.components.iter().enumerate() {
+                if component.enabled && matches!(component.kind, Component::ReflectionProbe(_)) {
+                    probe_owners.push((index, slot, hierarchy.effectively_enabled[index]));
+                }
                 if let Component::Camera { view, output, .. } = &component.kind {
                     has_camera_outputs |= output.is_some();
                     let camera = match view {
@@ -1036,6 +1067,7 @@ impl ComponentDrawPlan {
                     }
                     // Water is the built-in Plane at its size with its own
                     // lit, blended material; the waves are in its shading.
+                    Component::ReflectionProbe(_) => {}
                     Component::Water(water) => {
                         let mut draw =
                             Object::procedural(object.id.clone(), Some(object.name.clone()), None);
@@ -1184,6 +1216,7 @@ impl ComponentDrawPlan {
             foliage_rows: FoliageRows::new(foliage_rows),
             skin_bindings,
             light_owners,
+            probe_owners,
             cameras,
             chase_cameras,
             active_camera,
@@ -1530,14 +1563,19 @@ impl ComponentDrawPlan {
         self.frame_camera_outputs(
             SceneDrawFrame::component_frame(
                 draw_scene,
-                Arc::new(HierarchyDraw::from_component_frame_with_skins(
-                    matrices,
-                    skin_matrices,
-                    skin_ranges,
-                    Arc::new(lighting),
-                    player_view,
-                    lod_rows,
-                    foliage_rows,
+                Arc::new(self.attach_probes(
+                    HierarchyDraw::from_component_frame_with_skins(
+                        matrices,
+                        skin_matrices,
+                        skin_ranges,
+                        Arc::new(lighting),
+                        player_view,
+                        lod_rows,
+                        foliage_rows,
+                    ),
+                    scene,
+                    world,
+                    Some(effective),
                 )),
                 transform_camera,
             )
@@ -1617,14 +1655,19 @@ impl ComponentDrawPlan {
         self.frame_camera_outputs(
             SceneDrawFrame::component_frame(
                 Arc::clone(&self.base_scene),
-                Arc::new(HierarchyDraw::from_component_frame_with_skins(
-                    matrices,
-                    skin_matrices,
-                    skin_ranges,
-                    Arc::new(lighting),
-                    player_view,
-                    self.lod_rows.clone(),
-                    self.foliage_rows.clone(),
+                Arc::new(self.attach_probes(
+                    HierarchyDraw::from_component_frame_with_skins(
+                        matrices,
+                        skin_matrices,
+                        skin_ranges,
+                        Arc::new(lighting),
+                        player_view,
+                        self.lod_rows.clone(),
+                        self.foliage_rows.clone(),
+                    ),
+                    scene,
+                    world,
+                    None,
                 )),
                 transform_camera,
             )

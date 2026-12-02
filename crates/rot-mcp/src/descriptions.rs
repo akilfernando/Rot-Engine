@@ -45,6 +45,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("material_inspect", "List materials, authored graphs, texture sources, users and display settings. Pass graph_material_id to page nodes. pending_material summarizes an open human edit."),
     ("scene_material_set", "Set a shared material, its material_graph or WGSL. assign_object_id assigns a new material. component_id selects an exact Mesh Renderer."),
     ("scene_material_assign", "Assign or clear a material on an object or specific Mesh Renderer component_id."),
+    ("scene_reflection_probe_bake", "Bake a Reflection Probe from the authored scene. Publishes a content-addressed HDR and assigns it in one Undo. Requires exact scene and asset guards."),
     ("scene_material_copy", "Copy one material into a new ID and assign it to assign_object_id and component_id in one Undo (Make Unique)."),
     ("scene_display_set", "Edit Scene Display and screen color."),
     ("viewport_inspect", "Inspect Scene or Game. Defaults to the last focused visible view."),
@@ -84,4 +85,5 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("player_view_inspect", "Read the game camera mode, effective pose and framing at 4:3 and 16:9."),
     ("scene_player_view_set", "Set the game camera (null clears), update a fixed view/component_id, activate an existing camera, or capture the painted orthographic Scene view."),
     ("scene_animation_set", "Edit clip, speed or trigger, or control component_id animation preview."),
+    ("scene_timeline_shot_inspect", "Evaluate a Timeline's directed Camera at the supplied seconds. Read the source and target Camera IDs, blend weight and pose without changing the scene or Play."),
 ];

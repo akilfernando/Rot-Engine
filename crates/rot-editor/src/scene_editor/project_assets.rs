@@ -4,7 +4,8 @@ use crate::behavior_files::LaunchSpec;
 use crate::platform::watcher::{wake_channel, AssetWatcher, WakeReceiver, WakeSender};
 use eframe::egui::Context;
 #[cfg(target_os = "linux")]
-use rot_assets::{AssetKind, AssetStatus, MATERIAL_EXTENSION};
+use rot_assets::MATERIAL_EXTENSION;
+use rot_assets::{AssetKind, AssetStatus};
 use rot_assets::{AssetStore, MaterialFile, PrefabFile, ProjectFileIssue};
 #[cfg(target_os = "linux")]
 use rustix::fd::OwnedFd;
@@ -179,6 +180,15 @@ pub(super) struct VisualScriptWrite {
 
 pub(super) type VisualScriptResult = Result<(u64, String), (String, String)>;
 
+pub(super) struct PublishedReflection {
+    pub(super) id: String,
+    pub(super) source: String,
+    pub(super) digest: String,
+    pub(super) catalog: rot_assets::AssetStateIdentity,
+}
+
+type ReflectionResult = Result<PublishedReflection, (&'static str, String)>;
+
 enum Job {
     Refresh,
     #[cfg(target_os = "linux")]
@@ -187,6 +197,11 @@ enum Job {
     FileAction(FileJob),
     AssetWrite(Box<AssetJob>),
     VisualScriptWrite(VisualScriptWrite, SyncSender<VisualScriptResult>),
+    PublishReflection {
+        bytes: Vec<u8>,
+        catalog: rot_assets::AssetStateIdentity,
+        reply: SyncSender<ReflectionResult>,
+    },
 }
 
 pub(super) struct ProjectAssets {
@@ -296,6 +311,20 @@ impl ProjectAssets {
         Ok(reply)
     }
 
+    pub(super) fn publish_reflection(
+        &self,
+        bytes: Vec<u8>,
+        catalog: rot_assets::AssetStateIdentity,
+    ) -> Result<Receiver<ReflectionResult>, String> {
+        let (reply, receiver) = mpsc::sync_channel(1);
+        self.submit(Job::PublishReflection {
+            bytes,
+            catalog,
+            reply,
+        })?;
+        Ok(receiver)
+    }
+
     fn submit(&self, job: Job) -> Result<(), String> {
         self.jobs.try_send(job).map_err(|error| match error {
             mpsc::TrySendError::Full(_) => "Another asset operation is waiting.",
@@ -401,6 +430,7 @@ fn run(
         let mut import = None;
         let mut asset_write = None;
         let mut visual_script_write = None;
+        let mut reflection_write = None;
         let mut reimport = None;
         #[cfg(target_os = "linux")]
         let mut moved = None;
@@ -516,6 +546,32 @@ fn run(
                 }
                 visual_script_write = Some((result, job, outcome));
             }
+            Ok(Job::PublishReflection {
+                bytes,
+                catalog,
+                reply,
+            }) => {
+                // A queued disk event may have arrived while the GPU was busy.
+                // Reconcile it before trusting the pinned accepted inputs.
+                if !paths.is_empty() {
+                    store.reconcile_project_files_with_reimport(&paths, None, active);
+                }
+                let outcome = if store.matches_identity(&catalog) {
+                    store
+                        .publish_probe_panorama(&bytes, active)
+                        .map_err(|error| ("asset_error", error.to_string()))
+                } else {
+                    Err((
+                        "stale_asset_revision",
+                        "Project assets changed during the bake. Bake again.".into(),
+                    ))
+                };
+                if let Ok(source) = &outcome {
+                    paths.clear();
+                    paths.insert(PathBuf::from(&source.source));
+                }
+                reflection_write = Some((reply, outcome));
+            }
             Ok(Job::AssetWrite(job)) => {
                 let outcome = finish_asset_write(
                     &mut store,
@@ -530,11 +586,10 @@ fn run(
             }
             Err(_) => {}
         }
-        #[cfg(target_os = "linux")]
         let operation_pending =
-            import.is_some() || asset_write.is_some() || visual_script_write.is_some();
-        #[cfg(windows)]
-        let operation_pending = asset_write.is_some() || visual_script_write.is_some();
+            asset_write.is_some() || visual_script_write.is_some() || reflection_write.is_some();
+        #[cfg(target_os = "linux")]
+        let operation_pending = operation_pending || import.is_some();
         if paths.is_empty() && delivered.is_some() && warning.is_none() && !operation_pending {
             let Some(changed) = watcher.wait(wake).map_err(|err| err.to_string())? else {
                 break;
@@ -693,6 +748,34 @@ fn run(
                 }
             });
             let _ = result.try_send(outcome);
+            _context.request_repaint();
+        }
+        if let Some((reply, outcome)) = reflection_write {
+            let outcome = outcome.and_then(|baked| {
+                let asset = store
+                    .infos()
+                    .find(|info| {
+                        info.kind == AssetKind::Texture
+                            && info.status == AssetStatus::Ready
+                            && info.source == baked.source
+                            && info.hash.as_deref() == Some(baked.digest.as_str())
+                            && store.texture(&info.id).is_some()
+                    })
+                    .ok_or_else(|| {
+                        (
+                            "asset_error",
+                            "Assets could not confirm the baked HDR. Check the import status."
+                                .into(),
+                        )
+                    })?;
+                Ok(PublishedReflection {
+                    id: asset.id.clone(),
+                    source: baked.source,
+                    digest: baked.digest,
+                    catalog: store.state_identity(),
+                })
+            });
+            let _ = reply.try_send(outcome);
             _context.request_repaint();
         }
         if let Some((result, outcome)) = asset_write {

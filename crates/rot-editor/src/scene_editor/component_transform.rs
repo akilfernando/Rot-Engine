@@ -342,10 +342,10 @@ impl InspectorScrub {
         if self.preview.set_sampled_rows(draws, lights).is_err() {
             return false;
         }
-        if self.preview.has_skinning()
+        if self.preview.tracks_world_transforms()
             && self
                 .preview
-                .update_skin_worlds(self.roots.iter().flat_map(|root| {
+                .update_object_worlds(self.roots.iter().flat_map(|root| {
                     root.nodes
                         .iter()
                         .map(|node| (node.object_index, node.world))
@@ -1268,9 +1268,9 @@ impl TransformRoot {
             {
                 return false;
             }
-            if preview.has_skinning()
+            if preview.tracks_world_transforms()
                 && preview
-                    .translate_skin_worlds(&self.object_translations, displacement)
+                    .translate_object_worlds(&self.object_translations, displacement)
                     .is_err()
             {
                 return false;
@@ -1313,9 +1313,9 @@ impl TransformRoot {
             if preview.set_transformed_rows(draws, lights).is_err() {
                 return false;
             }
-            if preview.has_skinning()
+            if preview.tracks_world_transforms()
                 && preview
-                    .update_skin_worlds(
+                    .update_object_worlds(
                         self.nodes
                             .iter()
                             .map(|node| (node.object_index, node.world)),

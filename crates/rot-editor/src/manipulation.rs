@@ -366,6 +366,7 @@ impl Clipboard {
             screen_color: None,
             player_view: None,
             animations: Default::default(),
+            reflection_probes: Vec::new(),
             id: "clipboard".into(),
             revision: 0,
             objects: self.objects.clone(),

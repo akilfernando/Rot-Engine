@@ -12,6 +12,9 @@ use rot_scene::{Primitive, SceneError, Transform, TransformRequest};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+#[path = "component_timeline_mcp.rs"]
+mod timeline_mcp;
+
 fn history_edit_label(op: &str) -> Text {
     match op {
         "scene_transform" | "scene_transform_many" | "scene_copy_local_transform" => {
@@ -294,6 +297,9 @@ impl ComponentWorkspace {
         let invalid = || ("invalid_arguments", "Check the tool arguments.".into());
         let map = args.as_object().ok_or_else(invalid)?;
         let revision = self.session.revision();
+        if op == "scene_timeline_shot_inspect" {
+            return timeline_mcp::inspect(self.session.scene(), token, revision, args);
+        }
         if op == "behavior_inspect" {
             if args["kind"].as_str() != Some("actions") {
                 return Err((
@@ -2471,6 +2477,26 @@ impl ComponentWorkspace {
                     ));
                 }
             }
+            for panorama in
+                super::super::component_reflection_probe::changed_panoramas(before, object)
+            {
+                self.require_component_asset_revision(asset_revision)?;
+                if self
+                    .assets
+                    .as_ref()
+                    .and_then(|assets| {
+                        super::super::component_reflection_probe::ready_panorama(assets, panorama)
+                    })
+                    .is_none()
+                {
+                    return Err((
+                        "panorama_unavailable",
+                        format!(
+                            "HDR panorama {panorama} is unavailable. Import an HDR or bake again."
+                        ),
+                    ));
+                }
+            }
             let mut cues = super::component_sound::changed_cues(before, object).peekable();
             let mut animations = component_animation::changed_bindings(before, object).peekable();
             if self.changes_textured_binding(before, object)
@@ -2580,6 +2606,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::CharacterController { .. } => "character_controller",
         Component::Camera { .. } => "camera",
         Component::Light { .. } => "light",
+        Component::ReflectionProbe(_) => "reflection_probe",
         Component::Animator { .. } => "animator",
         Component::Skin { .. } => "skin",
         Component::AudioSource(_) => "audio_source",

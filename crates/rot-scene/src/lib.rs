@@ -46,9 +46,9 @@ mod imported;
 pub use imported::ImportedPlacement;
 mod draw_frame;
 pub use draw_frame::{
-    chase_sample, draw_matrix, ActiveCamera, CameraBlend, ChaseCameraSample, ComponentDrawPlan,
-    HierarchyDraw, LightRuntimeOverride, MeshLodRows, MeshRuntimeOverride, PlannedChaseCamera,
-    RuntimeVisualOverrides, SceneDrawFrame,
+    chase_sample, draw_matrix, raise_camera_priorities, ActiveCamera, CameraBlend,
+    ChaseCameraSample, ComponentDrawPlan, HierarchyDraw, LightRuntimeOverride, MeshLodRows,
+    MeshRuntimeOverride, PlannedChaseCamera, RuntimeVisualOverrides, SceneDrawFrame,
 };
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
@@ -80,6 +80,7 @@ pub mod particles;
 pub mod sprite;
 pub mod tilemap;
 pub mod timeline;
+pub mod timeline_preview;
 pub mod water;
 pub use animation::{
     apply_blended_motion_poses, apply_blended_poses, apply_layered_motion_poses, AnimationBinding,
@@ -109,8 +110,10 @@ pub use collider::{
     DEFAULT_COLLIDER_FRICTION,
 };
 pub use lighting::*;
+mod reflection_probe;
 pub use lighting_authoring::LightingEdit;
 pub use primitives::{builtin_cube, builtin_mesh};
+pub use reflection_probe::{ReflectionProbe, ResolvedReflectionProbe};
 pub use surface::{
     AntiAliasing, BackgroundColor, BloomSettings, ColorGradingSettings, DisplayProfile, Fog,
     FogMode, MaterialResponse, PostProcess, Sky, SkyImage, SsaoSettings, Tonemapper,
@@ -591,6 +594,9 @@ pub struct Scene {
     /// HDR panorama that replaces the sky colors, carried like `sky`.
     #[serde(skip)]
     pub sky_image: Option<SkyImage>,
+    /// Authored component probes projected for the editor and code-first rendering.
+    #[serde(skip)]
+    pub reflection_probes: Vec<ResolvedReflectionProbe>,
     /// Scene-wide atmospheric distance and height fog carried by a runtime projection.
     #[serde(skip)]
     pub fog: Option<Fog>,
@@ -619,6 +625,7 @@ impl Scene {
             background: None,
             sky: None,
             sky_image: None,
+            reflection_probes: Vec::new(),
             fog: None,
             post_process: None,
             screen_color: None,
@@ -646,6 +653,7 @@ impl Scene {
             background: None,
             sky: None,
             sky_image: None,
+            reflection_probes: Vec::new(),
             fog: None,
             post_process: None,
             screen_color: None,
@@ -1574,6 +1582,7 @@ impl From<LegacyDocument> for Document {
                 background: None,
                 sky: None,
                 sky_image: None,
+                reflection_probes: Vec::new(),
                 fog: None,
                 post_process: None,
                 screen_color: None,
@@ -1672,6 +1681,7 @@ impl From<V2Document> for Document {
                 background: None,
                 sky: None,
                 sky_image: None,
+                reflection_probes: Vec::new(),
                 fog: None,
                 post_process: None,
                 screen_color: None,

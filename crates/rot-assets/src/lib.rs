@@ -30,6 +30,7 @@ use audio::SOUND_CACHE_VERSION;
 mod glb;
 mod glb_catalog;
 mod mutations;
+mod probe_panorama;
 mod project_files;
 pub use audio::{
     decode_sound, decode_sound_source, decode_wav, inspect_sound, sound_extension, AudioClip,
@@ -41,6 +42,7 @@ pub use glb::{
     ModelMaterial, ModelNode, ModelOrthographicCamera, ModelPerspectiveCamera, ModelSkin,
     MAX_CLIP_BYTES, MAX_GLB_SOURCE_BYTES, MAX_MODEL_CLIPS,
 };
+pub use probe_panorama::ProbePanoramaSource;
 #[doc(hidden)]
 pub mod fixtures;
 mod terrain;

@@ -545,9 +545,9 @@ impl AnimationPreview {
         self.projection
             .set_sampled_rows(draws, lights)
             .map_err(|error| ("preview_unavailable", error.to_string()))?;
-        if self.projection.has_skinning() {
+        if self.projection.tracks_world_transforms() {
             self.projection
-                .update_skin_worlds(
+                .update_object_worlds(
                     self.nodes
                         .iter()
                         .map(|node| (node.object_index, node.world)),
@@ -584,6 +584,7 @@ impl AnimationPreview {
 }
 
 pub(in crate::scene_editor) enum PreviewEdit {
+    OpenSequencer(String),
     Start(String),
     Seek(String, f64),
     Step(String, PreviewKey),
@@ -1041,6 +1042,10 @@ impl ComponentWorkspace {
 
     pub(super) fn apply_animation_preview_ui(&mut self, owner: &str, edit: PreviewEdit) {
         let result = match edit {
+            PreviewEdit::OpenSequencer(component) => {
+                self.open_sequencer(owner, &component);
+                return;
+            }
             PreviewEdit::Start(component) => {
                 let result = self.seek_animation_preview(owner, &component, 0.0);
                 if let Some(preview) = self.animation_preview.as_ref().filter(|_| result.is_ok()) {

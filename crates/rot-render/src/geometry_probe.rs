@@ -189,6 +189,7 @@ fn verify_case(
         skin_matrices: Vec::new(),
         sky: None,
         sky_image: None,
+        reflection_probes: Default::default(),
         fog: None,
         post_process: None,
         shading_mode: ShadingMode::Lit,
