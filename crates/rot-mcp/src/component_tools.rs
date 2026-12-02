@@ -49,6 +49,7 @@ fn animator_state_machine_schema() -> Value {
                 object_schema(json!({"type":{"enum":["bool","float","int","trigger"]},
                     "default":{"type":["boolean","number"]}}),vec!["type"])},
             "transitions":{"type":"array","maxItems":MAX_ANIMATOR_TRANSITIONS,"items":{"type":"object"}},
+            "layers":rot_scene::component_catalog::animator_layers_schema(),
         }),
         vec!["entry_state", "states"],
     );
@@ -590,6 +591,79 @@ mod tests {
             }}]
         });
         assert!(valid("scene_components_edit", &request));
+    }
+
+    #[test]
+    fn animator_layers_are_discoverable_and_typed() {
+        let mut server = super::super::tests::ready();
+        let describe = |server: &mut _, name: &str| {
+            super::super::tool_catalog::handle(
+                server,
+                &json!({"action":"describe","name":name}),
+                &mut |_, _| panic!("describing a tool should not call the editor"),
+            )
+        };
+        let edit = describe(&mut server, "scene_components_edit");
+        let variants = edit["result"]["inputSchema"]["properties"]["edits"]["items"]["oneOf"]
+            .as_array()
+            .unwrap();
+        let replace = variants
+            .iter()
+            .find(|variant| variant["properties"]["operation"]["enum"] == json!(["add", "replace"]))
+            .unwrap();
+        let layers = &replace["properties"]["component"]["properties"]["state_machine"]
+            ["properties"]["layers"];
+        assert_eq!(layers["maxItems"], rot_scene::MAX_ANIMATOR_LAYERS);
+        let item = &layers["items"];
+        assert_eq!(
+            item["required"],
+            json!(["name", "clip", "mask_root", "weight"])
+        );
+        assert_eq!(item["additionalProperties"], false);
+        assert_eq!(item["properties"]["weight"]["minimum"], 0);
+        assert_eq!(item["properties"]["weight"]["maximum"], 1);
+        assert_eq!(
+            item["properties"]["weight_parameter"]["anyOf"][0]["type"],
+            "string"
+        );
+        let topic = describe(&mut server, "topic:components");
+        assert_eq!(
+            topic["result"]["components"]["animator"]["state_machine"]["layers"],
+            *layers
+        );
+
+        let mut request = json!({
+            "expected_session_token":"session","expected_revision":"1","expected_asset_revision":"2",
+            "edits":[{"operation":"replace","object_id":"rig","component":{
+                "type":"animator","id":"animator","enabled":true,
+                "binding":{"clip":"run","looping":true,"targets":{"Rig/Shoulder":"shoulder"}},
+                "state_machine":{
+                    "entry_state":"Run",
+                    "parameters":{"wave":{"type":"float"}},
+                    "states":[{"name":"Run","clip":"run"}],
+                    "layers":[{"name":"Wave","clip":"wave","mask_root":"Rig/Shoulder",
+                        "weight":0.5,"weight_parameter":"wave"}]
+                }
+            }}]
+        });
+        let check = |request: &Value| valid("scene_components_edit", request);
+        assert!(check(&request));
+        let layer = "/edits/0/component/state_machine/layers/0";
+        let mut shape = request.pointer(layer).unwrap().clone();
+        for (key, value) in [
+            ("weight", json!("0.5")),
+            ("mask_root", json!(42)),
+            ("weight_parameter", json!(true)),
+            ("mask", json!("Rig/Shoulder")),
+        ] {
+            let mut malformed = shape.clone();
+            malformed[key] = value;
+            *request.pointer_mut(layer).unwrap() = malformed;
+            assert!(!check(&request), "{key}");
+        }
+        shape.as_object_mut().unwrap().remove("weight");
+        *request.pointer_mut(layer).unwrap() = shape;
+        assert!(!check(&request));
     }
 
     #[test]

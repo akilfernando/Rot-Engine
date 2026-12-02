@@ -576,6 +576,7 @@ fn animator_threshold_keeps_order_and_escape_discards_input() {
                         speed: 1.0,
                     }],
                     transitions: Vec::new(),
+                    layers: Vec::new(),
                 }),
             },
         });
@@ -610,6 +611,111 @@ fn animator_threshold_keeps_order_and_escape_discards_input() {
             ("run", 2.0)
         );
     });
+}
+
+#[test]
+fn animator_layers_share_keyboard_history_and_scene_save() {
+    use rot_scene::{AnimatorLayer, AnimatorParam, AnimatorState, AnimatorStateMachine};
+
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("animator-layers-ui-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    let mut rig = Rig::in_dir(dir, |scene| {
+        let owner = scene.objects[0].id.clone();
+        let child = scene.objects[1].id.clone();
+        scene.objects[1].parent = Some(owner);
+        scene.objects[0].components.push(ComponentInstance {
+            id: "tested-component".into(),
+            enabled: true,
+            kind: Component::Animator {
+                binding: AnimationBinding {
+                    clip: "run".into(),
+                    looping: true,
+                    targets: [("Root/Shoulder".into(), child)].into(),
+                },
+                start_playback: AnimatorStart::default(),
+                playback_speed: 1.0,
+                state_machine: Some(AnimatorStateMachine {
+                    entry_state: "Run".into(),
+                    parameters: [("gesture".into(), AnimatorParam::Float { default: 1.0 })].into(),
+                    states: vec![AnimatorState {
+                        name: "Run".into(),
+                        clip: "run".into(),
+                        blend: None,
+                        events: Vec::new(),
+                        looping: true,
+                        speed: 1.0,
+                    }],
+                    transitions: Vec::new(),
+                    layers: ["Wave", "Point"]
+                        .into_iter()
+                        .map(|name| AnimatorLayer {
+                            name: name.into(),
+                            clip: "gesture".into(),
+                            mask_root: "Root/Shoulder".into(),
+                            weight: 1.0,
+                            weight_parameter: Some("gesture".into()),
+                        })
+                        .collect(),
+                }),
+            },
+        });
+    });
+    let layers = |scene: &ComponentScene| {
+        let Component::Animator {
+            state_machine: Some(machine),
+            ..
+        } = &scene.objects[0].components[0].kind
+        else {
+            panic!("missing state machine");
+        };
+        machine.layers.clone()
+    };
+    let before = rig.editor.session.scene().clone();
+    rig.type_in(Text::AnimatorLayerWeight, "0.5");
+    rig.key(egui::Key::Escape);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene(), &before);
+    assert_eq!(rig.editor.session.revision(), 0);
+
+    rig.type_in(Text::AnimatorLayerWeight, "0.5");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.revision(), 1);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::AnimatorLayerWeight.plain())
+    );
+    let weighted = rig.editor.session.scene().clone();
+    assert_eq!(layers(&weighted)[1].weight, 0.5);
+    let up = component_field::test_field(&rig.ctx, Text::AnimatorLayerMoveUp).unwrap();
+    rig.ctx.memory_mut(|memory| memory.request_focus(up));
+    rig.frame(vec![]);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let ordered = rig.editor.session.scene().clone();
+    assert_eq!(rig.editor.session.revision(), 2);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::AnimatorLayerMoveUp.plain())
+    );
+    assert_eq!(layers(&ordered)[0].name, "Point");
+    assert_eq!(layers(&ordered)[0].weight, 0.5);
+    assert!(rig.editor.save());
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        &ordered
+    );
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &weighted);
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+    rig.editor.command(Action::Redo);
+    rig.editor.command(Action::Redo);
+    assert_eq!(rig.editor.session.scene(), &ordered);
 }
 
 #[test]

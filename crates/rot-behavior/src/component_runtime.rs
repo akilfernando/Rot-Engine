@@ -3844,6 +3844,7 @@ impl Engine {
                             st.started = true;
                             st.current_state = sm.entry_state;
                             st.state_time = 0.0;
+                            st.layer_time = 0.0;
                             st.blend = None;
                         } else if st.started {
                             animator::step_state_machine(

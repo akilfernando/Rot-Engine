@@ -6,13 +6,24 @@ use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::{AnimatorBlendChild, AnimatorBlendTree, AnimatorEvent, AnimatorState};
 
-type ClipChoice = (String, String, f32);
+pub(super) type ClipChoice = (String, String, f32);
 
 pub(super) fn picker(
     ui: &mut egui::Ui,
     salt: &str,
     label: Text,
     current: &str,
+    draw: impl FnOnce(&mut egui::Ui) -> bool,
+) {
+    picker_with_hint(ui, salt, label, current, None, draw);
+}
+
+pub(super) fn picker_with_hint(
+    ui: &mut egui::Ui,
+    salt: &str,
+    label: Text,
+    current: &str,
+    hint: Option<Text>,
     draw: impl FnOnce(&mut egui::Ui) -> bool,
 ) {
     ui_kit::property_row_with_label(ui, label.plain(), |ui, label| {
@@ -23,7 +34,15 @@ pub(super) fn picker(
             .width(ui.available_width())
             .show_ui(ui, draw);
         focus.restore(ui, &response.response, response.inner.unwrap_or(false));
-        response.response.labelled_by(label).on_hover_text(current);
+        let response = response.response.labelled_by(label);
+        if let Some(hint) = hint {
+            response.on_hover_ui(|ui| {
+                ui.label(current);
+                ui.label(hint.plain());
+            });
+        } else {
+            response.on_hover_text(current);
+        }
     });
 }
 
@@ -43,7 +62,11 @@ fn clip_name<'a>(clips: &'a [ClipChoice], id: &'a str) -> &'a str {
         .map_or(id, |(name, _, _)| name)
 }
 
-fn clip_picker<'a>(ui: &mut egui::Ui, id: &str, clips: &'a [ClipChoice]) -> Option<&'a str> {
+pub(super) fn clip_picker<'a>(
+    ui: &mut egui::Ui,
+    id: &str,
+    clips: &'a [ClipChoice],
+) -> Option<&'a str> {
     let current = clips
         .iter()
         .find(|(_, clip, _)| clip == id)

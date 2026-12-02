@@ -81,12 +81,13 @@ pub mod tilemap;
 pub mod timeline;
 pub mod water;
 pub use animation::{
-    apply_blended_motion_poses, apply_blended_poses, AnimationBinding, AnimatorBlendChild,
-    AnimatorBlendTree, AnimatorCondition, AnimatorEvent, AnimatorParam, AnimatorState,
-    AnimatorStateMachine, AnimatorTransition, BlendedPoseScratch, Clip, ClipInterpolation,
-    ClipProperty, ClipTrack, MotionPoseSample, PoseSample, MAX_ANIMATIONS, MAX_ANIMATION_TARGETS,
-    MAX_ANIMATOR_NAME_LEN, MAX_ANIMATOR_PARAMS, MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS,
-    MAX_CLIP_BYTES, MAX_TRANSITION_CONDITIONS, MAX_TRANSITION_DURATION_SECS,
+    apply_blended_motion_poses, apply_blended_poses, apply_layered_motion_poses, AnimationBinding,
+    AnimatorBlendChild, AnimatorBlendTree, AnimatorCondition, AnimatorEvent, AnimatorLayer,
+    AnimatorParam, AnimatorState, AnimatorStateMachine, AnimatorTransition, BlendedPoseScratch,
+    Clip, ClipInterpolation, ClipProperty, ClipTrack, MotionPoseSample, PoseSample, MAX_ANIMATIONS,
+    MAX_ANIMATION_TARGETS, MAX_ANIMATOR_LAYERS, MAX_ANIMATOR_NAME_LEN, MAX_ANIMATOR_PARAMS,
+    MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS, MAX_CLIP_BYTES, MAX_TRANSITION_CONDITIONS,
+    MAX_TRANSITION_DURATION_SECS,
 };
 pub use material_asset::{
     MaterialSource, MAX_SHADER_PARAMETER_NAME_BYTES, MAX_SHADER_PARAMETER_VALUES,
