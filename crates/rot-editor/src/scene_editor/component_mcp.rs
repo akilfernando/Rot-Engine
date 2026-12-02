@@ -3504,7 +3504,8 @@ mod tests {
         };
         let edited = replace(
             &mut editor,
-            json!({"size":[2, 3], "color":[1, 0.5, 0.5, 0.8], "flip_x":true}),
+            json!({"size":[2, 3], "color":[1, 0.5, 0.5, 0.8], "flip_x":true, "columns":4,
+                "rows":2, "frame":5, "sorting_order":3, "animation":{"fps":8, "last":6}}),
         );
         assert_eq!(edited["ok"], true, "{edited}");
         let component = stored(&mut editor);
@@ -3513,12 +3514,24 @@ mod tests {
             (&json!("sprite_renderer"), &json!([2.0, 3.0]), &json!(true)),
             "{component}"
         );
+        assert_eq!(
+            [&component["frame"], &component["sorting_order"]],
+            [&json!(5), &json!(3)]
+        );
+        let animation = &component["animation"];
+        assert_eq!(
+            [&animation["last"], &animation["looping"]],
+            [&json!(6), &json!(true)]
+        );
         let revision = editor.session.revision();
         for invalid in [
             json!({"size":[0, 1]}),
             json!({"color":[2, 0, 0, 1]}),
             json!({"texture":"bad id"}),
             json!({"order":3}),
+            json!({"columns":2, "rows":2, "frame":4}),
+            json!({"sorting_order":40000}),
+            json!({"animation":{"fps":0}}),
         ] {
             let refused = replace(&mut editor, invalid.clone());
             assert_eq!(refused["ok"], false, "{invalid}: {refused}");
