@@ -381,7 +381,7 @@ impl ComponentWorkspace {
         let Some(mut editor) = self.visual_script.take() else {
             return;
         };
-        if !editor.saving && editor.save_error.is_none() {
+        if !editor.saving {
             editor.apply_history_shortcut(&self.workspace, ctx);
         }
         match editor.show(ctx) {

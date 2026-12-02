@@ -348,14 +348,19 @@ fn shutter_puzzle_sensor_lifts_the_three_shutters_in_order() {
     .unwrap();
     assert!(!text.contains("on_update"));
     assert_eq!(text.matches("host.find_all_with_tag").count(), 1);
-    scene.script_files.insert(
-        source.clone(),
-        ScriptFile {
-            asset_id: source,
-            path: "Assets/Shutters.vscript".into(),
-            text,
-        },
-    );
+    scene
+        .bake_script_assets(
+            [(
+                source.clone(),
+                ScriptFile {
+                    asset_id: source,
+                    path: "Assets/Shutters.vscript".into(),
+                    text,
+                },
+            )]
+            .into(),
+        )
+        .unwrap();
     let mut engine = Engine::new(Limits::default()).unwrap();
     let mut runtime = engine.reset_component(&scene, 0).unwrap();
     let order = ["shutter-left", "shutter-middle", "shutter-right"];
