@@ -9,6 +9,7 @@ pub const MAX_ANIMATIONS: usize = 16_384;
 pub const MAX_ANIMATION_TARGETS: usize = 1_024;
 pub const MAX_CLIP_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_ANIMATOR_STATES: usize = 256;
+pub const MAX_ANIMATOR_LAYERS: usize = 32;
 pub const MAX_ANIMATOR_PARAMS: usize = 256;
 pub const MAX_ANIMATOR_TRANSITIONS: usize = 2_048;
 pub const MAX_TRANSITION_CONDITIONS: usize = 8;
@@ -402,6 +403,36 @@ impl PoseTrs {
         }
     }
 
+    fn override_track(&mut self, track: &ClipTrack, time: f32, weight: f64) {
+        let value = track.sample(time);
+        let blend = |current: &mut [f64; 3]| {
+            let target = [value[0], value[1], value[2]];
+            *current = if weight == 1.0 {
+                target
+            } else {
+                std::array::from_fn(|i| current[i] + (target[i] - current[i]) * weight)
+            };
+        };
+        match track.property {
+            ClipProperty::Translation => blend(&mut self.translation),
+            ClipProperty::Scale => blend(&mut self.scale),
+            ClipProperty::Rotation => {
+                let target = DQuat::from_array(value).normalize();
+                if weight == 1.0 {
+                    self.rotation = target;
+                } else {
+                    let origin = self.rotation.normalize();
+                    let target = if origin.dot(target) < 0.0 {
+                        -target
+                    } else {
+                        target
+                    };
+                    self.rotation = origin.slerp(target, weight).normalize();
+                }
+            }
+        }
+    }
+
     fn write_to_transform(self, out: &mut crate::Transform) -> Result<(), SceneError> {
         let (z, y, x) = self.rotation.normalize().to_euler(EulerRot::ZYX);
         out.translation = [
@@ -481,6 +512,32 @@ pub fn apply_blended_motion_poses(
     scratch: &mut BlendedPoseScratch,
     out: &mut [crate::Transform],
 ) -> Result<(), SceneError> {
+    apply_layered_motion_poses(
+        authored,
+        touched_objects,
+        object_to_local,
+        from,
+        to,
+        alpha,
+        std::iter::empty(),
+        scratch,
+        out,
+    )
+}
+
+/// Sample the base motions and then override individual keyed channels in layer order.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_layered_motion_poses<'a>(
+    authored: &[crate::Transform],
+    touched_objects: &[usize],
+    object_to_local: &HashMap<usize, usize>,
+    from: Option<MotionPoseSample<'_>>,
+    to: MotionPoseSample<'_>,
+    alpha: f64,
+    layers: impl IntoIterator<Item = (PoseSample<'a>, f64)>,
+    scratch: &mut BlendedPoseScratch,
+    out: &mut [crate::Transform],
+) -> Result<(), SceneError> {
     let sample_clip = |sample: PoseSample<'_>, poses: &mut Vec<PoseTrs>| {
         poses.clear();
         poses.extend(
@@ -515,6 +572,15 @@ pub fn apply_blended_motion_poses(
             sample_motion(from, &mut scratch.from, &mut scratch.child);
             for (to, &from) in scratch.to.iter_mut().zip(&scratch.from) {
                 *to = from.blend(*to, alpha);
+            }
+        }
+    }
+    for (sample, weight) in layers {
+        let time = sample.clip.local_time(sample.seconds, sample.looping);
+        for &(track_index, object_index) in sample.tracks {
+            if let Some(&local_index) = object_to_local.get(&object_index) {
+                let track = &sample.clip.tracks[track_index];
+                scratch.to[local_index].override_track(track, time, weight);
             }
         }
     }
@@ -671,6 +737,19 @@ pub struct AnimatorTransition {
     pub conditions: Vec<AnimatorCondition>,
 }
 
+/// An independently timed clip that overrides keyed channels in one branch.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnimatorLayer {
+    pub name: String,
+    pub clip: String,
+    /// Exact source node key in the Animator's placement binding.
+    pub mask_root: String,
+    pub weight: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight_parameter: Option<String>,
+}
+
 /// Authored animation state machine attached to a `Component::Animator`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -681,6 +760,8 @@ pub struct AnimatorStateMachine {
     pub states: Vec<AnimatorState>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transitions: Vec<AnimatorTransition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<AnimatorLayer>,
 }
 
 fn validate_animator_name(name: &str, kind: &str, owner: &str) -> Result<(), SceneError> {
@@ -698,6 +779,30 @@ fn validate_animator_name(name: &str, kind: &str, owner: &str) -> Result<(), Sce
 }
 
 impl AnimatorStateMachine {
+    /// Every clip used by a base motion or layer, including zero-weight layers.
+    pub fn clip_ids(&self) -> impl Iterator<Item = &str> {
+        self.states
+            .iter()
+            .flat_map(AnimatorState::motion_clip_ids)
+            .chain(self.layers.iter().map(|layer| layer.clip.as_str()))
+    }
+
+    pub(crate) fn validate_mask_roots(
+        &self,
+        owner: &str,
+        binding: &AnimationBinding,
+    ) -> Result<(), SceneError> {
+        for layer in &self.layers {
+            if !binding.targets.contains_key(&layer.mask_root) {
+                return Err(invalid(format!(
+                    "Animator layer {:?} on {owner} names mask root {:?}, which this placement does not map",
+                    layer.name, layer.mask_root
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub fn validate(&self, owner: &str) -> Result<(), SceneError> {
         if self.states.is_empty() || self.states.len() > MAX_ANIMATOR_STATES {
             return Err(invalid(format!(
@@ -739,9 +844,6 @@ impl AnimatorStateMachine {
                     )));
                 }
             }
-            for clip in state.motion_clip_ids() {
-                validate_id(clip)?;
-            }
             let mut motion_clips = None;
             for event in &state.events {
                 validate_animator_name(&event.name, "animation event", owner)?;
@@ -768,6 +870,34 @@ impl AnimatorStateMachine {
                     state.name
                 )));
             }
+        }
+        if self.layers.len() > MAX_ANIMATOR_LAYERS {
+            return Err(invalid(format!(
+                "Animator state machine on {owner} exceeds {MAX_ANIMATOR_LAYERS} layers (MAX_ANIMATOR_LAYERS)"
+            )));
+        }
+        for layer in &self.layers {
+            validate_animator_name(&layer.name, "layer", owner)?;
+            if !(0.0..=1.0).contains(&layer.weight) {
+                return Err(invalid(format!(
+                    "Animator layer {:?} on {owner} requires weight in [0, 1]",
+                    layer.name
+                )));
+            }
+            if let Some(parameter) = &layer.weight_parameter {
+                if !matches!(
+                    self.parameters.get(parameter),
+                    Some(AnimatorParam::Float { .. })
+                ) {
+                    return Err(invalid(format!(
+                        "Animator layer {:?} on {owner} requires Float parameter {parameter:?}",
+                        layer.name
+                    )));
+                }
+            }
+        }
+        for clip in self.clip_ids() {
+            validate_id(clip)?;
         }
         if !state_names.contains(self.entry_state.as_str()) {
             return Err(invalid(format!(
@@ -1184,6 +1314,7 @@ mod tests {
     #[test]
     fn state_machine_limits_accept_the_new_maximum_and_refuse_above_it() {
         let machine = |states: usize, parameters: usize, transitions: usize| AnimatorStateMachine {
+            layers: Vec::new(),
             entry_state: "s0".into(),
             parameters: (0..parameters)
                 .map(|index| (format!("p{index}"), AnimatorParam::Bool { default: false }))
@@ -1251,6 +1382,7 @@ mod tests {
     #[test]
     fn state_machine_validation_and_blended_pose_sampling() {
         let sm = AnimatorStateMachine {
+            layers: Vec::new(),
             entry_state: "Idle".into(),
             parameters: BTreeMap::from([
                 ("speed".into(), AnimatorParam::Float { default: 0.0 }),

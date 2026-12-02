@@ -57,6 +57,7 @@ impl Engine {
                         binding,
                         &self.clips,
                         object_indices,
+                        &hierarchy.parents,
                     )
                     .map_err(|message| {
                         diag(DiagnosticCode::InvalidAuthoring, Phase::Setup, &message)

@@ -3354,6 +3354,7 @@ return {
                         playback_speed: 1.0,
                         state_machine: Some(rot_scene::AnimatorStateMachine {
                             entry_state: "Idle".into(),
+                            layers: Vec::new(),
                             parameters: std::collections::BTreeMap::from([(
                                 "go".into(),
                                 rot_scene::AnimatorParam::Trigger {},
