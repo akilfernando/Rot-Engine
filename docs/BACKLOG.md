@@ -104,11 +104,12 @@ Claude owns Tilemap, editor script arguments and networked spawns.
 | [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
 | [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
-| [P5B-MUSIC-COMPOSER](briefs/P5B-MUSIC-COMPOSER.md) | Write a pattern, arrange it and render music for an Audio Source | in progress — Codex, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
+
+- **P5B-MUSIC-COMPOSER.** Edit patterns and arrange a game cue in the editor or through MCP. [Harbor Bell](../examples/content/harbor-bell/README.md) ships an editable score and its rendered Sound.
 
 - SDR study. Gallery and Night Market measured on the RTX 4060 Laptop GPU, including [blind creator feedback](DISPLAY-TRANSFORMS.md#matched-game-frames-on-the-rtx-4060-laptop-gpu).
 
