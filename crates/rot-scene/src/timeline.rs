@@ -9,7 +9,7 @@ pub const MAX_TIMELINE_TRACKS: usize = 64;
 pub const MAX_TIMELINE_KEYS: usize = 256;
 pub const MAX_TIMELINE_EVENTS: usize = 64;
 pub const MAX_TIMELINE_EVENT_NAME: usize = 128;
-/// Most activations, audio entries or camera cuts in each list.
+/// Most activations, audio entries, camera cuts or animations in each list.
 pub const MAX_TIMELINE_ENTRIES: usize = 64;
 
 /// How a key's value turns into the next key's.
@@ -162,6 +162,20 @@ pub struct TimelineCameraCut {
     pub blend: f32,
 }
 
+/// An Animator state started at a moment.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimelineAnimation {
+    pub time: f32,
+    /// ID of an Animator component with a state machine.
+    pub animator: String,
+    /// Name of one of its states. A name it no longer has is skipped.
+    pub state: String,
+    /// Seconds to cross-fade from the current state; 0 switches at once.
+    #[serde(default)]
+    pub crossfade: f32,
+}
+
 /// What validation needs to know about the scene around a Timeline.
 pub trait TimelineScene {
     /// The object exists.
@@ -172,6 +186,9 @@ pub trait TimelineScene {
     fn is_audio_source(&self, id: &str) -> bool;
     /// The component exists and is a Camera.
     fn is_camera(&self, id: &str) -> bool;
+    /// For an Animator, whether it has a state machine; `None` when the
+    /// component is missing or not an Animator.
+    fn animator_has_states(&self, id: &str) -> Option<bool>;
 }
 
 /// A closure answers only for objects: no object holds the Timeline and no
@@ -188,6 +205,9 @@ impl<F: Fn(&str) -> bool> TimelineScene for F {
     }
     fn is_camera(&self, _: &str) -> bool {
         false
+    }
+    fn animator_has_states(&self, _: &str) -> Option<bool> {
+        None
     }
 }
 
@@ -240,6 +260,14 @@ impl TimelineScene for SceneLookup<'_> {
             Some(crate::component_scene::Component::Camera { .. })
         )
     }
+    fn animator_has_states(&self, id: &str) -> Option<bool> {
+        match self.component(id) {
+            Some(crate::component_scene::Component::Animator { state_machine, .. }) => {
+                Some(state_machine.is_some())
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Keyed motion for objects in the scene, played in Play and in builds.
@@ -261,6 +289,8 @@ pub struct Timeline {
     pub audio: Vec<TimelineAudio>,
     /// Camera changes at moments, in any order.
     pub camera_cuts: Vec<TimelineCameraCut>,
+    /// Animator states started at moments, in any order.
+    pub animations: Vec<TimelineAnimation>,
 }
 
 impl Default for Timeline {
@@ -275,6 +305,7 @@ impl Default for Timeline {
             activations: Vec::new(),
             audio: Vec::new(),
             camera_cuts: Vec::new(),
+            animations: Vec::new(),
         }
     }
 }
@@ -309,17 +340,21 @@ impl Timeline {
             self.activations.len(),
             self.audio.len(),
             self.camera_cuts.len(),
+            self.animations.len(),
         );
         self.tracks.retain(|track| !object_gone(&track.target));
         self.activations.retain(|range| !object_gone(&range.target));
         self.audio.retain(|cue| !component_gone(&cue.source));
         self.camera_cuts.retain(|cut| !component_gone(&cut.camera));
+        self.animations
+            .retain(|entry| !component_gone(&entry.animator));
         before
             != (
                 self.tracks.len(),
                 self.activations.len(),
                 self.audio.len(),
                 self.camera_cuts.len(),
+                self.animations.len(),
             )
     }
 
@@ -339,6 +374,10 @@ impl Timeline {
                 .camera_cuts
                 .iter()
                 .any(|cut| component_gone(&cut.camera))
+            || self
+                .animations
+                .iter()
+                .any(|entry| component_gone(&entry.animator))
     }
 
     /// Check every field against the scene around the Timeline.
@@ -428,6 +467,7 @@ impl Timeline {
             ("activations", self.activations.len()),
             ("audio entries", self.audio.len()),
             ("camera cuts", self.camera_cuts.len()),
+            ("animations", self.animations.len()),
         ] {
             if length > MAX_TIMELINE_ENTRIES {
                 return Err(invalid(format!(
@@ -487,6 +527,44 @@ impl Timeline {
             if !(0.0..=MAX_TIMELINE_DURATION).contains(&cut.blend) {
                 return Err(invalid(format!(
                     "camera cut {number} blend must be finite in 0..={MAX_TIMELINE_DURATION} seconds"
+                )));
+            }
+        }
+        for (number, entry) in self.animations.iter().enumerate() {
+            let number = number + 1;
+            match scene.animator_has_states(&entry.animator) {
+                None => {
+                    return Err(invalid(format!(
+                        "animation {number} names missing Animator {:?}",
+                        entry.animator
+                    )))
+                }
+                Some(false) => {
+                    return Err(invalid(format!(
+                        "animation {number} names Animator {:?}, which has no states",
+                        entry.animator
+                    )))
+                }
+                Some(true) => {}
+            }
+            if !within(entry.time) {
+                return Err(invalid(format!(
+                    "animation {number} time must be within 0..=duration"
+                )));
+            }
+            if entry.state.is_empty()
+                || entry.state.len() > crate::MAX_ANIMATOR_NAME_LEN
+                || entry.state.chars().any(char::is_control)
+            {
+                return Err(invalid(format!(
+                    "animation {number} state must be 1..={} bytes without control characters",
+                    crate::MAX_ANIMATOR_NAME_LEN
+                )));
+            }
+            if !(0.0..=crate::MAX_TRANSITION_DURATION_SECS).contains(&entry.crossfade) {
+                return Err(invalid(format!(
+                    "animation {number} cross-fade must be finite in 0..={} seconds",
+                    crate::MAX_TRANSITION_DURATION_SECS
                 )));
             }
         }
@@ -728,7 +806,8 @@ mod tests {
     }
 
     /// A scene with a stage holding a director (with the Timeline), a lamp,
-    /// a bell with an Audio Source and a camera.
+    /// a bell with an Audio Source, a camera, a dancer with a state-machine
+    /// Animator and a statue with a plain Animator.
     fn stage(timeline: Timeline) -> ComponentScene {
         let session = crate::Session::new(crate::Scene::empty("timeline")).unwrap();
         let mut scene = ComponentScene::from_legacy(&session).unwrap();
@@ -761,6 +840,22 @@ mod tests {
                 serde_json::json!([{"id":"shot-camera", "enabled":true, "type":"camera",
                     "view":{"type":"transform_perspective", "vertical_fov_degrees":40.0}}]),
             ),
+            object(
+                "dancer",
+                None,
+                serde_json::json!([{"id":"dancer-animator", "enabled":true, "type":"animator",
+                    "binding":{"clip":"idle", "looping":true, "targets":{"Arm":"dancer-arm"}},
+                    "state_machine":{"entry_state":"Idle", "states":[
+                        {"name":"Idle", "clip":"idle"}, {"name":"Wave", "clip":"wave"}]}}]),
+            ),
+            object(
+                "statue",
+                None,
+                serde_json::json!([{"id":"statue-animator", "enabled":true, "type":"animator",
+                    "binding":{"clip":"idle", "looping":true, "targets":{"Arm":"statue-arm"}}}]),
+            ),
+            object("dancer-arm", Some("dancer"), serde_json::json!([])),
+            object("statue-arm", Some("statue"), serde_json::json!([])),
         ]);
         let director = scene
             .objects
@@ -789,6 +884,12 @@ mod tests {
                 camera: "shot-camera".into(),
                 blend: 1.5,
             }],
+            animations: vec![TimelineAnimation {
+                time: 1.5,
+                animator: "dancer-animator".into(),
+                state: "Wave".into(),
+                crossfade: 0.25,
+            }],
             ..Timeline::default()
         }
     }
@@ -798,7 +899,7 @@ mod tests {
         let old: Timeline = serde_json::from_str(r#"{"duration":2.0,"events":[]}"#).unwrap();
         assert!(old.activations.is_empty() && old.audio.is_empty() && old.camera_cuts.is_empty());
         let empty = serde_json::to_value(Timeline::default()).unwrap();
-        for list in ["activations", "audio", "camera_cuts"] {
+        for list in ["activations", "audio", "camera_cuts", "animations"] {
             assert_eq!(
                 empty[list],
                 serde_json::json!([]),
@@ -812,6 +913,13 @@ mod tests {
         assert_eq!(cue.volume, 1.0, "a one-shot at full volume by default");
         let cut: TimelineCameraCut = serde_json::from_str(r#"{"time":1,"camera":"c"}"#).unwrap();
         assert_eq!(cut.blend, 0.0, "a cut by default");
+        let entry: TimelineAnimation =
+            serde_json::from_str(r#"{"time":1,"animator":"a","state":"Wave"}"#).unwrap();
+        assert_eq!(entry.crossfade, 0.0, "a switch by default");
+        assert!(serde_json::from_str::<TimelineAnimation>(
+            r#"{"time":1,"animator":"a","state":"Wave","x":1}"#
+        )
+        .is_err());
         assert!(serde_json::from_str::<TimelineActivation>(
             r#"{"target":"a","start":0,"end":1,"x":1}"#
         )
@@ -858,6 +966,28 @@ mod tests {
             broken(&|t| t.audio = vec![t.audio[0].clone(); MAX_TIMELINE_ENTRIES + 1])
                 .contains("audio entries")
         );
+        assert!(broken(&|t| t.animations[0].animator = "ghost".into()).contains("missing Animator"));
+        assert!(
+            broken(&|t| t.animations[0].animator = "shot-camera".into())
+                .contains("missing Animator"),
+            "a Camera is not an Animator"
+        );
+        let plain = broken(&|t| t.animations[0].animator = "statue-animator".into());
+        assert!(plain.contains("no states"), "{plain}");
+        assert!(broken(&|t| t.animations[0].time = 4.5).contains("animation 1 time"));
+        assert!(broken(&|t| t.animations[0].state = String::new()).contains("animation 1 state"));
+        assert!(broken(&|t| t.animations[0].state = "a\nb".into()).contains("animation 1 state"));
+        assert!(broken(&|t| t.animations[0].crossfade = -0.1).contains("cross-fade"));
+        assert!(broken(&|t| t.animations[0].crossfade = 10.5).contains("cross-fade"));
+        assert!(broken(&|t| t.animations[0].crossfade = f32::NAN).contains("cross-fade"));
+        assert!(broken(&|t| {
+            t.animations = vec![t.animations[0].clone(); MAX_TIMELINE_ENTRIES + 1];
+        })
+        .contains("animations"));
+        // A state the Animator does not have is allowed: states get renamed.
+        let mut renamed = cues();
+        renamed.animations[0].state = "Bow".into();
+        stage(renamed).validate().unwrap();
         // Two ranges for one object are allowed.
         let mut twice = cues();
         twice.activations.push(TimelineActivation {
@@ -909,6 +1039,27 @@ mod tests {
         let left = timeline_of(&session);
         assert!(left.camera_cuts.is_empty());
         assert_eq!((left.activations.len(), left.audio.len()), (1, 1));
+        session.undo(revision).unwrap();
+        assert_eq!(session.scene(), &whole, "one Undo step");
+        // The dancer goes: the animation naming its Animator goes.
+        let revision = session
+            .remove_subtree(session.revision(), "dancer")
+            .unwrap();
+        let left = timeline_of(&session);
+        assert!(left.animations.is_empty());
+        assert_eq!((left.audio.len(), left.camera_cuts.len()), (1, 1));
+        session.undo(revision).unwrap();
+        assert_eq!(session.scene(), &whole, "one Undo step");
+        // The Animator component is removed from its object: the entry goes.
+        let mut dancer = whole
+            .objects
+            .iter()
+            .find(|object| object.id == "dancer")
+            .unwrap()
+            .clone();
+        dancer.components.clear();
+        let revision = session.put_object(session.revision(), dancer).unwrap();
+        assert!(timeline_of(&session).animations.is_empty());
         session.undo(revision).unwrap();
         assert_eq!(session.scene(), &whole, "one Undo step");
         // An edit that removes no component leaves the Timeline alone.
