@@ -93,8 +93,27 @@ Each stamp rewrites the `.terrain` file and reimports it, so every object
 that shows the mesh changes, and its Mesh collider and Nav Agents follow
 on the next Play. Stamps are not on **Edit → Undo**, and one click is one
 stamp: dragging does not paint. A connected AI app uses `terrain_sculpt`
-with a centre in the terrain's own X and Z. Painting and texture layers
-are not built yet.
+with a centre in the terrain's own X and Z.
+
+## Paint the ground with textures
+
+1. Give the terrain a material. Its **Base Color** map is the ground
+   everywhere at first. Under **Terrain Layers** in the material editor,
+   choose up to three more textures, for example dirt and rock. They share
+   the material's **Tiling**.
+2. In **Tools → Sculpt Terrain**, choose **Paint** and pick a **Layer**,
+   named after its texture file. The Base Color texture is the first.
+3. Click to paint. **Strength** from 0 to 1 is how far one stamp moves the
+   ground toward that layer, most at the ring's centre. Painting the base
+   layer takes the others away.
+
+The layers blend smoothly in the Scene view, the Game view, Play and a
+built game when the scene uses **Surface HDR**; Legacy SDR shows the Base
+Color map only. The paint is stored in the `.terrain` file, and **Undo
+Stamp** takes back a paint stamp like any other. A connected AI app sets
+layers with `terrain_layers` in `scene_material_set` and paints with
+`terrain_sculpt` mode `paint` and `layer` 0 to 3. The terrain sample has a
+dirt path painted between its two patrol goals.
 
 ## Walk an object to a place
 

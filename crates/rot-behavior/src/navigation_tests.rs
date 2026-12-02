@@ -450,6 +450,7 @@ fn terrain_level() -> (ComponentScene, crate::CollisionMeshes) {
                 (hills(x, z) / 6.0 * f32::from(u16::MAX)).round() as u16
             })
             .collect(),
+        weights: None,
     };
     // Through the file, as a project would have it.
     let mesh = rot_assets::Terrain::parse(&terrain.to_bytes().unwrap())
@@ -586,6 +587,7 @@ fn bench_largest_terrain_collider() {
                 (((x * 0.05).sin() * (z * 0.07).cos() * 0.5 + 0.5) * 65_535.0) as u16
             })
             .collect(),
+        weights: None,
     }
     .to_mesh()
     .unwrap();

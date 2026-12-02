@@ -30,8 +30,8 @@ Undo History attributes edits. AI Connection lists apps.
 opens the [creator guide](guide/README.md).
 Inspector fields commit on Enter, Tab, blur or drag release. Component
 menus support Reset, Copy, Paste Values, Move and Remove.
-Canvas menus and sliders take mouse, keys and gamepad. Nav Agents, sculpted terrain, timelines.
-Visual Script files give behaviour without Lua. `host.net` hosts, joins and sends messages between games. `strings.csv` holds translations. Build shows its progress and where it went. Scenes in Build sets startup
+Canvas menus and sliders take mouse, keys and gamepad. Nav Agents; terrain sculpted and painted with texture layers. Timelines move objects, switch them on, play sounds and cut cameras.
+The Visual Script editor gives behaviour without Lua. Sprites animate from sheets with a sorting order. `Editor/*.lua` adds Tools commands. `host.net` hosts, joins and sends messages between games. `strings.csv` holds translations. Build shows its progress and where it went. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Stream audio, mix buses and cook FLAC. Preview and script particles.
 Author and ship WGSL screen color via Scene Display or MCP.
@@ -56,6 +56,10 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 - Physics keyboard, Undo and MCP passed. Relocated Canopy collected all 30 coins.
   Physics timings stayed within 1% of baseline.
 
+## Checked on 2026-12-02
+
+- Twelve packages (P5B-57 to 68) merged, each gated on the merged tree. Vulkan passed 23 probes. Helpers' editor checks used injected events on a hidden workspace; none was a human walkthrough.
+
 ## Checked on 2026-11-29
 
 - A real Codex client authored a two-scene game. It loaded and reloaded the second
@@ -68,26 +72,20 @@ See the [parity scorecard](PARITY-PLAN.md#2-where-we-are) for all 32 areas.
 - Virtual controllers exercised all 14 buttons and six axes in the Linux player.
   Native checks covered startup in both apps, hot-plug, capture and reset,
   plus editor hot reload and scene handoff.
-  Wayland confirmed cursor lock and release in Play and both player window modes.
 - Release benchmarks, five runs on the same performance core with shipping
   limits: 10,000 logic scripts 1.581 ms p50 and transform writes 1.793 ms
   p50. The full 1,000-rigid-body step took 0.65 ms p50.
   With 33 cameras among 5,000 objects, selection took 5.23 µs. A cached draw
   frame took 0.156 µs, up from 0.138 µs.
-  The docked editor panels measured 0.49 to 1.35 ms at 5,000 objects.
-  Scrubbing a field across that selection took 1.46–1.49 ms p95.
 - The 100,000-triangle Mesh Collider with 1,000 boxes took 2.46–2.58 ms
   p50 and 3.70–3.85 ms p95 per full step at steady state over five pinned
-  runs. The settling period reached 4.20 ms p95.
+  runs.
 - Codex built a three-cottage village. Shared Undo worked. Save and Build kept 19 render objects and three roofs.
 - In an isolated Linux desktop, Focus Game Controls acquired input, Escape
   released it, and Exit handled Cancel and Discard with unsaved edits. Help
   opened the published guide in a private Firefox profile.
 - The native UI audit covered 46 states at three widths, including 960×1080.
   All eight declared Script types and four reference pickers were exercised.
-  AI Connection keeps Inspector and Assets controls accessible at 960 px.
-  Assets identifies imported nodes, filenames and types.
-  Skin and Scene Display support wheel and keyboard scrolling.
 
 ## Not verified
 

@@ -75,6 +75,7 @@ impl UndoHistory {
                 let origin = action.map(|action| match action.origin {
                     HistoryOrigin::Editor => Text::HistoryEditor.plain(),
                     HistoryOrigin::Ai => Text::HistoryAi.plain(),
+                    HistoryOrigin::Script => Text::HistoryScript.plain(),
                 });
                 let state = if position == cursor {
                     Some(Text::HistoryCurrent.plain())

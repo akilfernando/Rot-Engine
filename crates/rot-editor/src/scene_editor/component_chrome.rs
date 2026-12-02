@@ -206,6 +206,11 @@ impl ComponentWorkspace {
                         );
                     }
                 });
+                editor_theme::text_menu(ui, Text::ComponentToolsMenu.plain(), |ui| {
+                    self.editor_scripts_menu(ui, blocked);
+                    ui.separator();
+                    self.menu_action(ui, Action::ReloadEditorScripts);
+                });
                 editor_theme::text_menu(ui, Text::ComponentWindowMenu.plain(), |ui| {
                     self.window_panel_items(ui);
                     ui.separator();

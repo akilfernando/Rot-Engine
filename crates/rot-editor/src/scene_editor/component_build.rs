@@ -3793,6 +3793,10 @@ mod canopy_test;
 mod cook_test;
 
 #[cfg(test)]
+#[path = "component_build/editor_scripts_test.rs"]
+mod editor_scripts_test;
+
+#[cfg(test)]
 #[path = "component_build/script_replay_test.rs"]
 mod script_replay_test;
 

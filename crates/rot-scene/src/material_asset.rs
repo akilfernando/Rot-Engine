@@ -55,6 +55,8 @@ struct MaterialFields {
     emissive_texture: Option<String>,
     #[serde(default)]
     occlusion_texture: Option<String>,
+    #[serde(default)]
+    terrain_layers: Vec<String>,
     #[serde(default = "identity_uv_tiling")]
     uv_tiling: [f32; 2],
     #[serde(default)]
@@ -102,6 +104,7 @@ impl From<MaterialFields> for OpaqueMaterial {
             normal_texture: fields.normal_texture,
             emissive_texture: fields.emissive_texture,
             occlusion_texture: fields.occlusion_texture,
+            terrain_layers: fields.terrain_layers,
             uv_tiling: fields.uv_tiling,
             uv_offset: fields.uv_offset,
             filter: fields.filter,
@@ -192,6 +195,7 @@ mod tests {
             normal_texture: Some("bronze-normal".into()),
             emissive_texture: Some("bronze-emissive".into()),
             occlusion_texture: Some("bronze-ao".into()),
+            terrain_layers: vec!["grass".into(), "rock".into()],
             uv_tiling: [2.0, 3.0],
             uv_offset: [0.25, -0.5],
             filter: TextureFilter::Nearest,
@@ -241,6 +245,24 @@ mod tests {
             assert!(material.validate().is_err(), "{invalid}");
             assert!(MaterialSource::new(material).is_err(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn terrain_layers_are_optional_and_at_most_three() {
+        // A material without layers writes no key, so its file is unchanged.
+        let plain = MaterialSource::new(OpaqueMaterial::default()).unwrap();
+        let bytes = plain.write_json().unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("terrain_layers"));
+        let scene_json = serde_json::to_value(OpaqueMaterial::default()).unwrap();
+        assert!(scene_json.get("terrain_layers").is_none());
+        let raw = br#"{"format":"rot-material","format_version":1,"material":{"tint":[1,1,1],"terrain_layers":["grass","rock","sand"]}}"#;
+        let layered = MaterialSource::read_json(raw).unwrap();
+        assert_eq!(layered.material().terrain_layers, ["grass", "rock", "sand"]);
+        assert!(layered.material().has_any_texture());
+        let four = br#"{"format":"rot-material","format_version":1,"material":{"tint":[1,1,1],"terrain_layers":["a","b","c","d"]}}"#;
+        assert!(MaterialSource::read_json(four).is_err());
+        let bad_id = br#"{"format":"rot-material","format_version":1,"material":{"tint":[1,1,1],"terrain_layers":[""]}}"#;
+        assert!(MaterialSource::read_json(bad_id).is_err());
     }
 
     #[test]

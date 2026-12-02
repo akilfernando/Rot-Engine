@@ -2398,6 +2398,7 @@ mod tests {
             columns: 9,
             rows: 9,
             heights: vec![0; 81],
+            weights: None,
         };
         let file = root.join("Assets/Field.terrain");
         let first = flat.to_bytes().unwrap();
