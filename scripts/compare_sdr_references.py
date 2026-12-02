@@ -95,29 +95,11 @@ def main():
     assert rgb9e5((16 << 27) | 256) == (1, 0, 0)
     assert rgb9e5((16 << 27) | (256 << 9)) == (0, 1, 0)
     assert rgb9e5((16 << 27) | (256 << 18)) == (0, 0, 1)
-    print("# Tony McMapface and Khronos PBR Neutral, 2026-12-02")
-    print()
-    print("Eight synthetic inputs. Both columns report relative linear SDR Rec.709 RGB "
-          "before display encoding. Exposure multiplier is one.")
-    print()
     print("| Scene-linear Rec.709 RGB | Tony, linear SDR RGB | Khronos, linear SDR RGB |")
     print("| --- | --- | --- |")
     for rgb in [(0, 0, 0), (.018, .018, .018), (.18, .18, .18), (1, 1, 1),
                 (4, 4, 4), (4, 1, .25), (4, .1, .1), (.1, .1, 4)]:
         print(f"| {triple(rgb)} | {triple(tony(rgb, words))} | {triple(khronos(rgb))} |")
-
-    print()
-    print("Tony uses the pinned 48³ RGB9E5 DDS, the HLSL shaper, texel centers and ideal "
-          "trilinear interpolation in DDS axis order. Khronos uses a transcription of "
-          "the pinned analytic GLSL. Both evaluations use CPU double precision. "
-          "GPU float and filtering precision may differ. These values describe the "
-          "specified samples only. No display, physical luminance or preference was measured.")
-    print()
-    print("Run `python3 compare.py --fetch` once to acquire the three inputs. "
-          "Run `python3 compare.py` to reproduce the output offline.")
-    print()
-    for name, (base, digest) in FILES.items():
-        print(f"- [{name}]({base}{name}) SHA-256 `{digest}`")
 
 
 if __name__ == "__main__":
