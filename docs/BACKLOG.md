@@ -133,6 +133,7 @@ Helpers implement these in their own worktrees; the coordinator closes them.
 | --- | --- | --- |
 | [P5B-69](briefs/P5B-69.md) | Navigation: show walkable ground while editing | in progress — Opus helper, 2026-12-02 |
 | [P5B-70](briefs/P5B-70.md) | Material shaders: read every map and take named parameters | in progress — Opus helper, 2026-12-02 |
+| [P5B-71](briefs/P5B-71.md) | 2D: a physics workflow and a platformer sample | in progress — Sonnet helper, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
