@@ -73,7 +73,7 @@ Anyone may add a line. The user or planner orders them.
 
 ## Now
 
-Keep shared editor workspace, Inspector and string edits small across lanes.
+Keep shared workspace, Inspector and string edits small across lanes.
 
 Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The user finished the Nov 29 walkthrough.
 
@@ -97,7 +97,7 @@ Claude owns editor script arguments and networked spawns.
 | [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
 | [P5B-82](briefs/P5B-82.md) | Networking: spawned objects appear in every game | in progress — Opus helper, 2026-12-02 |
 | [P5B-REFLECTION-PROBES](briefs/P5B-REFLECTION-PROBES.md) | Bake a room’s reflections from Scene | in progress — Codex, 2026-12-03 |
-| [P5B-SEQUENCER](briefs/P5B-SEQUENCER.md) | Direct and scrub a two-camera short | open |
+| [P5B-SEQUENCER](briefs/P5B-SEQUENCER.md) | Direct a two-camera short | in progress — Codex, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
