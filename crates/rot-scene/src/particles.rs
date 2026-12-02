@@ -101,6 +101,28 @@ pub struct ParticleSystem {
     pub texture: Option<String>,
     #[serde(skip_serializing_if = "is_alpha")]
     pub blend: ParticleBlend,
+    /// Particles hit solid colliders in Play. Absent when off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub collision: Option<ParticleCollision>,
+}
+
+/// How a particle answers a hit on a solid collider.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ParticleCollision {
+    /// The share of its speed a particle keeps, reflected. 0 stops it.
+    pub bounce: f32,
+    /// The share of its lifetime each hit costs. 1 ends it there.
+    pub lifetime_loss: f32,
+}
+
+impl Default for ParticleCollision {
+    fn default() -> Self {
+        Self {
+            bounce: 0.5,
+            lifetime_loss: 0.0,
+        }
+    }
 }
 
 impl Default for ParticleSystem {
@@ -123,6 +145,7 @@ impl Default for ParticleSystem {
             size_over_lifetime: [1.0; 2],
             texture: None,
             blend: ParticleBlend::Alpha,
+            collision: None,
         }
     }
 }
@@ -234,6 +257,12 @@ impl ParticleSystem {
         if let Some(texture) = &self.texture {
             validate_id(texture)?;
         }
+        if self.collision.is_some_and(|collision| {
+            !normalized.contains(&collision.bounce)
+                || !normalized.contains(&collision.lifetime_loss)
+        }) {
+            return Err(invalid("collision"));
+        }
         Ok(())
     }
 }
@@ -304,7 +333,47 @@ pub(crate) mod tests {
             size_over_lifetime: [1.5, 0.2],
             texture: Some("spark".into()),
             blend: ParticleBlend::Additive,
+            collision: Some(ParticleCollision {
+                bounce: 0.25,
+                lifetime_loss: 0.5,
+            }),
         }
+    }
+
+    #[test]
+    fn particle_collision_is_off_in_old_files_and_fills_its_defaults() {
+        let read = |wire| {
+            let component = serde_json::from_value::<ComponentInstance>(wire).unwrap();
+            let Component::ParticleSystem(system) = component.kind else {
+                panic!("a Particle System");
+            };
+            system
+        };
+        let old = json!({"id": "sparks", "type": "particle_system", "enabled": true});
+        assert_eq!(read(old).collision, None);
+        let on =
+            json!({"id": "sparks", "type": "particle_system", "enabled": true, "collision": {}});
+        let system = read(on.clone());
+        assert_eq!(
+            system.collision,
+            Some(ParticleCollision {
+                bounce: 0.5,
+                lifetime_loss: 0.0
+            })
+        );
+        let wire = serde_json::to_value(ComponentInstance {
+            id: "sparks".into(),
+            enabled: true,
+            kind: Component::ParticleSystem(system),
+        })
+        .unwrap();
+        assert_eq!(
+            wire["collision"],
+            json!({"bounce": 0.5, "lifetime_loss": 0.0})
+        );
+        let unknown = json!({"id": "sparks", "type": "particle_system", "enabled": true,
+            "collision": {"radius": 1.0}});
+        assert!(serde_json::from_value::<ComponentInstance>(unknown).is_err());
     }
 
     #[test]
@@ -393,6 +462,16 @@ pub(crate) mod tests {
         reject("start color", |s| s.start_color[1] = -0.1);
         reject("gravity modifier", |s| s.gravity_modifier = f32::INFINITY);
         reject("emission rate", |s| s.emission_rate = -1.0);
+        fn collision(bounce: f32, lifetime_loss: f32) -> Option<ParticleCollision> {
+            Some(ParticleCollision {
+                bounce,
+                lifetime_loss,
+            })
+        }
+        reject("collision", |s| s.collision = collision(1.1, 0.0));
+        reject("collision", |s| s.collision = collision(-0.1, 0.0));
+        reject("collision", |s| s.collision = collision(0.5, 1.5));
+        reject("collision", |s| s.collision = collision(f32::NAN, 0.0));
         reject("bursts", |s| {
             s.bursts.push(Burst {
                 time: 6.0,

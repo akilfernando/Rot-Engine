@@ -5,7 +5,8 @@ use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_assets::AssetStore;
 use rot_scene::particles::{
-    Burst, ColorKey, ParticleBlend, ParticleShape, ParticleSystem, SimulationSpace,
+    Burst, ColorKey, ParticleBlend, ParticleCollision, ParticleShape, ParticleSystem,
+    SimulationSpace,
 };
 use std::ops::RangeInclusive;
 
@@ -37,7 +38,7 @@ property_list! {
     Size => start_size, Color => start_color, Gravity => gravity_modifier,
     Space => simulation_space, Rate => emission_rate, Bursts => bursts,
     Shape => shape, ColorLifetime => color_over_lifetime, SizeLifetime => size_over_lifetime,
-    Texture => texture, Blend => blend,
+    Texture => texture, Blend => blend, Collision => collision,
 }
 
 impl Property {
@@ -284,6 +285,30 @@ fn draw_fields(
                 ],
             ),
         );
+    });
+    ui_kit::section(ui, Text::ParticleCollision.plain(), false, |ui| {
+        let mut on = value.collision.is_some();
+        if checkbox(
+            ui,
+            Text::ParticleCollisionEnabled,
+            &mut on,
+            mixed(Collision),
+        ) {
+            value.collision = on.then(ParticleCollision::default);
+            record(Collision, true);
+        }
+        if let Some(collision) = &mut value.collision {
+            for (label, field) in [
+                (Text::ParticleBounce, &mut collision.bounce),
+                (Text::ParticleLifetimeLoss, &mut collision.lifetime_loss),
+            ] {
+                record(
+                    Collision,
+                    number(ui, label, field, 0.01, 0.0..=1.0, mixed(Collision), ""),
+                );
+            }
+            ui.label(egui::RichText::new(Text::ParticleCollisionHint.plain()).weak());
+        }
     });
     edits
 }

@@ -300,12 +300,38 @@ impl ComponentWorld {
         dt: f64,
         commands: &[particles::Command],
     ) {
+        // Colliding systems cast each particle's step against solid colliders.
+        let physics = self.physics.as_ref().map(|physics| physics.borrow());
+        let collide = |from: glam::Vec3, to: glam::Vec3| {
+            let step = to - from;
+            let length = step.length();
+            if !(length > 1e-6) || !from.is_finite() {
+                return None;
+            }
+            let hit = physics
+                .as_ref()?
+                .raycast(
+                    from.as_dvec3().to_array(),
+                    step.as_dvec3().to_array(),
+                    f64::from(length),
+                    crate::physics::PhysicsQueryFilter::default(),
+                    true,
+                )
+                .ok()??;
+            (!hit.is_sensor).then(|| {
+                (
+                    glam::DVec3::from_array(hit.point).as_vec3(),
+                    glam::DVec3::from_array(hit.normal).as_vec3(),
+                )
+            })
+        };
         frame.set_particles(self.particles.advance(
             &self.scene,
             &self.hierarchy,
             &self.world_matrices,
             dt,
             commands,
+            physics.is_some().then_some(&collide),
         ));
     }
 

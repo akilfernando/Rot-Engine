@@ -4003,6 +4003,71 @@ mod tests {
     }
 
     #[test]
+    fn particle_collision_is_set_through_mcp_with_one_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let id = scene.objects[0].id.clone();
+        scene.objects[0].components.push(
+            serde_json::from_value(
+                json!({"id":"sparks", "enabled":true, "type":"particle_system"}),
+            )
+            .unwrap(),
+        );
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let replace = |editor: &mut ComponentWorkspace, collision: Value| {
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":[{"operation":"replace", "object_id":id, "component":{
+                        "id":"sparks", "enabled":true, "type":"particle_system",
+                        "collision":collision}}]
+                }),
+            )
+        };
+        let stored = |editor: &mut ComponentWorkspace| {
+            editor
+                .inspect_components(&json!({"object_id":id, "component_id":"sparks"}))
+                .unwrap()["component"]["collision"]
+                .clone()
+        };
+        assert_eq!(stored(&mut editor), Value::Null, "off in a new system");
+        let edited = replace(&mut editor, json!({"bounce":0.8}));
+        assert_eq!(edited["ok"], true, "{edited}");
+        assert_eq!(
+            stored(&mut editor),
+            json!({"bounce":0.8f32, "lifetime_loss":0.0})
+        );
+        let revision = editor.session.revision();
+        for invalid in [
+            json!({"bounce":1.5}),
+            json!({"lifetime_loss":-0.1}),
+            json!({"radius":1.0}),
+        ] {
+            let refused = replace(&mut editor, invalid.clone());
+            assert_eq!(refused["ok"], false, "{invalid}: {refused}");
+        }
+        assert_eq!(editor.session.revision(), revision);
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &scene, "one Undo step");
+        editor.command(Action::Redo);
+        assert!(editor.save());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+        let catalog = rot_scene::component_catalog::catalog();
+        assert!(catalog["particle_system"]["collision"]
+            .to_string()
+            .contains("lifetime_loss"));
+    }
+
+    #[test]
     fn script_numbers_are_guarded_per_component_and_share_history() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("scene.json");

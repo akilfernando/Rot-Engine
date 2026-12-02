@@ -105,6 +105,13 @@ impl Random {
     }
 }
 
+/// Finds what a particle's step from one world point to another hits
+/// first: the point and the surface normal there.
+pub(super) type Collide<'a> = &'a dyn Fn(Vec3, Vec3) -> Option<(Vec3, Vec3)>;
+
+/// How far off a surface a particle rests after a hit, in scene units.
+const SKIN: f32 = 0.002;
+
 #[derive(Clone, Debug)]
 struct Particle {
     position: Vec3,
@@ -250,10 +257,17 @@ impl Emitter {
         bursts.saturating_add(whole as u32)
     }
 
-    fn integrate(&mut self, dt: f64, gravity: Vec3, pose: Mat4) {
+    fn integrate(&mut self, dt: f64, gravity: Vec3, pose: Mat4, collide: Option<Collide<'_>>) {
         if self.particles.is_empty() || dt == 0.0 {
             return;
         }
+        // A colliding system casts each particle's step against the world.
+        // Local particles go to world space for the cast and back.
+        let collision = self.authored.collision.zip(collide);
+        let local = self.authored.simulation_space == SimulationSpace::Local;
+        let to_local = (collision.is_some() && local)
+            .then(|| pose.inverse())
+            .filter(|inverse| inverse.is_finite());
         let motion_dt = dt.min(f64::from(f32::MAX)) as f32;
         let gravity = gravity * self.authored.gravity_modifier;
         let gravity = match self.authored.simulation_space {
@@ -280,7 +294,39 @@ impl Emitter {
                 return false;
             }
             particle.velocity += velocity_delta;
+            let from = particle.position;
             particle.position += particle.velocity * motion_dt;
+            if let Some((settings, collide)) = collision {
+                let (start, end) = match to_local {
+                    Some(_) => (
+                        pose.transform_point3(from),
+                        pose.transform_point3(particle.position),
+                    ),
+                    None if local => return particle.position.is_finite(),
+                    None => (from, particle.position),
+                };
+                if let Some((point, normal)) = collide(start, end) {
+                    // Rest just off the surface, so the next step starts outside it.
+                    let rest = point + normal * SKIN;
+                    let velocity = match to_local {
+                        Some(_) => pose.transform_vector3(particle.velocity),
+                        None => particle.velocity,
+                    };
+                    let bounced =
+                        (velocity - 2.0 * velocity.dot(normal) * normal) * settings.bounce;
+                    (particle.position, particle.velocity) = match to_local {
+                        Some(inverse) => (
+                            inverse.transform_point3(rest),
+                            inverse.transform_vector3(bounced),
+                        ),
+                        None => (rest, bounced),
+                    };
+                    particle.age += lifetime * f64::from(settings.lifetime_loss);
+                    if particle.age + lifetime * (128.0 * f64::EPSILON) >= lifetime {
+                        return false;
+                    }
+                }
+            }
             particle.position.is_finite()
         });
     }
@@ -451,6 +497,7 @@ impl ParticleRuntime {
         poses: &Arc<Vec<DMat4>>,
         dt: f64,
         commands: &[Command],
+        collide: Option<Collide<'_>>,
     ) -> Option<Arc<ParticleFrame>> {
         let scene_changed = self.sync(scene, hierarchy);
         let poses_changed = !std::ptr::eq(self.poses.as_ptr(), Arc::as_ptr(poses));
@@ -463,6 +510,7 @@ impl ParticleRuntime {
             dt,
             commands,
             scene_changed || poses_changed,
+            collide,
         )
     }
 
@@ -473,6 +521,7 @@ impl ParticleRuntime {
         dt: f64,
         commands: &[Command],
         redraw: bool,
+        collide: Option<Collide<'_>>,
     ) -> Option<Arc<ParticleFrame>> {
         if self.emitters.is_empty() {
             self.frame = None;
@@ -482,7 +531,7 @@ impl ParticleRuntime {
         let mut live = 0;
         for emitter in self.emitters.values_mut() {
             if dt > 0.0 {
-                emitter.integrate(dt, gravity, poses[emitter.owner].as_mat4());
+                emitter.integrate(dt, gravity, poses[emitter.owner].as_mat4(), collide);
             }
             live += emitter.particles.len();
         }
@@ -626,7 +675,8 @@ impl ParticlePreview {
     ) -> Option<Arc<ParticleFrame>> {
         let pose_changed = self.pose.replace(pose) != Some(pose);
         self.runtime
-            .advance_emitters(&[pose], gravity, dt, &[], pose_changed)
+            // The edit-mode preview has no physics world to hit.
+            .advance_emitters(&[pose], gravity, dt, &[], pose_changed, None)
     }
 }
 
@@ -937,6 +987,223 @@ mod tests {
         assert_eq!(frame.particles.len(), 2);
         assert!(frame.systems[0].center[1] < 10.0);
         assert_eq!(frame.particles[0].position, frame.systems[0].center);
+    }
+
+    /// One particle dropped from two units above a floor whose top is at 0.
+    fn drop_scene(
+        collision: Option<rot_scene::particles::ParticleCollision>,
+        space: SimulationSpace,
+        floor: ColliderRole,
+    ) -> ComponentScene {
+        let mut scene = scene(vec![instance(
+            "sparks",
+            ParticleSystem {
+                gravity_modifier: 1.0,
+                simulation_space: space,
+                start_lifetime: [4.0; 2],
+                collision,
+                ..burst(1)
+            },
+        )]);
+        scene.objects[0].transform.translation = [0.0, 2.0, 0.0];
+        let mut ground = object(
+            "floor",
+            vec![ComponentInstance {
+                id: "floor-collider".into(),
+                enabled: true,
+                kind: Component::Collider {
+                    role: floor,
+                    offset: [0.0; 3],
+                    shape: ColliderShape::Box {
+                        half_extents: [5.0, 0.5, 5.0],
+                    },
+                    friction: 0.5,
+                    bounciness: 0.0,
+                },
+            }],
+        );
+        ground.transform.translation = [0.0, -0.5, 0.0];
+        scene.objects.push(ground);
+        scene
+    }
+
+    /// The particle's height after each of 120 ticks; `None` once it is gone.
+    fn heights(scene: &ComponentScene) -> Vec<Option<f32>> {
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(scene, 0).unwrap();
+        (0..120)
+            .map(|_| {
+                engine.step(&mut runtime).unwrap();
+                runtime
+                    .draw_frame()
+                    .particles()
+                    .and_then(|frame| frame.particles.first().map(|p| p.position[1]))
+            })
+            .collect()
+    }
+
+    fn collision(
+        bounce: f32,
+        lifetime_loss: f32,
+    ) -> Option<rot_scene::particles::ParticleCollision> {
+        Some(rot_scene::particles::ParticleCollision {
+            bounce,
+            lifetime_loss,
+        })
+    }
+
+    #[test]
+    fn particles_without_collision_fall_through_a_floor() {
+        let scene = drop_scene(None, SimulationSpace::World, ColliderRole::Blocker);
+        assert!(heights(&scene)[119].unwrap() < -5.0);
+    }
+
+    #[test]
+    fn colliding_particles_bounce_off_a_floor_and_never_pass_it() {
+        let scene = drop_scene(
+            collision(1.0, 0.0),
+            SimulationSpace::World,
+            ColliderRole::Blocker,
+        );
+        let heights: Vec<f32> = heights(&scene).into_iter().map(Option::unwrap).collect();
+        assert!(heights.iter().all(|y| *y >= 0.0), "{heights:?}");
+        let first_hit = heights
+            .iter()
+            .position(|y| *y < 0.01)
+            .expect("it reached the floor");
+        // With every bit of speed kept it climbs most of the way back.
+        let after = heights[first_hit..first_hit + 45]
+            .iter()
+            .copied()
+            .fold(0.0, f32::max);
+        assert!(after > 1.5, "{after}");
+    }
+
+    #[test]
+    fn colliding_particles_without_bounce_rest_on_the_floor() {
+        let scene = drop_scene(
+            collision(0.0, 0.0),
+            SimulationSpace::World,
+            ColliderRole::Blocker,
+        );
+        let heights = heights(&scene);
+        for height in &heights[60..] {
+            let height = height.unwrap();
+            assert!((0.0..0.01).contains(&height), "{height}");
+        }
+    }
+
+    #[test]
+    fn a_hit_that_costs_the_whole_lifetime_ends_the_particle_there() {
+        let scene = drop_scene(
+            collision(0.5, 1.0),
+            SimulationSpace::World,
+            ColliderRole::Blocker,
+        );
+        let heights = heights(&scene);
+        let gone = heights.iter().position(Option::is_none).expect("it ends");
+        assert!((30..50).contains(&gone), "about 0.64 s of falling: {gone}");
+        assert!(heights[gone - 1].unwrap() > 0.0);
+        assert!(heights[gone..].iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn half_the_lifetime_per_hit_ends_the_particle_on_the_second_hit() {
+        let free = heights(&drop_scene(
+            collision(1.0, 0.0),
+            SimulationSpace::World,
+            ColliderRole::Blocker,
+        ));
+        let costly = heights(&drop_scene(
+            collision(1.0, 0.5),
+            SimulationSpace::World,
+            ColliderRole::Blocker,
+        ));
+        assert!(free.iter().all(Option::is_some));
+        let gone = costly.iter().position(Option::is_none).expect("it ends");
+        assert!(gone > 60, "it outlives the first hit: {gone}");
+        assert_eq!(costly[..gone], free[..gone]);
+    }
+
+    #[test]
+    fn a_local_space_system_collides_like_a_world_space_one() {
+        let world = drop_scene(
+            collision(0.6, 0.0),
+            SimulationSpace::World,
+            ColliderRole::Blocker,
+        );
+        let mut local = drop_scene(
+            collision(0.6, 0.0),
+            SimulationSpace::Local,
+            ColliderRole::Blocker,
+        );
+        // Turned and scaled, so the cast has to leave local space and return.
+        local.objects[0].transform.rotation = [0.6, 0.3, -0.4];
+        local.objects[0].transform.scale = [2.0; 3];
+        let (world, local) = (heights(&world), heights(&local));
+        for (tick, (world, local)) in world.iter().zip(&local).enumerate() {
+            let (world, local) = (world.unwrap(), local.unwrap());
+            assert!(local >= -1e-3, "tick {tick}: {local}");
+            assert!((world - local).abs() < 0.02, "tick {tick}: {world} {local}");
+        }
+    }
+
+    #[test]
+    fn a_sensor_does_not_stop_colliding_particles() {
+        let scene = drop_scene(
+            collision(1.0, 0.0),
+            SimulationSpace::World,
+            ColliderRole::Sensor,
+        );
+        assert!(heights(&scene)[119].unwrap() < -5.0);
+    }
+
+    #[test]
+    #[ignore = "release benchmark for 1,000 colliding particles over a floor"]
+    fn bench_1k_colliding_particles() {
+        let run = |collision| {
+            let mut scene = drop_scene(collision, SimulationSpace::World, ColliderRole::Blocker);
+            let Component::ParticleSystem(system) = &mut scene.objects[0].components[0].kind else {
+                panic!("a Particle System");
+            };
+            *system = ParticleSystem {
+                gravity_modifier: 1.0,
+                simulation_space: SimulationSpace::World,
+                start_lifetime: [60.0; 2],
+                start_speed: [1.0, 4.0],
+                shape: ParticleShape::Sphere { radius: 0.5 },
+                collision,
+                ..burst(1_000)
+            };
+            let mut engine = Engine::new(Limits::default()).unwrap();
+            let mut runtime = engine.reset_component(&scene, 0).unwrap();
+            let mut times = [0; 400];
+            for sample in &mut times {
+                let before = Instant::now();
+                engine.step(&mut runtime).unwrap();
+                *sample = before.elapsed().as_nanos();
+            }
+            let frame = frame(&runtime);
+            assert_eq!(frame.particles.len(), 1_000);
+            let below = frame
+                .particles
+                .iter()
+                .filter(|p| p.position[1] < 0.0)
+                .count();
+            times.sort_unstable();
+            (
+                times[times.len() / 2] as f64 / 1e6,
+                times[times.len() * 95 / 100] as f64 / 1e6,
+                below,
+            )
+        };
+        let (plain, plain_p95, fell) = run(None);
+        let (hit, hit_p95, below) = run(collision(0.5, 0.0));
+        assert!(fell > 0);
+        eprintln!(
+            "1,000 particles per tick: plain p50 {plain:.3} ms p95 {plain_p95:.3} ms; \
+             colliding p50 {hit:.3} ms p95 {hit_p95:.3} ms; {below} below the floor"
+        );
     }
 
     #[test]
