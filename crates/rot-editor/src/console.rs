@@ -350,71 +350,84 @@ impl Console {
         } else {
             ui.available_height()
         };
-        egui::ScrollArea::vertical()
-            .id_salt("console_list")
-            .max_height(list_height)
-            .min_scrolled_height(0.0)
-            .stick_to_bottom(true)
-            .auto_shrink([false, false])
-            .show_rows(ui, ROW_HEIGHT, visible.len(), |ui, rows| {
-                ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for row in rows {
-                        let index = visible[row];
-                        let entry = &self.entries[index];
-                        let repeats = if self.collapse {
-                            self.entries
-                                .iter()
-                                .filter(|other| {
-                                    other.text == entry.text
-                                        && other.level == entry.level
-                                        && other.location == entry.location
-                                })
-                                .map(|other| other.repeats)
-                                .sum()
-                        } else {
-                            entry.repeats
-                        };
-                        let mut line = format!(
-                            "{}  [{}] {}",
-                            entry.level.icon(),
-                            entry.source,
-                            entry.summary()
-                        );
-                        if repeats > 1 {
-                            line.push_str(&format!("  ×{repeats}"));
-                        }
-                        let response = ui.add(
-                            egui::Button::selectable(
-                                self.selected == Some(index),
-                                RichText::new(line).color(if entry.level == Level::Info {
-                                    ui.visuals().text_color()
-                                } else {
-                                    entry.level.color(ui)
-                                }),
-                            )
-                            .min_size(egui::vec2(0.0, ROW_HEIGHT))
-                            .truncate(),
-                        );
-                        if response.clicked() {
-                            self.selected = Some(index);
-                            ui.ctx().request_repaint();
-                        }
-                        if response.double_clicked() {
+        let stripe = crate::ui_kit::list_stripe(ui);
+        ui.scope(|ui| {
+            // The virtual scroll stride and the actual dense rows must agree.
+            ui.spacing_mut().item_spacing.y = 0.0;
+            egui::ScrollArea::vertical()
+                .id_salt("console_list")
+                .max_height(list_height)
+                .min_scrolled_height(0.0)
+                .stick_to_bottom(true)
+                .auto_shrink([false, false])
+                .show_rows(ui, ROW_HEIGHT, visible.len(), |ui, rows| {
+                    ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
+                        for row in rows {
+                            let index = visible[row];
+                            let entry = &self.entries[index];
+                            let repeats = if self.collapse {
+                                self.entries
+                                    .iter()
+                                    .filter(|other| {
+                                        other.text == entry.text
+                                            && other.level == entry.level
+                                            && other.location == entry.location
+                                    })
+                                    .map(|other| other.repeats)
+                                    .sum()
+                            } else {
+                                entry.repeats
+                            };
+                            let mut line = format!(
+                                "{}  [{}] {}",
+                                entry.level.icon(),
+                                entry.source,
+                                entry.summary()
+                            );
+                            if repeats > 1 {
+                                line.push_str(&format!("  ×{repeats}"));
+                            }
+                            let selected = self.selected == Some(index);
+                            let response = crate::ui_kit::striped_row(
+                                ui,
+                                (!selected && row % 2 == 1).then_some(stripe),
+                                |ui| {
+                                    ui.add(
+                                        egui::Button::selectable(
+                                            selected,
+                                            RichText::new(line).color(
+                                                if entry.level == Level::Info {
+                                                    ui.visuals().text_color()
+                                                } else {
+                                                    entry.level.color(ui)
+                                                },
+                                            ),
+                                        )
+                                        .min_size(egui::vec2(0.0, ROW_HEIGHT))
+                                        .truncate(),
+                                    )
+                                },
+                            );
+                            if response.clicked() {
+                                self.selected = Some(index);
+                                ui.ctx().request_repaint();
+                            }
+                            if response.double_clicked() {
+                                if let Some(location) = &entry.location {
+                                    request = Some(Request::OpenSource(location.clone()));
+                                }
+                            }
+                            crate::editor_theme::paint_focus_ring(ui, &response);
                             if let Some(location) = &entry.location {
-                                request = Some(Request::OpenSource(location.clone()));
+                                response.on_hover_text(Text::ConsoleOpenSourceRow.plain().replace(
+                                    "{location}",
+                                    &format!("{}:{}", location.path, location.line),
+                                ));
                             }
                         }
-                        crate::editor_theme::paint_focus_ring(ui, &response);
-                        if let Some(location) = &entry.location {
-                            response.on_hover_text(Text::ConsoleOpenSourceRow.plain().replace(
-                                "{location}",
-                                &format!("{}:{}", location.path, location.line),
-                            ));
-                        }
-                    }
+                    });
                 });
-            });
+        });
         if let Some(entry) = self.selected.and_then(|index| self.entries.get(index)) {
             ui.separator();
             egui::ScrollArea::vertical()
@@ -451,6 +464,43 @@ impl Console {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stripes_follow_filtered_row_order_and_yield_to_selection() {
+        let mut console = Console::default();
+        console.push(Level::Info, "Editor", "Opened");
+        console.push(Level::Warning, "Editor", "Hidden warning");
+        console.push(Level::Error, "Editor", "Visible error");
+        console.push(Level::Info, "Editor", "Saved");
+        console.hide[Level::Warning.index()] = true;
+
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let render = |console: &mut Console| {
+            let mut stripe = egui::Color32::TRANSPARENT;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                stripe = crate::ui_kit::list_stripe(ui);
+                console.ui(ui);
+            });
+            output.textures_delta.clear();
+            let stripes = output.shapes.iter().filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) if rect.fill == stripe => Some(rect.rect),
+                _ => None,
+            });
+            let error = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text.contains("Visible error") => {
+                    Some(text.pos + text.galley.size() / 2.0)
+                }
+                _ => None,
+            });
+            (stripes.collect::<Vec<_>>(), error.unwrap())
+        };
+        let (stripes, error) = render(&mut console);
+        assert_eq!(stripes.len(), 1);
+        assert!(stripes[0].contains(error));
+        console.selected = Some(2);
+        assert!(render(&mut console).0.is_empty());
+    }
 
     /// Double-clicking a script error asks to open its file at its line.
     #[test]

@@ -564,7 +564,7 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
         state: &egui_tiles::TabState,
     ) -> egui::Stroke {
         if state.active {
-            egui::Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color)
+            egui::Stroke::new(1.0, visuals.selection.stroke.color)
         } else {
             egui::Stroke::NONE
         }
