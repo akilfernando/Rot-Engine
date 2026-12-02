@@ -450,10 +450,13 @@ mod tests {
     #[test]
     fn sequencer_ruler_works_with_sparse_or_locked_view_flags() {
         let (_project, mut editor, part) = fixture();
+        use super::super::component_dock::PaneEnv;
+
         let ctx = egui::Context::default();
         editor.open_sequencer("director", &part);
         editor.update_sequencer(&ctx);
         let revision = editor.session.revision();
+        editor.select(Some("camera".into()));
         let id = egui::Id::unique(("docked-timeline-sheet", part.as_str()));
         let mut time = 0.0;
         let mut frame = |editor: &mut ComponentWorkspace, events| {
@@ -463,13 +466,30 @@ mod tests {
                     focused: true,
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
-                        egui::vec2(800.0, 400.0),
+                        egui::vec2(1200.0, 600.0),
                     )),
                     time: Some(time),
                     events,
                     ..Default::default()
                 },
-                |ui| editor.sequencer_pane(ui, false),
+                |ui| {
+                    ui.columns(2, |columns| {
+                        let escape_pressed =
+                            columns[0].input(|input| input.key_pressed(egui::Key::Escape));
+                        editor.inspector_panel(
+                            &mut columns[0],
+                            PaneEnv {
+                                blocked: false,
+                                transform_active: false,
+                                popup_was_open: false,
+                                build_open: false,
+                                asset_dialog: false,
+                                escape_pressed,
+                            },
+                        );
+                        editor.sequencer_pane(&mut columns[1], false);
+                    });
+                },
             );
         };
         let button = |pos, pressed| egui::Event::PointerButton {
@@ -494,6 +514,34 @@ mod tests {
         );
         frame(&mut editor, vec![button(at, false)]);
         assert!((editor.sequencer.seconds - 3.0).abs() < 0.001);
+
+        // The Inspector paints first. Escape still belongs to the Timeline
+        // while it holds a mark, and releasing the pointer must not commit.
+        let (_, lanes, span) = geometry();
+        let key = egui::pos2(span.min, lanes.top() + ui_kit::tokens::ROW_HEIGHT * 0.5);
+        let moved = key + egui::vec2(70.0, 0.0);
+        frame(
+            &mut editor,
+            vec![egui::Event::PointerMoved(key), button(key, true)],
+        );
+        frame(&mut editor, vec![egui::Event::PointerMoved(moved)]);
+        assert!(super::super::component_timeline::sheet_drag_active(&ctx));
+        frame(
+            &mut editor,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        frame(&mut editor, vec![button(moved, false)]);
+        assert_eq!(
+            editor.session.revision(),
+            revision,
+            "Escape discards the drag"
+        );
 
         editor.scene_view.locked.insert("director".into());
         editor.refresh_view();

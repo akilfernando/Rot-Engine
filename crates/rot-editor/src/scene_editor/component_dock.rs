@@ -2089,6 +2089,7 @@ impl ComponentWorkspace {
             && self.collider_tool.mode().is_none()
             && !popup_was_open
             && !egui::Popup::is_any_open(&ctx)
+            && !component_timeline::sheet_drag_active(&ctx)
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             self.rebuild_draft();
