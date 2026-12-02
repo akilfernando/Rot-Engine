@@ -432,6 +432,7 @@ mod tests {
             columns: 65,
             rows: 33,
             heights: vec![0; 65 * 33],
+            weights: None,
         };
         std::fs::write(
             dir.path().join("Assets/Hills.terrain"),
@@ -471,6 +472,7 @@ mod tests {
             columns: 9,
             rows: 9,
             heights: vec![u16::MAX / 2; 81],
+            weights: None,
         };
         let tool = Tool {
             target: Some(Target {

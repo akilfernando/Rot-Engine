@@ -25,6 +25,10 @@ pub struct Terrain {
     pub rows: usize,
     /// `columns * rows` samples, row by row.
     pub heights: Vec<u16>,
+    /// Painted ground layers, one entry per sample in the same order: the
+    /// share of layers 1 to 3 out of 255. The base layer gets the rest.
+    /// `None` is all base.
+    pub weights: Option<Vec<[u8; 3]>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -37,6 +41,8 @@ struct File {
     columns: usize,
     rows: usize,
     heights: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    weights: Option<String>,
 }
 
 impl Terrain {
@@ -63,6 +69,23 @@ impl Terrain {
                 self.columns * self.rows
             )));
         }
+        if let Some(weights) = &self.weights {
+            if weights.len() != self.heights.len() {
+                return Err(error(format!(
+                    "terrain weights hold {} samples; the heights hold {}",
+                    weights.len(),
+                    self.heights.len()
+                )));
+            }
+            if weights
+                .iter()
+                .any(|share| share.iter().map(|&w| u16::from(w)).sum::<u16>() > 255)
+            {
+                return Err(error(
+                    "terrain layer weights at one sample must sum to at most 255",
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -86,6 +109,17 @@ impl Terrain {
             columns: file.columns,
             rows: file.rows,
             heights: pairs.iter().map(|pair| u16::from_le_bytes(*pair)).collect(),
+            weights: match &file.weights {
+                Some(text) => {
+                    let packed = decode_base64(text)?;
+                    let (triples, rest) = packed.as_chunks::<3>();
+                    if !rest.is_empty() {
+                        return Err(error("terrain weights must be three bytes per sample"));
+                    }
+                    Some(triples.to_vec())
+                }
+                None => None,
+            },
         };
         terrain.validate()?;
         Ok(terrain)
@@ -107,6 +141,10 @@ impl Terrain {
             columns: self.columns,
             rows: self.rows,
             heights: encode_base64(&packed),
+            weights: self
+                .weights
+                .as_ref()
+                .map(|weights| encode_base64(weights.as_flattened())),
         })
         .map_err(|e| error(e.to_string()))?;
         bytes.push(b'\n');
@@ -162,6 +200,16 @@ impl Terrain {
             }
         }
         let tangents = compute_mesh_tangents(&vertices, &indices, &texcoords);
+        // Layer weights ride in the vertex colour: RGB are layers 1 to 3.
+        let colors = self.weights.as_ref().map(|weights| {
+            weights
+                .iter()
+                .map(|share| {
+                    let [r, g, b] = share.map(|w| u16::from(w) * 257);
+                    [r, g, b, u16::MAX]
+                })
+                .collect()
+        });
         Ok(Mesh {
             vertices,
             indices,
@@ -169,7 +217,7 @@ impl Terrain {
             tangents: Some(tangents),
             skin_joints: None,
             skin_weights: None,
-            colors: None,
+            colors,
         })
     }
 
@@ -225,6 +273,7 @@ impl Terrain {
             columns,
             rows,
             heights,
+            weights: None,
         };
         terrain.validate()?;
         Ok(terrain)
@@ -242,10 +291,22 @@ pub enum TerrainBrushMode {
     Smooth,
     /// Blend each sample toward `height`.
     Flatten,
+    /// Move each sample's paint toward one ground layer: 0 is the base,
+    /// 1 to 3 the material's terrain layers.
+    Paint { layer: u8 },
 }
 
 impl TerrainBrushMode {
-    pub const ALL: [Self; 4] = [Self::Raise, Self::Lower, Self::Smooth, Self::Flatten];
+    /// Every mode; Paint starts on the base layer.
+    pub const ALL: [Self; 5] = [
+        Self::Raise,
+        Self::Lower,
+        Self::Smooth,
+        Self::Flatten,
+        Self::Paint { layer: 0 },
+    ];
+    /// Ground layers a terrain can paint, the base included.
+    pub const LAYERS: u8 = 4;
 
     /// The name used in files and by tools.
     pub fn name(self) -> &'static str {
@@ -254,11 +315,18 @@ impl TerrainBrushMode {
             Self::Lower => "lower",
             Self::Smooth => "smooth",
             Self::Flatten => "flatten",
+            Self::Paint { .. } => "paint",
         }
     }
 
+    /// The mode a name stands for; Paint starts on the base layer.
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|mode| mode.name() == name)
+    }
+
+    /// Whether the mode paints layers instead of moving heights.
+    pub fn paints(self) -> bool {
+        matches!(self, Self::Paint { .. })
     }
 }
 
@@ -270,7 +338,8 @@ pub struct TerrainBrush {
     /// Where the brush lands, in the terrain's own X and Z.
     pub center: [f32; 2],
     pub radius: f32,
-    /// Units of height for Raise and Lower; 0 to 1 for Smooth and Flatten.
+    /// Units of height for Raise and Lower; 0 to 1 for Smooth, Flatten and
+    /// Paint.
     pub strength: f32,
     /// The height Flatten moves toward.
     pub height: f32,
@@ -280,8 +349,13 @@ impl TerrainBrush {
     pub fn validate(&self) -> Result<(), AssetError> {
         let blend = matches!(
             self.mode,
-            TerrainBrushMode::Smooth | TerrainBrushMode::Flatten
+            TerrainBrushMode::Smooth | TerrainBrushMode::Flatten | TerrainBrushMode::Paint { .. }
         );
+        if let TerrainBrushMode::Paint { layer } = self.mode {
+            if layer >= TerrainBrushMode::LAYERS {
+                return Err(error("a terrain paint layer must be 0 to 3"));
+            }
+        }
         if !self.center.iter().all(|value| value.is_finite())
             || !TERRAIN_EXTENT.contains(&self.radius)
             || !self.strength.is_finite()
@@ -290,7 +364,7 @@ impl TerrainBrush {
             || !(0.0..=*TERRAIN_EXTENT.end()).contains(&self.height)
         {
             return Err(error(
-                "a terrain brush needs a finite centre, a radius in 0.01..=10000, a strength above 0 (at most 1 for smooth and flatten) and a height in 0..=10000",
+                "a terrain brush needs a finite centre, a radius in 0.01..=10000, a strength above 0 (at most 1 for smooth, flatten and paint) and a height in 0..=10000",
             ));
         }
         Ok(())
@@ -399,7 +473,7 @@ impl Terrain {
         None
     }
 
-    /// Apply one stamp. Returns whether any stored height changed.
+    /// Apply one stamp. Returns whether any stored height or weight changed.
     pub fn sculpt(&mut self, brush: &TerrainBrush) -> Result<bool, AssetError> {
         self.validate()?;
         brush.validate()?;
@@ -419,6 +493,13 @@ impl Terrain {
         // Smooth reads its neighbours as they were before this stamp.
         let original = (brush.mode == TerrainBrushMode::Smooth).then(|| self.heights.clone());
         let unit = self.height / f32::from(u16::MAX);
+        let samples = self.heights.len();
+        let mut weights = match brush.mode {
+            TerrainBrushMode::Paint { .. } => {
+                Some(self.weights.take().unwrap_or_else(|| vec![[0; 3]; samples]))
+            }
+            _ => None,
+        };
         let mut changed = false;
         for row in first_row..=last_row {
             for column in first_column..=last_column {
@@ -450,14 +531,64 @@ impl Terrain {
                         }
                         now + (total / count * unit - now) * brush.strength * weight
                     }
+                    TerrainBrushMode::Paint { layer } => {
+                        let share = &mut weights.as_mut().expect("taken for paint")[index];
+                        let painted = paint_share(*share, layer, brush.strength * weight);
+                        changed |= painted != *share;
+                        *share = painted;
+                        continue;
+                    }
                 };
                 let stored = (next.clamp(0.0, self.height) / unit).round() as u16;
                 changed |= stored != self.heights[index];
                 self.heights[index] = stored;
             }
         }
+        if let Some(weights) = weights {
+            // Ground that is all base again keeps no weights, so the file
+            // reads as it did before any paint.
+            self.weights = weights
+                .iter()
+                .any(|share| *share != [0; 3])
+                .then_some(weights);
+        }
         Ok(changed)
     }
+}
+
+/// Move one sample's layer shares toward `layer` by `amount` (0 to 1): every
+/// share, the base's included, blends toward 1 for that layer and 0 for the
+/// others, so the three stored shares keep summing to at most 255.
+fn paint_share(share: [u8; 3], layer: u8, amount: f32) -> [u8; 3] {
+    let mut next = [0u8; 3];
+    for (index, value) in share.into_iter().enumerate() {
+        let target = if usize::from(layer) == index + 1 {
+            255.0
+        } else {
+            0.0
+        };
+        let now = f32::from(value);
+        let moved = now + (target - now) * amount;
+        // Round toward the target so a full stamp always arrives.
+        next[index] = if target > now {
+            moved.ceil()
+        } else {
+            moved.floor()
+        }
+        .clamp(0.0, 255.0) as u8;
+    }
+    // Rounding up one share can overshoot by a unit; take it from the largest
+    // other share.
+    while next.iter().map(|&w| u16::from(w)).sum::<u16>() > 255 {
+        let (index, _) = next
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| usize::from(layer) != index + 1)
+            .max_by_key(|(_, &w)| w)
+            .expect("two other shares");
+        next[index] -= 1;
+    }
+    next
 }
 
 /// Largest `.terrain` file read back for sculpting.
@@ -561,6 +692,7 @@ mod tests {
             columns: 3,
             rows: 3,
             heights: [0, u16::MAX / 2 + 1, u16::MAX].repeat(3),
+            weights: None,
         }
     }
 
@@ -572,6 +704,7 @@ mod tests {
             columns: 9,
             rows: 9,
             heights: vec![u16::MAX / 2; 81],
+            weights: None,
         }
     }
 
@@ -630,6 +763,109 @@ mod tests {
             "{}",
             wide.height_at(6, 4)
         );
+    }
+
+    #[test]
+    fn paint_raises_only_its_layer_inside_the_radius_and_shares_stay_within_one() {
+        let mut terrain = plateau();
+        let paint = |layer, strength| TerrainBrush {
+            mode: TerrainBrushMode::Paint { layer },
+            ..brush(TerrainBrushMode::Raise, strength)
+        };
+        assert!(terrain.sculpt(&paint(2, 0.5)).unwrap());
+        assert_eq!(terrain.heights, plateau().heights, "paint leaves heights");
+        let weights = terrain.weights.clone().expect("painted");
+        let mut touched = 0;
+        for row in 0..9 {
+            for column in 0..9 {
+                let (x, z) = (column as f32 * 2.0 - 8.0, row as f32 * 2.0 - 8.0);
+                let share = weights[row * 9 + column];
+                assert_eq!((share[0], share[2]), (0, 0), "only layer 2 at {x}, {z}");
+                if x.hypot(z) >= 5.0 {
+                    assert_eq!(share[1], 0, "outside at {x}, {z}");
+                } else {
+                    assert!(share[1] > 0 && share[1] <= weights[40][1], "{x}, {z}");
+                    touched += 1;
+                }
+            }
+        }
+        assert_eq!(touched, 21);
+        // Half strength at the centre is half the ground.
+        assert_eq!(weights[40], [0, 128, 0]);
+        // Painting another layer over it takes from layer 2 and the base
+        // alike, and no sample ever holds more than the whole.
+        for (layer, strength) in [(3, 0.7), (1, 1.0), (3, 0.3), (2, 0.9), (3, 1.0)] {
+            terrain.sculpt(&paint(layer, strength)).unwrap();
+            for share in terrain.weights.as_ref().unwrap() {
+                assert!(
+                    share.iter().map(|&w| u16::from(w)).sum::<u16>() <= 255,
+                    "{share:?}"
+                );
+            }
+        }
+        assert_eq!(terrain.weights.as_ref().unwrap()[40], [0, 0, 255]);
+        let bytes = terrain.to_bytes().unwrap();
+        assert_eq!(Terrain::parse(&bytes).unwrap(), terrain);
+        // The mesh carries the shares as vertex colour, alpha 1.
+        let colors = terrain.to_mesh().unwrap().colors.expect("painted colours");
+        assert_eq!(colors[40], [0, 0, u16::MAX, u16::MAX]);
+        assert_eq!(colors[0], [0, 0, 0, u16::MAX]);
+        // Painting the base back everywhere leaves no weights at all, and the
+        // file is the unpainted one again.
+        terrain
+            .sculpt(&TerrainBrush {
+                radius: 10_000.0,
+                ..paint(0, 1.0)
+            })
+            .unwrap();
+        assert_eq!(terrain.weights, None);
+        assert_eq!(terrain.to_bytes().unwrap(), plateau().to_bytes().unwrap());
+        // Base paint on unpainted ground changes nothing.
+        assert!(!terrain.sculpt(&paint(0, 1.0)).unwrap());
+        assert!(terrain.sculpt(&paint(4, 1.0)).is_err());
+        assert!(terrain.sculpt(&paint(1, 1.5)).is_err());
+        assert_eq!(
+            TerrainBrushMode::from_name("paint"),
+            Some(TerrainBrushMode::Paint { layer: 0 })
+        );
+    }
+
+    #[test]
+    fn an_unpainted_file_keeps_its_bytes_and_mesh() {
+        // Written before layers existed: no weights key.
+        let old = concat!(
+            "{\n  \"format\": \"rot-terrain\",\n  \"version\": 1,\n",
+            "  \"size\": [\n    4.0,\n    2.0\n  ],\n  \"height\": 2.0,\n",
+            "  \"columns\": 2,\n  \"rows\": 2,\n  \"heights\": \"AAD//wAA//8=\"\n}\n"
+        );
+        let terrain = Terrain::parse(old.as_bytes()).unwrap();
+        assert_eq!(terrain.weights, None);
+        assert_eq!(terrain.to_bytes().unwrap(), old.as_bytes());
+        assert_eq!(terrain.to_mesh().unwrap().colors, None);
+        let bytes = ramp().to_bytes().unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("weights"));
+        // Bad weights are refused: the wrong count, a sum above the whole,
+        // and bytes that are not whole samples.
+        let text = String::from_utf8(bytes).unwrap();
+        let nine = encode_base64(&[0; 27]);
+        for weights in [
+            encode_base64(&[0; 24]),
+            encode_base64(&[200, 100, 0].repeat(9)),
+            encode_base64(&[0; 26]),
+        ] {
+            let broken = text.replacen(
+                "\"rows\": 3,",
+                &format!("\"rows\": 3,\n  \"weights\": \"{weights}\","),
+                1,
+            );
+            assert!(Terrain::parse(broken.as_bytes()).is_err(), "{weights}");
+        }
+        let good = text.replacen(
+            "\"rows\": 3,",
+            &format!("\"rows\": 3,\n  \"weights\": \"{nine}\","),
+            1,
+        );
+        assert!(Terrain::parse(good.as_bytes()).is_ok());
     }
 
     #[test]
@@ -744,6 +980,7 @@ mod tests {
         // Ground at height 0, the bottom of the terrain's range, is still hit.
         let floor = Terrain {
             heights: vec![0; 81],
+            weights: None,
             ..plateau()
         };
         let low = floor.ray_hit([-6.0, 11.0, 2.0], [1.0, -1.0, 0.0]).unwrap();
@@ -878,6 +1115,7 @@ mod tests {
             columns: side,
             rows: side,
             heights: vec![0; side * side],
+            weights: None,
         };
         let mesh = terrain.to_mesh().unwrap();
         assert_eq!(mesh.indices.len() / 3, 131_072);
@@ -897,6 +1135,7 @@ mod tests {
             heights: (0..side * side)
                 .map(|index| ((index % side) * 200 + (index / side) * 50) as u16)
                 .collect(),
+            weights: None,
         };
         let bytes = terrain.to_bytes().unwrap();
         let mut samples = Vec::new();
@@ -967,6 +1206,7 @@ mod store_tests {
             columns: 5,
             rows: 5,
             heights: vec![0; 25],
+            weights: None,
         };
         let path = root.path().join("Hills.terrain");
         std::fs::write(&path, terrain.to_bytes().unwrap()).unwrap();
