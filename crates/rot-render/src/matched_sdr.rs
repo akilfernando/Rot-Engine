@@ -562,7 +562,9 @@ fn check_swatch_rows(encoded: &[u8]) {
             .windows(2)
             .all(|p| p[1][0].saturating_add(1) >= p[0][0]));
     }
-    assert!(pixels[width * 5..].chunks_exact(2).all(|p| p[0] == p[1]));
+    let (pairs, remainder) = pixels[width * 5..].as_chunks::<2>();
+    assert!(remainder.is_empty());
+    assert!(pairs.iter().all(|[negative, clamped]| negative == clamped));
 }
 
 struct Study<'a> {
