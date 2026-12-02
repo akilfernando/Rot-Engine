@@ -46,9 +46,9 @@ mod imported;
 pub use imported::ImportedPlacement;
 mod draw_frame;
 pub use draw_frame::{
-    chase_sample, draw_matrix, ActiveCamera, CameraBlend, ChaseCameraSample, ComponentDrawPlan,
-    HierarchyDraw, LightRuntimeOverride, MeshLodRows, MeshRuntimeOverride, PlannedChaseCamera,
-    RuntimeVisualOverrides, SceneDrawFrame,
+    chase_sample, draw_matrix, raise_camera_priorities, ActiveCamera, CameraBlend,
+    ChaseCameraSample, ComponentDrawPlan, HierarchyDraw, LightRuntimeOverride, MeshLodRows,
+    MeshRuntimeOverride, PlannedChaseCamera, RuntimeVisualOverrides, SceneDrawFrame,
 };
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
@@ -80,6 +80,7 @@ pub mod particles;
 pub mod sprite;
 pub mod tilemap;
 pub mod timeline;
+pub mod timeline_preview;
 pub mod water;
 pub use animation::{
     apply_blended_motion_poses, apply_blended_poses, apply_layered_motion_poses, AnimationBinding,

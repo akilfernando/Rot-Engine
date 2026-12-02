@@ -32,15 +32,16 @@ fn sample() -> Timeline {
 #[test]
 fn time_and_x_convert_both_ways_and_clamp_to_the_ruler() {
     let span = egui::Rangef::new(100.0, 300.0);
-    assert_eq!(time_to_x(0.0, 4.0, span), 100.0);
-    assert_eq!(time_to_x(1.0, 4.0, span), 150.0);
-    assert_eq!(time_to_x(4.0, 4.0, span), 300.0);
-    assert_eq!(time_to_x(9.0, 4.0, span), 300.0);
-    assert_eq!(x_to_time(150.0, 4.0, span), 1.0);
-    assert_eq!(x_to_time(50.0, 4.0, span), 0.0);
-    assert_eq!(x_to_time(900.0, 4.0, span), 4.0);
+    let axis = TimeAxis::new(4.0, span, None);
+    assert_eq!(axis.x(0.0), 100.0);
+    assert_eq!(axis.x(1.0), 150.0);
+    assert_eq!(axis.x(4.0), 300.0);
+    assert_eq!(axis.x(9.0), 300.0);
+    assert_eq!(axis.time(150.0), 1.0);
+    assert_eq!(axis.time(50.0), 0.0);
+    assert_eq!(axis.time(900.0), 4.0);
     for time in [0.0, 0.37, 2.5, 3.99] {
-        let back = x_to_time(time_to_x(time, 4.0, span), 4.0, span);
+        let back = axis.time(axis.x(time));
         assert!((back - time).abs() < 1e-5, "{time} came back as {back}");
     }
 }
@@ -64,41 +65,41 @@ fn ticks_thin_out_as_the_ruler_narrows() {
 #[test]
 fn the_mark_under_a_point_is_the_nearest_within_reach() {
     let timeline = sample();
-    let span = egui::Rangef::new(0.0, 400.0);
+    let axis = TimeAxis::new(timeline.duration, egui::Rangef::new(0.0, 400.0), None);
     let track = Row::Track(0);
     assert_eq!(
-        mark_at(&timeline, track, 100.0, span, HIT),
+        mark_at(&timeline, track, 100.0, axis, HIT),
         Some((1, Part::Whole))
     );
     assert_eq!(
-        mark_at(&timeline, track, 104.0, span, HIT),
+        mark_at(&timeline, track, 104.0, axis, HIT),
         Some((1, Part::Whole))
     );
     assert_eq!(
-        mark_at(&timeline, track, 196.0, span, HIT),
+        mark_at(&timeline, track, 196.0, axis, HIT),
         Some((2, Part::Whole))
     );
-    assert_eq!(mark_at(&timeline, track, 150.0, span, HIT), None);
+    assert_eq!(mark_at(&timeline, track, 150.0, axis, HIT), None);
     let range = Row::List(List::Activations);
     assert_eq!(
-        mark_at(&timeline, range, 200.0, span, HIT),
+        mark_at(&timeline, range, 200.0, axis, HIT),
         Some((0, Part::Whole))
     );
     assert_eq!(
-        mark_at(&timeline, range, 102.0, span, HIT),
+        mark_at(&timeline, range, 102.0, axis, HIT),
         Some((0, Part::Start))
     );
     assert_eq!(
-        mark_at(&timeline, range, 97.0, span, HIT),
+        mark_at(&timeline, range, 97.0, axis, HIT),
         Some((0, Part::Start))
     );
     assert_eq!(
-        mark_at(&timeline, range, 299.0, span, HIT),
+        mark_at(&timeline, range, 299.0, axis, HIT),
         Some((0, Part::End))
     );
-    assert_eq!(mark_at(&timeline, range, 50.0, span, HIT), None);
+    assert_eq!(mark_at(&timeline, range, 50.0, axis, HIT), None);
     assert_eq!(
-        mark_at(&timeline, Row::List(List::Audio), 100.0, span, HIT),
+        mark_at(&timeline, Row::List(List::Audio), 100.0, axis, HIT),
         None
     );
     // The hit width stays at least 8 points.
@@ -178,6 +179,7 @@ struct Harness {
     seeks: Vec<f32>,
     labels: Vec<Text>,
     shapes: Vec<egui::epaint::ClippedShape>,
+    viewport: Option<TimelineSheetViewport>,
 }
 
 const COMPONENT: &str = "sheet-test";
@@ -195,9 +197,25 @@ impl Harness {
             seeks: Vec::new(),
             labels: Vec::new(),
             shapes: Vec::new(),
+            viewport: None,
         };
         harness.frame(vec![]);
         harness
+    }
+
+    fn docked(timeline: Timeline) -> Self {
+        let mut harness = Self::new(timeline);
+        harness.viewport = Some(TimelineSheetViewport::default());
+        harness.frame(vec![]);
+        harness
+    }
+
+    fn sheet_id(&self) -> egui::Id {
+        if self.viewport.is_some() {
+            egui::Id::unique(("docked-timeline-sheet", COMPONENT))
+        } else {
+            Self::id()
+        }
     }
 
     fn id() -> egui::Id {
@@ -220,15 +238,31 @@ impl Harness {
                 ..Default::default()
             },
             |ui| {
-                edit = sheet(
-                    ui,
-                    COMPONENT,
-                    &mut self.timeline,
-                    &[],
-                    self.playhead,
-                    self.enabled,
-                )
-                .0;
+                edit = if let Some(viewport) = &mut self.viewport {
+                    docked_timeline_sheet(
+                        ui,
+                        COMPONENT,
+                        &mut self.timeline,
+                        &[],
+                        self.playhead,
+                        TimelineSheetAccess {
+                            seek: self.enabled,
+                            edit: self.enabled,
+                        },
+                        viewport,
+                    )
+                    .0
+                } else {
+                    sheet(
+                        ui,
+                        COMPONENT,
+                        &mut self.timeline,
+                        &[],
+                        self.playhead,
+                        self.enabled,
+                    )
+                    .0
+                };
                 label = component_field::take_label(ui);
             },
         );
@@ -244,10 +278,10 @@ impl Harness {
     fn point(&self, row: usize, time: f32) -> egui::Pos2 {
         let (_, lanes, span): (egui::Rect, egui::Rect, egui::Rangef) = self
             .ctx
-            .data(|data| data.get_temp(Self::id().with("test-geometry")))
+            .data(|data| data.get_temp(self.sheet_id().with("test-geometry")))
             .expect("the sheet was drawn");
         egui::pos2(
-            time_to_x(time, self.timeline.duration, span),
+            TimeAxis::new(self.timeline.duration, span, self.viewport.as_ref()).x(time),
             lanes.top() + (row as f32 + 0.5) * ROW_HEIGHT,
         )
     }
@@ -255,9 +289,9 @@ impl Harness {
     fn seconds_per_point(&self) -> f32 {
         let (_, _, span): (egui::Rect, egui::Rect, egui::Rangef) = self
             .ctx
-            .data(|data| data.get_temp(Self::id().with("test-geometry")))
+            .data(|data| data.get_temp(self.sheet_id().with("test-geometry")))
             .unwrap();
-        self.timeline.duration / span.span()
+        TimeAxis::new(self.timeline.duration, span, self.viewport.as_ref()).seconds_for_points(1.0)
     }
 
     fn key(&mut self, key: egui::Key, modifiers: egui::Modifiers) {
@@ -271,17 +305,146 @@ impl Harness {
     }
 
     fn focused(&self) -> bool {
-        self.ctx.memory(|memory| memory.has_focus(Self::id()))
+        self.ctx.memory(|memory| memory.has_focus(self.sheet_id()))
     }
 }
 
 fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    pointer_button(pos, egui::PointerButton::Primary, pressed)
+}
+
+fn pointer_button(pos: egui::Pos2, button: egui::PointerButton, pressed: bool) -> egui::Event {
     egui::Event::PointerButton {
         pos,
-        button: egui::PointerButton::Primary,
+        button,
         pressed,
         modifiers: egui::Modifiers::NONE,
     }
+}
+
+#[test]
+fn docked_zoom_anchors_the_pointer_and_fit_handles_short_timelines() {
+    let mut sheet = Harness::docked(sample());
+    let pointer = sheet.point(0, 1.0);
+    sheet.frame(vec![
+        egui::Event::PointerMoved(pointer),
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, 120.0),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        },
+    ]);
+    for _ in 0..20 {
+        sheet.frame(vec![]);
+    }
+    assert!((sheet.point(0, 1.0).x - pointer.x).abs() < 0.05);
+    assert!(sheet.viewport.unwrap().range(4.0).span() < 4.0);
+    sheet.viewport.as_mut().unwrap().fit();
+    assert_eq!(
+        sheet.viewport.unwrap().range(4.0),
+        egui::Rangef::new(0.0, 4.0)
+    );
+
+    let span = egui::Rangef::new(30.0, 31.0);
+    for duration in [0.0, 0.01] {
+        let mut view = TimelineSheetViewport::default();
+        view.zoom(TimeAxis::new(duration, span, Some(&view)), 30.5, 20.0);
+        assert_eq!(view.range(duration), egui::Rangef::new(0.0, duration));
+        assert_eq!(
+            TimeAxis::new(duration, span, Some(&view)).time(31.0),
+            duration
+        );
+    }
+}
+
+#[test]
+fn docked_middle_pan_moves_the_ruler_without_seeking_or_editing() {
+    let mut sheet = Harness::docked(sample());
+    sheet.viewport.as_mut().unwrap().set(4.0, 0.5, 2.0);
+    sheet.frame(vec![]);
+    let start = sheet.point(0, 1.0);
+    let moved = start + egui::vec2(80.0, 0.0);
+    let before = sheet.timeline.clone();
+    let scale = sheet.seconds_per_point();
+    sheet.frame(vec![
+        egui::Event::PointerMoved(start),
+        pointer_button(start, egui::PointerButton::Middle, true),
+    ]);
+    sheet.frame(vec![egui::Event::PointerMoved(moved)]);
+    sheet.frame(vec![pointer_button(
+        moved,
+        egui::PointerButton::Middle,
+        false,
+    )]);
+    let expected = (0.5 - 80.0 * scale).max(0.0);
+    assert!((sheet.viewport.unwrap().range(4.0).min - expected).abs() < 1e-5);
+    assert_eq!(sheet.timeline, before);
+    assert!(sheet.seeks.is_empty() && sheet.labels.is_empty());
+}
+
+#[test]
+fn docked_key_drag_commits_once_using_the_zoomed_scale() {
+    let mut sheet = Harness::docked(sample());
+    sheet.viewport.as_mut().unwrap().set(4.0, 0.5, 2.0);
+    sheet.frame(vec![]);
+    let start = sheet.point(0, 1.0);
+    let moved = sheet.point(0, 1.25);
+    sheet.frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
+    sheet.frame(vec![egui::Event::PointerMoved(moved)]);
+    assert_eq!(sheet.timeline.tracks[0].keys[1].time, 1.0);
+    sheet.frame(vec![button(moved, false)]);
+    assert_eq!(sheet.timeline.tracks[0].keys[1].time, 1.25);
+    assert_eq!(sheet.labels.len(), 1);
+    sheet.frame(vec![]);
+    assert_eq!(sheet.labels.len(), 1);
+}
+
+#[test]
+fn a_read_only_dock_discards_a_held_mark() {
+    let mut sheet = Harness::docked(sample());
+    let start = sheet.point(0, 1.0);
+    let moved = sheet.point(0, 1.3);
+    sheet.frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
+    sheet.frame(vec![egui::Event::PointerMoved(moved)]);
+    sheet.enabled = false;
+    sheet.frame(vec![button(moved, false)]);
+    sheet.key(egui::Key::Delete, egui::Modifiers::NONE);
+    assert_eq!(sheet.timeline, sample());
+    assert!(sheet.labels.is_empty());
+}
+
+#[test]
+fn docked_arrows_reveal_the_next_mark_only_with_focus() {
+    let mut sheet = Harness::docked(sample());
+    sheet.viewport.as_mut().unwrap().set(4.0, 0.5, 0.75);
+    sheet.playhead = Some(1.0);
+    sheet.key(egui::Key::ArrowRight, egui::Modifiers::NONE);
+    assert!(sheet.seeks.is_empty());
+    let at = sheet.point(0, 1.0);
+    sheet.frame(vec![egui::Event::PointerMoved(at), button(at, true)]);
+    sheet.frame(vec![button(at, false)]);
+    assert!(sheet.focused());
+    sheet.key(egui::Key::ArrowRight, egui::Modifiers::NONE);
+    assert_eq!(sheet.seeks, [2.0]);
+    assert!(sheet.viewport.unwrap().range(4.0).contains(2.0));
+}
+
+#[test]
+fn offscreen_marks_do_not_stick_to_the_view_edges() {
+    let timeline = sample();
+    let mut view = TimelineSheetViewport::default();
+    view.set(4.0, 1.4, 0.4);
+    let axis = TimeAxis::new(4.0, egui::Rangef::new(100.0, 300.0), Some(&view));
+    assert!(axis.x(1.0) < 100.0 && axis.x(2.0) > 300.0);
+    assert_eq!(mark_at(&timeline, Row::Track(0), 100.0, axis, HIT), None);
+    assert_eq!(mark_at(&timeline, Row::Track(0), 300.0, axis, HIT), None);
+    assert_eq!(
+        mark_at(&timeline, Row::List(List::Activations), 100.0, axis, HIT),
+        Some((0, Part::Whole))
+    );
+    assert_eq!(axis.ticks(0.1).count(), 5);
 }
 
 #[test]
@@ -551,7 +714,7 @@ impl Editor {
             })
             .expect("the Inspector shows the sheet");
         egui::pos2(
-            time_to_x(time, 6.0, span),
+            TimeAxis::new(6.0, span, None).x(time),
             lanes.top() + (row as f32 + 0.5) * ROW_HEIGHT,
         )
     }

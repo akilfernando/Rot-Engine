@@ -102,6 +102,16 @@ pub(super) fn list() -> [Value; 2] {
         "type":"string","minLength":1,"maxLength":128,
         "description":"AI Controller entry state ID. Defaults to idle."
     });
+    let limit = rot_scene::timeline::MAX_TIMELINE_DURATION;
+    component["properties"]["camera_cuts"] = json!({
+        "type":"array","maxItems":rot_scene::timeline::MAX_TIMELINE_ENTRIES,
+        "description":"Timeline cuts in sequence seconds. The camera is a Camera component ID. Omit blend or use zero for an immediate cut.",
+        "items":object_schema(json!({
+            "time":{"type":"number","minimum":0,"maximum":limit},
+            "camera":id,
+            "blend":{"type":"number","minimum":0,"maximum":limit},
+        }),vec!["time","camera"]),
+    });
     component["properties"]["panorama"] = json!({
         "type":["string","null"],"maxLength":128,
         "description":"Reflection Probe. Ready HDR Panorama asset ID. Use expected_asset_revision to change it."

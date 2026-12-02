@@ -128,6 +128,7 @@ pub(super) enum Action {
     ToggleConsole,
     ToggleProfiler,
     ToggleFrameDebugger,
+    ToggleTimeline,
     ToggleUndoHistory,
     AiConnection,
     PlayChecks,
@@ -171,7 +172,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 119] = [
+    pub const ALL: [Self; 120] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -263,6 +264,7 @@ impl Action {
         Self::ToggleConsole,
         Self::ToggleProfiler,
         Self::ToggleFrameDebugger,
+        Self::ToggleTimeline,
         Self::ToggleUndoHistory,
         Self::AiConnection,
         Self::PlayChecks,
@@ -386,6 +388,7 @@ impl Action {
             Self::ToggleConsole => Text::LabelToggleConsole.plain(),
             Self::ToggleProfiler => Text::LabelToggleProfiler.plain(),
             Self::ToggleFrameDebugger => Text::LabelToggleFrameDebugger.plain(),
+            Self::ToggleTimeline => Text::SequencerTitle.plain(),
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => Text::LabelAiConnection.plain(),
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
@@ -509,6 +512,7 @@ impl Action {
             Self::ToggleConsole => "Toggle Console",
             Self::ToggleProfiler => "Toggle Profiler",
             Self::ToggleFrameDebugger => "Toggle Frame Debugger",
+            Self::ToggleTimeline => "Toggle Timeline",
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => "AI connection",
             Self::PlayChecks => "Play checks",
@@ -816,6 +820,7 @@ impl Default for Preferences {
                         Action::ToggleConsole,
                         Action::ToggleProfiler,
                         Action::ToggleFrameDebugger,
+                        Action::ToggleTimeline,
                         Action::ToggleUndoHistory,
                         Action::AiConnection,
                         Action::PlayChecks,

@@ -86,6 +86,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "player_view_inspect",
     "scene_player_view_set",
     "scene_animation_set",
+    "scene_timeline_shot_inspect",
     #[cfg(any(target_os = "linux", windows))]
     "scene_reflection_probe_bake",
     "viewport_capture_start",

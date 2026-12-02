@@ -17,6 +17,7 @@ mod play_check_tools;
 mod player_view_tools;
 mod reflection_tools;
 mod runtime_tools;
+mod timeline_tools;
 mod tool_catalog;
 mod view_tools;
 mod visual_script_tools;
@@ -416,6 +417,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if animation_tools::supported(name) {
         return animation_tools::valid(name, arguments);
+    }
+    if name == timeline_tools::SHOT_INSPECT {
+        return timeline_tools::valid(arguments);
     }
     if hud_tools::supported(name) {
         return hud_tools::valid(name, arguments);
@@ -1196,6 +1200,7 @@ fn tools() -> Value {
     tools.extend(player_view_tools::list());
     tools.extend(localization_tools::list());
     tools.extend(animation_tools::list());
+    tools.push(timeline_tools::definition());
     tools.extend(music_tools::list());
     tools.push(reflection_tools::definition());
     tools.extend(visual_script_tools::list());
@@ -1294,6 +1299,7 @@ fn listed() -> Value {
             component["states"] = json!({"type":"array"});
             for field in [
                 "start_playback",
+                "camera_cuts",
                 "start",
                 "end",
                 "bidirectional",
@@ -2845,6 +2851,7 @@ mod tests {
                 "project_localization_inspect",
                 "project_localization_edit",
                 "scene_animation_set",
+                "scene_timeline_shot_inspect",
                 "project_music_list",
                 "project_music_inspect",
                 "project_music_create",
