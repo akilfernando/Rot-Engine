@@ -126,7 +126,8 @@ fn shape(tool: &str, field: &str) -> Value {
                 "filter":{"enum":["nearest","linear"]},
                 "address":{"enum":["repeat","clamp"]},
                 "response":response_schema(),
-                "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with. Any of the five; time is seconds of Play. A function may call base_texture(uv: vec2<f32>) -> vec4<f32> to read this material's Base Color texture at any UV, and no other function. Only lets and one return, f32 math. Omitted keeps it, null clears. Surface HDR only."}
+                "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with. Any of the five; time is seconds of Play. A function may read this material's maps at any UV with base_texture, roughness_texture, metallic_texture, emissive_texture, occlusion_texture (uv: vec2<f32>) -> vec4<f32> (white when empty) and normal_texture(uv) -> vec3<f32> (decoded tangent-space, flat when empty), and call nothing else. After world and time a function may declare up to four named parameters of f32, vec2<f32>, vec3<f32> or vec4<f32>, set per material in shader_parameters. Only lets and one return, f32 math. Omitted keeps it, null clears. Surface HDR only."},
+                "shader_parameters":{"type":["object","null"],"maxProperties":64,"additionalProperties":{"oneOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"number"}}]},"description":"Values for the surface shader's named parameters, e.g. {\"stripe\":[1,0.2,0.1],\"speed\":2}; a vec3 is a linear colour. material_inspect lists the declared names and types. A declared name without a value is 0; a value with no declaration is kept and ignored. Omitted keeps them, null or {} clears."}
             }),
             vec!["tint", "base_color_texture", "filter", "address"],
         ),
@@ -176,6 +177,20 @@ fn valid_name(value: &Value) -> bool {
         })
 }
 
+fn valid_shader_parameters(value: &Value) -> bool {
+    let finite = |value: &Value| value.as_f64().is_some_and(f64::is_finite);
+    value.is_null()
+        || value.as_object().is_some_and(|values| {
+            values.len() <= 64
+                && values.values().all(|value| {
+                    finite(value)
+                        || value.as_array().is_some_and(|lanes| {
+                            (1..=4).contains(&lanes.len()) && lanes.iter().all(finite)
+                        })
+                })
+        })
+}
+
 fn valid_material(value: &Value) -> bool {
     let Some(material) = value.as_object() else {
         return false;
@@ -205,8 +220,12 @@ fn valid_material(value: &Value) -> bool {
             "uv_tiling",
             "uv_offset",
             "surface_shader",
+            "shader_parameters",
         ],
     ) && material.get("name").is_none_or(valid_name)
+        && material
+            .get("shader_parameters")
+            .is_none_or(valid_shader_parameters)
         && material
             .get("surface_shader")
             .is_none_or(|v| v.is_null() || v.as_str().is_some_and(|source| source.len() <= 8192))
@@ -377,6 +396,33 @@ mod tests {
         assert!(!valid_material(&material(json!("grass"))));
         let schema = shape("scene_material_set", "material");
         assert_eq!(schema["properties"]["terrain_layers"]["maxItems"], json!(3));
+    }
+
+    #[test]
+    fn material_shape_accepts_shader_parameter_numbers_or_up_to_four_lanes() {
+        let material = |values: Value| {
+            json!({"tint":[1.0, 1.0, 1.0], "base_color_texture":null, "filter":"linear",
+                "address":"repeat", "shader_parameters":values})
+        };
+        assert!(valid_material(&material(
+            json!({"speed":2, "stripe":[1, 0.2, 0.1], "glow":[0, 0, 0, 1], "uv":[0.5]})
+        )));
+        assert!(valid_material(&material(json!({}))));
+        assert!(valid_material(&material(Value::Null)));
+        for invalid in [
+            json!([1, 2]),
+            json!({"speed":"fast"}),
+            json!({"speed":[]}),
+            json!({"speed":[1, 2, 3, 4, 5]}),
+            json!({"speed":[1, "2"]}),
+        ] {
+            assert!(!valid_material(&material(invalid.clone())), "{invalid}");
+        }
+        let schema = shape("scene_material_set", "material");
+        assert!(schema["properties"]["shader_parameters"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("material_inspect lists the declared names"));
     }
 
     // Unique wire risk: the full material shape, nullable assignment, independent

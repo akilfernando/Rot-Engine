@@ -29,6 +29,8 @@ struct Instance {
 @group(1) @binding(7) var terrain_layer1: texture_2d<f32>;
 @group(1) @binding(8) var terrain_layer2: texture_2d<f32>;
 @group(1) @binding(9) var terrain_layer3: texture_2d<f32>;
+// A material shader's named parameters, one per lane in declaration order.
+@group(1) @binding(10) var<uniform> material_parameters: array<vec4<f32>, 4>;
 struct PointLight {
     position_inverse_range_squared: vec4<f32>,
     color_intensity: vec4<f32>,
@@ -438,9 +440,34 @@ fn hdr_storage(radiance: vec3<f32>) -> vec4<f32> {
 // the Base Color texture at another UV after a discard.
 var<private> material_uv_dx: vec2<f32>;
 var<private> material_uv_dy: vec2<f32>;
-// What a material function's base_texture(uv) reads.
+// The Normal map's state: 0 none, 1 RGB, 2 two-channel (BC5).
+var<private> material_normal_map: f32;
+// What a material function's base_texture(uv) and the other map reads see.
+// An empty slot reads the binding's fallback: white, or a flat normal.
 fn rot_base_texture(uv: vec2<f32>) -> vec4<f32> {
     return textureSampleGrad(base_color_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+fn rot_roughness_texture(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(roughness_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+fn rot_metallic_texture(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(metallic_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+fn rot_emissive_texture(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(emissive_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+fn rot_occlusion_texture(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(occlusion_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+// The tangent-space normal, decoded as the built-in Normal map path does.
+fn rot_normal_texture(uv: vec2<f32>) -> vec3<f32> {
+    if material_normal_map < 0.5 {
+        return vec3<f32>(0.0, 0.0, 1.0);
+    }
+    return tangent_normal(
+        textureSampleGrad(normal_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy).xyz,
+        material_normal_map > 1.5,
+    );
 }
 // Blend the base texel with layers 1 to 3 by their painted shares,
 // sampling only the layers this fragment uses.
@@ -467,6 +494,7 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     let uv_dy = dpdy(v.uv);
     material_uv_dx = uv_dx;
     material_uv_dy = uv_dy;
+    material_normal_map = v.pbr_maps.y;
     let edge_delta = length(dpdx(v.normal)) + length(dpdy(v.normal));
     if v.pbr_maps.w >= 0.0 && alpha < v.pbr_maps.w {
         discard;
