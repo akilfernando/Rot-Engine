@@ -545,9 +545,9 @@ impl AnimationPreview {
         self.projection
             .set_sampled_rows(draws, lights)
             .map_err(|error| ("preview_unavailable", error.to_string()))?;
-        if self.projection.has_skinning() {
+        if self.projection.tracks_world_transforms() {
             self.projection
-                .update_skin_worlds(
+                .update_object_worlds(
                     self.nodes
                         .iter()
                         .map(|node| (node.object_index, node.world)),

@@ -144,6 +144,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::Joint { .. } => AddComponent::Joint,
         Component::CharacterController { .. } => AddComponent::CharacterController,
         Component::Camera { .. } => AddComponent::Camera,
+        Component::ReflectionProbe(_) => AddComponent::ReflectionProbe,
         Component::Light { kind, .. } => match kind {
             LightKind::Point { .. } => AddComponent::Light,
             LightKind::Spot { .. } => AddComponent::SpotLight,

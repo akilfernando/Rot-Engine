@@ -102,6 +102,15 @@ pub(super) fn list() -> [Value; 2] {
         "type":"string","minLength":1,"maxLength":128,
         "description":"AI Controller entry state ID. Defaults to idle."
     });
+    component["properties"]["panorama"] = json!({
+        "type":["string","null"],"maxLength":128,
+        "description":"Reflection Probe. Ready HDR Panorama asset ID. Use expected_asset_revision to change it."
+    });
+    component["properties"]["radius"] = json!({"type":"number","exclusiveMinimum":0});
+    component["properties"]["blend_distance"] = json!({
+        "type":"number","minimum":0,"description":"Reflection Probe inward fade, at most radius."
+    });
+    component["properties"]["yaw_degrees"] = json!({"type":"number","minimum":0,"maximum":360});
     component["properties"]["states"] = json!({
         "type":"array","minItems":1,"maxItems":rot_scene::ai_controller::MAX_STATES,
         "description":"AI Controller states. Add a same-object Nav Agent in the same edit batch when needed.",

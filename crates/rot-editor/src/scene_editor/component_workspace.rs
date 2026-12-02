@@ -185,6 +185,10 @@ pub(super) mod asset_writes;
 #[path = "component_visual_script_source.rs"]
 pub(super) mod visual_script_source;
 
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_probe_bake.rs"]
+mod probe_bake;
+
 #[path = "component_model_placement.rs"]
 mod model_placement;
 
@@ -446,6 +450,10 @@ pub(super) struct ComponentWorkspace {
     ai_asset_write: Option<asset_writes::PendingWrite>,
     #[cfg(any(target_os = "linux", windows))]
     ai_music: Option<music_mcp::Pending>,
+    #[cfg(any(target_os = "linux", windows))]
+    probe_bake: Option<probe_bake::ProbeBake>,
+    #[cfg(any(target_os = "linux", windows))]
+    probe_worker: Option<probe_bake::ProbeWorker>,
     #[cfg(any(target_os = "linux", windows))]
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
     #[cfg(target_os = "linux")]
@@ -818,6 +826,10 @@ impl ComponentWorkspace {
             #[cfg(any(target_os = "linux", windows))]
             ai_music: None,
             #[cfg(any(target_os = "linux", windows))]
+            probe_bake: None,
+            #[cfg(any(target_os = "linux", windows))]
+            probe_worker: None,
+            #[cfg(any(target_os = "linux", windows))]
             ai_visual_script_write: None,
             #[cfg(target_os = "linux")]
             terrain_reply: None,
@@ -960,6 +972,15 @@ impl ComponentWorkspace {
         &mut self,
         renderer: Option<eframe::egui_wgpu::RenderState>,
     ) {
+        #[cfg(any(target_os = "linux", windows))]
+        if self
+            .screen_color_renderer
+            .as_ref()
+            .map(|state| &state.device)
+            != renderer.as_ref().map(|state| &state.device)
+        {
+            self.retire_probe_worker();
+        }
         self.screen_color_renderer = renderer;
     }
 
@@ -1960,6 +1981,20 @@ impl ComponentWorkspace {
                 Ok(())
             };
             check_animation()?;
+            for panorama in super::component_reflection_probe::changed_panoramas(prior, &draft) {
+                if self
+                    .assets
+                    .as_ref()
+                    .and_then(|assets| {
+                        super::component_reflection_probe::ready_panorama(assets, panorama)
+                    })
+                    .is_none()
+                {
+                    return Err(SceneError::Invalid(
+                        Text::ReflectionProbeMissingPanorama.plain().into(),
+                    ));
+                }
+            }
             self.validate_material_bindings(prior, &draft)?;
             Ok(vec![draft])
         } else if let Some(draft) = &self.multi_draft {
@@ -3667,12 +3702,25 @@ impl ComponentWorkspace {
             )
         };
         if frame.is_none() {
-            if let Some(object) = self
-                .selected_index
-                .and_then(|index| self.session.scene().objects.get(index))
-            {
+            if let Some((index, object)) = self.selected_index.and_then(|index| {
+                self.session
+                    .scene()
+                    .objects
+                    .get(index)
+                    .map(|object| (index, object))
+            }) {
                 if let Some(preview) = preview {
                     for component in &object.components {
+                        if let Component::ReflectionProbe(probe) = &component.kind {
+                            if let Some(world) = self.preview_world.get(index) {
+                                super::component_reflection_probe::guide(
+                                    ui,
+                                    &interaction,
+                                    world.w_axis.truncate().to_array(),
+                                    probe,
+                                );
+                            }
+                        }
                         if matches!(
                             component.kind,
                             Component::Light {

@@ -72,6 +72,35 @@ as a project to see a cool and warm split across an empty backdrop. Use
 color. The gold HUD badge keeps its color in both. The WGSL
 source also appears in [screen-color.wgsl](../../examples/content/screen-color.wgsl).
 
+## Reflect a room with a Reflection Probe
+
+1. Put an empty object inside the room and choose **Add Component →
+   Reflection Probe**. Its position is the capture point.
+2. Set **Radius** in world units. **Blend Distance** fades inward from
+   the outer sphere to the full influence shown by the inner sphere.
+3. In Edit mode, choose **Bake from Scene**. The bake captures the authored
+   room, sky and direct lighting. **Cancel Bake** leaves the last panorama
+   assigned. You can also choose an imported `.hdr` under **Custom HDR
+   Panorama**, then adjust **Panorama Yaw** and **Intensity**.
+
+Open [Beacon Workshop](../../examples/content/beacon-workshop/README.md) to
+see the warm room meet the cool sky. If you move the probe, change the
+room’s lighting or close its shutter, bake again. A bake is a still
+panorama at the probe’s center. It adds local specular reflections in
+Surface HDR, with two local probes contributing to a mesh at most. The
+sky still supplies the backdrop and global diffuse light.
+
+Each view can keep up to 32 distinct panoramas ready, or fewer on a
+device with a smaller texture-layer limit. Probes can share a panorama.
+If a panorama is unavailable, the Console reports it and surfaces use
+the sky reflection where available.
+
+The editor imports the baked HDR under `Assets/ReflectionProbes` and
+assigns it in one Undo step. Keep that file in the project and save the
+scene. Build includes the assigned panorama for the standalone game. Use
+`rot_tools` to describe the guarded MCP operation
+`scene_reflection_probe_bake`.
+
 ## Make a moving stripe with a material graph
 
 Open **Edit Material…**, expand **Surface Shader**, and choose **Edit Graph…**.

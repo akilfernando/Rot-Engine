@@ -1,0 +1,814 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "beacon-workshop",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Workshop Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 4.0, 12.8], "rotation": [-0.21, 0, 0], "scale": [1, 1, 1]},
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {"type": "transform_perspective", "vertical_fov_degrees": 45}
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Yard Daylight",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 0, 0], "rotation": [-0.92, -0.6, 0], "scale": [1, 1, 1]},
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [1, 0.95, 0.84],
+            "intensity": 1.65,
+            "kind": {
+              "type": "directional",
+              "shadow": {"enabled": true, "quality": "standard", "depth_bias_texels": 0.8, "normal_bias_texels": 0.7}
+            }
+          }
+        ]
+      },
+      {
+        "id": "plinth",
+        "name": "Track Bed",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, -0.27, 0], "rotation": [0, 0, 0], "scale": [12, 0.54, 4.2]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "concrete",
+            "id": "plinth-mesh-renderer",
+            "enabled": true
+          },
+          {
+            "id": "plinth-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [0, 0, 0],
+            "shape": {"type": "box", "half_extents": [0.5, 0.5, 0.5]}
+          }
+        ]
+      },
+      {
+        "id": "room-floor",
+        "name": "Kiln Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3, -0.04, -0.15], "rotation": [0, 0, 0], "scale": [5.9, 0.08, 4.2]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "brick",
+            "id": "room-floor-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "back",
+        "name": "Kiln Back Wall",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3, 1.7, -2.27], "rotation": [0, 0, 0], "scale": [6, 3.4, 0.24]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "brick",
+            "id": "back-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "east",
+        "name": "Workshop End Wall",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [6.04, 1.7, -0.14], "rotation": [0, 0, 0], "scale": [0.18, 3.4, 4.4]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "brick",
+            "id": "east-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "lintel",
+        "name": "Workshop Lintel",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3, 3.14, 0.85], "rotation": [0, 0, 0], "scale": [6.22, 0.32, 0.31]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "iron",
+            "id": "lintel-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "post-0",
+        "name": "Doorway Post",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.08, 1.55, -2.05], "rotation": [0, 0, 0], "scale": [0.2, 3.1, 0.2]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "iron",
+            "id": "post-0-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "post-1",
+        "name": "Doorway Post",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.08, 1.55, 0.83], "rotation": [0, 0, 0], "scale": [0.2, 3.1, 0.2]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "iron",
+            "id": "post-1-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "housing",
+        "name": "Furnace Surround",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3.69, 1.42, -2.07], "rotation": [0, 0, 0], "scale": [2.64, 1.48, 0.28]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "iron",
+            "id": "housing-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "furnace",
+        "name": "Amber Furnace Window",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3.69, 1.42, -1.9], "rotation": [0, 0, 0], "scale": [2.35, 1.2, 0.13]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "panel",
+            "id": "furnace-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "mullion",
+        "name": "Furnace Window Divider",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [4.18, 1.42, -1.81], "rotation": [0, 0, 0], "scale": [0.13, 1.25, 0.1]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "iron",
+            "id": "mullion-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "shutter",
+        "name": "Panel Shutter",
+        "enabled": false,
+        "parent": null,
+        "transform": {"translation": [3.69, 1.42, -1.68], "rotation": [0, 0, 0], "scale": [2.68, 1.52, 0.17]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "iron",
+            "id": "shutter-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "marker",
+        "name": "Service Lamp",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [5.91, 2.45, -0.73], "rotation": [0, 0, 0], "scale": [0.18, 0.75, 0.5]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "turquoise",
+            "id": "marker-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "rail-0",
+        "name": "Inlaid Cart Rail",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 0.009, -0.6], "rotation": [0, 0, 0], "scale": [11.72, 0.016, 0.085]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "iron",
+            "id": "rail-0-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "rail-1",
+        "name": "Inlaid Cart Rail",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 0.009, 0.6], "rotation": [0, 0, 0], "scale": [11.72, 0.016, 0.085]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "iron",
+            "id": "rail-1-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "index-0",
+        "name": "Track Index",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-5, 0.012, 1.64], "rotation": [0, 0, 0], "scale": [0.045, 0.018, 0.28]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "stripe",
+            "id": "index-0-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "index-1",
+        "name": "Track Index",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-4, 0.012, 1.64], "rotation": [0, 0, 0], "scale": [0.045, 0.018, 0.28]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "stripe",
+            "id": "index-1-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "index-2",
+        "name": "Track Index",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-3, 0.012, 1.64], "rotation": [0, 0, 0], "scale": [0.045, 0.018, 0.28]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "stripe",
+            "id": "index-2-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "index-3",
+        "name": "Track Index",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-2, 0.012, 1.64], "rotation": [0, 0, 0], "scale": [0.045, 0.018, 0.28]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "stripe",
+            "id": "index-3-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "index-4",
+        "name": "Track Index",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-1, 0.012, 1.64], "rotation": [0, 0, 0], "scale": [0.045, 0.018, 0.28]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "stripe",
+            "id": "index-4-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "index-5",
+        "name": "Track Index",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 0.012, 1.64], "rotation": [0, 0, 0], "scale": [0.045, 0.018, 0.28]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "stripe",
+            "id": "index-5-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "index-6",
+        "name": "Track Index",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [1, 0.012, 1.64], "rotation": [0, 0, 0], "scale": [0.045, 0.018, 0.28]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "stripe",
+            "id": "index-6-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "index-7",
+        "name": "Track Index",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [2, 0.012, 1.64], "rotation": [0, 0, 0], "scale": [0.045, 0.018, 0.28]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "stripe",
+            "id": "index-7-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "index-8",
+        "name": "Track Index",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3, 0.012, 1.64], "rotation": [0, 0, 0], "scale": [0.045, 0.018, 0.28]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "stripe",
+            "id": "index-8-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "index-9",
+        "name": "Track Index",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [4, 0.012, 1.64], "rotation": [0, 0, 0], "scale": [0.045, 0.018, 0.28]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "stripe",
+            "id": "index-9-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "index-10",
+        "name": "Track Index",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [5, 0.012, 1.64], "rotation": [0, 0, 0], "scale": [0.045, 0.018, 0.28]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "stripe",
+            "id": "index-10-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "west-stop",
+        "name": "Track Stop",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-5.65, 0.26, 0], "rotation": [0, 0, 0], "scale": [0.22, 0.52, 1.58]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "enamel",
+            "id": "west-stop-mesh-renderer",
+            "enabled": true
+          },
+          {
+            "id": "west-stop-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [0, 0, 0],
+            "shape": {"type": "box", "half_extents": [0.5, 0.5, 0.5]}
+          }
+        ]
+      },
+      {
+        "id": "east-stop",
+        "name": "Track Stop",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [5.63, 0.26, 0], "rotation": [0, 0, 0], "scale": [0.22, 0.52, 1.58]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "enamel",
+            "id": "east-stop-mesh-renderer",
+            "enabled": true
+          },
+          {
+            "id": "east-stop-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [0, 0, 0],
+            "shape": {"type": "box", "half_extents": [0.5, 0.5, 0.5]}
+          }
+        ]
+      },
+      {
+        "id": "cart",
+        "name": "Beacon Cart",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-3.8, 0.015, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [
+          {
+            "id": "cart-character-controller",
+            "enabled": true,
+            "type": "character_controller",
+            "radius": 0.28,
+            "height": 0.78,
+            "offset": [0, 0.39, 0],
+            "step_height": 0.1,
+            "skin_width": 0.015,
+            "snap_to_ground": 0.1
+          },
+          {
+            "id": "cart-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {"object_id": "cart", "source_id": "beacon-cart-drive", "enabled": true, "properties": {}}
+          }
+        ]
+      },
+      {
+        "id": "platform",
+        "name": "Beacon Trolley",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [0, 0.22, 0], "rotation": [0, 0, 0], "scale": [1.65, 0.31, 1.24]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "enamel",
+            "id": "platform-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "seat",
+        "name": "Beacon Socket",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [0, 0.45, 0], "rotation": [0, 0, 0], "scale": [0.8, 0.19, 0.8]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "cube"},
+            "tint": [1, 1, 1, 1],
+            "material": "iron",
+            "id": "seat-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "globe",
+        "name": "Chrome Beacon",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [0, 1.03, 0], "rotation": [0, 0, 0], "scale": [1.4, 1.4, 1.4]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "primitive", "shape": "sphere"},
+            "tint": [1, 1, 1, 1],
+            "material": "chrome",
+            "id": "globe-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "wheel-0-0",
+        "name": "Trolley Roller",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [-0.55, 0.15, -0.57], "rotation": [0, 0, 0], "scale": [0.29, 0.29, 0.16]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "primitive", "shape": "sphere"},
+            "tint": [1, 1, 1, 1],
+            "material": "iron",
+            "id": "wheel-0-0-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "wheel-0-1",
+        "name": "Trolley Roller",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [-0.55, 0.15, 0.57], "rotation": [0, 0, 0], "scale": [0.29, 0.29, 0.16]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "primitive", "shape": "sphere"},
+            "tint": [1, 1, 1, 1],
+            "material": "iron",
+            "id": "wheel-0-1-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "wheel-1-0",
+        "name": "Trolley Roller",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [0.55, 0.15, -0.57], "rotation": [0, 0, 0], "scale": [0.29, 0.29, 0.16]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "primitive", "shape": "sphere"},
+            "tint": [1, 1, 1, 1],
+            "material": "iron",
+            "id": "wheel-1-0-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "wheel-1-1",
+        "name": "Trolley Roller",
+        "enabled": true,
+        "parent": "cart",
+        "transform": {"translation": [0.55, 0.15, 0.57], "rotation": [0, 0, 0], "scale": [0.29, 0.29, 0.16]},
+        "components": [
+          {
+            "type": "mesh_renderer",
+            "geometry": {"type": "primitive", "shape": "sphere"},
+            "tint": [1, 1, 1, 1],
+            "material": "iron",
+            "id": "wheel-1-1-mesh-renderer",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "workshop",
+        "name": "Workshop Reflection Probe",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [2.8, 1.4, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [
+          {
+            "type": "reflection_probe",
+            "panorama": "workshop-panorama",
+            "radius": 3.9,
+            "blend_distance": 1.7,
+            "yaw_degrees": 0,
+            "intensity": 1,
+            "id": "workshop-reflection-probe",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "hud",
+        "name": "Driving Controls",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"id": "hud-ui_canvas", "enabled": true, "type": "ui_canvas", "reference_height": 720}]
+      },
+      {
+        "id": "status",
+        "name": "Cart Controls",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [
+          {
+            "id": "status-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [0.5, 1],
+            "anchor_max": [0.5, 1],
+            "offset_min": [-415, -58],
+            "offset_max": [415, -15]
+          },
+          {
+            "id": "status-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "A / D   •   Drive the beacon between yard and workshop",
+            "font_size": 19,
+            "color": [1, 1, 0.92, 1],
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "concrete": {
+        "name": "Blue Concrete",
+        "tint": [0.16, 0.22, 0.29],
+        "response": {"type": "dielectric", "roughness": 0.83},
+        "metallic": 0,
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "brick": {
+        "name": "Fired Clay",
+        "tint": [0.46, 0.19, 0.083],
+        "response": {"type": "dielectric", "roughness": 0.76},
+        "metallic": 0,
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "iron": {
+        "name": "Cast Iron",
+        "tint": [0.12, 0.16, 0.185],
+        "response": {"type": "dielectric", "roughness": 0.43},
+        "metallic": 0.57,
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "enamel": {
+        "name": "Signal Yellow",
+        "tint": [0.88, 0.4, 0.052],
+        "response": {"type": "dielectric", "roughness": 0.43},
+        "metallic": 0.23,
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "chrome": {
+        "name": "Polished Beacon",
+        "tint": [0.94, 0.95, 0.97],
+        "response": {"type": "dielectric", "roughness": 0.095},
+        "metallic": 1,
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "panel": {
+        "name": "Amber Furnace Glass",
+        "tint": [0.73, 0.18, 0.035],
+        "response": {"type": "dielectric", "roughness": 0.36},
+        "metallic": 0,
+        "filter": "linear",
+        "address": "repeat",
+        "emission_color": [1, 0.22, 0.025],
+        "emission_intensity": 7
+      },
+      "turquoise": {
+        "name": "Turquoise Service Lamp",
+        "tint": [0.04, 0.5, 0.53],
+        "response": {"type": "dielectric", "roughness": 0.35},
+        "metallic": 0,
+        "filter": "linear",
+        "address": "repeat",
+        "emission_color": [0.04, 0.82, 0.89],
+        "emission_intensity": 4
+      },
+      "stripe": {
+        "name": "Platform Stripe",
+        "tint": [0.79, 0.69, 0.4],
+        "response": {"type": "unlit"},
+        "filter": "linear",
+        "address": "repeat"
+      }
+    },
+    "display": {"type": "surface_hdr", "exposure_stops": 0},
+    "background": [0.16, 0.23, 0.28],
+    "ambient": {"color": [0.89, 0.95, 1], "intensity": 0.61},
+    "actions": {
+      "move_x": {
+        "label": "Move Sideways",
+        "kind": {"type": "axis1d", "negative": ["a", "arrow_left"], "positive": ["d", "arrow_right"], "gamepad": "left_x"}
+      }
+    },
+    "gameplay_camera": "camera-camera",
+    "sky": {
+      "zenith": [0.11, 0.28, 0.63],
+      "horizon": [0.45, 0.69, 0.9],
+      "ground": [0.08, 0.12, 0.18],
+      "intensity": 0.95,
+      "show_backdrop": true
+    }
+  }
+}
