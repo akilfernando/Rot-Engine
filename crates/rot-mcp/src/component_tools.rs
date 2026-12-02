@@ -160,7 +160,10 @@ pub(super) fn list() -> [Value; 2] {
         });
     let edit = json!({"oneOf":[
         object_schema(json!({"operation":{"enum":["add","replace"]},"object_id":id,"component":component}),vec!["operation","object_id","component"]),
-        object_schema(json!({"operation":{"enum":["stamp_foliage","paint_tiles"]},"object_id":id,"component_id":id,"brush":brush}),vec!["operation","object_id","component_id"]),
+        object_schema(json!({"operation":{"const":"stamp_foliage"},"object_id":id,"component_id":id,"brush":brush}),vec!["operation","object_id","component_id","brush"]),
+        object_schema(json!({"operation":{"const":"paint_tiles"},"object_id":id,"component_id":id,
+            "cells":{"type":"array","description":"[x,y,tile]; tile 0 erases.","maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","minimum":0}}},
+            "fill":{"type":"array","description":"[x0,y0,x1,y1,tile].","minItems":5,"maxItems":5,"items":{"type":"integer","minimum":0}}}),vec!["operation","object_id","component_id"]),
         object_schema(json!({"operation":{"const":"remove"},"object_id":id,"component_id":id}),vec!["operation","object_id","component_id"]),
         object_schema(json!({"operation":{"const":"aim_spot_at_object"},"object_id":id,"component_id":id,"target_object_id":id}),vec!["operation","object_id","component_id","target_object_id"]),
         object_schema(json!({"operation":{"const":"aim_directional_at_object"},"object_id":id,"component_id":id,"target_object_id":id}),vec!["operation","object_id","component_id","target_object_id"]),

@@ -1300,6 +1300,9 @@ fn listed() -> Value {
             // list names where to read it instead of repeating it.
             component["type"] = json!({"type":"string","description":"rot_tools describe topic:components lists the types."});
             properties.insert("brush".into(), json!({"type":"object"}));
+            // The tool list has no room for the tile arguments; describe has them.
+            properties.remove("cells");
+            properties.remove("fill");
             properties.insert("operation".into(), json!({"enum":operations}));
             properties.insert(
                 "value".into(),
