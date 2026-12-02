@@ -4390,7 +4390,8 @@ impl ComponentWorkspace {
         {
             self.clear_animation_preview();
         }
-        let blocked = self.clear_play_save_data_pending
+        let blocked = self.visual_script.is_some()
+            || self.clear_play_save_data_pending
             || self.close_pending
             || self.prefab_stage_exit_pending()
             || self.project_switch.is_some()

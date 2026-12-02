@@ -66,7 +66,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
 
 - Build card next (P5B-59 left out): it shares the AI toast's corner and the two can overlap; Open Build Folder was not clicked natively; no tabwalk, Light or Plain check.
 - AI Play: a real client did not find that `behavior_runtime_reset` must come before play (P5B-60); say so in the tool descriptions.
-- Visual Script next: loops, math, a node canvas, drag to reorder, breakpoints on actions. Typing in the editor and the Create menu item were tested in-process only; a combo opened by an injected click swallowed the first Escape.
+- Visual Script next: general loops, math, a node canvas, drag to reorder, breakpoints on actions. Typing in the editor and the Create menu item were tested in-process only; a combo opened by an injected click swallowed the first Escape.
 - Networking next: UDP, encryption, discovery, synced spawns, Dynamic bodies, prediction, editor status UI. Editor Play wiring has no test and was not run with a live peer (P5B-63, 72); the Controlled By row was not seen on screen. `join` can stall one tick for up to 1 s.
 - The Game Stats panel covers Canopy’s top-left hearts and coin counter. Keep diagnostics clear of authored HUD content in P5A-15.
 
@@ -118,7 +118,6 @@ Claude owns Tilemap and Water.
 | --- | --- | --- |
 | [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
 | [P5B-80](briefs/P5B-80.md) | Water: waves, sky reflection and a height for scripts | in progress — Opus helper, 2026-12-02 |
-| [P5B-VSCRIPT-TAGS](briefs/P5B-VSCRIPT-TAGS.md) | Open a row of tagged shutters with one Visual Script | in progress — Codex, 2026-12-02 |
 | [P5B-MUSIC-COMPOSER](briefs/P5B-MUSIC-COMPOSER.md) | Write a pattern, arrange it and render music for an Audio Source | in progress — Codex, 2026-12-02 |
 | [RENDER-COMPARE-SDR](briefs/RENDER-COMPARE-SDR.md) | Compare two transforms in matched game scenes | in progress — Codex, 2026-12-02 |
 
@@ -130,7 +129,7 @@ Claude owns Tilemap and Water.
 
 - **UX-EDITOR-FEEDBACK.** Orthographic orbit, Inspector cards, field alignment and AI activity.
 
-- **Phase 5B.** Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization runtime and table authoring: 52, 64, 73. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Timeline activation, audio, camera cuts: 67. Terrain texture layers: 66. Instanced foliage: 74. Prefab Mode: 75. AI Controller: 76. Editor scripts: 68. Walkable ground while editing: 69. 2D physics workflow: 71. Shader maps and parameters: 70. Net Sync: 72. Canvas editing: P5B-CANVAS. Timeline dope sheet: 78. Timeline animations: 77.
+- **Phase 5B.** Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization runtime and table authoring: 52, 64, 73. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Tagged-object loops and shared source editing: P5B-VSCRIPT-TAGS. Timeline activation, audio, camera cuts: 67. Terrain texture layers: 66. Instanced foliage: 74. Prefab Mode: 75. AI Controller: 76. Editor scripts: 68. Walkable ground while editing: 69. 2D physics workflow: 71. Shader maps and parameters: 70. Net Sync: 72. Canvas editing: P5B-CANVAS. Timeline dope sheet: 78. Timeline animations: 77.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),

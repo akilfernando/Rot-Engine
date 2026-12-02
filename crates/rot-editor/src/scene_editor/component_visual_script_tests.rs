@@ -267,6 +267,62 @@ fn an_invalid_draft_disables_save_and_says_where_in_words() {
 }
 
 #[test]
+fn visual_script_dialog_owns_history_before_the_scene_workspace() {
+    use rot_scene::component_scene::{ComponentScene, ComponentSession};
+    use rot_scene::{Scene, Session};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("level.scene.json");
+    let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+    scene.save_new(&path).unwrap();
+    let mut workspace =
+        ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+    workspace.workspace = Workspace::detached();
+    let ctx = egui::Context::default();
+    crate::editor_theme::configure(&ctx);
+    let mut editor = Editor::open(
+        "switch".into(),
+        "Assets/Switch.vscript".into(),
+        Ok("{\"events\":[]}".into()),
+    );
+    editor.check();
+    editor.draft.as_mut().unwrap().events.push(Node::new(
+        rot_assets::visual_script::event_spec("start").unwrap(),
+    ));
+    editor.check();
+    workspace.visual_script = Some(editor);
+    let mut draw = |events: Vec<egui::Event>| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                workspace.show_workspace(ui, false);
+            },
+        );
+        output.textures_delta.clear();
+        draft(workspace.visual_script.as_ref().unwrap())
+            .events
+            .len()
+    };
+    assert_eq!(draw(Vec::new()), 1);
+    assert_eq!(draw(vec![key(egui::Key::Z, egui::Modifiers::CTRL)]), 0);
+    assert_eq!(
+        draw(vec![key(
+            egui::Key::Z,
+            egui::Modifiers::CTRL | egui::Modifiers::SHIFT
+        )]),
+        1
+    );
+}
+
+#[test]
 fn pending_save_and_conflict_keep_the_editable_draft_until_reload() {
     let ctx = egui::Context::default();
     let mut editor = Editor::open(

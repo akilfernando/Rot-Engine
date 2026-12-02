@@ -167,11 +167,9 @@ Editor** instead of the lists.
 
 ## Use it with an AI app
 
-Ask the app to read `rot_tools` `topic:visual_script`, the full list of
-events, actions and values. It can then write a `.vscript` file under
-**Assets** and attach it with `scene_components_edit`, like a Lua file.
-Files you save from the editor and files the app writes are the same
-format, so either can continue the other's work.
+Ask a connected app to edit the pressure plate in [Shutter Puzzle](../../examples/content/shutter-puzzle/README.md). It can discover the action names through `rot_tools` with `topic:visual_script`, inspect the asset with `visual_script_source_inspect`, and publish a valid change with `visual_script_source_replace`. Both tools are available through `rot_tools`. The app reads the same source you see in the editor. If the file changes before either of you saves, the older save is refused and your draft stays open. Use **Discard draft and reload file** when you want the newer version.
+
+Connect the script to an object or set a declared property with `scene_components_edit`. For example, changing the pressure plate's `gate_tag` controls which shutters it opens. The [adapter guide](../../crates/rot-mcp/README.md) describes source paging and the revision checks.
 
 Visual Scripts run in **Play** and in a built game. When you need more than
 these actions, [write a Lua script](scripting.md); the
