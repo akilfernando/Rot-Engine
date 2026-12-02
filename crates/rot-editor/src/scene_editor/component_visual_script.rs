@@ -1,0 +1,1285 @@
+//! The Visual Script editor: a dialog over a `.vscript` file with its
+//! variables and its events, each with its ordered actions. Every control is
+//! drawn from the field kinds in `rot_assets::visual_script`, so a new action
+//! needs no code here. The creator never sees the file's JSON or the Lua.
+
+use super::ComponentWorkspace;
+use crate::scene_editor::component_field;
+use crate::ui_kit::tokens::{SPACE_S, SPACE_XS, TEXT_DIALOG_TITLE, TEXT_TITLE};
+use crate::{editor_theme, strings::Text, ui_kit};
+use eframe::egui;
+use rot_assets::visual_script::{
+    Arg, Condition, Expr, FieldKind, Get, Node, Op, Spec, Variable, VariableType, VariableValue,
+    VisualScript, ACTIONS, EVENTS,
+};
+
+/// What the creator chose this frame.
+#[derive(Debug, PartialEq)]
+pub(super) enum Outcome {
+    /// Write this text to the file.
+    Save(String),
+    Close,
+    OpenInCodeEditor,
+}
+
+pub(super) struct Editor {
+    pub(super) id: String,
+    pub(super) source: String,
+    file: String,
+    /// The lists being edited, or why the file could not be shown as lists.
+    draft: Result<VisualScript, String>,
+    /// The file as it was opened, written back by `to_json`.
+    saved: String,
+    /// The last checked text and the compiler's message for it.
+    checked: Option<(String, Option<String>)>,
+    /// Asking whether to save changes before closing.
+    confirm: bool,
+    opened: bool,
+    save_error: Option<String>,
+}
+
+impl Editor {
+    pub(super) fn open(id: String, source: String, text: Result<String, String>) -> Self {
+        let file = source.rsplit('/').next().unwrap_or(&source).to_owned();
+        let draft =
+            text.and_then(|text| VisualScript::parse(&text).map_err(|error| error.to_string()));
+        let saved = draft
+            .as_ref()
+            .map(VisualScript::to_json)
+            .unwrap_or_default();
+        Self {
+            id,
+            source,
+            file,
+            draft,
+            saved,
+            checked: None,
+            confirm: false,
+            opened: false,
+            save_error: None,
+        }
+    }
+
+    fn dirty(&self) -> bool {
+        self.draft
+            .as_ref()
+            .is_ok_and(|draft| draft.to_json() != self.saved)
+    }
+
+    /// Close at once, or ask first when there are unsaved changes.
+    pub(super) fn request_close(&mut self) -> Option<Outcome> {
+        if self.dirty() {
+            self.confirm = true;
+            None
+        } else {
+            Some(Outcome::Close)
+        }
+    }
+
+    pub(super) fn save_failed(&mut self, error: String) {
+        self.save_error = Some(error);
+    }
+
+    /// The text to save and the compiler's message when it does not compile.
+    fn check(&mut self) -> Option<(String, Option<String>)> {
+        let draft = self.draft.as_ref().ok()?;
+        let json = draft.to_json();
+        if self
+            .checked
+            .as_ref()
+            .is_none_or(|(checked, _)| *checked != json)
+        {
+            let error = draft
+                .compile()
+                .err()
+                .map(|error| describe(draft, &error.to_string()));
+            self.checked = Some((json, error));
+        }
+        self.checked.clone()
+    }
+
+    pub(super) fn show(&mut self, ctx: &egui::Context) -> Option<Outcome> {
+        #[derive(Clone, Copy, PartialEq)]
+        enum Choice {
+            Save,
+            Cancel,
+            Discard,
+            OpenInCodeEditor,
+        }
+        let checked = self.check();
+        let can_save = checked.as_ref().is_some_and(|(_, error)| error.is_none());
+        // Enter saves when no control has focus: a focused field takes Enter
+        // to commit its text, and a focused button to press itself.
+        let enter = self.opened
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.memory(|memory| memory.focused().is_none())
+            && ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::Enter));
+        let first_frame = !std::mem::replace(&mut self.opened, true);
+        let confirm = self.confirm;
+        let mut chosen = None;
+        let response = egui::Modal::new(egui::Id::unique("visual_script_editor"))
+            .frame(editor_theme::dialog_frame(ctx))
+            .show(ctx, |ui| {
+                let screen = ctx.content_rect();
+                ui.set_width((screen.width() - 80.0).clamp(300.0, 720.0));
+                ui.label(egui::RichText::new(&self.file).font(ui_kit::semibold(TEXT_DIALOG_TITLE)));
+                ui.add_space(SPACE_XS);
+                match &mut self.draft {
+                    Ok(draft) => {
+                        ui.add_enabled_ui(!confirm, |ui| {
+                            ui_kit::visible_scrollbar(
+                                ui,
+                                egui::ScrollArea::vertical()
+                                    .max_height((screen.height() - 150.0).max(120.0))
+                                    .auto_shrink([false, true]),
+                                |ui| script_ui(ui, draft, first_frame),
+                            );
+                        });
+                    }
+                    Err(error) => {
+                        ui_kit::status_error(
+                            ui,
+                            &Text::VisualScriptCannotOpen
+                                .plain()
+                                .replace("{file}", &self.file),
+                        );
+                        ui.add(egui::Label::new(error.as_str()).wrap());
+                    }
+                }
+                ui.add_space(SPACE_S);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if self.draft.is_ok() {
+                        let save = ui
+                            .add_enabled_ui(can_save, |ui| {
+                                editor_theme::primary_button(ui, Text::LabelSave.plain())
+                            })
+                            .inner;
+                        #[cfg(test)]
+                        remember(ui, "save", save.id);
+                        if save.clicked() {
+                            chosen = Some(Choice::Save);
+                        }
+                    } else if editor_theme::primary_button(ui, Text::AssetOpenCodeEditor.plain())
+                        .clicked()
+                    {
+                        chosen = Some(Choice::OpenInCodeEditor);
+                    }
+                    let cancel = ui_kit::button(ui, Text::ComponentCancel.plain());
+                    #[cfg(test)]
+                    remember(ui, "cancel", cancel.id);
+                    if cancel.clicked() {
+                        chosen = Some(Choice::Cancel);
+                    }
+                    if confirm {
+                        // Save changes to the file? Save, Cancel or Discard.
+                        let discard = ui_kit::button(ui, Text::VisualScriptDiscard.plain());
+                        #[cfg(test)]
+                        remember(ui, "discard", discard.id);
+                        if discard.clicked() {
+                            chosen = Some(Choice::Discard);
+                        }
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(
+                                    Text::VisualScriptSaveChanges
+                                        .plain()
+                                        .replace("{file}", &self.file),
+                                )
+                                .font(ui_kit::semibold(TEXT_TITLE)),
+                            )
+                            .truncate(),
+                        );
+                        return;
+                    }
+                    let message = self
+                        .save_error
+                        .clone()
+                        .or_else(|| checked.as_ref().and_then(|(_, error)| error.clone()));
+                    if let Some(message) = message {
+                        ui_kit::status_error(ui, &message).on_hover_text(&message);
+                    }
+                });
+            });
+        let escape = response.is_top_modal
+            && !response.any_popup_open
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if escape {
+            chosen = Some(Choice::Cancel);
+        } else if enter && chosen.is_none() {
+            chosen = Some(Choice::Save);
+        }
+        let outcome = match chosen? {
+            // In the question, Cancel goes back to the lists.
+            Choice::Cancel if confirm => {
+                self.confirm = false;
+                return None;
+            }
+            Choice::Cancel => return self.request_close(),
+            Choice::Discard => Outcome::Close,
+            Choice::OpenInCodeEditor => Outcome::OpenInCodeEditor,
+            Choice::Save => {
+                let (json, error) = checked?;
+                if error.is_some() {
+                    return None;
+                }
+                Outcome::Save(json)
+            }
+        };
+        self.confirm = false;
+        self.save_error = None;
+        Some(outcome)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The workspace: open, show, save
+// ---------------------------------------------------------------------------
+
+impl ComponentWorkspace {
+    pub(super) fn begin_visual_script(&mut self, id: String, source: String) {
+        if self.visual_script.is_some() {
+            return;
+        }
+        let text = self
+            .assets
+            .as_ref()
+            .ok_or_else(|| Text::AssetProjectUnavailable.plain().to_owned())
+            .and_then(|store| {
+                rot_assets::visual_script::read_project_visual_script(store.root(), &source)
+                    .map_err(|error| error.to_string())
+            });
+        self.visual_script = Some(Editor::open(id, source, text));
+    }
+
+    /// Closing the window with unsaved changes asks first.
+    pub(super) fn defer_visual_script_close(&mut self, ctx: &egui::Context) -> bool {
+        if !ctx.input(|input| input.viewport().close_requested()) {
+            return false;
+        }
+        let Some(editor) = &mut self.visual_script else {
+            return false;
+        };
+        if editor.request_close().is_some() {
+            self.visual_script = None;
+            return false;
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        true
+    }
+
+    pub(super) fn show_visual_script(&mut self, ctx: &egui::Context) {
+        let Some(mut editor) = self.visual_script.take() else {
+            return;
+        };
+        match editor.show(ctx) {
+            None => self.visual_script = Some(editor),
+            Some(Outcome::Close) => {}
+            Some(Outcome::Save(text)) => {
+                if let Err(error) = self.save_visual_script(&editor.source, text) {
+                    editor.save_failed(error);
+                    self.visual_script = Some(editor);
+                }
+            }
+            Some(Outcome::OpenInCodeEditor) => {
+                #[cfg(target_os = "linux")]
+                if let Some(catalog) = self.asset_browser.catalog.clone() {
+                    self.submit_asset_action(
+                        catalog,
+                        super::super::project_assets::FileAction::OpenScript {
+                            id: editor.id.clone(),
+                            source: editor.source.clone().into(),
+                            launch: self.workspace.prefs.external_editor.clone(),
+                            diagnostic: None,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    /// Write the file through the asset worker, which then reimports it, so
+    /// a running Play session reloads the script.
+    #[cfg(target_os = "linux")]
+    fn save_visual_script(&mut self, source: &str, text: String) -> Result<(), String> {
+        let catalog = self
+            .asset_browser
+            .catalog
+            .clone()
+            .ok_or_else(|| Text::AssetProjectUnavailable.plain().to_owned())?;
+        self.submit_asset_action(
+            catalog,
+            super::super::project_assets::FileAction::WriteVisualScript {
+                source: source.into(),
+                text,
+            },
+        );
+        match self.asset_import {
+            Some(_) => Ok(()),
+            None => Err(Text::VisualScriptSaveFailed.plain().replace(
+                "{error}",
+                &self.asset_import_error.take().unwrap_or_default(),
+            )),
+        }
+    }
+
+    /// Elsewhere the asset watcher reimports the written file.
+    #[cfg(not(target_os = "linux"))]
+    fn save_visual_script(&mut self, source: &str, text: String) -> Result<(), String> {
+        let store = self
+            .assets
+            .as_ref()
+            .ok_or_else(|| Text::AssetProjectUnavailable.plain().to_owned())?;
+        rot_assets::visual_script::write_project_visual_script(store.root(), source, &text).map_err(
+            |error| {
+                Text::VisualScriptSaveFailed
+                    .plain()
+                    .replace("{error}", &error.to_string())
+            },
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The lists
+// ---------------------------------------------------------------------------
+
+/// Move Up, Move Down or Remove for one row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum RowAction {
+    MoveUp,
+    MoveDown,
+    Remove,
+}
+
+fn apply<T>(list: &mut Vec<T>, change: Option<(usize, RowAction)>) {
+    match change {
+        Some((index, RowAction::MoveUp)) if index > 0 => list.swap(index, index - 1),
+        Some((index, RowAction::MoveDown)) if index + 1 < list.len() => list.swap(index, index + 1),
+        Some((index, RowAction::Remove)) => {
+            list.remove(index);
+        }
+        _ => {}
+    }
+}
+
+/// The `⋮` options button of an event or action, like a component's.
+fn row_menu(ui: &mut egui::Ui, name: Text, up: bool, down: bool) -> Option<RowAction> {
+    let button = ui_kit::icon_button(ui, "", name.plain(), None, false);
+    let color = ui.style().interact(&button).fg_stroke.color;
+    for offset in [-4.0, 0.0, 4.0] {
+        ui.painter()
+            .circle_filled(button.rect.center() + egui::vec2(0.0, offset), 1.25, color);
+    }
+    egui::Popup::menu(&button)
+        .show(|ui| {
+            let mut chosen = None;
+            for (action, label, enabled) in [
+                (RowAction::MoveUp, Text::ComponentMoveUp, up),
+                (RowAction::MoveDown, Text::ComponentMoveDown, down),
+                (RowAction::Remove, Text::Remove, true),
+            ] {
+                if ui
+                    .add_enabled(enabled, egui::Button::new(label.plain()))
+                    .clicked()
+                {
+                    chosen = Some(action);
+                    ui.close();
+                }
+            }
+            chosen
+        })
+        .and_then(|response| response.inner)
+}
+
+/// A tooltip without the reference's Markdown.
+fn about(spec_about: &str) -> String {
+    spec_about.replace('`', "")
+}
+
+fn event_title(event: &Node) -> String {
+    let name = match event.arg("name") {
+        Some(Arg::Name(name)) if !name.is_empty() => Some(name.as_str()),
+        _ => None,
+    };
+    match name {
+        Some(name) => Text::VisualScriptOnNamedEvent
+            .plain()
+            .replace("{event}", event.spec.title)
+            .replace("{name}", name),
+        None => Text::VisualScriptOnEvent
+            .plain()
+            .replace("{event}", event.spec.title),
+    }
+}
+
+fn type_text(ty: VariableType) -> Text {
+    match ty {
+        VariableType::Number => Text::VisualScriptNumberType,
+        VariableType::Boolean => Text::VisualScriptBooleanType,
+        VariableType::Text => Text::VisualScriptTextType,
+        VariableType::Vector => Text::VisualScriptVectorType,
+        VariableType::Object => Text::VisualScriptObjectType,
+        VariableType::Sound => Text::VisualScriptSoundType,
+        VariableType::Prefab => Text::VisualScriptPrefabType,
+    }
+}
+
+fn op_text(op: Option<Op>) -> Text {
+    match op {
+        None => Text::VisualScriptIsTrue,
+        Some(Op::Eq) => Text::VisualScriptOpEqual,
+        Some(Op::Ne) => Text::VisualScriptOpNotEqual,
+        Some(Op::Lt) => Text::VisualScriptOpLess,
+        Some(Op::Le) => Text::VisualScriptOpLessOrEqual,
+        Some(Op::Gt) => Text::VisualScriptOpGreater,
+        Some(Op::Ge) => Text::VisualScriptOpGreaterOrEqual,
+    }
+}
+
+fn script_ui(ui: &mut egui::Ui, draft: &mut VisualScript, first_frame: bool) {
+    let VisualScript { variables, events } = draft;
+    ui_kit::section(ui, Text::VisualScriptVariables.plain(), true, |ui| {
+        variables_ui(ui, variables, first_frame)
+    });
+    ui_kit::section(ui, Text::VisualScriptEvents.plain(), true, |ui| {
+        events_ui(ui, events, variables)
+    });
+}
+
+fn variables_ui(ui: &mut egui::Ui, variables: &mut Vec<Variable>, first_frame: bool) {
+    let mut remove = None;
+    if !variables.is_empty() {
+        let width = ui.available_width();
+        let (name_width, type_width) = (width * 0.3, width * 0.2);
+        let header = ui
+            .horizontal(|ui| {
+                let label = |ui: &mut egui::Ui, text: Text, width: f32| {
+                    ui.add_sized(
+                        [width, ui_kit::tokens::ROW_HEIGHT],
+                        egui::Label::new(
+                            egui::RichText::new(text.plain()).color(ui_kit::colors(ui).secondary),
+                        ),
+                    )
+                    .id
+                };
+                [
+                    label(ui, Text::VisualScriptName, name_width),
+                    label(ui, Text::VisualScriptType, type_width),
+                    ui.label(
+                        egui::RichText::new(Text::VisualScriptDefault.plain())
+                            .color(ui_kit::colors(ui).secondary),
+                    )
+                    .id,
+                ]
+            })
+            .inner;
+        for (index, variable) in variables.iter_mut().enumerate() {
+            let id = ui.make_persistent_id(("variable", index));
+            ui.horizontal(|ui| {
+                ui.set_min_height(ui_kit::tokens::ROW_HEIGHT);
+                let name = component_field::text_with_id(
+                    ui,
+                    id.with("name"),
+                    &mut variable.name,
+                    |edit| edit.desired_width(name_width - SPACE_S).char_limit(64),
+                )
+                .labelled_by(header[0]);
+                #[cfg(test)]
+                remember(ui, &format!("variables[{index}].name"), name.id);
+                if first_frame && index == 0 {
+                    name.request_focus();
+                }
+                let ty = variable.value.ty();
+                let mut chosen = ty;
+                egui::ComboBox::from_id_salt(id.with("type"))
+                    .width(type_width - SPACE_S)
+                    .selected_text(type_text(ty).plain())
+                    .show_ui(ui, |ui| {
+                        for option in VariableType::ALL {
+                            ui.selectable_value(&mut chosen, *option, type_text(*option).plain());
+                        }
+                    })
+                    .response
+                    .labelled_by(header[1]);
+                if chosen != ty {
+                    variable.value = chosen.default_value();
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui_kit::icon_button(
+                        ui,
+                        "×",
+                        Text::VisualScriptRemoveVariable.plain(),
+                        None,
+                        false,
+                    )
+                    .clicked()
+                    {
+                        remove = Some((index, RowAction::Remove));
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        default_ui(ui, id, &mut variable.value, header[2]);
+                    });
+                });
+            });
+        }
+    }
+    apply(variables, remove);
+    if ui_kit::button(ui, Text::VisualScriptAddVariable.plain()).clicked() {
+        let taken = |name: &str| variables.iter().any(|variable| variable.name == name);
+        let name = (1..)
+            .map(|number| format!("variable{number}"))
+            .find(|name| !taken(name))
+            .unwrap_or_default();
+        variables.push(Variable {
+            name,
+            value: VariableValue::Number(0.0),
+        });
+    }
+}
+
+fn default_ui(ui: &mut egui::Ui, id: egui::Id, value: &mut VariableValue, label: egui::Id) {
+    match value {
+        VariableValue::Number(number) => {
+            number_field(ui, number, label);
+        }
+        VariableValue::Bool(flag) => {
+            ui.checkbox(flag, "").labelled_by(label);
+        }
+        VariableValue::Text(text) => {
+            let width = ui.available_width();
+            component_field::text_with_id(ui, id.with("default"), text, |edit| {
+                edit.desired_width(width)
+            })
+            .labelled_by(label);
+        }
+        VariableValue::Vector(values) => {
+            for (axis, value) in values.iter_mut().enumerate() {
+                let letter = axis_letter(ui, axis);
+                number_field(ui, value, letter);
+            }
+        }
+        VariableValue::Object | VariableValue::Sound | VariableValue::Prefab => {
+            ui.label(
+                egui::RichText::new(Text::VisualScriptReferenceDefault.plain())
+                    .color(ui_kit::colors(ui).secondary),
+            );
+        }
+    }
+}
+
+fn axis_letter(ui: &mut egui::Ui, axis: usize) -> egui::Id {
+    let title = [
+        Text::ComponentAxisX,
+        Text::ComponentAxisY,
+        Text::ComponentAxisZ,
+    ][axis];
+    ui.label(egui::RichText::new(title.plain()).color(ui_kit::colors(ui).axis[axis]))
+        .id
+}
+
+fn number_field(ui: &mut egui::Ui, value: &mut f64, label: egui::Id) -> egui::Response {
+    component_field::number(ui, value, Text::Value, 0.1, -f64::MAX..=f64::MAX).labelled_by(label)
+}
+
+fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, variables: &[Variable]) {
+    let count = events.len();
+    let mut change = None;
+    for (index, event) in events.iter_mut().enumerate() {
+        let path = format!("events[{index}]");
+        let id = ui.make_persistent_id(&path);
+        let title = event_title(event);
+        let header =
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
+                .show_header(ui, |ui| {
+                    ui.label(egui::RichText::new(&title).font(ui_kit::semibold(TEXT_TITLE)))
+                        .on_hover_text(about(event.spec.about));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if let Some(action) = row_menu(
+                            ui,
+                            Text::VisualScriptEventOptions,
+                            index > 0,
+                            index + 1 < count,
+                        ) {
+                            change = Some((index, action));
+                        }
+                    });
+                });
+        header.body(|ui| {
+            let other = matches!(
+                event.spec.name,
+                "trigger_enter" | "trigger_exit" | "collision_enter"
+            );
+            fields_ui(ui, &path, event, variables, other);
+        });
+    }
+    apply(events, change);
+    ui.add_space(SPACE_XS);
+    let add = ui.menu_button(Text::VisualScriptAddEvent.plain(), |ui| {
+        for spec in EVENTS {
+            let title = Text::VisualScriptOnEvent
+                .plain()
+                .replace("{event}", spec.title);
+            let item = ui.button(title).on_hover_text(about(spec.about));
+            #[cfg(test)]
+            remember(ui, &format!("add-event:{}", spec.name), item.id);
+            if item.clicked() {
+                events.push(Node::new(spec));
+                ui.close();
+            }
+        }
+    });
+    #[cfg(test)]
+    remember(ui, "add-event", add.response.id);
+    let _ = add;
+}
+
+/// One control per key, then the key's action lists.
+fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, variables: &[Variable], other: bool) {
+    let spec = node.spec;
+    let before = variable_type(node, variables);
+    for (index, field) in spec.fields.iter().enumerate() {
+        if field.kind == FieldKind::Actions {
+            continue;
+        }
+        let path = format!("{path}.{}", field.key);
+        let arg = &mut node.args[index];
+        let value_type = before.filter(|_| field.kind == FieldKind::Value);
+        ui_kit::property_row_with_label(ui, field.label, |ui, label| {
+            ui.push_id(&path, |ui| {
+                arg_ui(
+                    ui,
+                    &path,
+                    arg,
+                    field.kind,
+                    field.required,
+                    value_type,
+                    variables,
+                    other,
+                    label,
+                )
+            });
+        });
+    }
+    // Choosing another variable gives the value its type.
+    let after = variable_type(node, variables);
+    if after != before {
+        if let Some(expr) = after.and_then(VariableType::default_expr) {
+            for (field, arg) in spec.fields.iter().zip(&mut node.args) {
+                if field.kind == FieldKind::Value {
+                    *arg = Some(Arg::Value(expr.clone()));
+                }
+            }
+        }
+    }
+    let event = EVENTS.iter().any(|event| std::ptr::eq(event, spec));
+    for (index, field) in spec.fields.iter().enumerate() {
+        if field.kind != FieldKind::Actions {
+            continue;
+        }
+        let path = format!("{path}.{}", field.key);
+        let arg = &mut node.args[index];
+        let present = arg.is_some();
+        let mut list = match arg.take() {
+            Some(Arg::Actions(list)) => list,
+            _ => Vec::new(),
+        };
+        if event {
+            actions_ui(ui, &path, &mut list, variables, other);
+        } else {
+            ui.label(egui::RichText::new(field.label).color(ui_kit::colors(ui).secondary));
+            ui.indent(&path, |ui| {
+                actions_ui(ui, &path, &mut list, variables, other)
+            });
+        }
+        // An optional list stays absent until it has an action.
+        if present || field.required || !list.is_empty() {
+            *arg = Some(Arg::Actions(list));
+        }
+    }
+}
+
+/// The type of the variable a node's Variable key names, if any.
+fn variable_type(node: &Node, variables: &[Variable]) -> Option<VariableType> {
+    node.spec
+        .fields
+        .iter()
+        .zip(&node.args)
+        .find_map(|(field, arg)| match (field.kind, arg) {
+            (FieldKind::Variable(_), Some(Arg::Name(name))) => variables
+                .iter()
+                .find(|variable| variable.name == *name)
+                .map(|variable| variable.value.ty()),
+            _ => None,
+        })
+}
+
+fn actions_ui(
+    ui: &mut egui::Ui,
+    path: &str,
+    list: &mut Vec<Node>,
+    variables: &[Variable],
+    other: bool,
+) {
+    let count = list.len();
+    let mut change = None;
+    let p = ui_kit::colors(ui);
+    for (index, action) in list.iter_mut().enumerate() {
+        let path = format!("{path}[{index}]");
+        egui::Frame::new()
+            .fill(p.raised)
+            .stroke(egui::Stroke::new(1.0, p.divider))
+            .corner_radius(ui_kit::tokens::RADIUS_CONTROL)
+            .inner_margin(egui::Margin::same(SPACE_XS as i8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.push_id(&path, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(action.spec.title)
+                                .font(ui_kit::semibold(TEXT_TITLE)),
+                        )
+                        .on_hover_text(about(action.spec.about));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if let Some(chosen) = row_menu(
+                                ui,
+                                Text::VisualScriptActionOptions,
+                                index > 0,
+                                index + 1 < count,
+                            ) {
+                                change = Some((index, chosen));
+                            }
+                        });
+                    });
+                    fields_ui(ui, &path, action, variables, other);
+                });
+            });
+        ui.add_space(SPACE_XS);
+    }
+    apply(list, change);
+    let add = ui.menu_button(Text::VisualScriptAddAction.plain(), |ui| {
+        for spec in ACTIONS {
+            let item = ui.button(spec.title).on_hover_text(about(spec.about));
+            #[cfg(test)]
+            remember(ui, &format!("{path}+{}", spec.name), item.id);
+            if item.clicked() {
+                list.push(new_action(spec, variables));
+                ui.close();
+            }
+        }
+    });
+    #[cfg(test)]
+    remember(ui, &format!("{path}+"), add.response.id);
+    let _ = add;
+}
+
+/// A new action naming the first variable it can use.
+fn new_action(spec: &'static Spec, variables: &[Variable]) -> Node {
+    let mut node = Node::new(spec);
+    for (field, arg) in spec.fields.iter().zip(&mut node.args) {
+        if let (FieldKind::Variable(types), Some(Arg::Name(name))) = (field.kind, arg.as_mut()) {
+            if let Some(variable) = variables
+                .iter()
+                .find(|variable| types.contains(&variable.value.ty()))
+            {
+                name.clone_from(&variable.name);
+            }
+        }
+    }
+    if let Some(expr) = variable_type(&node, variables).and_then(VariableType::default_expr) {
+        for (field, arg) in spec.fields.iter().zip(&mut node.args) {
+            if field.kind == FieldKind::Value {
+                *arg = Some(Arg::Value(expr.clone()));
+            }
+        }
+    }
+    node
+}
+
+#[allow(clippy::too_many_arguments)]
+fn arg_ui(
+    ui: &mut egui::Ui,
+    path: &str,
+    arg: &mut Option<Arg>,
+    kind: FieldKind,
+    required: bool,
+    value_type: Option<VariableType>,
+    variables: &[Variable],
+    other: bool,
+    label: egui::Id,
+) {
+    match kind {
+        FieldKind::Vector
+        | FieldKind::Number
+        | FieldKind::Bool
+        | FieldKind::Text
+        | FieldKind::Value => {
+            // An absent optional Boolean is true (Per Second); another absent
+            // optional value is switched on with its checkbox.
+            if arg.is_none() && kind == FieldKind::Bool {
+                let mut flag = true;
+                if ui.checkbox(&mut flag, "").labelled_by(label).changed() {
+                    *arg = Some(Arg::Value(Expr::Bool(flag)));
+                }
+                return;
+            }
+            if !required {
+                let mut on = arg.is_some();
+                let toggle = ui.checkbox(&mut on, "").labelled_by(label);
+                if toggle.changed() {
+                    *arg = on.then(|| kind.default_arg());
+                }
+            }
+            if let Some(Arg::Value(expr)) = arg {
+                let kind = match (kind, value_type) {
+                    (FieldKind::Value, Some(VariableType::Number)) => FieldKind::Number,
+                    (FieldKind::Value, Some(VariableType::Boolean)) => FieldKind::Bool,
+                    (FieldKind::Value, Some(VariableType::Text)) => FieldKind::Text,
+                    (FieldKind::Value, Some(VariableType::Vector)) => FieldKind::Vector,
+                    _ => kind,
+                };
+                value_ui(ui, path, expr, kind, variables, label);
+            }
+        }
+        FieldKind::Target => {
+            let current = match arg {
+                Some(Arg::Name(name)) => name.clone(),
+                _ => "self".to_owned(),
+            };
+            let shown = |name: &str| match name {
+                "self" => Text::VisualScriptSelf.plain().to_owned(),
+                "other" => Text::VisualScriptOther.plain().to_owned(),
+                name => name.to_owned(),
+            };
+            let mut chosen = current.clone();
+            egui::ComboBox::from_id_salt("target")
+                .width(ui.available_width())
+                .selected_text(shown(&current))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut chosen, "self".into(), shown("self"));
+                    if other || current == "other" {
+                        ui.selectable_value(&mut chosen, "other".into(), shown("other"));
+                    }
+                    for variable in variables
+                        .iter()
+                        .filter(|variable| variable.value.ty() == VariableType::Object)
+                    {
+                        ui.selectable_value(&mut chosen, variable.name.clone(), &variable.name);
+                    }
+                })
+                .response
+                .labelled_by(label);
+            if chosen != current {
+                *arg = Some(Arg::Name(chosen));
+            }
+        }
+        FieldKind::Variable(types) => {
+            let Some(Arg::Name(name)) = arg else {
+                *arg = Some(kind.default_arg());
+                return;
+            };
+            variable_combo(ui, "variable", name, types, variables, label);
+        }
+        FieldKind::Name => {
+            let Some(Arg::Name(name)) = arg else {
+                *arg = Some(kind.default_arg());
+                return;
+            };
+            let width = ui.available_width();
+            let id = ui.make_persistent_id("name");
+            let field = component_field::text_with_id(ui, id, name, |edit| {
+                edit.desired_width(width).char_limit(128)
+            })
+            .labelled_by(label);
+            #[cfg(test)]
+            remember(ui, path, field.id);
+            let _ = field;
+        }
+        FieldKind::Condition => {
+            let Some(Arg::Condition(condition)) = arg else {
+                *arg = Some(kind.default_arg());
+                return;
+            };
+            condition_ui(ui, path, condition, variables, label);
+        }
+        FieldKind::Actions => {}
+    }
+}
+
+fn variable_combo(
+    ui: &mut egui::Ui,
+    salt: &str,
+    name: &mut String,
+    types: &[VariableType],
+    variables: &[Variable],
+    label: egui::Id,
+) {
+    let selected = if name.is_empty() {
+        Text::VisualScriptNone.plain()
+    } else {
+        name.as_str()
+    };
+    let mut chosen = name.clone();
+    egui::ComboBox::from_id_salt(salt)
+        .width((ui.available_width() - ui_kit::tokens::MIN_HIT - SPACE_XS).max(80.0))
+        .selected_text(selected)
+        .show_ui(ui, |ui| {
+            for variable in variables
+                .iter()
+                .filter(|variable| types.contains(&variable.value.ty()))
+            {
+                ui.selectable_value(&mut chosen, variable.name.clone(), &variable.name);
+            }
+        })
+        .response
+        .labelled_by(label);
+    if chosen != *name {
+        *name = chosen;
+    }
+}
+
+/// The variable types a value of this kind may read.
+fn value_types(kind: FieldKind) -> &'static [VariableType] {
+    match kind {
+        FieldKind::Number => &[VariableType::Number],
+        FieldKind::Bool => &[VariableType::Boolean],
+        FieldKind::Text => &[VariableType::Text],
+        FieldKind::Vector => &[VariableType::Vector],
+        _ => VariableType::ALL,
+    }
+}
+
+/// A number, checkbox, text or three numbers, with a menu that switches it
+/// to a variable or to Time, Tick Length, Axis or Button.
+fn value_ui(
+    ui: &mut egui::Ui,
+    path: &str,
+    expr: &mut Expr,
+    kind: FieldKind,
+    variables: &[Variable],
+    label: egui::Id,
+) {
+    ui.push_id(path, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = SPACE_XS;
+            let menu_width = ui_kit::tokens::MIN_HIT + SPACE_XS;
+            match expr {
+                Expr::Number(number) => {
+                    let field = number_field(ui, number, label);
+                    #[cfg(test)]
+                    remember(ui, path, field.id);
+                    let _ = field;
+                }
+                Expr::Bool(flag) => {
+                    ui.checkbox(flag, "").labelled_by(label);
+                }
+                Expr::Text(text) => {
+                    let width = (ui.available_width() - menu_width).max(60.0);
+                    let id = ui.make_persistent_id("text");
+                    let field = component_field::text_with_id(ui, id, text, |edit| {
+                        edit.desired_width(width).char_limit(1024)
+                    })
+                    .labelled_by(label);
+                    #[cfg(test)]
+                    remember(ui, path, field.id);
+                    let _ = field;
+                }
+                Expr::Vector(items) => {
+                    for (axis, item) in items.iter_mut().enumerate() {
+                        let letter = axis_letter(ui, axis);
+                        value_ui(
+                            ui,
+                            &format!("{path}[{axis}]"),
+                            item,
+                            FieldKind::Number,
+                            variables,
+                            letter,
+                        );
+                    }
+                }
+                Expr::Var(name) => {
+                    variable_combo(ui, "var", name, value_types(kind), variables, label);
+                }
+                Expr::Get(Get::TickLength) => {
+                    ui.label(Text::VisualScriptTickLength.plain());
+                }
+                Expr::Get(Get::Time) => {
+                    ui.label(Text::VisualScriptTime.plain());
+                }
+                Expr::Get(Get::Axis(action) | Get::Button(action)) => {
+                    let width = (ui.available_width() - menu_width).clamp(60.0, 160.0);
+                    let id = ui.make_persistent_id("action");
+                    component_field::text_with_id(ui, id, action, |edit| {
+                        edit.desired_width(width)
+                            .char_limit(128)
+                            .hint_text(Text::VisualScriptInputAction.plain())
+                    })
+                    .labelled_by(label);
+                }
+            }
+            if let Some(next) = value_menu(ui, expr, kind, variables) {
+                *expr = next;
+            }
+        });
+    });
+}
+
+fn value_menu(
+    ui: &mut egui::Ui,
+    expr: &Expr,
+    kind: FieldKind,
+    variables: &[Variable],
+) -> Option<Expr> {
+    let button = ui_kit::icon_button(ui, "", Text::VisualScriptChangeValue.plain(), None, false);
+    let color = ui.style().interact(&button).fg_stroke.color;
+    let center = button.rect.center();
+    ui.painter().line(
+        vec![
+            center + egui::vec2(-4.0, -2.0),
+            center + egui::vec2(0.0, 2.0),
+            center + egui::vec2(4.0, -2.0),
+        ],
+        egui::Stroke::new(1.5, color),
+    );
+    let literals: &[(Text, Expr)] = &[
+        (Text::VisualScriptNumberType, Expr::Number(0.0)),
+        (Text::VisualScriptBooleanType, Expr::Bool(false)),
+        (Text::VisualScriptTextType, Expr::Text(String::new())),
+        (Text::VisualScriptVectorType, Expr::vector([0.0; 3])),
+    ];
+    let gets: &[(Text, Expr)] = &[
+        (Text::VisualScriptTime, Expr::Get(Get::Time)),
+        (Text::VisualScriptTickLength, Expr::Get(Get::TickLength)),
+        (Text::VisualScriptAxis, Expr::Get(Get::Axis(String::new()))),
+        (
+            Text::VisualScriptButton,
+            Expr::Get(Get::Button(String::new())),
+        ),
+    ];
+    let fits = |candidate: &Expr| {
+        matches!(
+            (kind, candidate),
+            (FieldKind::Value, _)
+                | (
+                    FieldKind::Number,
+                    Expr::Number(_) | Expr::Get(Get::Time | Get::TickLength | Get::Axis(_)),
+                )
+                | (FieldKind::Bool, Expr::Bool(_) | Expr::Get(Get::Button(_)))
+                | (FieldKind::Text, Expr::Text(_))
+                | (FieldKind::Vector, Expr::Vector(_))
+        )
+    };
+    // Choosing the form the value already has keeps it as it is.
+    let form = |value: &Expr| match value {
+        Expr::Number(_) => 0,
+        Expr::Bool(_) => 1,
+        Expr::Text(_) => 2,
+        Expr::Vector(_) => 3,
+        Expr::Var(_) => 4,
+        Expr::Get(Get::Time) => 5,
+        Expr::Get(Get::TickLength) => 6,
+        Expr::Get(Get::Axis(_)) => 7,
+        Expr::Get(Get::Button(_)) => 8,
+    };
+    let same = |candidate: &Expr| form(candidate) == form(expr);
+    let types = value_types(kind);
+    egui::Popup::menu(&button)
+        .show(|ui| {
+            let mut chosen = None;
+            for (text, candidate) in literals.iter().filter(|(_, candidate)| fits(candidate)) {
+                if ui.selectable_label(same(candidate), text.plain()).clicked() && !same(candidate)
+                {
+                    chosen = Some(candidate.clone());
+                }
+            }
+            let usable: Vec<&Variable> = variables
+                .iter()
+                .filter(|variable| types.contains(&variable.value.ty()))
+                .collect();
+            ui.add_enabled_ui(!usable.is_empty(), |ui| {
+                ui.menu_button(Text::VisualScriptVariable.plain(), |ui| {
+                    for variable in &usable {
+                        let selected = matches!(expr, Expr::Var(name) if *name == variable.name);
+                        if ui.selectable_label(selected, &variable.name).clicked() && !selected {
+                            chosen = Some(Expr::Var(variable.name.clone()));
+                        }
+                    }
+                });
+            });
+            for (text, candidate) in gets.iter().filter(|(_, candidate)| fits(candidate)) {
+                if ui.selectable_label(same(candidate), text.plain()).clicked() && !same(candidate)
+                {
+                    chosen = Some(candidate.clone());
+                }
+            }
+            if chosen.is_some() {
+                ui.close();
+            }
+            chosen
+        })
+        .and_then(|response| response.inner)
+}
+
+fn condition_ui(
+    ui: &mut egui::Ui,
+    path: &str,
+    condition: &mut Condition,
+    variables: &[Variable],
+    label: egui::Id,
+) {
+    let op = match condition {
+        Condition::Compare { op, .. } => Some(*op),
+        Condition::Value(_) => None,
+    };
+    let side = (ui.available_width() - 72.0) / 2.0;
+    let mut chosen = op;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = SPACE_XS;
+        match condition {
+            Condition::Compare { left, right, .. } => {
+                ui.allocate_ui(egui::vec2(side, ui_kit::tokens::ROW_HEIGHT), |ui| {
+                    value_ui(
+                        ui,
+                        &format!("{path}.left"),
+                        left,
+                        FieldKind::Value,
+                        variables,
+                        label,
+                    )
+                });
+                op_combo(ui, &mut chosen);
+                ui.allocate_ui(egui::vec2(side, ui_kit::tokens::ROW_HEIGHT), |ui| {
+                    value_ui(
+                        ui,
+                        &format!("{path}.right"),
+                        right,
+                        FieldKind::Value,
+                        variables,
+                        label,
+                    )
+                });
+            }
+            Condition::Value(value) => {
+                ui.allocate_ui(egui::vec2(side, ui_kit::tokens::ROW_HEIGHT), |ui| {
+                    value_ui(ui, path, value, FieldKind::Bool, variables, label)
+                });
+                op_combo(ui, &mut chosen);
+            }
+        }
+    });
+    if chosen == op {
+        return;
+    }
+    *condition = match (
+        std::mem::replace(condition, Condition::Value(Expr::Bool(true))),
+        chosen,
+    ) {
+        (Condition::Compare { left, right, .. }, Some(op)) => {
+            Condition::Compare { left, op, right }
+        }
+        (Condition::Compare { left, .. }, None) => Condition::Value(left),
+        (Condition::Value(left), Some(op)) => {
+            let right = match &left {
+                Expr::Bool(_) | Expr::Get(Get::Button(_)) => Expr::Bool(true),
+                Expr::Text(_) => Expr::Text(String::new()),
+                _ => Expr::Number(0.0),
+            };
+            Condition::Compare { left, op, right }
+        }
+        (value @ Condition::Value(_), None) => value,
+    };
+}
+
+fn op_combo(ui: &mut egui::Ui, chosen: &mut Option<Op>) {
+    egui::ComboBox::from_id_salt("op")
+        .width(56.0)
+        .selected_text(op_text(*chosen).plain())
+        .show_ui(ui, |ui| {
+            ui.selectable_value(chosen, None, op_text(None).plain());
+            for op in Op::ALL {
+                ui.selectable_value(chosen, Some(op), op_text(Some(op)).plain());
+            }
+        })
+        .response
+        .on_hover_text(Text::VisualScriptOperator.plain())
+        .widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::ComboBox,
+                true,
+                Text::VisualScriptOperator.plain(),
+            )
+        });
+}
+
+/// The compiler's message with its place in words: `On Start › Wait ›
+/// Seconds: …` instead of `events[0].actions[1].seconds: …`.
+fn describe(script: &VisualScript, message: &str) -> String {
+    let Some((path, rest)) = message.split_once(": ") else {
+        return message.to_owned();
+    };
+    if !(path.starts_with("events[") || path.starts_with("variables[")) {
+        return message.to_owned();
+    }
+    let mut words: Vec<String> = Vec::new();
+    let mut node: Option<&Node> = None;
+    for part in path.split('.') {
+        let (key, index) = match part.split_once('[') {
+            Some((key, rest)) => (
+                key,
+                rest.split(']')
+                    .next()
+                    .and_then(|index| index.parse::<usize>().ok()),
+            ),
+            None => (part, None),
+        };
+        match (key, index, node) {
+            ("variables", Some(index), _) => {
+                let number = (index + 1).to_string();
+                words.push(match script.variables.get(index) {
+                    Some(variable) if !variable.name.is_empty() => variable.name.clone(),
+                    _ => Text::VisualScriptVariableRow
+                        .plain()
+                        .replace("{number}", &number),
+                });
+            }
+            ("events", Some(index), _) => {
+                node = script.events.get(index);
+                words.push(node.map_or_else(String::new, event_title));
+            }
+            (key, index, Some(current)) => {
+                let field = current.spec.fields.iter().find(|field| field.key == key);
+                match (current.arg(key), index) {
+                    (Some(Arg::Actions(list)), Some(index)) => {
+                        if key != "actions" {
+                            words.extend(field.map(|field| field.label.to_owned()));
+                        }
+                        node = list.get(index);
+                        words.extend(node.map(|node| node.spec.title.to_owned()));
+                    }
+                    _ => {
+                        words.extend(field.map(|field| field.label.to_owned()));
+                        break;
+                    }
+                }
+            }
+            ("name", _, None) => words.push(Text::VisualScriptName.plain().into()),
+            ("value", _, None) => words.push(Text::VisualScriptDefault.plain().into()),
+            ("type", _, None) => words.push(Text::VisualScriptType.plain().into()),
+            _ => break,
+        }
+    }
+    words.retain(|word| !word.is_empty());
+    if words.is_empty() {
+        return message.to_owned();
+    }
+    format!("{}: {rest}", words.join(" › "))
+}
+
+#[cfg(test)]
+fn remember(ui: &egui::Ui, key: &str, id: egui::Id) {
+    ui.data_mut(|data| data.insert_temp(egui::Id::unique("visual-script-test").with(key), id));
+}
+
+#[cfg(test)]
+#[path = "component_visual_script_tests.rs"]
+mod tests;

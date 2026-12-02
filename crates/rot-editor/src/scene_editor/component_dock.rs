@@ -1098,6 +1098,9 @@ impl ComponentWorkspace {
         if let Some(id) = self.asset_browser.take_edit_material() {
             self.begin_material_asset(&id);
         }
+        if let Some((id, source)) = self.asset_browser.take_edit_visual_script() {
+            self.begin_visual_script(id, source);
+        }
     }
 
     pub(super) fn hierarchy_panel(&mut self, ui: &mut egui::Ui, env: PaneEnv) {

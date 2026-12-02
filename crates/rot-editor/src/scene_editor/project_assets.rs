@@ -108,6 +108,11 @@ pub(super) enum FileAction {
     },
     /// Put back what the newest stamp on this file replaced.
     UndoTerrain(PathBuf),
+    /// Replace a `.vscript` with text that compiles, then reimport it.
+    WriteVisualScript {
+        source: PathBuf,
+        text: String,
+    },
     ClearFailedBaseColor {
         source: PathBuf,
         id: String,
@@ -421,6 +426,7 @@ fn run(
                     FileAction::Reimport(_)
                         | FileAction::SculptTerrain { .. }
                         | FileAction::UndoTerrain(_)
+                        | FileAction::WriteVisualScript { .. }
                 );
                 let move_source = match &job.action {
                     FileAction::Move { id, source, .. } => {
@@ -760,6 +766,15 @@ fn file_action(
             rot_assets::publish_project_terrain(root, relative, &now, &terrain_undo[newest].1)
                 .map_err(|error| error.to_string())?;
             terrain_undo.remove(newest);
+            Ok(source)
+        }
+        FileAction::WriteVisualScript { source, text } => {
+            let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
+            if !active() {
+                return Err(crate::strings::Text::VisualScriptSaveClosed.plain().into());
+            }
+            rot_assets::visual_script::write_project_visual_script(root, relative, &text)
+                .map_err(|error| error.to_string())?;
             Ok(source)
         }
         FileAction::Reimport(source) => {

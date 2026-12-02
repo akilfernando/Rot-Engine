@@ -107,6 +107,8 @@ use component_commands::{Handled, ObjectClipboard};
 
 #[path = "component_material.rs"]
 pub(super) mod component_material;
+#[path = "component_visual_script.rs"]
+mod component_visual_script;
 
 #[path = "component_asset_uses.rs"]
 mod component_asset_uses;
@@ -494,6 +496,7 @@ pub(super) struct ComponentWorkspace {
     animator_draft_revisions: BTreeMap<String, u64>,
     multi_draft: Option<MultiInspector>,
     material_draft: Option<component_material::Draft>,
+    visual_script: Option<component_visual_script::Editor>,
     script_property: Option<component_property::Draft>,
     manual_property_menu_focus: Option<egui::Id>,
     script_declarations: std::cell::RefCell<component_declared_properties::Cache>,
@@ -800,6 +803,7 @@ impl ComponentWorkspace {
             animator_draft_revisions: BTreeMap::new(),
             multi_draft: None,
             material_draft: None,
+            visual_script: None,
             script_property: None,
             manual_property_menu_focus: None,
             script_declarations: Default::default(),
@@ -4226,7 +4230,8 @@ impl ComponentWorkspace {
         if publishing || self.project_settings.is_some() {
             ui.disable();
         }
-        let surface_close_pending = self.defer_material_close(&ctx)
+        let surface_close_pending = self.defer_visual_script_close(&ctx)
+            || self.defer_material_close(&ctx)
             || self.defer_display_close(&ctx)
             || self.defer_game_hud_close(&ctx)
             || self.defer_camera_close(&ctx)
@@ -4498,6 +4503,7 @@ impl ComponentWorkspace {
         self.component_play_checks_ui(&ctx);
         self.show_project_settings(&ctx);
         self.show_material_draft(&ctx);
+        self.show_visual_script(&ctx);
         self.show_sound_cue(&ctx);
         self.show_script_property(&ctx);
         // Wait for egui to release the modal layer before restoring Inspector focus.

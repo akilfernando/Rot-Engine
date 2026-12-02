@@ -1,0 +1,446 @@
+use super::*;
+use rot_assets::visual_script::{compile, VisualScript};
+
+/// One focused 1280 × 800 frame of the editor with these events.
+fn frame(ctx: &egui::Context, editor: &mut Editor, events: Vec<egui::Event>) -> Option<Outcome> {
+    let mut outcome = None;
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            focused: true,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            events,
+            ..Default::default()
+        },
+        |ui| outcome = editor.show(ui.ctx()),
+    );
+    output.textures_delta.clear();
+    outcome
+}
+
+fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+fn press(key_name: egui::Key) -> egui::Event {
+    key(key_name, egui::Modifiers::NONE)
+}
+
+/// The control recorded under `name` in the last frame.
+fn control(ctx: &egui::Context, name: &str) -> egui::Id {
+    ctx.data(|data| data.get_temp(egui::Id::unique("visual-script-test").with(name)))
+        .unwrap_or_else(|| panic!("no control {name}"))
+}
+
+/// Click a control with the pointer, as the creator would.
+fn click(ctx: &egui::Context, editor: &mut Editor, name: &str) -> Option<Outcome> {
+    // The dialog centers itself once it knows its size; it then stays put.
+    let rect = |ctx: &egui::Context| {
+        ctx.read_response(control(ctx, name))
+            .unwrap_or_else(|| panic!("{name} was not drawn"))
+            .rect
+    };
+    let (mut still, mut frames) = (0, 0);
+    while still < 3 {
+        let before = rect(ctx);
+        frame(ctx, editor, Vec::new());
+        still = if rect(ctx) == before { still + 1 } else { 0 };
+        frames += 1;
+        assert!(frames < 20, "{name} keeps moving");
+    }
+    let rect = rect(ctx);
+    let pos = rect.center();
+    frame(ctx, editor, vec![egui::Event::PointerMoved(pos)]);
+    let mut outcome = None;
+    for pressed in [true, false] {
+        outcome = frame(
+            ctx,
+            editor,
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        )
+        .or(outcome);
+    }
+    // Move away so the next frame draws menus without hover.
+    frame(
+        ctx,
+        editor,
+        vec![egui::Event::PointerMoved(egui::pos2(2.0, 2.0))],
+    )
+    .or(outcome)
+}
+
+/// Type into a field: focus it, replace its text, press Enter.
+fn type_into(ctx: &egui::Context, editor: &mut Editor, name: &str, text: &str) {
+    let id = control(ctx, name);
+    ctx.memory_mut(|memory| memory.request_focus(id));
+    frame(ctx, editor, Vec::new());
+    assert!(
+        ctx.memory(|memory| memory.has_focus(id)),
+        "{name} has focus"
+    );
+    frame(
+        ctx,
+        editor,
+        vec![
+            key(egui::Key::A, egui::Modifiers::COMMAND),
+            egui::Event::Text(text.into()),
+        ],
+    );
+    frame(ctx, editor, vec![press(egui::Key::Enter)]);
+    frame(ctx, editor, Vec::new());
+    assert!(ctx.memory(|memory| memory.focused().is_none()));
+}
+
+fn draft(editor: &Editor) -> &VisualScript {
+    editor.draft.as_ref().unwrap()
+}
+
+/// Add an On Update event and a Move action through the menus, type 2 into
+/// its X, and press Enter: the editor gives the text to save.
+fn author_a_mover(ctx: &egui::Context, editor: &mut Editor) -> String {
+    frame(ctx, editor, Vec::new());
+    click(ctx, editor, "add-event");
+    assert_eq!(click(ctx, editor, "add-event:update"), None);
+    assert_eq!(draft(editor).events.len(), 1);
+    assert_eq!(draft(editor).events[0].spec.name, "update");
+    click(ctx, editor, "events[0].actions+");
+    click(ctx, editor, "events[0].actions+move");
+    let event = &draft(editor).events[0];
+    let Some(Arg::Actions(actions)) = event.arg("actions") else {
+        panic!("{event:?}");
+    };
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].spec.name, "move");
+    type_into(ctx, editor, "events[0].actions[0].by[0]", "2");
+    let Some(Outcome::Save(text)) = frame(ctx, editor, vec![press(egui::Key::Enter)]) else {
+        panic!("Enter saves a draft that compiles");
+    };
+    text
+}
+
+#[test]
+fn menus_add_an_event_and_an_action_and_a_typed_number_is_saved() {
+    let ctx = egui::Context::default();
+    let mut editor = Editor::open(
+        "door".into(),
+        "Assets/Door.vscript".into(),
+        Ok(r#"{ "events": [] }"#.into()),
+    );
+    let text = author_a_mover(&ctx, &mut editor);
+    assert_eq!(
+        text,
+        r#"{
+  "events": [
+    {
+      "on": "update",
+      "actions": [
+        { "do": "move", "by": [2, 0, 0] }
+      ]
+    }
+  ]
+}
+"#
+    );
+    assert!(compile(&text).is_ok());
+    assert!(!text.contains("on_update"), "the file is not the Lua");
+}
+
+#[test]
+fn an_invalid_draft_disables_save_and_says_where_in_words() {
+    let ctx = egui::Context::default();
+    let mut editor = Editor::open(
+        "door".into(),
+        "Assets/Door.vscript".into(),
+        Ok(r#"{ "events": [{ "on": "start", "actions": [{ "do": "set", "var": "count", "value": 1 }] }] }"#.into()),
+    );
+    assert_eq!(frame(&ctx, &mut editor, Vec::new()), None);
+    let message = editor.check().unwrap().1.unwrap();
+    assert!(
+        message.starts_with("On Start › Set Variable › Variable: no variable named \"count\""),
+        "{message}"
+    );
+    assert_eq!(click(&ctx, &mut editor, "save"), None);
+    assert_eq!(
+        frame(&ctx, &mut editor, vec![press(egui::Key::Enter)]),
+        None
+    );
+    assert!(!ctx.read_response(control(&ctx, "save")).unwrap().enabled());
+    // Declaring the variable makes it compile, and Save works.
+    editor.draft.as_mut().unwrap().variables.push(Variable {
+        name: "count".into(),
+        value: VariableValue::Number(0.0),
+    });
+    frame(&ctx, &mut editor, Vec::new());
+    assert!(matches!(
+        click(&ctx, &mut editor, "save"),
+        Some(Outcome::Save(_))
+    ));
+}
+
+#[test]
+fn escape_with_changes_asks_and_without_changes_closes() {
+    let ctx = egui::Context::default();
+    let json = r#"{ "events": [{ "on": "start", "actions": [] }] }"#;
+    let mut editor = Editor::open("door".into(), "Assets/Door.vscript".into(), Ok(json.into()));
+    frame(&ctx, &mut editor, Vec::new());
+    assert_eq!(
+        frame(&ctx, &mut editor, vec![press(egui::Key::Escape)]),
+        Some(Outcome::Close)
+    );
+
+    let mut editor = Editor::open("door".into(), "Assets/Door.vscript".into(), Ok(json.into()));
+    frame(&ctx, &mut editor, Vec::new());
+    editor.draft.as_mut().unwrap().variables.push(Variable {
+        name: "speed".into(),
+        value: VariableValue::Number(90.0),
+    });
+    assert_eq!(
+        frame(&ctx, &mut editor, vec![press(egui::Key::Escape)]),
+        None
+    );
+    assert!(editor.confirm, "Escape with changes asks");
+    frame(&ctx, &mut editor, Vec::new());
+    // Escape in the question goes back to the editor with the changes.
+    assert_eq!(
+        frame(&ctx, &mut editor, vec![press(egui::Key::Escape)]),
+        None
+    );
+    assert!(!editor.confirm);
+    assert_eq!(draft(&editor).variables.len(), 1);
+    // Asked again, Enter saves.
+    frame(&ctx, &mut editor, Vec::new());
+    frame(&ctx, &mut editor, vec![press(egui::Key::Escape)]);
+    frame(&ctx, &mut editor, Vec::new());
+    let Some(Outcome::Save(text)) = frame(&ctx, &mut editor, vec![press(egui::Key::Enter)]) else {
+        panic!("Enter in the question saves");
+    };
+    assert!(
+        text.contains("{ \"name\": \"speed\", \"value\": 90 }"),
+        "{text}"
+    );
+    // Cancel asks too, and Discard closes without saving.
+    assert_eq!(click(&ctx, &mut editor, "cancel"), None);
+    assert!(editor.confirm);
+    assert_eq!(click(&ctx, &mut editor, "discard"), Some(Outcome::Close));
+}
+
+#[test]
+fn a_file_that_does_not_parse_offers_the_code_editor() {
+    let ctx = egui::Context::default();
+    let mut editor = Editor::open(
+        "door".into(),
+        "Assets/Door.vscript".into(),
+        Ok(r#"{ "events": [{ "on": "tick", "actions": [] }] }"#.into()),
+    );
+    assert_eq!(
+        frame(&ctx, &mut editor, vec![press(egui::Key::Enter)]),
+        None
+    );
+    assert!(editor
+        .draft
+        .as_ref()
+        .unwrap_err()
+        .contains("unknown event \"tick\""));
+    assert_eq!(
+        frame(&ctx, &mut editor, vec![press(egui::Key::Escape)]),
+        Some(Outcome::Close)
+    );
+}
+
+#[test]
+fn tab_reaches_every_kind_of_control() {
+    let json = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/content/visual-script/Assets/Gate.vscript"
+    ))
+    .unwrap();
+    let ctx = egui::Context::default();
+    let mut editor = Editor::open("gate".into(), "Assets/Gate.vscript".into(), Ok(json));
+    frame(&ctx, &mut editor, Vec::new());
+    frame(&ctx, &mut editor, Vec::new());
+    let first = control(&ctx, "variables[0].name");
+    assert!(
+        ctx.memory(|memory| memory.has_focus(first)),
+        "focus starts in the first field"
+    );
+    let wanted = [
+        "variables[0].name",
+        "events[0].actions[0].message",
+        "events[0].actions[3].value",
+        "events[0].actions[4].event",
+        "events[1].name",
+        "save",
+    ];
+    let mut reached = std::collections::BTreeSet::new();
+    let mut stops = 0;
+    for _ in 0..200 {
+        frame(&ctx, &mut editor, vec![press(egui::Key::Tab)]);
+        let Some(focused) = ctx.memory(|memory| memory.focused()) else {
+            continue;
+        };
+        stops += 1;
+        for name in wanted {
+            if ctx.data(|data| {
+                data.get_temp::<egui::Id>(egui::Id::unique("visual-script-test").with(name))
+            }) == Some(focused)
+            {
+                reached.insert(name);
+            }
+        }
+    }
+    assert!(stops > 30, "{stops} stops");
+    for name in wanted {
+        if name == "events[0].actions[3].value" {
+            continue; // A checkbox, not recorded.
+        }
+        assert!(
+            reached.contains(name),
+            "Tab never reached {name}: {reached:?}"
+        );
+    }
+    assert_eq!(
+        draft(&editor).to_json(),
+        editor.saved,
+        "Tab changes nothing"
+    );
+}
+
+/// The text the editor saves goes through the asset worker, is read back,
+/// and runs: one tick of Play moves the object.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_saved_visual_script_is_written_reimported_and_runs() {
+    use crate::scene_editor::project_assets::{FileAction, ProjectAssets};
+    use rot_scene::component_scene::{
+        Component, ComponentInstance, ComponentScene, ScriptFile, ScriptMovement,
+    };
+    use rot_scene::{BehaviorBinding, BindingTarget, Scene, Session};
+    use std::time::{Duration, Instant};
+
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    std::fs::create_dir(root.join("Assets")).unwrap();
+    let source = "Assets/Mover.vscript";
+    std::fs::write(root.join(source), r#"{ "events": [] }"#).unwrap();
+
+    let ctx = egui::Context::default();
+    let mut editor = Editor::open(
+        String::new(),
+        source.into(),
+        rot_assets::visual_script::read_project_visual_script(root, source)
+            .map_err(|error| error.to_string()),
+    );
+    let text = author_a_mover(&ctx, &mut editor);
+
+    let worker = ProjectAssets::start(root.to_owned(), &egui::Context::default()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let next = || loop {
+        if let Some(update) = worker.take_update() {
+            break update.unwrap();
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let first = next();
+    let result = worker
+        .file_action(
+            FileAction::WriteVisualScript {
+                source: source.into(),
+                text: text.clone(),
+            },
+            first.store.state_identity(),
+        )
+        .unwrap()
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap();
+    assert!(result.errors.is_empty(), "{result:?}");
+    assert_eq!(std::fs::read_to_string(root.join(source)).unwrap(), text);
+    let snapshot = loop {
+        let snapshot = next();
+        if snapshot.store.infos().any(|info| {
+            info.source == source
+                && snapshot
+                    .store
+                    .script(&info.id)
+                    .is_some_and(|lua| lua.contains("on_update"))
+        }) {
+            break snapshot;
+        }
+    };
+    let info = snapshot
+        .store
+        .infos()
+        .find(|info| info.source == source)
+        .unwrap()
+        .clone();
+    let lua = snapshot.store.script(&info.id).unwrap().to_owned();
+    assert_eq!(lua, compile(&text).unwrap());
+    // Text that does not compile is refused and the file is kept.
+    let refused = worker
+        .file_action(
+            FileAction::WriteVisualScript {
+                source: source.into(),
+                text: r#"{ "events": [{ "on": "update", "actions": [{ "do": "fly" }] }] }"#.into(),
+            },
+            snapshot.store.state_identity(),
+        )
+        .unwrap()
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap();
+    assert!(
+        refused.errors[0].contains("unknown action \"fly\""),
+        "{refused:?}"
+    );
+    assert_eq!(std::fs::read_to_string(root.join(source)).unwrap(), text);
+
+    let mut legacy = Scene::empty("mover");
+    legacy.objects.push(rot_scene::Object::cube("cube", None));
+    let mut scene = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+    scene.script_files.insert(
+        info.id.clone(),
+        ScriptFile {
+            asset_id: info.id.clone(),
+            path: source.into(),
+            text: lua,
+        },
+    );
+    scene.objects[0].components.push(ComponentInstance {
+        id: "mover".into(),
+        enabled: true,
+        kind: Component::Script {
+            binding: BehaviorBinding {
+                target: BindingTarget::Object("cube".into()),
+                source_id: info.id.clone(),
+                enabled: true,
+                properties: Default::default(),
+                state_defaults: Default::default(),
+                commands: Default::default(),
+            },
+            source_kind: None,
+            movement: ScriptMovement::Ordinary,
+        },
+    });
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits {
+        fixed_dt: 0.1,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let start = runtime.component_transforms().unwrap()[0].translation[0];
+    engine.step(&mut runtime).unwrap();
+    let moved = runtime.component_transforms().unwrap()[0].translation[0] - start;
+    assert!((moved - 0.2).abs() < 1e-4, "{moved}");
+}
