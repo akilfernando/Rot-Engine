@@ -40,7 +40,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Toggle next: dropdowns; `set_on` ignores the group.
 - Packages next: an MCP tool, picking single assets, dependencies outside the folder, Windows. The native dialogs were not driven by the test driver.
 - 2D next: sprite sheets and animation, native size, sorting layers, 2D physics, tilemaps, a Lua handle.
-- Localization next: string table files, an editor table, plurals, non-Latin fonts, saving the choice.
+- Localization next (after P5B-64): an editor table and Project Settings page, a default-language setting, a Game view preview language, MCP edits, plurals, non-Latin fonts.
 - Input Field next (P5B-36 left out): a movable caret, selection, copy and paste, IME, multi-line, masking. Gamepad buttons still reach gameplay while a field has focus. The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own.
 - Particles next (P5B-42, 43 left out): a sphere cast, collision in the Scene preview, hit callbacks, sub-emitters, trails.
 - MCP refusals name wrong or missing keys only (P5B-42), not wrong values.
@@ -130,6 +130,7 @@ Helpers implement these in their own worktrees; the coordinator closes them.
 | --- | --- | --- |
 | [P5B-60](briefs/P5B-60.md) | Visual Script files run as scripts | in progress — Opus helper, 2026-12-02 |
 | [P5B-63](briefs/P5B-63.md) | Networking: host, join and messages from Lua | in progress — Opus helper, 2026-12-02 |
+| [P5B-64](briefs/P5B-64.md) | Localization: a string table file loads without Lua | in progress — Sonnet helper, 2026-12-02 |
 
 - **Phase 6 — High end and reach.**
 
