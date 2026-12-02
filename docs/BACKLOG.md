@@ -38,7 +38,7 @@ One line each. Anyone may add. The user or a planning pass orders them.
 - Scrolling next: drag to scroll, a draggable bar, inertia, scroll position from Lua. Under 6 units of trailing padding the bar overlays the children's edge. The wheel was tested with injected events only.
 - UI layout next: a fixed row count and fill direction for grids, wrapping, flexible sizes, a group that fits its content, scroll views, per-child alignment.
 - Joint motors next (P5B-20 left out): position and spring drives, Ball joints, breakable joints. Scripts that set a motor velocity reversed in P5B-61; only files are converted. The joint's Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard.
-- Timeline next: playing the preview in real time, zoom and pan of the sheet, curves, multi-select, a dock panel, the animation shown while scrubbing, clip entries for an Animator without states, event parameters, timeline assets. An MCP timeline edit still closes the preview. The sheet's drags, keys and focus ring were tested in-process only; the missing-state tooltip was not hovered; P5B-67's sound was not heard.
+- Timeline next: playing the preview in real time, zoom and pan of the sheet, curves, multi-select, a dock panel, the animation shown while scrubbing, clip entries for an Animator without states, event parameters, timeline assets. An MCP timeline edit still closes the preview. The sheet's drags, keys and focus ring were tested in-process only; P5B-67's sound was not heard.
 - Water next: a scene depth copy for shore fade, foam and depth colour; a sun glint (roughness is floored at 0.08); vertex waves; buoyancy. From above it reads as a quilted pattern. Not run as a built game.
 - Terrain next: drag painting, stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66's sample was not run as a built game.
 - Navigation next: ground under roofs and bridges, moving obstacles, repathing round a standing crowd, velocity-based avoidance, MCP path queries. The agent has no Height because one layer cannot use it.
@@ -118,6 +118,7 @@ Claude owns Tilemap and Water.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-79](briefs/P5B-79.md) | 2D: a Tilemap painted in the Scene view | in progress — Opus helper, 2026-12-02 |
+| [P5B-81](briefs/P5B-81.md) | Editor scripts: arguments and Inspector buttons | in progress — Opus helper, 2026-12-02 |
 | [P5B-VSCRIPT-TAGS](briefs/P5B-VSCRIPT-TAGS.md) | Open a row of tagged shutters with one Visual Script | in progress — Codex, 2026-12-02 |
 | [P5B-MUSIC-COMPOSER](briefs/P5B-MUSIC-COMPOSER.md) | Write a pattern, arrange it and render music for an Audio Source | in progress — Codex, 2026-12-02 |
 | [RENDER-COMPARE-SDR](briefs/RENDER-COMPARE-SDR.md) | Compare two transforms in matched game scenes | in progress — Codex, 2026-12-02 |
