@@ -124,6 +124,7 @@ pub(super) fn list() -> [Value; 2] {
         object_schema(json!({"operation":{"const":"set_script_bool"},"object_id":id,"component_id":id,"name":id,"value":{"type":["boolean","null"]}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_vec3"},"object_id":id,"component_id":id,"name":id,"value":{"type":["array","null"],"items":{"type":"number"},"minItems":3,"maxItems":3}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_text"},"object_id":id,"component_id":id,"name":id,"value":{"type":["string","null"],"maxLength":1024}}),vec!["operation","object_id","component_id","name","value"]),
+        object_schema(json!({"operation":{"const":"set_script_text_list"},"object_id":id,"component_id":id,"name":id,"value":{"type":["array","null"],"items":{"type":"string","maxLength":1024},"maxItems":64}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_reference"},"object_id":id,"component_id":id,"name":id,"reference_kind":{"enum":["object","asset","prefab","sound"]},"value":{"anyOf":[id,{"type":"null"}]}}),vec!["operation","object_id","component_id","name","reference_kind","value"]),
         object_schema(json!({"operation":{"const":"set_tags"},"object_id":id,"tags":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":128}}}),vec!["operation","object_id","tags"]),
         object_schema(json!({"operation":{"const":"set_layer"},"object_id":id,"layer":{"type":"string","minLength":1,"maxLength":128,"description":"Exact layer name from scene_inspect project_physics."}}),vec!["operation","object_id","layer"]),
@@ -238,8 +239,11 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                         && edit.get("renderer_component_id").is_none_or(id)
                                 }
                                 Some(
-                                    operation @ ("set_script_number" | "set_script_bool"
-                                    | "set_script_vec3" | "set_script_text"),
+                                    operation @ ("set_script_number"
+                                    | "set_script_bool"
+                                    | "set_script_vec3"
+                                    | "set_script_text"
+                                    | "set_script_text_list"),
                                 ) => {
                                     exact_keys(
                                         op,
@@ -262,6 +266,18 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                                             <= rot_scene::MAX_PROPERTY_TEXT_BYTES
                                                     })
                                                 }
+                                                "set_script_text_list" => edit["value"]
+                                                    .as_array()
+                                                    .is_some_and(|entries| {
+                                                        entries.len()
+                                                            <= rot_scene::MAX_PROPERTY_LIST_ENTRIES
+                                                            && entries.iter().all(|entry| {
+                                                                entry.as_str().is_some_and(|text| {
+                                                                    text.len()
+                                                            <= rot_scene::MAX_PROPERTY_TEXT_BYTES
+                                                                })
+                                                            })
+                                                    }),
                                                 "set_script_vec3" => {
                                                     edit["value"].as_array().is_some_and(|axes| {
                                                         axes.len() == 3
