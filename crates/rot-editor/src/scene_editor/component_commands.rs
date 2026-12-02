@@ -181,14 +181,16 @@ impl ComponentWorkspace {
             .max();
         let after = anchor.map(|index| objects[index].id.clone());
         let parent = anchor.and_then(|index| objects[index].parent.clone());
-        let (parent, after) = match (parent.as_deref(), self.session.prefab_root()) {
-            (None, Some(root)) => (Some(root), None),
-            (parent, _) => (parent, after.as_deref()),
+        let (parent, after) = match (parent, self.session.prefab_root()) {
+            (None, Some(root)) => (Some(root.to_owned()), None),
+            (parent, _) => (parent, after),
         };
-        match self
-            .session
-            .paste_objects(self.session.revision(), clip, parent, after)
-        {
+        match self.session.paste_objects(
+            self.session.revision(),
+            clip,
+            parent.as_deref(),
+            after.as_deref(),
+        ) {
             Ok(pasted) => {
                 self.asset_browser.selected = None;
                 self.selection = pasted.root_ids.iter().cloned().collect();

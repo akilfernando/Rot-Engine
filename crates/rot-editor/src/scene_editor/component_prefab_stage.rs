@@ -383,6 +383,70 @@ mod tests {
     }
 
     #[test]
+    fn paste_preserves_sibling_placement_and_uses_the_prefab_root_as_fallback() {
+        fn pasted_parent(editor: &ComponentWorkspace) -> Option<&str> {
+            let selected = editor.selection_anchor.as_ref().unwrap();
+            editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .find(|object| &object.id == selected)
+                .unwrap()
+                .parent
+                .as_deref()
+        }
+
+        let (_folder, mut editor) = project();
+        let scene_parent = editor.session.scene().objects[0].id.clone();
+        editor.create(Action::CreateCube, Some(scene_parent.clone()));
+        let original = editor.selection_anchor.clone().unwrap();
+        editor.command(Action::Copy);
+        editor.command(Action::Paste);
+        assert_eq!(editor.error, None);
+        assert_eq!(pasted_parent(&editor), Some(scene_parent.as_str()));
+        let objects = &editor.session.scene().objects;
+        let original = objects
+            .iter()
+            .position(|object| object.id == original)
+            .unwrap();
+        assert_eq!(
+            editor.selection_anchor.as_ref(),
+            Some(&objects[original + 1].id)
+        );
+        let host = editor.session.scene().clone();
+
+        editor.open_prefab_stage(PREFAB).unwrap();
+        editor.create(Action::CreateCube, Some("roof".into()));
+        let nested = editor.selection_anchor.clone().unwrap();
+        editor.command(Action::Copy);
+        editor.command(Action::Paste);
+        assert_eq!(editor.error, None);
+        assert_eq!(pasted_parent(&editor), Some("roof"));
+        let objects = &editor.session.scene().objects;
+        let nested = objects
+            .iter()
+            .position(|object| object.id == nested)
+            .unwrap();
+        assert_eq!(
+            editor.selection_anchor.as_ref(),
+            Some(&objects[nested + 1].id)
+        );
+
+        for target in [Some("cottage".to_owned()), None] {
+            editor.select(target);
+            let before = editor.session.scene().clone();
+            editor.command(Action::Paste);
+            assert_eq!(editor.error, None);
+            assert_eq!(pasted_parent(&editor), Some("cottage"));
+            editor.command(Action::Undo);
+            assert_eq!(editor.session.scene(), &before);
+        }
+        editor.leave_prefab_stage().unwrap();
+        assert_eq!(editor.session.scene(), &host);
+    }
+
+    #[test]
     fn stage_publication_updates_two_instances_with_one_host_history_step() {
         let (_folder, mut editor) = project();
         let first = editor
