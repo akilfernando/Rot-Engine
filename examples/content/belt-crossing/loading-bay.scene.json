@@ -1,0 +1,2768 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "belt-crossing",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Loading Bay Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            8.2,
+            9.15
+          ],
+          "rotation": [
+            -0.741,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Clerestory Light",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            -0.92,
+            -0.6,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1,
+              0.95,
+              0.84
+            ],
+            "intensity": 1.65,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "standard",
+                "depth_bias_texels": 0.8,
+                "normal_bias_texels": 0.7
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "foundation",
+        "name": "Loading Bay Foundation",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.4,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            8.1,
+            0.55,
+            10.5
+          ]
+        },
+        "components": [
+          {
+            "id": "foundation-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          },
+          {
+            "id": "foundation-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "dispatch",
+        "name": "Dispatch Deck",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.095,
+            3.7
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            7.6,
+            0.19,
+            2.6
+          ]
+        },
+        "components": [
+          {
+            "id": "dispatch-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.19,
+              0.29,
+              0.31,
+              1
+            ]
+          },
+          {
+            "id": "dispatch-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "dispatch-mark--1--0.33",
+        "name": "Deck Edge Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.54,
+            0.005,
+            2.842
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.16,
+            0.01,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "dispatch-mark--1--0.33-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "dispatch-mark--1-0.33",
+        "name": "Deck Edge Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.54,
+            0.005,
+            4.558
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.16,
+            0.01,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "dispatch-mark--1-0.33-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "dispatch-mark-1--0.33",
+        "name": "Deck Edge Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.54,
+            0.005,
+            2.842
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.16,
+            0.01,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "dispatch-mark-1--0.33-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "dispatch-mark-1-0.33",
+        "name": "Deck Edge Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.54,
+            0.005,
+            4.558
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.16,
+            0.01,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "dispatch-mark-1-0.33-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "dispatch-seam",
+        "name": "Deck Plate Seam",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.78,
+            0.002,
+            3.7
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.014,
+            0.004,
+            2.52
+          ]
+        },
+        "components": [
+          {
+            "id": "dispatch-seam-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "island",
+        "name": "Island Deck",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.095,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            7.6,
+            0.19,
+            1.8
+          ]
+        },
+        "components": [
+          {
+            "id": "island-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.19,
+              0.29,
+              0.31,
+              1
+            ]
+          },
+          {
+            "id": "island-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "island-mark--1--0.33",
+        "name": "Deck Edge Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.54,
+            0.005,
+            -0.5940000000000001
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.16,
+            0.01,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "island-mark--1--0.33-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "island-mark--1-0.33",
+        "name": "Deck Edge Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.54,
+            0.005,
+            0.5940000000000001
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.16,
+            0.01,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "island-mark--1-0.33-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "island-mark-1--0.33",
+        "name": "Deck Edge Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.54,
+            0.005,
+            -0.5940000000000001
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.16,
+            0.01,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "island-mark-1--0.33-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "island-mark-1-0.33",
+        "name": "Deck Edge Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.54,
+            0.005,
+            0.5940000000000001
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.16,
+            0.01,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "island-mark-1-0.33-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "island-seam",
+        "name": "Deck Plate Seam",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.78,
+            0.002,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.014,
+            0.004,
+            1.72
+          ]
+        },
+        "components": [
+          {
+            "id": "island-seam-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "receiving",
+        "name": "Receiving Deck",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.095,
+            -3.7
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            7.6,
+            0.19,
+            2.6
+          ]
+        },
+        "components": [
+          {
+            "id": "receiving-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.19,
+              0.29,
+              0.31,
+              1
+            ]
+          },
+          {
+            "id": "receiving-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "receiving-mark--1--0.33",
+        "name": "Deck Edge Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.54,
+            0.005,
+            -4.558
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.16,
+            0.01,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "receiving-mark--1--0.33-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "receiving-mark--1-0.33",
+        "name": "Deck Edge Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.54,
+            0.005,
+            -2.842
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.16,
+            0.01,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "receiving-mark--1-0.33-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "receiving-mark-1--0.33",
+        "name": "Deck Edge Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.54,
+            0.005,
+            -4.558
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.16,
+            0.01,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "receiving-mark-1--0.33-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "receiving-mark-1-0.33",
+        "name": "Deck Edge Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.54,
+            0.005,
+            -2.842
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.16,
+            0.01,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "receiving-mark-1-0.33-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "receiving-seam",
+        "name": "Deck Plate Seam",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.78,
+            0.002,
+            -3.7
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.014,
+            0.004,
+            2.52
+          ]
+        },
+        "components": [
+          {
+            "id": "receiving-seam-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "belt-west",
+        "name": "Westbound Conveyor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.06,
+            1.65
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            7.6,
+            0.12,
+            1.5
+          ]
+        },
+        "components": [
+          {
+            "id": "belt-west-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "belt-west"
+          },
+          {
+            "id": "belt-west-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "west-far",
+        "name": "Westbound Steel Lip",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.009,
+            0.9199999999999999
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            7.6,
+            0.018,
+            0.045
+          ]
+        },
+        "components": [
+          {
+            "id": "west-far-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "west-near",
+        "name": "Westbound Steel Lip",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.009,
+            2.38
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            7.6,
+            0.018,
+            0.045
+          ]
+        },
+        "components": [
+          {
+            "id": "west-near-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "belt-east",
+        "name": "Eastbound Conveyor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.06,
+            -1.65
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            7.6,
+            0.12,
+            1.5
+          ]
+        },
+        "components": [
+          {
+            "id": "belt-east-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "belt-east"
+          },
+          {
+            "id": "belt-east-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "east-far",
+        "name": "Eastbound Steel Lip",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.009,
+            -2.38
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            7.6,
+            0.018,
+            0.045
+          ]
+        },
+        "components": [
+          {
+            "id": "east-far-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "east-near",
+        "name": "Eastbound Steel Lip",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.009,
+            -0.9199999999999999
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            7.6,
+            0.018,
+            0.045
+          ]
+        },
+        "components": [
+          {
+            "id": "east-near-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "left-curb",
+        "name": "Safety Curb left",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.96,
+            0.14,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.24,
+            0.48,
+            10.5
+          ]
+        },
+        "components": [
+          {
+            "id": "left-curb-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          },
+          {
+            "id": "left-curb-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "right-curb",
+        "name": "Safety Curb right",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.96,
+            0.14,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.24,
+            0.48,
+            10.5
+          ]
+        },
+        "components": [
+          {
+            "id": "right-curb-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          },
+          {
+            "id": "right-curb-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "front-rail",
+        "name": "Dispatch Curb",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.14,
+            5.14
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            7.8,
+            0.46,
+            0.2
+          ]
+        },
+        "components": [
+          {
+            "id": "front-rail-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          },
+          {
+            "id": "front-rail-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "back-rail",
+        "name": "Receiving Curb",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.14,
+            -5.14
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            7.8,
+            0.46,
+            0.2
+          ]
+        },
+        "components": [
+          {
+            "id": "back-rail-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          },
+          {
+            "id": "back-rail-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "target",
+        "name": "Receiving Pad",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.012,
+            -3.86
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.4,
+            0.024,
+            1.42
+          ]
+        },
+        "components": [
+          {
+            "id": "target-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.21,
+              0.68,
+              0.46,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "bay-mark-1",
+        "name": "Bay Boundary",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.25,
+            0.018,
+            -3.86
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.055,
+            0.036,
+            1.63
+          ]
+        },
+        "components": [
+          {
+            "id": "bay-mark-1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "bay-mark1",
+        "name": "Bay Boundary",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.25,
+            0.018,
+            -3.86
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.055,
+            0.036,
+            1.63
+          ]
+        },
+        "components": [
+          {
+            "id": "bay-mark1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.87,
+              0.84,
+              0.64,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pallet0",
+        "name": "Pallet",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.8,
+            0.08,
+            3.8
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.0,
+            0.16,
+            0.98
+          ]
+        },
+        "components": [
+          {
+            "id": "pallet0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          },
+          {
+            "id": "pallet0-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "crate0",
+        "name": "Freight Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.8,
+            0.56,
+            3.8
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.85,
+            0.8,
+            0.83
+          ]
+        },
+        "components": [
+          {
+            "id": "crate0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.54,
+              0.34,
+              0.19,
+              1
+            ]
+          },
+          {
+            "id": "crate0-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "strap0",
+        "name": "Packing Strap",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.8,
+            0.5700000000000001,
+            3.8
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.11,
+            0.8150000000000001,
+            0.85
+          ]
+        },
+        "components": [
+          {
+            "id": "strap0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.21,
+              0.28,
+              0.29,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pallet1",
+        "name": "Pallet",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.8,
+            0.08,
+            -3.9
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.0,
+            0.16,
+            0.98
+          ]
+        },
+        "components": [
+          {
+            "id": "pallet1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          },
+          {
+            "id": "pallet1-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "crate1",
+        "name": "Freight Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.8,
+            0.735,
+            -3.9
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.85,
+            1.15,
+            0.83
+          ]
+        },
+        "components": [
+          {
+            "id": "crate1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.54,
+              0.34,
+              0.19,
+              1
+            ]
+          },
+          {
+            "id": "crate1-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "strap1",
+        "name": "Packing Strap",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.8,
+            0.745,
+            -3.9
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.11,
+            1.1649999999999998,
+            0.85
+          ]
+        },
+        "components": [
+          {
+            "id": "strap1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.21,
+              0.28,
+              0.29,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pallet2",
+        "name": "Pallet",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.15,
+            0.08,
+            -4.15
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.0,
+            0.16,
+            0.98
+          ]
+        },
+        "components": [
+          {
+            "id": "pallet2-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.13,
+              0.19,
+              0.22,
+              1
+            ]
+          },
+          {
+            "id": "pallet2-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "crate2",
+        "name": "Freight Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.15,
+            0.495,
+            -4.15
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.85,
+            0.67,
+            0.83
+          ]
+        },
+        "components": [
+          {
+            "id": "crate2-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.54,
+              0.34,
+              0.19,
+              1
+            ]
+          },
+          {
+            "id": "crate2-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "strap2",
+        "name": "Packing Strap",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.15,
+            0.505,
+            -4.15
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.11,
+            0.685,
+            0.85
+          ]
+        },
+        "components": [
+          {
+            "id": "strap2-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.21,
+              0.28,
+              0.29,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "courier",
+        "name": "Pallet Courier",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.04,
+            3.65
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "courier-character_controller",
+            "enabled": true,
+            "type": "character_controller",
+            "radius": 0.28,
+            "height": 0.78,
+            "offset": [
+              0,
+              0.39,
+              0
+            ],
+            "step_height": 0.1,
+            "skin_width": 0.015,
+            "snap_to_ground": 0.1
+          },
+          {
+            "id": "courier-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "courier",
+              "source_id": "depot-courier",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "courier-chassis",
+        "name": "Courier Chassis",
+        "enabled": true,
+        "parent": "courier",
+        "transform": {
+          "translation": [
+            0,
+            0.28,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.7,
+            0.26,
+            0.68
+          ]
+        },
+        "components": [
+          {
+            "id": "courier-chassis-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.055,
+              0.14,
+              0.17,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "courier-cab",
+        "name": "Courier Cab",
+        "enabled": true,
+        "parent": "courier",
+        "transform": {
+          "translation": [
+            0,
+            0.57,
+            -0.05
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.53,
+            0.38,
+            0.48
+          ]
+        },
+        "components": [
+          {
+            "id": "courier-cab-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.76,
+              0.85,
+              0.8,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "courier-screen",
+        "name": "Courier Display",
+        "enabled": true,
+        "parent": "courier",
+        "transform": {
+          "translation": [
+            0,
+            0.59,
+            0.198
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.42,
+            0.19,
+            0.025
+          ]
+        },
+        "components": [
+          {
+            "id": "courier-screen-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.09,
+              0.25,
+              0.31,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "light0",
+        "name": "Courier Indicator",
+        "enabled": true,
+        "parent": "courier",
+        "transform": {
+          "translation": [
+            -0.115,
+            0.59,
+            0.215
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.072,
+            0.06,
+            0.015
+          ]
+        },
+        "components": [
+          {
+            "id": "light0-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.45,
+              1,
+              0.77,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "light1",
+        "name": "Courier Indicator",
+        "enabled": true,
+        "parent": "courier",
+        "transform": {
+          "translation": [
+            0.115,
+            0.59,
+            0.215
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.072,
+            0.06,
+            0.015
+          ]
+        },
+        "components": [
+          {
+            "id": "light1-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.45,
+              1,
+              0.77,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "hud",
+        "name": "Dispatch Radio",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-ui_canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "reference_height": 720
+          }
+        ]
+      },
+      {
+        "id": "status",
+        "name": "Delivery",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "status-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1
+            ],
+            "anchor_max": [
+              0.5,
+              1
+            ],
+            "offset_min": [
+              -260,
+              -48
+            ],
+            "offset_max": [
+              260,
+              -10
+            ]
+          },
+          {
+            "id": "status-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Reach the green receiving pad",
+            "font_size": 23,
+            "color": [
+              1,
+              1,
+              0.92,
+              1
+            ],
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "belt-west": {
+        "name": "Westbound Hazard Stripes",
+        "tint": [
+          1,
+          1,
+          1
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "unlit"
+        },
+        "material_graph": {
+          "nodes": [
+            {
+              "id": "uv",
+              "position": [
+                0,
+                0
+              ],
+              "kind": {
+                "type": "uv_u"
+              }
+            },
+            {
+              "id": "bands",
+              "position": [
+                0,
+                100
+              ],
+              "kind": {
+                "type": "float",
+                "value": 4
+              }
+            },
+            {
+              "id": "clock",
+              "position": [
+                0,
+                240
+              ],
+              "kind": {
+                "type": "time"
+              }
+            },
+            {
+              "id": "speed",
+              "position": [
+                0,
+                340
+              ],
+              "kind": {
+                "type": "float",
+                "value": 1,
+                "parameter": "speed"
+              }
+            },
+            {
+              "id": "repeat",
+              "position": [
+                210,
+                0
+              ],
+              "kind": {
+                "type": "multiply",
+                "a": "uv",
+                "b": "bands"
+              }
+            },
+            {
+              "id": "scroll",
+              "position": [
+                210,
+                240
+              ],
+              "kind": {
+                "type": "multiply",
+                "a": "clock",
+                "b": "speed"
+              }
+            },
+            {
+              "id": "phase",
+              "position": [
+                420,
+                110
+              ],
+              "kind": {
+                "type": "add",
+                "a": "repeat",
+                "b": "scroll"
+              }
+            },
+            {
+              "id": "wrap",
+              "position": [
+                630,
+                110
+              ],
+              "kind": {
+                "type": "fract",
+                "value": "phase"
+              }
+            },
+            {
+              "id": "edge",
+              "position": [
+                630,
+                0
+              ],
+              "kind": {
+                "type": "float",
+                "value": 0.5
+              }
+            },
+            {
+              "id": "mask",
+              "position": [
+                840,
+                70
+              ],
+              "kind": {
+                "type": "step",
+                "edge": "edge",
+                "value": "wrap"
+              }
+            },
+            {
+              "id": "dark",
+              "position": [
+                840,
+                220
+              ],
+              "kind": {
+                "type": "color",
+                "value": [
+                  0.03,
+                  0.05,
+                  0.055
+                ]
+              }
+            },
+            {
+              "id": "amber",
+              "position": [
+                840,
+                320
+              ],
+              "kind": {
+                "type": "color",
+                "value": [
+                  0.92,
+                  0.43,
+                  0.045
+                ]
+              }
+            },
+            {
+              "id": "stripes",
+              "position": [
+                1060,
+                160
+              ],
+              "kind": {
+                "type": "mix",
+                "a": "dark",
+                "b": "amber",
+                "weight": "mask"
+              }
+            },
+            {
+              "id": "surface",
+              "position": [
+                1280,
+                160
+              ],
+              "kind": {
+                "type": "output",
+                "color": "stripes"
+              }
+            }
+          ]
+        },
+        "shader_parameters": {
+          "speed": [
+            1,
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "belt-east": {
+        "name": "Eastbound Hazard Stripes",
+        "tint": [
+          1,
+          1,
+          1
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "unlit"
+        },
+        "material_graph": {
+          "nodes": [
+            {
+              "id": "uv",
+              "position": [
+                0,
+                0
+              ],
+              "kind": {
+                "type": "uv_u"
+              }
+            },
+            {
+              "id": "bands",
+              "position": [
+                0,
+                100
+              ],
+              "kind": {
+                "type": "float",
+                "value": 4
+              }
+            },
+            {
+              "id": "clock",
+              "position": [
+                0,
+                240
+              ],
+              "kind": {
+                "type": "time"
+              }
+            },
+            {
+              "id": "speed",
+              "position": [
+                0,
+                340
+              ],
+              "kind": {
+                "type": "float",
+                "value": 1,
+                "parameter": "speed"
+              }
+            },
+            {
+              "id": "repeat",
+              "position": [
+                210,
+                0
+              ],
+              "kind": {
+                "type": "multiply",
+                "a": "uv",
+                "b": "bands"
+              }
+            },
+            {
+              "id": "scroll",
+              "position": [
+                210,
+                240
+              ],
+              "kind": {
+                "type": "multiply",
+                "a": "clock",
+                "b": "speed"
+              }
+            },
+            {
+              "id": "phase",
+              "position": [
+                420,
+                110
+              ],
+              "kind": {
+                "type": "add",
+                "a": "repeat",
+                "b": "scroll"
+              }
+            },
+            {
+              "id": "wrap",
+              "position": [
+                630,
+                110
+              ],
+              "kind": {
+                "type": "fract",
+                "value": "phase"
+              }
+            },
+            {
+              "id": "edge",
+              "position": [
+                630,
+                0
+              ],
+              "kind": {
+                "type": "float",
+                "value": 0.5
+              }
+            },
+            {
+              "id": "mask",
+              "position": [
+                840,
+                70
+              ],
+              "kind": {
+                "type": "step",
+                "edge": "edge",
+                "value": "wrap"
+              }
+            },
+            {
+              "id": "dark",
+              "position": [
+                840,
+                220
+              ],
+              "kind": {
+                "type": "color",
+                "value": [
+                  0.03,
+                  0.05,
+                  0.055
+                ]
+              }
+            },
+            {
+              "id": "amber",
+              "position": [
+                840,
+                320
+              ],
+              "kind": {
+                "type": "color",
+                "value": [
+                  0.92,
+                  0.43,
+                  0.045
+                ]
+              }
+            },
+            {
+              "id": "stripes",
+              "position": [
+                1060,
+                160
+              ],
+              "kind": {
+                "type": "mix",
+                "a": "dark",
+                "b": "amber",
+                "weight": "mask"
+              }
+            },
+            {
+              "id": "surface",
+              "position": [
+                1280,
+                160
+              ],
+              "kind": {
+                "type": "output",
+                "color": "stripes"
+              }
+            }
+          ]
+        },
+        "shader_parameters": {
+          "speed": [
+            -1,
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0
+    },
+    "background": [
+      0.16,
+      0.23,
+      0.28
+    ],
+    "ambient": {
+      "color": [
+        0.89,
+        0.95,
+        1
+      ],
+      "intensity": 0.61
+    },
+    "actions": {
+      "move_x": {
+        "label": "Move Sideways",
+        "kind": {
+          "type": "axis1d",
+          "negative": [
+            "a",
+            "arrow_left"
+          ],
+          "positive": [
+            "d",
+            "arrow_right"
+          ],
+          "gamepad": "left_x"
+        }
+      },
+      "move_z": {
+        "label": "Move Along Bay",
+        "kind": {
+          "type": "axis1d",
+          "negative": [
+            "w",
+            "arrow_up"
+          ],
+          "positive": [
+            "s",
+            "arrow_down"
+          ],
+          "gamepad": "left_y"
+        }
+      }
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

@@ -324,14 +324,29 @@ fn composed(source: &str) -> Result<String, String> {
 static DECLARED: Mutex<BTreeMap<Arc<str>, Arc<[ShaderParameter]>>> = Mutex::new(BTreeMap::new());
 
 /// A material's parameter values as the uniform holds them, by bit pattern:
-/// lane `i` is the shader's `i`-th declared parameter. A declared name with
-/// no value reads 0, a value with no declaration is ignored, and a material
-/// without a shader or values is all zero, the shared empty block.
+/// lane `i` is the shader's `i`-th declared parameter. Missing values use
+/// the published Float default for graphs and zero for hand-written WGSL.
 pub(crate) fn parameter_bits(material: &rot_scene::OpaqueMaterial) -> [u32; 16] {
     let mut bits = [0; 16];
     let Some(source) = &material.surface_shader else {
         return bits;
     };
+    if let Some(graph) = material
+        .material_graph
+        .as_ref()
+        .filter(|graph| Arc::ptr_eq(source, graph.source()))
+    {
+        // Validation already produced the scalar parameter layout when this
+        // source was published. Bypass the source-keyed cache per draw.
+        for (lane, (name, default)) in bits.iter_mut().step_by(4).zip(graph.scalar_parameters()) {
+            *lane = material
+                .shader_parameters
+                .get(name)
+                .map_or(default, |value| value[0])
+                .to_bits();
+        }
+        return bits;
+    }
     if material.shader_parameters.is_empty() {
         return bits;
     }
@@ -1136,5 +1151,49 @@ fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, speed: f32, glow: 
         ] {
             assert_eq!(parameter_bits(&empty), [0; 16]);
         }
+    }
+
+    #[test]
+    fn published_graph_packs_four_scalar_parameters_in_the_emitted_order() {
+        let [mut material, _] = crate::material_shader_probe::belt_materials();
+        let mut graph = material.material_graph.as_ref().unwrap().authored().clone();
+        for (id, name, value) in [
+            ("uv", "tail", 0.25),
+            ("bands", "bands", 4.0),
+            ("edge", "edge", 0.5),
+        ] {
+            graph
+                .nodes
+                .iter_mut()
+                .find(|node| node.id == id)
+                .unwrap()
+                .kind = rot_scene::MaterialNodeKind::Float {
+                value,
+                parameter: Some(name.into()),
+            };
+        }
+        material.set_material_graph(graph).unwrap();
+        material
+            .shader_parameters
+            .insert("speed".into(), [-2.0, 9.0, 9.0, 9.0]);
+        material.shader_parameters.insert("unused".into(), [7.0; 4]);
+        let mut expected = [0; 16];
+        for (lane, value) in expected
+            .iter_mut()
+            .step_by(4)
+            .zip([4.0_f32, 0.5, -2.0, 0.25])
+        {
+            *lane = value.to_bits();
+        }
+        assert_eq!(parameter_bits(&material), expected);
+        let mut raw = material.clone();
+        raw.set_surface_shader(raw.surface_shader.clone()).unwrap();
+        assert_eq!(parameter_bits(&raw), expected);
+        material.shader_parameters.remove("edge");
+        assert_eq!(
+            parameter_bits(&material),
+            expected,
+            "missing overrides use the graph default"
+        );
     }
 }

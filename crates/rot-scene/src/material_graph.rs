@@ -1,0 +1,651 @@
+//! Typed authored graphs and deterministic compilation of the reachable surface.
+use crate::{
+    validate_id, OpaqueMaterial, SceneError, MAX_SHADER_PARAMETER_NAME_BYTES,
+    MAX_SURFACE_SHADER_BYTES,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt::{self, Write as _};
+use std::ops::Deref;
+use std::sync::Arc;
+
+pub const MAX_MATERIAL_GRAPH_NODES: usize = 128;
+pub const MAX_MATERIAL_GRAPH_PARAMETERS: usize = 4;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaterialGraph {
+    pub nodes: Vec<MaterialNode>,
+}
+
+impl Default for MaterialGraph {
+    fn default() -> Self {
+        Self {
+            nodes: vec![
+                MaterialNode {
+                    id: "base".into(),
+                    position: [0.0, 0.0],
+                    kind: MaterialNodeKind::BaseColor,
+                },
+                MaterialNode {
+                    id: "output".into(),
+                    position: [250.0, 0.0],
+                    kind: MaterialNodeKind::Output {
+                        color: Some("base".into()),
+                    },
+                },
+            ],
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaterialNode {
+    pub id: String,
+    pub position: [f32; 2],
+    pub kind: MaterialNodeKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MaterialNodeKind {
+    #[serde(
+        rename = "uv_u",
+        deserialize_with = "crate::surface::deserialize_empty_variant"
+    )]
+    UvU,
+    #[serde(deserialize_with = "crate::surface::deserialize_empty_variant")]
+    Time,
+    Float {
+        value: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parameter: Option<String>,
+    },
+    Color {
+        value: [f32; 3],
+    },
+    #[serde(deserialize_with = "crate::surface::deserialize_empty_variant")]
+    BaseColor,
+    Add {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        a: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        b: Option<String>,
+    },
+    Multiply {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        a: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        b: Option<String>,
+    },
+    Fract {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
+    Step {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edge: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
+    Mix {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        a: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        b: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        weight: Option<String>,
+    },
+    Output {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaterialPort {
+    A,
+    B,
+    Value,
+    Edge,
+    Weight,
+    Color,
+}
+
+impl MaterialPort {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::A => "A",
+            Self::B => "B",
+            Self::Value => "Value",
+            Self::Edge => "Edge",
+            Self::Weight => "Weight",
+            Self::Color => "Color",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MaterialValueType {
+    Float,
+    Color,
+}
+
+impl MaterialValueType {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Float => "Float",
+            Self::Color => "Color",
+        }
+    }
+
+    fn wgsl(self) -> &'static str {
+        match self {
+            Self::Float => "f32",
+            Self::Color => "vec3<f32>",
+        }
+    }
+}
+
+impl MaterialNodeKind {
+    pub fn ports(&self) -> &'static [(MaterialPort, MaterialValueType)] {
+        use MaterialPort::{Color, Edge, Value, Weight, A, B};
+        use MaterialValueType::{Color as Rgb, Float};
+        match self {
+            Self::Add { .. } | Self::Multiply { .. } => &[(A, Float), (B, Float)],
+            Self::Fract { .. } => &[(Value, Float)],
+            Self::Step { .. } => &[(Edge, Float), (Value, Float)],
+            Self::Mix { .. } => &[(A, Rgb), (B, Rgb), (Weight, Float)],
+            Self::Output { .. } => &[(Color, Rgb)],
+            Self::UvU | Self::Time | Self::Float { .. } | Self::Color { .. } | Self::BaseColor => {
+                &[]
+            }
+        }
+    }
+
+    pub fn output_type(&self) -> Option<MaterialValueType> {
+        match self {
+            Self::Color { .. } | Self::BaseColor | Self::Mix { .. } => {
+                Some(MaterialValueType::Color)
+            }
+            Self::Output { .. } => None,
+            _ => Some(MaterialValueType::Float),
+        }
+    }
+
+    pub fn input(&self, port: MaterialPort) -> Option<&str> {
+        match (self, port) {
+            (
+                Self::Add { a, .. } | Self::Multiply { a, .. } | Self::Mix { a, .. },
+                MaterialPort::A,
+            ) => a,
+            (
+                Self::Add { b, .. } | Self::Multiply { b, .. } | Self::Mix { b, .. },
+                MaterialPort::B,
+            ) => b,
+            (Self::Fract { value } | Self::Step { value, .. }, MaterialPort::Value) => value,
+            (Self::Step { edge, .. }, MaterialPort::Edge) => edge,
+            (Self::Mix { weight, .. }, MaterialPort::Weight) => weight,
+            (Self::Output { color }, MaterialPort::Color) => color,
+            _ => return None,
+        }
+        .as_deref()
+    }
+
+    pub fn set_input(&mut self, port: MaterialPort, source: Option<String>) -> bool {
+        let input = match (self, port) {
+            (
+                Self::Add { a, .. } | Self::Multiply { a, .. } | Self::Mix { a, .. },
+                MaterialPort::A,
+            ) => a,
+            (
+                Self::Add { b, .. } | Self::Multiply { b, .. } | Self::Mix { b, .. },
+                MaterialPort::B,
+            ) => b,
+            (Self::Fract { value } | Self::Step { value, .. }, MaterialPort::Value) => value,
+            (Self::Step { edge, .. }, MaterialPort::Edge) => edge,
+            (Self::Mix { weight, .. }, MaterialPort::Weight) => weight,
+            (Self::Output { color }, MaterialPort::Color) => color,
+            _ => return false,
+        };
+        *input = source;
+        true
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MaterialGraphError {
+    pub node: Option<String>,
+    pub port: Option<MaterialPort>,
+    pub message: String,
+}
+
+impl MaterialGraphError {
+    fn new(node: Option<&str>, port: Option<MaterialPort>, message: impl Into<String>) -> Self {
+        Self {
+            node: node.map(str::to_owned),
+            port,
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for MaterialGraphError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(node) = &self.node {
+            write!(formatter, "Node {node:?}")?;
+            if let Some(port) = self.port {
+                write!(formatter, " / {}", port.label())?;
+            }
+            write!(formatter, ": ")?;
+        }
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for MaterialGraphError {}
+
+impl From<MaterialGraphError> for SceneError {
+    fn from(error: MaterialGraphError) -> Self {
+        Self::Invalid(error.to_string())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct PublishedMaterialGraph {
+    graph: MaterialGraph,
+    #[serde(skip)]
+    source: Arc<str>,
+    #[serde(skip)]
+    defaults: BTreeMap<String, f32>,
+}
+
+impl PublishedMaterialGraph {
+    pub fn authored(&self) -> &MaterialGraph {
+        &self.graph
+    }
+
+    pub fn source(&self) -> &Arc<str> {
+        &self.source
+    }
+
+    /// Exposed Float names and defaults in the emitted shader's parameter order.
+    pub fn scalar_parameters(&self) -> impl Iterator<Item = (&str, f32)> + '_ {
+        self.defaults
+            .iter()
+            .map(|(name, &value)| (name.as_str(), value))
+    }
+}
+
+impl Deref for PublishedMaterialGraph {
+    type Target = MaterialGraph;
+
+    fn deref(&self) -> &Self::Target {
+        self.authored()
+    }
+}
+
+struct CompiledGraph {
+    source: String,
+    defaults: BTreeMap<String, f32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Visit {
+    New,
+    Visiting,
+    Finished,
+}
+
+impl MaterialGraph {
+    /// Compile all reachable nodes and validate the whole canvas.
+    pub fn emit_wgsl(&self) -> Result<String, MaterialGraphError> {
+        self.compile().map(|compiled| compiled.source)
+    }
+
+    fn compile(&self) -> Result<CompiledGraph, MaterialGraphError> {
+        if self.nodes.len() > MAX_MATERIAL_GRAPH_NODES {
+            return Err(MaterialGraphError::new(
+                None,
+                None,
+                format!("A material graph supports at most {MAX_MATERIAL_GRAPH_NODES} nodes."),
+            ));
+        }
+        let mut by_id = BTreeMap::new();
+        let mut output = None;
+        for (index, node) in self.nodes.iter().enumerate() {
+            let error = |message: &str| MaterialGraphError::new(Some(&node.id), None, message);
+            if validate_id(&node.id).is_err() {
+                return Err(error(
+                    "Choose an ID with 1–128 ASCII letters, digits, '-', '_' or '.'.",
+                ));
+            }
+            if by_id.insert(node.id.as_str(), index).is_some() {
+                return Err(error("Node IDs must be unique."));
+            }
+            if !node.position.iter().all(|value| value.is_finite()) {
+                return Err(error("Canvas position must be finite."));
+            }
+            match &node.kind {
+                MaterialNodeKind::Float { value, parameter } => {
+                    if !value.is_finite() {
+                        return Err(error("Float value must be finite."));
+                    }
+                    if parameter
+                        .as_deref()
+                        .is_some_and(|name| !valid_parameter(name))
+                    {
+                        return Err(error(
+                            "Choose a valid WGSL identifier for the Float parameter.",
+                        ));
+                    }
+                }
+                MaterialNodeKind::Color { value }
+                    if !value.iter().all(|value| value.is_finite()) =>
+                {
+                    return Err(error("Color channels must be finite."));
+                }
+                MaterialNodeKind::Output { .. } if output.is_some() => {
+                    return Err(error("Keep just one Base Color Output."));
+                }
+                MaterialNodeKind::Output { .. } => output = Some(index),
+                _ => {}
+            }
+        }
+        let output = output
+            .ok_or_else(|| MaterialGraphError::new(None, None, "Add a Base Color Output."))?;
+
+        let mut marks = vec![Visit::New; self.nodes.len()];
+        let mut order = Vec::with_capacity(self.nodes.len());
+        self.visit(output, &by_id, &mut marks, Some(&mut order))?;
+        for index in 0..self.nodes.len() {
+            if marks[index] == Visit::New {
+                self.visit(index, &by_id, &mut marks, None)?;
+            }
+        }
+        self.emit(&by_id, &order)
+    }
+
+    fn visit(
+        &self,
+        index: usize,
+        by_id: &BTreeMap<&str, usize>,
+        marks: &mut [Visit],
+        mut order: Option<&mut Vec<usize>>,
+    ) -> Result<(), MaterialGraphError> {
+        marks[index] = Visit::Visiting;
+        let node = &self.nodes[index];
+        for &(port, required) in node.kind.ports() {
+            let error = |message| MaterialGraphError::new(Some(&node.id), Some(port), message);
+            let Some(input) = node.kind.input(port) else {
+                if order.is_some() {
+                    return Err(error(format!("Connect a {} input.", required.label())));
+                }
+                continue;
+            };
+            let &source = by_id
+                .get(input)
+                .ok_or_else(|| error(format!("Source node {input:?} is missing.")))?;
+            let actual = self.nodes[source].kind.output_type();
+            if actual != Some(required) {
+                return Err(error(format!(
+                    "This input needs a {}; {input:?} has {}.",
+                    required.label(),
+                    actual.map_or("no output", MaterialValueType::label),
+                )));
+            }
+            match marks[source] {
+                Visit::New => self.visit(source, by_id, marks, order.as_deref_mut())?,
+                Visit::Visiting => {
+                    return Err(error(format!(
+                        "This connection to {input:?} makes a cycle."
+                    )))
+                }
+                Visit::Finished => {}
+            }
+        }
+        marks[index] = Visit::Finished;
+        if let Some(order) = order {
+            order.push(index);
+        }
+        Ok(())
+    }
+
+    fn emit(
+        &self,
+        by_id: &BTreeMap<&str, usize>,
+        order: &[usize],
+    ) -> Result<CompiledGraph, MaterialGraphError> {
+        let mut defaults = BTreeMap::new();
+        for &index in order {
+            let node = &self.nodes[index];
+            if let MaterialNodeKind::Float {
+                value,
+                parameter: Some(name),
+            } = &node.kind
+            {
+                let error = |message| MaterialGraphError::new(Some(&node.id), None, message);
+                if defaults.insert(name.to_owned(), *value).is_some() {
+                    return Err(error(format!("Parameter {name:?} is already exposed by another node. Use one Float with multiple connections.")));
+                }
+                if defaults.len() > MAX_MATERIAL_GRAPH_PARAMETERS {
+                    return Err(error(format!(
+                        "Expose at most {MAX_MATERIAL_GRAPH_PARAMETERS} Float parameters."
+                    )));
+                }
+            }
+        }
+
+        let mut source =
+            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32".to_owned();
+        for name in defaults.keys() {
+            write!(source, ", {name}: f32").expect("writing to String is infallible");
+        }
+        source.push_str(") -> vec3<f32> {\n");
+        let mut ordinal = vec![0; self.nodes.len()];
+        for (number, &index) in order.iter().enumerate() {
+            ordinal[index] = number;
+        }
+        for (number, &index) in order.iter().enumerate() {
+            let node = &self.nodes[index];
+            let input =
+                |port| ordinal[by_id[node.kind.input(port).expect("validated required input")]];
+            let kind = node.kind.output_type().unwrap_or(MaterialValueType::Color);
+            write!(source, "    let graph_node_{number}: {} = ", kind.wgsl()).unwrap();
+            use MaterialPort::{Color, Edge, Value, Weight, A, B};
+            match &node.kind {
+                MaterialNodeKind::UvU => source.push_str("uv.x"),
+                MaterialNodeKind::Time => source.push_str("time"),
+                MaterialNodeKind::BaseColor => source.push_str("base"),
+                MaterialNodeKind::Float { value, parameter } => {
+                    if let Some(parameter) = parameter {
+                        source.push_str(parameter);
+                    } else {
+                        write!(source, "{value:?}").unwrap();
+                    }
+                }
+                MaterialNodeKind::Color { value: [r, g, b] } => {
+                    write!(source, "vec3<f32>({r:?}, {g:?}, {b:?})").unwrap();
+                }
+                MaterialNodeKind::Add { .. } => {
+                    write!(source, "graph_node_{} + graph_node_{}", input(A), input(B)).unwrap();
+                }
+                MaterialNodeKind::Multiply { .. } => {
+                    write!(source, "graph_node_{} * graph_node_{}", input(A), input(B)).unwrap();
+                }
+                MaterialNodeKind::Fract { .. } => {
+                    write!(source, "fract(graph_node_{})", input(Value)).unwrap();
+                }
+                MaterialNodeKind::Step { .. } => {
+                    write!(
+                        source,
+                        "step(graph_node_{}, graph_node_{})",
+                        input(Edge),
+                        input(Value)
+                    )
+                    .unwrap();
+                }
+                MaterialNodeKind::Mix { .. } => {
+                    write!(
+                        source,
+                        "mix(graph_node_{}, graph_node_{}, graph_node_{})",
+                        input(A),
+                        input(B),
+                        input(Weight)
+                    )
+                    .unwrap();
+                }
+                MaterialNodeKind::Output { .. } => {
+                    write!(source, "graph_node_{}", input(Color)).unwrap();
+                }
+            }
+            source.push_str(";\n");
+        }
+        writeln!(source, "    return graph_node_{};\n}}", order.len() - 1).unwrap();
+        if source.len() > MAX_SURFACE_SHADER_BYTES {
+            return Err(MaterialGraphError::new(None, None, "The connected graph produces more than 8 KiB of WGSL. Simplify the connections feeding the Output."));
+        }
+        Ok(CompiledGraph { source, defaults })
+    }
+}
+
+impl OpaqueMaterial {
+    /// Publish a validated authored graph, keeping matching pipeline source shared.
+    pub fn set_material_graph(&mut self, graph: MaterialGraph) -> Result<(), MaterialGraphError> {
+        let CompiledGraph { source, defaults } = graph.compile()?;
+        let values = with_parameter_defaults(&self.shader_parameters, &defaults)
+            .map_err(|error| MaterialGraphError::new(None, None, error.to_string()))?;
+        let source = if let Some(current) = self
+            .surface_shader
+            .as_ref()
+            .filter(|current| current.as_ref() == source)
+        {
+            Arc::clone(current)
+        } else {
+            Arc::from(source)
+        };
+        self.material_graph = Some(Arc::new(PublishedMaterialGraph {
+            graph,
+            source: Arc::clone(&source),
+            defaults,
+        }));
+        self.surface_shader = Some(source);
+        self.shader_parameters = values;
+        Ok(())
+    }
+
+    /// Explicitly replace the material's authored Shader source or clear it.
+    pub fn set_surface_shader(&mut self, source: Option<Arc<str>>) -> Result<(), SceneError> {
+        if let Some(source) = &source {
+            crate::validate_surface_shader_size(source)?;
+        }
+        self.material_graph = None;
+        self.surface_shader = source;
+        Ok(())
+    }
+
+    /// Restore missing uniform rows after modifying a material's parameter table.
+    pub fn restore_graph_parameter_defaults(&mut self) -> Result<(), SceneError> {
+        if let Some(graph) = &self.material_graph {
+            self.shader_parameters =
+                with_parameter_defaults(&self.shader_parameters, &graph.defaults)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_graph_cache(&self) -> Result<(), SceneError> {
+        if let Some(graph) = &self.material_graph {
+            if self.surface_shader.as_ref().is_none_or(|source| {
+                !Arc::ptr_eq(source, graph.source()) && source != graph.source()
+            }) {
+                return Err(SceneError::Invalid("Material graph source was replaced. Use the graph or shader edit command to switch modes.".into()));
+            }
+            if graph
+                .defaults
+                .keys()
+                .any(|name| !self.shader_parameters.contains_key(name))
+            {
+                return Err(SceneError::Invalid(
+                    "A material graph is missing an exposed Float value.".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn with_parameter_defaults(
+    values: &BTreeMap<String, [f32; 4]>,
+    defaults: &BTreeMap<String, f32>,
+) -> Result<BTreeMap<String, [f32; 4]>, SceneError> {
+    let mut values = values.clone();
+    for (name, &value) in defaults {
+        values.entry(name.clone()).or_insert([value, 0.0, 0.0, 0.0]);
+    }
+    crate::material_asset::validate_shader_parameters(&values)?;
+    Ok(values)
+}
+
+fn valid_parameter(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_SHADER_PARAMETER_NAME_BYTES
+        && name
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        && name != "_"
+        && !name.starts_with("__")
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        && !name.starts_with("graph_node_")
+        && !name.starts_with("rot_")
+        && !matches!(
+            name,
+            "base"
+                | "uv"
+                | "world"
+                | "time"
+                | "surface"
+                | "fract"
+                | "step"
+                | "mix"
+                | "base_texture"
+                | "roughness_texture"
+                | "metallic_texture"
+                | "normal_texture"
+                | "emissive_texture"
+                | "occlusion_texture"
+                | "f32"
+                | "vec3"
+        )
+        && !WGSL_RESERVED
+            .split_ascii_whitespace()
+            .any(|reserved| reserved == name)
+}
+
+// Keyword inventory from WGSL § Keywords and Reserved Words.
+const WGSL_RESERVED: &str = "
+alias break case const const_assert continue continuing default diagnostic discard else
+enable false fn for if let loop override requires return struct switch true var while NULL
+Self abstract active alignas alignof as asm asm_fragment async attribute auto await become
+cast catch class co_await co_return co_yield coherent column_major common compile
+compile_fragment concept const_cast consteval constexpr constinit crate debugger decltype
+delete demote demote_to_helper do dynamic_cast enum explicit export extends extern external
+fallthrough filter final finally friend from fxgroup get goto groupshared highp impl
+implements import inline instanceof interface layout lowp macro macro_rules match mediump
+meta mod module move mut mutable namespace new nil noexcept noinline nointerpolation
+non_coherent noncoherent noperspective null nullptr of operator package packoffset partition
+pass patch pixelfragment precise precision premerge priv protected pub public readonly ref
+regardless register reinterpret_cast require resource restrict self set shared sizeof smooth
+snorm static static_assert static_cast std subroutine super target template this
+thread_local throw trait try type typedef typeid typename typeof union unless unorm unsafe
+unsized use using varying virtual volatile wgsl where with writeonly yield
+";
+
+#[cfg(test)]
+#[path = "material_graph_tests.rs"]
+mod tests;

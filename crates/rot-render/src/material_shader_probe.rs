@@ -168,6 +168,27 @@ fn time_reaches_only_frames_that_have_a_surface_function() {
     assert_eq!(lighting.uniform.ambient[3], 12.5);
 }
 
+/// Belt materials for matched pixel and timing checks. The control is independently
+/// authored WGSL. The graph is read through the same scene format as a game.
+pub(super) fn belt_materials() -> [OpaqueMaterial; 2] {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/belt-crossing/loading-bay.scene.json");
+    let scene = rot_scene::component_scene::ComponentScene::open(path).unwrap();
+    let graph = scene.materials["belt-west"].clone();
+    assert!(graph.material_graph.is_some());
+    let control = OpaqueMaterial {
+        surface_shader: Some(
+            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, speed: f32) -> vec3<f32> {
+                let stripe = step(0.5, fract(uv.x * 4.0 + time * speed));
+                return mix(vec3(0.03, 0.05, 0.055), vec3(0.92, 0.43, 0.045), stripe);
+            }".into(),
+        ),
+        material_graph: None,
+        ..graph.clone()
+    };
+    [graph, control]
+}
+
 pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u32) {
     let mut r = Resources::new(device, queue, COLOR, 1);
     r.enable_hdr(device, hdr_samples);
@@ -185,6 +206,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     let pbr = std::cell::Cell::new(None::<[f32; 2]>);
     // Maps and parameter values on the right plane.
     let extra = std::cell::RefCell::new(Extra::default());
+    let sample_uvs = std::cell::Cell::new([0.25_f32, 0.75]);
     let mut render_at = |display, source: Option<&str>, seconds: f32| {
         let (groups, camera, view, projection) = if let Some([roughness, metallic]) = pbr.get() {
             draws_pair(
@@ -284,14 +306,6 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         if waited {
             pixels = frame(&mut resources).0;
         }
-        let pixel = |center: f32, u: f32| {
-            let world = Vec3::new(center + (2. * u - 1.) * HALF_WIDTH, 0., 0.5);
-            let ndc = (projection * view).project_point3(world);
-            let x = ((ndc.x * 0.5 + 0.5) * SIZE[0] as f32) as usize;
-            let y = ((0.5 - ndc.y * 0.5) * SIZE[1] as f32) as usize;
-            let offset = (y * SIZE[0] as usize + x) * 4;
-            <[u8; 3]>::try_from(&pixels[offset..offset + 3]).unwrap()
-        };
         // How many pipeline variants this function's bank has compiled.
         let built = source.and_then(|source| {
             resources
@@ -302,9 +316,9 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
                 .map(ScenePipelines::built_variant_count)
         });
         (
-            pixel(-CENTER, 0.5),
-            pixel(CENTER, 0.25),
-            pixel(CENTER, 0.75),
+            at(&pixels, -CENTER, 0.5),
+            at(&pixels, CENTER, sample_uvs.get()[0]),
+            at(&pixels, CENTER, sample_uvs.get()[1]),
             took,
             built,
             waited.then_some(early),
@@ -375,6 +389,39 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
             "at {at} s expected {expected:?}: {left:?} {right:?}"
         );
     }
+    // Use known UVs away from stripe edges and unlit output so the expected
+    // display codes follow directly from the two authored linear colors.
+    let dark = [0.03, 0.05, 0.055].map(gamma);
+    let amber = [0.92, 0.43, 0.045].map(gamma);
+    let [graph, control] = belt_materials();
+    for (uvs, time, speed, expected) in [
+        ([1. / 16., 3. / 16.], 0., 1., [dark, amber]),
+        ([1. / 16., 3. / 16.], 0.5, 1., [amber, dark]),
+        ([1. / 32., 1. / 32.], 0.25, 1., [dark, dark]),
+        ([1. / 32., 1. / 32.], 0.25, -1., [amber, amber]),
+    ] {
+        sample_uvs.set(uvs);
+        extra
+            .borrow_mut()
+            .parameters
+            .insert("speed".into(), [speed, 0., 0., 0.]);
+        let pair = [&graph, &control].map(|material| {
+            let (_, a, b, _, variants, _) =
+                render_at(hdr, material.surface_shader.as_deref(), time);
+            assert_eq!(variants, Some(1));
+            [a, b]
+        });
+        for (i, reference) in expected.iter().enumerate() {
+            for (channel, &wanted) in reference.iter().enumerate() {
+                let g = pair[0][i][channel];
+                let c = pair[1][i][channel];
+                assert!(g.abs_diff(c) <= 2 && g.abs_diff(wanted) <= 2,
+                    "belt U={:?} time={time} speed={speed}: graph={:?} control={:?} expected={expected:?}", uvs[i], pair[0], pair[1]);
+            }
+        }
+    }
+    sample_uvs.set([0.25, 0.75]);
+    extra.borrow_mut().parameters.clear();
     let mut render = |display, source: Option<&str>| render_at(display, source, seconds);
 
     // Legacy SDR does not run surface functions.

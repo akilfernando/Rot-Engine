@@ -199,6 +199,7 @@ impl Water {
                 roughness: (1.0 - self.smoothness).clamp(0.08, 1.0),
             },
             surface_shader: Some(Arc::clone(&SHADER)),
+            material_graph: None,
             shader_parameters: BTreeMap::from([
                 ("deep".to_owned(), [r, g, b, 0.0]),
                 ("waves".to_owned(), self.wave_parameter()),
