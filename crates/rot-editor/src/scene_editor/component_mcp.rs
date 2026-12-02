@@ -2537,6 +2537,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::UiInputField(_) => "ui_input_field",
         Component::UiLayout(_) => "ui_layout",
         Component::NavAgent(_) => "nav_agent",
+        Component::NetSync(_) => "net_sync",
         Component::Timeline(_) => "timeline",
         Component::Script { .. } => "script",
     }

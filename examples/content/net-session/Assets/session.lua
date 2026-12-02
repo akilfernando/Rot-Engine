@@ -1,23 +1,15 @@
 -- A first network session. Run two copies of this game: press H in one to
 -- host and J in the other to join. Each moves its own capsule with WASD or
--- the arrow keys and sees the other's. Set Start to "host" or "join" to
--- begin without a key press, for example in a dedicated host build.
-local others = {} -- peer id -> the capsule spawned for that peer
-local targets = {} -- peer id -> the last position that peer sent
-local since_sent = 0
-local spawn_at = nil -- where to stand once this game has a peer id
+-- the arrow keys and sees the others'. The capsules have Net Sync: the game
+-- that owns one sends where it is, and every other game shows it, smoothed,
+-- with no code here. The host owns them all and hands one to each game that
+-- joins. Set Start to "host" or "join" to begin without a key press, for
+-- example in a dedicated host build.
+local CAPSULES = 4
+local capsules = {} -- capsule number -> object
+local shown = {} -- capsule number -> whether its mesh is on
+local given = {} -- capsule number -> the peer the host gave it to
 local started = false
-
-local function pose(x, z)
-    return { translation = { x, 1, z }, rotation = { 0, 0, 0 }, scale = { 1, 1, 1 } }
-end
-
-local function forget_everyone(host)
-    for _, capsule in pairs(others) do
-        host.destroy(capsule)
-    end
-    others, targets = {}, {}
-end
 
 local function status_line(host, port)
     local status = host.net.status()
@@ -31,48 +23,70 @@ local function status_line(host, port)
     return role .. " as peer " .. host.net.id() .. ". Others here: " .. others_count .. "."
 end
 
+-- The host plays capsule 1; every other capsule belongs to the peer it was
+-- given to, and stays hidden while the host still holds it.
+local function in_play(host, number)
+    local owner = host.net.owner(capsules[number])
+    if owner == nil then
+        return number == 1
+    end
+    return number == 1 or owner ~= 1
+end
+
+local function mine(host)
+    local id = host.net.id()
+    for number = 1, CAPSULES do
+        local owner = host.net.owner(capsules[number])
+        if owner == nil and number == 1 then
+            return capsules[number]
+        elseif owner ~= nil and owner == id and (id ~= 1 or number == 1) then
+            return capsules[number]
+        end
+    end
+end
+
 return {
     properties = {
         port = 7777,
         speed = 4.0,
-        remote = "prefab",
         start = "",
     },
 
-    on_start = function(_, props, host)
-        local remote = props.remote
+    on_start = function(_, _, host)
+        for number = 1, CAPSULES do
+            capsules[number] = host.find("capsule-" .. number)
+            shown[number] = number == 1
+        end
         host.on("net_peer_joined", function(event, h)
-            if not others[event.peer] then
-                others[event.peer] = h.spawn(remote, pose(0, 0))
+            if h.net.status() ~= "hosting" then
+                return
             end
+            for number = 2, CAPSULES do
+                if not given[number] then
+                    given[number] = event.peer
+                    h.net.set_owner(capsules[number], event.peer)
+                    return
+                end
+            end
+            h.warn("No capsule left for peer " .. event.peer .. ".")
         end)
-        host.on("net_peer_left", function(event, h)
-            local capsule = others[event.peer]
-            if capsule then
-                h.destroy(capsule)
+        host.on("net_peer_left", function(event)
+            -- Net Sync hands a leaving peer's capsule back to the host.
+            for number, peer in pairs(given) do
+                if peer == event.peer then
+                    given[number] = nil
+                end
             end
-            others[event.peer], targets[event.peer] = nil, nil
         end)
         host.on("net_status", function(event, h)
-            if event.status == "offline" then
-                forget_everyone(h)
-            elseif event.status == "hosting" or event.status == "connected" then
-                -- Peer 1 stands left of centre, peer 2 right, and so on.
-                spawn_at = (h.net.id() % 4) * 3 - 4.5
-            end
+            given = {}
             if event.error then
                 h.warn(event.error)
             end
         end)
-        host.on("net:pos", function(event)
-            local data = event.data
-            if type(data) == "table" and type(data.x) == "number" and type(data.z) == "number" then
-                targets[event.from] = { data.x, data.z }
-            end
-        end)
     end,
 
-    on_update = function(transform, props, dt, host)
+    on_update = function(_, props, dt, host)
         local status = host.net.status()
         local port = math.floor(props.port)
         local start = not started and props.start or ""
@@ -85,25 +99,20 @@ return {
             end
         end
 
-        local p = transform.translation
-        if spawn_at then
-            p[1], p[3], spawn_at = spawn_at, 0, nil
-        end
-        p[1] = math.max(-5, math.min(5, p[1] + host.axis("move_x") * props.speed * dt))
-        p[3] = math.max(-3.5, math.min(3.5, p[3] + host.axis("move_z") * props.speed * dt))
-
-        -- Ten position updates a second are plenty for a walking capsule.
-        since_sent = since_sent + dt
-        if since_sent >= 0.1 and (status == "hosting" or status == "connected") then
-            since_sent = 0
-            host.net.send("pos", { x = p[1], z = p[3] })
+        local capsule = mine(host)
+        if capsule then
+            local pose = capsule.transform
+            local p = pose.translation
+            p[1] = math.max(-5, math.min(5, p[1] + host.axis("move_x") * props.speed * dt))
+            p[3] = math.max(-3.5, math.min(3.5, p[3] + host.axis("move_z") * props.speed * dt))
+            capsule:set_transform(pose)
         end
 
-        -- Spawned capsules become live a tick after they were queued.
-        for peer, target in pairs(targets) do
-            local capsule = others[peer]
-            if capsule and capsule.transform then
-                capsule:set_transform(pose(target[1], target[2]))
+        for number = 1, CAPSULES do
+            local show = in_play(host, number)
+            if show ~= shown[number] then
+                shown[number] = show
+                capsules[number]:component("MeshRenderer"):set_enabled(show)
             end
         end
 

@@ -254,6 +254,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::UiInputField(_), Component::UiInputField(_))
             | (Component::UiLayout(_), Component::UiLayout(_))
             | (Component::NavAgent(_), Component::NavAgent(_))
+            | (Component::NetSync(_), Component::NetSync(_))
             | (Component::Timeline(_), Component::Timeline(_))
             | (Component::UiImage(_), Component::UiImage(_)) => {
                 auth_comp.enabled = live_comp.enabled;
@@ -387,7 +388,7 @@ pub(super) fn show(
                         | Component::Skin { .. }
                         | Component::ParticleSystem(_)
                         | Component::SpriteRenderer(_) | Component::AudioSource(_) | Component::AudioListener
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::Timeline(_) | Component::UiLayout(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
                 );
                 if !collapsible_open {
                     return;
@@ -410,7 +411,7 @@ pub(super) fn show(
                                 | Component::Skin { .. }
                                 | Component::ParticleSystem(_)
                                 | Component::SpriteRenderer(_) | Component::AudioSource(_) | Component::AudioListener
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::Timeline(_) | Component::UiLayout(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
                         );
                         if supports_toggle {
                             ui.checkbox(
@@ -438,6 +439,12 @@ pub(super) fn show(
                             Component::UiInputField(value) => component_game_ui::input_fields(ui, value),
                             Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
                             Component::NavAgent(value) => crate::scene_editor::component_workspace::component_navigation::agent_fields(ui, value),
+                            Component::NetSync(value) => {
+                                use crate::scene_editor::component_workspace::component_net_sync;
+                                component_net_sync::fields(ui, value);
+                                let owner = frame.net_owners.as_deref().and_then(|owners| owners.get(&live.id).copied());
+                                component_net_sync::owner_row(ui, owner);
+                            }
                             Component::Timeline(value) => crate::scene_editor::component_workspace::component_timeline::timeline_play_fields(ui, value),
 
                             Component::Collider { friction, bounciness, .. } => {

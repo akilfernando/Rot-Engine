@@ -71,6 +71,7 @@ mod lighting_authoring;
 pub mod localization;
 mod material_asset;
 pub mod navigation;
+pub mod net_sync;
 pub mod particles;
 pub mod sprite;
 pub mod timeline;

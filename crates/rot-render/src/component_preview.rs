@@ -774,6 +774,7 @@ pub fn project_editor_with_world(
                 | Component::UiToggle(_)
                 | Component::UiInputField(_)
                 | Component::NavAgent(_)
+                | Component::NetSync(_)
                 | Component::Timeline(_)
                 | Component::UiLayout(_)
                 | Component::UiImage(_)
