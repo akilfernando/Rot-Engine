@@ -468,7 +468,7 @@ mod tests {
         let mut time = 0.0;
         let mut frame = |editor: &mut ComponentWorkspace, events| {
             time += 0.02;
-            ctx.run_ui(
+            let _ = ctx.run_ui(
                 egui::RawInput {
                     focused: true,
                     screen_rect: Some(egui::Rect::from_min_size(
