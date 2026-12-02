@@ -16,7 +16,10 @@ use rot_scene::timeline::{
 mod lists;
 #[path = "component_timeline_sheet.rs"]
 mod sheet;
-pub(in crate::scene_editor) use sheet::drag_active as sheet_drag_active;
+pub(in crate::scene_editor) use sheet::{
+    adjacent_timeline_time, docked_timeline_sheet, drag_active as sheet_drag_active,
+    TimelineSheetViewport,
+};
 
 use super::component_animation_preview::{self, PreviewControls, PreviewEdit};
 
@@ -100,6 +103,9 @@ pub(in crate::scene_editor) fn timeline_fields(
     ui.checkbox(&mut value.play_on_start, Text::TimelinePlayOnStart.plain());
     ui.checkbox(&mut value.looping, Text::TimelineLoop.plain());
     let (enabled, active) = preview;
+    let open = ui
+        .add_enabled(enabled, egui::Button::new(Text::SequencerOpen.plain()))
+        .clicked();
     let (scrub, sheet_rect) = sheet::sheet(
         ui,
         component_id,
@@ -115,7 +121,8 @@ pub(in crate::scene_editor) fn timeline_fields(
         active,
         sheet_rect,
     )
-    .or(scrub);
+    .or(scrub)
+    .or_else(|| open.then(|| PreviewEdit::OpenSequencer(component_id.into())));
 
     let duration = value.duration;
     let mut remove_track = None;
