@@ -1272,6 +1272,7 @@ fn listed() -> Value {
             // rot_tools describe supplies the exact nested component schemas.
             let component =
                 &mut properties.get_mut("component").expect("component schema")["properties"];
+            component["view"] = json!({"type":"object"});
             component["state_machine"] = json!({"type":["object","null"]});
             component["lod_levels"] = json!({"type":"array","items":{"type":"object"}});
             component["placements"] = json!({"type":"array"});
@@ -2370,6 +2371,11 @@ mod tests {
             .iter()
             .find(|tool| tool["name"] == "scene_components_edit")
             .unwrap();
+        assert_eq!(
+            component_edit["inputSchema"]["properties"]["edits"]["items"]["properties"]
+                ["component"]["properties"]["view"],
+            json!({"type":"object"})
+        );
         assert_eq!(
             component_edit["inputSchema"]["properties"]["edits"]["items"]["properties"]
                 ["component"]["properties"]["state_machine"]["type"],

@@ -596,9 +596,14 @@ mod tests {
 
     #[test]
     fn chase_view_is_discoverable_and_a_generic_camera_replace_is_typed() {
-        let tools = list();
-        let schema = &tools[1]["inputSchema"]["properties"]["edits"]["items"]["oneOf"][0]
-            ["properties"]["component"]["properties"]["view"]["anyOf"][0];
+        let mut server = super::super::tests::ready();
+        let description = super::super::tool_catalog::handle(
+            &mut server,
+            &json!({"action":"describe","name":"scene_components_edit"}),
+            &mut |_, _| panic!("a tool description does not contact the editor"),
+        );
+        let schema = &description["result"]["inputSchema"]["properties"]["edits"]["items"]["oneOf"]
+            [0]["properties"]["component"]["properties"]["view"]["anyOf"][0];
         let request = |view: Value| {
             json!({
                 "expected_session_token":"scene","expected_revision":"3","edits":[
