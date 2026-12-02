@@ -5,11 +5,16 @@ command to the **Tools** menu and the command palette. Running it edits the
 open scene, and one **Undo** reverses the whole run. Unity's `[MenuItem]`
 editor scripts and Unreal's Editor Utilities serve the same purpose.
 
-The Rot Yard sample has one:
+The Rot Yard sample has two:
 [`examples/rot-yard/Editor/scatter_copies.lua`](../../examples/rot-yard/Editor/scatter_copies.lua).
-Select an object and choose **Tools → Scatter Copies**. Twenty copies appear
-in a ring around it, and the copies are selected. Press **Ctrl+Z** once to
-remove them all.
+Select an object and choose **Tools → Scatter Copies…**. A dialog asks for
+**count** and **radius**; press **Enter**. The copies appear in a ring
+around the object, and they are selected. Press **Ctrl+Z** once to remove
+them all.
+[`examples/rot-yard/Editor/sliding_gate.lua`](../../examples/rot-yard/Editor/sliding_gate.lua)
+puts **Open** and **Close** buttons in the Inspector: open `lift.scene.json`,
+select **Sliding Gate** and click **Open** under its **Sliding Gate Motion**
+Script.
 
 ## Write a script
 
@@ -42,6 +47,57 @@ in the Console. The palette lists each script as **Tools: <name>**.
 Scripts in `Editor/` are not part of your game. A build includes only the
 scripts under `Assets/`.
 
+## Ask for values
+
+Add an `arguments` table, and the command asks for values before it runs,
+like an editor window in Unity or an Editor Utility Widget in Unreal. Its
+name in the menu ends in **…**. Each field takes its type from its default,
+the same way Script `properties` do: a number, a Boolean, text, three
+numbers, a list of text, or `"object"`, `"asset"`, `"prefab"` or `"sound"`
+for a reference. A script declares up to 16.
+
+```lua
+return {
+    name = "Scatter Copies",
+    arguments = { count = 20, radius = 4, around = "object" },
+    run = function(editor, args)
+        print(args.count, args.radius, args.around)
+    end,
+}
+```
+
+The dialog opens with the values you entered last time in this session,
+or the defaults. **Enter** runs the command and **Escape** cancels it.
+`run` gets the values as `args`. A reference is the object or asset id, or
+`""` when the field is empty.
+
+## Add buttons to the Inspector
+
+An `inspector` table puts buttons on every object with a Script that uses
+the named file, under that Script's fields, in a row labelled with the
+command's name:
+
+```lua
+return {
+    name = "Door",
+    inspector = { script = "door.lua", buttons = { "Open", "Close" } },
+    run = function(editor, args, context)
+        print(context.object, context.button)
+    end,
+}
+```
+
+A click finishes any edit you were making in the Inspector, then runs the
+script with `context.object` set to the object's id and `context.button`
+to the label. `args` holds the declared defaults. A script declares up to 8
+buttons. `script` is the file name, or a path that ends the file's path,
+such as `"Doors/door.lua"`. From **Tools**, `context.object` and
+`context.button` are `nil`. Each click is one **Undo** step.
+
+The editor reads these tables when it reads the file, and never runs the
+script to draw them. If the file changed since then, choosing the command
+reads it again and asks you to run it again.
+
 ## The `editor` table
 
 | Call | Does |
@@ -68,13 +124,15 @@ plays or undoes is refused by name.
   appear in AI Activity.
 - If the script raises an error, or an operation fails, the editor undoes
   everything that run changed and puts the message in the Console. The
-  scene, its history and the selection are left as they were.
+  scene, its history and the selection are left as they were. A run whose
+  changes cannot be joined into one Undo step is undone the same way.
 - Scripts cannot open files, start programs or reach the network. They have
   the same Lua libraries as game scripts.
 - A run stops after 10 million Lua instructions, 64 MiB of memory or 1,024
   `editor.call` calls, so a script stuck in a loop cannot freeze the editor.
 - Scripts are off during Play and while another edit is in progress, such as
-  a drag in the Scene view.
+  a drag in the Scene view. Their Inspector buttons are disabled then, and
+  their tooltip says why.
 - The editor lists up to 64 files of at most 64 KiB each.
 
 Scripts run only when you choose them. Treat a project's `Editor/` folder

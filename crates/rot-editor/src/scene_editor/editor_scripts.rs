@@ -3,14 +3,26 @@
 //! operations AI apps use, without being recorded as an AI edit, and becomes
 //! one Undo step named after the script. A failed run is undone and leaves
 //! no history.
+//!
+//! What a file declares (its name, `arguments` and `inspector` buttons) is
+//! read once per file text. Menus, the arguments dialog and the Inspector
+//! draw from that data; Lua runs only when the creator chooses a command,
+//! at the start of the next frame.
 use super::{project_directory, ComponentWorkspace};
 use crate::console::Level;
 use crate::strings::Text;
 use eframe::egui;
+use rot_behavior::{EditorScriptContext, EditorScriptDeclaration};
 use rot_scene::component_scene::HistoryOrigin;
+use rot_scene::PropertyValue;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+
+#[path = "editor_script_buttons.rs"]
+pub(in crate::scene_editor) mod buttons;
+#[path = "editor_script_dialog.rs"]
+mod dialog;
 
 const FOLDER: &str = "Editor";
 const MAX_FILES: usize = 64;
@@ -18,19 +30,32 @@ const MAX_FILE_BYTES: u64 = 64 * 1024;
 /// The guard value scripts' calls carry. Only this runner checks it.
 const SESSION_TOKEN: &str = "editor-script";
 
+type Arguments = Vec<(String, PropertyValue)>;
+
 struct Entry {
     file: String,
     length: u64,
     text: String,
-    name: Result<String, String>,
+    declaration: Result<EditorScriptDeclaration, String>,
+}
+
+/// A chosen command, run at the start of the next frame.
+struct Run {
+    file: String,
+    arguments: Arguments,
+    context: EditorScriptContext,
 }
 
 #[derive(Default)]
-pub(super) struct EditorScripts {
+pub(in crate::scene_editor) struct EditorScripts {
     entries: Vec<Entry>,
     /// The last frame the Tools menu or the palette was drawn. A gap means
     /// it has just opened, which rereads the folder.
     shown_frame: Option<u64>,
+    /// The arguments last entered for each file, for this session.
+    remembered: HashMap<String, Arguments>,
+    dialog: Option<dialog::Draft>,
+    queued: Option<Run>,
 }
 
 impl EditorScripts {
@@ -72,7 +97,7 @@ impl EditorScripts {
                     file,
                     length,
                     text: String::new(),
-                    name: Err(message),
+                    declaration: Err(message),
                 });
                 continue;
             }
@@ -92,8 +117,9 @@ impl EditorScripts {
             let entry = match known {
                 Some(index) => previous.swap_remove(index),
                 None => {
-                    let name = rot_behavior::editor_script_name(&format!("{FOLDER}/{file}"), &text);
-                    if let Err(error) = &name {
+                    let declaration =
+                        rot_behavior::inspect_editor_script(&format!("{FOLDER}/{file}"), &text);
+                    if let Err(error) = &declaration {
                         messages.push(
                             named(Text::EditorScriptNotLoaded.plain()).replace("{error}", error),
                         );
@@ -102,7 +128,7 @@ impl EditorScripts {
                         file,
                         length,
                         text,
-                        name,
+                        declaration,
                     }
                 }
             };
@@ -111,20 +137,46 @@ impl EditorScripts {
         messages
     }
 
-    fn names(&self) -> Vec<String> {
+    fn listed(&self) -> impl Iterator<Item = (&Entry, &EditorScriptDeclaration)> {
         self.entries
             .iter()
-            .filter_map(|entry| entry.name.as_ref().ok().cloned())
+            .filter_map(|entry| Some((entry, entry.declaration.as_ref().ok()?)))
+    }
+
+    /// Menu labels. A command that asks for arguments ends in an ellipsis.
+    fn names(&self) -> Vec<String> {
+        self.listed()
+            .map(|(_, declaration)| {
+                if declaration.arguments.is_empty() {
+                    declaration.name.clone()
+                } else {
+                    Text::EditorScriptAsks
+                        .plain()
+                        .replace("{name}", &declaration.name)
+                }
+            })
             .collect()
     }
 
-    /// The file, source and name of the `index`th listed script.
-    fn script(&self, index: usize) -> Option<(String, String, String)> {
-        self.entries
+    fn by_file(&self, file: &str) -> Option<(&Entry, &EditorScriptDeclaration)> {
+        self.listed().find(|(entry, _)| entry.file == file)
+    }
+
+    /// The declared defaults with the values last entered this session.
+    fn arguments(&self, file: &str, declaration: &EditorScriptDeclaration) -> Arguments {
+        let remembered = self.remembered.get(file);
+        declaration
+            .arguments
             .iter()
-            .filter_map(|entry| Some((entry, entry.name.as_ref().ok()?)))
-            .nth(index)
-            .map(|(entry, name)| (entry.file.clone(), entry.text.clone(), name.clone()))
+            .map(|(name, default)| {
+                let value = remembered
+                    .and_then(|values| values.iter().find(|(field, _)| field == name))
+                    .map(|(_, value)| value)
+                    .filter(|value| value.same_kind(default))
+                    .unwrap_or(default);
+                (name.clone(), value.clone())
+            })
+            .collect()
     }
 }
 
@@ -184,25 +236,108 @@ impl ComponentWorkspace {
         for (index, name) in names.iter().enumerate() {
             if ui
                 .add_enabled(enabled, egui::Button::new(name))
-                .on_disabled_hover_text(Text::EditorScriptUnavailable.plain())
+                .on_disabled_hover_text(
+                    self.editor_script_block()
+                        .unwrap_or(Text::EditorScriptUnavailable.plain()),
+                )
                 .clicked()
             {
                 ui.close();
-                self.run_editor_script(index);
+                self.choose_editor_script(index, ui.ctx());
             }
         }
     }
 
-    /// Run the `index`th listed script as one Undo step named after it.
-    pub(super) fn run_editor_script(&mut self, index: usize) {
-        let Some((file, text, name)) = self.editor_scripts.script(index) else {
+    /// Why scripts cannot run now, or None when they can.
+    pub(super) fn editor_script_block(&self) -> Option<&'static str> {
+        if self.runtime.in_play_mode() {
+            Some(Text::EditorScriptStopPlay.plain())
+        } else if !self.editor_scripts_runnable() {
+            Some(Text::EditorScriptUnavailable.plain())
+        } else {
+            None
+        }
+    }
+
+    /// The Tools menu or the palette chose the `index`th listed script: ask
+    /// for its arguments, or run it.
+    pub(super) fn choose_editor_script(&mut self, index: usize, ctx: &egui::Context) {
+        let Some((entry, declaration)) = self.editor_scripts.listed().nth(index) else {
             return;
         };
+        let file = entry.file.clone();
+        let arguments = self.editor_scripts.arguments(&file, declaration);
+        if arguments.is_empty() {
+            self.queue_editor_script(file, arguments, EditorScriptContext::default(), ctx);
+        } else {
+            let title = declaration.name.clone();
+            self.editor_scripts.dialog = Some(dialog::Draft::new(file, title, arguments));
+            ctx.request_repaint();
+        }
+    }
+
+    /// An Inspector button: run with the declared defaults and this object.
+    pub(super) fn press_editor_script_button(
+        &mut self,
+        click: buttons::Click,
+        ctx: &egui::Context,
+    ) {
+        let Some((_, declaration)) = self.editor_scripts.by_file(&click.file) else {
+            return;
+        };
+        let arguments = declaration.arguments.clone();
+        let context = EditorScriptContext {
+            object: Some(click.object),
+            button: Some(click.button),
+        };
+        self.queue_editor_script(click.file, arguments, context, ctx);
+    }
+
+    fn queue_editor_script(
+        &mut self,
+        file: String,
+        arguments: Arguments,
+        context: EditorScriptContext,
+        ctx: &egui::Context,
+    ) {
+        self.editor_scripts.queued = Some(Run {
+            file,
+            arguments,
+            context,
+        });
+        ctx.request_repaint();
+    }
+
+    /// At the start of a frame, before anything is drawn, run the command
+    /// the creator chose in the last one.
+    pub(super) fn run_queued_editor_script(&mut self) {
+        if let Some(run) = self.editor_scripts.queued.take() {
+            self.run_editor_script(run);
+        }
+    }
+
+    /// Run a script as one Undo step named after it.
+    fn run_editor_script(&mut self, run: Run) {
+        let Some((entry, declaration)) = self.editor_scripts.by_file(&run.file) else {
+            return;
+        };
+        let (text, name) = (entry.text.clone(), declaration.name.clone());
         if !self.editor_scripts_runnable() {
             self.console.push(
                 Level::Warning,
                 Text::EditorScriptSource.plain(),
-                Text::EditorScriptUnavailable.plain(),
+                self.editor_script_block()
+                    .unwrap_or(Text::EditorScriptUnavailable.plain()),
+            );
+            return;
+        }
+        // Run exactly the text whose declaration was shown.
+        if read_script(project_directory(&self.path), &run.file).as_deref() != Some(text.as_str()) {
+            self.load_editor_scripts();
+            self.console.push(
+                Level::Warning,
+                Text::EditorScriptSource.plain(),
+                Text::EditorScriptChanged.plain().replace("{name}", &name),
             );
             return;
         }
@@ -210,27 +345,47 @@ impl ComponentWorkspace {
         let (start, _) = self.session.history_position();
         let selection = (self.selection.clone(), self.selection_anchor.clone());
         let result = rot_behavior::run_editor_script(
-            &format!("{FOLDER}/{file}"),
+            &format!("{FOLDER}/{}", run.file),
             &text,
+            &run.arguments,
+            &run.context,
             &mut Host { editor: self },
         );
-        match result {
+        self.finish_editor_script(start, &name, selection, result);
+    }
+
+    /// Join what a run committed into one Undo step. A run whose steps cannot
+    /// be joined (one edited a file) is undone like a failed run.
+    fn finish_editor_script(
+        &mut self,
+        start: usize,
+        name: &str,
+        selection: (HashSet<String>, Option<String>),
+        result: Result<(), String>,
+    ) {
+        let error = match result {
+            Err(error) => error,
+            // Nothing was committed: nothing to join.
+            Ok(()) if self.session.history_position().0 <= start => return,
             Ok(()) => {
-                self.session
-                    .squash_history_since(start, name, HistoryOrigin::Script);
+                if self
+                    .session
+                    .squash_history_since(start, name, HistoryOrigin::Script)
+                {
+                    return;
+                }
+                Text::EditorScriptNotOneStep.plain().to_owned()
             }
-            Err(error) => {
-                self.roll_back_editor_script(start, selection);
-                self.console.push(
-                    Level::Error,
-                    Text::EditorScriptSource.plain(),
-                    Text::EditorScriptFailed
-                        .plain()
-                        .replace("{name}", &name)
-                        .replace("{error}", &error),
-                );
-            }
-        }
+        };
+        self.roll_back_editor_script(start, selection);
+        self.console.push(
+            Level::Error,
+            Text::EditorScriptSource.plain(),
+            Text::EditorScriptFailed
+                .plain()
+                .replace("{name}", name)
+                .replace("{error}", &error),
+        );
     }
 
     /// Undo what a failed run committed, forget those steps, and restore the
@@ -253,6 +408,16 @@ impl ComponentWorkspace {
         self.selection_anchor = anchor;
         self.refresh();
     }
+}
+
+/// A script file's text as the scan would read it, or None.
+fn read_script(project: &Path, file: &str) -> Option<String> {
+    let path = project.join(FOLDER).join(file);
+    let metadata = path.symlink_metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
 }
 
 /// What a running script reaches: the selection and the allowed operations.

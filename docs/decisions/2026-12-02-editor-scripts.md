@@ -26,6 +26,12 @@ a team add its own editor commands. Rot had no way to do this.
 - AI apps, the bridge, grants and `ai-apps.json` are unchanged. AI apps
   cannot list or run editor scripts.
 
+**Amended (P5B-81, agent).** Files may declare `arguments` (a dialog, at
+most 16, Script property types and limits) and `inspector` buttons (at
+most 8). Both are data read once per file text; no Lua runs to draw them.
+A changed file is reread, not run. Unjoinable runs are undone. Sandbox,
+operations, budgets and the AI rule are unchanged.
+
 **Cost.** Opening a project from someone else and choosing one of its
 Tools commands runs that project's code with the right to change the open
 scene (which Undo and not saving reverse). It cannot touch files, processes

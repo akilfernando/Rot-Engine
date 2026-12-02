@@ -215,7 +215,10 @@ new handle type to the registration drift test in `lua_api_docs_tests.rs`.
 call through `route_ai_command` in `component_mcp.rs` (the MCP routing,
 without `note_ai_edit`), then joins the run into one Undo step with
 `ComponentSession::squash_history_since`
-(`rot-scene/src/component_session_history.rs`) or undoes it on error. To
+(`rot-scene/src/component_session_history.rs`) or undoes it on error.
+`inspect_editor_script` reads a file's `arguments` and `inspector` tables
+once per file text; `editor_script_dialog.rs` and `editor_script_buttons.rs`
+draw from that data, and a chosen run starts at the next frame. To
 let scripts use another operation, add it to the list only if it changes
 nothing outside the open scene. See
 [the decision](decisions/2026-12-02-editor-scripts.md).

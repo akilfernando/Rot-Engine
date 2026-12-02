@@ -444,9 +444,14 @@ pub(super) struct ComponentControls<'a> {
     pub(super) clipboard: Option<&'a ComponentInstance>,
     pub(super) collider_edit: &'a super::component_workspace::component_collider::InspectorState,
     pub(super) legacy_display: bool,
+    pub(super) editor_script_buttons: EditorScriptButtons<'a>,
 }
+use super::component_workspace::editor_scripts::buttons::{
+    self as editor_script_buttons, Buttons as EditorScriptButtons, Click as EditorScriptClick,
+};
 
 pub(super) struct ComponentEdits {
+    pub(super) editor_script: Option<EditorScriptClick>,
     pub(super) submit: bool,
     pub(super) menu: Option<(usize, component_menu::Action)>,
     pub(super) material: Option<super::component_workspace::component_material::Request>,
@@ -495,9 +500,11 @@ pub(super) fn components(
         reveal,
         clipboard,
         legacy_display,
+        editor_script_buttons: script_buttons,
     } = controls;
     use super::component_workspace::component_material::{Intent, Request};
     use super::component_workspace::component_sound::Request as SoundCueRequest;
+    let mut editor_script = None;
     let mut sound_cue = None;
     let mut script_property = None;
     let mut manual_property_menu_focus = None;
@@ -967,13 +974,15 @@ pub(super) fn components(
                         ui.label(Text::ComponentScriptUnavailable.plain());
                     }
                     ui.separator();
+                    // One id per Script card: an object can have several.
+                    let movement_id = format!("movement-{index}");
                     ui_kit::property_row_with_label(
                         ui,
                         Text::ScriptMovement.plain(),
                         |ui, label| {
-                            let focus = super::combo_focus::ComboFocus::capture(ui, "movement");
+                            let focus = super::combo_focus::ComboFocus::capture(ui, &movement_id);
                             let mut selected = false;
-                            let response = egui::ComboBox::from_id_salt("movement")
+                            let response = egui::ComboBox::from_id_salt(&movement_id)
                                 .selected_text(match movement {
                                     ScriptMovement::Ordinary => Text::ScriptOrdinary.plain(),
                                     ScriptMovement::KinematicSphere => {
@@ -1064,6 +1073,11 @@ pub(super) fn components(
                             component: component.id.clone(),
                             name: Some(name),
                         });
+                    }
+                    if let Some(click) = info.and_then(|info| {
+                        editor_script_buttons::show(ui, &script_buttons, &info.source, &draft_id)
+                    }) {
+                        editor_script = Some(click);
                     }
                     if declared.is_none() {
                         use super::component_workspace::component_property::{
@@ -1270,6 +1284,7 @@ pub(super) fn components(
         }
     }
     ComponentEdits {
+        editor_script,
         submit,
         menu,
         material: material_request,
