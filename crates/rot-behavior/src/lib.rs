@@ -58,7 +58,12 @@ pub use scene_flow::{SceneRequest, SceneSession};
 mod runtime_camera;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
 mod component_topology;
+mod editor_script;
+pub use editor_script::{
+    editor_script_name, run_editor_script, EditorScriptHost, EDITOR_SCRIPT_OPERATIONS,
+};
 mod lua_component;
+mod lua_json;
 mod lua_modules;
 mod lua_net;
 mod lua_save;

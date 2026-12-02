@@ -1,8 +1,8 @@
 //! `host.net`: hosting, joining and messages between running games.
 use mlua::{Lua, Table, Value};
-use serde_json::{Map, Number, Value as Json};
 
 use crate::lua_component::{current_callback, emit_event_lua, read_only_table};
+use crate::lua_json::{to_json, to_lua, JsonLimits};
 use crate::net::{
     check_name, check_payload, NetCommand, NetEvent, MAX_PAYLOAD_BYTES, MAX_PAYLOAD_DEPTH,
     MAX_PAYLOAD_KEYS, MAX_STRING_BYTES,
@@ -10,6 +10,13 @@ use crate::net::{
 
 const DEFAULT_ADDRESS: &str = "127.0.0.1";
 const MAX_ADDRESS_BYTES: usize = 255;
+/// A script value must meet the same limits as a peer's payload.
+const PAYLOAD_LIMITS: JsonLimits = JsonLimits {
+    noun: "network payload",
+    depth: MAX_PAYLOAD_DEPTH,
+    entries: MAX_PAYLOAD_KEYS,
+    string_bytes: MAX_STRING_BYTES,
+};
 
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
     let table = lua.create_table_with_capacity(0, 7)?;
@@ -58,8 +65,7 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
                 ),
                 _ => return Err(mlua::Error::runtime("host.net.send peer must be a peer id")),
             };
-            let mut keys = 0;
-            let payload = to_json(&payload, 0, &mut keys)?;
+            let payload = to_json(&payload, &PAYLOAD_LIMITS)?;
             let bytes = serde_json::to_vec(&payload).map_err(mlua::Error::external)?;
             if bytes.len() > MAX_PAYLOAD_BYTES {
                 return Err(mlua::Error::runtime(
@@ -119,116 +125,6 @@ fn address_text(value: Value) -> mlua::Result<String> {
     }
 }
 
-/// Converts a script value under the same limits a peer's payload must meet.
-fn to_json(value: &Value, depth: usize, keys: &mut usize) -> mlua::Result<Json> {
-    Ok(match value {
-        Value::Nil => Json::Null,
-        Value::Boolean(value) => Json::Bool(*value),
-        Value::Integer(value) => Json::Number((*value).into()),
-        Value::Number(value) => Json::Number(
-            Number::from_f64(*value)
-                .ok_or_else(|| mlua::Error::runtime("network payload numbers must be finite"))?,
-        ),
-        Value::String(text) => Json::String(payload_string(text)?),
-        Value::Table(table) => {
-            if table.metatable().is_some() {
-                return Err(mlua::Error::runtime(
-                    "network payload tables must not have metatables",
-                ));
-            }
-            let mut fields = Map::new();
-            let mut items = Vec::new();
-            for pair in table.pairs::<Value, Value>() {
-                let (key, value) = pair?;
-                *keys += 1;
-                if *keys > MAX_PAYLOAD_KEYS {
-                    return Err(mlua::Error::runtime(
-                        "network payloads hold at most 62 table entries",
-                    ));
-                }
-                if depth >= MAX_PAYLOAD_DEPTH {
-                    return Err(mlua::Error::runtime(
-                        "network payloads nest at most 3 tables deep",
-                    ));
-                }
-                let value = to_json(&value, depth + 1, keys)?;
-                match key {
-                    Value::String(key) if items.is_empty() => {
-                        fields.insert(payload_string(&key)?, value);
-                    }
-                    Value::Integer(index) if fields.is_empty() && index > 0 => {
-                        items.push((index, value));
-                    }
-                    _ => {
-                        return Err(mlua::Error::runtime(
-                            "network payload tables use either string keys or a sequence",
-                        ))
-                    }
-                }
-            }
-            if items.is_empty() {
-                Json::Object(fields)
-            } else {
-                items.sort_unstable_by_key(|(index, _)| *index);
-                if items
-                    .last()
-                    .is_some_and(|(last, _)| *last != items.len() as i64)
-                {
-                    return Err(mlua::Error::runtime(
-                        "network payload sequences must have no gaps",
-                    ));
-                }
-                Json::Array(items.into_iter().map(|(_, value)| value).collect())
-            }
-        }
-        Value::UserData(_) => {
-            return Err(mlua::Error::runtime(
-                "network payloads cannot carry Object handles; send an id or a name",
-            ))
-        }
-        _ => {
-            return Err(mlua::Error::runtime(
-                "network payloads support nil, booleans, numbers, strings and plain tables",
-            ))
-        }
-    })
-}
-
-fn payload_string(text: &mlua::LuaString) -> mlua::Result<String> {
-    if text.as_bytes().len() > MAX_STRING_BYTES {
-        return Err(mlua::Error::runtime(
-            "network payload strings are at most 4096 bytes",
-        ));
-    }
-    Ok(text.to_str()?.to_owned())
-}
-
-fn to_lua(lua: &Lua, value: &Json) -> mlua::Result<Value> {
-    Ok(match value {
-        Json::Null => Value::Nil,
-        Json::Bool(value) => Value::Boolean(*value),
-        Json::Number(number) => match number.as_i64() {
-            Some(value) => Value::Integer(value),
-            None => Value::Number(number.as_f64().unwrap_or(0.0)),
-        },
-        Json::String(text) => Value::String(lua.create_string(text)?),
-        Json::Array(values) => {
-            let table = lua.create_table_with_capacity(values.len(), 0)?;
-            for (index, value) in values.iter().enumerate() {
-                table.raw_set(index + 1, to_lua(lua, value)?)?;
-            }
-            Value::Table(table)
-        }
-        Json::Object(fields) => {
-            let table = lua.create_table_with_capacity(0, fields.len())?;
-            for (key, value) in fields {
-                table.raw_set(key.as_str(), to_lua(lua, value)?)?;
-            }
-            Value::Table(table)
-        }
-    })
-}
-
 /// Delivers this tick's network events to `host.on` listeners. `attempt`
 /// is told each event name so a failed tick is attributed to its listeners.
 pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result<()> {
@@ -263,7 +159,7 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
                     continue;
                 }
                 table.raw_set("from", *from)?;
-                table.raw_set("data", to_lua(lua, payload)?)?;
+                table.raw_set("data", to_lua(lua, payload, None)?)?;
                 format!("net:{name}")
             }
         };
