@@ -850,13 +850,17 @@ A file in the project's `Editor/` folder returns `{ name = "...", run = function
 | `name` | The command's name in **Tools** and the palette. |
 | `arguments` | Optional. `{ count = 20, around = "object" }`: up to 16 fields, typed by their defaults as Script `properties` are. The command asks for them in a dialog and gets the entered values as `args`. A reference is an id, or `""` when empty. |
 | `inspector` | Optional. `{ script = "door.lua", buttons = { "Open", "Close" } }`: up to 8 buttons under the fields of every Script using that file. A click runs with the declared default `args`. |
-| `run(editor, args, context)` | `context.object` is the object whose button was clicked and `context.button` its label; both are `nil` for a Tools run. |
+| `panel` | Optional. `{ buttons = { "Refresh", "Select Them" } }`: 1 to 8 buttons in **Window → Script Panels**, under fields for `arguments`. A click runs with the values in those fields. See [Keep a tool open in a panel](guide/editor-scripts.md#keep-a-tool-open-in-a-panel). |
+| `menu` | Optional Boolean. A script with `panel` is listed in **Tools** only when `menu = true`. |
+| `run(editor, args, context)` | `context.object` is the object whose Inspector button was clicked and `context.button` the clicked label; both are `nil` for a Tools run. `context.panel` is `true` for a Script Panels button and `false` otherwise. |
 
 | Call | Behavior |
 | --- | --- |
 | `editor.selection()` | Selected object ids, the active object first. |
 | `editor.select(ids)` | Replaces the selection; the first id becomes active. |
 | `editor.call(operation, args)` | Runs one allowed scene operation with the MCP arguments and returns its result. Errors stop the run, which is then undone. |
+| `editor.report(text)` | In a panel run, adds a line to the panel's report: at most 500 lines of 512 bytes, then one truncation note. A successful run's report replaces the last one; a failed run keeps it. Otherwise writes the line to the Console. |
+| `editor.report_object(id, text)` | As `editor.report`, and clicking the line selects object `id`. |
 | `print(...)` | Writes a line to the Console. |
 
 ## Profiling callbacks

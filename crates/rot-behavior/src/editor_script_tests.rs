@@ -6,6 +6,7 @@ struct Recorder {
     selection: Vec<String>,
     calls: Vec<(String, Json)>,
     printed: Vec<String>,
+    reported: Vec<EditorScriptReportLine>,
 }
 
 impl EditorScriptHost for Recorder {
@@ -28,6 +29,9 @@ impl EditorScriptHost for Recorder {
     }
     fn print(&mut self, line: String) {
         self.printed.push(line);
+    }
+    fn report(&mut self, line: EditorScriptReportLine) {
+        self.reported.push(line);
     }
 }
 
@@ -415,4 +419,154 @@ fn run_receives_arguments_and_context_and_one_parameter_runs_still_work() {
         .unwrap_err();
         assert!(host.printed.is_empty(), "{error}");
     }
+}
+
+#[test]
+fn the_panel_table_declares_buttons_and_hides_the_tools_entry_unless_menu_is_set() {
+    let declare = |tables: &str| {
+        inspect_editor_script(
+            "Editor/report.lua",
+            &format!("return {{ name = \"Report\", {tables} run = function() end }}"),
+        )
+    };
+    let plain = declare("").unwrap();
+    assert_eq!((plain.panel.clone(), plain.menu), (None, false));
+    assert!(plain.in_tools());
+
+    let panel = declare("panel = { buttons = { \"Refresh\", \" Select Them \" } },").unwrap();
+    assert_eq!(
+        panel.panel,
+        Some(EditorScriptPanel {
+            buttons: vec!["Refresh".into(), "Select Them".into()],
+        })
+    );
+    assert!(!panel.in_tools());
+    let both = declare("panel = { buttons = { \"Refresh\" } }, menu = true,").unwrap();
+    assert!(both.panel.is_some() && both.in_tools());
+
+    let many = (0..=MAX_EDITOR_SCRIPT_BUTTONS)
+        .map(|index| format!("\"B{index}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let long = "x".repeat(41);
+    for (tables, expected) in [
+        ("panel = true,".to_owned(), "panel needs a table"),
+        ("panel = {},".to_owned(), "panel.buttons"),
+        ("panel = { buttons = {} },".to_owned(), "panel.buttons"),
+        (
+            "panel = { buttons = { \"A\", \"A\" } },".to_owned(),
+            "panel.buttons",
+        ),
+        (
+            format!("panel = {{ buttons = {{ \"{long}\" }} }},"),
+            "panel.buttons",
+        ),
+        (
+            format!("panel = {{ buttons = {{ {many} }} }},"),
+            "panel.buttons",
+        ),
+        (
+            "panel = { buttons = { \"A\" } }, menu = 1,".to_owned(),
+            "menu needs true or false",
+        ),
+    ] {
+        let error = declare(&tables).unwrap_err();
+        assert!(error.contains(expected), "{tables}: {error}");
+    }
+}
+
+const REPORTER: &str = r#"return {
+    name = "Report",
+    run = function(editor, args, context)
+        editor.report("plain " .. tostring(context.panel) .. " " .. tostring(context.button))
+        editor.report_object("cube", "line\nbreak")
+        editor.report(42)
+    end,
+}"#;
+
+#[test]
+fn a_panel_run_reports_lines_and_objects_with_its_button() {
+    let mut host = Recorder::default();
+    run_editor_panel_script("Editor/report.lua", REPORTER, &[], "Refresh", &mut host).unwrap();
+    assert!(host.printed.is_empty());
+    assert_eq!(
+        host.reported,
+        [
+            EditorScriptReportLine {
+                object: None,
+                text: "plain true Refresh".into(),
+            },
+            EditorScriptReportLine {
+                object: Some("cube".into()),
+                text: "line break".into(),
+            },
+            EditorScriptReportLine {
+                object: None,
+                text: "42".into(),
+            },
+        ]
+    );
+
+    // A bad id ends the run with a message.
+    let mut host = Recorder::default();
+    let error = run_editor_panel_script(
+        "Editor/report.lua",
+        r#"return { name = "R", run = function(editor) editor.report_object("bad id!", "x") end }"#,
+        &[],
+        "Refresh",
+        &mut host,
+    )
+    .unwrap_err();
+    assert!(error.contains("editor.report_object needs"), "{error}");
+}
+
+#[test]
+fn outside_a_panel_reports_print_to_the_console() {
+    let mut host = Recorder::default();
+    run_editor_script(
+        "Editor/report.lua",
+        REPORTER,
+        &[],
+        &EditorScriptContext::default(),
+        &mut host,
+    )
+    .unwrap();
+    assert!(host.reported.is_empty());
+    assert_eq!(host.printed, ["plain false nil", "line\nbreak", "42"]);
+}
+
+#[test]
+fn a_long_report_is_cut_to_its_limits_and_the_run_continues() {
+    let mut host = Recorder::default();
+    run_editor_panel_script(
+        "Editor/report.lua",
+        r#"return { name = "R", run = function(editor)
+            editor.report(string.rep("é", 400))
+            for n = 1, 600 do editor.report_object("cube", "row " .. n) end
+            editor.call("scene_inspect")
+        end }"#,
+        &[],
+        "Refresh",
+        &mut host,
+    )
+    .unwrap();
+    assert_eq!(host.reported.len(), MAX_EDITOR_SCRIPT_REPORT_LINES + 1);
+    let first = &host.reported[0].text;
+    assert!(
+        first.len() <= 512 + '…'.len_utf8() && first.ends_with('…'),
+        "{first}"
+    );
+    assert_eq!(
+        host.reported[MAX_EDITOR_SCRIPT_REPORT_LINES - 1].text,
+        format!("row {}", MAX_EDITOR_SCRIPT_REPORT_LINES - 1)
+    );
+    assert_eq!(
+        host.reported.last().unwrap(),
+        &EditorScriptReportLine {
+            object: None,
+            text: format!("Report truncated after {MAX_EDITOR_SCRIPT_REPORT_LINES} lines."),
+        }
+    );
+    // The run went on past the limit.
+    assert_eq!(host.calls.len(), 1);
 }

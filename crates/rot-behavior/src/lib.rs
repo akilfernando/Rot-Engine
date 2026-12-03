@@ -62,9 +62,10 @@ pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedCompon
 mod component_topology;
 mod editor_script;
 pub use editor_script::{
-    inspect_editor_script, run_editor_script, EditorScriptContext, EditorScriptDeclaration,
-    EditorScriptHost, EditorScriptInspector, EDITOR_SCRIPT_OPERATIONS, MAX_EDITOR_SCRIPT_ARGUMENTS,
-    MAX_EDITOR_SCRIPT_BUTTONS,
+    inspect_editor_script, run_editor_panel_script, run_editor_script, EditorScriptContext,
+    EditorScriptDeclaration, EditorScriptHost, EditorScriptInspector, EditorScriptPanel,
+    EditorScriptReportLine, EDITOR_SCRIPT_OPERATIONS, MAX_EDITOR_SCRIPT_ARGUMENTS,
+    MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
 mod lua_component;
 mod lua_json;
