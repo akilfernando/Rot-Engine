@@ -98,7 +98,7 @@ Finish active packages. Take these in order as lanes free up, starting with Redo
 
 ### Correctness repairs — Antigravity
 
-- HDR mip downsampling (`downsample_hdr`): in progress — Antigravity, 2026-12-03
+- MSAA selection (`target_mode` / `HdrSampleCounts`): in progress — Antigravity, 2026-12-03
 
 ### Phase 5A — Ship and scale
 
