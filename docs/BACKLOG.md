@@ -81,12 +81,12 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 ### Immediate repairs — Claude
 
-Finish active packages. Take these in order as lanes free up, starting with Redo and export in parallel. [Approved scope](decisions/2026-12-03-audit-follow-up.md).
+Take these in order as lanes free up. [Approved scope](decisions/2026-12-03-audit-follow-up.md).
 
 | Package | Status |
 | --- | --- |
-| [Script Redo](briefs/R-REDO.md) | open |
-| [Motion Lab export](briefs/R-EXPORT.md) | open |
+| [Script Redo](briefs/R-REDO.md) | in progress — Opus helper, 2026-12-03 |
+| [Motion Lab export](briefs/R-EXPORT.md) | in progress — Opus helper, 2026-12-03 |
 | [Bulk hierarchy edits](briefs/R-BULK.md) | open |
 | [Parity scorecard](briefs/R-RECORDS.md) | open |
 | [Nonblocking join](briefs/R-JOIN.md) | open |
