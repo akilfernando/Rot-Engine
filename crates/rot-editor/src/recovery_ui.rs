@@ -730,7 +730,7 @@ mod tests {
                     })
                 })
                 .collect();
-            let _ = ctx.run_ui(
+            ctx.run_ui(
                 egui::RawInput {
                     focused: true,
                     events,
@@ -739,7 +739,9 @@ mod tests {
                 |ui| {
                     intent = recovery.ui(ui.ctx());
                 },
-            );
+            )
+            .textures_delta
+            .clear();
             intent
         };
         let mut recovery = RecoveryUi::disabled();
