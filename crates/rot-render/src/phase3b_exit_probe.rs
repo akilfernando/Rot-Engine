@@ -302,9 +302,8 @@ fn phase3b_interior_exit_gate_probe() {
                 summarize_us(elapsed),
             )
         };
-        let within = |t: &((f64, f64), (f64, f64), (f64, f64))| {
-            t.2 .0 < BUDGET_MS && t.0 .1 + t.1 .1 < BUDGET_MS
-        };
+        type Timings = ((f64, f64), (f64, f64), (f64, f64));
+        let within = |t: &Timings| t.2 .0 < BUDGET_MS && t.0 .1 + t.1 .1 < BUDGET_MS;
         let mut best = timings(&m, &elapsed);
         let mut batches = 1;
         while !within(&best) && batches < BATCHES {
