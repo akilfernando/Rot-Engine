@@ -46,10 +46,24 @@ pub struct Water {
     /// at full submersion.
     #[serde(skip_serializing_if = "is_default_drag")]
     pub drag: f32,
+    /// Metres of depth the foam line covers where the water meets the
+    /// ground and anything standing in it; 0 is none.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub foam: f32,
+    /// The colour of the shore foam and the whitecaps, linear RGB.
+    #[serde(skip_serializing_if = "is_white")]
+    pub foam_color: [f32; 3],
+    /// The top fraction of the waves' rise that foams, 0 to 1; 0 is none.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub whitecaps: f32,
 }
 
 fn is_zero(value: &f32) -> bool {
     *value == 0.0
+}
+
+fn is_white(value: &[f32; 3]) -> bool {
+    *value == [1.0; 3]
 }
 
 fn is_default_drag(value: &f32) -> bool {
@@ -72,6 +86,9 @@ impl Default for Water {
             direction: 0.0,
             buoyancy: 0.0,
             drag: Self::DEFAULT_DRAG,
+            foam: 0.0,
+            foam_color: [1.0; 3],
+            whitecaps: 0.0,
         }
     }
 }
@@ -121,15 +138,20 @@ const WAVES: [Wave; 3] = [
 const MIN_WAVE_LENGTH: f32 = 0.001;
 
 /// The engine's own material shader for every water surface. Values come
-/// from three parameters: `deep`, the deep colour; `waves`: height,
-/// length, speed and direction in radians; and `shore`: clarity and shore
-/// fade in metres. It is checked by the same rules as a creator's shader,
-/// in `rot-render`'s water tests.
+/// from four parameters: `deep`, the deep colour; `waves`: height,
+/// length, speed and direction in radians; `shore`: clarity, shore fade
+/// and foam in metres, then whitecaps; and `foam`, the foam colour. It is
+/// checked by the same rules as a creator's shader, in `rot-render`'s
+/// water tests. With foam and whitecaps 0 each function returns what it
+/// did before foam, bit for bit.
 pub const WATER_SHADER: &str = "// Rot Engine water: three directional sine waves from one length, speed and direction.
 // waves: x height, y length, z speed, w direction in radians.
-// shore: x metres of depth to reach the deep colour, y metres the edge takes to fade in.
+// shore: x metres of depth to reach the deep colour, y metres the edge takes to fade in,
+// z metres of depth the shore foam covers, w the top fraction of the waves' rise that foams.
 // The colour goes from the base to the deep colour with the depth below; troughs lean deeper.
-fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, deep: vec3<f32>, waves: vec4<f32>, shore: vec2<f32>) -> vec3<f32> {
+// Foam takes the foam colour, is rough and opaque. A lace pattern from the wave phases
+// moves the edge of the shore band and breaks up the whitecaps.
+fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, deep: vec3<f32>, waves: vec4<f32>, shore: vec4<f32>, foam: vec3<f32>) -> vec3<f32> {
     let k = 6.2831855 / max(waves.y * vec3<f32>(1.0, 0.61, 0.37), vec3<f32>(0.001));
     let d0 = vec2<f32>(cos(waves.w), sin(waves.w));
     let d1 = vec2<f32>(cos(waves.w + 0.6), sin(waves.w + 0.6));
@@ -138,12 +160,51 @@ fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, deep: ve
     let phase = k * (along - waves.z * vec3<f32>(1.0, 0.78, 0.61) * time) + vec3<f32>(0.0, 1.3, 4.1);
     let height = dot(waves.x * vec3<f32>(0.5, 0.3, 0.2), sin(phase));
     let trough = clamp(0.5 - 0.5 * height / max(waves.x, 0.0001), 0.0, 1.0);
-    let depth = clamp(scene_depth(world) / max(shore.x, 0.05), 0.0, 1.0);
-    return mix(base, deep, depth * mix(0.7, 1.0, trough));
+    let below = scene_depth(world);
+    let depth = clamp(below / max(shore.x, 0.05), 0.0, 1.0);
+    let water = mix(base, deep, depth * mix(0.7, 1.0, trough));
+    let lace = 0.5 + 0.25 * (sin(phase.x * 5.0 + phase.y * 3.0) + sin(phase.z * 4.0 - phase.x * 2.0));
+    let reach = shore.z * mix(0.5, 1.0, lace);
+    let band = select(0.0, 1.0 - smoothstep(0.35 * reach, reach, below), shore.z > 0.0);
+    let cap = select(0.0, smoothstep(1.0 - shore.w, 1.0 - 0.4 * shore.w, 1.0 - trough) * mix(0.5, 1.0, lace), min(shore.w, waves.x) > 0.0);
+    let white = max(band, cap);
+    return select(water, mix(water, foam, white), white > 0.0);
 }
-fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>, shore: vec2<f32>) -> f32 {
-    let edge = clamp(scene_depth(world) / max(shore.y, 0.0001), 0.0, 1.0);
-    return base * edge * edge * (3.0 - 2.0 * edge);
+fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>, time: f32, waves: vec4<f32>, shore: vec4<f32>) -> f32 {
+    let k = 6.2831855 / max(waves.y * vec3<f32>(1.0, 0.61, 0.37), vec3<f32>(0.001));
+    let d0 = vec2<f32>(cos(waves.w), sin(waves.w));
+    let d1 = vec2<f32>(cos(waves.w + 0.6), sin(waves.w + 0.6));
+    let d2 = vec2<f32>(cos(waves.w - 0.9), sin(waves.w - 0.9));
+    let along = vec3<f32>(dot(d0, world.xz), dot(d1, world.xz), dot(d2, world.xz));
+    let phase = k * (along - waves.z * vec3<f32>(1.0, 0.78, 0.61) * time) + vec3<f32>(0.0, 1.3, 4.1);
+    let height = dot(waves.x * vec3<f32>(0.5, 0.3, 0.2), sin(phase));
+    let trough = clamp(0.5 - 0.5 * height / max(waves.x, 0.0001), 0.0, 1.0);
+    let below = scene_depth(world);
+    let edge = clamp(below / max(shore.y, 0.0001), 0.0, 1.0);
+    let faded = base * edge * edge * (3.0 - 2.0 * edge);
+    let lace = 0.5 + 0.25 * (sin(phase.x * 5.0 + phase.y * 3.0) + sin(phase.z * 4.0 - phase.x * 2.0));
+    let reach = shore.z * mix(0.5, 1.0, lace);
+    let band = select(0.0, 1.0 - smoothstep(0.35 * reach, reach, below), shore.z > 0.0);
+    let cap = select(0.0, smoothstep(1.0 - shore.w, 1.0 - 0.4 * shore.w, 1.0 - trough) * mix(0.5, 1.0, lace), min(shore.w, waves.x) > 0.0);
+    let white = max(band, cap);
+    return select(faded, mix(faded, 1.0, white), white > 0.0);
+}
+fn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>, time: f32, waves: vec4<f32>, shore: vec4<f32>) -> f32 {
+    let k = 6.2831855 / max(waves.y * vec3<f32>(1.0, 0.61, 0.37), vec3<f32>(0.001));
+    let d0 = vec2<f32>(cos(waves.w), sin(waves.w));
+    let d1 = vec2<f32>(cos(waves.w + 0.6), sin(waves.w + 0.6));
+    let d2 = vec2<f32>(cos(waves.w - 0.9), sin(waves.w - 0.9));
+    let along = vec3<f32>(dot(d0, world.xz), dot(d1, world.xz), dot(d2, world.xz));
+    let phase = k * (along - waves.z * vec3<f32>(1.0, 0.78, 0.61) * time) + vec3<f32>(0.0, 1.3, 4.1);
+    let height = dot(waves.x * vec3<f32>(0.5, 0.3, 0.2), sin(phase));
+    let trough = clamp(0.5 - 0.5 * height / max(waves.x, 0.0001), 0.0, 1.0);
+    let below = scene_depth(world);
+    let lace = 0.5 + 0.25 * (sin(phase.x * 5.0 + phase.y * 3.0) + sin(phase.z * 4.0 - phase.x * 2.0));
+    let reach = shore.z * mix(0.5, 1.0, lace);
+    let band = select(0.0, 1.0 - smoothstep(0.35 * reach, reach, below), shore.z > 0.0);
+    let cap = select(0.0, smoothstep(1.0 - shore.w, 1.0 - 0.4 * shore.w, 1.0 - trough) * mix(0.5, 1.0, lace), min(shore.w, waves.x) > 0.0);
+    let white = max(band, cap);
+    return select(base, mix(base, 1.0, white), white > 0.0);
 }
 fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, waves: vec4<f32>) -> vec3<f32> {
     let k = 6.2831855 / max(waves.y * vec3<f32>(1.0, 0.61, 0.37), vec3<f32>(0.001));
@@ -175,6 +236,7 @@ impl Water {
     pub const MAX_BUOYANCY: f32 = 10.0;
     pub const MAX_DRAG: f32 = 20.0;
     pub const DEFAULT_DRAG: f32 = 1.0;
+    pub const MAX_FOAM: f32 = 10.0;
 
     pub fn validate(&self, id: &str) -> Result<(), SceneError> {
         let invalid = |field| SceneError::Invalid(format!("Water {id} has invalid {field}."));
@@ -222,6 +284,15 @@ impl Water {
         if !(0.0..=Self::MAX_DRAG).contains(&self.drag) {
             return Err(invalid("drag"));
         }
+        if !(0.0..=Self::MAX_FOAM).contains(&self.foam) {
+            return Err(invalid("foam"));
+        }
+        if !self.foam_color.iter().all(unit) {
+            return Err(invalid("foam_color"));
+        }
+        if !unit(&self.whitecaps) {
+            return Err(invalid("whitecaps"));
+        }
         Ok(())
     }
 
@@ -244,6 +315,7 @@ impl Water {
     /// travels as a parameter, so changing one does not recompile.
     pub fn material(&self) -> OpaqueMaterial {
         let [r, g, b] = self.deep_color;
+        let [foam_r, foam_g, foam_b] = self.foam_color;
         OpaqueMaterial {
             tint: self.color,
             opacity: self.opacity,
@@ -258,8 +330,9 @@ impl Water {
                 ("waves".to_owned(), self.wave_parameter()),
                 (
                     "shore".to_owned(),
-                    [self.clarity, self.shore_fade, 0.0, 0.0],
+                    [self.clarity, self.shore_fade, self.foam, self.whitecaps],
                 ),
+                ("foam".to_owned(), [foam_r, foam_g, foam_b, 0.0]),
             ]),
             ..OpaqueMaterial::default()
         }
@@ -342,6 +415,9 @@ mod tests {
             direction: 45.0,
             buoyancy: 1.5,
             drag: 3.0,
+            foam: 0.25,
+            foam_color: [0.9, 0.95, 0.5],
+            whitecaps: 0.5,
         };
         water.validate("w").unwrap();
         let wire = serde_json::to_value(&water).unwrap();
@@ -351,11 +427,25 @@ mod tests {
             (wire["buoyancy"].clone(), wire["drag"].clone()),
             (1.5.into(), 3.0.into())
         );
+        assert_eq!(
+            (wire["foam"].clone(), wire["whitecaps"].clone()),
+            (0.25.into(), 0.5.into())
+        );
+        assert_eq!(wire["foam_color"][2].as_f64().unwrap() as f32, 0.5);
         assert_eq!(serde_json::from_value::<Water>(wire).unwrap(), water);
-        // At their defaults the two are left out, so a scene saved
-        // before buoyancy re-saves to the same bytes.
+        // At their defaults these are left out, so a scene saved before
+        // buoyancy or foam re-saves to the same bytes.
         let plain = serde_json::to_value(Water::default()).unwrap();
-        assert!(plain.get("buoyancy").is_none() && plain.get("drag").is_none());
+        for field in ["buoyancy", "drag", "foam", "foam_color", "whitecaps"] {
+            assert!(plain.get(field).is_none(), "{field}");
+        }
+        let saved = r#"{"size":[14.0,14.0],"color":[0.1,0.2,0.3],"deep_color":[0.0,0.1,0.2],"clarity":2.0,"shore_fade":0.3,"opacity":0.5,"smoothness":0.9,"wave_height":0.15,"wave_length":4.0,"wave_speed":1.0,"direction":0.0,"buoyancy":1.0}"#;
+        let reread: Water = serde_json::from_str(saved).unwrap();
+        assert_eq!(
+            (reread.foam, reread.foam_color, reread.whitecaps),
+            (0.0, [1.0; 3], 0.0)
+        );
+        assert_eq!(serde_json::to_string(&reread).unwrap(), saved, "same bytes");
         let empty: Water = serde_json::from_str("{}").unwrap();
         assert_eq!(empty, Water::default());
         assert_eq!((empty.clarity, empty.shore_fade), (2.0, 0.3));
@@ -364,7 +454,7 @@ mod tests {
         let older: Water =
             serde_json::from_str(r#"{"size":[6,6],"color":[0.1,0.2,0.3],"opacity":0.5}"#).unwrap();
         assert_eq!((older.clarity, older.shore_fade), (2.0, 0.3));
-        assert!(serde_json::from_str::<Water>(r#"{"foam":1}"#).is_err());
+        assert!(serde_json::from_str::<Water>(r#"{"spray":1}"#).is_err());
         let reject = |field: &str, change: fn(&mut Water)| {
             let mut water = Water::default();
             change(&mut water);
@@ -395,6 +485,12 @@ mod tests {
         reject("buoyancy", |w| w.buoyancy = f32::NAN);
         reject("drag", |w| w.drag = -1.0);
         reject("drag", |w| w.drag = 21.0);
+        reject("foam", |w| w.foam = -0.1);
+        reject("foam", |w| w.foam = 10.5);
+        reject("foam", |w| w.foam = f32::NAN);
+        reject("foam_color", |w| w.foam_color[0] = 1.2);
+        reject("whitecaps", |w| w.whitecaps = 1.1);
+        reject("whitecaps", |w| w.whitecaps = -0.5);
     }
 
     #[test]
@@ -427,6 +523,17 @@ mod tests {
         assert!((waves[3] - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         assert_eq!(material.shader_parameters["deep"], [0.01, 0.06, 0.12, 0.0]);
         assert_eq!(material.shader_parameters["shore"], [2.0, 0.3, 0.0, 0.0]);
+        assert_eq!(material.shader_parameters["foam"], [1.0, 1.0, 1.0, 0.0]);
+        let foamy = Water {
+            foam: 0.4,
+            foam_color: [0.9, 0.8, 0.7],
+            whitecaps: 0.25,
+            ..Water::default()
+        }
+        .material();
+        assert_eq!(foamy.shader_parameters["shore"], [2.0, 0.3, 0.4, 0.25]);
+        assert_eq!(foamy.shader_parameters["foam"], [0.9, 0.8, 0.7, 0.0]);
+        assert_eq!(foamy.shader_parameters.len(), 4, "the parameter limit");
         let other = Water::default().material();
         assert!(
             Arc::ptr_eq(

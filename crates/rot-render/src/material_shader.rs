@@ -1058,6 +1058,115 @@ mod tests {
     }
 
     #[test]
+    fn every_maths_node_composes_into_a_valid_module_as_float_and_colour() {
+        use rot_scene::MaterialNodeKind as K;
+        let id = |id: &str| Some(id.to_owned());
+        let pair = |a: &str, b: &str| (id(a), id(b));
+        let (a, b) = pair("x", "y");
+        let xy = K::Subtract { a, b };
+        let (a, b) = pair("xy", "zero");
+        let by_zero = K::Divide { a, b };
+        let (a, b) = pair("left", "z");
+        let deep = K::Add { a, b };
+        let (a, b) = pair("dim", "black");
+        let split = K::Divide { a, b };
+        let (a, b) = pair("split", "tint");
+        let cut = K::Subtract { a, b };
+        let (a, b) = pair("held", "tint");
+        let mixed = K::Multiply { a, b };
+        let nodes = [
+            ("u", K::UvU),
+            (
+                "zero",
+                K::Float {
+                    value: 0.0,
+                    parameter: None,
+                },
+            ),
+            (
+                "tint",
+                K::Color {
+                    value: [0.2, 0.6, 1.0],
+                },
+            ),
+            ("black", K::Color { value: [0.0; 3] }),
+            ("x", K::WorldX),
+            ("y", K::WorldY),
+            ("z", K::WorldZ),
+            ("xy", xy),
+            ("by-zero", by_zero),
+            (
+                "wave",
+                K::Sine {
+                    value: id("by-zero"),
+                },
+            ),
+            (
+                "curve",
+                K::Power {
+                    value: id("wave"),
+                    exponent: 2.0,
+                },
+            ),
+            (
+                "band",
+                K::Smoothstep {
+                    value: id("curve"),
+                    edge0: 1.0,
+                    edge1: -1.0,
+                },
+            ),
+            (
+                "kept",
+                K::Clamp {
+                    value: id("band"),
+                    min: 0.1,
+                    max: 0.9,
+                },
+            ),
+            ("left", K::OneMinus { value: id("kept") }),
+            ("deep", deep),
+            ("dim", K::OneMinus { value: id("tint") }),
+            ("split", split),
+            ("cut", cut),
+            (
+                "held",
+                K::Clamp {
+                    value: id("cut"),
+                    min: 0.0,
+                    max: 1.0,
+                },
+            ),
+            ("mixed", mixed),
+            (
+                "out",
+                K::Output {
+                    color: id("mixed"),
+                    emission: None,
+                    roughness: id("deep"),
+                    metallic: id("u"),
+                    opacity: None,
+                },
+            ),
+        ];
+        let graph = rot_scene::MaterialGraph {
+            nodes: nodes
+                .into_iter()
+                .map(|(id, kind)| rot_scene::MaterialNode {
+                    id: id.into(),
+                    position: [0.0; 2],
+                    kind,
+                })
+                .collect(),
+        };
+        let mut material = rot_scene::OpaqueMaterial::default();
+        material.set_material_graph(graph).unwrap();
+        let source = material.surface_shader.clone().unwrap();
+        validate_surface_shader(&source).unwrap();
+        assert_valid_module(&composed(&source).unwrap());
+    }
+
+    #[test]
     fn a_shader_reads_its_own_two_textures_and_reports_what_it_calls() {
         let dissolve = include_str!("../../../examples/content/material-shader/dissolve.wgsl");
         let both = format!(

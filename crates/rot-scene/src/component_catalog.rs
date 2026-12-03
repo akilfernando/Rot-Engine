@@ -362,7 +362,10 @@ pub fn catalog() -> Value {
         "wave_speed": optional("number", water.wave_speed, "0..1000 scene units per second. Waves move with the Play clock."),
         "direction": optional("number", water.direction, "-360..360 degrees the waves travel: 0 is +X, 90 is +Z."),
         "buoyancy": optional("number", water.buoyancy, "0..10. Lifts Dynamic rigid bodies whose centre is over the surface, with the waves: 1 floats any body half submerged, below 0.5 sinks slowly, 0 is off. The Inspector's Add Component starts at 1."),
-        "drag": optional("number", water.drag, "0..20 per second. Slows the speed and spin of bodies in the water so they settle.")
+        "drag": optional("number", water.drag, "0..20 per second. Slows the speed and spin of bodies in the water so they settle."),
+        "foam": optional("number", water.foam, "0..10 metres of depth the foam line covers where the water meets the ground and around anything standing in it; 0 is none. The Inspector's Add Component starts at 0.15."),
+        "foam_color": optional("RGB", water.foam_color, "Colour of the shore foam and whitecaps, linear 0..1."),
+        "whitecaps": optional("number", water.whitecaps, "0..1, the top fraction of each wave's rise that foams; 0 is none, 0.3 caps the tallest crests.")
     });
     catalog["particle_system"] = json!({
         "duration": optional("number", particle.duration, "0.001..1000000 seconds"),
@@ -562,6 +565,9 @@ mod tests {
                 direction: 45.0,
                 buoyancy: 1.0,
                 drag: 2.0,
+                foam: 0.2,
+                foam_color: [0.9, 0.95, 1.0],
+                whitecaps: 0.3,
             }),
             Component::UiButton(Default::default()),
             Component::UiSlider(Default::default()),

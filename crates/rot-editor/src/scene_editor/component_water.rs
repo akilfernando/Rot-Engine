@@ -69,6 +69,21 @@ pub(in crate::scene_editor) fn fields(ui: &mut egui::Ui, value: &mut Water, lega
     );
     number(
         ui,
+        Text::WaterFoam,
+        &mut value.foam,
+        0.01,
+        0.0..=Water::MAX_FOAM,
+    );
+    color(ui, Text::WaterFoamColor, &mut value.foam_color);
+    number(
+        ui,
+        Text::WaterWhitecaps,
+        &mut value.whitecaps,
+        0.01,
+        0.0..=1.0,
+    );
+    number(
+        ui,
         Text::WaterBuoyancy,
         &mut value.buoyancy,
         0.01,
@@ -201,6 +216,7 @@ mod tests {
         assert_eq!(stored(&editor).unwrap().size, [20.0, 20.0]);
         assert_eq!(stored(&editor).unwrap().buoyancy, 1.0, "floats bodies");
         assert_eq!(stored(&editor).unwrap().drag, 1.0);
+        assert_eq!(stored(&editor).unwrap().foam, 0.15, "a foam line");
         editor.command(Action::Undo);
         assert_eq!(editor.session.scene(), &before, "one Undo step");
     }
@@ -250,7 +266,8 @@ mod tests {
             "replace",
             "pond-water",
             json!({"wave_height":0.4, "direction":90.0, "opacity":0.5,
-                   "clarity":5.0, "shore_fade":0.0, "buoyancy":0.8, "drag":2.5}),
+                   "clarity":5.0, "shore_fade":0.0, "buoyancy":0.8, "drag":2.5,
+                   "foam":0.3, "foam_color":[0.9, 0.95, 0.8], "whitecaps":0.4}),
         );
         assert_eq!(changed["ok"], true, "{changed}");
         let inspected = editor.ai_command(
@@ -265,6 +282,18 @@ mod tests {
         assert_eq!(component["shore_fade"].as_f64().unwrap() as f32, 0.0);
         assert_eq!(component["buoyancy"].as_f64().unwrap() as f32, 0.8);
         assert_eq!(component["drag"].as_f64().unwrap() as f32, 2.5);
+        assert_eq!(component["foam"].as_f64().unwrap() as f32, 0.3);
+        assert_eq!(component["foam_color"][1].as_f64().unwrap() as f32, 0.95);
+        assert_eq!(component["whitecaps"].as_f64().unwrap() as f32, 0.4);
+        let stored_foam = stored(&editor).unwrap();
+        assert_eq!(
+            (
+                stored_foam.foam,
+                stored_foam.foam_color,
+                stored_foam.whitecaps
+            ),
+            (0.3, [0.9, 0.95, 0.8], 0.4)
+        );
         let revision = editor.session.revision();
         for invalid in [
             json!({"opacity":2.0}),
@@ -273,6 +302,9 @@ mod tests {
             json!({"shore_fade":20.0}),
             json!({"buoyancy":11.0}),
             json!({"drag":-1.0}),
+            json!({"foam":11.0}),
+            json!({"foam_color":[1.5, 1.0, 1.0]}),
+            json!({"whitecaps":2.0}),
         ] {
             let refused = edit(&mut editor, "replace", "pond-water", invalid);
             assert_eq!(refused["ok"], false, "{refused}");

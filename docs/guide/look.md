@@ -126,6 +126,22 @@ Under **Shader Parameters**, change the material’s `speed` from 1 to −1
 to reverse the stripes. Materials can share the same graph with different
 parameter values. Graphs render in Surface HDR.
 
+### Pulse and fade
+
+**Add Node…** groups nodes under **Sources**, **Maths** and **Texture**.
+For a glow that pulses once a second, connect **Time** to **Sine**. Sine
+counts in turns, so 1 is a full cycle, and it runs from −1 to 1. Multiply
+the result by a **Float** of 0.5 and add 0.5 to get 0 to 1, then use it
+as the **Weight** of a **Mix** from black to a bright **Color** and
+connect that to **Output** **Emission**. To fade the surface with height,
+connect **World Y** (metres) to **Smoothstep** with **Edge 0** at the
+height where it starts and **Edge 1** where it ends, and pass that through
+**One Minus**. Swap the edges to reverse it. **Clamp** limits a value to
+**Min** and **Max**, **Power** shapes a curve by its **Exponent**, and
+**Divide** gives 0 where it would divide by 0. Add, Subtract, Multiply,
+Divide, One Minus and Clamp work on two Floats or two Colors; their
+inputs read **Float or Color** until one is connected.
+
 To scroll a texture, add **Sample Texture**. In its settings, **Slot**
 chooses the material's **Texture A** or **Texture B**. **Channel**
 chooses **RGB** for a Color, or **R**, **G**, **B** or **A** for one Float.
@@ -273,14 +289,20 @@ sheet with moving ripples, lit by the sun, reflecting the sky and see-through.
 4. The waves move with the seconds of Play. To see them move in the Scene
    view, tick **Animate Materials** in the view's **View Presets** menu.
    They show with the **Surface HDR** display; Legacy SDR draws flat water.
-5. **Buoyancy** floats Dynamic Rigid Bodies whose centre is over the
+5. **Foam** is how many metres of depth the pale foam line covers where
+   the water meets the ground and around anything standing in it; its
+   edge shimmers with the waves. **Whitecaps** foams the top of the
+   tallest waves: 0 is none, 0.3 caps the highest crests, 1 the whole
+   rise. Both take **Foam Color**. Water you add in the editor starts at
+   Foam 0.15; 0 turns the line off.
+6. **Buoyancy** floats Dynamic Rigid Bodies whose centre is over the
    surface, with no script: drop a crate in and it bobs on the waves. At
    1 any body floats half submerged, whatever its Mass; higher values
    float it higher, and below 0.5 it sinks slowly. **Drag** slows the
    speed and spin of bodies in the water so they settle. Water you add in
    the editor starts at Buoyancy 1; 0 turns floating off. The terrain
    sample's crate floats this way.
-6. To move an object on the waves yourself, give it a script that sets
+7. To move an object on the waves yourself, give it a script that sets
    its height from `Water:height_at(x, z)` each tick; it follows the same
    waves the surface draws. The
    [buoy](../../examples/content/terrain/Assets/buoy.lua) in the terrain

@@ -71,6 +71,16 @@ impl UserData for WaterHandle {
         fields.add_field_method_get("direction", |lua, handle| {
             Self::field(lua, handle, |water| water.direction)
         });
+        fields.add_field_method_get("foam", |lua, handle| {
+            Self::field(lua, handle, |water| water.foam)
+        });
+        fields.add_field_method_get("foam_color", |lua, handle| {
+            let rgb = Self::field(lua, handle, |water| water.foam_color)?;
+            lua.create_sequence_from(rgb.map(f64::from))
+        });
+        fields.add_field_method_get("whitecaps", |lua, handle| {
+            Self::field(lua, handle, |water| water.whitecaps)
+        });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {

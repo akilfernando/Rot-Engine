@@ -90,6 +90,16 @@ fn graph_schema() -> Value {
         super::object_schema(fields, vec!["type"])
     };
     let value = json!({"type":"number"});
+    // A node with one Float input and required number fields.
+    let fielded = |name, fields: &[(&str, &str)]| {
+        let mut shape = json!({"type":{"const":name},"value":input.clone()});
+        let mut required = vec!["type"];
+        for &(field, description) in fields {
+            shape[field] = json!({"type":"number","description":description});
+            required.push(field);
+        }
+        super::object_schema(shape, required)
+    };
     let node = super::object_schema(
         json!({
             "id":id_schema(false),"position":position,"kind":{"oneOf":[
@@ -104,7 +114,13 @@ fn graph_schema() -> Value {
                     "value":{"type":"array","minItems":3,"maxItems":3,"items":value,
                         "description":"Linear red, green and blue channels."}
                 }),vec!["type","value"]),
-                kind("add", &["a","b"]),kind("multiply", &["a","b"]),kind("fract", &["value"]),
+                kind("world_x", &[]),kind("world_y", &[]),kind("world_z", &[]),
+                kind("add", &["a","b"]),kind("subtract", &["a","b"]),
+                kind("multiply", &["a","b"]),kind("divide", &["a","b"]),
+                kind("one_minus", &["value"]),kind("fract", &["value"]),kind("sine", &["value"]),
+                fielded("power", &[("exponent", "Above 0. A negative value is read as 0.")]),
+                fielded("clamp", &[("min", "Lowest result; not above max."), ("max", "Highest result.")]),
+                fielded("smoothstep", &[("edge0", "Where the result is 0."), ("edge1", "Where the result is 1; differs from edge0, and below it fades out.")]),
                 kind("step", &["edge","value"]),kind("mix", &["a","b","weight"]),
                 kind("output", &["color","emission","roughness","metallic","opacity"]),
                 super::object_schema(json!({
@@ -122,7 +138,7 @@ fn graph_schema() -> Value {
         vec!["nodes"],
     );
     graph["type"] = json!(["object", "null"]);
-    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Multiply, Fract, Step and Mix weight take Float. Mix A/B and Output color and emission take Color; Output roughness, metallic and opacity take Float. Output color is required; an omitted emission, roughness, metallic or opacity keeps the material's own value, and opacity applies to alpha_mode blend only. sample_texture reads shader_textures slot a (texture_a) or b; channel color is a Color, r/g/b/a a Float; unconnected u/v use the mesh UV. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
+    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Subtract, Multiply, Divide, One Minus and Clamp take two Floats or two Colors and output the same type; Divide by 0 gives 0. Fract, Sine (in turns: 1 is a full cycle, result -1..1), Power, Smoothstep, Step and Mix weight take Float. world_x/y/z output the world position in metres; time is seconds of Play. Mix A/B and Output color and emission take Color; Output roughness, metallic and opacity take Float. Output color is required; an omitted emission, roughness, metallic or opacity keeps the material's own value, and opacity applies to alpha_mode blend only. sample_texture reads shader_textures slot a (texture_a) or b; channel color is a Color, r/g/b/a a Float; unconnected u/v use the mesh UV. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
     graph
 }
 
@@ -479,7 +495,32 @@ mod tests {
         let kinds = nodes["items"]["properties"]["kind"]["oneOf"]
             .as_array()
             .unwrap();
-        assert_eq!(kinds.len(), 13);
+        // The 13 earlier kinds and ten maths and world-position kinds.
+        assert_eq!(kinds.len(), 23);
+        let kind = |name: &str| {
+            kinds
+                .iter()
+                .find(|kind| kind["properties"]["type"]["const"] == name)
+                .unwrap_or_else(|| panic!("{name} is listed"))
+        };
+        assert_eq!(kind("clamp")["required"], json!(["type", "min", "max"]));
+        assert_eq!(
+            kind("smoothstep")["required"],
+            json!(["type", "edge0", "edge1"])
+        );
+        assert_eq!(kind("power")["required"], json!(["type", "exponent"]));
+        assert_eq!(
+            kind("divide")["properties"]["b"]["type"],
+            json!(["string", "null"])
+        );
+        assert_eq!(kind("world_y")["required"], json!(["type"]));
+        for name in ["subtract", "one_minus", "sine", "world_x", "world_z"] {
+            assert_eq!(kind(name)["additionalProperties"], false, "{name}");
+        }
+        assert!(graph["description"]
+            .as_str()
+            .unwrap()
+            .contains("Divide by 0 gives 0"));
         let sample = kinds
             .iter()
             .find(|kind| kind["properties"]["type"]["const"] == "sample_texture")
@@ -534,6 +575,29 @@ mod tests {
             *malformed.pointer_mut(pointer).unwrap() = value;
             fields["material_graph"] = malformed;
             assert!(!valid_material(&fields), "{pointer}");
+        }
+        let pulse = json!({"nodes":[
+            {"id":"time","position":[0,0],"kind":{"type":"time"}},
+            {"id":"wave","position":[0,0],"kind":{"type":"sine","value":"time"}},
+            {"id":"soft","position":[0,0],"kind":{"type":"smoothstep","value":"wave","edge0":-1,"edge1":1}},
+            {"id":"base","position":[0,0],"kind":{"type":"base_color"}},
+            {"id":"output","position":[250,0],"kind":{"type":"output","color":"base","roughness":"soft"}}
+        ]});
+        fields["material_graph"] = pulse.clone();
+        assert!(valid_material(&fields));
+        // A missing field, a field Sine does not have, an unknown kind.
+        let mut missing = pulse.clone();
+        missing["nodes"][2]["kind"]
+            .as_object_mut()
+            .unwrap()
+            .remove("edge1");
+        let mut extra = pulse.clone();
+        extra["nodes"][1]["kind"]["exponent"] = json!(2);
+        let mut unknown = pulse.clone();
+        unknown["nodes"][0]["kind"]["type"] = json!("world_w");
+        for malformed in [missing, extra, unknown] {
+            fields["material_graph"] = malformed.clone();
+            assert!(!valid_material(&fields), "{malformed}");
         }
         let output = kinds
             .iter()
