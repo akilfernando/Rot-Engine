@@ -1,6 +1,6 @@
 -- Tools → Scatter Copies…: place copies of the selection in a ring
 -- around it, turned to face along the ring. The dialog asks how many and
--- how far out. One Undo removes them all.
+-- how far out. Ctrl+Alt+S opens the same dialog. One Undo removes them all.
 
 local MAX_SELECTED = 12
 local MAX_COUNT = 50 -- 50 copies of 12 objects is 600 moves in one call
@@ -30,6 +30,9 @@ return {
     -- Fields of the dialog, with their defaults. The values are remembered
     -- until the editor closes.
     arguments = { count = 20, radius = 4 },
+    -- Keys that choose the command, as Tools does. A built-in shortcut on
+    -- the same keys wins.
+    shortcut = "Ctrl+Alt+S",
     run = function(editor, args)
         local count = math.floor(args.count)
         if count < 1 or count > MAX_COUNT then

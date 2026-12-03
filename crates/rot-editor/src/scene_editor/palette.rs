@@ -100,6 +100,7 @@ impl Palette {
         ctx: &egui::Context,
         workspace: &Workspace,
         tools: &[String],
+        tool_shortcuts: &[String],
         tools_enabled: bool,
         available: impl Fn(Action) -> bool,
         enabled: impl Fn(Action) -> bool,
@@ -166,9 +167,13 @@ impl Palette {
                                                 palette_label(action),
                                                 workspace.shortcut_hint(action),
                                             ),
-                                            Run::Tool(tool) => {
-                                                (tool_label(&tools[tool]), String::new())
-                                            }
+                                            Run::Tool(tool) => (
+                                                tool_label(&tools[tool]),
+                                                tool_shortcuts
+                                                    .get(tool)
+                                                    .cloned()
+                                                    .unwrap_or_default(),
+                                            ),
                                         };
                                         let row = ui.add_enabled(
                                             enabled(*run),
