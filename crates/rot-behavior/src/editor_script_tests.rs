@@ -570,3 +570,41 @@ fn a_long_report_is_cut_to_its_limits_and_the_run_continues() {
     // The run went on past the limit.
     assert_eq!(host.calls.len(), 1);
 }
+
+#[test]
+fn a_shortcut_declaration_reads_back_its_canonical_text_and_a_bad_one_only_warns() {
+    let declare = |shortcut: &str| {
+        inspect_editor_script(
+            "Editor/scatter.lua",
+            &format!(
+                r#"return {{ name = "Scatter", shortcut = {shortcut}, run = function() end }}"#
+            ),
+        )
+        .unwrap()
+    };
+    let declaration = declare(r#""shift+ctrl+g""#);
+    let shortcut = declaration.shortcut.unwrap();
+    assert_eq!(shortcut.to_string(), "Ctrl+Shift+G");
+    assert!(declaration.warnings.is_empty());
+    // The canonical text declares the same keys.
+    assert_eq!(declare(&format!("\"{shortcut}\"")).shortcut, Some(shortcut));
+    // No shortcut is the default.
+    let plain = inspect_editor_script(
+        "Editor/plain.lua",
+        r#"return { name = "Plain", run = function() end }"#,
+    )
+    .unwrap();
+    assert_eq!((plain.shortcut, plain.warnings.len()), (None, 0));
+    // A bare key, Shift alone or a non-text value is ignored with a warning;
+    // the script still loads.
+    for bad in [r#""G""#, r#""Shift+G""#, "5", "{}"] {
+        let declaration = declare(bad);
+        assert_eq!(declaration.name, "Scatter");
+        assert_eq!(declaration.shortcut, None, "{bad}");
+        assert_eq!(declaration.warnings.len(), 1, "{bad}");
+        assert!(
+            declaration.warnings[0].starts_with("shortcut needs"),
+            "{bad}"
+        );
+    }
+}
