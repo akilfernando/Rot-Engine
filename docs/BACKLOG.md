@@ -69,6 +69,7 @@ All former Codex lanes are open to Claude.
 | --- | --- | --- |
 | [P5B-98](briefs/P5B-98.md) | Networked games stay connected while paused | in progress — Opus helper, 2026-12-03 |
 | [P5B-99](briefs/P5B-99.md) | Graph maths nodes and world position | in progress — Opus helper, 2026-12-03 |
+| [P5B-100](briefs/P5B-100.md) | Water foam at the shore and on crests | in progress — Opus helper, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
