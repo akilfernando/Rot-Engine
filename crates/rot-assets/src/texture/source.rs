@@ -261,24 +261,46 @@ pub(super) fn downsample_hdr(source: &TextureMip) -> TextureMip {
     let height = (source.height / 2).max(1);
     let mut bytes = Vec::with_capacity(width as usize * height as usize * 8);
     for y in 0..height {
-        let y0 = y as f32 * source.height as f32 / height as f32;
-        let y1 = (y + 1) as f32 * source.height as f32 / height as f32;
+        let y0 = f64::from(y) * f64::from(source.height) / f64::from(height);
+        let y1 = if y + 1 == height {
+            f64::from(source.height)
+        } else {
+            f64::from(y + 1) * f64::from(source.height) / f64::from(height)
+        };
+        let sy_start = (y0.floor() as u32).min(source.height - 1);
+        let sy_end = (y1.ceil() as u32).min(source.height);
         for x in 0..width {
-            let x0 = x as f32 * source.width as f32 / width as f32;
-            let x1 = (x + 1) as f32 * source.width as f32 / width as f32;
-            let mut sum = [0.0; 3];
-            for sy in y0.floor() as u32..y1.ceil() as u32 {
-                for sx in x0.floor() as u32..x1.ceil() as u32 {
-                    let weight = (y1.min((sy + 1) as f32) - y0.max(sy as f32))
-                        * (x1.min((sx + 1) as f32) - x0.max(sx as f32));
+            let x0 = f64::from(x) * f64::from(source.width) / f64::from(width);
+            let x1 = if x + 1 == width {
+                f64::from(source.width)
+            } else {
+                f64::from(x + 1) * f64::from(source.width) / f64::from(width)
+            };
+            let sx_start = (x0.floor() as u32).min(source.width - 1);
+            let sx_end = (x1.ceil() as u32).min(source.width);
+            let mut sum = [0.0_f64; 3];
+            let mut total_weight = 0.0_f64;
+            for sy in sy_start..sy_end {
+                let wy = (y1.min(f64::from(sy + 1)) - y0.max(f64::from(sy))).max(0.0);
+                for sx in sx_start..sx_end {
+                    let wx = (x1.min(f64::from(sx + 1)) - x0.max(f64::from(sx))).max(0.0);
+                    let weight = wy * wx;
+                    if weight == 0.0 {
+                        continue;
+                    }
+                    total_weight += weight;
                     let i = (sy as usize * source.width as usize + sx as usize) * 8;
                     for (sum, channel) in sum.iter_mut().zip(hdr_rgb(&source.bytes[i..i + 8])) {
-                        *sum += channel * weight;
+                        *sum += f64::from(channel) * weight;
                     }
                 }
             }
-            let area = (x1 - x0) * (y1 - y0);
-            append_hdr(&mut bytes, sum.map(|sum| sum / area));
+            let denom = if total_weight > 0.0 {
+                total_weight
+            } else {
+                (x1 - x0) * (y1 - y0)
+            };
+            append_hdr(&mut bytes, sum.map(|sum| (sum / denom) as f32));
         }
     }
     TextureMip {
@@ -589,6 +611,115 @@ mod tests {
         assert_eq!(
             hdr_rgb(&store.texture("small").unwrap().mips[0].bytes),
             [4., 0., 0.]
+        );
+    }
+
+    #[test]
+    fn hdr_mip_downsample_odd_and_narrow_edges_stay_in_bounds_and_accurate() {
+        // 5795 is the smallest valid odd dimension <= MAX_TEXTURE_EDGE where
+        // f32 `(width - 1 + 1) * source / width` rounds above `source`
+        // (2897.0f32 * 5795.0f32 / 2897.0f32 = 5795.0005), causing an OOB panic
+        // on the last column or row without clamping / f64 endpoints.
+        let make_mip = |width: u32, height: u32, pixel_fn: &dyn Fn(u32, u32) -> [f32; 3]| {
+            let mut bytes = Vec::with_capacity(width as usize * height as usize * 8);
+            for y in 0..height {
+                for x in 0..width {
+                    append_hdr(&mut bytes, pixel_fn(x, y));
+                }
+            }
+            TextureMip {
+                width,
+                height,
+                bytes,
+            }
+        };
+
+        // 5795 x 1 (wide skinny) and 1 x 5795 (tall skinny), full mip chain to 1x1,
+        // with distinct radiance on the last pixel so final-edge weighting is verified.
+        for (w, h) in [(5795_u32, 1_u32), (1_u32, 5795_u32), (5795_u32, 3_u32)] {
+            let mut mip = make_mip(w, h, &|x, y| {
+                if (w > 1 && x + 1 == w) || (h > 1 && y + 1 == h) {
+                    [8.0, 4.0, 2.0]
+                } else {
+                    [2.0, 1.0, 0.5]
+                }
+            });
+            // Check exact first-level final pixel weight on the 5795 axis.
+            let next = downsample_hdr(&mip);
+            assert_eq!(next.width, (w / 2).max(1));
+            assert_eq!(next.height, (h / 2).max(1));
+            let last_idx =
+                ((next.height - 1) as usize * next.width as usize + (next.width - 1) as usize) * 8;
+            let last_rgb = hdr_rgb(&next.bytes[last_idx..last_idx + 8]);
+            if w == 5795 && h == 1 {
+                // Span for x=2896 is [5792.999655, 5795.0]: pixel 5794 (last) has
+                // weight 1.0, pixel 5793 has weight 1.0, pixel 5792 has ~0.000345.
+                // Expected R ~= (1.0 * 8.0 + 1.000345 * 2.0) / 2.000345 ~= 4.9995.
+                assert!((last_rgb[0] - 5.0).abs() < 0.02, "{last_rgb:?}");
+                assert!((last_rgb[1] - 2.5).abs() < 0.02, "{last_rgb:?}");
+                assert!((last_rgb[2] - 1.25).abs() < 0.02, "{last_rgb:?}");
+            } else if w == 1 && h == 5795 {
+                assert!((last_rgb[0] - 5.0).abs() < 0.02, "{last_rgb:?}");
+                assert!((last_rgb[1] - 2.5).abs() < 0.02, "{last_rgb:?}");
+                assert!((last_rgb[2] - 1.25).abs() < 0.02, "{last_rgb:?}");
+            } else {
+                // 5795 x 3 -> 2897 x 1: rows 0, 1 have edge at x=5794 ([8,4,2]) and
+                // non-edge ([2,1,0.5]); row 2 is all [8,4,2]. Average of the 3 rows
+                // at the final column is (5.0 + 5.0 + 8.0) / 3 = 6.0.
+                assert!((last_rgb[0] - 6.0).abs() < 0.03, "{last_rgb:?}");
+                assert!((last_rgb[1] - 3.0).abs() < 0.03, "{last_rgb:?}");
+                assert!((last_rgb[2] - 1.5).abs() < 0.03, "{last_rgb:?}");
+            }
+            // Walk the entire mip chain down to 1x1; uniform regions must stay finite and bounded.
+            mip = next;
+            while mip.width > 1 || mip.height > 1 {
+                mip = downsample_hdr(&mip);
+                let tail =
+                    ((mip.height - 1) as usize * mip.width as usize + (mip.width - 1) as usize) * 8;
+                let rgb = hdr_rgb(&mip.bytes[tail..tail + 8]);
+                assert!(
+                    rgb.iter().all(|v| v.is_finite() && *v >= 0.5 && *v <= 8.0),
+                    "{}x{}: {rgb:?}",
+                    mip.width,
+                    mip.height
+                );
+            }
+        }
+
+        // Small odd 5x3 texture with exact analytic check of the final row & column.
+        let small = make_mip(5, 3, &|x, y| {
+            [
+                (x + 1) as f32,
+                (y + 1) as f32 * 2.0,
+                if x == 4 && y == 2 { 10.0 } else { 0.0 },
+            ]
+        });
+        let level1 = downsample_hdr(&small);
+        assert_eq!((level1.width, level1.height), (2, 1));
+        // x=1 spans [2.5, 5.0]: weights 0.5 for x=2 (3.0), 1.0 for x=3 (4.0), 1.0 for x=4 (5.0) -> mean 4.2.
+        // y=0 spans [0.0, 3.0]: weights 1.0 for y=0 (2.0), y=1 (4.0), y=2 (6.0) -> mean 4.0.
+        // B channel: only (4, 2) has 10.0 with weight 1.0*1.0 over area 2.5*3.0=7.5 -> 10/7.5 = 4/3.
+        let right = hdr_rgb(&level1.bytes[8..16]);
+        assert!((right[0] - 4.2).abs() < 0.01, "{right:?}");
+        assert!((right[1] - 4.0).abs() < 0.01, "{right:?}");
+        assert!((right[2] - (10.0 / 7.5)).abs() < 0.01, "{right:?}");
+
+        // End-to-end Radiance HDR decode of a 5795x1 image builds all 13 mips cleanly.
+        let mut inputs = vec![[128, 64, 32, 130]; 5795];
+        inputs[5794] = [128, 128, 128, 132];
+        let decoded = decode_texture_source(
+            TextureSourceFormat::Hdr,
+            &hdr(5795, 1, &inputs),
+            TextureRole::BaseColor,
+        )
+        .expect("5795x1 HDR decodes cleanly");
+        assert_eq!(decoded.mips.len(), 13);
+        assert_eq!(
+            (
+                decoded.mips.last().unwrap().width,
+                decoded.mips.last().unwrap().height
+            ),
+            (1, 1)
         );
     }
 }

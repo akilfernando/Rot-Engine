@@ -98,7 +98,7 @@ Take these in order as lanes free up. [Approved scope](decisions/2026-12-03-audi
 
 ### Correctness repairs — Antigravity
 
-- HDR mip downsampling (`downsample_hdr`): in progress — Antigravity, 2026-12-03
+- MSAA selection (`target_mode` / `HdrSampleCounts`): in progress — Antigravity, 2026-12-03
 
 ### Phase 5A — Ship and scale
 
