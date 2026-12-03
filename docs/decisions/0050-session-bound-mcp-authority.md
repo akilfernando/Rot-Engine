@@ -1,5 +1,7 @@
 # 0050 — Session-bound MCP authority and owned retirement
 
+*Status 2026-12-03 (agent note): history. [Trust AI apps once](2026-11-17-trust-ai-apps-once.md) replaced per-adapter approval, and [independent sessions](2026-11-30-independent-ai-sessions.md) extends it.*
+
 2026-11-14. **Accepted product decisions; bounded CP1 parent-accepted after actual Astra review; CP2 authorized with early registration safety gate.** Supersedes the planning-only restriction in the [E2a proposal](../plans/E2A-HERMES-LIFECYCLE-PROPOSAL.md), not its sequential acceptance gates.
 
 ## User decisions

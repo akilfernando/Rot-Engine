@@ -403,6 +403,9 @@ impl PlayerApp {
         candidate.save_store.clone_from(&self.save_store);
         candidate.net = self.net.as_ref().map(rot_app::NetDriver::restarted);
         candidate.catalog = self.catalog.clone();
+        // A later Reset rebuilds the session from this table and the saved
+        // language; without it every localized key would resolve to nothing.
+        candidate.string_table = self.string_table.clone();
         candidate.asynchronous_start = self.asynchronous_start;
         candidate.start_transition = self.start_transition.clone();
         candidate.host_running = self.host_running;
@@ -1779,23 +1782,18 @@ mod tests {
         assert_eq!(shown(&runtime), ("Who is there?".into(), String::new()));
     }
 
-    #[test]
-    fn localization_sample_switches_its_menu_between_two_languages() {
-        use rot_scene::game_ui::{UiElement, UiInput};
+    /// The checked-in localization menu, its script baked from a copy of its
+    /// assets under `project`.
+    fn localization_menu(project: &std::path::Path) -> ComponentScene {
         use std::{fs, path::Path};
         let example =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/localization");
-        let temp = tempfile::tempdir().unwrap();
-        fs::create_dir(temp.path().join("Assets")).unwrap();
+        fs::create_dir(project.join("Assets")).unwrap();
         for entry in fs::read_dir(example.join("Assets")).unwrap() {
             let entry = entry.unwrap();
-            fs::copy(
-                entry.path(),
-                temp.path().join("Assets").join(entry.file_name()),
-            )
-            .unwrap();
+            fs::copy(entry.path(), project.join("Assets").join(entry.file_name())).unwrap();
         }
-        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+        let (assets, issues) = rot_assets::AssetStore::open_project(project).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
         let mut scene =
             ComponentScene::read_json(fs::File::open(example.join("menu.scene.json")).unwrap())
@@ -1814,6 +1812,60 @@ mod tests {
             })
             .collect();
         scene.bake_script_assets(sources).unwrap();
+        scene
+    }
+
+    fn localization_strings() -> Arc<rot_scene::localization::StringTable> {
+        let csv = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples/content/localization/strings.csv"),
+        )
+        .unwrap();
+        Arc::new(rot_scene::localization::StringTable::parse_bytes(&csv).unwrap())
+    }
+
+    /// The localization menu's title, Play, Quit and the toggle's label, as
+    /// the Canvas paints them.
+    fn localization_shown(runtime: &rot_app::Runtime<PlayerApp>) -> Vec<String> {
+        use rot_scene::game_ui::UiElement;
+        let game = runtime.app().runtime.as_ref().unwrap();
+        let ui = game.draw_frame().ui().unwrap();
+        ["title-text", "play-text", "quit-text", "french-label-text"]
+            .into_iter()
+            .map(|wanted| {
+                ui.plan
+                    .layers
+                    .iter()
+                    .flat_map(|layer| &layer.rows)
+                    .flat_map(|row| &row.elements)
+                    .find_map(|element| match element {
+                        UiElement::Text { id, value } if id == wanted => {
+                            Some(ui.text(id, value).to_owned())
+                        }
+                        _ => None,
+                    })
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    fn choose_french(runtime: &mut rot_app::Runtime<PlayerApp>, on: bool) {
+        runtime
+            .app_mut()
+            .dispatch_game_ui(
+                rot_scene::game_ui::UiInput::ValueChanged(
+                    "french".into(),
+                    if on { 1.0 } else { 0.0 },
+                ),
+                Default::default(),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn localization_sample_switches_its_menu_between_two_languages() {
+        let temp = tempfile::tempdir().unwrap();
+        let scene = localization_menu(temp.path());
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
         let mut app = PlayerApp::from_component_scene(
             "Menu".into(),
@@ -1824,52 +1876,90 @@ mod tests {
         )
         .unwrap();
         // The strings come from the file; no script registers a language.
-        let csv = fs::read(example.join("strings.csv")).unwrap();
-        app.set_string_table(std::sync::Arc::new(
-            rot_scene::localization::StringTable::parse_bytes(&csv).unwrap(),
-        ));
+        app.set_string_table(localization_strings());
         let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
         runtime.reset().unwrap();
-        // The title, Play, Quit and the toggle's label, as the Canvas paints them.
-        let shown = |runtime: &rot_app::Runtime<PlayerApp>| -> Vec<String> {
-            let game = runtime.app().runtime.as_ref().unwrap();
-            let ui = game.draw_frame().ui().unwrap();
-            ["title-text", "play-text", "quit-text", "french-label-text"]
-                .into_iter()
-                .map(|wanted| {
-                    ui.plan
-                        .layers
-                        .iter()
-                        .flat_map(|layer| &layer.rows)
-                        .flat_map(|row| &row.elements)
-                        .find_map(|element| match element {
-                            UiElement::Text { id, value } if id == wanted => {
-                                Some(ui.text(id, value).to_owned())
-                            }
-                            _ => None,
-                        })
-                        .unwrap()
-                })
-                .collect()
-        };
-        assert_eq!(shown(&runtime), ["Rot Yard", "Play", "Quit", "French"]);
-        let send = |runtime: &mut rot_app::Runtime<PlayerApp>, value: f32| {
-            runtime
-                .app_mut()
-                .dispatch_game_ui(
-                    UiInput::ValueChanged("french".into(), value),
-                    Default::default(),
-                )
-                .unwrap();
-        };
-        // Ticking the toggle shows French at once; the title has no key.
-        send(&mut runtime, 1.0);
         assert_eq!(
-            shown(&runtime),
+            localization_shown(&runtime),
+            ["Rot Yard", "Play", "Quit", "French"]
+        );
+        // Ticking the toggle shows French at once; the title has no key.
+        choose_french(&mut runtime, true);
+        assert_eq!(
+            localization_shown(&runtime),
             ["Rot Yard", "Jouer", "Quitter", "Français"]
         );
-        send(&mut runtime, 0.0);
-        assert_eq!(shown(&runtime), ["Rot Yard", "Play", "Quit", "French"]);
+        choose_french(&mut runtime, false);
+        assert_eq!(
+            localization_shown(&runtime),
+            ["Rot Yard", "Play", "Quit", "French"]
+        );
+    }
+
+    #[test]
+    fn localization_survives_a_scene_load_and_a_later_reset() {
+        use serde_json::json;
+        use std::fs;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let menu = localization_menu(&root);
+        // A second packaged scene: the same menu under its own identity.
+        let mut second = menu.clone();
+        second.id = "localization-second".into();
+        let second_dir = root.join("scenes/1");
+        fs::create_dir_all(&second_dir).unwrap();
+        second.save_new(second_dir.join("scene.json")).unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        fs::write(
+            second_dir.join("app.json"),
+            serde_json::to_vec(&json!({
+                "format": "rot-application", "version": 5, "title": "Second",
+                "scene": "scene.json", "meshes": {}, "texture_roles": {},
+                "tick_nanos": dt.as_nanos() as u64,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let catalog = SceneCatalog::new(vec![
+            BuildScene {
+                scene_id: menu.id.clone(),
+                file: "menu.scene.json".into(),
+                manifest: "app.json".into(),
+            },
+            BuildScene {
+                scene_id: "localization-second".into(),
+                file: "second.scene.json".into(),
+                manifest: "scenes/1/app.json".into(),
+            },
+        ])
+        .unwrap();
+        let mut app = PlayerApp::from_component_scene(
+            "Menu".into(),
+            Box::new(menu),
+            MeshMap::new(),
+            TextureMap::new(),
+            dt,
+        )
+        .unwrap();
+        app.set_catalog(ResourceRoot::new(&root).unwrap(), catalog);
+        app.set_save_store(SaveStore::for_game(&root.join("data"), "Localization").unwrap());
+        app.set_string_table(localization_strings());
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        choose_french(&mut runtime, true);
+        let french = ["Rot Yard", "Jouer", "Quitter", "Français"];
+        assert_eq!(localization_shown(&runtime), french);
+
+        runtime.app_mut().queued_load = Some("second.scene.json".into());
+        runtime.step().unwrap();
+        assert_eq!(runtime.app().scene_id(), "localization-second");
+        assert_eq!(localization_shown(&runtime), french);
+
+        // Reset restarts the current scene from the packaged strings and the
+        // saved language choice.
+        runtime.reset().unwrap();
+        assert_eq!(runtime.app().scene_id(), "localization-second");
+        assert_eq!(localization_shown(&runtime), french);
     }
 
     #[test]
