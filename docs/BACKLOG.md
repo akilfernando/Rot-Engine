@@ -87,7 +87,7 @@ Take these in order as lanes free up. [Approved scope](decisions/2026-12-03-audi
 | --- | --- |
 | [Script Redo](briefs/R-REDO.md) | in progress — Opus helper, 2026-12-03 |
 | [Motion Lab export](briefs/R-EXPORT.md) | in progress — Opus helper, 2026-12-03 |
-| [Bulk hierarchy edits](briefs/R-BULK.md) | open |
+| [Bulk hierarchy edits](briefs/R-BULK.md) | in progress — Opus helper, 2026-12-03 |
 | [Parity scorecard](briefs/R-RECORDS.md) | open |
 | [Nonblocking join](briefs/R-JOIN.md) | open |
 | [Crash recovery](briefs/R-RECOVER.md) | open |
