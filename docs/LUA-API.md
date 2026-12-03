@@ -837,6 +837,7 @@ A file in the project's `Editor/` folder returns `{ name = "...", run = function
 | `inspector` | Optional. `{ script = "door.lua", buttons = { "Open", "Close" } }`: up to 8 buttons under the fields of every Script using that file. A click runs with the declared default `args`. |
 | `panel` | Optional. `{ buttons = { "Refresh", "Select Them" } }`: 1 to 8 buttons in **Window → Script Panels**, under fields for `arguments`. A click runs with the values in those fields. See [Keep a tool open in a panel](guide/editor-scripts.md#keep-a-tool-open-in-a-panel). |
 | `menu` | Optional Boolean. A script with `panel` is listed in **Tools** only when `menu = true`. |
+| `shortcut` | Optional. `"Ctrl+Alt+G"`: keys that choose the command as **Tools** does, written as the Keyboard Shortcuts page writes them. Needs Ctrl or Alt, optionally Shift, and one key: a letter, digit, F1–F20, Space, Enter, Tab, Backspace, Delete, Insert, Home, End, PageUp, PageDown, `,` `.` `=` `;` `/` `\` `[` `]` or `` ` ``. A built-in shortcut on the same keys wins, then the first file by name. A bad value is ignored with a Console warning. See [Give a command a shortcut](guide/editor-scripts.md#give-a-command-a-shortcut). |
 | `run(editor, args, context)` | `context.object` is the object whose Inspector button was clicked and `context.button` the clicked label; both are `nil` for a Tools run. `context.panel` is `true` for a Script Panels button and `false` otherwise. |
 
 | Call | Behavior |
