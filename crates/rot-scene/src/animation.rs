@@ -185,11 +185,23 @@ impl ClipTrack {
     }
 }
 
+thread_local! {
+    static DECODES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 impl Clip {
+    /// How many times [`Clip::decode`] has run on the calling thread. Tests use
+    /// it to assert exact decode counts without timing; it is per thread so
+    /// parallel tests do not see each other.
+    pub fn decodes_on_this_thread() -> u64 {
+        DECODES.with(std::cell::Cell::get)
+    }
+
     /// Strictly decode one bounded `rot-clip` version 1 payload.
     pub fn decode(bytes: &[u8]) -> Result<Self, SceneError> {
+        DECODES.with(|count| count.set(count.get().saturating_add(1)));
         if bytes.len() > MAX_CLIP_BYTES {
-            return Err(invalid("animation clip exceeds 1 MiB"));
+            return Err(invalid("animation clip exceeds 4 MiB (MAX_CLIP_BYTES)"));
         }
         let file: ClipFile = serde_json::from_slice(bytes)?;
         if file.format != "rot-clip" || file.version != 1 {
@@ -223,6 +235,27 @@ impl Clip {
 
     pub fn duration(&self) -> f32 {
         self.duration
+    }
+
+    /// Heap bytes this decoded clip owns, from capacities. Allocator overhead
+    /// is not counted, so the process cost is somewhat higher.
+    pub fn heap_bytes(&self) -> usize {
+        use std::mem::size_of;
+        self.tracks.capacity() * size_of::<ClipTrack>()
+            + self
+                .tracks
+                .iter()
+                .map(|track| {
+                    track.node.capacity()
+                        + track.times.capacity() * size_of::<f32>()
+                        + track.values.capacity() * size_of::<Vec<f32>>()
+                        + track
+                            .values
+                            .iter()
+                            .map(|value| value.capacity() * size_of::<f32>())
+                            .sum::<usize>()
+                })
+                .sum::<usize>()
     }
 
     pub fn tracks(&self) -> &[ClipTrack] {
