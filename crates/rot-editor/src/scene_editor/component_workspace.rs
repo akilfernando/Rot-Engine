@@ -45,6 +45,8 @@ pub(super) mod component_camera;
 #[path = "component_game.rs"]
 mod component_game;
 
+#[path = "component_decal.rs"]
+pub(super) mod component_decal;
 #[path = "component_game_ui.rs"]
 pub(super) mod component_game_ui;
 #[path = "component_navigation.rs"]
@@ -2234,6 +2236,10 @@ impl ComponentWorkspace {
             self.error = result.err().map(|error| error.to_string());
             return;
         }
+        if let Some(result) = self.create_decal(action, parent.clone()) {
+            self.error = result.err().map(|error| error.to_string());
+            return;
+        }
         if let Some(result) = self.create_water(action, parent.clone()) {
             self.error = result.err().map(|error| error.to_string());
             return;
@@ -2829,6 +2835,7 @@ impl ComponentWorkspace {
                 Action::CreateCylinder,
                 Action::CreatePlane,
                 Action::CreateWater,
+                Action::CreateDecal,
             ] {
                 self.menu_action(ui, action);
             }
@@ -3285,6 +3292,7 @@ impl ComponentWorkspace {
             | Action::CreatePlane
             | Action::CreateSprite
             | Action::CreateWater
+            | Action::CreateDecal
             | Action::CreatePhysicsSprite
             | Action::Create2dCamera
             | Action::CreateTilemap
@@ -3858,6 +3866,9 @@ impl ComponentWorkspace {
             &self.selection,
         );
         self.draw_collider_outlines(ui, &interaction, frame.as_ref());
+        if frame.is_none() {
+            self.draw_decal_outlines(ui, &interaction);
+        }
         let (colliding, collider_hovered) = if frame.is_none() {
             self.draw_collider_tool(ui, &interaction, edit_blocked)
         } else {
@@ -4718,6 +4729,7 @@ impl ComponentWorkspace {
                             | Action::CreatePlane
                             | Action::CreateSprite
                             | Action::CreateWater
+                            | Action::CreateDecal
                             | Action::CreatePhysicsSprite
                             | Action::Create2dCamera
                             | Action::CreateTilemap

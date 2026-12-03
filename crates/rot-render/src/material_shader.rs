@@ -24,6 +24,9 @@ const METALLIC_HOOK: &str = "// Material metallic hook";
 /// Where it calls the normal function. `n`, the unit world-space shading
 /// normal after the normal map, is in scope.
 const NORMAL_HOOK: &str = "// Material normal hook";
+/// Where it calls the position function, before any other: the point the
+/// rest of the shading lights, and the `world` the other functions see.
+const POSITION_HOOK: &str = "// Material position hook";
 /// Where it calls the alpha function, for Blend materials only. `out_alpha`,
 /// the coverage after Opacity and the Base Color texture, is in scope.
 const ALPHA_HOOK: &str = "// Material alpha hook";
@@ -63,7 +66,7 @@ const SCALAR_ARGUMENTS: &[&[Argument]] = &[
 ];
 
 /// What a material's source may declare: any of these, at least one.
-const CONTRACTS: [Contract; 6] = [
+const CONTRACTS: [Contract; 7] = [
     // The base colour, from the texture colour times the tint.
     Contract {
         name: "surface",
@@ -124,15 +127,31 @@ const CONTRACTS: [Contract; 6] = [
         arguments: SCALAR_ARGUMENTS,
         result: Argument::Scalar,
     },
+    // The world point the surface is lit at, from the drawn point. The
+    // other functions receive the result as `world`; a decal returns the
+    // opaque surface behind its box.
+    Contract {
+        name: "position",
+        emitted: "rot_material_position",
+        label: LABEL,
+        signature:
+            "fn position(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
+        arguments: ARGUMENTS,
+        result: Argument::Vector(VectorSize::Tri),
+    },
 ];
 
 /// The builtin that reads the opaque scene's depth.
 pub const SCENE_DEPTH: &str = "scene_depth";
+/// The builtin that reads the opaque scene's positions, from its depth.
+pub const SCENE_POSITION: &str = "scene_position";
+/// The builtin that reads `texture_a` with explicit UV gradients.
+const TEXTURE_A_GRAD: &str = "texture_a_grad";
 
 /// The material's maps, read at any UV, the shader's own two textures and
 /// the depth of the opaque scene behind a point. `surface.wgsl` defines
 /// each emitted function; the stubs only give the checker their shapes.
-const BUILTINS: [Builtin; 9] = [
+const BUILTINS: [Builtin; 12] = [
     // Base Color.
     Builtin {
         name: "base_texture",
@@ -186,6 +205,28 @@ const BUILTINS: [Builtin; 9] = [
         name: SCENE_DEPTH,
         emitted: "rot_scene_depth",
         stub: "fn scene_depth(world: vec3<f32>) -> f32 { return world.x; }",
+    },
+    // The world position of the opaque surface seen through the pixel
+    // `offset` whole pixels from where `world` falls on screen (+x right,
+    // +y down); a point 1,000 metres along that pixel's ray when nothing
+    // opaque is there. Reads the same depth as `scene_depth`.
+    Builtin {
+        name: SCENE_POSITION,
+        emitted: "rot_scene_position",
+        stub: "fn scene_position(world: vec3<f32>, offset: vec2<f32>) -> vec3<f32> { return world + vec3<f32>(offset, 0.0); }",
+    },
+    // `world` in the drawn mesh's own space, before its object's transform.
+    Builtin {
+        name: "object_position",
+        emitted: "rot_object_position",
+        stub: "fn object_position(world: vec3<f32>) -> vec3<f32> { return world; }",
+    },
+    // `texture_a` at a UV with its screen gradients given, for a UV the
+    // mesh does not carry, so the texture keeps the right mip.
+    Builtin {
+        name: TEXTURE_A_GRAD,
+        emitted: "rot_texture_a_grad",
+        stub: "fn texture_a_grad(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, dx.x, dy.y); }",
     },
 ];
 
@@ -267,11 +308,24 @@ pub fn surface_shader_builtins(source: &str) -> Result<Vec<&'static str>, String
     checked(source).map(|checked| checked.called)
 }
 
-/// Whether a shader reads the opaque scene's depth with `scene_depth`. A
-/// source that fails its check does not.
+/// Whether a shader reads the opaque scene's depth with `scene_depth` or
+/// `scene_position`. A source that fails its check does not.
 pub fn surface_shader_reads_depth(source: &str) -> bool {
-    surface_shader_builtins(source).is_ok_and(|called| called.contains(&SCENE_DEPTH))
+    surface_shader_builtins(source)
+        .is_ok_and(|called| called.contains(&SCENE_DEPTH) || called.contains(&SCENE_POSITION))
 }
+
+/// Whether a shader declares a `position` function, which moves the point
+/// lit away from the drawn mesh. A blended draw with one shades each pixel
+/// inside the mesh's outline once, from its back faces, with no depth
+/// test: the function decides what shows. A source that fails its check
+/// declares none.
+pub fn surface_shader_moves_position(source: &str) -> bool {
+    checked(source).is_ok_and(|checked| checked.forms[POSITION_CONTRACT].is_some())
+}
+
+/// The index of the `position` contract.
+const POSITION_CONTRACT: usize = 6;
 
 /// Which of the material's own textures, `texture_a` then `texture_b`, a
 /// shader reads. A source that fails its check reads none.
@@ -279,7 +333,9 @@ pub fn surface_shader_texture_uses(source: Option<&str>) -> [bool; rot_scene::MA
     let called = source
         .and_then(|source| surface_shader_builtins(source).ok())
         .unwrap_or_default();
-    rot_scene::SHADER_TEXTURE_NAMES.map(|name| called.contains(&name))
+    rot_scene::SHADER_TEXTURE_NAMES.map(|name| {
+        called.contains(&name) || (name == "texture_a" && called.contains(&TEXTURE_A_GRAD))
+    })
 }
 
 fn parameters_of(checked: &Checked) -> Vec<ShaderParameter> {
@@ -305,11 +361,13 @@ enum Keep {
     Within(&'static str, &'static str),
     /// Made unit length. A result too short to have a direction is dropped.
     Direction,
+    /// Taken as it is.
+    Point,
 }
 
 /// Where each contract's function is called: its hook, the value it
 /// replaces, and what is kept of the result.
-const HOOKS: [(&str, &str, Keep); 6] = [
+const HOOKS: [(&str, &str, Keep); 7] = [
     (
         HOOK,
         "albedo",
@@ -326,6 +384,7 @@ const HOOKS: [(&str, &str, Keep); 6] = [
     (METALLIC_HOOK, "metallic", Keep::Within("0.0", "1.0")),
     (NORMAL_HOOK, "n", Keep::Direction),
     (ALPHA_HOOK, "out_alpha", Keep::Within("0.0", "1.0")),
+    (POSITION_HOOK, "v.world_position", Keep::Point),
 ];
 
 /// Check a surface function without a renderer.
@@ -336,6 +395,11 @@ pub fn validate_surface_shader(source: &str) -> Result<(), String> {
 /// The surface shader with the checked functions appended and called.
 fn composed(source: &str) -> Result<String, String> {
     composed_with_surface(source, surface_shader())
+}
+
+#[cfg(test)]
+pub(crate) fn composed_for_tests(source: &str) -> Result<String, String> {
+    composed(source)
 }
 
 fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> {
@@ -372,6 +436,7 @@ fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> 
                      if dot(authored_{value}, authored_{value}) > 1e-12 \
                      {{ {value} = safe_unit(authored_{value}); }}"
                 ),
+                Keep::Point => format!("{value} = {result};"),
             }
         });
         assert!(shader.contains(hook), "the surface shader has every hook");
@@ -515,8 +580,16 @@ fn compile(
     match composed_with_surface(source, surface) {
         Ok(shader) => {
             let reads_depth = surface_shader_reads_depth(source);
-            let bank =
-                scene_pipeline_lazy(device, layout, &shader, samples, HDR_COLOR, reads_depth);
+            let volume = surface_shader_moves_position(source);
+            let bank = scene_pipeline_lazy(
+                device,
+                layout,
+                &shader,
+                samples,
+                HDR_COLOR,
+                reads_depth,
+                volume,
+            );
             for &key in warm {
                 bank.warm(key);
             }
@@ -838,8 +911,8 @@ mod tests {
                 "expected fn metallic(base: f32,",
             ),
             (
-                format!("{rough}\n{metal}\n{SIGNATURE} {{ return base; }}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 {{ return base; }}\nfn seventh() {{}}"),
-                "must declare only the surface, emission, roughness, metallic, normal, alpha functions",
+                format!("{rough}\n{metal}\n{SIGNATURE} {{ return base; }}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 {{ return base; }}\nfn position(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn eighth() {{}}"),
+                "must declare only the surface, emission, roughness, metallic, normal, alpha, position functions",
             ),
         ] {
             let error = validate_surface_shader(&source).expect_err(&source);

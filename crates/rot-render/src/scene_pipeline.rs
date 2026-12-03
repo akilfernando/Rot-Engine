@@ -212,6 +212,11 @@ struct PipelineFactory {
     polygon_mode: wgpu::PolygonMode,
     force_no_cull: bool,
     builtin: bool,
+    /// Blended draws mark the pixels whose shading a material position
+    /// function moves to the opaque surface behind: they draw back faces
+    /// only and untested, so each pixel inside the mesh's outline shades
+    /// once, with the camera outside the mesh or inside it.
+    volume: bool,
 }
 
 impl PipelineFactory {
@@ -223,6 +228,7 @@ impl PipelineFactory {
     ) -> wgpu::RenderPipeline {
         let alpha_blend = variant.has(PipelineVariant::BLEND);
         let double_sided = variant.has(PipelineVariant::DOUBLE_SIDED);
+        let volume = self.volume && alpha_blend;
         let stride = |flag, size| if variant.has(flag) { size as u64 } else { 0 };
         self.device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -274,14 +280,22 @@ impl PipelineFactory {
                     })],
                 }),
                 primitive: wgpu::PrimitiveState {
-                    cull_mode: (!double_sided && !self.force_no_cull).then_some(wgpu::Face::Back),
+                    cull_mode: if volume {
+                        Some(wgpu::Face::Front)
+                    } else {
+                        (!double_sided && !self.force_no_cull).then_some(wgpu::Face::Back)
+                    },
                     polygon_mode: self.polygon_mode,
                     ..Default::default()
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH,
                     depth_write_enabled: Some(!alpha_blend),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    depth_compare: Some(if volume {
+                        wgpu::CompareFunction::Always
+                    } else {
+                        wgpu::CompareFunction::Less
+                    }),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
@@ -317,6 +331,7 @@ pub(super) fn scene_pipeline_format_mode(
         polygon_mode,
         force_no_cull,
         builtin,
+        volume: false,
     };
     let module = wgpu::naga::front::wgsl::parse_str(source).ok();
     let eager_entry = if builtin { "vs_white" } else { "vs" };
@@ -350,6 +365,7 @@ pub(super) fn scene_pipeline_lazy(
     sample_count: u32,
     format: wgpu::TextureFormat,
     reads_depth: bool,
+    volume: bool,
 ) -> ScenePipelines {
     let factory = PipelineFactory {
         device: device.clone(),
@@ -363,6 +379,7 @@ pub(super) fn scene_pipeline_lazy(
         polygon_mode: wgpu::PolygonMode::Fill,
         force_no_cull: false,
         builtin: true,
+        volume,
     };
     let module = wgpu::naga::front::wgsl::parse_str(source).ok();
     ScenePipelines(Arc::new(PipelineBank {

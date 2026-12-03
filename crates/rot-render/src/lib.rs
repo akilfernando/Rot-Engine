@@ -6,6 +6,10 @@ pub mod component_preview;
 #[cfg(test)]
 mod debug_views_probe;
 #[cfg(test)]
+mod decal_probe;
+#[cfg(test)]
+mod decal_shader_tests;
+#[cfg(test)]
 mod display_probe;
 mod editor_grid;
 pub mod frame_debugger;
@@ -4399,9 +4403,11 @@ impl SharedResources {
         sample_count: u32,
     ) -> Self {
         let composite_shader = device.create_shader_module(wgpu::include_wgsl!("composite.wgsl"));
+        // The fragment stage reads an instance's model matrix for a
+        // material's `object_position`.
         let instance_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: wgpu::ShaderStages::VERTEX,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Storage { read_only: true },
                 has_dynamic_offset: false,
@@ -4659,6 +4665,7 @@ impl SharedResources {
                 surface_shader_with_reflections(),
                 samples,
                 HDR_COLOR,
+                false,
                 false,
             )
         });

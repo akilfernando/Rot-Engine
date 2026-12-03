@@ -674,6 +674,7 @@ pub fn project_editor_with_world(
     let mut authored_lighting = component_scene.ambient.is_some();
     let mut ordered_sprites = Vec::new();
     let mut tilemaps = Vec::new();
+    let mut decal_orders = Vec::new();
     let mut generated = BTreeMap::new();
     let mut foliage_groups = Vec::new();
     for (index, object) in component_scene.objects.iter().enumerate() {
@@ -804,6 +805,25 @@ pub fn project_editor_with_world(
                     draw.material = Some(material);
                     scene.objects.push(draw);
                 }
+                // A decal is the built-in Cube at its box with its own
+                // blended material, as in the Play draw plan.
+                Component::Decal(decal) => {
+                    let mut draw =
+                        Object::procedural(object.id.clone(), Some(object.name.clone()), None);
+                    draw.transform = object.transform.clone();
+                    let local = decal.box_matrix();
+                    matrices.push(draw_matrix(world[index] * local, &object.id)?);
+                    locals.push(Some(local));
+                    draw_skins.push(None);
+                    draw.color = [1.0; 4];
+                    let material = rot_scene::decal::Decal::material_id(&component.id);
+                    scene.materials.insert(material.clone(), decal.material());
+                    draw.material = Some(material.clone());
+                    scene.objects.push(draw);
+                    if decal.sorting_order != 0 {
+                        decal_orders.push((material, decal.sorting_order));
+                    }
+                }
                 Component::Light {
                     color,
                     intensity,
@@ -923,9 +943,12 @@ pub fn project_editor_with_world(
             probe_owners,
             unpickable,
             light_budget_exceeded,
-            sprites: rot_scene::sprite::SpriteFrame::with_tilemap_orders(
-                rot_scene::sprite::SpriteFrame::sorting_orders(ordered_sprites),
-                &tilemaps,
+            sprites: rot_scene::sprite::SpriteFrame::with_material_orders(
+                rot_scene::sprite::SpriteFrame::with_tilemap_orders(
+                    rot_scene::sprite::SpriteFrame::sorting_orders(ordered_sprites),
+                    &tilemaps,
+                ),
+                decal_orders,
             ),
             generated: rot_scene::tilemap::GeneratedMeshes::new(generated),
             cameras: (selection.is_some() || camera_outputs.is_some()).then(|| {

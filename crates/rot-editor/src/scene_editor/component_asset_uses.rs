@@ -28,6 +28,7 @@ enum Slot {
     ParticleTexture,
     Sprite,
     Tilemap,
+    Decal,
 }
 
 impl Slot {
@@ -46,6 +47,7 @@ impl Slot {
             Self::ParticleTexture => "particle_system",
             Self::Sprite => "sprite_renderer",
             Self::Tilemap => "tilemap",
+            Self::Decal => "decal",
         }
     }
 
@@ -63,6 +65,7 @@ impl Slot {
             Self::ParticleTexture => Text::ParticleSystem.plain(),
             Self::Sprite => Text::SpriteRenderer.plain(),
             Self::Tilemap => Text::Tilemap.plain(),
+            Self::Decal => Text::Decal.plain(),
         }
     }
 }
@@ -235,6 +238,9 @@ impl TextureUses {
                     }
                     Component::Tilemap(tilemap) if tilemap.texture.as_deref() == Some(asset_id) => {
                         Slot::Tilemap
+                    }
+                    Component::Decal(decal) if decal.texture.as_deref() == Some(asset_id) => {
+                        Slot::Decal
                     }
                     _ => continue,
                 };

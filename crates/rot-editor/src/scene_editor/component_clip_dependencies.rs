@@ -134,6 +134,7 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         | Component::AiController(_)
         | Component::NetSync(_)
         | Component::Water(_)
+        | Component::Decal(_)
         | Component::Timeline(_)
         | Component::UiLayout(_)
         | Component::Light { .. }

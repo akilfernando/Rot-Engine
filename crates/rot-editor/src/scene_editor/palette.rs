@@ -79,6 +79,7 @@ pub(super) fn palette_label(action: Action) -> String {
         | CreateCylinder
         | CreatePlane
         | CreateWater
+        | CreateDecal
         | CreateLight
         | CreateDirectionalLight
         | CreateSpotLight

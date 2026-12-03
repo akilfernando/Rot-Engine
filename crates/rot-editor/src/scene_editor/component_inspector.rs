@@ -29,6 +29,7 @@ pub(super) enum AddComponent {
     SpriteRenderer,
     Tilemap,
     Water,
+    Decal,
     UiCanvas,
     UiRect,
     UiText,
@@ -66,6 +67,7 @@ impl AddComponent {
             Self::SpriteRenderer => Text::SpriteRenderer,
             Self::Tilemap => Text::Tilemap,
             Self::Water => Text::Water,
+            Self::Decal => Text::Decal,
             Self::UiCanvas => Text::UiCanvas,
             Self::UiRect => Text::UiRect,
             Self::UiText => Text::UiCaption,
@@ -112,6 +114,7 @@ impl AddComponent {
                     foam: 0.15,
                     ..Default::default()
                 }),
+                Self::Decal => Component::Decal(Default::default()),
                 Self::UiCanvas => Component::UiCanvas(Default::default()),
                 Self::UiRect => Component::UiRect(Default::default()),
                 Self::UiText => Component::UiText(Default::default()),
@@ -378,6 +381,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
         Component::Tilemap(_) => Text::Tilemap,
         Component::Water(_) => Text::Water,
+        Component::Decal(_) => Text::Decal,
         Component::UiCanvas(_) => Text::UiCanvas,
         Component::UiRect(_) => Text::UiRect,
         Component::UiText(_) => Text::UiCaption,
@@ -580,6 +584,7 @@ pub(super) fn components(
                 | Component::SpriteRenderer(_)
                 | Component::Tilemap(_)
                 | Component::Water(_)
+                | Component::Decal(_)
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)
                 | Component::UiText(_)
@@ -1253,6 +1258,12 @@ pub(super) fn components(
             Component::Water(water) => {
                 super::component_workspace::component_water::fields(ui, water, legacy_display)
             }
+            Component::Decal(decal) => super::component_workspace::component_decal::fields(
+                ui,
+                decal,
+                assets,
+                legacy_display,
+            ),
             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
             Component::UiRect(value) => {
                 if driven_by_layout {
@@ -3344,6 +3355,7 @@ impl ComponentPicker {
                 AddComponent::SpriteRenderer,
                 AddComponent::Tilemap,
                 AddComponent::Water,
+                AddComponent::Decal,
                 AddComponent::UiButton,
                 AddComponent::UiSlider,
                 AddComponent::UiToggle,
@@ -3427,7 +3439,9 @@ impl ComponentPicker {
                 if matches!(kind, AddComponent::CharacterController) && (has_cc || has_rigid_body) {
                     continue;
                 }
-                if !super::component_workspace::component_water::can_add(&kind, owner) {
+                if !super::component_workspace::component_water::can_add(&kind, owner)
+                    || !super::component_workspace::component_decal::can_add(&kind, owner)
+                {
                     continue;
                 }
                 if matches!(kind, AddComponent::NetSync)

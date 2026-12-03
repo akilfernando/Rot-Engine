@@ -158,6 +158,28 @@ impl SpriteFrame {
         Some(Arc::new(table))
     }
 
+    /// `table` with the Sorting Orders of `(material id, order)` draws
+    /// added, such as decals'.
+    pub fn with_material_orders(
+        table: Option<Arc<Self>>,
+        orders: Vec<(String, i32)>,
+    ) -> Option<Arc<Self>> {
+        if orders.is_empty() {
+            return table;
+        }
+        let mut table = table
+            .map(|table| table.as_ref().clone())
+            .unwrap_or_default();
+        for (material, sorting_order) in orders {
+            let draw = SpriteDraw {
+                uv_transform: None,
+                sorting_order,
+            };
+            table.0.insert(material, draw);
+        }
+        Some(Arc::new(table))
+    }
+
     pub fn get(&self, material: &str) -> Option<&SpriteDraw> {
         self.0.get(material)
     }
