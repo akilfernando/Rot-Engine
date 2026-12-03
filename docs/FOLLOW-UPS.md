@@ -34,6 +34,7 @@ What finished packages left out and what nobody has verified. Read the entry for
 - Shortcuts do nothing while an Inspector control has focus.
 - R-DOCK: only the Profiler path is tested; no native run.
 - R-RECOVER: unfinished Inspector typing and recovery from a real crash still need verification. Older installed editors cannot read draft records.
+- Editor UI sweep: native file choosers, live AI approval, and interactions that require OS focus still need a hands-on review. Compact Inspector rows can truncate longer labels such as Camera Mode, with the full label available on hover.
 - R-BULK: timings from a busy machine. R-MESH: optional colour storage was only [sketched](decisions/2026-12-03-optional-mesh-colour-storage.md); the Profiler hover breakdown is unseen.
 - AI Play: a real client did not find that `behavior_runtime_reset` must come before play (P5B-60); say so in the tool descriptions.
 - R-CLIPS: editor Play still decodes the catalog's clips on every Play start; decoded clips take about 1.8 times their file size; no total clip cap exists (a proposal, not applied); the measurements used synthetic 16-clip packages on a busy machine.
@@ -42,4 +43,4 @@ What finished packages left out and what nobody has verified. Read the entry for
 - Terrain layer tiling (P5B-93): the editor field was drawn but never typed into or dragged by injected input; a layer's pattern shifts when the material's UV offset is not zero; not seen in a built game; no real AI client.
 - Material editor: the per-layer terrain Tiling number has no label of its own (seen in the P5B-93 screenshot).
 - Network ping (P5B-96): the driver is polled only while the game ticks, so a game paused or stalled for 5 s is dropped by the other side; keep answering pings while paused. The Network row in Stats was tested as text and never seen on screen; loopback on one machine only.
-- Editor UI sweep: native file choosers, live AI approval, and interactions that require OS focus still need a hands-on review. Compact Inspector rows can truncate longer labels such as Camera Mode, with the full label available on hover.
+- Water buoyancy (P5B-97): lift acts at the centre of mass, so a floating body tumbles and never rights itself; raising Buoyancy from 0 during Play needs a physics rebuild; not seen in a built game. Terrain level of detail was mapped and deferred: the largest grid is 257 × 257 (131,072 triangles, one draw), so chunks and LOD pay off only with a higher grid limit.

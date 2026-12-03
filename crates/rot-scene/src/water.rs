@@ -37,6 +37,23 @@ pub struct Water {
     pub wave_speed: f32,
     /// Which way the waves travel, in degrees: 0 is +X, 90 is +Z.
     pub direction: f32,
+    /// How strongly the water lifts Dynamic bodies whose centre is over
+    /// it: 1 floats any body half submerged, below 0.5 a body sinks, 0
+    /// leaves bodies alone.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub buoyancy: f32,
+    /// How quickly a body in the water loses speed and spin, per second
+    /// at full submersion.
+    #[serde(skip_serializing_if = "is_default_drag")]
+    pub drag: f32,
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
+}
+
+fn is_default_drag(value: &f32) -> bool {
+    *value == Water::DEFAULT_DRAG
 }
 
 impl Default for Water {
@@ -53,6 +70,8 @@ impl Default for Water {
             wave_length: 4.0,
             wave_speed: 1.0,
             direction: 0.0,
+            buoyancy: 0.0,
+            drag: Self::DEFAULT_DRAG,
         }
     }
 }
@@ -153,6 +172,9 @@ impl Water {
     pub const MIN_CLARITY: f32 = 0.05;
     pub const MAX_CLARITY: f32 = 100.0;
     pub const MAX_SHORE_FADE: f32 = 10.0;
+    pub const MAX_BUOYANCY: f32 = 10.0;
+    pub const MAX_DRAG: f32 = 20.0;
+    pub const DEFAULT_DRAG: f32 = 1.0;
 
     pub fn validate(&self, id: &str) -> Result<(), SceneError> {
         let invalid = |field| SceneError::Invalid(format!("Water {id} has invalid {field}."));
@@ -193,6 +215,12 @@ impl Water {
         }
         if !(-Self::MAX_DIRECTION..=Self::MAX_DIRECTION).contains(&self.direction) {
             return Err(invalid("direction"));
+        }
+        if !(0.0..=Self::MAX_BUOYANCY).contains(&self.buoyancy) {
+            return Err(invalid("buoyancy"));
+        }
+        if !(0.0..=Self::MAX_DRAG).contains(&self.drag) {
+            return Err(invalid("drag"));
         }
         Ok(())
     }
@@ -312,12 +340,22 @@ mod tests {
             wave_length: 6.0,
             wave_speed: 2.0,
             direction: 45.0,
+            buoyancy: 1.5,
+            drag: 3.0,
         };
         water.validate("w").unwrap();
         let wire = serde_json::to_value(&water).unwrap();
         assert_eq!(wire["clarity"], 4.5);
         assert_eq!(wire["shore_fade"], 0.0);
+        assert_eq!(
+            (wire["buoyancy"].clone(), wire["drag"].clone()),
+            (1.5.into(), 3.0.into())
+        );
         assert_eq!(serde_json::from_value::<Water>(wire).unwrap(), water);
+        // At their defaults the two are left out, so a scene saved
+        // before buoyancy re-saves to the same bytes.
+        let plain = serde_json::to_value(Water::default()).unwrap();
+        assert!(plain.get("buoyancy").is_none() && plain.get("drag").is_none());
         let empty: Water = serde_json::from_str("{}").unwrap();
         assert_eq!(empty, Water::default());
         assert_eq!((empty.clarity, empty.shore_fade), (2.0, 0.3));
@@ -352,6 +390,11 @@ mod tests {
         reject("wave_length", |w| w.wave_length = 0.0);
         reject("wave_speed", |w| w.wave_speed = f32::INFINITY);
         reject("direction", |w| w.direction = 400.0);
+        reject("buoyancy", |w| w.buoyancy = -0.1);
+        reject("buoyancy", |w| w.buoyancy = 10.5);
+        reject("buoyancy", |w| w.buoyancy = f32::NAN);
+        reject("drag", |w| w.drag = -1.0);
+        reject("drag", |w| w.drag = 21.0);
     }
 
     #[test]
