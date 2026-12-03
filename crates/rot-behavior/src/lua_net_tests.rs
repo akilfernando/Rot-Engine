@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use serde_json::json;
 
 use crate::lua_component_tests::{attach_file_script, empty_component_scene, simple_object};
-use crate::net::{NetCommand, NetEvent, NetStatus};
+use crate::net::{NetCommand, NetEvent, NetQuality, NetStatus};
 use crate::{Engine, Limits, Runtime};
 
 fn start(code: &str) -> (Engine, Runtime) {
@@ -250,6 +250,87 @@ fn announce_and_search_stage_commands_and_results_reach_listeners() {
 }
 
 #[test]
+fn ping_and_stats_read_the_drivers_last_measure() {
+    let (mut engine, mut runtime) = start(
+        r#"return {
+          on_start = function(_, _, h)
+            h.on("net_status", function(e) h.log("heard " .. e.status) end)
+          end,
+          on_update = function(_, _, _, h)
+            local s = h.net.stats()
+            local ms = function(value)
+              return value and string.format("%.1f", value) or "nil"
+            end
+            h.log(string.format("%s %d %s %.0f %.0f | %s %s %s %s", s.role, s.peers,
+              ms(s.ping_ms), s.sent_per_second, s.received_per_second, ms(h.net.ping()),
+              ms(h.net.ping(1)), ms(h.net.ping(2)), ms(h.net.ping(3.0))))
+          end,
+        }"#,
+    );
+    let quality = |pings: Vec<(u32, f64)>| {
+        NetEvent::Quality(NetQuality {
+            pings,
+            sent_per_second: 120.0,
+            received_per_second: 340.0,
+        })
+    };
+    let connected = |status, id| NetEvent::Status {
+        status,
+        id,
+        error: None,
+    };
+    // A measure outside a session is not kept.
+    runtime.set_net_inbox(vec![quality(vec![(1, 9.0)])]);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(logs(&runtime), ["offline 0 nil 0 0 | nil nil nil nil"]);
+
+    // A client measures only its host; other peers have no ping.
+    runtime.set_net_inbox(vec![
+        connected(NetStatus::Connected, Some(2)),
+        NetEvent::PeerJoined(1),
+        NetEvent::PeerJoined(3),
+        quality(vec![(1, 24.5)]),
+    ]);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(
+        logs(&runtime),
+        [
+            "heard connected",
+            "client 2 24.5 120 340 | 24.5 24.5 nil nil"
+        ]
+    );
+
+    // A host measures each client; with no argument, their mean.
+    runtime.set_net_inbox(vec![
+        connected(NetStatus::Offline, None),
+        connected(NetStatus::Hosting, Some(1)),
+        NetEvent::PeerJoined(2),
+        NetEvent::PeerJoined(3),
+        quality(vec![(2, 10.0), (3, 30.0)]),
+    ]);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(
+        logs(&runtime),
+        [
+            "heard offline",
+            "heard hosting",
+            "host 2 20.0 120 340 | 20.0 nil 10.0 30.0"
+        ]
+    );
+    // A peer that leaves takes its ping with it.
+    runtime.set_net_inbox(vec![NetEvent::PeerLeft(3)]);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(logs(&runtime), ["host 1 10.0 120 340 | 10.0 nil 10.0 nil"]);
+    // Every status starts afresh, and quality events never reach scripts.
+    runtime.set_net_inbox(vec![connected(NetStatus::Offline, None)]);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(
+        logs(&runtime),
+        ["heard offline", "offline 0 nil 0 0 | nil nil nil nil"]
+    );
+}
+
+#[test]
 fn calls_past_the_limits_fail_the_tick() {
     let cases = [
         (r#"h.net.send(string.rep("n", 65), 1)"#, "1 to 64 bytes"),
@@ -292,6 +373,10 @@ fn calls_past_the_limits_fail_the_tick() {
         (r#"h.net.search(10.5)"#, "0.5 to 10 seconds"),
         (r#"h.net.search(0/0)"#, "0.5 to 10 seconds"),
         (r#"h.net.search("2")"#, "0.5 to 10 seconds"),
+        (r#"h.net.ping(0)"#, "nil or a peer id"),
+        (r#"h.net.ping(1.5)"#, "nil or a peer id"),
+        (r#"h.net.ping("1")"#, "nil or a peer id"),
+        (r#"h.net.ping(h.self)"#, "nil or a peer id"),
     ];
     for (call, expected) in cases {
         let (mut engine, mut runtime) = start(&format!(

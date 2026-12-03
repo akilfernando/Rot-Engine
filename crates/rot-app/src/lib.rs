@@ -331,6 +331,10 @@ pub trait Application: 'static {
     fn live_step_committed(&mut self) {}
     /// Called after a manual Step commits while playback is paused.
     fn paused_step_committed(&mut self) {}
+    /// The Stats overlay's Network row while the game is in a session.
+    fn network_row(&self) -> Option<String> {
+        None
+    }
     fn ui(&mut self, _ui: &mut egui::Ui) -> Result<(), String> {
         Ok(())
     }

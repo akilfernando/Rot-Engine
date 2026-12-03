@@ -143,6 +143,7 @@ impl ComponentWorkspace {
         if !design_allowed {
             self.game_view.canvas_design.exit();
         }
+        self.game_view.navigation.network = frame.as_ref().and_then(|frame| frame.net_row.clone());
         let controls = self.game_view_options(ui, pane, size, blocked, design_allowed);
         let designing = self.game_view.canvas_design.active;
         let rect = egui::Rect::from_min_max(
@@ -528,8 +529,12 @@ impl ComponentWorkspace {
                     }
                 });
                 if self.game_view.show_stats {
-                    let (stats, _) = ui
-                        .allocate_exact_size(rot_render::STATS_OVERLAY_SIZE, egui::Sense::empty());
+                    let mut size = rot_render::STATS_OVERLAY_SIZE;
+                    if self.game_view.navigation.network.is_some() {
+                        // The Network row, one monospace line.
+                        size.y += 15.0;
+                    }
+                    let (stats, _) = ui.allocate_exact_size(size, egui::Sense::empty());
                     rot_render::paint_viewport_stats(ui, stats.min, &self.game_view.navigation);
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_millis(250));
