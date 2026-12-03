@@ -109,6 +109,7 @@ All former Codex lanes are open to Claude.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-92](briefs/P5B-92.md) | Graph texture nodes | open |
 
 - **Phase 6 — High end and reach.**
 
