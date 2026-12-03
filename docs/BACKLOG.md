@@ -44,6 +44,7 @@ Anyone may add a line. The user or planner orders them.
 - Terrain next: stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66 standalone untested. Drags (P5B-83): injected events only; the Paint bar overlaps the Inspector at 1280 wide; preview cost at 257 × 257 unmeasured; `ui_drive.py` copies miss `.rotmeta` assets.
 - Navigation next: ground under roofs and bridges, moving obstacles, crowd avoidance, MCP path queries. Height awaits stacked ground.
 - Shortcuts do nothing while an Inspector control has focus.
+- R-DOCK: only the Profiler path is tested; no native run.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
   a scene, an idle adapter kept its socket for 35 s. A second client could
@@ -89,12 +90,11 @@ Take these in order as lanes free up. [Approved scope](decisions/2026-12-03-audi
 | [Motion Lab export](briefs/R-EXPORT.md) | in progress — Opus helper, 2026-12-03 |
 | [Bulk hierarchy edits](briefs/R-BULK.md) | in progress — Opus helper, 2026-12-03 |
 | [Nonblocking join](briefs/R-JOIN.md) | in progress — Opus helper, 2026-12-03 |
-| [Crash recovery](briefs/R-RECOVER.md) | open |
+| [Crash recovery](briefs/R-RECOVER.md) | in progress — Opus helper, 2026-12-03 |
 | [Memory baseline](briefs/R-MEM.md) | open |
 | [Clip loading](briefs/R-CLIPS.md) | open |
 | [Mesh accounting](briefs/R-MESH.md) | open |
-| [Sample coverage](briefs/R-SAMPLES.md) | open |
-| [Dock pane requests](briefs/R-DOCK.md) | in progress — Opus helper, 2026-12-03 |
+| [Sample coverage](briefs/R-SAMPLES.md) | in progress — Opus helper, 2026-12-03 |
 | [Secondary camera clock](briefs/R-CAM-TIME.md) | in progress — Opus helper, 2026-12-03 |
 
 ### Phase 5A — Ship and scale
@@ -118,7 +118,7 @@ All former Codex lanes are open to Claude.
 ## Done
 
 - **Phase 5B.** Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization runtime and table authoring: 52, 64, 73. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Tagged-object loops and shared source editing: P5B-VSCRIPT-TAGS. Timeline activation, audio, camera cuts: 67. Terrain texture layers: 66. Instanced foliage: 74. Prefab Mode: 75. AI Controller: 76. Editor scripts: 68. Walkable ground while editing: 69. 2D physics workflow: 71. Shader maps and parameters: 70. Net Sync: 72. Canvas editing: P5B-CANVAS. Timeline dope sheet: 78. Timeline animations: 77. Water: 80. Tilemap: 79. Editor script arguments: 81. Synced spawns: 82. Terrain drag sculpting: 83. Script Panels: 85. Shared net values: 84. Script shortcuts: 86. Command-line build: 89. Shader textures: 87. Local game discovery: 90. Water depth and shore: 88. Synced Dynamic bodies: 91.
-- **Audit repairs.** Redo survives a failed editor script (R-REDO). Scorecard re-rated and split to 34 areas (R-RECORDS). A built player keeps its strings across a scene load and Reset (R-LOCALE).
+- **Audit repairs.** Redo survives a failed editor script (R-REDO). Scorecard re-rated and split to 34 areas (R-RECORDS). A built player keeps its strings across a scene load and Reset (R-LOCALE). Pane requests made while the dock draws are queued (R-DOCK).
 - **Correctness repairs (2026-12-03).** Terrain picking (`Terrain::ray_hit`), HDR mip downsampling (`downsample_hdr`), MSAA selection (`HdrSampleCounts`), standalone collider offsets (`StaticColliderSlot`).
 
 Details are in `git log` and the archives:
