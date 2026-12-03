@@ -24,11 +24,11 @@ Anyone may add a line. The user or planner orders them.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Audio effects next: reverb size and decay, echo time and feedback, EQ, effects on Master, a mixer panel, snapshots. Bus effects are measured in rendered audio by tests but nobody has listened to them, and no build with one was captured.
-- Material shaders next: Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, textures a shader declares itself, Legacy SDR, more graph outputs. `normal_texture` was not probed on the GPU; the parameter rows sit below the material dialog's first screen. Materials draw plain until a worker compiles the shader, including at startup; a new mesh kind compiles on first draw. Unchecked: the idle repaint when the worker finishes. Material thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box was driven by injected keys only.
+- Material shaders next: Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, textures a shader declares itself, Legacy SDR, more graph outputs. `normal_texture` was not probed on the GPU; the parameter rows sit below the material dialog's first screen. Materials draw plain until a worker compiles the shader; a new mesh kind compiles on first draw. Unchecked: the idle repaint when the worker finishes. Material thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box was driven by injected keys only.
 - Toggle next: dropdowns; `set_on` ignores the group.
 - Packages next: an MCP tool, picking single assets, dependencies outside the folder, Windows. Native dialogs not driven.
-- Editor scripts next: shortcuts, one pane per script, a file watcher, MCP access. Script Panels: keyboard reach, scale 1.5 and the palette entry were not checked natively. Tooltips and scale 1.5: egui tests only. `refresh_prefab` in a rollback: untested.
-- 2D next: tiles set from Lua, rule and animated tiles, tilemap layers, fill tools, sorting layers, named clips, an edit-mode animation preview, a Character Controller plane lock. `paint_tiles` arguments are not in the MCP tool list (11 bytes free); strokes: in-process tests only. Play Values shows the authored Frame. P5B-71's Constrain to 2D and Create items were not clicked natively.
+- Editor scripts next: one pane per script, a file watcher, MCP access. Script Panels: keyboard reach, scale 1.5 and the palette entry were not checked natively. Tooltips and scale 1.5: egui tests only. `refresh_prefab` in a rollback: untested.
+- 2D next: tiles set from Lua, rule and animated tiles, tilemap layers, fill tools, sorting layers, named clips, an edit-mode animation preview, a Character Controller plane lock. `paint_tiles` arguments are in `rot_tools describe` only; strokes: tests only. Play Values shows the authored Frame. P5B-71's Constrain to 2D and Create items were not clicked natively.
 - Localization later: a separate default-language setting, edit-mode preview, plurals and non-Latin font coverage. The user considers the existing foundation sufficient for now.
 - Input Field next (P5B-36 left out): a movable caret, selection, copy and paste, IME, multi-line, masking. Gamepad buttons reach gameplay during focus. The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own.
 - Particles next (P5B-42, 43 left out): a sphere cast, collision in the Scene preview, hit callbacks, sub-emitters, trails.
@@ -95,6 +95,7 @@ Claude owns editor script arguments and networked spawns.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-84](briefs/P5B-84.md) | Networking: shared values | in progress — Opus helper, 2026-12-03 |
+| [P5B-86](briefs/P5B-86.md) | Editor scripts: shortcuts | in progress — Opus helper, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
