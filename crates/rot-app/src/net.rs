@@ -15,6 +15,9 @@
 //! shared values only for objects that client controls. It keeps the
 //! session's shared values and sends them to a game that joins after the
 //! spawned objects.
+//!
+//! A host can announce itself on the local network and any game can search
+//! for hosts; see `net_discovery.rs`.
 use rot_behavior::net::{
     check_name, check_net_value, check_object_id, check_payload, check_spawn, check_sync,
     check_value_key, parse_net_object_id, NetCommand, NetEvent, NetStatus, SyncPose,
@@ -40,6 +43,10 @@ const MAX_READ_PER_POLL: usize = 4 * (MAX_FRAME_BYTES + 4);
 const MAX_QUEUED_BYTES: usize = 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 const HOST_ID: u32 = 1;
+
+#[path = "net_discovery.rs"]
+mod discovery;
+pub use discovery::{game_key, Discovery, DISCOVERY_PORT};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -275,6 +282,8 @@ struct Hosting {
     handed_from: BTreeMap<String, u32>,
     /// Shared values by object and key, with the peer that set each.
     values: BTreeMap<String, BTreeMap<String, (Json, u32)>>,
+    /// Answers searches while the session's script announces it.
+    announcer: Option<discovery::Announcer>,
 }
 
 /// What a peer's frame about an object amounts to.
@@ -298,6 +307,7 @@ impl Hosting {
             owners: BTreeMap::new(),
             handed_from: BTreeMap::new(),
             values: BTreeMap::new(),
+            announcer: None,
         }
     }
 
@@ -458,9 +468,25 @@ pub struct NetDriver {
     events: Events,
     /// The prefab assets the scene can spawn, from the last `Prefabs`.
     prefabs: Arc<BTreeSet<String>>,
+    discovery: Discovery,
+    search: Option<discovery::Search>,
 }
 
 impl NetDriver {
+    /// A driver that announces and searches as `discovery` says. The
+    /// default driver searches nowhere.
+    pub fn new(discovery: Discovery) -> Self {
+        Self {
+            discovery,
+            ..Self::default()
+        }
+    }
+
+    /// A fresh driver for the same game, as a new scene or run gets.
+    pub fn restarted(&self) -> Self {
+        Self::new(self.discovery.clone())
+    }
+
     /// The port a hosting driver listens on, useful after hosting on port 0.
     pub fn local_port(&self) -> Option<u16> {
         match &self.role {
@@ -491,6 +517,8 @@ impl NetDriver {
                 NetCommand::Despawn { object } => self.despawn(object),
                 NetCommand::Value { object, key, value } => self.value(object, key, value),
                 NetCommand::Prefabs(assets) => self.prefabs = assets,
+                NetCommand::Announce(name) => self.announce(name),
+                NetCommand::Search { duration } => self.search(duration),
             }
         }
         self.flush();
@@ -518,6 +546,7 @@ impl NetDriver {
                 ),
             },
         }
+        self.poll_discovery();
         self.flush();
         self.events.take_tick()
     }

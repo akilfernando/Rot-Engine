@@ -409,10 +409,11 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         textures,
         tick_duration,
     )?;
+    let game_name = manifest.save_game_name();
     let store = rot_support::platform::dirs::data_dir()
         .ok_or_else(|| "No absolute per-user application data directory is available.".to_owned())
         .and_then(|base| {
-            rot_support::save_data::SaveStore::for_game(&base, &manifest.save_game_name())
+            rot_support::save_data::SaveStore::for_game(&base, &game_name)
                 .map_err(|error| error.to_string())
         });
     match store {
@@ -443,7 +444,9 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         app.set_start_transition(root, route);
     }
     if !options.headless {
-        app.enable_network();
+        // Every copy of a game, and editor Play of its project, shares the
+        // name searches match on.
+        app.enable_network(rot_app::Discovery::for_game(&game_name));
     }
     if options.headless {
         app.route_script_logs_to_stderr();

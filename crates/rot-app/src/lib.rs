@@ -19,7 +19,7 @@ pub use game_ui_navigation::{GameUiInput, GameUiNavigation};
 mod host;
 pub mod hud;
 mod net;
-pub use net::NetDriver;
+pub use net::{game_key, Discovery, NetDriver, DISCOVERY_PORT};
 mod resources;
 #[cfg(test)]
 mod tests;

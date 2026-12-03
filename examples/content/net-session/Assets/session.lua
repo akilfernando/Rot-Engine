@@ -1,10 +1,12 @@
 -- A first network session. Run two copies of this game: press H in one to
--- host and J in the other to join. Each moves its own capsule with WASD or
--- the arrow keys and sees the others'. The capsules have Net Sync: the game
--- that owns one sends where it is, and every other game shows it, smoothed,
--- with no code here. The host owns them all and hands one to each game that
--- joins. Set Start to "host" or "join" to begin without a key press, for
--- example in a dedicated host build.
+-- host, and F in the other to find it on the local network and join it, or
+-- J to join this computer's host by its port. Each moves its own capsule
+-- with WASD or the arrow keys and sees the others'. The capsules have Net
+-- Sync: the game that owns one sends where it is, and every other game
+-- shows it, smoothed, with no code here. The host owns them all and hands one to each game that
+-- joins. Set Start to "host", "find" or "join" to begin without a key
+-- press, for example in a dedicated host build. The host announces itself
+-- as Name; set Address to 0.0.0.0 to let other computers find and join it.
 --
 -- Press B to roll a ball from your capsule. host.net.spawn creates it in
 -- every game with the same ID; this game controls it, so it rolls it and
@@ -24,13 +26,18 @@ local shown = {} -- capsule number -> whether its mesh is on
 local given = {} -- capsule number -> the peer the host gave it to
 local balls = {} -- {object, age} for each ball this game rolled
 local started = false
+local searching = false
+local found_none = false
 
 local function status_line(host, port)
     local status = host.net.status()
-    if status == "offline" then
-        return "Offline. Press H to host or J to join on port " .. port .. "."
+    if searching then
+        return "Looking for a game on the local network..."
+    elseif status == "offline" then
+        local line = "Offline. Press H to host, F to find a game or J to join on port " .. port .. "."
+        return found_none and "No game found. " .. line or line
     elseif status == "joining" then
-        return "Joining 127.0.0.1:" .. port .. "..."
+        return "Joining..."
     end
     local others_count = #host.net.peers()
     local role = status == "hosting" and "Hosting" or "Connected"
@@ -100,6 +107,8 @@ end
 return {
     properties = {
         port = 7777,
+        address = "127.0.0.1",
+        name = "Net Session",
         speed = 4.0,
         start = "",
         ball = "prefab",
@@ -137,6 +146,18 @@ return {
                 h.warn(event.error)
             end
         end)
+        -- The first host a search finds is the one to join; a search
+        -- reports each host once.
+        host.on("net_found", function(event, h)
+            if searching and h.net.status() == "offline" then
+                searching = false
+                h.net.join(event.address, event.port)
+            end
+        end)
+        host.on("net_search_done", function()
+            found_none = searching
+            searching = false
+        end)
     end,
 
     on_update = function(_, props, dt, host)
@@ -146,7 +167,12 @@ return {
         started = true
         if status == "offline" then
             if host.button("host").pressed or start == "host" then
-                host.net.host(port)
+                host.net.host(port, props.address)
+                host.net.announce(props.name)
+            elseif host.button("find").pressed or start == "find" then
+                searching = true
+                found_none = false
+                host.net.search()
             elseif host.button("join").pressed or start == "join" then
                 host.net.join("127.0.0.1", port)
             end

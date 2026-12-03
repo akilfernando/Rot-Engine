@@ -1893,7 +1893,13 @@ fn finish_reset(
             execution.native_hud_action_epoch = None;
             execution.engine = Some(engine);
             execution.runtime = Some(runtime);
-            execution.net = Default::default();
+            // Play finds and is found by built copies of the same project.
+            let game = execution
+                .play_scenes
+                .as_ref()
+                .map(|scenes| scenes.project.game_name())
+                .unwrap_or_default();
+            execution.net = rot_app::NetDriver::new(rot_app::Discovery::for_game(&game));
             execution.saves_cancelled = false;
             execution.key = Some(key);
             execution.physics_revision = physics_revision;

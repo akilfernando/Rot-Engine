@@ -216,8 +216,9 @@ impl PlayerApp {
         })
     }
 
-    pub fn enable_network(&mut self) {
-        self.net = Some(Default::default());
+    /// Lets the game host, join, announce and search, as `discovery` says.
+    pub fn enable_network(&mut self, discovery: rot_app::Discovery) {
+        self.net = Some(rot_app::NetDriver::new(discovery));
     }
 
     /// Keep headless stdout available for the JSON report, including during scene transitions.
@@ -400,7 +401,7 @@ impl PlayerApp {
             Self::with_content(target.title, target.prepared, target.content, self.fixed_dt)?;
         candidate.save_publication = SavePublication::Candidate;
         candidate.save_store.clone_from(&self.save_store);
-        candidate.net = self.net.as_ref().map(|_| Default::default());
+        candidate.net = self.net.as_ref().map(rot_app::NetDriver::restarted);
         candidate.catalog = self.catalog.clone();
         candidate.asynchronous_start = self.asynchronous_start;
         candidate.start_transition = self.start_transition.clone();
@@ -878,7 +879,7 @@ impl Application for PlayerApp {
 
     fn reset(&mut self) -> Result<(), String> {
         self.finish_play();
-        self.net = self.net.as_ref().map(|_| Default::default());
+        self.net = self.net.as_ref().map(rot_app::NetDriver::restarted);
         self.queued_load = None;
         self.quit = false;
         self.host_tick_origin = 0;
