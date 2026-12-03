@@ -1,5 +1,6 @@
-//! In-process checks of the graph's Sample Texture node and of the shader
-//! texture pickers a sampling graph shows in the material editor.
+//! In-process checks of the graph's Sample Texture node, its Output inputs
+//! and the shader texture pickers a sampling graph shows in the material
+//! editor.
 use super::*;
 use crate::workspace::Action;
 use rot_scene::component_scene::ComponentSession;
@@ -323,4 +324,153 @@ fn material_graph_mode_shows_the_sampled_slot_and_picking_a_texture_is_one_undo_
     editor.material_draft = None;
     editor.command(Action::Undo);
     assert_eq!(editor.session.scene().materials["lit"], sampled);
+}
+
+#[test]
+fn material_graph_output_lists_five_inputs_and_wiring_emission_is_one_undo_step() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    let before = editor.session.scene().materials["lit"].clone();
+    assert_eq!(before.alpha_mode, rot_scene::AlphaMode::Opaque);
+    edit_lit(&mut editor);
+    editor.material_draft.as_mut().unwrap().graph =
+        Some(graph_editor::Draft::new(rot_scene::MaterialGraph::default()));
+    let (position, _) = editor.session.history_position();
+    let mut ui = Driver::new();
+    ui.frame(&mut editor, Vec::new());
+    ui.frame(&mut editor, Vec::new());
+    // The Output card and its Inspector list every input; an unconnected
+    // optional one keeps the material's own value.
+    for text in [
+        "Color · Color",
+        "Emission · Color",
+        "Roughness · Float",
+        "Metallic · Float",
+        "Opacity · Blend only",
+    ] {
+        assert_eq!(
+            ui.texts.iter().filter(|(shown, _)| shown == text).count(),
+            2,
+            "{text} on the card and in the Inspector: {:?}",
+            ui.texts
+        );
+    }
+    let unset: Vec<_> = ui
+        .texts
+        .iter()
+        .filter(|(shown, _)| shown == Text::MaterialGraphMaterialValue.plain())
+        .map(|(_, rect)| *rect)
+        .collect();
+    assert_eq!(unset.len(), 4, "{:?}", ui.texts);
+    assert!(!ui.shows(Text::MaterialGraphMeshUv.plain()));
+    // Pick Base Color for Emission, the topmost unset input.
+    let emission = unset
+        .iter()
+        .min_by(|a, b| a.center().y.total_cmp(&b.center().y))
+        .unwrap()
+        .center();
+    ui.frame(&mut editor, vec![egui::Event::PointerMoved(emission)]);
+    for pressed in [true, false] {
+        ui.frame(
+            &mut editor,
+            vec![egui::Event::PointerButton {
+                pos: emission,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+    }
+    ui.frame(&mut editor, Vec::new());
+    ui.click(&mut editor, "Base Color · base");
+    assert_eq!(
+        editor.session.history_position().0,
+        position,
+        "the draft changes nothing before Apply"
+    );
+    // Opacity names its type once the material blends.
+    editor.material_draft.as_mut().unwrap().value.alpha_mode = rot_scene::AlphaMode::Blend;
+    ui.frame(&mut editor, Vec::new());
+    assert!(ui.shows("Opacity · Float") && !ui.shows("Opacity · Blend only"));
+    editor.material_draft.as_mut().unwrap().value.alpha_mode = rot_scene::AlphaMode::Opaque;
+    ui.frame(&mut editor, Vec::new());
+    ui.click(&mut editor, Text::MaterialGraphApply.plain());
+    assert_eq!(editor.session.history_position().0, position + 1);
+    assert_eq!(
+        editor.session.history_label(true),
+        Some(Text::MaterialGraphTitle.plain())
+    );
+    let applied = &editor.session.scene().materials["lit"];
+    let graph = applied.material_graph.as_ref().unwrap();
+    let output = graph
+        .nodes
+        .iter()
+        .find(|node| matches!(node.kind, MaterialNodeKind::Output { .. }))
+        .unwrap();
+    assert_eq!(
+        output.kind,
+        MaterialNodeKind::Output {
+            color: Some("base".into()),
+            emission: Some("base".into()),
+            roughness: None,
+            metallic: None,
+            opacity: None,
+        }
+    );
+    let source = applied.surface_shader.as_deref().unwrap();
+    assert!(source.contains("fn emission(base: vec3<f32>"), "{source}");
+    editor.material_draft = None;
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.scene().materials["lit"], before);
+}
+
+/// `scene_material_set` with a graph on "lit", as an AI app sends it.
+fn set_graph(editor: &mut ComponentWorkspace, graph: &serde_json::Value) -> serde_json::Value {
+    editor.ai_command(
+        "scene",
+        "scene_material_set",
+        &json!({
+            "material_id":"lit","expected_session_token":"scene",
+            "expected_revision":editor.session.revision().to_string(),
+            "expected_asset_revision":editor.material_asset_revision().to_string(),
+            "material":{"tint":[1,1,1],"base_color_texture":null,"filter":"linear",
+                "address":"repeat","material_graph":graph},
+        }),
+    )
+}
+
+#[test]
+fn material_graph_outputs_set_through_mcp_read_back_through_inspect() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    let graph = json!({"nodes":[
+        {"id":"base","position":[0.0,0.0],"kind":{"type":"base_color"}},
+        {"id":"glow","position":[0.0,100.0],"kind":{"type":"color","value":[0.0,2.0,0.0]}},
+        {"id":"shine","position":[0.0,200.0],"kind":{"type":"float","value":0.25,"parameter":"shine"}},
+        {"id":"output","position":[200.0,0.0],"kind":{"type":"output","color":"base",
+            "emission":"glow","roughness":"shine","metallic":"shine","opacity":"shine"}}
+    ]});
+    let reply = set_graph(&mut editor, &graph);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let source = editor.session.scene().materials["lit"]
+        .surface_shader
+        .clone()
+        .unwrap();
+    for function in ["surface", "emission", "roughness", "metallic", "alpha"] {
+        assert!(source.contains(&format!("fn {function}(")), "{source}");
+    }
+    let inspect = editor.ai_command("scene", "material_inspect", &json!({}));
+    let row = inspect["result"]["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["material_id"] == "lit")
+        .unwrap();
+    assert_eq!(row["material"]["material_graph"], graph);
+    // A colour cannot drive Roughness; the refusal names the input.
+    let mut wrong = graph.clone();
+    wrong["nodes"][3]["kind"]["roughness"] = json!("glow");
+    let reply = set_graph(&mut editor, &wrong);
+    assert_ne!(reply["ok"], true, "{reply}");
+    assert!(reply.to_string().contains("Roughness"), "{reply}");
 }

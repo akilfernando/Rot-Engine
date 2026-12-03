@@ -32,6 +32,10 @@ impl Default for MaterialGraph {
                     position: [250.0, 0.0],
                     kind: MaterialNodeKind::Output {
                         color: Some("base".into()),
+                        emission: None,
+                        roughness: None,
+                        metallic: None,
+                        opacity: None,
                     },
                 },
             ],
@@ -112,9 +116,20 @@ pub enum MaterialNodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         v: Option<String>,
     },
+    /// The material's result. Base Color is required; each other input
+    /// left unconnected keeps the material's own value.
     Output {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         color: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        emission: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        roughness: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        metallic: Option<String>,
+        /// Blend materials only; other alpha modes ignore it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opacity: Option<String>,
     },
 }
 
@@ -189,6 +204,10 @@ pub enum MaterialPort {
     Color,
     U,
     V,
+    Emission,
+    Roughness,
+    Metallic,
+    Opacity,
 }
 
 impl MaterialPort {
@@ -202,6 +221,10 @@ impl MaterialPort {
             Self::Color => "Color",
             Self::U => "U",
             Self::V => "V",
+            Self::Emission => "Emission",
+            Self::Roughness => "Roughness",
+            Self::Metallic => "Metallic",
+            Self::Opacity => "Opacity",
         }
     }
 }
@@ -230,14 +253,22 @@ impl MaterialValueType {
 
 impl MaterialNodeKind {
     pub fn ports(&self) -> &'static [(MaterialPort, MaterialValueType)] {
-        use MaterialPort::{Color, Edge, Value, Weight, A, B, U, V};
+        use MaterialPort::{
+            Color, Edge, Emission, Metallic, Opacity, Roughness, Value, Weight, A, B, U, V,
+        };
         use MaterialValueType::{Color as Rgb, Float};
         match self {
             Self::Add { .. } | Self::Multiply { .. } => &[(A, Float), (B, Float)],
             Self::Fract { .. } => &[(Value, Float)],
             Self::Step { .. } => &[(Edge, Float), (Value, Float)],
             Self::Mix { .. } => &[(A, Rgb), (B, Rgb), (Weight, Float)],
-            Self::Output { .. } => &[(Color, Rgb)],
+            Self::Output { .. } => &[
+                (Color, Rgb),
+                (Emission, Rgb),
+                (Roughness, Float),
+                (Metallic, Float),
+                (Opacity, Float),
+            ],
             Self::SampleTexture { .. } => &[(U, Float), (V, Float)],
             Self::UvU
             | Self::UvV
@@ -275,7 +306,11 @@ impl MaterialNodeKind {
             (Self::Fract { value } | Self::Step { value, .. }, MaterialPort::Value) => value,
             (Self::Step { edge, .. }, MaterialPort::Edge) => edge,
             (Self::Mix { weight, .. }, MaterialPort::Weight) => weight,
-            (Self::Output { color }, MaterialPort::Color) => color,
+            (Self::Output { color, .. }, MaterialPort::Color) => color,
+            (Self::Output { emission, .. }, MaterialPort::Emission) => emission,
+            (Self::Output { roughness, .. }, MaterialPort::Roughness) => roughness,
+            (Self::Output { metallic, .. }, MaterialPort::Metallic) => metallic,
+            (Self::Output { opacity, .. }, MaterialPort::Opacity) => opacity,
             (Self::SampleTexture { u, .. }, MaterialPort::U) => u,
             (Self::SampleTexture { v, .. }, MaterialPort::V) => v,
             _ => return None,
@@ -296,7 +331,11 @@ impl MaterialNodeKind {
             (Self::Fract { value } | Self::Step { value, .. }, MaterialPort::Value) => value,
             (Self::Step { edge, .. }, MaterialPort::Edge) => edge,
             (Self::Mix { weight, .. }, MaterialPort::Weight) => weight,
-            (Self::Output { color }, MaterialPort::Color) => color,
+            (Self::Output { color, .. }, MaterialPort::Color) => color,
+            (Self::Output { emission, .. }, MaterialPort::Emission) => emission,
+            (Self::Output { roughness, .. }, MaterialPort::Roughness) => roughness,
+            (Self::Output { metallic, .. }, MaterialPort::Metallic) => metallic,
+            (Self::Output { opacity, .. }, MaterialPort::Opacity) => opacity,
             (Self::SampleTexture { u, .. }, MaterialPort::U) => u,
             (Self::SampleTexture { v, .. }, MaterialPort::V) => v,
             _ => return false,
@@ -305,13 +344,28 @@ impl MaterialNodeKind {
         true
     }
 
-    /// Whether an unconnected `port` has a default instead of being an error.
+    /// The type `port` takes. Panics for a port this kind does not have.
+    fn input_type(&self, port: MaterialPort) -> MaterialValueType {
+        self.ports()
+            .iter()
+            .find_map(|&(known, kind)| (known == port).then_some(kind))
+            .expect("the node has this port")
+    }
+
+    /// Whether an unconnected `port` has a default instead of being an error:
+    /// the mesh UV for Sample Texture, the material's own value for Output.
     pub fn input_is_optional(&self, port: MaterialPort) -> bool {
         matches!(
             (self, port),
             (
                 Self::SampleTexture { .. },
                 MaterialPort::U | MaterialPort::V
+            ) | (
+                Self::Output { .. },
+                MaterialPort::Emission
+                    | MaterialPort::Roughness
+                    | MaterialPort::Metallic
+                    | MaterialPort::Opacity
             )
         )
     }
@@ -459,24 +513,43 @@ impl MaterialGraph {
                     return Err(error("Color channels must be finite."));
                 }
                 MaterialNodeKind::Output { .. } if output.is_some() => {
-                    return Err(error("Keep just one Base Color Output."));
+                    return Err(error("Keep just one Output."));
                 }
                 MaterialNodeKind::Output { .. } => output = Some(index),
                 _ => {}
             }
         }
-        let output = output
-            .ok_or_else(|| MaterialGraphError::new(None, None, "Add a Base Color Output."))?;
+        let output = output.ok_or_else(|| MaterialGraphError::new(None, None, "Add an Output."))?;
 
+        // One chain per connected Output input, each in its own dependency
+        // order, so a node two inputs share is emitted in both functions.
         let mut marks = vec![Visit::New; self.nodes.len()];
-        let mut order = Vec::with_capacity(self.nodes.len());
-        self.visit(output, &by_id, &mut marks, Some(&mut order))?;
+        let mut chains = Vec::with_capacity(OUTPUT_FUNCTIONS.len());
+        for &(port, function) in &OUTPUT_FUNCTIONS {
+            let kind = &self.nodes[output].kind;
+            if kind.input(port).is_none() && kind.input_is_optional(port) {
+                continue;
+            }
+            let mut chain_marks = vec![Visit::New; self.nodes.len()];
+            let mut order = Vec::with_capacity(self.nodes.len());
+            chain_marks[output] = Visit::Visiting;
+            self.visit_input(output, port, &by_id, &mut chain_marks, Some(&mut order))?;
+            order.push(output);
+            for &index in &order {
+                marks[index] = Visit::Finished;
+            }
+            chains.push(Chain {
+                port,
+                function,
+                order,
+            });
+        }
         for index in 0..self.nodes.len() {
             if marks[index] == Visit::New {
                 self.visit(index, &by_id, &mut marks, None)?;
             }
         }
-        self.emit(&by_id, &order)
+        self.emit(&by_id, &chains)
     }
 
     fn visit(
@@ -487,35 +560,8 @@ impl MaterialGraph {
         mut order: Option<&mut Vec<usize>>,
     ) -> Result<(), MaterialGraphError> {
         marks[index] = Visit::Visiting;
-        let node = &self.nodes[index];
-        for &(port, required) in node.kind.ports() {
-            let error = |message| MaterialGraphError::new(Some(&node.id), Some(port), message);
-            let Some(input) = node.kind.input(port) else {
-                if order.is_some() && !node.kind.input_is_optional(port) {
-                    return Err(error(format!("Connect a {} input.", required.label())));
-                }
-                continue;
-            };
-            let &source = by_id
-                .get(input)
-                .ok_or_else(|| error(format!("Source node {input:?} is missing.")))?;
-            let actual = self.nodes[source].kind.output_type();
-            if actual != Some(required) {
-                return Err(error(format!(
-                    "This input needs a {}; {input:?} has {}.",
-                    required.label(),
-                    actual.map_or("no output", MaterialValueType::label),
-                )));
-            }
-            match marks[source] {
-                Visit::New => self.visit(source, by_id, marks, order.as_deref_mut())?,
-                Visit::Visiting => {
-                    return Err(error(format!(
-                        "This connection to {input:?} makes a cycle."
-                    )))
-                }
-                Visit::Finished => {}
-            }
+        for &(port, _) in self.nodes[index].kind.ports() {
+            self.visit_input(index, port, by_id, marks, order.as_deref_mut())?;
         }
         marks[index] = Visit::Finished;
         if let Some(order) = order {
@@ -524,14 +570,56 @@ impl MaterialGraph {
         Ok(())
     }
 
+    /// Check one input of node `index` and visit its source first.
+    fn visit_input(
+        &self,
+        index: usize,
+        port: MaterialPort,
+        by_id: &BTreeMap<&str, usize>,
+        marks: &mut [Visit],
+        order: Option<&mut Vec<usize>>,
+    ) -> Result<(), MaterialGraphError> {
+        let node = &self.nodes[index];
+        let required = node.kind.input_type(port);
+        let error = |message| MaterialGraphError::new(Some(&node.id), Some(port), message);
+        let Some(input) = node.kind.input(port) else {
+            if order.is_some() && !node.kind.input_is_optional(port) {
+                return Err(error(format!("Connect a {} input.", required.label())));
+            }
+            return Ok(());
+        };
+        let &source = by_id
+            .get(input)
+            .ok_or_else(|| error(format!("Source node {input:?} is missing.")))?;
+        let actual = self.nodes[source].kind.output_type();
+        if actual != Some(required) {
+            return Err(error(format!(
+                "This input needs a {}; {input:?} has {}.",
+                required.label(),
+                actual.map_or("no output", MaterialValueType::label),
+            )));
+        }
+        match marks[source] {
+            Visit::New => self.visit(source, by_id, marks, order),
+            Visit::Visiting => Err(error(format!(
+                "This connection to {input:?} makes a cycle."
+            ))),
+            Visit::Finished => Ok(()),
+        }
+    }
+
     fn emit(
         &self,
         by_id: &BTreeMap<&str, usize>,
-        order: &[usize],
+        chains: &[Chain],
     ) -> Result<CompiledGraph, MaterialGraphError> {
         let mut defaults = BTreeMap::new();
         let mut textures = [false; crate::MAX_SHADER_TEXTURES];
-        for &index in order {
+        let mut seen = vec![false; self.nodes.len()];
+        for &index in chains.iter().flat_map(|chain| &chain.order) {
+            if std::mem::replace(&mut seen[index], true) {
+                continue;
+            }
             let node = &self.nodes[index];
             if let MaterialNodeKind::SampleTexture { slot, .. } = &node.kind {
                 textures[slot.index()] = true;
@@ -553,97 +641,36 @@ impl MaterialGraph {
             }
         }
 
-        let mut source =
-            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32".to_owned();
-        for name in defaults.keys() {
-            write!(source, ", {name}: f32").expect("writing to String is infallible");
-        }
-        source.push_str(") -> vec3<f32> {\n");
+        // Every function takes the same parameters and `surface` comes
+        // first, so the uniform lanes follow the parameters' sorted names.
+        let mut source = String::new();
         let mut ordinal = vec![0; self.nodes.len()];
-        for (number, &index) in order.iter().enumerate() {
-            ordinal[index] = number;
-        }
-        for (number, &index) in order.iter().enumerate() {
-            let node = &self.nodes[index];
-            let input =
-                |port| ordinal[by_id[node.kind.input(port).expect("validated required input")]];
-            let coordinate = |port, mesh: &str| {
-                node.kind.input(port).map_or_else(
-                    || mesh.to_owned(),
-                    |source| format!("graph_node_{}", ordinal[by_id[source]]),
-                )
-            };
-            let kind = node.kind.output_type().unwrap_or(MaterialValueType::Color);
-            write!(source, "    let graph_node_{number}: {} = ", kind.wgsl()).unwrap();
-            use MaterialPort::{Color, Edge, Value, Weight, A, B, U, V};
-            match &node.kind {
-                MaterialNodeKind::UvU => source.push_str("uv.x"),
-                MaterialNodeKind::UvV => source.push_str("uv.y"),
-                MaterialNodeKind::SampleTexture {
-                    slot,
-                    channel,
-                    u,
-                    v,
-                } => {
-                    let function = crate::SHADER_TEXTURE_NAMES[slot.index()];
-                    let at = if u.is_none() && v.is_none() {
-                        "uv".to_owned()
-                    } else {
-                        format!(
-                            "vec2<f32>({}, {})",
-                            coordinate(U, "uv.x"),
-                            coordinate(V, "uv.y")
-                        )
-                    };
-                    write!(source, "{function}({at}).{}", channel.swizzle()).unwrap();
-                }
-                MaterialNodeKind::Time => source.push_str("time"),
-                MaterialNodeKind::BaseColor => source.push_str("base"),
-                MaterialNodeKind::Float { value, parameter } => {
-                    if let Some(parameter) = parameter {
-                        source.push_str(parameter);
-                    } else {
-                        write!(source, "{value:?}").unwrap();
-                    }
-                }
-                MaterialNodeKind::Color { value: [r, g, b] } => {
-                    write!(source, "vec3<f32>({r:?}, {g:?}, {b:?})").unwrap();
-                }
-                MaterialNodeKind::Add { .. } => {
-                    write!(source, "graph_node_{} + graph_node_{}", input(A), input(B)).unwrap();
-                }
-                MaterialNodeKind::Multiply { .. } => {
-                    write!(source, "graph_node_{} * graph_node_{}", input(A), input(B)).unwrap();
-                }
-                MaterialNodeKind::Fract { .. } => {
-                    write!(source, "fract(graph_node_{})", input(Value)).unwrap();
-                }
-                MaterialNodeKind::Step { .. } => {
-                    write!(
-                        source,
-                        "step(graph_node_{}, graph_node_{})",
-                        input(Edge),
-                        input(Value)
-                    )
-                    .unwrap();
-                }
-                MaterialNodeKind::Mix { .. } => {
-                    write!(
-                        source,
-                        "mix(graph_node_{}, graph_node_{}, graph_node_{})",
-                        input(A),
-                        input(B),
-                        input(Weight)
-                    )
-                    .unwrap();
-                }
-                MaterialNodeKind::Output { .. } => {
-                    write!(source, "graph_node_{}", input(Color)).unwrap();
-                }
+        for chain in chains {
+            let output = *chain.order.last().expect("a chain ends at its Output");
+            let result = self.nodes[output].kind.input_type(chain.port).wgsl();
+            write!(
+                source,
+                "fn {}(base: {result}, uv: vec2<f32>, world: vec3<f32>, time: f32",
+                chain.function
+            )
+            .expect("writing to String is infallible");
+            for name in defaults.keys() {
+                write!(source, ", {name}: f32").unwrap();
             }
-            source.push_str(";\n");
+            writeln!(source, ") -> {result} {{").unwrap();
+            for (number, &index) in chain.order.iter().enumerate() {
+                ordinal[index] = number;
+            }
+            for (number, &index) in chain.order.iter().enumerate() {
+                self.emit_node(&mut source, by_id, &ordinal, number, index, chain.port);
+            }
+            writeln!(
+                source,
+                "    return graph_node_{};\n}}",
+                chain.order.len() - 1
+            )
+            .unwrap();
         }
-        writeln!(source, "    return graph_node_{};\n}}", order.len() - 1).unwrap();
         if source.len() > MAX_SURFACE_SHADER_BYTES {
             return Err(MaterialGraphError::new(None, None, "The connected graph produces more than 8 KiB of WGSL. Simplify the connections feeding the Output."));
         }
@@ -653,6 +680,118 @@ impl MaterialGraph {
             textures,
         })
     }
+
+    /// One `let` for node `index`, numbered `number` in a function that
+    /// returns the Output's `output` input.
+    fn emit_node(
+        &self,
+        source: &mut String,
+        by_id: &BTreeMap<&str, usize>,
+        ordinal: &[usize],
+        number: usize,
+        index: usize,
+        output: MaterialPort,
+    ) {
+        let node = &self.nodes[index];
+        let input = |port| ordinal[by_id[node.kind.input(port).expect("validated required input")]];
+        let coordinate = |port, mesh: &str| {
+            node.kind.input(port).map_or_else(
+                || mesh.to_owned(),
+                |source| format!("graph_node_{}", ordinal[by_id[source]]),
+            )
+        };
+        let kind = node
+            .kind
+            .output_type()
+            .unwrap_or_else(|| node.kind.input_type(output));
+        write!(source, "    let graph_node_{number}: {} = ", kind.wgsl()).unwrap();
+        use MaterialPort::{Edge, Value, Weight, A, B, U, V};
+        match &node.kind {
+            MaterialNodeKind::UvU => source.push_str("uv.x"),
+            MaterialNodeKind::UvV => source.push_str("uv.y"),
+            MaterialNodeKind::SampleTexture {
+                slot,
+                channel,
+                u,
+                v,
+            } => {
+                let function = crate::SHADER_TEXTURE_NAMES[slot.index()];
+                let at = if u.is_none() && v.is_none() {
+                    "uv".to_owned()
+                } else {
+                    format!(
+                        "vec2<f32>({}, {})",
+                        coordinate(U, "uv.x"),
+                        coordinate(V, "uv.y")
+                    )
+                };
+                write!(source, "{function}({at}).{}", channel.swizzle()).unwrap();
+            }
+            MaterialNodeKind::Time => source.push_str("time"),
+            // Each function's own base: the material's colour, emission,
+            // roughness, metallic or coverage. Only Colour inputs reach it.
+            MaterialNodeKind::BaseColor => source.push_str("base"),
+            MaterialNodeKind::Float { value, parameter } => {
+                if let Some(parameter) = parameter {
+                    source.push_str(parameter);
+                } else {
+                    write!(source, "{value:?}").unwrap();
+                }
+            }
+            MaterialNodeKind::Color { value: [r, g, b] } => {
+                write!(source, "vec3<f32>({r:?}, {g:?}, {b:?})").unwrap();
+            }
+            MaterialNodeKind::Add { .. } => {
+                write!(source, "graph_node_{} + graph_node_{}", input(A), input(B)).unwrap();
+            }
+            MaterialNodeKind::Multiply { .. } => {
+                write!(source, "graph_node_{} * graph_node_{}", input(A), input(B)).unwrap();
+            }
+            MaterialNodeKind::Fract { .. } => {
+                write!(source, "fract(graph_node_{})", input(Value)).unwrap();
+            }
+            MaterialNodeKind::Step { .. } => {
+                write!(
+                    source,
+                    "step(graph_node_{}, graph_node_{})",
+                    input(Edge),
+                    input(Value)
+                )
+                .unwrap();
+            }
+            MaterialNodeKind::Mix { .. } => {
+                write!(
+                    source,
+                    "mix(graph_node_{}, graph_node_{}, graph_node_{})",
+                    input(A),
+                    input(B),
+                    input(Weight)
+                )
+                .unwrap();
+            }
+            MaterialNodeKind::Output { .. } => {
+                write!(source, "graph_node_{}", input(output)).unwrap();
+            }
+        }
+        source.push_str(";\n");
+    }
+}
+
+/// The Output node's inputs and the material function each one emits.
+const OUTPUT_FUNCTIONS: [(MaterialPort, &str); 5] = [
+    (MaterialPort::Color, "surface"),
+    (MaterialPort::Emission, "emission"),
+    (MaterialPort::Roughness, "roughness"),
+    (MaterialPort::Metallic, "metallic"),
+    (MaterialPort::Opacity, "alpha"),
+];
+
+/// The nodes one connected Output input depends on, in emission order,
+/// ending with the Output node.
+struct Chain {
+    port: MaterialPort,
+    function: &'static str,
+    order: Vec<usize>,
 }
 
 impl OpaqueMaterial {
@@ -767,6 +906,11 @@ fn valid_parameter(name: &str) -> bool {
                 | "world"
                 | "time"
                 | "surface"
+                | "emission"
+                | "roughness"
+                | "metallic"
+                | "alpha"
+                | "normal"
                 | "fract"
                 | "step"
                 | "mix"

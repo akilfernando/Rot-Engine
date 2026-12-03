@@ -146,7 +146,10 @@ inputs, for example `uv_v` or a scrolled `uv_u`; an unconnected one uses
 the mesh UV. Set the slot's texture with `shader_textures` in the same
 call. `material_inspect` returns the graph with each node's slot and
 channel, and `shader_textures_used` lists the slots the connected graph
-samples.
+samples. The `output` node requires `color` and takes optional
+`emission` (a Color) and `roughness`, `metallic` and `opacity` (Floats);
+an omitted one keeps the material's own value, and `opacity` applies to
+`alpha_mode` `"blend"` only.
 
 ## Debug a script with an AI app
 

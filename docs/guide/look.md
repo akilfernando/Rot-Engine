@@ -138,6 +138,18 @@ parameters shows a picker and a **Linear data** tick for each slot the
 graph samples. An empty slot reads white. A material with terrain layers
 cannot sample a texture, because the layers use the same slots.
 
+**Output** has five inputs. **Color** is the base colour and must be
+connected. **Emission** takes a Color of light added on top of the lit
+surface; **Roughness**, **Metallic** and **Opacity** take Floats. An input
+left on **Material value** keeps what the material's own settings give.
+Opacity applies only when **Alpha Mode** is **Blend**; otherwise its label
+reads **Blend only**. Each input gets only the nodes it uses, so a node
+can feed several inputs. On the Emission path, **Base Color** reads the
+material's own emission. The Eastbound belt in Belt Crossing connects a
+**Mix** of black and the arrow by its alpha to **Emission**, so its arrows
+glow over the lit belt. Emission, Roughness and Metallic have no effect on
+an **Unlit** material.
+
 **Clear Graph** removes the shader effect. To switch to hand-written source,
 use **Replace with WGSL** and **Compile and Apply**. Applying a graph to a
 material with WGSL replaces that source. Scene Undo restores the previous

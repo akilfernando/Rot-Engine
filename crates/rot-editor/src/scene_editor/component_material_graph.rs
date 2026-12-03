@@ -34,6 +34,8 @@ pub(super) struct Draft {
     fit: bool,
     search: String,
     gesture: Option<Gesture>,
+    /// Whether the material's Alpha Mode is Blend, so Opacity applies.
+    blend: bool,
 }
 
 impl Draft {
@@ -52,6 +54,7 @@ impl Draft {
             fit: true,
             search: String::new(),
             gesture: None,
+            blend: false,
         }
     }
 
@@ -66,7 +69,9 @@ impl Draft {
         self.error = Some(error.to_string());
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+    /// `blend` is whether the material's Alpha Mode is Blend.
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, blend: bool) -> Option<Action> {
+        self.blend = blend;
         ui.set_width((ui.ctx().content_rect().width() - 6.0 * SPACE_L).clamp(360.0, 1160.0));
         ui.heading(Text::MaterialGraphTitle.plain());
         ui.horizontal(|ui| {
@@ -285,17 +290,18 @@ impl Draft {
         ty: MaterialValueType,
     ) -> bool {
         let current = self.graph.nodes[target].kind.input(port);
-        let disconnected = if self.graph.nodes[target].kind.input_is_optional(port) {
-            Text::MaterialGraphMeshUv
-        } else {
-            Text::MaterialGraphNoSource
+        let kind = &self.graph.nodes[target].kind;
+        let disconnected = match kind {
+            _ if !kind.input_is_optional(port) => Text::MaterialGraphNoSource,
+            MaterialNodeKind::Output { .. } => Text::MaterialGraphMaterialValue,
+            _ => Text::MaterialGraphMeshUv,
         }
         .plain();
         let current_name = current
             .and_then(|id| self.graph.nodes.iter().find(|node| node.id == id))
             .map(node_name);
         let mut selection = current;
-        let label = format!("{} · {}", port_name(port), type_name(ty));
+        let label = port_label(port, ty, self.blend);
         picker(
             ui,
             port_name(port),
@@ -408,7 +414,7 @@ impl Draft {
                 painter.text(
                     pos + view.scaled(SPACE_S, 0.0),
                     egui::Align2::LEFT_CENTER,
-                    format!("{} · {}", port_name(port), type_name(ty)),
+                    port_label(port, ty, self.blend),
                     font(12.0),
                     colors.secondary,
                 );
@@ -744,7 +750,13 @@ fn all_kinds() -> [MaterialNodeKind; 13] {
             u: None,
             v: None,
         },
-        Output { color: None },
+        Output {
+            color: None,
+            emission: None,
+            roughness: None,
+            metallic: None,
+            opacity: None,
+        },
     ]
 }
 
@@ -790,8 +802,23 @@ fn port_name(port: MaterialPort) -> &'static str {
         MaterialPort::Color => Text::MaterialGraphColor,
         MaterialPort::U => Text::MaterialGraphPortU,
         MaterialPort::V => Text::MaterialGraphPortV,
+        MaterialPort::Emission => Text::MaterialGraphPortEmission,
+        MaterialPort::Roughness => Text::MaterialGraphPortRoughness,
+        MaterialPort::Metallic => Text::MaterialGraphPortMetallic,
+        MaterialPort::Opacity => Text::MaterialGraphPortOpacity,
     }
     .plain()
+}
+
+/// A port's name and type, or for Opacity on a material that is not Blend,
+/// that it has no effect there.
+fn port_label(port: MaterialPort, ty: MaterialValueType, blend: bool) -> String {
+    let detail = if port == MaterialPort::Opacity && !blend {
+        Text::MaterialGraphBlendOnly.plain()
+    } else {
+        type_name(ty)
+    };
+    format!("{} · {detail}", port_name(port))
 }
 
 #[cfg(test)]
