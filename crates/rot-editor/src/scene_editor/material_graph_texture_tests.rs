@@ -1,6 +1,6 @@
-//! In-process checks of the graph's Sample Texture node, its Output inputs
-//! and the shader texture pickers a sampling graph shows in the material
-//! editor.
+//! In-process checks of the graph's Sample Texture node, its Output inputs,
+//! its maths nodes and the shader texture pickers a sampling graph shows in
+//! the material editor.
 use super::*;
 use crate::workspace::Action;
 use rot_scene::component_scene::ComponentSession;
@@ -473,4 +473,177 @@ fn material_graph_outputs_set_through_mcp_read_back_through_inspect() {
     let reply = set_graph(&mut editor, &wrong);
     assert_ne!(reply["ok"], true, "{reply}");
     assert!(reply.to_string().contains("Roughness"), "{reply}");
+}
+
+fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+#[test]
+fn material_graph_sine_and_smoothstep_are_added_wired_set_and_applied_as_one_undo_step() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    let before = editor.session.scene().materials["lit"].clone();
+    edit_lit(&mut editor);
+    editor.material_draft.as_mut().unwrap().graph =
+        Some(graph_editor::Draft::new(rot_scene::MaterialGraph::default()));
+    let (position, _) = editor.session.history_position();
+    let mut ui = Driver::new();
+    ui.frame(&mut editor, Vec::new());
+    ui.frame(&mut editor, Vec::new());
+    // The menu groups its nodes once there are more than a dozen.
+    ui.click(&mut editor, Text::MaterialGraphAddNode.plain());
+    for text in [
+        Text::MaterialGraphSources,
+        Text::MaterialGraphMaths,
+        Text::MaterialGraphTexture,
+        Text::MaterialGraphWorldY,
+        Text::MaterialGraphSine,
+        Text::MaterialGraphSmoothstep,
+        Text::MaterialGraphOneMinus,
+    ] {
+        assert!(ui.shows(text.plain()), "{text:?}: {:?}", ui.texts);
+    }
+    let y = |text: Text| {
+        ui.texts
+            .iter()
+            .find(|(shown, _)| shown == text.plain())
+            .unwrap()
+            .1
+            .center()
+            .y
+    };
+    assert!(y(Text::MaterialGraphSources) < y(Text::MaterialGraphWorldY));
+    assert!(y(Text::MaterialGraphWorldY) < y(Text::MaterialGraphMaths));
+    assert!(y(Text::MaterialGraphMaths) < y(Text::MaterialGraphSine));
+    assert!(y(Text::MaterialGraphSine) < y(Text::MaterialGraphTexture));
+    ui.click(&mut editor, Text::MaterialGraphWorldY.plain());
+    ui.click(&mut editor, Text::MaterialGraphAddNode.plain());
+    ui.click(&mut editor, Text::MaterialGraphSine.plain());
+    // Sine's one input is a Float, shown on the card and in the Inspector.
+    assert_eq!(
+        ui.texts
+            .iter()
+            .filter(|(shown, _)| shown == "Value · Float")
+            .count(),
+        2,
+        "{:?}",
+        ui.texts
+    );
+    ui.click(&mut editor, Text::MaterialGraphNoSource.plain());
+    ui.click(&mut editor, "World Y · node-1");
+    ui.click(&mut editor, Text::MaterialGraphAddNode.plain());
+    ui.click(&mut editor, Text::MaterialGraphSmoothstep.plain());
+    for text in [Text::MaterialGraphEdge0, Text::MaterialGraphEdge1] {
+        assert!(ui.shows(text.plain()), "{text:?}: {:?}", ui.texts);
+    }
+    ui.click(&mut editor, Text::MaterialGraphNoSource.plain());
+    ui.click(&mut editor, "Sine · node-2");
+    // Type 0.75 into Edge 1.
+    let edge = component_field::test_field(&ui.ctx, Text::MaterialGraphEdge1).unwrap();
+    ui.ctx.memory_mut(|memory| memory.request_focus(edge));
+    ui.frame(&mut editor, Vec::new());
+    ui.frame(
+        &mut editor,
+        vec![
+            key(egui::Key::A, egui::Modifiers::COMMAND),
+            egui::Event::Text("0.75".into()),
+        ],
+    );
+    ui.frame(
+        &mut editor,
+        vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+    );
+    assert_eq!(
+        editor.session.history_position().0,
+        position,
+        "the draft changes nothing before Apply"
+    );
+    ui.click(&mut editor, Text::MaterialGraphApply.plain());
+    assert_eq!(editor.session.history_position().0, position + 1);
+    assert_eq!(
+        editor.session.history_label(true),
+        Some(Text::MaterialGraphTitle.plain())
+    );
+    let graph = editor.session.scene().materials["lit"]
+        .material_graph
+        .clone()
+        .unwrap();
+    let kind = |id: &str| {
+        &graph
+            .nodes
+            .iter()
+            .find(|node| node.id == id)
+            .unwrap_or_else(|| panic!("{id} in {:?}", graph.nodes))
+            .kind
+    };
+    assert_eq!(kind("node-1"), &MaterialNodeKind::WorldY);
+    assert_eq!(
+        kind("node-2"),
+        &MaterialNodeKind::Sine {
+            value: Some("node-1".into())
+        }
+    );
+    assert_eq!(
+        kind("node-3"),
+        &MaterialNodeKind::Smoothstep {
+            value: Some("node-2".into()),
+            edge0: 0.0,
+            edge1: 0.75,
+        }
+    );
+    editor.material_draft = None;
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.scene().materials["lit"], before);
+}
+
+#[test]
+fn material_graph_maths_nodes_set_through_mcp_read_back_through_inspect() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    // A pulse by time over a gradient by world height.
+    let graph = json!({"nodes":[
+        {"id":"base","position":[0.0,0.0],"kind":{"type":"base_color"}},
+        {"id":"time","position":[0.0,100.0],"kind":{"type":"time"}},
+        {"id":"pulse","position":[200.0,100.0],"kind":{"type":"sine","value":"time"}},
+        {"id":"height","position":[0.0,200.0],"kind":{"type":"world_y"}},
+        {"id":"band","position":[200.0,200.0],"kind":{"type":"smoothstep","value":"height","edge0":0.0,"edge1":2.0}},
+        {"id":"fade","position":[400.0,200.0],"kind":{"type":"one_minus","value":"band"}},
+        {"id":"glow","position":[400.0,100.0],"kind":{"type":"clamp","value":"pulse","min":0.0,"max":1.0}},
+        {"id":"dim","position":[400.0,0.0],"kind":{"type":"one_minus","value":"base"}},
+        {"id":"output","position":[600.0,0.0],"kind":{"type":"output","color":"dim",
+            "roughness":"fade","metallic":"glow"}}
+    ]});
+    let reply = set_graph(&mut editor, &graph);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let source = editor.session.scene().materials["lit"]
+        .surface_shader
+        .clone()
+        .unwrap();
+    for expected in ["= world.y;", "= sin(", "vec3<f32>(1.0) - "] {
+        assert!(source.contains(expected), "{expected}: {source}");
+    }
+    let inspect = editor.ai_command("scene", "material_inspect", &json!({}));
+    let row = inspect["result"]["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["material_id"] == "lit")
+        .unwrap();
+    assert_eq!(row["material"]["material_graph"], graph);
+    // Equal edges are refused, naming the node.
+    let mut wrong = graph.clone();
+    wrong["nodes"][4]["kind"]["edge1"] = json!(0.0);
+    let reply = set_graph(&mut editor, &wrong);
+    assert_ne!(reply["ok"], true, "{reply}");
+    assert!(
+        reply.to_string().contains("band") && reply.to_string().contains("must differ"),
+        "{reply}"
+    );
 }

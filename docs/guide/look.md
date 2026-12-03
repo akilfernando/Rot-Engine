@@ -126,6 +126,22 @@ Under **Shader Parameters**, change the material’s `speed` from 1 to −1
 to reverse the stripes. Materials can share the same graph with different
 parameter values. Graphs render in Surface HDR.
 
+### Pulse and fade
+
+**Add Node…** groups nodes under **Sources**, **Maths** and **Texture**.
+For a glow that pulses once a second, connect **Time** to **Sine**. Sine
+counts in turns, so 1 is a full cycle, and it runs from −1 to 1. Multiply
+the result by a **Float** of 0.5 and add 0.5 to get 0 to 1, then use it
+as the **Weight** of a **Mix** from black to a bright **Color** and
+connect that to **Output** **Emission**. To fade the surface with height,
+connect **World Y** (metres) to **Smoothstep** with **Edge 0** at the
+height where it starts and **Edge 1** where it ends, and pass that through
+**One Minus**. Swap the edges to reverse it. **Clamp** limits a value to
+**Min** and **Max**, **Power** shapes a curve by its **Exponent**, and
+**Divide** gives 0 where it would divide by 0. Add, Subtract, Multiply,
+Divide, One Minus and Clamp work on two Floats or two Colors; their
+inputs read **Float or Color** until one is connected.
+
 To scroll a texture, add **Sample Texture**. In its settings, **Slot**
 chooses the material's **Texture A** or **Texture B**. **Channel**
 chooses **RGB** for a Color, or **R**, **G**, **B** or **A** for one Float.
