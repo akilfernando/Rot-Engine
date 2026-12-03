@@ -430,27 +430,42 @@ impl Terrain {
 
     /// Where a ray first meets the ground, in the terrain's own space.
     pub fn ray_hit(&self, origin: [f32; 3], direction: [f32; 3]) -> Option<[f32; 3]> {
-        let length = direction
-            .iter()
-            .map(|value| value * value)
-            .sum::<f32>()
-            .sqrt();
-        if !length.is_finite() || length <= f32::EPSILON || !origin.iter().all(|v| v.is_finite()) {
+        if self.columns < 2
+            || self.rows < 2
+            || self.heights.len() < self.columns.saturating_mul(self.rows)
+            || !self.size.iter().all(|s| s.is_finite() && *s > 0.0)
+            || !self.height.is_finite()
+            || self.height <= 0.0
+        {
             return None;
         }
-        let direction = direction.map(|value| value / length);
+        if !origin.iter().all(|v| v.is_finite()) || !direction.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let origin = origin.map(f64::from);
+        let raw_dir = direction.map(f64::from);
+        let length =
+            (raw_dir[0] * raw_dir[0] + raw_dir[1] * raw_dir[1] + raw_dir[2] * raw_dir[2]).sqrt();
+        if !length.is_finite() || length <= f64::from(f32::EPSILON) {
+            return None;
+        }
+        let direction = raw_dir.map(|value| value / length);
         // The part of the ray inside the terrain's box. The box reaches a
         // little under the lowest ground, so a ray onto ground at height 0
         // crosses it inside the box instead of on its bottom face.
         let low = [
-            -self.size[0] / 2.0,
-            -self.height * 1e-3,
-            -self.size[1] / 2.0,
+            -f64::from(self.size[0]) / 2.0,
+            -f64::from(self.height) * 1e-3,
+            -f64::from(self.size[1]) / 2.0,
         ];
-        let high = [self.size[0] / 2.0, self.height, self.size[1] / 2.0];
-        let (mut enter, mut leave) = (0.0f32, f32::INFINITY);
+        let high = [
+            f64::from(self.size[0]) / 2.0,
+            f64::from(self.height),
+            f64::from(self.size[1]) / 2.0,
+        ];
+        let (mut enter, mut leave) = (0.0f64, f64::INFINITY);
         for axis in 0..3 {
-            if direction[axis].abs() <= f32::EPSILON {
+            if direction[axis].abs() <= f64::EPSILON {
                 if origin[axis] < low[axis] || origin[axis] > high[axis] {
                     return None;
                 }
@@ -461,38 +476,74 @@ impl Terrain {
             enter = enter.max(a.min(b));
             leave = leave.min(a.max(b));
         }
-        if enter > leave {
+        if !enter.is_finite() || !leave.is_finite() || enter > leave {
             return None;
         }
-        let at = |t: f32| [0, 1, 2].map(|axis| origin[axis] + direction[axis] * t);
-        // Negative once the ray is at or under the ground.
-        let above = |t: f32| {
-            let point = at(t);
-            let x = point[0].clamp(low[0], high[0]);
-            let z = point[2].clamp(low[2], high[2]);
-            self.height_at_point(x, z).map(|ground| point[1] - ground)
+        let at = |t: f64| [0, 1, 2].map(|axis| origin[axis] + direction[axis] * t);
+        let at_f32 = |t: f64| {
+            let p = at(t);
+            [p[0] as f32, p[1] as f32, p[2] as f32]
         };
-        let step = self.step();
-        let stride = step[0].min(step[1]) * 0.5;
-        let mut before = enter;
-        if above(before)? <= 0.0 {
+        let step_f32 = self.step();
+        let clamp_max_x = (((self.columns - 1) as f32) * step_f32[0] - self.size[0] / 2.0)
+            .min(self.size[0] / 2.0);
+        let clamp_max_z =
+            (((self.rows - 1) as f32) * step_f32[1] - self.size[1] / 2.0).min(self.size[1] / 2.0);
+        // Negative once the ray is at or under the ground.
+        let above = |t: f64| {
+            let point = at(t);
+            let x = (point[0] as f32).clamp(-self.size[0] / 2.0, clamp_max_x);
+            let z = (point[2] as f32).clamp(-self.size[1] / 2.0, clamp_max_z);
+            self.height_at_point(x, z)
+                .map(|ground| point[1] - f64::from(ground))
+        };
+        if above(enter)? <= 0.0 {
             // Already under the ground where it enters the box: its side.
-            return Some(at(before));
+            return Some(at_f32(enter));
         }
-        let mut t = enter;
-        while t < leave {
-            t = (t + stride).min(leave);
+        let span = leave - enter;
+        if span <= 0.0 {
+            return None;
+        }
+        let step_x = f64::from(self.size[0]) / (self.columns - 1) as f64;
+        let step_z = f64::from(self.size[1]) / (self.rows - 1) as f64;
+        let cell_rate = (direction[0] / step_x).hypot(direction[2] / step_z);
+        // Sample at half-cell intervals along the ray's horizontal projection
+        // using an integer step count in f64 so distant rays always advance
+        // and terminate in at most ~2 * hypot(columns - 1, rows - 1) steps.
+        let steps = if cell_rate > 0.0 {
+            let max_cells = ((self.columns - 1) as f64).hypot((self.rows - 1) as f64);
+            let max_steps = (max_cells * 2.0).ceil().max(1.0) as usize + 1;
+            let needed = (span * cell_rate * 2.0).ceil();
+            if needed.is_finite() && needed >= 1.0 {
+                (needed as usize).clamp(2, max_steps)
+            } else {
+                1
+            }
+        } else {
+            1
+        };
+        let mut before = enter;
+        for step_idx in 1..=steps {
+            let t = if step_idx == steps {
+                leave
+            } else {
+                enter + span * (step_idx as f64 / steps as f64)
+            };
             if above(t)? <= 0.0 {
                 let mut after = t;
-                for _ in 0..16 {
-                    let middle = (before + after) * 0.5;
+                for _ in 0..40 {
+                    let middle = before + (after - before) * 0.5;
+                    if middle <= before || middle >= after {
+                        break;
+                    }
                     if above(middle)? <= 0.0 {
                         after = middle;
                     } else {
                         before = middle;
                     }
                 }
-                return Some(at(after));
+                return Some(at_f32(after));
             }
             before = t;
         }
@@ -1042,6 +1093,97 @@ mod tests {
         assert!(terrain.ray_hit([0.0, 50.0, 0.0], [0.0, 1.0, 0.0]).is_none());
         assert!(terrain.ray_hit([0.0, 50.0, 0.0], [0.0, 0.0, 0.0]).is_none());
         assert_eq!(terrain.height_at_point(9.0, 0.0), None);
+    }
+
+    #[test]
+    fn distant_and_fine_terrain_rays_terminate_for_both_hits_and_misses() {
+        // On a 257x257, 1x1 terrain, half-cell stride is 1/512 (~1.95e-3). At
+        // ray distances around 90,000, f32 half-ULP exceeds the stride so
+        // `t + stride == t` previously looped forever.
+        let side = MAX_TERRAIN_SAMPLES;
+        let half = u16::MAX / 2;
+        let mut fine = Terrain {
+            size: [1.0, 1.0],
+            height: 1.0,
+            columns: side,
+            rows: side,
+            heights: vec![half; side * side],
+            weights: None,
+        };
+        let flat_y = fine.height_at(0, 0);
+
+        // Distant slanted hit onto flat fine terrain.
+        let hit = fine
+            .ray_hit([-90_000.0, 90_000.0 + flat_y, 0.0], [1.0, -1.0, 0.0])
+            .expect("distant slanted ray hits fine terrain");
+        assert!(
+            hit[0].abs() < 1e-3 && (hit[1] - flat_y).abs() < 1e-3 && hit[2].abs() < 1e-3,
+            "{hit:?}"
+        );
+
+        // Distant horizontal miss passing inside the box above the ground.
+        assert_eq!(fine.ray_hit([-90_000.0, 0.8, 0.0], [1.0, 0.0, 0.0]), None);
+
+        // Raise a single center sample to full height and confirm a distant
+        // grazing ray still hits the fine feature while a slightly higher ray misses.
+        fine.heights[(side / 2) * side + (side / 2)] = u16::MAX;
+        let spike_hit = fine
+            .ray_hit([-90_000.0, 0.75, 0.0], [1.0, 0.0, 0.0])
+            .expect("distant grazing ray hits single-cell peak");
+        assert!(
+            spike_hit[0] <= 0.0 && spike_hit[0] > -0.02 && (spike_hit[1] - 0.75).abs() < 1e-3,
+            "{spike_hit:?}"
+        );
+        let spike_ground = fine.height_at_point(spike_hit[0], spike_hit[2]).unwrap();
+        assert!(
+            (spike_ground - spike_hit[1]).abs() < 1e-2,
+            "{spike_hit:?} over {spike_ground}"
+        );
+        assert_eq!(fine.ray_hit([-90_000.0, 0.75, 0.05], [1.0, 0.0, 0.0]), None);
+
+        // Narrow footprint, maximum height (0.01x0.01x10000): vertical hit and
+        // slanted miss both finish immediately with accurate results.
+        let tall = Terrain {
+            size: [0.01, 0.01],
+            height: 10_000.0,
+            columns: side,
+            rows: side,
+            heights: vec![half; side * side],
+            weights: None,
+        };
+        let tall_y = tall.height_at(0, 0);
+        let vertical = tall
+            .ray_hit([0.0, 10_000.0, 0.0], [0.0, -1.0, 0.0])
+            .expect("vertical ray hits tall fine terrain");
+        assert!(
+            vertical[0].abs() < 1e-5
+                && (vertical[1] - tall_y).abs() < 1e-2
+                && vertical[2].abs() < 1e-5,
+            "{vertical:?}"
+        );
+        assert_eq!(tall.ray_hit([-1.0, 9_000.0, 0.0], [1.0, 0.0, 0.0]), None);
+
+        // Extreme aspect ratio (10000 x 0.01): ray along X traverses ~256 cells
+        // rather than dividing by the narrow Z spacing.
+        let mut strip = Terrain {
+            size: [10_000.0, 0.01],
+            height: 10.0,
+            columns: side,
+            rows: side,
+            heights: vec![0; side * side],
+            weights: None,
+        };
+        for row in 0..side {
+            strip.heights[row * side + (side / 2)] = u16::MAX;
+        }
+        let ridge_hit = strip
+            .ray_hit([-6_000.0, 5.0, 0.0], [1.0, 0.0, 0.0])
+            .expect("ray along long axis hits central ridge");
+        assert!(
+            (ridge_hit[1] - 5.0).abs() < 1e-3 && ridge_hit[0] <= 0.0 && ridge_hit[0] > -50.0,
+            "{ridge_hit:?}"
+        );
+        assert_eq!(strip.ray_hit([-6_000.0, 10.5, 0.0], [1.0, 0.0, 0.0]), None);
     }
 
     #[test]

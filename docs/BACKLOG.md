@@ -96,6 +96,10 @@ Finish active packages. Take these in order as lanes free up, starting with Redo
 | [Mesh accounting](briefs/R-MESH.md) | open |
 | [Sample coverage](briefs/R-SAMPLES.md) | open |
 
+### Correctness repairs — Antigravity
+
+- HDR mip downsampling (`downsample_hdr`): in progress — Antigravity, 2026-12-03
+
 ### Phase 5A — Ship and scale
 
 P4-EXIT is complete. Use the first open package with completed dependencies in each reviewer-proposed lane.
