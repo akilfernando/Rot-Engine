@@ -65,7 +65,7 @@ Set export name, version, icon, window and anti-aliasing. Games open into the au
 
 - Network discovery beyond loopback (no broadcast was sent, no second machine).
 - Synced spawns in two windows or a built game; tile strokes, the dope sheet and editor script dialogs by hand (tests and injected events only).
-- Water has no shore fade or depth colour.
+- Water depth colour and shore fade: GPU probes and a hidden-window Game view only; no trunk before image, no built game.
 - Physical Windows Vulkan, keyboard startup, controller and stereo audio.
 - Canopy look feel and pointer-to-display gizmo latency.
 
