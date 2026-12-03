@@ -1379,10 +1379,11 @@ impl Workspace {
         }
         let chosen = self.style_preview.unwrap_or_default();
         let mut keep = false;
-        egui::Modal::new(egui::Id::unique("rot_style_chooser")).show(ctx, |ui| {
+        let chooser = egui::Modal::new(egui::Id::unique("rot_style_chooser"))
+            .frame(crate::editor_theme::dialog_frame(ctx));
+        chooser.show(ctx, |ui| {
             ui.set_width(520.0f32.min(ctx.content_rect().width() - 48.0));
-            ui.heading(Text::ChooseYourStyle.plain());
-            ui.add_space(SPACE_S);
+            crate::ui_kit::dialog_heading(ui, Text::ChooseYourStyle.plain());
             ui.columns(2, |columns| {
                 for (column, style) in columns.iter_mut().zip(Style::ALL) {
                     let palette =
@@ -1418,7 +1419,7 @@ impl Workspace {
                         egui::pos2(panel.right() + SPACE_M, rect.bottom() - 36.0),
                         egui::vec2(72.0, 22.0),
                     );
-                    painter.rect_filled(button, RADIUS_CONTROL, palette.accent);
+                    painter.rect_filled(button, RADIUS_CONTROL, palette.primary);
                     painter.text(
                         egui::pos2(panel.right() + SPACE_M, rect.top() + SPACE_M),
                         egui::Align2::LEFT_TOP,
@@ -1439,6 +1440,14 @@ impl Workspace {
                         ),
                         egui::StrokeKind::Inside,
                     );
+                    if response.has_focus() {
+                        painter.rect_stroke(
+                            rect.shrink(SPACE_XXS),
+                            RADIUS_CONTROL,
+                            egui::Stroke::new(FOCUS_RING, palette.accent),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                     let response = response.on_hover_text(match style {
                         Style::Rot => Text::TheRotEngineLook.plain(),
                         Style::Plain => Text::WorkspaceANeutralLookLike.plain(),
@@ -1471,11 +1480,8 @@ impl Workspace {
             if chosen == Style::Rot {
                 ui.checkbox(&mut self.prefs.themed_wording, Text::ThemedWording.plain());
             }
-            ui.add_space(SPACE_S);
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    keep |= crate::ui_kit::primary_button(ui, Text::Continue.plain()).clicked();
-                });
+            keep |= crate::ui_kit::dialog_footer(ui, &[Text::Continue.plain()], |ui| {
+                crate::ui_kit::primary_button(ui, Text::Continue.plain()).clicked()
             });
             keep |=
                 ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape));

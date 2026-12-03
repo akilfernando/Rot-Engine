@@ -19,7 +19,9 @@ pub use game_ui_navigation::{GameUiInput, GameUiNavigation};
 mod host;
 pub mod hud;
 mod net;
-pub use net::{game_key, Dialer, Discovery, NetDriver, DISCOVERY_PORT, JOIN_TIMEOUT};
+pub use net::{
+    game_key, Dialer, Discovery, NetDriver, DISCOVERY_PORT, JOIN_TIMEOUT, SERVICE_INTERVAL,
+};
 mod resources;
 #[cfg(test)]
 mod tests;
@@ -334,6 +336,14 @@ pub trait Application: 'static {
     /// The Stats overlay's Network row while the game is in a session.
     fn network_row(&self) -> Option<String> {
         None
+    }
+    /// Called once per native frame, after any ticks. A game in a session
+    /// that did not tick this frame, because it is paused, on a paused
+    /// menu or loading, keeps its connections alive here. True while a
+    /// session is live: the host then draws a frame at least every
+    /// [`SERVICE_INTERVAL`].
+    fn service_network(&mut self) -> bool {
+        false
     }
     fn ui(&mut self, _ui: &mut egui::Ui) -> Result<(), String> {
         Ok(())

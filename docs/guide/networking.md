@@ -101,8 +101,16 @@ host.log(ping and string.format("%.0f ms", ping) or "measuring...")
 A game that sends nothing for 5 seconds, because its cable was pulled or
 its computer went to sleep, is dropped: the others hear `net_peer_left`,
 and a client whose host goes quiet hears `net_status` with status
-`offline` and the error "the host stopped answering". A game paused in
-the editor or blocked for 5 seconds is dropped the same way.
+`offline` and the error "the host stopped answering".
+
+A paused game stays connected: paused or stepped in the editor, or on a
+paused menu, it keeps answering pings and a host
+keeps passing messages between its other players. Its scripts do not
+react until it runs again; then they receive what arrived meanwhile, in
+order, a tick's worth at a time. If far more arrives during a pause than
+a game can hold, its session ends with `net_status` `offline` and an
+error saying so. A game that is stuck for 5 seconds, rather than paused,
+is still dropped.
 
 Turn on **Stats** in the Game view, or in a development build's toolbar,
 to see a Network row such as `Host · 3 peers · 24 ms · 1.8 kB/s` while a
