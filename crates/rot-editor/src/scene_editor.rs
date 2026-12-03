@@ -171,12 +171,22 @@ static GENERATION: AtomicU64 = AtomicU64::new(1);
 
 enum ReplacementTarget {
     Prepared(Box<SceneEditor>),
-    Document(Box<OpenedScene>, Option<crate::recovery::Journal>),
+    /// `true` when the scene is a recovered sibling: Recovery reopens so
+    /// the creator can accept or keep the original recovery copy.
+    Document(Box<OpenedScene>, bool),
     Picked(project_startup::ScenePin, Box<OpenedScene>),
 }
 
-type PreparedRecovery =
-    Result<(crate::recovery::Journal, project_startup::PreparedSibling), String>;
+enum Recovered {
+    Scene(
+        crate::recovery::Journal,
+        Box<project_startup::PreparedSibling>,
+    ),
+    /// The project path of a prefab published beside the original.
+    Prefab(String),
+}
+
+type PreparedRecovery = Result<Recovered, String>;
 
 enum RecoveryTransition {
     Replace {
@@ -239,7 +249,7 @@ pub struct SceneEditor {
     ai_connection_requested: bool,
     retired_connection_receipts: std::collections::VecDeque<Value>,
     recovery: crate::recovery_ui::RecoveryUi,
-    recovered_component: Option<crate::recovery::Journal>,
+    reopen_recovery: bool,
     component_recovery_worker: Option<std::sync::mpsc::Receiver<PreparedRecovery>>,
     component_recovery_close: Option<u64>,
     recovery_transition: Option<RecoveryTransition>,
@@ -278,7 +288,7 @@ impl SceneEditor {
             ai_connection_requested: false,
             retired_connection_receipts: Default::default(),
             recovery,
-            recovered_component: None,
+            reopen_recovery: false,
             component_recovery_worker: None,
             component_recovery_close: None,
             recovery_transition: None,
@@ -375,14 +385,16 @@ impl SceneEditor {
     fn recover_component_checkpoint(
         &mut self,
         id: String,
+        prefab: bool,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         if self.recovery.boundary_pending()
             || self.recovery_transition.is_some()
-            || self
-                .component
-                .as_ref()
-                .is_some_and(|component| !component.can_recover_scene())
+            || !prefab
+                && self
+                    .component
+                    .as_ref()
+                    .is_some_and(|component| !component.can_recover_scene())
         {
             return Err("Finish or save the current scene before recovering another.".into());
         }
@@ -396,7 +408,11 @@ impl SceneEditor {
         std::thread::Builder::new()
             .name("rot-recover-scene".into())
             .spawn(move || {
-                let _ = send.try_send(Self::prepare_recovered_component(&store, &id));
+                let _ = send.try_send(if prefab {
+                    Self::prepare_recovered_prefab(&store, &id)
+                } else {
+                    Self::prepare_recovered_component(&store, &id)
+                });
                 ctx.request_repaint();
             })
             .map_err(|error| error.to_string())?;
@@ -436,12 +452,58 @@ impl SceneEditor {
             let filename = filename(&format!("{stem}{suffix}"))
                 .or_else(|_| filename(&format!("Scene{suffix}")))?;
             match project.prepare_scene(&filename, &scene) {
-                Ok(staged) => return Ok((journal, staged)),
+                Ok(staged) => return Ok(Recovered::Scene(journal, Box::new(staged))),
                 Err(error) if error == project_startup::SCENE_FILENAME_TAKEN => continue,
                 Err(error) => return Err(error),
             }
         }
         Err("Recovery filenames are already in use. Rename a recovered scene and try again.".into())
+    }
+
+    /// Publish the slot's prefab draft as a new prefab beside the original.
+    /// The original prefab and the recovery slot are kept.
+    fn prepare_recovered_prefab(store: &crate::recovery::Store, id: &str) -> PreparedRecovery {
+        let (journal, snapshot) = store.claim(id)?;
+        let draft = snapshot
+            .prefab_draft()
+            .ok_or("This recovery copy has no prefab changes.")?;
+        let bytes = draft.bytes()?;
+        let root = snapshot
+            .origin
+            .as_ref()
+            .and_then(|origin| origin.parent())
+            .ok_or("Recovery source project is unavailable.")?;
+        project_startup::ProjectDirectory::capture(root)?.verify()?;
+        let stem = draft
+            .source
+            .strip_suffix(".prefab")
+            .ok_or("Recovery prefab path is invalid.")?;
+        let asset = format!(
+            "prefab-{:x}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        );
+        for attempt in 1..=32 {
+            let source = if attempt == 1 {
+                format!("{stem} Recovered.prefab")
+            } else {
+                format!("{stem} Recovered {attempt}.prefab")
+            };
+            match root.join(&source).symlink_metadata() {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                _ => continue,
+            }
+            rot_assets::publish_project_prefab(root, &source, &asset, None, Some(&bytes))
+                .map_err(|error| error.to_string())?;
+            journal.mark_published(|published| published.prefab = Some(source.clone()))?;
+            return Ok(Recovered::Prefab(source));
+        }
+        Err(
+            "Recovery filenames are already in use. Rename a recovered prefab and try again."
+                .into(),
+        )
     }
 
     fn finish_recovered_component(&mut self) {
@@ -457,17 +519,36 @@ impl SceneEditor {
         };
         self.component_recovery_worker = None;
         self.recovery.preparing_component = false;
-        let result = result.and_then(|(journal, staged)| {
-            let (path, session) = staged.publish()?;
-            if let Some(component) = &mut self.component {
-                self.workspace = component.take_workspace();
+        let result = result.and_then(|recovered| match recovered {
+            Recovered::Prefab(path) => {
+                self.recovery.refresh();
+                self.recovery.set_notice(
+                    crate::strings::Text::RecoveryPrefabRecovered
+                        .plain()
+                        .replace("{path}", &path),
+                );
+                Ok(())
             }
-            self.project_picker = None;
-            self.queue_replacement(ReplacementTarget::Document(
-                Box::new(OpenedScene::Components(path, Box::new(session))),
-                Some(journal),
-            ));
-            Ok(())
+            Recovered::Scene(journal, staged) => {
+                let (path, session) = staged.publish()?;
+                // The original slot stays until the creator accepts or
+                // discards it. Without the note it is offered again.
+                if let Err(error) =
+                    journal.mark_published(|published| published.scene = Some(path.clone()))
+                {
+                    self.recovery.set_warning(error);
+                }
+                drop(journal);
+                if let Some(component) = &mut self.component {
+                    self.workspace = component.take_workspace();
+                }
+                self.project_picker = None;
+                self.queue_replacement(ReplacementTarget::Document(
+                    Box::new(OpenedScene::Components(path, Box::new(session))),
+                    true,
+                ));
+                Ok(())
+            }
         });
         if let Err(error) = result {
             self.recovery.set_warning(error);
@@ -507,7 +588,10 @@ impl SceneEditor {
                         .iter()
                         .any(|candidate| candidate.id == id && candidate.component) =>
                 {
-                    self.recover_component_checkpoint(id, ctx)
+                    self.recover_component_checkpoint(id, false, ctx)
+                }
+                crate::recovery_ui::Intent::RestorePrefab(id) => {
+                    self.recover_component_checkpoint(id, true, ctx)
                 }
                 crate::recovery_ui::Intent::Restore(_) => {
                     Err("Legacy pre-v23 recovery checkpoints are no longer supported.".into())
@@ -534,10 +618,11 @@ impl SceneEditor {
             return;
         }
         if let Some(component) = &self.component {
-            let (revision, saved, dirty) = component.recovery_status();
-            self.recovery.observe_component(revision, saved, dirty, now);
-            if dirty && self.recovery.due(now) {
-                if let Some(capture) = component.recovery_capture() {
+            let (revision, saved, dirty, drafts) = component.recovery_status(ctx);
+            self.recovery
+                .observe_component(revision, saved, dirty, drafts, now);
+            if (dirty || drafts != 0) && self.recovery.due(now) {
+                if let Some(capture) = component.recovery_capture(ctx) {
                     if let Err(error) = self.recovery.dispatch(capture) {
                         self.recovery.set_warning(error);
                     }
@@ -588,7 +673,7 @@ impl SceneEditor {
     fn open_document(&mut self, document: OpenedScene) {
         let target = match document {
             OpenedScene::Picked(pin, document) => ReplacementTarget::Picked(pin, document),
-            OpenedScene::Components(..) => ReplacementTarget::Document(Box::new(document), None),
+            OpenedScene::Components(..) => ReplacementTarget::Document(Box::new(document), false),
         };
         self.queue_replacement(target);
     }
@@ -654,7 +739,7 @@ impl SceneEditor {
             ReplacementTarget::Prepared(next) => next,
             ReplacementTarget::Document(document, recovered) => {
                 let mut next = self.prepare_document(*document);
-                next.recovered_component = recovered;
+                next.reopen_recovery = recovered;
                 Box::new(next)
             }
             ReplacementTarget::Picked(pin, document) => {
@@ -717,13 +802,8 @@ impl SceneEditor {
         if parked {
             self.recovery.retire();
         }
-        if let Some(journal) = self.recovered_component.take() {
-            if let Err(error) = journal.retire() {
-                self.recovery.set_warning(format!(
-                    "The recovered scene is saved. Couldn't remove its checkpoint: {error}"
-                ));
-            }
-            self.recovery.refresh();
+        if std::mem::take(&mut self.reopen_recovery) {
+            self.recovery.show_picker();
         }
     }
 }

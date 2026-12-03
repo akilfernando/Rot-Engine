@@ -1,6 +1,7 @@
 # Architecture and project decisions
 
 - [Audit follow-up](2026-12-03-audit-follow-up.md) records the approved recovery and memory policies, deferred browser pilot and immediate repair queue.
+- [Recovery slot lifetime](2026-12-03-recovery-slot-lifetime.md) implements the recovery policy: separate drafts, explicit Accept and the 16-slot bound.
 
 - [Independent local AI sessions](2026-11-30-independent-ai-sessions.md) records the reviewed P5A-22 design.
 - [Windows local AI transport](2026-11-30-windows-local-ai-transport.md) extends the local approval flow to Windows.

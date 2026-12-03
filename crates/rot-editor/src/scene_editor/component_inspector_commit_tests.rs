@@ -1649,3 +1649,80 @@ fn ai_controller_name_focus_keeps_narrow_inspector_aligned() {
     );
     assert_eq!(rig.editor.session.revision(), 1);
 }
+
+impl Rig {
+    /// Let typing settle past egui's one-second text undo point.
+    fn pause_typing(&mut self) {
+        self.time += 1.5;
+        self.frame(vec![]);
+    }
+
+    fn checkpoint(&self) -> crate::recovery::Snapshot {
+        self.editor
+            .recovery_capture(&self.ctx)
+            .expect("a saved scene can be checkpointed")()
+        .unwrap()
+    }
+}
+
+// Unique risk: unfinished typing (valid or invalid) must be recorded with its
+// document, object and field, kept out of the committed scene, and the file on
+// disk must not change.
+#[test]
+fn unfinished_typing_is_recorded_apart_and_never_applied() {
+    use crate::recovery::DraftCheck;
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0]
+            .components
+            .push(AddComponent::RigidBody.instance("body".into()));
+    });
+    let saved = std::fs::read(&rig.editor.path).unwrap();
+    let committed = rig.editor.session.scene().clone();
+    let object = committed.objects[0].clone();
+    assert_eq!(rig.editor.recovery_status(&rig.ctx).3, 0);
+
+    for (typed, check) in [("2..5", DraftCheck::Invalid), ("7.5", DraftCheck::Valid)] {
+        rig.type_in(Text::ComponentMass, typed);
+        rig.pause_typing();
+        let (revision, _, dirty, drafts) = rig.editor.recovery_status(&rig.ctx);
+        assert_eq!((revision, dirty), (0, false), "typing stays in the field");
+        assert_ne!(drafts, 0, "typing alone schedules a checkpoint");
+        let snapshot = rig.checkpoint();
+        let field = snapshot.field_draft().expect("typed text recorded");
+        assert_eq!(field.text, typed);
+        assert_eq!(field.check, check);
+        assert_eq!(field.original, "1");
+        assert_eq!(field.field, Text::ComponentMass.plain());
+        assert_eq!(field.component, Text::ComponentRigidBody.plain());
+        assert_eq!(
+            (field.target_id.as_str(), field.target_name.as_str()),
+            (object.id.as_str(), object.name.as_str())
+        );
+        assert_eq!(
+            (field.document_id.as_str(), field.prefab),
+            (committed.id.as_str(), false)
+        );
+        assert_eq!(snapshot.restore_component().unwrap(), committed);
+        rig.key(egui::Key::Escape);
+        rig.frame(vec![]);
+    }
+    assert_eq!(
+        rig.editor.recovery_status(&rig.ctx).3,
+        0,
+        "Escape ends the draft"
+    );
+    assert!(rig.checkpoint().field_draft().is_none());
+
+    // A text field: the commit command does the checking.
+    rig.type_in(Text::ComponentName, "Crate Draft");
+    let snapshot = rig.checkpoint();
+    let field = snapshot.field_draft().expect("typed name recorded");
+    assert_eq!(field.text, "Crate Draft");
+    assert_eq!(field.original, object.name);
+    assert_eq!(field.check, DraftCheck::Unchecked);
+    assert_eq!(field.component, Text::ComponentName.plain());
+    rig.key(egui::Key::Escape);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.revision(), 0);
+    assert_eq!(std::fs::read(&rig.editor.path).unwrap(), saved);
+}
