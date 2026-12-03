@@ -135,6 +135,8 @@ pub(super) struct SpriteRuntime {
     frame: Option<Arc<SpriteFrame>>,
     /// Tilemaps' non-zero Sorting Orders, which a published table keeps.
     tilemaps: Vec<(String, i32)>,
+    /// Decals' non-zero Sorting Orders by material ID, kept the same way.
+    decals: Vec<(String, i32)>,
 }
 
 impl SpriteRuntime {
@@ -155,6 +157,7 @@ impl SpriteRuntime {
         self.scene = Arc::downgrade(scene);
         let mut previous = std::mem::take(&mut self.sprites);
         self.tilemaps.clear();
+        self.decals.clear();
         for (owner, object) in scene.objects.iter().enumerate() {
             if !hierarchy.effectively_enabled[owner] {
                 continue;
@@ -164,6 +167,14 @@ impl SpriteRuntime {
                     if tilemap.sorting_order != 0 {
                         self.tilemaps
                             .push((component.id.clone(), tilemap.sorting_order));
+                    }
+                }
+                if let Component::Decal(decal) = &component.kind {
+                    if decal.sorting_order != 0 {
+                        self.decals.push((
+                            rot_scene::decal::Decal::material_id(&component.id),
+                            decal.sorting_order,
+                        ));
                     }
                 }
                 let Component::SpriteRenderer(authored) = &component.kind else {
@@ -231,7 +242,10 @@ impl SpriteRuntime {
             .iter()
             .map(|(id, order)| (id.as_str(), *order))
             .collect();
-        SpriteFrame::with_tilemap_orders(Some(Arc::new(SpriteFrame(draws))), &tilemaps)
+        SpriteFrame::with_material_orders(
+            SpriteFrame::with_tilemap_orders(Some(Arc::new(SpriteFrame(draws))), &tilemaps),
+            self.decals.clone(),
+        )
     }
 
     /// Advance playing sprites by `dt`, then apply this tick's script

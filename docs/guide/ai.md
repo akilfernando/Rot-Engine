@@ -117,6 +117,18 @@ is unknown, inspect before acting. A compiler diagnostic includes a line
 and column when available. A successful edit shares **Edit → Undo**
 and **File → Save** with the creator.
 
+## Add a decal
+
+Add a component of type `decal` to an object with `scene_components_edit`.
+Set `texture` to a Base Color texture asset ID, `size` to the box
+`[x, y, z]`, `color` to an RGBA tint, `fade` from 0 to 1 and
+`sorting_order` for overlaps. It projects down the object's local −Y onto
+whatever opaque surfaces lie inside the box; rotate the object with
+`scene_transform` to aim it. An object with a decal cannot also have a
+mesh renderer, sprite renderer or water. `scene_components_inspect`
+returns the fields; `viewport_screenshot` shows the result in the Surface
+HDR display.
+
 ## Give a material a surface shader
 
 Discover `material_inspect` and `scene_material_set` through `rot_tools`.

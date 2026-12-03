@@ -23,6 +23,8 @@ use rot_scene::input::{
 use rot_support::save_data::SaveStore;
 
 mod commands;
+#[cfg(test)]
+mod decal_sample_tests;
 mod hud_controls;
 #[cfg(test)]
 mod net_session_tests;

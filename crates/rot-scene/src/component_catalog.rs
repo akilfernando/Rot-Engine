@@ -11,6 +11,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "camera",
     "character_controller",
     "collider",
+    "decal",
     "foliage",
     "joint",
     "light",
@@ -348,6 +349,14 @@ pub fn catalog() -> Value {
         "sorting_order": optional("integer", tilemap.sorting_order, "-32768..32767, as sprite_renderer"),
         "color": optional("RGBA", tilemap.color, "Multiplies the texture. Channels 0..1.")
     });
+    let decal = crate::decal::Decal::default();
+    catalog["decal"] = json!({
+        "texture": optional("ID or null", decal.texture, "Base Color texture asset ID projected onto the opaque surfaces inside the box; null shows nothing. The top of the texture faces the object's -Z."),
+        "color": optional("RGBA", decal.color, "Multiplies the texture, alpha included. Channels 0..1."),
+        "size": optional("number[3]", decal.size, "The box [x, y, z] in scene units, each above 0 and at most 10000, before the object's scale, centred on the object. It projects along the object's local -Y onto its XZ plane, follows uneven ground and covers anything opaque inside it. One per object, not beside a mesh_renderer, sprite_renderer or water. Shows in the Surface HDR display only; not on blended surfaces."),
+        "fade": optional("number", decal.fade, "0..1, the share of the box depth over which it fades out at the far (-Y) side, and of the turn away over which it fades on surfaces not facing +Y; 0 is a hard edge."),
+        "sorting_order": optional("integer", decal.sorting_order, "-32768..32767, as sprite_renderer: a higher order draws over a lower one where decals overlap")
+    });
     let water = crate::water::Water::default();
     catalog["water"] = json!({
         "size": optional("number[2]", water.size, "Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A flat, lit, see-through surface over the object's XZ plane; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only."),
@@ -458,6 +467,7 @@ mod tests {
             Component::SpriteRenderer(_) => "sprite_renderer",
             Component::Tilemap(_) => "tilemap",
             Component::Water(_) => "water",
+            Component::Decal(_) => "decal",
             Component::ReflectionProbe(_) => "reflection_probe",
             Component::AudioListener => "audio_listener",
             Component::AudioSource(_) => "audio_source",
@@ -568,6 +578,13 @@ mod tests {
                 foam: 0.2,
                 foam_color: [0.9, 0.95, 1.0],
                 whitecaps: 0.3,
+            }),
+            Component::Decal(crate::decal::Decal {
+                texture: Some("arrow".into()),
+                color: [0.5, 0.6, 0.7, 0.8],
+                size: [2.0, 0.5, 3.0],
+                fade: 0.1,
+                sorting_order: 2,
             }),
             Component::UiButton(Default::default()),
             Component::UiSlider(Default::default()),

@@ -249,6 +249,16 @@ stripes, checks, gradients or a grid in world space.
     along the view ray, and 1,000 where there is none, such as over the
     sky. Only Blend materials see the scene; others read 1,000. Water uses
     it to darken with depth and to fade its edge at the shore.
+13. To light another point than the one drawn, add a function named
+    `position` with the arguments of `surface`. It returns the world point
+    to light; the other functions receive it as `world`. A Blend material
+    with one draws its mesh's back faces with no depth test, so each pixel
+    inside the mesh's outline shades once. `scene_position(world, offset)`
+    returns the opaque surface seen through the pixel `offset` whole pixels
+    from `world` (+x right, +y down), `object_position(world)` turns a
+    world point into the mesh's own space, and `texture_a_grad(uv, dx, dy)`
+    reads `texture_a` with the UV's change per pixel given. Decals are
+    built this way.
 
 The rules are those of the screen color shader: one straight-line
 `surface` function of `let` statements and a `return`, at most 8 KiB.
@@ -312,6 +322,34 @@ The surface is flat: the waves are in its shading, so objects do not
 part it, and it does not reflect other objects. A floating body is lifted
 at its centre, so it rises and falls with the waves but does not tilt
 with them.
+
+## Project a decal
+
+**Object → 3D Object → Decal** adds a decal: a texture projected onto
+whatever opaque surfaces lie inside its box, such as a painted arrow on
+uneven ground or a scorch mark across a floor and the crate standing on
+it. It needs no geometry of its own.
+
+1. In the **Decal** component pick a **Texture**, a Base Color texture.
+   Its transparent parts leave the surface as it was. The top of the
+   texture faces the object's −Z.
+2. **Size X**, **Size Y** and **Size Z** set the box, centred on the
+   object. The texture is projected down the object's −Y onto its XZ
+   plane: rotate the object to project another way. A selected decal
+   shows its box and an arrow along the projection in the Scene view.
+3. **Color** tints the texture; its alpha fades the whole decal. **Fade**
+   is the share of the box depth over which the decal fades out at its
+   far side, and how gently it fades on surfaces turned away from the
+   projection; a wall parallel to it shows nothing.
+4. Where decals overlap, the higher **Sorting Order** draws on top.
+
+A decal is lit and shadowed at the surface under it, as a rough matte
+layer facing the way that surface faces; it has no normal or roughness
+map of its own. It shows with the **Surface HDR** display; Legacy SDR
+draws no decals. It does not show on blended surfaces such as water.
+Open the
+[decals sample](../../examples/content/decals/decals.scene.json) for
+arrows up a ramp and a scorch mark across a crate.
 
 ## Make a surface glow
 

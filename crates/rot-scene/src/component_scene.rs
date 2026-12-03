@@ -640,6 +640,7 @@ impl ComponentScene {
             crate::ai_controller::validate_owner(&object.id, &object.components)?;
             crate::net_sync::validate_net_sync(&object.id, &object.components)?;
             crate::water::validate_water(&object.id, &object.components)?;
+            crate::decal::validate_decal(&object.id, &object.components)?;
 
             let mut rigid_body_count = 0usize;
             let mut cc_count = 0usize;
@@ -672,6 +673,7 @@ impl ComponentScene {
                     | Component::AiController(_)
                     | Component::NetSync(_)
                     | Component::Water(_)
+                    | Component::Decal(_)
                     | Component::UiImage(_) => {}
                     Component::ReflectionProbe(probe) => probe.validate()?,
                     Component::Timeline(timeline) => timeline.validate(
@@ -2199,6 +2201,7 @@ pub enum Component {
     SpriteRenderer(crate::sprite::SpriteRenderer),
     Tilemap(crate::tilemap::Tilemap),
     Water(crate::water::Water),
+    Decal(crate::decal::Decal),
     ReflectionProbe(crate::ReflectionProbe),
     UiCanvas(crate::game_ui::UiCanvas),
     UiRect(crate::game_ui::UiRect),

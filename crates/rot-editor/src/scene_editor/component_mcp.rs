@@ -2607,6 +2607,7 @@ fn component_texture(component: &ComponentInstance) -> Option<&str> {
         Component::ParticleSystem(system) => system.texture.as_deref(),
         Component::SpriteRenderer(sprite) => sprite.texture.as_deref(),
         Component::Tilemap(tilemap) => tilemap.texture.as_deref(),
+        Component::Decal(decal) => decal.texture.as_deref(),
         _ => None,
     }
 }
@@ -2630,6 +2631,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::SpriteRenderer(_) => "sprite_renderer",
         Component::Tilemap(_) => "tilemap",
         Component::Water(_) => "water",
+        Component::Decal(_) => "decal",
         Component::UiCanvas(_) => "ui_canvas",
         Component::UiRect(_) => "ui_rect",
         Component::UiText(_) => "ui_text",
