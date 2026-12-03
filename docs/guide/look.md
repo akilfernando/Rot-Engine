@@ -289,14 +289,20 @@ sheet with moving ripples, lit by the sun, reflecting the sky and see-through.
 4. The waves move with the seconds of Play. To see them move in the Scene
    view, tick **Animate Materials** in the view's **View Presets** menu.
    They show with the **Surface HDR** display; Legacy SDR draws flat water.
-5. **Buoyancy** floats Dynamic Rigid Bodies whose centre is over the
+5. **Foam** is how many metres of depth the pale foam line covers where
+   the water meets the ground and around anything standing in it; its
+   edge shimmers with the waves. **Whitecaps** foams the top of the
+   tallest waves: 0 is none, 0.3 caps the highest crests, 1 the whole
+   rise. Both take **Foam Color**. Water you add in the editor starts at
+   Foam 0.15; 0 turns the line off.
+6. **Buoyancy** floats Dynamic Rigid Bodies whose centre is over the
    surface, with no script: drop a crate in and it bobs on the waves. At
    1 any body floats half submerged, whatever its Mass; higher values
    float it higher, and below 0.5 it sinks slowly. **Drag** slows the
    speed and spin of bodies in the water so they settle. Water you add in
    the editor starts at Buoyancy 1; 0 turns floating off. The terrain
    sample's crate floats this way.
-6. To move an object on the waves yourself, give it a script that sets
+7. To move an object on the waves yourself, give it a script that sets
    its height from `Water:height_at(x, z)` each tick; it follows the same
    waves the surface draws. The
    [buoy](../../examples/content/terrain/Assets/buoy.lua) in the terrain

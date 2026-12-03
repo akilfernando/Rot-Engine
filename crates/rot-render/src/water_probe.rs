@@ -283,6 +283,156 @@ fn water_depth_gpu_probe() {
     }
 }
 
+/// The water shader as it was before foam (`4f6a074f`), to check that
+/// water without foam draws as it did.
+const SHADER_BEFORE_FOAM: &str = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, deep: vec3<f32>, waves: vec4<f32>, shore: vec2<f32>) -> vec3<f32> {
+    let k = 6.2831855 / max(waves.y * vec3<f32>(1.0, 0.61, 0.37), vec3<f32>(0.001));
+    let d0 = vec2<f32>(cos(waves.w), sin(waves.w));
+    let d1 = vec2<f32>(cos(waves.w + 0.6), sin(waves.w + 0.6));
+    let d2 = vec2<f32>(cos(waves.w - 0.9), sin(waves.w - 0.9));
+    let along = vec3<f32>(dot(d0, world.xz), dot(d1, world.xz), dot(d2, world.xz));
+    let phase = k * (along - waves.z * vec3<f32>(1.0, 0.78, 0.61) * time) + vec3<f32>(0.0, 1.3, 4.1);
+    let height = dot(waves.x * vec3<f32>(0.5, 0.3, 0.2), sin(phase));
+    let trough = clamp(0.5 - 0.5 * height / max(waves.x, 0.0001), 0.0, 1.0);
+    let depth = clamp(scene_depth(world) / max(shore.x, 0.05), 0.0, 1.0);
+    return mix(base, deep, depth * mix(0.7, 1.0, trough));
+}
+fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>, shore: vec2<f32>) -> f32 {
+    let edge = clamp(scene_depth(world) / max(shore.y, 0.0001), 0.0, 1.0);
+    return base * edge * edge * (3.0 - 2.0 * edge);
+}
+fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, waves: vec4<f32>) -> vec3<f32> {
+    let k = 6.2831855 / max(waves.y * vec3<f32>(1.0, 0.61, 0.37), vec3<f32>(0.001));
+    let d0 = vec2<f32>(cos(waves.w), sin(waves.w));
+    let d1 = vec2<f32>(cos(waves.w + 0.6), sin(waves.w + 0.6));
+    let d2 = vec2<f32>(cos(waves.w - 0.9), sin(waves.w - 0.9));
+    let along = vec3<f32>(dot(d0, world.xz), dot(d1, world.xz), dot(d2, world.xz));
+    let phase = k * (along - waves.z * vec3<f32>(1.0, 0.78, 0.61) * time) + vec3<f32>(0.0, 1.3, 4.1);
+    let slope = waves.x * vec3<f32>(0.5, 0.3, 0.2) * k * cos(phase);
+    let rise = d0 * slope.x + d1 * slope.y + d2 * slope.z;
+    return base - vec3<f32>(rise.x, 0.0, rise.y);
+}
+";
+
+/// `frame` with its water drawn by `source`, or by its own shader when
+/// `None`. Both go through the same frame rebuild.
+fn with_shader(mut frame: SceneDrawFrame, source: Option<&str>) -> SceneDrawFrame {
+    let material = frame
+        .scene_mut()
+        .materials
+        .get_mut(&rot_scene::water::Water::material_id("pond-water"))
+        .unwrap();
+    if let Some(source) = source {
+        material.surface_shader = Some(std::sync::Arc::from(source));
+    }
+    frame
+}
+
+#[test]
+#[ignore = "offscreen Vulkan water foam readback"]
+fn water_foam_gpu_probe() {
+    let harness = Harness::new(SIZE, 1);
+    let textures = BTreeMap::new();
+    let draw = |frame: &SceneDrawFrame, camera: fn() -> TransformCameraPose| {
+        harness.draw_from(frame, &textures, false, ShadingMode::Lit, camera());
+        harness
+            .render
+            .renderer
+            .write()
+            .callback_resources
+            .get_mut::<Resources>()
+            .unwrap()
+            .surface_banks
+            .finish_pending();
+        harness.draw_from(frame, &textures, true, ShadingMode::Lit, camera())
+    };
+    let at = |image: &[u8], x: f32| pixel(image, column_of(x), 0.5);
+
+    // Without foam the water draws exactly as before foam, with waves
+    // over open sky and with depth over the sloping floor.
+    for (scene, camera, label) in [
+        (
+            frame(Some(r#""opacity":0.6,"wave_height":0.3"#), true, 1.3),
+            camera as fn() -> TransformCameraPose,
+            "waves",
+        ),
+        (
+            sloped(Some(r#""clarity":2.0,"shore_fade":0.3"#)),
+            overhead,
+            "shore",
+        ),
+    ] {
+        let now = draw(&with_shader(scene.clone(), None), camera);
+        let before = draw(&with_shader(scene, Some(SHADER_BEFORE_FOAM)), camera);
+        let differ = now.iter().zip(&before).filter(|(a, b)| a != b).count();
+        assert_eq!(differ, 0, "{label}: {differ} bytes differ from before foam");
+    }
+
+    // Shore foam over the sloping floor.
+    let base = r#""clarity":2.0,"shore_fade":0.3"#;
+    let plain = draw(&sloped(Some(base)), overhead);
+    let none = draw(&sloped(Some(&format!(r#"{base},"foam":0.0"#))), overhead);
+    let foam = draw(&sloped(Some(&format!(r#"{base},"foam":0.3"#))), overhead);
+    let full = draw(&sloped(Some(&format!(r#"{base},"foam":10.0"#))), overhead);
+    let tinted = draw(
+        &sloped(Some(&format!(
+            r#"{base},"foam":0.3,"foam_color":[1.0,0.3,0.1]"#
+        ))),
+        overhead,
+    );
+    assert_eq!(plain, none, "Foam 0 changes nothing");
+    // 0.075 deep: the foam colour, as where Foam reaches far past it.
+    let shore = -1.85;
+    let (water, foamy, white) = (at(&plain, shore), at(&foam, shore), at(&full, shore));
+    assert!(
+        distance(foamy, white) * 6 < distance(water, white) && foamy.iter().all(|c| *c > 150),
+        "shore: water {water:?}, foam {foamy:?}, all foam {white:?}"
+    );
+    // Foam Color sets it.
+    let tint = at(&tinted, shore);
+    assert!(
+        tint[0] > tint[1] + 60 && tint[1] > tint[2],
+        "tinted foam {tint:?} against white {foamy:?}"
+    );
+    // 2.3 deep, far past Foam: unchanged.
+    assert_eq!(
+        at(&foam, 2.6),
+        at(&plain, 2.6),
+        "deep water has no shore foam"
+    );
+
+    // Whitecaps: on the tallest crest of the row through the middle, not
+    // in its deepest trough.
+    let water = rot_scene::water::Water {
+        wave_height: 0.3,
+        ..Default::default()
+    };
+    let (mut crest, mut trough) = ((0.0, f32::MIN), (0.0, f32::MAX));
+    for step in 0..500 {
+        let x = -2.5 + step as f32 * 0.01;
+        let h = water.height_at(x, 0.0, 0.0);
+        if h > crest.1 {
+            crest = (x, h);
+        }
+        if h < trough.1 {
+            trough = (x, h);
+        }
+    }
+    let calm = draw(&frame(Some(r#""wave_height":0.3"#), false, 0.0), overhead);
+    let capped = draw(
+        &frame(Some(r#""wave_height":0.3,"whitecaps":0.5"#), false, 0.0),
+        overhead,
+    );
+    let pale = |p: [i32; 3]| p.iter().sum::<i32>();
+    let (top, bottom) = (at(&capped, crest.0), at(&capped, trough.0));
+    assert_eq!(bottom, at(&calm, trough.0), "no whitecap in a trough");
+    assert!(
+        pale(top) > pale(bottom) + 60 && pale(top) > pale(at(&calm, crest.0)) + 60,
+        "crest {crest:?}: {top:?} (calm {:?}), trough {trough:?}: {bottom:?}",
+        at(&calm, crest.0)
+    );
+}
+
 /// One frame's depth, sampled by a later pass of the same frame that keeps
 /// the same texture attached read-only for its depth test. Runs at one and
 /// at four samples; the second pass reads sample 0, as SSAO does.

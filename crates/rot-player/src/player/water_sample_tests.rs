@@ -71,6 +71,7 @@ fn terrain_sample_buoy_rises_and_falls_on_the_pond_waves() {
     let (mut runtime, pond, water) = terrain_sample();
     // Its colour deepens over the hollow and its edge fades at the shore.
     assert_eq!((water.clarity, water.shore_fade), (1.5, 0.4));
+    assert!(water.foam > 0.0, "a foam line at the bank and the crate");
     let rest = pond.translation[1];
     let (mut lowest, mut highest) = (f32::MAX, f32::MIN);
     for _ in 0..600 {

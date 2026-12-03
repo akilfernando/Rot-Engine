@@ -601,6 +601,9 @@ the second argument. The fields read the authored values.
 | `Water.wave_length` | Scene units from crest to crest of the longest wave. |
 | `Water.wave_speed` | Scene units per second. |
 | `Water.direction` | Degrees the waves travel: 0 is +X, 90 is +Z. |
+| `Water.foam` | Metres of depth the shore foam line covers; 0 is none. |
+| `Water.foam_color` | Foam colour, `{r, g, b}` in `[0, 1]`. |
+| `Water.whitecaps` | `[0, 1]`, the top fraction of the waves' rise that foams. |
 
 ### UI Text and Image
 
