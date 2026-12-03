@@ -48,6 +48,47 @@ in the Console. The palette lists each script as **Tools: <name>**.
 Scripts in `Editor/` are not part of your game. A build includes only the
 scripts under `Assets/`.
 
+## Give a command a shortcut
+
+Add `shortcut`, and those keys choose the command as **Tools** does, like a
+`[MenuItem]` hotkey in Unity. A command with `arguments` opens its dialog.
+The keys show beside the command in **Tools** and the command palette, and
+under **Editor Scripts** in **Help → Keyboard Shortcuts**.
+
+```lua
+return {
+    name = "Raise Selection",
+    shortcut = "Ctrl+Alt+R",
+    run = function(editor) end,
+}
+```
+
+- Write the keys as the Keyboard Shortcuts page does: `Ctrl`, `Alt` and
+  `Shift` joined with `+`, then one key. Ctrl or Alt is required, so
+  typing and the Scene view's own keys are never taken. Case and order do
+  not matter.
+- The key is a letter, a digit, F1 to F20, Space, Enter, Tab, Backspace,
+  Delete, Insert, Home, End, PageUp, PageDown, or one of `,` `.` `=` `;`
+  `/` `\` `[` `]` and `` ` ``.
+- A built-in shortcut on the same keys wins, and between two scripts the
+  file whose name sorts first wins. The other script still runs from
+  **Tools**; the Console says once what holds its keys, and the Keyboard
+  Shortcuts page shows it beside the script. Change a script's keys in its
+  file. Rebinding a built-in command onto a script's keys takes them.
+- Script shortcuts follow the built-in ones: nothing happens while you
+  type in a text field, while Preferences are open or while another window
+  has focus. During Play the keys do nothing and the Console says why.
+- A script with a `panel` and no `menu = true` may declare a shortcut too;
+  it opens **Window → Script Panels** on that script.
+- A shortcut the editor cannot read, such as `"G"` or `"Shift+G"`, is
+  ignored with a Console warning that names the file. The command stays in
+  **Tools**.
+- A new or changed shortcut takes effect when the editor next reads
+  `Editor/`: when you open **Tools** or the palette, or choose
+  **Tools → Reload Editor Scripts**.
+
+The Rot Yard sample's **Scatter Copies** uses **Ctrl+Alt+S**.
+
 ## Ask for values
 
 Add an `arguments` table, and the command asks for values before it runs,

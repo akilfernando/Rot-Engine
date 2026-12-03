@@ -49,6 +49,11 @@ impl Panel {
         self.reports.entry(file.to_owned()).or_default().error = Some(message);
     }
 
+    /// Show this script in the pane, as a shortcut of a panel script does.
+    pub(super) fn choose(&mut self, file: &str) {
+        self.choice = Some(file.to_owned());
+    }
+
     #[cfg(test)]
     pub(super) fn choice(&self) -> Option<&str> {
         self.choice.as_deref()

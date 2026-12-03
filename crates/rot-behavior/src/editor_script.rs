@@ -10,6 +10,7 @@ use mlua::{Function, MultiValue, Value};
 use rot_scene::PropertyValue;
 use serde_json::Value as Json;
 
+pub use crate::editor_script_shortcut::EditorScriptShortcut;
 use crate::lua_json::{to_json, to_lua, JsonLimits};
 use crate::script_properties::{declared, ordered};
 use crate::{DiagnosticCode, Engine, Limits, Phase};
@@ -104,6 +105,11 @@ pub struct EditorScriptDeclaration {
     pub panel: Option<EditorScriptPanel>,
     /// `menu = true`: a panel script is also listed in Tools.
     pub menu: bool,
+    /// `shortcut = "Ctrl+Alt+G"`: the keys that run the command.
+    pub shortcut: Option<EditorScriptShortcut>,
+    /// What the file declares that was ignored, for one Console warning
+    /// each. The script still loads.
+    pub warnings: Vec<String>,
 }
 
 impl EditorScriptDeclaration {
@@ -172,12 +178,32 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
             Value::Boolean(menu) => menu,
             _ => return Err(mlua::Error::runtime("menu needs true or false")),
         };
+        let mut warnings = Vec::new();
+        let shortcut = match module.raw_get::<Value>("shortcut")? {
+            Value::Nil => None,
+            Value::String(text) => match EditorScriptShortcut::parse(&text.to_string_lossy()) {
+                Ok(shortcut) => Some(shortcut),
+                Err(error) => {
+                    warnings.push(error);
+                    None
+                }
+            },
+            _ => {
+                warnings.push(
+                    "shortcut needs a text such as \"Ctrl+Alt+G\"; the script runs from Tools"
+                        .into(),
+                );
+                None
+            }
+        };
         Ok(EditorScriptDeclaration {
             name,
             arguments,
             inspector: inspector(module.raw_get::<Value>("inspector")?)?,
             panel: panel(module.raw_get::<Value>("panel")?)?,
             menu,
+            shortcut,
+            warnings,
         })
     };
     evaluate().map_err(|error| {

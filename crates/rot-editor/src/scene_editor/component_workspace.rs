@@ -4596,6 +4596,7 @@ impl ComponentWorkspace {
         }) {
             self.command_from_ui(&ctx, action);
         }
+        self.editor_script_shortcuts(&ctx, shortcuts_blocked);
         self.menu_bar(ui, blocked, transform_active);
         self.main_toolbar(ui, blocked, transform_active, ai);
         #[cfg(target_os = "linux")]
@@ -4606,11 +4607,15 @@ impl ComponentWorkspace {
         self.workspace.settings_ui(&ctx);
         if let Some(mut palette) = self.palette.take() {
             let tools = self.editor_script_names(&ctx);
+            let tool_shortcuts = self.editor_scripts.tool_shortcuts();
             let tools_enabled = !blocked && self.editor_scripts_runnable();
             let (run, keep_open) = palette.show(
                 &ctx,
                 &self.workspace,
-                &tools,
+                palette::Tools {
+                    names: &tools,
+                    shortcuts: &tool_shortcuts,
+                },
                 tools_enabled,
                 |action| {
                     matches!(
