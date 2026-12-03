@@ -90,7 +90,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 
 ### Phase 5B — Production tools
 
-Claude owns editor script arguments and networked spawns.
+All former Codex lanes are open to Claude.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
