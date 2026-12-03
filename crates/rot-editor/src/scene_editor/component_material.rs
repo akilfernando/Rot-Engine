@@ -1039,7 +1039,7 @@ impl ComponentWorkspace {
                             &draft.base_colors,
                             &draft.render_textures,
                         );
-                        material_terrain_layers::show(ui, &mut draft.value.terrain_layers, &draft.base_colors);
+                        material_terrain_layers::show(ui, &mut draft.value, &draft.base_colors);
                         ui_kit::property_row_with_label(
                             ui,
                             Text::ComponentMaterialResponse.plain(),
@@ -2051,6 +2051,9 @@ impl ComponentWorkspace {
             }
             if !value.terrain_layers.is_empty() {
                 row["material"]["terrain_layers"] = json!(value.terrain_layers);
+                row["material"]["terrain_layer_tiling"] = json!((1..=value.terrain_layers.len())
+                    .map(|layer| value.terrain_layer_scale(layer))
+                    .collect::<Vec<_>>());
             }
             if let Some(graph) = &value.material_graph {
                 let authored = json!(graph.authored());

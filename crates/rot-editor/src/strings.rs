@@ -1444,6 +1444,7 @@ editor_text! {
     MaterialTerrainLayer1 => "Layer 1",
     MaterialTerrainLayer2 => "Layer 2",
     MaterialTerrainLayer3 => "Layer 3",
+    MaterialTerrainLayerTilingTip => "Repeats of this layer for each repeat of the material's Tiling. Below 1 the texture reads larger.",
     TerrainSculptRadius => "Radius",
     TerrainSculptStrength => "Strength",
     TerrainSculptHeight => "Height",
