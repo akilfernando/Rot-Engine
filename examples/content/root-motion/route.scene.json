@@ -323,7 +323,7 @@
       },
       {
         "id": "walker",
-        "name": "Walker",
+        "name": "Walker Body",
         "enabled": true,
         "parent": null,
         "transform": {

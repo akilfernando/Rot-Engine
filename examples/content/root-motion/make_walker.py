@@ -290,7 +290,7 @@ def scene():
         objects.append(cube(f"route-{number}", "Route Line", ((x0 + x1) / 2, 0.006, (z0 + z1) / 2),
                             size, "route"))
     objects.append(cube("wall", "Wall", (1.6, 0.6, WALL_Z), (4.0, 1.2, 0.3), "wall", collider=True))
-    objects.append(obj("walker", "Walker", transform(START),
+    objects.append(obj("walker", "Walker Body", transform(START),
                        [{"id": "walker-controller", "enabled": True, "type": "character_controller",
                          "radius": 0.3, "height": 1.8, "offset": [0.0, 0.9, 0.0],
                          "step_height": 0.2, "skin_width": 0.02, "snap_to_ground": 0.1}]))

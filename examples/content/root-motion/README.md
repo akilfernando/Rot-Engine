@@ -7,13 +7,13 @@ right, then on towards the brick wall, where it stops.
 Nothing scripts the walk. The figure's **Route** clip moves its `Root` bone
 along the whole path. Select **Walker Figure** and look at its **Animator**:
 **Apply Root Motion** is ticked, **Root Bone** is `Root`, and **Moves** is
-**Walker**, the parent object with the Character Controller. Each tick the
-Animator takes the bone's travel and turn out of the clip and moves Walker
+**Walker Body**, the parent object with the Character Controller. Each tick the
+Animator takes the bone's travel and turn out of the clip and moves Walker Body
 by it through the controller, so the wall stops it. The bone itself stays
 where the clip starts; the legs, arms and hip bob still play.
 
 Untick **Apply Root Motion** and press **Play** again: the figure walks the
-same path, but the bone carries it, Walker stays at the start, and it walks
+same path, but the bone carries it, Walker Body stays at the start, and it walks
 through the wall.
 
 `make_walker.py` builds `Assets/Walker.glb` and this scene with the Python

@@ -3,7 +3,7 @@
 use super::{combo_focus::ComboFocus, component_field};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
-use rot_scene::component_scene::ObjectNode;
+use rot_scene::component_scene::{Component, ObjectNode};
 use rot_scene::{AnimationBinding, RootMotion};
 
 const NODE: &str = "animator-root-node";
@@ -36,10 +36,21 @@ fn default_node(binding: &AnimationBinding) -> Option<String> {
             binding
                 .targets
                 .keys()
-                .filter(|path| !path.split('/').any(|segment| segment == " "))
                 .min_by_key(|path| (path.matches('/').count(), path.len()))
         })
         .cloned()
+}
+
+/// The object Root Motion should move: the nearest of the Animator's object
+/// and its parents with an enabled Character Controller, so walls stop it.
+/// `None` is the Animator's own object.
+fn default_target(chain: &[&ObjectNode]) -> Option<String> {
+    let index = chain.iter().position(|object| {
+        object.components.iter().any(|component| {
+            component.enabled && matches!(component.kind, Component::CharacterController { .. })
+        })
+    })?;
+    (index > 0).then(|| chain[index].id.clone())
 }
 
 fn node_label(path: &str) -> &str {
@@ -54,6 +65,16 @@ pub(super) fn fields(
     owner: &str,
     objects: &[ObjectNode],
 ) {
+    // The Animator's object, then each parent up to the scene root.
+    let mut chain = Vec::new();
+    let mut at = objects.iter().find(|object| object.id == owner);
+    while let Some(object) = at {
+        chain.push(object);
+        at = object
+            .parent
+            .as_deref()
+            .and_then(|parent| objects.iter().find(|object| object.id == parent));
+    }
     let mut on = root_motion.is_some();
     let tick = ui
         .checkbox(&mut on, Text::AnimatorRootMotion.plain())
@@ -63,7 +84,10 @@ pub(super) fn fields(
     if tick.changed() {
         component_field::note(ui, Text::AnimatorRootMotion);
         *root_motion = if on {
-            default_node(binding).map(|node| RootMotion { node, target: None })
+            default_node(binding).map(|node| RootMotion {
+                node,
+                target: default_target(&chain),
+            })
         } else {
             None
         };
@@ -79,11 +103,7 @@ pub(super) fn fields(
             .wrap_mode(egui::TextWrapMode::Truncate)
             .selected_text(node_label(&root.node))
             .show_ui(ui, |ui| {
-                for path in binding
-                    .targets
-                    .keys()
-                    .filter(|path| !path.split('/').any(|segment| segment == " "))
-                {
+                for path in binding.targets.keys() {
                     let item = ui
                         .selectable_label(root.node == *path, node_label(path))
                         .on_hover_text(path);
@@ -106,16 +126,6 @@ pub(super) fn fields(
         #[cfg(test)]
         component_field::remember_test_field(ui, Text::AnimatorRootNode, response.id);
     });
-    // The Animator's object, then each parent up to the scene root.
-    let mut chain = Vec::new();
-    let mut at = objects.iter().find(|object| object.id == owner);
-    while let Some(object) = at {
-        chain.push(object);
-        at = object
-            .parent
-            .as_deref()
-            .and_then(|parent| objects.iter().find(|object| object.id == parent));
-    }
     let name = |id: Option<&str>| match id {
         None => Text::AnimatorRootTargetSelf.plain().to_owned(),
         Some(id) => chain
@@ -162,6 +172,45 @@ pub(super) fn fields(
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn the_default_target_is_the_nearest_object_with_a_character_controller() {
+        let node = |id: &str, controller: Option<bool>| ObjectNode {
+            tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
+            id: id.into(),
+            name: id.into(),
+            enabled: true,
+            parent: None,
+            transform: Default::default(),
+            components: controller
+                .map(|enabled| rot_scene::component_scene::ComponentInstance {
+                    id: format!("{id}-controller"),
+                    enabled,
+                    kind: serde_json::from_value(serde_json::json!({
+                        "type": "character_controller", "radius": 0.3, "height": 1.8,
+                        "offset": [0.0, 0.9, 0.0]
+                    }))
+                    .unwrap(),
+                })
+                .into_iter()
+                .collect(),
+        };
+        let (rig, body, off, top) = (
+            node("rig", None),
+            node("body", Some(true)),
+            node("off", Some(false)),
+            node("top", Some(true)),
+        );
+        assert_eq!(
+            default_target(&[&rig, &body, &top]).as_deref(),
+            Some("body")
+        );
+        assert_eq!(default_target(&[&rig, &off, &top]).as_deref(), Some("top"));
+        assert_eq!(default_target(&[&body, &top]), None);
+        assert_eq!(default_target(&[&rig, &off]), None);
+    }
 
     #[test]
     fn the_default_bone_is_root_or_hips_before_the_highest_node() {

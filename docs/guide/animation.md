@@ -83,8 +83,9 @@ so the feet never slide. Let that travel move the object instead.
 1. On the **Animator**, tick **Apply Root Motion**.
 2. Choose the **Root Bone** whose travel the clip carries. Rot picks a
    bone named Root or Hips first.
-3. Under **Moves**, keep **This Object** or pick a parent. Pick the parent
-   with the **Character Controller** so walls and slopes stop it.
+3. Under **Moves**, keep **This Object** or pick a parent. Move the object
+   with the **Character Controller** so walls and slopes stop it; the tick
+   picks the nearest one for you.
 
 In Play the Animator takes the bone's forward and sideways travel and its
 turn about the vertical, and moves the chosen object by them each tick.
