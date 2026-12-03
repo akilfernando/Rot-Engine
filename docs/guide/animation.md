@@ -75,6 +75,32 @@ In MCP, describe `scene_components_edit` through `rot_tools` to see the
 ordered `state_machine.layers` fields. Use the current asset revision when
 changing which clips the Animator uses.
 
+## Walk with root motion
+
+Some clips carry their own travel: the root bone walks forward and turns,
+so the feet never slide. Let that travel move the object instead.
+
+1. On the **Animator**, tick **Apply Root Motion**.
+2. Choose the **Root Bone** whose travel the clip carries. Rot picks a
+   bone named Root or Hips first.
+3. Under **Moves**, keep **This Object** or pick a parent. Pick the parent
+   with the **Character Controller** so walls and slopes stop it.
+
+In Play the Animator takes the bone's forward and sideways travel and its
+turn about the vertical, and moves the chosen object by them each tick.
+The bone keeps its height and tilt, so a hip bob still plays, but it stays
+where the clip starts. Travel across a loop adds up without a jump, and a
+cross-fade or blend tree blends the travel with the pose. Layers do not
+add travel. A target with a **Dynamic** Rigid Body is refused when Play
+starts; make it **Kinematic** or give it a Character Controller.
+
+A script can turn it off and on with `animator.root_motion` (see
+[the Animator API](../LUA-API.md#animator)). Root motion moves the object
+before scripts run, so a `controller:move` in the same tick adds to it.
+**Preview** and the Timeline pose the bone in place and move nothing.
+Open the [Root Motion sample](../../examples/content/root-motion/README.md)
+for a figure that walks a path with two turns and stops at a wall.
+
 ## Add a footstep event
 
 Open **Events** on Locomotion and add a marker at the point where the foot
