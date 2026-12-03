@@ -57,6 +57,8 @@ struct MaterialFields {
     occlusion_texture: Option<String>,
     #[serde(default)]
     terrain_layers: Vec<String>,
+    #[serde(default)]
+    shader_textures: Vec<crate::ShaderTexture>,
     #[serde(default = "identity_uv_tiling")]
     uv_tiling: [f32; 2],
     #[serde(default)]
@@ -116,6 +118,7 @@ impl MaterialFields {
             emissive_texture: fields.emissive_texture,
             occlusion_texture: fields.occlusion_texture,
             terrain_layers: fields.terrain_layers,
+            shader_textures: fields.shader_textures,
             uv_tiling: fields.uv_tiling,
             uv_offset: fields.uv_offset,
             filter: fields.filter.unwrap_or_default(),
@@ -273,6 +276,7 @@ mod tests {
             emissive_texture: Some("bronze-emissive".into()),
             occlusion_texture: Some("bronze-ao".into()),
             terrain_layers: vec!["grass".into(), "rock".into()],
+            shader_textures: Vec::new(),
             uv_tiling: [2.0, 3.0],
             uv_offset: [0.25, -0.5],
             filter: TextureFilter::Nearest,
@@ -345,6 +349,99 @@ mod tests {
         assert!(MaterialSource::read_json(four).is_err());
         let bad_id = br#"{"format":"rot-material","format_version":1,"material":{"tint":[1,1,1],"terrain_layers":[""]}}"#;
         assert!(MaterialSource::read_json(bad_id).is_err());
+    }
+
+    #[test]
+    fn shader_textures_round_trip_and_never_sit_beside_terrain_layers() {
+        // A file written before shader textures existed re-saves unchanged.
+        let old = r#"{
+  "format": "rot-material",
+  "format_version": 1,
+  "material": {
+    "name": "Crate",
+    "tint": [
+      0.8,
+      0.5,
+      0.2
+    ],
+    "base_color_texture": "crate",
+    "filter": "linear",
+    "address": "repeat",
+    "surface_shader": "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base; }"
+  }
+}
+"#;
+        let read = MaterialSource::read_json(old.as_bytes()).unwrap();
+        assert!(read.material().shader_textures.is_empty());
+        assert_eq!(
+            String::from_utf8(read.write_json().unwrap()).unwrap(),
+            old,
+            "the same bytes"
+        );
+        assert!(serde_json::to_value(read.material())
+            .unwrap()
+            .get("shader_textures")
+            .is_none());
+        // Both slots round-trip in the file and in a scene; `linear` is
+        // written only when set, and an empty slot reads back empty.
+        let shaded = OpaqueMaterial {
+            shader_textures: vec![
+                crate::ShaderTexture::default(),
+                crate::ShaderTexture {
+                    texture: Some("noise".into()),
+                    linear: true,
+                },
+            ],
+            ..read.material().clone()
+        };
+        let bytes = MaterialSource::new(shaded.clone())
+            .unwrap()
+            .write_json()
+            .unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("\"shader_textures\""), "{text}");
+        assert_eq!(text.matches("\"linear\": ").count(), 1, "{text}");
+        assert_eq!(
+            MaterialSource::read_json(&bytes).unwrap().material(),
+            &shaded
+        );
+        let scene_json = serde_json::to_vec(&shaded).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<OpaqueMaterial>(&scene_json).unwrap(),
+            shaded
+        );
+        assert!(shaded.has_any_texture());
+        assert_eq!(shaded.shader_texture_ids().collect::<Vec<_>>(), ["noise"]);
+        // At most two, valid IDs, known keys, and never with terrain layers.
+        let material = |slots: &str| {
+            format!(
+                r#"{{"format":"rot-material","format_version":1,"material":{{"tint":[1,1,1],{slots}}}}}"#
+            )
+        };
+        for (refused, expected) in [
+            (
+                r#""shader_textures":[{},{},{}]"#,
+                "at most 2 shader textures",
+            ),
+            (r#""shader_textures":[{"texture":""}]"#, "id requires"),
+            (
+                r#""shader_textures":[{"texture":"a","srgb":true}]"#,
+                "unknown field",
+            ),
+            (
+                r#""terrain_layers":["grass"],"shader_textures":[{"texture":"noise"}]"#,
+                "terrain_layers and shader_textures",
+            ),
+        ] {
+            let error = MaterialSource::read_json(material(refused).as_bytes())
+                .err()
+                .unwrap_or_else(|| panic!("{refused} was accepted"))
+                .to_string();
+            assert!(error.contains(expected), "{refused}: {error}");
+        }
+        let mut both = shaded.clone();
+        both.terrain_layers = vec!["grass".into()];
+        assert!(both.validate().is_err());
     }
 
     #[test]

@@ -15,7 +15,8 @@ pub(super) struct BindingKey<Id = String> {
     pub normal: Option<Id>,
     pub emissive: Option<Id>,
     pub occlusion: Option<Id>,
-    /// Terrain layers 1 to 3, Base Color textures blended by vertex colour.
+    /// Terrain layers 1 to 3, Base Color textures blended by vertex colour,
+    /// or the surface shader's own two textures.
     pub layers: [Option<Id>; 3],
     pub missing_roughness: bool,
     pub missing_metallic: bool,
@@ -534,51 +535,50 @@ impl MaterialGpu {
         // A wrong-role reference cannot replace another draw's valid owner.
         let mut sources = BTreeMap::new();
         for (key, inputs) in &requested {
-            for (id, source, missing, role) in [
-                (
-                    &key.texture,
-                    inputs.texture,
-                    key.missing,
-                    TextureRole::BaseColor,
-                ),
-                (
-                    &key.roughness,
-                    inputs.roughness,
-                    key.missing_roughness,
-                    TextureRole::Roughness,
-                ),
-                (
-                    &key.metallic,
-                    inputs.metallic,
-                    key.missing_metallic,
-                    TextureRole::Metallic,
-                ),
-                (
-                    &key.normal,
-                    inputs.normal,
-                    key.missing_normal,
-                    TextureRole::Normal,
-                ),
-                (
-                    &key.emissive,
-                    inputs.emissive,
-                    key.missing_emissive,
-                    TextureRole::Emissive,
-                ),
-                (
-                    &key.occlusion,
-                    inputs.occlusion,
-                    key.missing_occlusion,
-                    TextureRole::Occlusion,
-                ),
-            ]
-            .into_iter()
-            .chain(
-                key.layers
-                    .iter()
-                    .zip(inputs.layers)
-                    .map(|(id, source)| (id, source, key.missing, TextureRole::BaseColor)),
-            ) {
+            for (id, source, missing, role) in
+                [
+                    (
+                        &key.texture,
+                        inputs.texture,
+                        key.missing,
+                        TextureRole::BaseColor,
+                    ),
+                    (
+                        &key.roughness,
+                        inputs.roughness,
+                        key.missing_roughness,
+                        TextureRole::Roughness,
+                    ),
+                    (
+                        &key.metallic,
+                        inputs.metallic,
+                        key.missing_metallic,
+                        TextureRole::Metallic,
+                    ),
+                    (
+                        &key.normal,
+                        inputs.normal,
+                        key.missing_normal,
+                        TextureRole::Normal,
+                    ),
+                    (
+                        &key.emissive,
+                        inputs.emissive,
+                        key.missing_emissive,
+                        TextureRole::Emissive,
+                    ),
+                    (
+                        &key.occlusion,
+                        inputs.occlusion,
+                        key.missing_occlusion,
+                        TextureRole::Occlusion,
+                    ),
+                ]
+                .into_iter()
+                .chain(key.layers.iter().zip(inputs.layers).map(|(id, source)| {
+                    (id, source, key.missing, super::terrain_layers::role(source))
+                }))
+            {
                 if !missing {
                     if let (Some(id), Some(source)) = (id, source) {
                         if source.role == role {
@@ -772,7 +772,7 @@ impl MaterialGpu {
                 &key.layers[index],
                 inputs.layers[index],
                 key.missing,
-                TextureRole::BaseColor,
+                super::terrain_layers::role(inputs.layers[index]),
                 &self.textures,
                 &self.white,
             )

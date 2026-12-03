@@ -27,7 +27,8 @@ struct Instance {
 @group(1) @binding(4) var normal_texture: texture_2d<f32>;
 @group(1) @binding(5) var emissive_texture: texture_2d<f32>;
 @group(1) @binding(6) var occlusion_texture: texture_2d<f32>;
-// Painted terrain layers 1 to 3; the Base Color texture is layer 0.
+// Painted terrain layers 1 to 3; the Base Color texture is layer 0. Without
+// terrain layers, 7 and 8 hold the shader textures texture_a and texture_b.
 @group(1) @binding(7) var terrain_layer1: texture_2d<f32>;
 @group(1) @binding(8) var terrain_layer2: texture_2d<f32>;
 @group(1) @binding(9) var terrain_layer3: texture_2d<f32>;
@@ -466,6 +467,14 @@ fn rot_emissive_texture(uv: vec2<f32>) -> vec4<f32> {
 }
 fn rot_occlusion_texture(uv: vec2<f32>) -> vec4<f32> {
     return textureSampleGrad(occlusion_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+// The material's own shader textures share terrain layers 1 and 2; a
+// material has one or the other. An empty slot reads white.
+fn rot_texture_a(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(terrain_layer1, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+fn rot_texture_b(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(terrain_layer2, base_color_sampler, uv, material_uv_dx, material_uv_dy);
 }
 // The tangent-space normal, decoded as the built-in Normal map path does.
 fn rot_normal_texture(uv: vec2<f32>) -> vec3<f32> {

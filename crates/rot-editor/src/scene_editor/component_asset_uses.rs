@@ -23,6 +23,7 @@ enum Slot {
     Emissive,
     Occlusion,
     TerrainLayer,
+    ShaderTexture,
     UiImage,
     ParticleTexture,
     Sprite,
@@ -40,6 +41,7 @@ impl Slot {
             Self::Emissive => "emissive",
             Self::Occlusion => "occlusion",
             Self::TerrainLayer => "terrain_layer",
+            Self::ShaderTexture => "shader_texture",
             Self::UiImage => "ui_image",
             Self::ParticleTexture => "particle_system",
             Self::Sprite => "sprite_renderer",
@@ -56,6 +58,7 @@ impl Slot {
             Self::Emissive => Text::TextureUsesEmissive.plain(),
             Self::Occlusion => Text::TextureUsesOcclusion.plain(),
             Self::TerrainLayer => Text::TextureUsesTerrainLayer.plain(),
+            Self::ShaderTexture => Text::TextureUsesShaderTexture.plain(),
             Self::UiImage => Text::UiImage.plain(),
             Self::ParticleTexture => Text::ParticleSystem.plain(),
             Self::Sprite => Text::SpriteRenderer.plain(),
@@ -135,6 +138,7 @@ impl TextureUses {
                     .terrain_layers
                     .iter()
                     .any(|layer| layer == asset_id),
+                material.shader_texture_ids().any(|id| id == asset_id),
             ];
             if flags.into_iter().any(|used| used) {
                 slots.insert(material_id.as_str(), (result.materials.len(), flags));
@@ -165,9 +169,10 @@ impl TextureUses {
             Slot::Emissive,
             Slot::Occlusion,
             Slot::TerrainLayer,
+            Slot::ShaderTexture,
         ];
         let mut push =
-            |material, flags: [bool; 7], renderer, enabled, effectively_enabled, prefab_owned| {
+            |material, flags: [bool; 8], renderer, enabled, effectively_enabled, prefab_owned| {
                 for (used, slot) in flags.into_iter().zip(slot_kinds) {
                     if used {
                         result.rows.push(Use {

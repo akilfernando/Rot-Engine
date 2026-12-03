@@ -1564,6 +1564,10 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         Some(ContextAction::File(FileAction::InterpretRoughness(
             source.to_owned(),
         )))
+    } else if row.can_import_roughness && ui.button(Text::AssetImportAsData.plain()).clicked() {
+        Some(ContextAction::File(FileAction::InterpretData(
+            source.to_owned(),
+        )))
     } else if row.can_import_roughness && ui.button(Text::AssetCreateTerrain.plain()).clicked() {
         Some(ContextAction::File(FileAction::CreateTerrain {
             image: source.to_owned(),
@@ -1647,6 +1651,7 @@ fn texture_role_label(source: &str, role: TextureRole) -> &'static str {
         TextureRole::Normal => Text::NormalMapLinear.plain(),
         TextureRole::Emissive => Text::EmissiveMapSrgb.plain(),
         TextureRole::Occlusion => Text::OcclusionMapLinear.plain(),
+        TextureRole::Data => Text::DataMapLinear.plain(),
     }
 }
 

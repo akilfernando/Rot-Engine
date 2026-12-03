@@ -37,8 +37,13 @@ pub enum TextureRole {
     Emissive,
     #[serde(rename = "occlusion_linear")]
     Occlusion,
+    /// Four channels of linear data (noise, masks, flow) that a surface
+    /// shader reads: no sRGB curve and no channel packing.
+    #[serde(rename = "data_linear")]
+    Data,
 }
 impl TextureRole {
+    /// The roles of a model material's maps. `Data` is not one of them.
     pub const ALL: [Self; 6] = [
         Self::BaseColor,
         Self::Roughness,
@@ -53,6 +58,10 @@ impl TextureRole {
     pub const fn is_srgb(self) -> bool {
         matches!(self, Self::BaseColor | Self::Emissive)
     }
+    /// Whether the source's alpha channel is kept; other roles read opaque.
+    pub const fn keeps_alpha(self) -> bool {
+        matches!(self, Self::BaseColor | Self::Data)
+    }
     pub(crate) const fn cache_version(self) -> u32 {
         match self {
             Self::BaseColor => 1,
@@ -61,6 +70,8 @@ impl TextureRole {
             Self::Normal => 4,
             Self::Emissive => 5,
             Self::Occlusion => 6,
+            // 7 and 8 are HDR Base Color and Emissive.
+            Self::Data => 9,
         }
     }
 }
@@ -259,7 +270,7 @@ pub fn validate_texture(texture: &Texture) -> Result<(), AssetError> {
                         })
                 }),
                 TextureFormat::Rgba8Srgb | TextureFormat::Rgba8Unorm
-                    if texture.role != TextureRole::BaseColor =>
+                    if !texture.role.keeps_alpha() =>
                 {
                     mip.bytes.as_chunks::<4>().0.iter().any(|p| p[3] != 255)
                 }
@@ -575,7 +586,8 @@ fn decode_png_channel(
             .palette
             .as_deref()
             .ok_or_else(|| error("indexed PNG is missing its palette"))?;
-        let trns = (role == TextureRole::BaseColor)
+        let trns = role
+            .keeps_alpha()
             .then_some(png_info.trns.as_deref())
             .flatten();
         let (colors, _) = palette.as_chunks::<3>();
@@ -604,14 +616,14 @@ fn decode_png_channel(
             if let Some(ch) = scalar_index {
                 pixels.push(pixel[if channels <= 2 { 0 } else { ch }]);
             } else if channels <= 2 {
-                let alpha = if channels == 2 && role == TextureRole::BaseColor {
+                let alpha = if channels == 2 && role.keeps_alpha() {
                     pixel[1]
                 } else {
                     255
                 };
                 pixels.extend_from_slice(&[pixel[0], pixel[0], pixel[0], alpha]);
             } else {
-                let alpha = if channels == 4 && role == TextureRole::BaseColor {
+                let alpha = if channels == 4 && role.keeps_alpha() {
                     pixel[3]
                 } else {
                     255
@@ -661,6 +673,7 @@ fn build_texture_with_format(
                 downsample_roughness(source)
             }
             TextureRole::Normal => downsample_normal(source),
+            TextureRole::Data => downsample_data(source),
         });
     }
     let texture = Texture {
@@ -682,7 +695,7 @@ pub(crate) fn encode_rgb_source(texture: &Texture) -> Result<Vec<u8>, AssetError
     ) {
         return Err(error("PNG export requires an RGBA8 texture"));
     }
-    let has_alpha = texture.role == TextureRole::BaseColor
+    let has_alpha = texture.role.keeps_alpha()
         && texture.mips[0]
             .bytes
             .as_chunks::<4>()
@@ -911,6 +924,40 @@ fn downsample(source: &TextureMip, preserve_alpha: bool) -> TextureMip {
             } else {
                 255
             });
+        }
+    }
+    TextureMip {
+        width,
+        height,
+        bytes: rgba,
+    }
+}
+
+/// Area-weighted average of all four channels as stored: data has no
+/// transfer curve and its alpha is a value like the others.
+fn downsample_data(source: &TextureMip) -> TextureMip {
+    let width = (source.width / 2).max(1);
+    let height = (source.height / 2).max(1);
+    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        let y0 = f64::from(y) * f64::from(source.height) / f64::from(height);
+        let y1 = f64::from(y + 1) * f64::from(source.height) / f64::from(height);
+        for x in 0..width {
+            let x0 = f64::from(x) * f64::from(source.width) / f64::from(width);
+            let x1 = f64::from(x + 1) * f64::from(source.width) / f64::from(width);
+            let mut sum = [0.0_f64; 4];
+            for sy in y0.floor() as u32..y1.ceil() as u32 {
+                for sx in x0.floor() as u32..x1.ceil() as u32 {
+                    let weight = (y1.min(f64::from(sy + 1)) - y0.max(f64::from(sy)))
+                        * (x1.min(f64::from(sx + 1)) - x0.max(f64::from(sx)));
+                    let index = (sy as usize * source.width as usize + sx as usize) * 4;
+                    for (channel, value) in sum.iter_mut().enumerate() {
+                        *value += f64::from(source.bytes[index + channel]) * weight;
+                    }
+                }
+            }
+            let area = (x1 - x0) * (y1 - y0);
+            rgba.extend(sum.map(|value| (value / area).round().clamp(0.0, 255.0) as u8));
         }
     }
     TextureMip {
@@ -1162,6 +1209,44 @@ pub(crate) mod tests {
         chunk.extend_from_slice(&crc32(&chunk[4..]).to_be_bytes());
         [&bytes[..at], &chunk, &bytes[at..]].concat()
     }
+    #[test]
+    fn data_png_keeps_four_linear_channels_and_averages_them_as_stored() {
+        // Black and white columns with alpha 0 and 255: Base Color reads
+        // the same bytes as sRGB, Data as plain numbers.
+        let pixels = [0, 10, 200, 0, 255, 250, 100, 255].repeat(2);
+        let source = png(2, 2, png::ColorType::Rgba, png::BitDepth::Eight, &pixels);
+        let data = decode_png_with_role(&source, TextureRole::Data).unwrap();
+        assert_eq!(data.role, TextureRole::Data);
+        assert_eq!(data.format, TextureFormat::Rgba8Unorm);
+        assert_eq!(data.mips[0].bytes, pixels, "every channel kept, alpha too");
+        assert_eq!(data.mips[1].bytes, [128, 130, 150, 128], "linear average");
+        let color = decode_png_with_role(&source, TextureRole::BaseColor).unwrap();
+        assert_eq!(color.format, TextureFormat::Rgba8Srgb);
+        assert_ne!(color.mips[1].bytes, data.mips[1].bytes);
+        let hash = "7".repeat(64);
+        let cache = encode_cache(&hash, &data).unwrap();
+        assert_eq!(
+            decode_cache_with_role(&cache, &hash, TextureRole::Data).unwrap(),
+            data
+        );
+        assert!(decode_cache_with_role(&cache, &hash, TextureRole::Normal).is_err());
+        // Grey and grey-alpha sources are accepted and spread to RGB.
+        let gray = png(
+            1,
+            1,
+            png::ColorType::GrayscaleAlpha,
+            png::BitDepth::Eight,
+            &[60, 90],
+        );
+        let gray = decode_png_with_role(&gray, TextureRole::Data).unwrap();
+        assert_eq!(gray.mips[0].bytes, [60, 60, 60, 90]);
+        assert_eq!(
+            serde_json::to_value(TextureRole::Data).unwrap(),
+            serde_json::json!("data_linear")
+        );
+        assert!(!TextureRole::ALL.contains(&TextureRole::Data));
+    }
+
     #[test]
     fn gray_png_decodes_as_gray_color_and_still_as_roughness() {
         let gray = png(

@@ -113,9 +113,10 @@ const CONTRACTS: [Contract; 5] = [
     },
 ];
 
-/// The material's maps, read at any UV. `surface.wgsl` defines each
-/// emitted function; the stubs only give the checker their shapes.
-const BUILTINS: [Builtin; 6] = [
+/// The material's maps, read at any UV, and the shader's own two textures.
+/// `surface.wgsl` defines each emitted function; the stubs only give the
+/// checker their shapes.
+const BUILTINS: [Builtin; 8] = [
     // Base Color.
     Builtin {
         name: "base_texture",
@@ -149,6 +150,18 @@ const BUILTINS: [Builtin; 6] = [
         emitted: "rot_occlusion_texture",
         stub:
             "fn occlusion_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+    },
+    // The material's `shader_textures`, in order. They share material
+    // bindings 7 and 8 with terrain layers, which a material cannot also have.
+    Builtin {
+        name: rot_scene::SHADER_TEXTURE_NAMES[0],
+        emitted: "rot_texture_a",
+        stub: "fn texture_a(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+    },
+    Builtin {
+        name: rot_scene::SHADER_TEXTURE_NAMES[1],
+        emitted: "rot_texture_b",
+        stub: "fn texture_b(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
     },
 ];
 
@@ -222,6 +235,21 @@ pub struct ShaderParameter {
 /// checking the whole source.
 pub fn surface_shader_parameters(source: &str) -> Result<Vec<ShaderParameter>, String> {
     checked(source).map(|checked| parameters_of(&checked))
+}
+
+/// The engine functions a material shader calls, by name (`base_texture`,
+/// `texture_a` and so on), after checking the whole source.
+pub fn surface_shader_builtins(source: &str) -> Result<Vec<&'static str>, String> {
+    checked(source).map(|checked| checked.called)
+}
+
+/// Which of the material's own textures, `texture_a` then `texture_b`, a
+/// shader reads. A source that fails its check reads none.
+pub fn surface_shader_texture_uses(source: Option<&str>) -> [bool; rot_scene::MAX_SHADER_TEXTURES] {
+    let called = source
+        .and_then(|source| surface_shader_builtins(source).ok())
+        .unwrap_or_default();
+    rot_scene::SHADER_TEXTURE_NAMES.map(|name| called.contains(&name))
 }
 
 fn parameters_of(checked: &Checked) -> Vec<ShaderParameter> {
@@ -588,10 +616,29 @@ mod tests {
             .values()
             .filter_map(|material| material.surface_shader.as_deref())
             .collect();
-        assert_eq!(sources.len(), 3, "three crates are shaded, one is plain");
+        assert_eq!(sources.len(), 4, "four crates are shaded, one is plain");
         for source in &sources {
             validate_surface_shader(source).unwrap();
         }
+        // The dissolving crate reads a noise texture of its own as data.
+        let dissolve = &scene.materials["dissolve-paint"];
+        assert_eq!(
+            dissolve.surface_shader.as_deref(),
+            Some(include_str!(
+                "../../../examples/content/material-shader/dissolve.wgsl"
+            ))
+        );
+        assert!(dissolve.shader_textures[0].linear);
+        assert_eq!(
+            surface_shader_texture_uses(dissolve.surface_shader.as_deref()),
+            [true, false]
+        );
+        let noise = dissolve.shader_textures[0].texture.as_deref().unwrap();
+        assert!(
+            include_str!("../../../examples/content/material-shader/Assets/Noise.png.rotmeta")
+                .contains(noise),
+            "the noise texture ships beside the scene"
+        );
         // Two crates share one shader file and differ only by their values.
         let painted =
             include_str!("../../../examples/content/material-shader/painted-stripes.wgsl");
@@ -959,6 +1006,85 @@ mod tests {
         )
         .validate(&module)
         .unwrap();
+    }
+
+    #[test]
+    fn a_shader_reads_its_own_two_textures_and_reports_what_it_calls() {
+        let dissolve = include_str!("../../../examples/content/material-shader/dissolve.wgsl");
+        let both = format!(
+            "{SIGNATURE} {{ let a = texture_a(uv); return mix(a.rgb, texture_b(uv * 2.0).rgb, 0.5); }}"
+        );
+        let only_b = format!("{SIGNATURE} {{ return texture_b(uv).rgb * base_texture(uv).rgb; }}");
+        let plain = format!("{SIGNATURE} {{ return base; }}");
+        for (source, called, uses) in [
+            (both.as_str(), vec!["texture_a", "texture_b"], [true, true]),
+            (
+                only_b.as_str(),
+                vec!["base_texture", "texture_b"],
+                [false, true],
+            ),
+            (plain.as_str(), vec![], [false, false]),
+            (dissolve, vec!["texture_a"], [true, false]),
+        ] {
+            assert_eq!(surface_shader_builtins(source).unwrap(), called, "{source}");
+            assert_eq!(surface_shader_texture_uses(Some(source)), uses, "{source}");
+            let shader = composed(source).unwrap();
+            for name in rot_scene::SHADER_TEXTURE_NAMES {
+                let emitted = format!("rot_{name}(");
+                assert_eq!(
+                    shader.matches(&format!("fn {emitted}")).count(),
+                    1,
+                    "{source}: only the engine defines {name}"
+                );
+                assert_eq!(
+                    shader.matches(&emitted).count() > 1,
+                    called.contains(&name),
+                    "{source}: {name} is called only when the source calls it"
+                );
+            }
+            assert!(!shader.contains("fn texture_a("), "{source}");
+            assert_valid_module(&shader);
+        }
+        // Each reads its own binding with the surface's gradients.
+        let shader = composed(&both).unwrap();
+        assert!(shader.contains("textureSampleGrad(terrain_layer1, base_color_sampler, uv"));
+        assert!(shader.contains("textureSampleGrad(terrain_layer2, base_color_sampler, uv"));
+        // A function in more than one contract is reported once.
+        let twice = format!(
+            "{SIGNATURE} {{ return texture_a(uv).rgb; }}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return texture_a(uv).rgb; }}"
+        );
+        assert_eq!(surface_shader_builtins(&twice).unwrap(), ["texture_a"]);
+        // A source that fails reads nothing; none reads nothing.
+        assert_eq!(surface_shader_texture_uses(Some("fn surface(")), [false; 2]);
+        assert_eq!(surface_shader_texture_uses(None), [false; 2]);
+        for (source, expected) in [
+            (
+                format!("{SIGNATURE} {{ return texture_c(uv).rgb; }}"),
+                "texture_c",
+            ),
+            (
+                format!("{SIGNATURE} {{ return texture_a(base).rgb; }}"),
+                "texture_a",
+            ),
+            (
+                format!("{SIGNATURE} {{ return rot_texture_b(uv).rgb; }}"),
+                "rot_texture_b",
+            ),
+            (
+                format!("{SIGNATURE} {{ return base; }}\nfn texture_a(uv: vec2<f32>) -> vec4<f32> {{ return vec4<f32>(0.0); }}"),
+                "redefinition",
+            ),
+            (
+                "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, texture_b: f32) -> vec3<f32> { return base; }".to_owned(),
+                "texture_b is reserved",
+            ),
+        ] {
+            let error = validate_surface_shader(&source).expect_err(&source);
+            assert!(
+                error.to_lowercase().contains(&expected.to_lowercase()),
+                "expected {expected:?}: {error}"
+            );
+        }
     }
 
     #[test]

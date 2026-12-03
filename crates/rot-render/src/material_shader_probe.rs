@@ -63,6 +63,26 @@ struct Extra {
     /// A Roughness map, sampled nearest.
     roughness: Option<Arc<rot_assets::Texture>>,
     parameters: BTreeMap<String, [f32; 4]>,
+    /// The shader's own textures, sampled nearest; a Data texture is linear.
+    shader_textures: Vec<Option<Arc<rot_assets::Texture>>>,
+    /// Terrain layers instead.
+    terrain_layers: Vec<Arc<rot_assets::Texture>>,
+}
+
+/// A two-texel row and its one-texel mip, as an imported texture has.
+fn row_texture(role: rot_assets::TextureRole, texels: [[u8; 4]; 2]) -> Arc<rot_assets::Texture> {
+    let mip = |width: u32, bytes: Vec<u8>| rot_assets::TextureMip {
+        width,
+        height: 1,
+        bytes,
+    };
+    Arc::new(rot_assets::Texture {
+        role,
+        format: rot_assets::TextureFormat::for_role(role),
+        width: 2,
+        height: 1,
+        mips: vec![mip(2, texels.concat()), mip(1, texels[0].to_vec())],
+    })
 }
 
 /// The two planes with their own response and metallic value; `source`
@@ -110,6 +130,23 @@ fn draws_extra(
                 material.filter = rot_scene::TextureFilter::Nearest;
             }
             material.shader_parameters = extra.parameters.clone();
+            material.shader_textures = extra
+                .shader_textures
+                .iter()
+                .enumerate()
+                .map(|(index, texture)| rot_scene::ShaderTexture {
+                    texture: texture.as_ref().map(|_| format!("shader{index}")),
+                    linear: texture
+                        .as_ref()
+                        .is_some_and(|texture| texture.role == rot_assets::TextureRole::Data),
+                })
+                .collect();
+            material.terrain_layers = (0..extra.terrain_layers.len())
+                .map(|index| format!("layer{index}"))
+                .collect();
+            if !material.shader_textures.is_empty() {
+                material.filter = rot_scene::TextureFilter::Nearest;
+            }
         }
         scene.materials.insert(id.into(), material);
     }
@@ -117,6 +154,20 @@ fn draws_extra(
         .roughness
         .iter()
         .map(|map| ("rough".into(), Arc::clone(map)))
+        .chain(
+            extra
+                .shader_textures
+                .iter()
+                .enumerate()
+                .filter_map(|(index, texture)| Some((format!("shader{index}"), texture.clone()?))),
+        )
+        .chain(
+            extra
+                .terrain_layers
+                .iter()
+                .enumerate()
+                .map(|(index, texture)| (format!("layer{index}"), Arc::clone(texture))),
+        )
         .collect();
     let mut camera = Camera {
         distance: 2.25,
@@ -630,6 +681,103 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     let (_, unset, _, _, built, compiled) = render(hdr, Some(by_parameter));
     assert!(close(unset, [0; 3]), "an unset parameter is 0: {unset:?}");
     assert!(compiled.is_none() && built == red_built);
+    // The shader's own textures: texture_a and texture_b read their slots
+    // at bindings 7 and 8, an empty slot reads white, and the tick decides
+    // the colour space.
+    use rot_assets::TextureRole::{BaseColor, Data};
+    let (dark, light) = ([51, 51, 51, 255], [204, 204, 204, 255]);
+    let read_a = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return texture_a(uv).rgb; }";
+    let read_b = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return texture_b(uv).rgb; }";
+    let halves = row_texture(Data, [dark, light]);
+    let flipped = row_texture(Data, [light, dark]);
+    let shader = |textures: Vec<Option<Arc<rot_assets::Texture>>>| Extra {
+        shader_textures: textures,
+        ..Default::default()
+    };
+    let (low_expected, high_expected) = ([gamma(0.2); 3], [gamma(0.8); 3]);
+    let mut texture_reads = Vec::new();
+    for (source, slots, expected) in [
+        (
+            read_a,
+            vec![Some(Arc::clone(&halves))],
+            [low_expected, high_expected],
+        ),
+        (
+            read_b,
+            vec![None, Some(Arc::clone(&halves))],
+            [low_expected, high_expected],
+        ),
+        (
+            read_a,
+            vec![Some(Arc::clone(&flipped)), Some(Arc::clone(&halves))],
+            [high_expected, low_expected],
+        ),
+        (
+            read_b,
+            vec![Some(Arc::clone(&halves)), Some(Arc::clone(&flipped))],
+            [high_expected, low_expected],
+        ),
+        // Unset slots read the white fallback.
+        (read_a, vec![], [[255; 3]; 2]),
+        (read_b, vec![Some(Arc::clone(&halves))], [[255; 3]; 2]),
+    ] {
+        *extra.borrow_mut() = shader(slots.clone());
+        // The first frame may compile the function and upload the textures.
+        render(hdr, Some(source));
+        let (plain_now, left, right, _, _, _) = render(hdr, Some(source));
+        assert!(close(plain_now, tint), "the plain plane: {plain_now:?}");
+        assert!(
+            close(left, expected[0]) && close(right, expected[1]),
+            "{source} with {} slot(s): expected {expected:?}, got {left:?} {right:?}",
+            slots.len()
+        );
+        texture_reads.push([left, right]);
+    }
+    // One mid-grey image as Linear data reads 0.5; as colour it is decoded
+    // from sRGB and reads about 0.22. A test only if they differ.
+    let grey = [128, 128, 128, 255];
+    *extra.borrow_mut() = shader(vec![Some(row_texture(Data, [grey, grey]))]);
+    render(hdr, Some(read_a));
+    let (_, linear_grey, _, _, data_built, _) = render(hdr, Some(read_a));
+    *extra.borrow_mut() = shader(vec![Some(row_texture(BaseColor, [grey, grey]))]);
+    let (_, srgb_grey, _, _, colour_built, compiled) = render(hdr, Some(read_a));
+    assert!(
+        close(linear_grey, [gamma(128. / 255.); 3])
+            && close(srgb_grey, [128; 3])
+            && far(linear_grey, srgb_grey),
+        "linear and sRGB copies of mid grey read differently: {linear_grey:?} {srgb_grey:?}"
+    );
+    // Swapping the texture is a new binding, never a new pipeline.
+    assert!(compiled.is_none(), "a new texture starts no compile");
+    assert_eq!(data_built, colour_built, "and builds no pipeline");
+    // A terrain-layer material draws as before: on a mesh without vertex
+    // colours it is all its base, whatever its layer holds.
+    *extra.borrow_mut() = Extra {
+        terrain_layers: vec![row_texture(BaseColor, [[0, 0, 255, 255]; 2])],
+        ..Default::default()
+    };
+    render(hdr, None);
+    let (_, layered_left, layered_right, _, _, _) = render(hdr, None);
+    let (groups, ..) = draws_extra(
+        None,
+        (MaterialResponse::Unlit, 0.),
+        (MaterialResponse::Unlit, 0.),
+        &extra.borrow(),
+    );
+    assert!(
+        groups
+            .iter()
+            .any(|group| group.binding.layers[0] == Some("layer0".into())),
+        "the layer still binds at 7"
+    );
+    assert!(
+        close(layered_left, tint) && close(layered_right, tint),
+        "a terrain-layer plane without colours is all base: {layered_left:?} {layered_right:?}"
+    );
+    *extra.borrow_mut() = Extra::default();
+    eprintln!(
+        "GPU probe: shader textures passed; texture_a/texture_b halves {texture_reads:?}, mid grey linear {linear_grey:?} vs sRGB {srgb_grey:?}, {data_built:?} pipeline variant(s) across the swap, terrain layer plane {layered_left:?}"
+    );
     eprintln!(
         "GPU probe: material maps and parameters passed; roughness halves {low:?} {high:?}, empty {unmapped:?}; stripe red, green, blue {readings:?}, unset {unset:?}, {red_built:?} pipeline variant(s) throughout"
     );

@@ -81,6 +81,7 @@ fn material_from_model(name: &str, source: &ModelMaterial) -> OpaqueMaterial {
         emissive_texture: source.emissive_texture.clone(),
         occlusion_texture: source.occlusion_texture.clone(),
         terrain_layers: Vec::new(),
+        shader_textures: Vec::new(),
         filter,
         address,
         response: MaterialResponse::Dielectric {

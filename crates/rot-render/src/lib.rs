@@ -57,8 +57,9 @@ use surface_pick::ray_triangle;
 pub use surface_pick::{SurfaceHit, SurfacePoint};
 mod material_shader;
 pub use material_shader::{
-    surface_shader_parameters, surface_shaders_pending, validate_surface_shader, ShaderParameter,
-    ShaderParameterKind, MAX_SHADER_PARAMETERS, MAX_SURFACE_SHADER_BYTES,
+    surface_shader_builtins, surface_shader_parameters, surface_shader_texture_uses,
+    surface_shaders_pending, validate_surface_shader, ShaderParameter, ShaderParameterKind,
+    MAX_SHADER_PARAMETERS, MAX_SURFACE_SHADER_BYTES,
 };
 mod scene_pipeline;
 use scene_pipeline::{scene_pipeline_format_mode, ScenePipelines};
