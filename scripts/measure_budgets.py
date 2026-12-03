@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import measure_memory  # noqa: E402
 import ui_drive  # noqa: E402
 
 
@@ -63,14 +64,11 @@ def cpu_seconds(pid):
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
-def memory_mb(pid):
-    values = {}
-    for name in ("status", "smaps_rollup"):
-        for line in Path(f"/proc/{pid}/{name}").read_text().splitlines():
-            key, _, rest = line.partition(":")
-            if key in ("VmRSS", "VmHWM", "Pss"):
-                values[key] = round(int(rest.split()[0]) / 1024, 1)
-    return values
+def memory_mib(pid):
+    """Instantaneous figures for one editor, in MiB. Baselines: scripts/measure_memory.py."""
+    figures = measure_memory.reading(Path(f"/proc/{pid}/status").read_text(),
+                                     Path(f"/proc/{pid}/smaps_rollup").read_text())
+    return {key[:-4]: measure_memory.mib(value) for key, value in figures.items()}
 
 
 def idle(editor, seconds):
@@ -227,7 +225,7 @@ def main():
                 starts.append(wait_label(editor, "New Project…") - started_at(editor))
                 if run == 0:
                     report["hub_idle"] = idle(editor, args.idle)
-                    report["hub_memory_mb"] = memory_mb(editor.pid)
+                    report["hub_memory_mib"] = memory_mib(editor.pid)
         report["hub_start_ms"] = sorted(ms(s) for s in starts)
     if "scene" not in args.skip:
         starts = []
@@ -236,7 +234,7 @@ def main():
                 starts.append(wait_label(editor, "Objects") - started_at(editor))
                 if run == 0:
                     report["scene_idle"] = idle(editor, args.idle)
-                    report["scene_memory_mb"] = memory_mb(editor.pid)
+                    report["scene_memory_mib"] = memory_mib(editor.pid)
                     # Play needs a Reset first in this editor; time both clicks.
                     clicked = time.time()
                     editor.click("Reset")
