@@ -537,8 +537,8 @@ pub fn install_with_sample_limit(
         sample_count,
     );
     resources.requested_samples = requested;
-    if let Some(samples) = supported_hdr_samples(&render.adapter, &render.device, requested) {
-        resources.enable_hdr(&render.device, samples);
+    if let Some(samples) = supported_hdr_sample_counts(&render.adapter, &render.device, requested) {
+        resources.enable_hdr_counts(&render.device, samples);
     }
     let metrics = resources.metrics[ViewKey::Scene.index()].clone();
     eprintln!(
@@ -3997,21 +3997,69 @@ struct Instance {
     pbr_params: [f32; 4],
     pbr_maps: [f32; 4],
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HdrSampleCounts {
+    /// Bitmask of supported HDR sample counts (bits 1, 2, 4) compatible with
+    /// every pass attachment (`HDR_COLOR`, `SELECTION_MASK`, `DEPTH`) and the
+    /// configured sample-count limit.
+    mask: u8,
+}
+
+impl HdrSampleCounts {
+    fn from_flags(
+        color_and_mask: wgpu::TextureFormatFeatureFlags,
+        depth: wgpu::TextureFormatFeatureFlags,
+        limit: u32,
+    ) -> Self {
+        let mut mask = 1u8;
+        let resolve = color_and_mask.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE);
+        for count in [2u32, 4u32] {
+            if count <= limit
+                && resolve
+                && color_and_mask.sample_count_supported(count)
+                && depth.sample_count_supported(count)
+            {
+                mask |= count as u8;
+            }
+        }
+        Self { mask }
+    }
+
+    fn single(count: u32) -> Self {
+        let mask = match count {
+            2 => 1 | 2,
+            4 => 1 | 4,
+            _ => 1,
+        };
+        Self { mask }
+    }
+
+    fn choose(self, requested: u32) -> u32 {
+        [4u32, 2, 1]
+            .into_iter()
+            .find(|&count| count <= requested && (self.mask & (count as u8)) != 0)
+            .unwrap_or(1)
+    }
+
+    fn max(self) -> u32 {
+        self.choose(4)
+    }
+
+    fn for_anti_aliasing(self, anti_aliasing: Option<rot_scene::AntiAliasing>) -> u32 {
+        match anti_aliasing {
+            Some(rot_scene::AntiAliasing::Msaa2x) => self.choose(2),
+            Some(rot_scene::AntiAliasing::Fxaa | rot_scene::AntiAliasing::Off) => 1,
+            _ => self.max(),
+        }
+    }
+}
+
 fn choose_samples(
     color: wgpu::TextureFormatFeatureFlags,
     depth: wgpu::TextureFormatFeatureFlags,
     requested: u32,
 ) -> u32 {
-    [4, 2, 1]
-        .into_iter()
-        .find(|&count| {
-            count <= requested
-                && (count == 1
-                    || (color.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE)
-                        && color.sample_count_supported(count)
-                        && depth.sample_count_supported(count)))
-        })
-        .unwrap_or(1)
+    HdrSampleCounts::from_flags(color, depth, requested).max()
 }
 fn supported_samples(adapter: &wgpu::Adapter, device: &wgpu::Device, requested: u32) -> u32 {
     let flags = |format: wgpu::TextureFormat| {
@@ -4031,11 +4079,11 @@ fn supported_samples(adapter: &wgpu::Adapter, device: &wgpu::Device, requested: 
         requested,
     )
 }
-fn supported_hdr_samples(
+fn supported_hdr_sample_counts(
     adapter: &wgpu::Adapter,
     device: &wgpu::Device,
     requested: u32,
-) -> Option<u32> {
+) -> Option<HdrSampleCounts> {
     let features = |format: wgpu::TextureFormat| {
         let actual = adapter.get_texture_format_features(format);
         let guaranteed = format.guaranteed_format_features(device.features());
@@ -4066,11 +4114,19 @@ fn supported_hdr_samples(
     {
         return None;
     }
-    Some(choose_samples(
+    Some(HdrSampleCounts::from_flags(
         color.flags & mask.flags,
         depth.flags,
         requested,
     ))
+}
+#[cfg(test)]
+fn supported_hdr_samples(
+    adapter: &wgpu::Adapter,
+    device: &wgpu::Device,
+    requested: u32,
+) -> Option<u32> {
+    supported_hdr_sample_counts(adapter, device, requested).map(HdrSampleCounts::max)
 }
 fn format_target_bytes(size: [u32; 2], samples: u32, format: wgpu::TextureFormat) -> u64 {
     let color = if format == HDR_COLOR { 8 } else { 4 };
@@ -4284,7 +4340,7 @@ struct SharedResources {
     debug_sdr: Option<ScenePipelines>,
     selection_sdr: SelectionPipelines,
     selection_hdr: BTreeMap<u32, SelectionPipelines>,
-    hdr_samples: Option<u32>,
+    hdr_samples: Option<HdrSampleCounts>,
     requested_samples: u32,
     pipeline: ScenePipelines,
     composite_layout: wgpu::BindGroupLayout,
@@ -4538,9 +4594,12 @@ impl SharedResources {
             metrics,
         }
     }
-    fn enable_hdr(&mut self, device: &wgpu::Device, samples: u32) {
+    fn enable_hdr_counts(&mut self, device: &wgpu::Device, samples: HdrSampleCounts) {
         self.hdr_samples = Some(samples);
-        self.ensure_hdr_pipelines(device, samples);
+        self.ensure_hdr_pipelines(device, samples.max());
+    }
+    fn enable_hdr(&mut self, device: &wgpu::Device, samples: u32) {
+        self.enable_hdr_counts(device, HdrSampleCounts::single(samples));
     }
     /// The bank for a material's surface function, when `base` is an HDR bank.
     fn surface_pipelines(&self, base: &ScenePipelines, source: &str) -> Option<&ScenePipelines> {
@@ -5150,12 +5209,9 @@ impl SceneCallback {
         let applied_hdr = requested_hdr && r.builtin_appearance && r.hdr_samples.is_some();
         let format = if applied_hdr { HDR_COLOR } else { COLOR };
         let samples = if applied_hdr {
-            let max_hdr = r.hdr_samples.unwrap();
-            match self.post_process.map(|p| p.anti_aliasing) {
-                Some(rot_scene::AntiAliasing::Msaa2x) => max_hdr.min(2),
-                Some(rot_scene::AntiAliasing::Fxaa | rot_scene::AntiAliasing::Off) => 1,
-                _ => max_hdr,
-            }
+            r.hdr_samples
+                .unwrap()
+                .for_anti_aliasing(self.post_process.map(|p| p.anti_aliasing))
         } else {
             r.sample_count
         };
@@ -8195,6 +8251,67 @@ mod tests {
         ] {
             assert_eq!(choose_samples(color, depth, requested), expected);
         }
+        // Adapter supporting 1x and 4x (without 2x) must never select 2x when
+        // AntiAliasing::Msaa2x is requested; every attachment in the pass and
+        // the configured sample limit must agree on the chosen count.
+        let one_and_four = F::MULTISAMPLE_X4 | F::MULTISAMPLE_RESOLVE;
+        let counts_1_4 = HdrSampleCounts::from_flags(one_and_four, F::MULTISAMPLE_X4, 4);
+        assert_eq!(counts_1_4.max(), 4);
+        assert_eq!(
+            counts_1_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa4x)),
+            4
+        );
+        assert_eq!(
+            counts_1_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa2x)),
+            1
+        );
+        assert_eq!(
+            counts_1_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Fxaa)),
+            1
+        );
+        assert_eq!(
+            counts_1_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Off)),
+            1
+        );
+        assert_eq!(counts_1_4.for_anti_aliasing(None), 4);
+        // If any attachment (e.g. selection mask or depth) lacks 2x, 2x is unavailable.
+        let mask_without_2x = resolved & one_and_four;
+        assert_eq!(
+            HdrSampleCounts::from_flags(mask_without_2x, both, 4)
+                .for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa2x)),
+            1
+        );
+        assert_eq!(
+            HdrSampleCounts::from_flags(resolved, F::MULTISAMPLE_X4, 4)
+                .for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa2x)),
+            1
+        );
+        // When all attachments support 1x/2x/4x, the configured limit caps selection.
+        let counts_all_4 = HdrSampleCounts::from_flags(resolved, both, 4);
+        assert_eq!(
+            counts_all_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa2x)),
+            2
+        );
+        assert_eq!(
+            counts_all_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa4x)),
+            4
+        );
+        let counts_all_2 = HdrSampleCounts::from_flags(resolved, both, 2);
+        assert_eq!(
+            counts_all_2.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa4x)),
+            2
+        );
+        assert_eq!(
+            counts_all_2.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa2x)),
+            2
+        );
+        // 1x/4x-only adapter under a configured limit of 2 must fall back to 1x.
+        let counts_1_4_limit_2 = HdrSampleCounts::from_flags(one_and_four, F::MULTISAMPLE_X4, 2);
+        assert_eq!(counts_1_4_limit_2.max(), 1);
+        assert_eq!(
+            counts_1_4_limit_2.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa2x)),
+            1
+        );
         for (samples, bytes_per_pixel) in [(1, 13), (2, 35), (4, 61)] {
             assert_eq!(
                 format_target_bytes([1, 1], samples, HDR_COLOR),

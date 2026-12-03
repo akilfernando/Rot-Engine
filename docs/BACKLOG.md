@@ -95,10 +95,9 @@ Finish active packages. Take these in order as lanes free up, starting with Redo
 | [Clip loading](briefs/R-CLIPS.md) | open |
 | [Mesh accounting](briefs/R-MESH.md) | open |
 | [Sample coverage](briefs/R-SAMPLES.md) | open |
-
-### Correctness repairs — Antigravity
-
-- HDR mip downsampling (`downsample_hdr`): in progress — Antigravity, 2026-12-03
+| [Dock pane requests](briefs/R-DOCK.md) | open |
+| [Transition locale](briefs/R-LOCALE.md) | open |
+| [Secondary camera clock](briefs/R-CAM-TIME.md) | open |
 
 ### Phase 5A — Ship and scale
 
@@ -122,27 +121,8 @@ All former Codex lanes are open to Claude.
 
 ## Done
 
-- **P5B-SEQUENCER.** [Signal Run](../examples/content/signal-run/README.md) directs two cameras in the docked Timeline.
-
-- **P5B-REFLECTION-PROBES.** [Beacon Workshop](../examples/content/beacon-workshop/README.md) bakes local reflections.
-
-- **P5B-NAV-LINKS.** [Bridge Delivery](../examples/content/bridge-delivery/README.md) crosses gaps using a directed Navigation Link.
-
-- **P5B-MATERIAL-GRAPH.** [Belt Crossing](../examples/content/belt-crossing/README.md) uses one graph and opposite speed settings.
-
-- **P5B-ANIMATOR-MASKS.** Layer an arm gesture over the stride. [Runner Wave](../examples/content/runner-wave/README.md) supports native and MCP authoring and standalone playback.
-
-- **P5B-CHASE-CAMERA.** An authored third-person camera follows a target, avoids walls and recovers its distance. [Cart course](../examples/content/chase-camera/README.md)
-
-- **P5B-MUSIC-COMPOSER.** Edit patterns and arrange a game cue in the editor or through MCP. [Harbor Bell](../examples/content/harbor-bell/README.md) ships an editable score and its rendered Sound.
-
-- SDR study. Gallery and Night Market measured on the RTX 4060 Laptop GPU, including [blind creator feedback](DISPLAY-TRANSFORMS.md#matched-game-frames-on-the-rtx-4060-laptop-gpu).
-
-- **RENDER-QUALITY, RENDER-DISPLAY-LAB.** Performance AA preserves the authored look. Quantitative SDR reference.
-
-- **UX-EDITOR-FEEDBACK.** Orthographic orbit, Inspector cards, field alignment and AI activity.
-
 - **Phase 5B.** Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization runtime and table authoring: 52, 64, 73. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Tagged-object loops and shared source editing: P5B-VSCRIPT-TAGS. Timeline activation, audio, camera cuts: 67. Terrain texture layers: 66. Instanced foliage: 74. Prefab Mode: 75. AI Controller: 76. Editor scripts: 68. Walkable ground while editing: 69. 2D physics workflow: 71. Shader maps and parameters: 70. Net Sync: 72. Canvas editing: P5B-CANVAS. Timeline dope sheet: 78. Timeline animations: 77. Water: 80. Tilemap: 79. Editor script arguments: 81. Synced spawns: 82. Terrain drag sculpting: 83. Script Panels: 85. Shared net values: 84. Script shortcuts: 86. Command-line build: 89. Shader textures: 87. Local game discovery: 90.
+- **Correctness repairs (2026-12-03).** Terrain picking (`Terrain::ray_hit`), HDR mip downsampling (`downsample_hdr`), MSAA selection (`HdrSampleCounts`), standalone collider offsets (`StaticColliderSlot`).
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),
@@ -150,4 +130,4 @@ Details are in `git log` and the archives:
 
 Find a package's commits with `git log --grep '^<id>'`.
 
-[Completed Phase 1–5A, Repair and UX packages](archive/BACKLOG-completed-phases-2026-12-03.md).
+[Completed Phase 1–5B, Repair and UX packages](archive/BACKLOG-completed-phases-2026-12-03.md).
