@@ -67,7 +67,11 @@ impl ComponentWorld {
                 .and_then(|samples| chase_sample(samples, &plan.id))
                 .filter(|previous| previous.target_id == plan.target_id);
             let mut look = prior.map_or_else(ChaseLook::default, |prior| prior.look);
-            if let Some(input) = look_input {
+            // A rig without look actions only turns when a script aims it.
+            let input = look_input.filter(|input| {
+                plan.view.has_look_actions() || input.writes.is_some_and(|w| !w.is_empty())
+            });
+            if let Some(input) = input {
                 if let Some(aim) = input.writes.and_then(|writes| writes.get(plan.id.as_ref())) {
                     look = plan.view.aim_look(look, aim.yaw, aim.pitch);
                 }
