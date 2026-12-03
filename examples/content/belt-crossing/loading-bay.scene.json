@@ -2536,7 +2536,8 @@
         "filter": "linear",
         "address": "repeat",
         "response": {
-          "type": "unlit"
+          "type": "dielectric",
+          "roughness": 0.6
         },
         "material_graph": {
           "nodes": [
@@ -2686,6 +2687,34 @@
               }
             },
             {
+              "id": "no-glow",
+              "position": [
+                630,
+                620
+              ],
+              "kind": {
+                "type": "color",
+                "value": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "id": "glow",
+              "position": [
+                860,
+                420
+              ],
+              "kind": {
+                "type": "mix",
+                "a": "no-glow",
+                "b": "arrow",
+                "weight": "coverage"
+              }
+            },
+            {
               "id": "surface",
               "position": [
                 1080,
@@ -2693,7 +2722,8 @@
               ],
               "kind": {
                 "type": "output",
-                "color": "arrows"
+                "color": "arrows",
+                "emission": "glow"
               }
             }
           ]
