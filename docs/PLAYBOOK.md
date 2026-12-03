@@ -171,7 +171,7 @@ throttled and are not performance evidence.
 | File | What you write | Limit |
 | --- | --- | --- |
 | [BACKLOG](BACKLOG.md) | Your package's status phrase; a finding that needs ordering or action as one line under Inbox | 14 KB, enforced by the gate |
-| [FOLLOW-UPS](FOLLOW-UPS.md) | What your package left out or did not verify, as one line under its area; delete lines that are done | 12 KB, enforced by the gate |
+| [follow-ups.csv](follow-ups.csv) | One row for each thing your package left out, did not verify, or got wrong: `area` (a scorecard row), `kind` (left out, not verified, flaw), `item`, `from` (package), `size` (small, package, hardware, user), `status` (open, planned, done, dropped). Search it by area; do not read it whole. Set `done` or `dropped` instead of deleting | 200 characters a row, columns checked by the gate |
 | [STATUS](STATUS.md) | What works now, known problems, what is not verified | 6 KB, enforced by the gate |
 | Creator guide and `docs/LUA-API.md` | How a creator uses the feature | When behavior changed |
 | [ARCHITECTURE](ARCHITECTURE.md) | The map and recipes | When you add a crate, a system or a step to a recipe |

@@ -225,6 +225,37 @@ class RunnerTests(unittest.TestCase):
         self.write("docs/other.md", "x" * 50_000 + "\n")
         check.validate_markdown(self.root, {"docs/other.md"})
 
+    def test_follow_ups_are_one_valid_row_each(self):
+        header = "area,kind,item,from,size,status\n"
+        self.write("docs/PARITY-PLAN.md", "| Area | Level |\n| --- | --- |\n| Audio | 2 | text |\n| Terrain, foliage, water | 1 | text |\n")
+        self.assertEqual(check.validate_follow_ups(self.root), {})
+        self.write(
+            check.FOLLOW_UPS,
+            header
+            + "Audio,left out,A mixer panel,,package,open\n"
+            + '"Terrain, foliage, water",flaw,Looks quilted,P5B-80,small,planned\n'
+            + "Audio,not verified,Nobody listened,,user,done\n",
+        )
+        self.assertEqual(check.validate_follow_ups(self.root), {"Audio": 1, "Terrain, foliage, water": 1})
+        bad = (
+            "Sound,left out,x,,small,open\n",
+            "Audio,idea,x,,small,open\n",
+            "Audio,flaw,x,,huge,open\n",
+            "Audio,flaw,x,,small,later\n",
+            "Audio,flaw,,,small,open\n",
+            "Audio,flaw," + "x" * (check.FOLLOW_UP_ITEM_LIMIT + 1) + ",,small,open\n",
+            "Audio,flaw,x,small,open\n",
+        )
+        for row in bad:
+            with self.subTest(row=row[:30]):
+                self.write(check.FOLLOW_UPS, header + row)
+                with self.assertRaises(RuntimeError):
+                    check.validate_follow_ups(self.root)
+        self.assertEqual(check.choose_plan(self.root, [check.FOLLOW_UPS, "docs/a.md"]).scope, "docs")
+        self.write(check.FOLLOW_UPS, "area,item\n")
+        with self.assertRaisesRegex(RuntimeError, "first row"):
+            check.validate_follow_ups(self.root)
+
     def test_code_commits_need_a_message_body(self):
         base = self.git("rev-parse", "HEAD").decode().strip()
         self.write("docs/note.md", "# Note\n")
