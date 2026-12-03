@@ -87,7 +87,7 @@ impl PhysicsState {
                 continue;
             };
             let mass = body.mass();
-            if body.is_sleeping() || !(mass > 0.0) {
+            if body.is_sleeping() || mass.is_nan() || mass <= 0.0 {
                 continue;
             }
             let (mut bottom, mut top) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -102,7 +102,7 @@ impl PhysicsState {
                 bottom = bottom.min(aabb.mins.y);
                 top = top.max(aabb.maxs.y);
             }
-            if !(top > bottom) {
+            if top <= bottom {
                 continue;
             }
             let centre = body.center_of_mass();
