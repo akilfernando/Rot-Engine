@@ -238,6 +238,43 @@ Run `rot-editor.exe` from `target/x86_64-pc-windows-msvc/release` with the
 matching player beside it. The game machine needs a graphics driver with
 Vulkan support.
 
+### Build from the command line
+
+To build from a script, a terminal over SSH or a CI job, run the editor
+with `--build`. It opens no window and needs no display or graphics device:
+
+```sh
+rot-editor --build ~/Games/Canopy --out ~/Releases/canopy-1.2
+rot-editor --build ~/Games/Canopy --out ~/Releases/canopy-1.2 --format archive
+rot-editor --build ~/Games/Canopy --out ~/Releases/canopy-1.2 --json
+```
+
+It builds the project's saved scenes with its saved **Scenes in Build**,
+**Startup Scene** and **Player** settings. The result is the same folder or
+archive that **File → Build…** makes. If the project has no **Startup
+Scene**, it builds `scene.json`, the scene **Open Project** opens. Save in
+the editor first: unsaved changes are not included.
+
+- `--format` is `folder` (the default) or `archive`, a `.tar.gz` on Linux.
+  An archive path gets `.tar.gz` added when it lacks it.
+- The destination must be new and outside the project's `Assets` folder.
+- When the build ends, it prints the destination, the format, the number of
+  scenes and files, their total size, the five largest files and the time
+  taken. `--json` prints the same as one JSON object and nothing else on
+  standard output. Progress and warnings go to standard error.
+- Ctrl+C stops the build. Like **Cancel Build**, it leaves no destination.
+- The player is the `rot-player` beside `rot-editor`, as for **Build**.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Built |
+| 1 | The build failed for another reason; the message says why |
+| 2 | Bad arguments; the usage is printed |
+| 3 | The project or one of its scenes can't be read; the message names the file |
+| 4 | The destination exists, is inside `Assets` or can't be written |
+| 5 | The player is missing beside the editor |
+| 130 | Stopped with Ctrl+C |
+
 A script can load a listed scene by its name or filename with
 `host.load_scene("level-2.scene.json")`. Use `host.reload_scene()` to
 restart the current scene. Keep session values such as the score in

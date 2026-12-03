@@ -1,0 +1,302 @@
+//! Capture a build from the project's saved files. Build and
+//! `rot-editor --build` both call these, so a command-line build is the same
+//! request, staging and publication as the dialog's.
+use super::super::project_startup::{Observation, ProjectDirectory};
+use super::*;
+
+/// Read the Startup Scene, its Start Transition target and Scenes in Build
+/// from disk, as Build does while its dialog prepares.
+pub(super) fn load_startup(observed: Observation) -> Result<Box<BuildStartup>, String> {
+    match observed.choice() {
+        Ok(Some(_)) => {
+            let saved = observed.load_startup()?;
+            let transition = observed.load_transition(saved.scene())?;
+            let scenes = observed.explicit_build_scenes()?;
+            Ok(Box::new(BuildStartup {
+                observed,
+                saved: Some(Box::new(saved)),
+                transition,
+                scenes,
+            }))
+        }
+        Ok(None) => {
+            observed.explicit_build_scenes()?;
+            Ok(Box::new(BuildStartup {
+                observed,
+                saved: None,
+                transition: None,
+                scenes: None,
+            }))
+        }
+        Err(reason) => Err(reason.to_owned()),
+    }
+}
+
+/// The `rot-player` installed beside the running editor.
+pub(super) fn player_beside_editor() -> Result<PathBuf, BuildFailure> {
+    let executable = std::env::current_exe()
+        .map_err(|error| BuildFailureKind::PlayerUnavailable.detail(error))?;
+    Ok(executable
+        .parent()
+        .ok_or_else(|| {
+            BuildFailureKind::PlayerUnavailable.detail("The editor has no parent directory.")
+        })?
+        .join(PLAYER))
+}
+
+/// The player a command-line build packages: the dialog's.
+pub(crate) fn installed_player() -> Result<PathBuf, ProjectBuildError> {
+    Ok(player_beside_editor()?)
+}
+
+impl BuildStartup {
+    /// The request for this project. `session` is the scene open in the
+    /// editor, built when the project names no Startup Scene.
+    pub(super) fn capture_request(
+        &self,
+        session: &ComponentSession,
+        assets: Option<&AssetStore>,
+    ) -> Result<BuildRequest, BuildFailure> {
+        let observation = self;
+        // Keep typed build asset failures distinct from settings conflicts.
+        observation
+            .observed
+            .with_current(|_| {
+                observation.observed.verify_transition_target()?;
+                let source = observation.saved.as_deref().unwrap_or(session);
+                let player = observation.observed.player_window()?.clone();
+                let input = observation.observed.input_settings()?;
+                let audio = observation.observed.audio_settings()?;
+                let physics = observation.observed.physics_settings()?;
+                let request = BuildRequest::capture(source, assets).and_then(|mut request| {
+                    request.project_root = observation.observed.project_root().to_owned();
+                    request.game_name = observation
+                        .observed
+                        .project_root()
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned());
+                    request.player = player;
+                    request.input = input;
+                    request.audio = audio.clone();
+                    request.physics = physics.clone();
+                    request.strings = observation
+                        .observed
+                        .string_table()
+                        .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
+                    if let Some(transition) = &observation.transition {
+                        let mut target = BuildRequest::capture(&transition.session, assets)
+                            .map_err(|failure| {
+                                failure.at_transition_target(&transition.session.scene().id)
+                            })?;
+                        target.project_root = request.project_root.clone();
+                        target.input = input;
+                        target.audio = audio.clone();
+                        target.physics = physics.clone();
+                        target.strings.clone_from(&request.strings);
+                        let route = StartupTransition::new(
+                            source.scene().id.clone(),
+                            transition.action_id.clone(),
+                            transition.session.scene().id.clone(),
+                        );
+                        request.transition = Some((route, Box::new(target)));
+                    }
+                    if let Some(scenes) = &observation.scenes {
+                        request.run_lifecycle = false;
+                        if let Some((_, target)) = request.transition.as_mut() {
+                            target.run_lifecycle = false;
+                        }
+                        let mut catalog_entries = Vec::new();
+                        let mut requests = Vec::new();
+                        for (index, (file, scene)) in scenes.iter().enumerate() {
+                            let reused_transition = index > 0
+                                && observation.transition.as_ref().is_some_and(|route| {
+                                    route.session.scene().id == scene.scene().id
+                                });
+                            let manifest = if index == 0 {
+                                DESCRIPTOR_NAME.to_owned()
+                            } else if reused_transition {
+                                format!("{STARTUP_TARGET_DIRECTORY}/{DESCRIPTOR_NAME}")
+                            } else {
+                                format!("scenes/{index}/{DESCRIPTOR_NAME}")
+                            };
+                            catalog_entries.push(BuildScene {
+                                scene_id: scene.scene().id.clone(),
+                                file: file.clone(),
+                                manifest,
+                            });
+                            if index > 0 && !reused_transition {
+                                let mut extra = BuildRequest::capture(scene, assets)?;
+                                extra.project_root = request.project_root.clone();
+                                extra.input = input;
+                                extra.audio = audio.clone();
+                                extra.physics = physics.clone();
+                                extra.run_lifecycle = false;
+                                requests.push((format!("scenes/{index}"), extra));
+                            }
+                        }
+                        let catalog = SceneCatalog::new(catalog_entries)
+                            .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
+                        request.catalog = Some((catalog, requests));
+                    }
+                    Ok(request)
+                });
+                observation.observed.verify_transition_target()?;
+                Ok(request)
+            })
+            .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?
+    }
+}
+
+/// A finished command-line build.
+#[derive(Debug)]
+pub(crate) struct ProjectBuild {
+    pub(crate) path: PathBuf,
+    pub(crate) archive: bool,
+    pub(crate) scenes: usize,
+}
+
+/// Why a command-line build stopped, with the process exit code for it.
+#[derive(Debug)]
+pub(crate) struct ProjectBuildError {
+    pub(crate) code: &'static str,
+    pub(crate) exit: u8,
+    pub(crate) message: String,
+}
+
+const EXIT_FAILED: u8 = 1;
+const EXIT_PROJECT: u8 = 3;
+const EXIT_DESTINATION: u8 = 4;
+const EXIT_PLAYER: u8 = 5;
+const EXIT_INTERRUPTED: u8 = 130;
+
+impl ProjectBuildError {
+    fn project(message: impl Into<String>) -> Self {
+        Self {
+            code: "project_unavailable",
+            exit: EXIT_PROJECT,
+            message: message.into(),
+        }
+    }
+}
+
+impl From<BuildFailure> for ProjectBuildError {
+    fn from(failure: BuildFailure) -> Self {
+        let (code, message, _) = failure.kind.feedback();
+        let exit = match failure.kind {
+            BuildFailureKind::SceneUnavailable | BuildFailureKind::AssetUnavailable => EXIT_PROJECT,
+            BuildFailureKind::InvalidDestination
+            | BuildFailureKind::DestinationOccupied
+            | BuildFailureKind::ParentUnavailable => EXIT_DESTINATION,
+            BuildFailureKind::PlayerUnavailable => EXIT_PLAYER,
+            BuildFailureKind::BuildFailed | BuildFailureKind::LaunchFailed => EXIT_FAILED,
+        };
+        Self {
+            code,
+            exit,
+            message: format!("{} {}", message.plain(), failure.diagnostic),
+        }
+    }
+}
+
+/// Build the project folder's saved game to `destination` without a window,
+/// through the same capture, staging and publication as the Build dialog.
+/// When the project names no Startup Scene, the scene built is
+/// `scene.json`, the scene Open Project opens.
+pub(crate) fn build_project(
+    project: &Path,
+    destination: &Path,
+    archive: bool,
+    player: &Path,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(&str),
+) -> Result<ProjectBuild, ProjectBuildError> {
+    let unreadable =
+        |error: String| ProjectBuildError::project(format!("{}: {error}", project.display()));
+    let observed = ProjectDirectory::capture(project)
+        .and_then(|directory| directory.observe())
+        .map_err(unreadable)?;
+    let root = observed.project_root().to_owned();
+    refuse_destination_in_assets(&root, destination)?;
+    observed
+        .player_window()
+        .map_err(|error| ProjectBuildError::project(format!("Player settings: {error}")))?;
+    let startup = load_startup(observed).map_err(ProjectBuildError::project)?;
+    let opened;
+    let session = match startup.saved.as_deref() {
+        Some(saved) => saved,
+        None => {
+            let path = root.join("scene.json");
+            opened = ComponentSession::open(&path).map_err(|error| {
+                ProjectBuildError::project(format!("{}: {error}", path.display()))
+            })?;
+            &opened
+        }
+    };
+    let (assets, issues) = AssetStore::open_project(&root)
+        .map_err(|error| ProjectBuildError::project(format!("Assets: {error}")))?;
+    for issue in issues {
+        progress(&format!("warning: {issue}"));
+    }
+    let request = startup.capture_request(session, Some(&assets))?;
+    let scenes = match &request.catalog {
+        Some((catalog, _)) => catalog.scenes.len(),
+        None => 1 + usize::from(request.transition.is_some()),
+    };
+    #[cfg(target_os = "linux")]
+    let format = if archive {
+        OutputFormat::LinuxArchive
+    } else {
+        OutputFormat::Folder
+    };
+    #[cfg(not(target_os = "linux"))]
+    let format = {
+        debug_assert!(!archive, "archive builds are Linux only");
+        OutputFormat::Folder
+    };
+    let artifact = request
+        .publish_output(destination, player, cancel, format, |stage| {
+            progress(stage.text().plain())
+        })
+        .map_err(|error| match error {
+            PublishError::Cancelled => ProjectBuildError {
+                code: "cancelled",
+                exit: EXIT_INTERRUPTED,
+                message: Text::BuildCancelled.plain().into(),
+            },
+            PublishError::Failed(failure) => failure.into(),
+        })?;
+    let path = match artifact {
+        BuildArtifact::Folder(folder) => folder.path,
+        #[cfg(target_os = "linux")]
+        BuildArtifact::Archive(archive) => archive.path,
+    };
+    Ok(ProjectBuild {
+        path,
+        archive: format.is_archive(),
+        scenes,
+    })
+}
+
+/// A build inside `Assets` would be imported back into the project.
+fn refuse_destination_in_assets(root: &Path, destination: &Path) -> Result<(), ProjectBuildError> {
+    let assets = root.join("Assets");
+    let resolved = destination
+        .parent()
+        .and_then(|parent| parent.canonicalize().ok())
+        .zip(destination.file_name())
+        .map_or_else(
+            || destination.to_owned(),
+            |(parent, name)| parent.join(name),
+        );
+    if resolved.starts_with(&assets) {
+        return Err(ProjectBuildError {
+            code: "destination_in_assets",
+            exit: EXIT_DESTINATION,
+            message: format!(
+                "Choose a destination outside the project's Assets folder ({}).",
+                assets.display()
+            ),
+        });
+    }
+    Ok(())
+}

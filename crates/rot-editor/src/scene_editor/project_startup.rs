@@ -1042,7 +1042,8 @@ impl Observation {
         if stamp(&file)? != *expected {
             return Err(CHANGED.into());
         }
-        let session = ComponentSession::from_open_file(&path, file).map_err(error)?;
+        let session = ComponentSession::from_open_file(&path, file)
+            .map_err(|failure| format!("{}: {failure}", saved.file))?;
         if session.scene().id != saved.scene_id {
             return Err(format!(
                 "{} now has a different scene ID. Choose it again in Project Settings.",

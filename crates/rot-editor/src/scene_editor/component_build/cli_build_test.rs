@@ -1,0 +1,238 @@
+//! `rot-editor --build` runs the dialog's capture, staging and publication.
+use super::tests::executable_fixture;
+use super::*;
+use rot_scene::{component_scene::ComponentScene, Scene, Session};
+use std::time::Duration;
+
+fn player_fixture(folder: &Path) -> PathBuf {
+    let player = folder.join(PLAYER);
+    fs::write(&player, b"fixture player").unwrap();
+    executable_fixture(&player, 0o755);
+    player
+}
+
+/// A copy of the Canopy Crossing sample: Startup Scene, Start Transition and
+/// four Scenes in Build.
+fn canopy(scratch: &Path) -> PathBuf {
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rot-platformer");
+    let project = scratch.join("Canopy Crossing");
+    crate::scene_editor::copy_canopy_sample(&sample, &project).unwrap();
+    project
+}
+
+/// A project with only `scene.json` and no Project Settings.
+fn small_project(scratch: &Path) -> PathBuf {
+    let project = scratch.join("Small Game");
+    fs::create_dir_all(project.join("Assets")).unwrap();
+    let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+    scene.save_new(project.join("scene.json")).unwrap();
+    project
+}
+
+fn headless(
+    project: &Path,
+    destination: &Path,
+    archive: bool,
+    player: &Path,
+) -> Result<ProjectBuild, ProjectBuildError> {
+    build_project(
+        project,
+        destination,
+        archive,
+        player,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+}
+
+/// Every file under `root` by relative path, with its bytes and whether it
+/// is executable.
+fn tree(root: &Path) -> BTreeMap<PathBuf, (Vec<u8>, bool)> {
+    let mut files = BTreeMap::new();
+    let mut pending = vec![root.to_owned()];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            let metadata = path.symlink_metadata().unwrap();
+            if metadata.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            #[cfg(unix)]
+            let executable = {
+                use std::os::unix::fs::PermissionsExt;
+                metadata.permissions().mode() & 0o111 != 0
+            };
+            #[cfg(windows)]
+            let executable = false;
+            files.insert(
+                path.strip_prefix(root).unwrap().to_owned(),
+                (fs::read(&path).unwrap(), executable),
+            );
+        }
+    }
+    files
+}
+
+#[test]
+fn command_line_build_matches_the_dialog_byte_for_byte() {
+    let scratch = tempfile::tempdir().unwrap();
+    let project = canopy(scratch.path());
+    let player = player_fixture(scratch.path());
+
+    // The dialog's path: Build opened over the Startup Scene.
+    let title = project.join("title.scene.json");
+    let session = ComponentSession::open(&title).unwrap();
+    let (assets, issues) = AssetStore::open_project(&project).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let mut ui = BuildUi::default();
+    let observed = super::super::project_startup::ProjectDirectory::capture(&project)
+        .unwrap()
+        .observe();
+    ui.open(&title, &session.scene().id, observed);
+    if let Some(StartupSelection::Preparing { result, .. }) = &ui.startup {
+        ui.startup = Some(StartupSelection::Ready(
+            result.recv_timeout(Duration::from_secs(60)).unwrap(),
+        ));
+    }
+    let dialog = scratch.path().join("Dialog Build");
+    ui.capture_project_request(&session, Some(&assets))
+        .unwrap()
+        .publish_output(
+            &dialog,
+            &player,
+            &AtomicBool::new(false),
+            OutputFormat::Folder,
+            |_| {},
+        )
+        .unwrap();
+
+    let command_line = scratch.path().join("Command Line Build");
+    let built = headless(&project, &command_line, false, &player).unwrap();
+    assert_eq!(built.path, command_line);
+    assert_eq!(built.scenes, 4);
+    assert!(!built.archive);
+
+    let expected = tree(&dialog);
+    assert!(expected.contains_key(Path::new(SCENE_CATALOG_NAME)));
+    assert!(expected.contains_key(Path::new(STARTUP_TRANSITION_NAME)));
+    let actual = tree(&command_line);
+    assert_eq!(
+        actual.keys().collect::<Vec<_>>(),
+        expected.keys().collect::<Vec<_>>()
+    );
+    for (path, file) in &expected {
+        assert!(actual[path] == *file, "{} differs", path.display());
+    }
+}
+
+#[test]
+fn command_line_build_without_startup_scene_builds_scene_json() {
+    let scratch = tempfile::tempdir().unwrap();
+    let project = small_project(scratch.path());
+    let player = player_fixture(scratch.path());
+    let destination = scratch.path().join("Out");
+    let built = headless(&project, &destination, false, &player).unwrap();
+    assert_eq!(built.scenes, 1);
+    let scene = ComponentScene::open(project.join("scene.json")).unwrap();
+    assert_eq!(*super::tests::built_scene(&destination), scene);
+    assert_eq!(
+        fs::read(destination.join(APPLICATION)).unwrap(),
+        b"fixture player"
+    );
+}
+
+#[test]
+fn command_line_build_refuses_an_existing_destination_and_leaves_it() {
+    let scratch = tempfile::tempdir().unwrap();
+    let project = small_project(scratch.path());
+    let player = player_fixture(scratch.path());
+    let parent = scratch.path().join("Releases");
+    let existing = parent.join("Game");
+    fs::create_dir_all(&existing).unwrap();
+    fs::write(existing.join("keep.txt"), b"previous release").unwrap();
+
+    let error = headless(&project, &existing, false, &player).unwrap_err();
+    assert_eq!((error.code, error.exit), ("destination_occupied", 4));
+    assert!(error.message.contains("Game"), "{}", error.message);
+    assert_eq!(fs::read_dir(&existing).unwrap().count(), 1);
+    assert_eq!(
+        fs::read(existing.join("keep.txt")).unwrap(),
+        b"previous release"
+    );
+    assert_eq!(fs::read_dir(&parent).unwrap().count(), 1, "no staging left");
+
+    let inside = project.join("Assets").join("Build");
+    let error = headless(&project, &inside, false, &player).unwrap_err();
+    assert_eq!((error.code, error.exit), ("destination_in_assets", 4));
+    assert!(error.message.contains("Assets"), "{}", error.message);
+    assert!(!inside.exists());
+
+    let error = headless(
+        &project,
+        &scratch.path().join("No Player"),
+        false,
+        &scratch.path().join("missing-player"),
+    )
+    .unwrap_err();
+    assert_eq!((error.code, error.exit), ("player_unavailable", 5));
+    assert!(!scratch.path().join("No Player").exists());
+}
+
+#[test]
+fn command_line_build_names_a_broken_scene_and_exits_with_3() {
+    let scratch = tempfile::tempdir().unwrap();
+    let project = canopy(scratch.path());
+    let player = player_fixture(scratch.path());
+    fs::write(project.join("level-2.scene.json"), b"{ \"broken\": ").unwrap();
+    let destination = scratch.path().join("Out");
+    let error = headless(&project, &destination, false, &player).unwrap_err();
+    assert_eq!(error.exit, 3, "{error:?}");
+    assert!(
+        error.message.contains("level-2.scene.json"),
+        "{}",
+        error.message
+    );
+    assert!(!destination.exists());
+
+    let missing = scratch.path().join("Not A Project");
+    let error = headless(&missing, &destination, false, &player).unwrap_err();
+    assert_eq!(error.exit, 3, "{error:?}");
+    assert!(error.message.contains("Not A Project"), "{}", error.message);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn command_line_archive_build_publishes_one_tar_gz() {
+    let scratch = tempfile::tempdir().unwrap();
+    let project = small_project(scratch.path());
+    let player = player_fixture(scratch.path());
+    let destination = scratch.path().join("small-game.tar.gz");
+    let built = headless(&project, &destination, true, &player).unwrap();
+    assert!(built.archive);
+    assert_eq!(built.path, destination);
+    let mut names = Vec::new();
+    let file = fs::File::open(&destination).unwrap();
+    for entry in tar::Archive::new(flate2::read::GzDecoder::new(file))
+        .entries()
+        .unwrap()
+    {
+        names.push(entry.unwrap().path().unwrap().display().to_string());
+    }
+    assert!(
+        names.contains(&format!("small-game/{APPLICATION}")),
+        "{names:?}"
+    );
+    assert!(
+        names.contains(&format!("small-game/{DESCRIPTOR_NAME}")),
+        "{names:?}"
+    );
+    let entries = fs::read_dir(scratch.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect::<BTreeSet<_>>();
+    assert!(
+        entries.iter().all(|name| !name.starts_with(".rot-")),
+        "{entries:?}"
+    );
+}
