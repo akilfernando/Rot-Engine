@@ -192,6 +192,17 @@ impl ProjectDirectory {
         Ok(())
     }
 
+    /// The name a build of this project gives its game: the folder's name,
+    /// as the build's `game_name` and the player's save folder use it.
+    pub(crate) fn game_name(&self) -> String {
+        let folder = self
+            .root
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        rot_support::save_data::game_directory_name(&folder)
+    }
+
     pub(crate) fn play_save_store(&self) -> Result<rot_support::save_data::SaveStore, String> {
         self.verify()?;
         rot_support::save_data::SaveStore::for_editor(&self.root).map_err(error)

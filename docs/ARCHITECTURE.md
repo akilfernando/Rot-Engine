@@ -113,6 +113,13 @@ The editor's Play and the shipped player run the same runtime.
   `value`; values live in `NetState` and the host driver keeps the
   session's table, who controls each object, and replays the values
   after the spawns. The driver's `PROTOCOL` (4) changes with any frame.
+  `rot-app/src/net_discovery.rs` finds games on the local network: UDP on
+  port 47,777, a 32-byte request to the IPv4 broadcast address and
+  `127.0.0.1`, and an answer of at most 78 bytes from an announcing host.
+  Requests and answers carry `PROTOCOL` and a game key, FNV-1a of the
+  build's game name (the project folder's name), which the player and
+  editor Play pass in through `Discovery::for_game`. Tests use
+  `Discovery::with_targets` so they search only loopback.
 - **Screen-space UI:** `rot-scene/src/game_ui.rs` flattens Canvas
   objects in draw order. The shared `rot-app` painter lays out that plan in
   Game and the player, beneath the legacy HUD. The stopped Game pane's
@@ -265,8 +272,8 @@ Sockets, processes, file dialogs, file watching, OS directories and audio
 devices go behind `rot-support/src/platform/` or `rot-editor/src/platform/`.
 Do not add `#[cfg(target_os = "linux")]` inside feature code. A feature that
 exists only on Linux must say so in its brief. Game networking is the
-exception: its TCP code uses only portable `std::net`, so it stays in
-`rot-app/src/net.rs`.
+exception: its TCP and UDP code uses only portable `std::net`, so it stays
+in `rot-app/src/net.rs` and `net_discovery.rs`.
 
 ## 5. Legacy code
 
