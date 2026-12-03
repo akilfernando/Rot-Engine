@@ -863,9 +863,10 @@ mod tests {
             pollster::block_on(adapter.request_device(&(setup.device_descriptor)(&adapter)))
                 .expect("Vulkan device");
         let (device, queue) = (&device, &queue);
-        let max_samples = supported_hdr_samples(adapter_ref(&adapter), device, 4).unwrap_or(1);
-        let mut r = Resources::new(device, queue, COLOR, max_samples);
-        r.enable_hdr(device, max_samples);
+        let hdr_counts = supported_hdr_sample_counts(adapter_ref(&adapter), device, 4)
+            .unwrap_or_else(|| HdrSampleCounts::single(1));
+        let mut r = Resources::new(device, queue, COLOR, hdr_counts.max());
+        r.enable_hdr_counts(device, hdr_counts);
         let mut resources = egui_wgpu::CallbackResources::default();
         resources.insert(r);
         let context = egui::Context::default();

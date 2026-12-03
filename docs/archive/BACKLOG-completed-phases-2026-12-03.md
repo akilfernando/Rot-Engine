@@ -11,3 +11,13 @@ Snapshot from the December 3 backlog.
 - **Phase 5A:** `P5A-01`, `P5A-02`, `P5A-03`, `P5A-05`, `P5A-06`, `P5A-07`, `P5A-08`, `P5A-09`, `P5A-10`, `P5A-11`, `P5A-12`, `P5A-13`, `P5A-14`, `P5A-15`, `P5A-16`, `P5A-17`, `P5A-18`, `P5A-19`, `P5A-20`, `P5A-21`, `P5A-22`, `P5A-23`, `P5A-R1`, `P5A-R2`, `P5A-R3`.
 - **Repair lane:** R-01, R-02, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-10.
 - **UX lane:** U-01, U-02, U-03, U-04, U-05, U-06, U-EXIT.
+- **P5B-SEQUENCER.** [Signal Run](../../examples/content/signal-run/README.md) directs two cameras in the docked Timeline.
+- **P5B-REFLECTION-PROBES.** [Beacon Workshop](../../examples/content/beacon-workshop/README.md) bakes local reflections.
+- **P5B-NAV-LINKS.** [Bridge Delivery](../../examples/content/bridge-delivery/README.md) crosses gaps using a directed Navigation Link.
+- **P5B-MATERIAL-GRAPH.** [Belt Crossing](../../examples/content/belt-crossing/README.md) uses one graph and opposite speed settings.
+- **P5B-ANIMATOR-MASKS.** Layer an arm gesture over the stride. [Runner Wave](../../examples/content/runner-wave/README.md) supports native and MCP authoring and standalone playback.
+- **P5B-CHASE-CAMERA.** An authored third-person camera follows a target, avoids walls and recovers its distance. [Cart course](../../examples/content/chase-camera/README.md)
+- **P5B-MUSIC-COMPOSER.** Edit patterns and arrange a game cue in the editor or through MCP. [Harbor Bell](../../examples/content/harbor-bell/README.md) ships an editable score and its rendered Sound.
+- SDR study. Gallery and Night Market measured on the RTX 4060 Laptop GPU, including [blind creator feedback](../DISPLAY-TRANSFORMS.md#matched-game-frames-on-the-rtx-4060-laptop-gpu).
+- **RENDER-QUALITY, RENDER-DISPLAY-LAB.** Performance AA preserves the authored look. Quantitative SDR reference.
+- **UX-EDITOR-FEEDBACK.** Orthographic orbit, Inspector cards, field alignment and AI activity.

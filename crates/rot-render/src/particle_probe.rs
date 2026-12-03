@@ -33,8 +33,8 @@ impl Harness {
         let mut renderer = egui_wgpu::Renderer::new(&device, COLOR, Default::default());
         let samples = supported_samples(&adapter, &device, requested_samples);
         let mut resources = Resources::new(&device, &queue, COLOR, samples);
-        if let Some(samples) = supported_hdr_samples(&adapter, &device, requested_samples) {
-            resources.enable_hdr(&device, samples);
+        if let Some(samples) = supported_hdr_sample_counts(&adapter, &device, requested_samples) {
+            resources.enable_hdr_counts(&device, samples);
         }
         let metrics = Arc::clone(&resources.primary().metrics);
         renderer.callback_resources.insert(resources);
