@@ -34,12 +34,12 @@ pub(super) fn affected_objects<'a>(
                 add(&object.id);
             }
             SceneChange::Remove { index } => add(&objects[*index].id),
-            SceneChange::InsertCopies(copies) => {
+            SceneChange::InsertCopies(copies) | SceneChange::InsertObjects(copies) => {
                 for (_, object) in copies {
                     add(&object.id);
                 }
             }
-            SceneChange::RemoveCopies(indices) => {
+            SceneChange::RemoveCopies(indices) | SceneChange::RemoveObjects(indices) => {
                 for &index in indices {
                     add(&objects[index].id);
                 }

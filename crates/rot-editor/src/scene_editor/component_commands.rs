@@ -711,4 +711,80 @@ mod tests {
             );
         }
     }
+
+    /// A 1,500-object subtree first in the file, its children interleaved
+    /// with objects that stay. Delete and the guarded MCP delete agree, and
+    /// Undo puts every object back in its exact place.
+    #[test]
+    fn deleting_a_large_leading_subtree_natively_and_through_mcp_restores_exact_order() {
+        use rot_scene::component_scene::ObjectNode;
+        use serde_json::json;
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("scene.scene.json");
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let template = scene.objects[0].clone();
+        let object = |id: String, parent: Option<&str>| ObjectNode {
+            name: id.clone(),
+            id,
+            parent: parent.map(str::to_owned),
+            components: Vec::new(),
+            ..template.clone()
+        };
+        scene.gameplay_camera = None;
+        scene.objects = vec![object("crowd".into(), None)];
+        for n in 0..1500 {
+            scene
+                .objects
+                .push(object(format!("crowd-{n}"), Some("crowd")));
+            scene.objects.push(object(format!("keep-{n}"), None));
+        }
+        scene.objects.push(object("leaf".into(), Some("crowd-7")));
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
+        let original = editor.session.scene().clone();
+        let kept: Vec<_> = (0..1500).map(|n| format!("keep-{n}")).collect();
+
+        editor.selection = ["crowd-7".into(), "crowd".into()].into();
+        editor.command(Action::Delete);
+        assert_eq!(editor.error, None);
+        assert_eq!(
+            ids(&editor),
+            kept,
+            "overlapping selection, survivors in order"
+        );
+        assert_eq!(editor.session.revision(), 1, "one history entry");
+        let deleted = editor.session.scene().clone();
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &original, "exact order after Undo");
+        editor.command(Action::Redo);
+        assert_eq!(editor.session.scene(), &deleted);
+        assert!(editor.save());
+        assert_eq!(ComponentSession::open(&path).unwrap().scene(), &deleted);
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &original);
+
+        let revision = editor.session.revision();
+        let delete = |editor: &mut ComponentWorkspace, revision: u64| {
+            editor.ai_command(
+                "session",
+                "scene_delete_many",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":revision.to_string(),
+                    "object_ids":["crowd-7", "crowd"],
+                }),
+            )
+        };
+        let stale = delete(&mut editor, revision - 1);
+        assert_eq!(stale["error"]["code"], "stale_revision", "{stale}");
+        assert_eq!(editor.session.scene(), &original);
+        assert_eq!(editor.session.revision(), revision);
+        let guarded = delete(&mut editor, revision);
+        assert_eq!(guarded["ok"], true, "{guarded}");
+        assert_eq!(editor.session.scene(), &deleted, "same result as Delete");
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &original);
+    }
 }
