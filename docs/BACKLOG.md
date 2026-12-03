@@ -68,6 +68,8 @@ All former Codex lanes are open to Claude.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-95](briefs/P5B-95.md) | Graph emission, roughness, metallic and opacity outputs | in progress — Opus helper, 2026-12-03 |
+| [P5B-96](briefs/P5B-96.md) | Network ping, dropped-peer detection and a Stats row | in progress — Opus helper, 2026-12-03 |
+| [P5B-97](briefs/P5B-97.md) | Dynamic bodies float on Water | in progress — Opus helper, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
