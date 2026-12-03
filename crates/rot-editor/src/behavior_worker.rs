@@ -3758,14 +3758,26 @@ mod tests {
         let (parked, release) = gate(&worker.shared.park_gate);
         worker.wake();
         parked.recv_timeout(Duration::from_secs(5)).unwrap();
-        let (parked_again, release_again) = gate(&worker.shared.park_gate);
+        // A wake queued before the first park (the Reset, or the wake
+        // above arriving twice) may bring it back once or twice. A worker
+        // on the service timer would return every interval and never give
+        // a quiet window.
+        let (mut parked_again, mut release_again) = gate(&worker.shared.park_gate);
         release.send(()).unwrap();
-        assert!(
-            parked_again
+        let mut quiet = false;
+        for _ in 0..4 {
+            if parked_again
                 .recv_timeout(3 * rot_app::SERVICE_INTERVAL)
-                .is_err(),
-            "an offline worker woke on its own"
-        );
+                .is_err()
+            {
+                quiet = true;
+                break;
+            }
+            let previous = release_again;
+            (parked_again, release_again) = gate(&worker.shared.park_gate);
+            previous.send(()).unwrap();
+        }
+        assert!(quiet, "an offline worker kept waking on its own");
 
         // One Step hosts; the worker parks again, paused at tick 1.
         worker.try_request(Command::Step { key }).unwrap();
