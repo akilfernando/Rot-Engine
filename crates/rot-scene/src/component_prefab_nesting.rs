@@ -1,0 +1,269 @@
+//! Prefabs inside prefabs. A prefab file may link other prefabs exactly as a
+//! scene does. Everything outside Prefab Mode uses the flat source resolved
+//! here: each inner instance is refreshed against its current prefab, inner
+//! first, and then the links are dropped.
+use super::{ComponentSession, PrefabSource};
+use crate::SceneError;
+use sha2::{Digest, Sha256};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+#[cfg(test)]
+#[path = "component_prefab_nesting_tests.rs"]
+mod tests;
+
+/// Prefab links a chain may follow below its outermost prefab.
+pub const MAX_PREFAB_NESTING: usize = 8;
+
+/// Accepted project prefab files by asset ID, for resolving inner prefabs.
+#[derive(Clone, Debug, Default)]
+pub struct PrefabLibrary {
+    files: BTreeMap<String, (String, Arc<[u8]>)>,
+}
+
+/// A prefab ready to materialize, with the hash its scene instances record.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResolvedPrefab {
+    /// The flat source: inner instances refreshed, links dropped.
+    pub source: PrefabSource,
+    /// The file's hash for a prefab without inner prefabs. Otherwise the
+    /// file's hash combined with the effective hashes of its inner prefabs.
+    pub hash: String,
+    /// Asset IDs of every prefab file read, this one included.
+    pub files: BTreeSet<String>,
+    /// Inner prefabs that are missing. Their saved objects stay as they are.
+    pub warnings: Vec<String>,
+}
+
+impl PrefabLibrary {
+    /// Add or replace one file. `name` is how messages name it.
+    pub fn insert(&mut self, asset: impl Into<String>, name: impl Into<String>, bytes: Arc<[u8]>) {
+        self.files.insert(asset.into(), (name.into(), bytes));
+    }
+
+    /// This library with one file replaced, as it will be after a save.
+    pub fn with_file(&self, asset: &str, name: &str, bytes: Arc<[u8]>) -> Self {
+        let mut library = self.clone();
+        library.insert(asset, name, bytes);
+        library
+    }
+
+    pub fn contains(&self, asset: &str) -> bool {
+        self.files.contains_key(asset)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+
+    pub fn resolve(&self, asset: &str) -> Result<ResolvedPrefab, SceneError> {
+        Resolver::new(self)
+            .file(asset, &mut Vec::new())?
+            .map(Entry::public)
+            .ok_or_else(|| SceneError::Invalid(format!("Prefab asset {asset:?} is unavailable.")))
+    }
+
+    /// Resolve several prefabs, reading each shared inner prefab once.
+    pub fn resolve_many<'a>(
+        &self,
+        assets: impl IntoIterator<Item = &'a str>,
+    ) -> BTreeMap<&'a str, Result<ResolvedPrefab, SceneError>> {
+        let resolver = Resolver::new(self);
+        assets
+            .into_iter()
+            .map(|asset| {
+                let resolved = resolver.file(asset, &mut Vec::new()).and_then(|entry| {
+                    entry.map(Entry::public).ok_or_else(|| {
+                        SceneError::Invalid(format!("Prefab asset {asset:?} is unavailable."))
+                    })
+                });
+                (asset, resolved)
+            })
+            .collect()
+    }
+
+    /// Refresh the inner instances of `asset`'s open document and keep their
+    /// links, for Prefab Mode. Returns warnings for missing inner prefabs.
+    pub fn refresh_links(
+        &self,
+        asset: &str,
+        document: PrefabSource,
+    ) -> Result<(PrefabSource, Vec<String>), SceneError> {
+        let resolver = Resolver::new(self);
+        let mut stack = vec![asset.to_owned()];
+        let entry = resolver.links(document, String::new(), &mut stack)?;
+        Ok((entry.source, entry.warnings))
+    }
+
+    /// Refuse placing `inner` inside `outer` when that would make a cycle
+    /// or nest deeper than the limit.
+    pub fn check_nesting(&self, outer: &str, inner: &str) -> Result<(), SceneError> {
+        let resolver = Resolver::new(self);
+        let mut stack = vec![outer.to_owned()];
+        resolver.file(inner, &mut stack).map(|_| ())
+    }
+
+    fn name<'a>(&'a self, asset: &'a str) -> &'a str {
+        self.files
+            .get(asset)
+            .map_or(asset, |(name, _)| name.as_str())
+    }
+}
+
+#[derive(Clone)]
+struct Entry {
+    source: PrefabSource,
+    hash: String,
+    height: usize,
+    files: BTreeSet<String>,
+    warnings: Vec<String>,
+}
+
+impl Entry {
+    fn public(self) -> ResolvedPrefab {
+        ResolvedPrefab {
+            source: self.source,
+            hash: self.hash,
+            files: self.files,
+            warnings: self.warnings,
+        }
+    }
+}
+
+struct Resolver<'a> {
+    library: &'a PrefabLibrary,
+    done: RefCell<BTreeMap<String, Option<Entry>>>,
+}
+
+fn file_hash(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+impl<'a> Resolver<'a> {
+    fn new(library: &'a PrefabLibrary) -> Self {
+        Self {
+            library,
+            done: RefCell::default(),
+        }
+    }
+
+    fn chain(&self, stack: &[String], last: &str) -> String {
+        stack
+            .iter()
+            .map(String::as_str)
+            .chain([last])
+            .map(|asset| self.library.name(asset))
+            .collect::<Vec<_>>()
+            .join(" → ")
+    }
+
+    /// `None` when the library has no such file.
+    fn file(&self, asset: &str, stack: &mut Vec<String>) -> Result<Option<Entry>, SceneError> {
+        if let Some(start) = stack.iter().position(|outer| outer == asset) {
+            return Err(SceneError::Invalid(format!(
+                "A prefab cannot contain itself: {}.",
+                self.chain(&stack[start..], asset)
+            )));
+        }
+        let cached = self.done.borrow().get(asset).cloned();
+        let entry = match cached {
+            Some(entry) => entry,
+            None => {
+                let Some((name, bytes)) = self.library.files.get(asset) else {
+                    self.done.borrow_mut().insert(asset.to_owned(), None);
+                    return Ok(None);
+                };
+                let document = PrefabSource::read_json(bytes)
+                    .map_err(|error| SceneError::Invalid(format!("Prefab {name}: {error}")))?;
+                stack.push(asset.to_owned());
+                let entry = self.links(document, file_hash(bytes), stack);
+                stack.pop();
+                let mut entry = entry?;
+                entry.files.insert(asset.to_owned());
+                entry.source = entry.source.without_links();
+                self.done
+                    .borrow_mut()
+                    .insert(asset.to_owned(), Some(entry.clone()));
+                Some(entry)
+            }
+        };
+        if let Some(entry) = &entry {
+            if stack.len() + entry.height > MAX_PREFAB_NESTING {
+                return Err(SceneError::Invalid(format!(
+                    "Prefabs can nest {MAX_PREFAB_NESTING} deep: {}.",
+                    self.chain(stack, asset)
+                )));
+            }
+        }
+        Ok(entry)
+    }
+
+    /// Refresh each inner instance of a document. The links stay; the
+    /// effective hash combines `file_hash` with each inner prefab's hash.
+    fn links(
+        &self,
+        document: PrefabSource,
+        file_hash: String,
+        stack: &mut Vec<String>,
+    ) -> Result<Entry, SceneError> {
+        if document.scene().prefabs.is_empty() {
+            return Ok(Entry {
+                source: document,
+                hash: file_hash,
+                height: 0,
+                files: BTreeSet::new(),
+                warnings: Vec::new(),
+            });
+        }
+        let outer = stack.last().cloned().unwrap_or_default();
+        let mut digest = Sha256::new();
+        digest.update(b"rot-nested-prefab\n");
+        digest.update(file_hash.as_bytes());
+        let mut inner = BTreeMap::new();
+        let mut height = 0;
+        let mut files = BTreeSet::new();
+        let mut warnings = Vec::new();
+        for (root, link) in &document.scene().prefabs {
+            if !inner.contains_key(link.asset.as_str()) {
+                let entry = self.file(&link.asset, stack)?;
+                match &entry {
+                    Some(entry) => {
+                        height = height.max(entry.height + 1);
+                        files.extend(entry.files.iter().cloned());
+                        warnings.extend(entry.warnings.iter().cloned());
+                    }
+                    None => warnings.push(format!(
+                        "{} contains the missing prefab {}. Its saved objects stay as they are.",
+                        self.library.name(&outer),
+                        link.asset
+                    )),
+                }
+                inner.insert(link.asset.as_str(), entry);
+            }
+            let hash = inner[link.asset.as_str()]
+                .as_ref()
+                .map_or("missing", |entry| entry.hash.as_str());
+            digest.update(format!("{root} {} {hash}\n", link.asset).as_bytes());
+        }
+        let mut draft = ComponentSession::prefab_draft(document.clone());
+        draft.refresh_resolved_prefabs(|asset| {
+            inner
+                .get(asset)
+                .and_then(Option::as_ref)
+                .map(|entry| (entry.hash.as_str(), &entry.source))
+        })?;
+        let source = if draft.revision() == 0 {
+            document
+        } else {
+            PrefabSource::from_shared_document(Arc::new(draft.into_scene()))?
+        };
+        Ok(Entry {
+            source,
+            hash: format!("{:x}", digest.finalize()),
+            height,
+            files,
+            warnings,
+        })
+    }
+}

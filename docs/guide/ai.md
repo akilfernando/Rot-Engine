@@ -65,6 +65,20 @@ Send the inspected session token, revision and Player fingerprint with
 the complete `profile` you want to keep. Omitted fields use defaults.
 The edit writes to the project settings file and shares **Edit → Undo**.
 
+## Put a prefab inside a prefab
+
+Ask the app to open a prefab and place another one inside it, for example
+"open the House prefab and put the Door prefab by its front wall". The app
+calls `scene_prefab` with `action: open`, then `action: place` with the
+inner prefab's `asset_id` and the open prefab's session token and
+revision. A `parent_id` is optional: the door goes under the house's root.
+`save_stage` saves the house, and every house in the scene gets the door
+in one Undo step. Inside the open prefab, `revert` and `unpack` work on
+the inner door; `apply` is refused with a message to open the door prefab
+instead. The `hash` that `scene_inspect` lists for a prefab asset is the
+one its linked instances record, so a house changes hash when its door
+changes.
+
 ## Sculpt a terrain
 
 Discover `terrain_create` and `terrain_sculpt` through `rot_tools`.

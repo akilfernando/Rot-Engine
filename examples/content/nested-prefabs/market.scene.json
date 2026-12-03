@@ -1,0 +1,688 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "market",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Overlook",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            5.9945,
+            10.78191,
+            12.85525
+          ],
+          "rotation": [
+            -0.6632251,
+            0.4363323,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_orthographic",
+              "vertical_size": 12.2,
+              "clip": {
+                "near": 0.1,
+                "far": 100.0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Afternoon Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.89,
+            -0.63,
+            -0.12
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.91,
+              0.77
+            ],
+            "intensity": 2.1,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "ground",
+        "name": "Square",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.05,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            12.0,
+            0.1,
+            8.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.5,
+              0.36,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "east-stall",
+        "name": "Market Stall",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-9af059990b5d3949a11d7e8f11649a4997027c63e8680c32eb0b71314264041f",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-c16a8275f769b9748752e635df8fdaaf5aafcd36f33c11812557b3ee02a1e483",
+        "name": "Counter",
+        "enabled": true,
+        "parent": "east-stall",
+        "transform": {
+          "translation": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.4,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-980abee8bc7e688704a5678c3139bf3402657a62184c74811c4f9b9fbe169be9",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.36,
+              0.2,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-361d5ed0464e89a8e97e99e8f9b607600425eaab02c54f344acde3697f74eefe",
+        "name": "Awning",
+        "enabled": true,
+        "parent": "east-stall",
+        "transform": {
+          "translation": [
+            0.0,
+            2.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.6,
+            0.12,
+            1.4
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-8dea5b858c1f27f51ec172c778213175f1ac1813dc79b9d5ff47ad470d8c8f29",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.75,
+              0.2,
+              0.18,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-c8494facd0ddddea7781efb7eb68ab8a2cb3d901bd349945e05ae807b9a888f9",
+        "name": "Lantern",
+        "enabled": true,
+        "parent": "east-stall",
+        "transform": {
+          "translation": [
+            1.0,
+            1.8,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-62114350a3abac6b86ddfa9c84ffb5956bd93ee8416f8362d9706a3ab905505c",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.22,
+              0.2,
+              0.19,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-84e4b631d6d57df5efe89baece02002ba3f59cbd4d7879a9fbf7c5053edf8f0c",
+        "name": "Flame",
+        "enabled": true,
+        "parent": "prefab-c8494facd0ddddea7781efb7eb68ab8a2cb3d901bd349945e05ae807b9a888f9",
+        "transform": {
+          "translation": [
+            0.0,
+            0.6,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.2,
+            0.15,
+            2.2
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-70a66491c004bb33b0e9954af6c6797afe69d0bfb8673c7e8691b6ccef2bd2ba",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              0.78,
+              0.3,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "west-stall",
+        "name": "Market Stall",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-fa7317c2008cbd6279a9cf42e83ec2871c50d0c47da118146b2495c1f3829b78",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-eba477007df0bc0018df79e5bbf3548b16a321a3c71c48c36da6c594987c6e44",
+        "name": "Counter",
+        "enabled": true,
+        "parent": "west-stall",
+        "transform": {
+          "translation": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.4,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-9c5f098f369e41c5467b6eb896a678201a90c4c14d1ba7d031e56b62591e2da4",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.36,
+              0.2,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-20b3197952623b34420ea0f0d21763469547a467bfee5ddcd732afd284a163a9",
+        "name": "Awning",
+        "enabled": true,
+        "parent": "west-stall",
+        "transform": {
+          "translation": [
+            0.0,
+            2.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.6,
+            0.12,
+            1.4
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-17dcf4ed440e6098da085bb95ccf3287e0dc2f55aa7dd3055592872bf744f894",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.75,
+              0.2,
+              0.18,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-464c100fea2cbc382b75b7752d493c676f9302ed7d31fbc0f93ebe723d005d36",
+        "name": "Lantern",
+        "enabled": true,
+        "parent": "west-stall",
+        "transform": {
+          "translation": [
+            1.0,
+            1.8,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-937cd4bf4d6f1f8e906ab4f178d93a2e4379be7849ed4f781fc37511ddf0380b",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.22,
+              0.2,
+              0.19,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-6d81f3de79780e3fcd7af00f5a746a7d1a0574a84ddd8dc73b8639daf66cfb09",
+        "name": "Flame",
+        "enabled": true,
+        "parent": "prefab-464c100fea2cbc382b75b7752d493c676f9302ed7d31fbc0f93ebe723d005d36",
+        "transform": {
+          "translation": [
+            0.0,
+            0.6,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.2,
+            0.15,
+            2.2
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-87b6d54173af7c7d9340257d16788311817cca6829ee8e1124209980aec13e0b",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              0.78,
+              0.3,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "square-lantern",
+        "name": "Lantern",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-f1b6fbe99a934136045341a518b5186fb28dc3c9e70ea475a8f15611382b66c8",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.22,
+              0.2,
+              0.19,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-22c751971d3eacff93b0fa3dea2d6df4a51488bc42749811fa2e6254d07ebdd5",
+        "name": "Flame",
+        "enabled": true,
+        "parent": "square-lantern",
+        "transform": {
+          "translation": [
+            0.0,
+            0.6,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.2,
+            0.15,
+            2.2
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-90dff65c63a3117b9f785a2b7d7655b55d7d24fea6db2116733db3d9d7d079b0",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              0.78,
+              0.3,
+              1.0
+            ]
+          }
+        ]
+      }
+    ],
+    "prefabs": {
+      "east-stall": {
+        "asset": "prefab-nested-stall",
+        "source_hash": "21d98878f65c228a3d504c82544f84acec35c4616f23e7954a0aa138f37b5132",
+        "source_root": "stall",
+        "parts": {
+          "awning": {
+            "object": "prefab-361d5ed0464e89a8e97e99e8f9b607600425eaab02c54f344acde3697f74eefe",
+            "components": {
+              "awning-renderer": "prefab-8dea5b858c1f27f51ec172c778213175f1ac1813dc79b9d5ff47ad470d8c8f29"
+            }
+          },
+          "counter": {
+            "object": "prefab-c16a8275f769b9748752e635df8fdaaf5aafcd36f33c11812557b3ee02a1e483",
+            "components": {
+              "counter-renderer": "prefab-980abee8bc7e688704a5678c3139bf3402657a62184c74811c4f9b9fbe169be9"
+            }
+          },
+          "prefab-2e913557d99bbee8cac8b6365b5b517822bde48414274d664bb99b6065deef68": {
+            "object": "prefab-84e4b631d6d57df5efe89baece02002ba3f59cbd4d7879a9fbf7c5053edf8f0c",
+            "components": {
+              "prefab-e36f2015024eca12d6963c5d545c37dc7812f4daf0463f3ea5ab61843f22f182": "prefab-70a66491c004bb33b0e9954af6c6797afe69d0bfb8673c7e8691b6ccef2bd2ba"
+            }
+          },
+          "stall": {
+            "object": "east-stall",
+            "components": {
+              "stall-renderer": "prefab-9af059990b5d3949a11d7e8f11649a4997027c63e8680c32eb0b71314264041f"
+            }
+          },
+          "stall-lantern": {
+            "object": "prefab-c8494facd0ddddea7781efb7eb68ab8a2cb3d901bd349945e05ae807b9a888f9",
+            "components": {
+              "prefab-4b16ddb5ab514f6e7cfa404d05253f40b778dea4c3639d109cdc2badfa209e99": "prefab-62114350a3abac6b86ddfa9c84ffb5956bd93ee8416f8362d9706a3ab905505c"
+            }
+          }
+        }
+      },
+      "square-lantern": {
+        "asset": "prefab-nested-lantern",
+        "source_hash": "78d507d3bb599a2b96d88903686160e2cc05e73e646b67f85458fed5da5375ca",
+        "source_root": "lantern",
+        "parts": {
+          "flame": {
+            "object": "prefab-22c751971d3eacff93b0fa3dea2d6df4a51488bc42749811fa2e6254d07ebdd5",
+            "components": {
+              "flame-renderer": "prefab-90dff65c63a3117b9f785a2b7d7655b55d7d24fea6db2116733db3d9d7d079b0"
+            }
+          },
+          "lantern": {
+            "object": "square-lantern",
+            "components": {
+              "lantern-renderer": "prefab-f1b6fbe99a934136045341a518b5186fb28dc3c9e70ea475a8f15611382b66c8"
+            }
+          }
+        }
+      },
+      "west-stall": {
+        "asset": "prefab-nested-stall",
+        "source_hash": "21d98878f65c228a3d504c82544f84acec35c4616f23e7954a0aa138f37b5132",
+        "source_root": "stall",
+        "parts": {
+          "awning": {
+            "object": "prefab-20b3197952623b34420ea0f0d21763469547a467bfee5ddcd732afd284a163a9",
+            "components": {
+              "awning-renderer": "prefab-17dcf4ed440e6098da085bb95ccf3287e0dc2f55aa7dd3055592872bf744f894"
+            }
+          },
+          "counter": {
+            "object": "prefab-eba477007df0bc0018df79e5bbf3548b16a321a3c71c48c36da6c594987c6e44",
+            "components": {
+              "counter-renderer": "prefab-9c5f098f369e41c5467b6eb896a678201a90c4c14d1ba7d031e56b62591e2da4"
+            }
+          },
+          "prefab-2e913557d99bbee8cac8b6365b5b517822bde48414274d664bb99b6065deef68": {
+            "object": "prefab-6d81f3de79780e3fcd7af00f5a746a7d1a0574a84ddd8dc73b8639daf66cfb09",
+            "components": {
+              "prefab-e36f2015024eca12d6963c5d545c37dc7812f4daf0463f3ea5ab61843f22f182": "prefab-87b6d54173af7c7d9340257d16788311817cca6829ee8e1124209980aec13e0b"
+            }
+          },
+          "stall": {
+            "object": "west-stall",
+            "components": {
+              "stall-renderer": "prefab-fa7317c2008cbd6279a9cf42e83ec2871c50d0c47da118146b2495c1f3829b78"
+            }
+          },
+          "stall-lantern": {
+            "object": "prefab-464c100fea2cbc382b75b7752d493c676f9302ed7d31fbc0f93ebe723d005d36",
+            "components": {
+              "prefab-4b16ddb5ab514f6e7cfa404d05253f40b778dea4c3639d109cdc2badfa209e99": "prefab-937cd4bf4d6f1f8e906ab4f178d93a2e4379be7849ed4f781fc37511ddf0380b"
+            }
+          }
+        }
+      }
+    }
+  }
+}

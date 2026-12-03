@@ -160,7 +160,11 @@ impl ComponentWorkspace {
             &file.bytes,
         )
         .map_err(|error| invalid(error.to_string()))?;
-        let source = PrefabSource::read_json(&file.bytes)?;
+        // Inner prefabs open as they are now, not as this file last saw them.
+        let (source, warnings) = self
+            .prefab_library()
+            .refresh_links(&file.id, PrefabSource::read_json(&file.bytes)?)?;
+        self.warn_prefabs(&warnings);
         let root = source.root().to_owned();
         let host = std::mem::replace(&mut self.session, ComponentSession::prefab_draft(source));
         self.prefab_stage = Some(PrefabStage {
@@ -209,6 +213,7 @@ impl ComponentWorkspace {
         if self.authored_edit_pending() || !self.apply() {
             return Err(invalid(Text::PrefabOpenBlocked.plain()));
         }
+        let library = self.prefab_library();
         let stage = self
             .prefab_stage
             .as_mut()
@@ -220,11 +225,12 @@ impl ComponentWorkspace {
         let root = project_directory(&self.path);
         let revision = stage.host.revision();
         let mut published = None;
-        stage.host.publish_prefab_draft(
+        stage.host.publish_prefab_draft_with(
             &mut self.session,
             stage.file.id.clone(),
             stage.file.source.clone(),
             stage.file.bytes.clone(),
+            &library,
             |edit| {
                 project.verify().map_err(invalid)?;
                 if edit.before == edit.after {
@@ -606,6 +612,292 @@ mod tests {
         editor.command(Action::Redo);
         assert_eq!(editor.session.scene(), &materialized);
         assert_eq!(fs::read(&source_path).unwrap(), after);
+    }
+
+    /// A lamp prefab (a post with a light child) next to Riverside.
+    fn write_lamp(editor: &mut ComponentWorkspace) {
+        let mut demo = rot_scene::component_scene::ComponentScene::from_legacy(
+            &rot_scene::Session::new(rot_scene::Scene::demo()).unwrap(),
+        )
+        .unwrap();
+        demo.objects[1].parent = Some("left".into());
+        let bytes = PrefabSource::from_selection(&demo, "left")
+            .unwrap()
+            .bytes()
+            .unwrap();
+        let root = project_directory(&editor.path).to_path_buf();
+        rot_assets::publish_project_prefab(&root, LAMP_SOURCE, LAMP, None, Some(&bytes)).unwrap();
+        editor.prefab_files.insert(
+            LAMP.into(),
+            PrefabFile::from_bytes(LAMP.into(), LAMP_SOURCE.into(), bytes.into()),
+        );
+    }
+
+    const LAMP: &str = "prefab-lamp";
+    const LAMP_SOURCE: &str = "Assets/Lamp.prefab";
+
+    fn object<'a>(editor: &'a ComponentWorkspace, id: &str) -> &'a ObjectNode {
+        editor
+            .session
+            .scene()
+            .objects
+            .iter()
+            .find(|object| object.id == id)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_prefab_placed_in_prefab_mode_stays_linked_through_saves_and_undo() {
+        let (_folder, mut editor) = project();
+        write_lamp(&mut editor);
+        let first = editor
+            .place_prefab(PREFAB, Some("first"), Transform::default(), None)
+            .unwrap();
+        let host = editor.session.scene().clone();
+        let host_history = editor.session.history_position();
+        let source_path = project_directory(&editor.path).join(SOURCE);
+
+        editor.open_prefab_stage(PREFAB).unwrap();
+        // Placing goes inside the open prefab, linked to the lamp.
+        let lamp = editor
+            .place_prefab(LAMP, Some("porch-lamp"), Transform::default(), None)
+            .unwrap();
+        assert_eq!(object(&editor, &lamp).parent.as_deref(), Some("cottage"));
+        let link = editor.session.scene().prefabs[&lamp].clone();
+        assert_eq!(link.asset, LAMP);
+        assert_eq!(link.parts.len(), 2);
+        // An override on the lamp's light inside the house, then Revert.
+        let light = link.parts["center"].object.clone();
+        let mut moved = object(&editor, &light).clone();
+        moved.transform.translation[1] = 4.0;
+        editor
+            .session
+            .put_object(editor.session.revision(), moved.clone())
+            .unwrap();
+        use rot_scene::component_scene::{PrefabFields, PrefabProperty};
+        let position = PrefabProperty::Transform(PrefabFields::Position);
+        let refused = editor
+            .change_prefab_override(&light, &position, true, None)
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("Open Lamp.prefab"), "{refused}");
+        editor
+            .change_prefab_override(&light, &position, false, None)
+            .unwrap();
+        assert_ne!(object(&editor, &light).transform, moved.transform);
+        editor
+            .session
+            .put_object(editor.session.revision(), moved)
+            .unwrap();
+        // A prefab cannot go inside itself.
+        let cycle = editor
+            .place_prefab(PREFAB, None, Transform::default(), None)
+            .unwrap_err()
+            .to_string();
+        assert!(cycle.contains("cannot contain itself"), "{cycle}");
+
+        assert!(editor.save());
+        editor.leave_prefab_stage().unwrap();
+        assert_eq!(
+            editor.session.history_position(),
+            (host_history.0 + 1, host_history.1 + 1),
+            "one host Undo step"
+        );
+        let instance = &editor.session.scene().prefabs[&first];
+        assert!(
+            editor.session.scene().prefabs.len() == 1,
+            "the lamp is not a scene link"
+        );
+        assert_eq!(instance.parts.len(), 7 + 2);
+        let placed_light = instance.parts[&light].object.clone();
+        assert_eq!(object(&editor, &placed_light).transform.translation[1], 4.0);
+        let saved = fs::read(&source_path).unwrap();
+        assert!(PrefabSource::read_json(&saved)
+            .unwrap()
+            .scene()
+            .prefabs
+            .contains_key(&lamp));
+
+        // The lamp changes: the house in the scene follows in the same step.
+        let lamp_history = editor.session.history_position();
+        editor.open_prefab_stage(LAMP).unwrap();
+        let mut grown = object(&editor, "center").clone();
+        grown.transform.scale = [1., 3., 1.];
+        editor
+            .session
+            .put_object(editor.session.revision(), grown)
+            .unwrap();
+        assert!(editor.save());
+        editor.leave_prefab_stage().unwrap();
+        assert_eq!(
+            editor.session.history_position(),
+            (lamp_history.0 + 1, lamp_history.1 + 1)
+        );
+        let light_now = object(&editor, &placed_light);
+        assert_eq!(
+            light_now.transform.scale,
+            [1., 3., 1.],
+            "the new lamp arrives"
+        );
+        assert_eq!(
+            light_now.transform.translation[1], 4.0,
+            "the house's override stays"
+        );
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            let settled = editor.session.scene().clone();
+            editor.prefab_refresh_pending = true;
+            editor.reconcile_prefabs();
+            assert_eq!(editor.session.scene(), &settled, "nothing is left stale");
+        }
+
+        editor.command(Action::Undo);
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &host);
+        assert_eq!(fs::read(&source_path).unwrap(), BYTES);
+    }
+
+    #[test]
+    fn mcp_places_reverts_and_refuses_apply_for_an_inner_prefab() {
+        use crate::scene_editor::SceneEditor;
+        use serde_json::{json, Value};
+
+        let (_folder, mut workspace) = project();
+        write_lamp(&mut workspace);
+        let mut host =
+            SceneEditor::with_component_for_test(workspace.path.clone(), workspace.session.clone());
+        host.component = Some(Box::new(workspace));
+        let call = |host: &mut SceneEditor, args: Value| {
+            let current = host.scene_guard_token("approved-app");
+            let mut args = args;
+            args["expected_session_token"] = json!(current);
+            args["expected_revision"] = json!(host
+                .component
+                .as_ref()
+                .unwrap()
+                .session
+                .revision()
+                .to_string());
+            host.component
+                .as_mut()
+                .unwrap()
+                .ai_command(&current, "scene_prefab", &args)
+        };
+        let opened = call(&mut host, json!({"action":"open","asset_id":PREFAB}));
+        assert_eq!(opened["ok"], true, "{opened}");
+        let placed = call(
+            &mut host,
+            json!({"action":"place","asset_id":LAMP,"object_id":"porch-lamp"}),
+        );
+        assert_eq!(placed["ok"], true, "{placed}");
+        let workspace = host.component.as_mut().unwrap();
+        assert_eq!(
+            object(workspace, "porch-lamp").parent.as_deref(),
+            Some("cottage")
+        );
+        let light = workspace.session.scene().prefabs["porch-lamp"].parts["center"]
+            .object
+            .clone();
+        let mut moved = object(workspace, &light).clone();
+        moved.transform.translation[1] = 4.0;
+        let revision = workspace.session.revision();
+        workspace.session.put_object(revision, moved).unwrap();
+        let apply = call(
+            &mut host,
+            json!({"action":"apply","object_id":light,"property":"position"}),
+        );
+        assert_eq!(apply["error"]["code"], "prefab_edit_failed", "{apply}");
+        assert!(apply["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Open Lamp.prefab"));
+        let revert = call(
+            &mut host,
+            json!({"action":"revert","object_id":light,"property":"position"}),
+        );
+        assert_eq!(revert["ok"], true, "{revert}");
+        let save = call(&mut host, json!({"action":"save","object_id":"cottage"}));
+        assert_eq!(save["error"]["code"], "prefab_stage_active", "{save}");
+        let saved = call(&mut host, json!({"action":"save_stage"}));
+        assert_eq!(saved["result"]["changed"], true, "{saved}");
+        let closed = call(&mut host, json!({"action":"close"}));
+        assert_eq!(closed["result"]["document"]["kind"], "scene", "{closed}");
+    }
+
+    /// `examples/content/nested-prefabs`: two Market Stalls each hold a
+    /// Lantern, and one Lantern stands alone. The saved scene is current,
+    /// and a Lantern edit reaches all three.
+    #[test]
+    fn nested_prefabs_sample_lantern_edit_reaches_both_stalls() {
+        let sample =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/nested-prefabs");
+        let temporary_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        fs::create_dir_all(&temporary_root).unwrap();
+        let folder = tempfile::Builder::new()
+            .prefix("nested-prefabs-sample-")
+            .tempdir_in(temporary_root.canonicalize().unwrap())
+            .unwrap();
+        let root = folder.path();
+        fs::create_dir(root.join("Assets")).unwrap();
+        for entry in fs::read_dir(sample.join("Assets")).unwrap() {
+            let path = entry.unwrap().path();
+            fs::copy(&path, root.join("Assets").join(path.file_name().unwrap())).unwrap();
+        }
+        let path = root.join("market.scene.json");
+        fs::copy(sample.join("market.scene.json"), &path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let (files, issues) = rot_assets::AssetStore::open(root)
+            .unwrap()
+            .read_project_prefabs();
+        assert!(issues.is_empty(), "{issues:?}");
+        for file in files {
+            editor.prefab_files.insert(file.id.clone(), file);
+        }
+        const LANTERN: &str = "prefab-nested-lantern";
+        let stall = editor
+            .prefab_library()
+            .resolve("prefab-nested-stall")
+            .unwrap();
+        assert!(stall.files.contains(LANTERN));
+        let scene = editor.session.scene().clone();
+        for root in ["east-stall", "west-stall"] {
+            assert_eq!(
+                scene.prefabs[root].source_hash, stall.hash,
+                "{root} is current"
+            );
+            assert_eq!(scene.prefabs[root].parts.len(), 5);
+        }
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            editor.prefab_refresh_pending = true;
+            editor.reconcile_prefabs();
+            assert_eq!(editor.session.scene(), &scene);
+        }
+
+        let flames = |editor: &ComponentWorkspace| {
+            editor
+                .session
+                .scene()
+                .objects
+                .iter()
+                .filter(|object| object.name == "Flame")
+                .map(|object| object.transform.scale)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(flames(&editor).len(), 3);
+        editor.open_prefab_stage(LANTERN).unwrap();
+        let mut flame = object(&editor, "flame").clone();
+        flame.transform.scale = [3., 0.3, 3.];
+        editor
+            .session
+            .put_object(editor.session.revision(), flame)
+            .unwrap();
+        assert!(editor.save());
+        editor.leave_prefab_stage().unwrap();
+        assert_eq!(flames(&editor), vec![[3., 0.3, 3.]; 3]);
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &scene);
     }
 
     #[test]

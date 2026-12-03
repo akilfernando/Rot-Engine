@@ -8,7 +8,7 @@ mod history_runs;
 
 use super::{
     prefab::Materialization, Component, ComponentScene, ObjectHierarchy, ObjectNode,
-    PrefabInstance, PrefabProperty, PrefabSource,
+    PrefabInstance, PrefabLibrary, PrefabProperty, PrefabSource, ResolvedPrefab,
 };
 use crate::input::{self, ActionDefinition};
 use crate::{
@@ -19,7 +19,7 @@ use crate::{
 use ai_activity::affected_objects;
 pub use ai_activity::CommittedAiEdit;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -1763,23 +1763,53 @@ impl ComponentSession {
         source: &PrefabSource,
         publish: impl FnOnce(&PrefabFileEdit) -> Result<(), SceneError>,
     ) -> Result<u64, SceneError> {
+        let library = PrefabLibrary::default();
+        self.link_prefab_with(expected, asset, path_hint, source, &library, publish)
+    }
+
+    /// [`Self::link_prefab`] for a selection that may hold whole prefab
+    /// instances. Their links move into the new prefab file; `library`
+    /// holds the project's other prefabs.
+    pub fn link_prefab_with(
+        &mut self,
+        expected: u64,
+        asset: String,
+        path_hint: String,
+        source: &PrefabSource,
+        library: &PrefabLibrary,
+        publish: impl FnOnce(&PrefabFileEdit) -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
         let root = source.root();
         if &PrefabSource::from_selection(&self.scene, root)? != source {
             return Err(SceneError::Conflict);
         }
         let current = self.prefab_objects();
-        let bytes = source.bytes()?;
-        let instance = source.new_instance(root, asset.clone(), prefab_hash(&bytes), true);
-        let materialized = source.materialize(root, instance, &current, None)?;
-        let changes = self.prefab_changes(vec![(root, materialized)], true)?;
+        let bytes: Arc<[u8]> = source.bytes()?.into();
+        let resolved = library
+            .with_file(&asset, &path_hint, Arc::clone(&bytes))
+            .resolve(&asset)?;
+        let flat = &resolved.source;
+        let instance = flat.new_instance(root, asset.clone(), resolved.hash.clone(), true);
+        let materialized = flat.materialize(root, instance, &current, None)?;
+        let mut changes = self.prefab_changes(vec![(root, materialized)], true)?;
+        changes.extend(
+            source
+                .scene()
+                .prefabs
+                .keys()
+                .map(|inner| SceneChange::Prefab {
+                    root: inner.clone(),
+                    value: None,
+                }),
+        );
         self.commit_with_file(
             changes,
             Some(PrefabFileEdit {
                 asset,
                 path_hint,
                 before: None,
-                after: Some(bytes.into()),
+                after: Some(bytes),
             }),
             publish,
         )
@@ -1843,6 +1873,21 @@ impl ComponentSession {
         source_bytes: Arc<[u8]>,
         publish: impl FnOnce(&PrefabFileEdit) -> Result<(), SceneError>,
     ) -> Result<u64, SceneError> {
+        let library = PrefabLibrary::default();
+        self.publish_prefab_draft_with(draft, asset, path_hint, source_bytes, &library, publish)
+    }
+
+    /// [`Self::publish_prefab_draft`] that also refreshes, in the same Undo
+    /// step, every instance of a prefab in `library` that contains this one.
+    pub fn publish_prefab_draft_with(
+        &mut self,
+        draft: &mut Self,
+        asset: String,
+        path_hint: String,
+        source_bytes: Arc<[u8]>,
+        library: &PrefabLibrary,
+        publish: impl FnOnce(&PrefabFileEdit) -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
         let before = PrefabSource::read_json(&source_bytes)?;
         let source = PrefabSource::from_shared_document(Arc::clone(&draft.scene))?;
         if draft.prefab_root() != Some(before.root()) || source.root() != before.root() {
@@ -1861,8 +1906,9 @@ impl ComponentSession {
             after: Some(after),
         };
         if changed {
-            let digest = prefab_hash(edit.after.as_deref().expect("prefab draft bytes"));
-            let changes = self.prefab_refresh_changes(&edit.asset, &digest, &source, None)?;
+            let after = edit.after.clone().expect("prefab draft bytes");
+            let library = library.with_file(&edit.asset, &edit.path_hint, after);
+            let (changes, _) = self.prefab_refresh_library(&library, &edit.asset, None)?;
             self.commit_with_file(changes, Some(edit), publish)?;
         } else {
             publish(&edit)?;
@@ -1903,12 +1949,61 @@ impl ComponentSession {
         path_hint: String,
         publish: impl FnOnce(&PrefabFileEdit) -> Result<(), SceneError>,
     ) -> Result<u64, SceneError> {
+        let library = PrefabLibrary::default();
+        let target = (root, object, property);
+        self.apply_prefab_override_with(
+            expected,
+            target,
+            source_bytes,
+            path_hint,
+            &library,
+            publish,
+        )
+    }
+
+    /// [`Self::apply_prefab_override`] for a prefab that may contain other
+    /// prefabs in `library`. `target` is the instance root, object and
+    /// property. A property of an inner prefab's object is refused: open the
+    /// inner prefab to change it.
+    pub fn apply_prefab_override_with(
+        &mut self,
+        expected: u64,
+        (root, object, property): (&str, &str, &PrefabProperty),
+        source_bytes: Arc<[u8]>,
+        path_hint: String,
+        library: &PrefabLibrary,
+        publish: impl FnOnce(&PrefabFileEdit) -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
-        let mut instance = self
-            .prefab_instance(root, &prefab_hash(&source_bytes))?
+        let asset = self
+            .scene
+            .prefabs
+            .get(root)
+            .ok_or_else(|| SceneError::Invalid("Choose a prefab instance.".into()))?
+            .asset
             .clone();
         let source = PrefabSource::read_json(&source_bytes)?;
+        let hash = if source.scene().prefabs.is_empty() {
+            prefab_hash(&source_bytes)
+        } else {
+            library
+                .with_file(&asset, &path_hint, Arc::clone(&source_bytes))
+                .resolve(&asset)?
+                .hash
+        };
+        let mut instance = self.prefab_instance(root, &hash)?.clone();
         let (source_id, source_property) = instance.take_override(object, property)?;
+        if let Some(inner) = source
+            .scene()
+            .prefabs
+            .values()
+            .find(|link| link.parts.values().any(|part| part.object == source_id))
+        {
+            return Err(SceneError::Invalid(format!(
+                "This object comes from the inner prefab {}. Open that prefab to change it.",
+                inner.asset
+            )));
+        }
         let object = &self.scene.objects[self.object_index(object)?];
         let edited = source.with_override(
             &source_id,
@@ -1917,18 +2012,22 @@ impl ComponentSession {
             property,
             &self.scene.materials,
         )?;
-        let bytes = edited.bytes()?;
-        let digest = prefab_hash(&bytes);
-        let asset = instance.asset.clone();
-        let changes =
-            self.prefab_refresh_changes(&asset, &digest, &edited, Some((root, instance)))?;
+        let bytes: Arc<[u8]> = edited.bytes()?.into();
+        let changes = if edited.scene().prefabs.is_empty() && library.is_empty() {
+            let digest = prefab_hash(&bytes);
+            self.prefab_refresh_changes(&asset, &digest, &edited, Some((root, instance)))?
+        } else {
+            let library = library.with_file(&asset, &path_hint, Arc::clone(&bytes));
+            self.prefab_refresh_library(&library, &asset, Some((root, instance)))?
+                .0
+        };
         self.commit_with_file(
             changes,
             Some(PrefabFileEdit {
                 asset,
                 path_hint,
                 before: Some(source_bytes),
-                after: Some(bytes.into()),
+                after: Some(bytes),
             }),
             publish,
         )
@@ -1977,6 +2076,61 @@ impl ComponentSession {
             .collect()
     }
 
+    /// Refresh linked instances whose recorded hash differs from the one
+    /// `resolve` gives for their asset, as one change. Used to bring the
+    /// inner instances of a prefab document up to date.
+    pub(super) fn refresh_resolved_prefabs<'a>(
+        &mut self,
+        resolve: impl Fn(&str) -> Option<(&'a str, &'a PrefabSource)>,
+    ) -> Result<(), SceneError> {
+        let changes = self.prefab_refresh_matching(resolve, None)?;
+        if !changes.is_empty() {
+            self.commit_with_file(changes, None, no_prefab_publisher)?;
+        }
+        Ok(())
+    }
+
+    /// Refresh `edited`'s instances and every instance of another prefab
+    /// that contains it. Prefabs the library cannot resolve stay as they are.
+    fn prefab_refresh_library(
+        &self,
+        library: &PrefabLibrary,
+        edited: &str,
+        changed: Option<(&str, PrefabInstance)>,
+    ) -> Result<(Vec<SceneChange>, ResolvedPrefab), SceneError> {
+        let assets: BTreeSet<&str> = self
+            .scene
+            .prefabs
+            .values()
+            .map(|instance| instance.asset.as_str())
+            .chain([edited])
+            .collect();
+        let mut resolved = library.resolve_many(assets);
+        let own = resolved.remove(edited).expect("edited prefab resolved")?;
+        let others: BTreeMap<_, _> = resolved
+            .into_iter()
+            .filter_map(|(asset, result)| {
+                result
+                    .ok()
+                    .filter(|other| other.files.contains(edited))
+                    .map(|other| (asset, other))
+            })
+            .collect();
+        let changes = self.prefab_refresh_matching(
+            |asset| {
+                if asset == edited {
+                    Some((own.hash.as_str(), &own.source))
+                } else {
+                    others
+                        .get(asset)
+                        .map(|other| (other.hash.as_str(), &other.source))
+                }
+            },
+            changed,
+        )?;
+        Ok((changes, own))
+    }
+
     fn prefab_refresh_changes(
         &self,
         asset: &str,
@@ -1984,17 +2138,28 @@ impl ComponentSession {
         source: &PrefabSource,
         changed: Option<(&str, PrefabInstance)>,
     ) -> Result<Vec<SceneChange>, SceneError> {
+        self.prefab_refresh_matching(|other| (other == asset).then_some((hash, source)), changed)
+    }
+
+    fn prefab_refresh_matching<'a>(
+        &self,
+        resolve: impl Fn(&str) -> Option<(&'a str, &'a PrefabSource)>,
+        changed: Option<(&str, PrefabInstance)>,
+    ) -> Result<Vec<SceneChange>, SceneError> {
         let current = self.prefab_objects();
         let updates = self
             .scene
             .prefabs
             .iter()
-            .filter(|(root, instance)| {
-                instance.asset == asset
-                    && (instance.source_hash != hash
-                        || changed.as_ref().is_some_and(|(other, _)| *root == other))
+            .filter_map(|(root, instance)| {
+                let (hash, source) = resolve(&instance.asset)?;
+                (instance.source_hash != hash
+                    || changed
+                        .as_ref()
+                        .is_some_and(|(other, _)| root.as_str() == *other))
+                .then_some((root, instance, hash, source))
             })
-            .map(|(root, instance)| {
+            .map(|(root, instance, hash, source)| {
                 let mut instance = changed
                     .as_ref()
                     .filter(|(other, _)| root.as_str() == *other)

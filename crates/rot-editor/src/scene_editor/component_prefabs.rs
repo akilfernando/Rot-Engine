@@ -6,7 +6,7 @@ use rot_assets::PrefabFile;
 #[cfg(any(target_os = "linux", windows))]
 use rot_assets::{AssetStatus, ProjectFileIssue};
 use rot_scene::{
-    component_scene::{PrefabFields, PrefabFileEdit, PrefabProperty, PrefabSource},
+    component_scene::{PrefabFields, PrefabFileEdit, PrefabLibrary, PrefabProperty, PrefabSource},
     SceneError,
 };
 use std::collections::BTreeMap;
@@ -49,6 +49,13 @@ fn publish(
     let mut published = edit.clone();
     path.clone_into(&mut published.path_hint);
     Ok(published)
+}
+
+fn prefab_name(source: &str) -> &str {
+    Path::new(source)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(source)
 }
 
 fn unique_id(prefix: &str) -> String {
@@ -96,6 +103,26 @@ impl PrefabFeedback {
 }
 
 impl ComponentWorkspace {
+    /// The accepted project prefabs, for resolving prefabs inside prefabs.
+    pub(super) fn prefab_library(&self) -> PrefabLibrary {
+        let mut library = PrefabLibrary::default();
+        for file in self.prefab_files.values() {
+            library.insert(file.id.clone(), file.source.clone(), file.bytes.clone());
+        }
+        library
+    }
+
+    /// Say in the Console which inner prefabs are missing.
+    pub(super) fn warn_prefabs(&mut self, warnings: &[String]) {
+        for warning in warnings {
+            self.console.push(
+                crate::console::Level::Warning,
+                Text::Prefab.plain(),
+                warning.clone(),
+            );
+        }
+    }
+
     pub(super) fn report_prefab_result<T>(
         &mut self,
         action: Text,
@@ -158,42 +185,65 @@ impl ComponentWorkspace {
             return;
         }
         self.prefab_refresh_pending = false;
-        let pending: BTreeSet<_> = self
+        let library = self.prefab_library();
+        let assets: BTreeSet<String> = self
             .session
             .scene()
             .prefabs
             .values()
-            .filter(|instance| {
-                self.prefab_files
-                    .get(&instance.asset)
-                    .is_some_and(|file| file.hash != instance.source_hash)
-            })
+            .filter(|instance| library.contains(&instance.asset))
             .map(|instance| instance.asset.clone())
             .collect();
+        let resolved = library.resolve_many(assets.iter().map(String::as_str));
         let revision = self.session.revision();
         let mut failed = false;
-        for id in pending {
-            let file = &self.prefab_files[&id];
-            // A watcher scan begun before a save can arrive after it. Only a
-            // snapshot that still matches the source may replace host history.
-            if rot_assets::verify_project_prefab(
-                project_directory(&self.path),
-                &file.source,
-                &id,
-                &file.bytes,
-            )
-            .is_err()
+        for (id, result) in resolved {
+            let source = self.prefab_files[id].source.clone();
+            let resolved = match result {
+                Ok(resolved) => resolved,
+                Err(error) => {
+                    failed = true;
+                    let detail = format!("{source}\n{error}");
+                    self.report_prefab_result(Text::PrefabRefresh, Err::<(), _>(detail));
+                    continue;
+                }
+            };
+            if self
+                .session
+                .scene()
+                .prefabs
+                .values()
+                .all(|instance| instance.asset != id || instance.source_hash == resolved.hash)
             {
                 continue;
             }
-            let result = PrefabSource::read_json(&file.bytes).and_then(|source| {
-                self.session
-                    .refresh_prefab(self.session.revision(), &id, &file.hash, &source)
-            });
+            // A watcher scan begun before a save can arrive after it. Only a
+            // snapshot that still matches every file it read, inner prefabs
+            // included, may replace host history.
+            if resolved.files.iter().any(|file| {
+                let file = &self.prefab_files[file];
+                rot_assets::verify_project_prefab(
+                    project_directory(&self.path),
+                    &file.source,
+                    &file.id,
+                    &file.bytes,
+                )
+                .is_err()
+            }) {
+                continue;
+            }
+            let result = self.session.refresh_prefab(
+                self.session.revision(),
+                id,
+                &resolved.hash,
+                &resolved.source,
+            );
             if let Err(error) = result {
                 failed = true;
-                let detail = format!("{}\n{error}", file.source);
+                let detail = format!("{source}\n{error}");
                 self.report_prefab_result(Text::PrefabRefresh, Err::<(), _>(detail));
+            } else {
+                self.warn_prefabs(&resolved.warnings);
             }
         }
         if revision != self.session.revision() {
@@ -297,6 +347,9 @@ impl ComponentWorkspace {
         object: &str,
         path: Option<&str>,
     ) -> Result<String, SceneError> {
+        if self.prefab_stage.is_some() {
+            return Err(invalid(Text::PrefabFinishStage.plain()));
+        }
         let source = PrefabSource::from_selection(self.session.scene(), object)?;
         let path = path.map_or_else(
             || {
@@ -328,12 +381,13 @@ impl ComponentWorkspace {
             str::to_owned,
         );
         let id = unique_id("prefab");
+        let library = self.prefab_library();
         let root = project_directory(&self.path);
         let files = &self.prefab_files;
         let mut published = None;
         let revision = self.session.revision();
         self.session
-            .link_prefab(revision, id.clone(), path, &source, |edit| {
+            .link_prefab_with(revision, id.clone(), path, &source, &library, |edit| {
                 published = Some(publish(root, files, edit)?);
                 Ok(())
             })?;
@@ -353,24 +407,27 @@ impl ComponentWorkspace {
         transform: Transform,
         parent: Option<String>,
     ) -> Result<String, SceneError> {
-        if self.prefab_stage.is_some() {
-            return Err(invalid("Nested prefabs are unavailable."));
+        if !self.prefab_files.contains_key(asset) {
+            return Err(invalid("The prefab source is unavailable."));
         }
-        let file = self
-            .prefab_files
-            .get(asset)
-            .ok_or_else(|| invalid("The prefab source is unavailable."))?;
-        let source = PrefabSource::read_json(&file.bytes)?;
+        let library = self.prefab_library();
+        // In Prefab Mode the new instance goes inside the open prefab.
+        if let Some(stage) = &self.prefab_stage {
+            library.check_nesting(&stage.file.id, asset)?;
+        }
+        let parent = parent.or_else(|| self.session.prefab_root().map(str::to_owned));
+        let resolved = library.resolve(asset)?;
         let id = id.map_or_else(|| unique_id("instance"), str::to_owned);
         self.session.place_prefab(
             self.session.revision(),
             asset.to_owned(),
-            file.hash.clone(),
-            &source,
+            resolved.hash,
+            &resolved.source,
             &id,
             transform,
             parent,
         )?;
+        self.warn_prefabs(&resolved.warnings);
         self.select(Some(id.clone()));
         self.refresh();
         Ok(id)
@@ -395,8 +452,17 @@ impl ComponentWorkspace {
             .get(&link.asset)
             .ok_or_else(|| invalid("The prefab source is unavailable."))?
             .clone();
+        if apply && self.prefab_stage.is_some() {
+            return Err(invalid(
+                Text::PrefabApplyInStage
+                    .plain()
+                    .replace("{name}", prefab_name(&file.source)),
+            ));
+        }
+        let library = self.prefab_library();
+        let resolved = library.resolve(&link.asset)?;
         if expected_source_hash
-            .is_some_and(|expected| expected != link.source_hash || expected != file.hash)
+            .is_some_and(|expected| expected != link.source_hash || expected != resolved.hash)
         {
             return Err(SceneError::Conflict);
         }
@@ -415,13 +481,12 @@ impl ComponentWorkspace {
             let root = project_directory(&self.path);
             let files = &self.prefab_files;
             let mut published = None;
-            self.session.apply_prefab_override(
+            self.session.apply_prefab_override_with(
                 revision,
-                &instance,
-                object,
-                property,
+                (&instance, object, property),
                 file.bytes,
                 file.source,
+                &library,
                 |edit| {
                     published = Some(publish(root, files, edit)?);
                     Ok(())
@@ -431,9 +496,13 @@ impl ComponentWorkspace {
                 self.accept_prefab_edit(edit);
             }
         } else {
-            let source = PrefabSource::read_json(&file.bytes)?;
             self.session.revert_prefab_override(
-                revision, &instance, object, property, &source, &file.hash,
+                revision,
+                &instance,
+                object,
+                property,
+                &resolved.source,
+                &resolved.hash,
             )?;
         }
         self.refresh();
@@ -571,12 +640,7 @@ impl ComponentWorkspace {
             return;
         }
         if let Some(file) = file {
-            ui.label(
-                Path::new(&file.source)
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or(&file.source),
-            );
+            ui.label(prefab_name(&file.source));
             if ui
                 .add_enabled(
                     !blocked && self.can_open_prefab_stage(),
@@ -608,12 +672,22 @@ impl ComponentWorkspace {
                     .map(|id| ("Tint", PrefabProperty::Tint(id.clone())))
             }));
         let can_edit = self.inspector_scrub.is_none() && !self.runtime.in_play_mode();
+        let in_stage = self.prefab_stage.is_some();
+        let apply_blocked = file.map_or_else(String::new, |file| {
+            Text::PrefabApplyInStage
+                .plain()
+                .replace("{name}", prefab_name(&file.source))
+        });
         let mut action = None;
         for (label, property) in fields {
             ui.horizontal_wrapped(|ui| {
                 ui.label(label);
                 if ui
-                    .add_enabled(can_edit, egui::Button::new(format!("Apply {label}")))
+                    .add_enabled(
+                        can_edit && !in_stage,
+                        egui::Button::new(format!("Apply {label}")),
+                    )
+                    .on_disabled_hover_text(if in_stage { &apply_blocked } else { "" })
                     .clicked()
                 {
                     action = Some((property.clone(), true));
@@ -650,9 +724,10 @@ impl ComponentWorkspace {
                 if local {
                     if ui
                         .add_enabled(
-                            can_edit,
+                            can_edit && !in_stage,
                             egui::Button::new(Text::PrefabApplyToSource.plain()),
                         )
+                        .on_disabled_hover_text(if in_stage { &apply_blocked } else { "" })
                         .clicked()
                     {
                         action = Some((PrefabProperty::Material(renderer.id.clone()), true));

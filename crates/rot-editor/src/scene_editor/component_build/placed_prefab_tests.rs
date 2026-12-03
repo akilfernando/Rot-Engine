@@ -190,3 +190,83 @@ fn changed_prefab_invalidates_each_scene_cook_and_preserves_saved_scene_files() 
     );
     assert!(!refusing.exists());
 }
+
+/// A house prefab holds a door prefab. The door changes on disk after the
+/// scene was saved; the built scene has the current door inside the house.
+#[test]
+fn a_built_scene_contains_the_current_inner_prefab() {
+    use crate::scene_editor::script_prefab_assets::tests::{grown_panels, nested_prefabs};
+    let temporary_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&temporary_root).unwrap();
+    let folder = tempfile::Builder::new()
+        .prefix("nested-prefab-build-")
+        .tempdir_in(temporary_root.canonicalize().unwrap())
+        .unwrap();
+    let root = folder.path().join("Project");
+    fs::create_dir(&root).unwrap();
+    // The scene is saved with the house as it was; then the door grows.
+    let (hash, house) = nested_prefabs(&root);
+    let mut session = ComponentSession::new(
+        ComponentScene::from_legacy(&Session::new(Scene::empty("street")).unwrap()).unwrap(),
+    )
+    .unwrap();
+    session
+        .place_prefab(
+            0,
+            "house".into(),
+            hash,
+            &house,
+            "home",
+            Transform::default(),
+            None,
+        )
+        .unwrap();
+    assert_eq!(grown_panels(session.scene()), 0);
+    session.save(root.join("street.scene.json")).unwrap();
+    ProjectDirectory::capture(&root)
+        .unwrap()
+        .edit_build_scenes(vec![("street.scene.json".into(), "street".into())])
+        .unwrap();
+
+    let assets = AssetStore::open(&root).unwrap();
+    let active = ComponentSession::open(root.join("street.scene.json")).unwrap();
+    let project = ProjectDirectory::capture(&root).unwrap();
+    let observed = project.observe().unwrap();
+    let scenes = observed.explicit_build_scenes().unwrap();
+    let saved = observed.load_startup().unwrap();
+    let request = BuildUi {
+        startup: Some(StartupSelection::Ready(Ok(Box::new(BuildStartup {
+            observed,
+            saved: Some(Box::new(saved)),
+            transition: None,
+            scenes,
+        })))),
+        ..Default::default()
+    }
+    .capture_project_request(&active, Some(&assets))
+    .unwrap();
+    let player = folder.path().join(PLAYER);
+    fs::write(&player, b"test player").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&player, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let output = folder.path().join("Build");
+    request
+        .publish(&output, &player, &AtomicBool::new(false))
+        .unwrap();
+    let resources = rot_app::ResourceRoot::new(&output).unwrap();
+    let built = CreationManifest::load(&resources)
+        .unwrap()
+        .load_runtime_scene(&resources)
+        .unwrap();
+    let scene = built.scene();
+    assert!(scene.prefabs.is_empty());
+    assert_eq!(scene.objects.len(), 3, "house, door and panel");
+    assert_eq!(
+        grown_panels(scene),
+        1,
+        "the built house holds the current door"
+    );
+}

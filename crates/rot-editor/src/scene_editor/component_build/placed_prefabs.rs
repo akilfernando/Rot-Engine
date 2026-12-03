@@ -1,11 +1,18 @@
 use super::{BuildFailure, BuildFailureKind, BuildRequest};
 use rot_assets::{AssetStore, PrefabFile};
-use rot_scene::component_scene::{ComponentScene, PrefabSource, SavedComponentPin};
+use rot_scene::component_scene::{
+    ComponentScene, PrefabLibrary, ResolvedPrefab, SavedComponentPin,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+/// Linked prefabs resolved for one scene, with every file they read pinned:
+/// a prefab's inner prefabs are part of what the build cooks.
 #[derive(Default)]
-pub(super) struct PlacedPrefabs(BTreeMap<String, (PrefabFile, PrefabSource)>);
+pub(super) struct PlacedPrefabs {
+    sources: BTreeMap<String, ResolvedPrefab>,
+    files: BTreeMap<String, PrefabFile>,
+}
 
 impl PlacedPrefabs {
     pub(super) fn capture(
@@ -25,24 +32,32 @@ impl PlacedPrefabs {
             BuildFailureKind::AssetUnavailable.detail("Linked prefabs need the project Assets.")
         })?;
         let (files, _) = store.read_existing_project_prefabs();
-        let mut files: BTreeMap<_, _> = files
+        let files: BTreeMap<_, _> = files
             .into_iter()
             .map(|file| (file.id.clone(), file))
             .collect();
-        ids.into_iter()
-            .map(|id| {
-                let file = files.remove(id).ok_or_else(|| {
-                    BuildFailureKind::AssetUnavailable
-                        .detail(format!("Prefab asset {id:?} is unavailable."))
-                })?;
-                let prefab = PrefabSource::read_json(&file.bytes).map_err(|error| {
-                    BuildFailureKind::AssetUnavailable
-                        .detail(format!("Prefab {}: {error}", file.source))
-                })?;
-                Ok((id.clone(), (file, prefab)))
-            })
-            .collect::<Result<_, _>>()
-            .map(Self)
+        let mut library = PrefabLibrary::default();
+        for file in files.values() {
+            library.insert(file.id.clone(), file.source.clone(), file.bytes.clone());
+        }
+        let mut placed = Self::default();
+        for (id, resolved) in library.resolve_many(ids.into_iter().map(String::as_str)) {
+            let file = files.get(id).ok_or_else(|| {
+                BuildFailureKind::AssetUnavailable
+                    .detail(format!("Prefab asset {id:?} is unavailable."))
+            })?;
+            let resolved = resolved.map_err(|error| {
+                BuildFailureKind::AssetUnavailable
+                    .detail(format!("Prefab {}: {error}", file.source))
+            })?;
+            for read in &resolved.files {
+                placed
+                    .files
+                    .insert(read.clone(), files[read.as_str()].clone());
+            }
+            placed.sources.insert(id.to_owned(), resolved);
+        }
+        Ok(placed)
     }
 
     pub(super) fn materialize(
@@ -51,9 +66,9 @@ impl PlacedPrefabs {
     ) -> Result<ComponentScene, BuildFailure> {
         source
             .materialize_prefabs(|id| {
-                self.0
+                self.sources
                     .get(id)
-                    .map(|(file, prefab)| (file.hash.as_str(), prefab))
+                    .map(|resolved| (resolved.hash.as_str(), &resolved.source))
             })
             .map_err(|error| {
                 BuildFailureKind::AssetUnavailable
@@ -62,7 +77,7 @@ impl PlacedPrefabs {
     }
 
     pub(super) fn files(&self) -> impl Iterator<Item = &PrefabFile> {
-        self.0.values().map(|(file, _)| file)
+        self.files.values()
     }
 }
 

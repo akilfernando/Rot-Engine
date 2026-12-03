@@ -921,7 +921,9 @@ impl ComponentWorkspace {
                         "changed":host_revision != self.host_session().revision()}),
                     );
                 }
-                _ if self.prefab_stage.is_some() => {
+                // Inside Prefab Mode an inner prefab can be placed, reverted
+                // and unpacked; Apply is refused with its own message.
+                "save" if self.prefab_stage.is_some() => {
                     return Err((
                         "prefab_stage_active",
                         Text::PrefabFinishStage.plain().into(),
@@ -1610,12 +1612,25 @@ impl ComponentWorkspace {
         if prefab_offset > self.prefab_files.len() {
             return Err(invalid());
         }
-        result["prefabs"] = json!(self
+        // The hash a linked instance records: a prefab with prefabs inside
+        // combines its file's hash with theirs.
+        let page: Vec<_> = self
             .prefab_files
             .values()
             .skip(prefab_offset)
             .take(16)
-            .map(|file| json!({"id":file.id,"source":file.source,"hash":file.hash}))
+            .collect();
+        let resolved = self
+            .prefab_library()
+            .resolve_many(page.iter().map(|file| file.id.as_str()));
+        result["prefabs"] = json!(page
+            .iter()
+            .map(|file| {
+                let hash = resolved[file.id.as_str()]
+                    .as_ref()
+                    .map_or(&file.hash, |resolved| &resolved.hash);
+                json!({"id":file.id,"source":file.source,"hash":hash})
+            })
             .collect::<Vec<_>>());
         result["prefab_count"] = json!(self.prefab_files.len());
         result["prefab_next_offset"] = json!((prefab_offset + 16 < self.prefab_files.len())

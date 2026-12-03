@@ -36,6 +36,9 @@ pub use prefab::{
     PrefabFields, PrefabInstance, PrefabPart, PrefabProperty, PrefabSource, RuntimePrefab,
     RuntimePrefabInstance,
 };
+#[path = "component_prefab_nesting.rs"]
+mod prefab_nesting;
+pub use prefab_nesting::{PrefabLibrary, ResolvedPrefab, MAX_PREFAB_NESTING};
 
 pub const FORMAT_VERSION: u32 = 23;
 

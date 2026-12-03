@@ -407,6 +407,11 @@ pub struct RuntimePrefabInstance {
 
 impl RuntimePrefab {
     pub fn new(asset: &str, mut scene: ComponentScene) -> Result<Self, SceneError> {
+        if !scene.prefabs.is_empty() {
+            return Err(invalid(format!(
+                "Resolve the prefabs inside {asset} before baking it."
+            )));
+        }
         let keys: BTreeMap<_, _> = std::mem::take(&mut scene.script_files)
             .into_iter()
             .map(|(id, file)| {
@@ -444,6 +449,9 @@ impl RuntimePrefab {
     }
 
     pub(super) fn validate(&self) -> Result<(), SceneError> {
+        if !self.0.prefabs.is_empty() {
+            return Err(invalid("A runtime prefab cannot link other prefabs."));
+        }
         PrefabSource::from_shared_document(Arc::clone(&self.0)).map(|_| ())
     }
 
@@ -557,6 +565,9 @@ impl PrefabSource {
     ) -> Result<Materialization, SceneError> {
         if instance.source_root != self.root {
             return Err(invalid("The prefab source root ID changed."));
+        }
+        if !self.scene.prefabs.is_empty() {
+            return Err(invalid("Resolve the prefabs inside this prefab first."));
         }
         let object_ids: HashSet<_> = self
             .scene
@@ -908,6 +919,16 @@ impl PrefabSource {
             .iter()
             .position(|object| object.id == root)
             .ok_or_else(|| SceneError::Invalid("Choose an object to save as a prefab.".into()))?;
+        if let Some((_, link)) = scene
+            .prefabs
+            .iter()
+            .find(|(_, link)| link.parts.values().any(|part| part.object == root))
+        {
+            return Err(SceneError::Invalid(format!(
+                "{} belongs to an instance of {}. Unpack it to save it as a new prefab; Prefab Variants are not available.",
+                scene.objects[root_index].name, link.asset
+            )));
+        }
         let mut included = vec![false; scene.objects.len()];
         for index in hierarchy.order {
             included[index] = index == root_index
@@ -929,6 +950,29 @@ impl PrefabSource {
 
         let mut materials = BTreeMap::new();
         let mut sources = BTreeMap::new();
+        // Whole inner instances keep their links inside the new prefab.
+        let ids: HashSet<_> = objects.iter().map(|object| object.id.as_str()).collect();
+        let prefabs: BTreeMap<_, _> = scene
+            .prefabs
+            .iter()
+            .filter(|(root, _)| ids.contains(root.as_str()))
+            .map(|(root, link)| (root.clone(), link.clone()))
+            .collect();
+        for link in prefabs.values() {
+            for id in link.materials.values() {
+                let material = scene
+                    .materials
+                    .get(id)
+                    .ok_or_else(|| SceneError::Invalid(format!("Missing prefab material {id}.")))?;
+                materials.insert(id.clone(), material.clone());
+            }
+            for id in link.sources.values() {
+                let source = scene.sources.get(id).ok_or_else(|| {
+                    SceneError::Invalid(format!("Missing prefab script source {id}."))
+                })?;
+                sources.insert(id.clone(), source.clone());
+            }
+        }
         for component in objects.iter().flat_map(|object| &object.components) {
             match &component.kind {
                 Component::MeshRenderer {
@@ -961,7 +1005,7 @@ impl PrefabSource {
         Self::from_document(ComponentScene {
             id: root.to_owned(),
             objects,
-            prefabs: BTreeMap::new(),
+            prefabs,
             runtime_prefabs: BTreeMap::new(),
             materials,
             display: Default::default(),
@@ -995,9 +1039,18 @@ impl PrefabSource {
         (self.scene, self.root)
     }
 
+    /// The flat source: the links of an accepted document whose inner
+    /// instances are already current. Their objects stay as plain objects.
+    pub(super) fn without_links(mut self) -> Self {
+        if !self.scene.prefabs.is_empty() {
+            Arc::make_mut(&mut self.scene).prefabs.clear();
+        }
+        self
+    }
+
     pub(super) fn validate_document(scene: &ComponentScene) -> Result<&str, SceneError> {
-        if !scene.prefabs.is_empty() || !scene.runtime_prefabs.is_empty() {
-            return Err(invalid("Nested prefabs are unavailable."));
+        if !scene.runtime_prefabs.is_empty() {
+            return Err(invalid("Runtime prefabs do not belong to a prefab."));
         }
         if scene.display != Default::default()
             || scene.background.is_some()
@@ -1028,6 +1081,12 @@ impl PrefabSource {
             })?
             .id
             .as_str();
+        if let Some(link) = scene.prefabs.get(root) {
+            return Err(invalid(format!(
+                "The prefab root is an instance of {}. Prefab Variants are not available.",
+                link.asset
+            )));
+        }
         let ids: HashSet<_> = scene
             .objects
             .iter()
