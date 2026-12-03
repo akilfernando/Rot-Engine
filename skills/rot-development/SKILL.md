@@ -11,9 +11,9 @@ This skill is a pointer. The way of working is in the repository:
 3. Take the first open package in your lane in `docs/BACKLOG.md` and follow
    its brief in `docs/briefs/`. Do not start a package that has no brief.
 
-When the user requests persistent goal tracking, use Astra's acceptance
-criteria to set one active goal for the authorized scope. Track each Sol
-implementation through coordinator review and integration. Keep the goal
+When the user requests persistent goal tracking, use the brief's acceptance
+criteria to set one active goal for the authorized scope. Follow the
+repository playbook for model selection, review and integration. Keep the goal
 active across completed slices and hosted checks, and honor the user's run
 limit by finishing the work already in progress before stopping. If the
 limit is a percentage of account usage, read the usage meter before
