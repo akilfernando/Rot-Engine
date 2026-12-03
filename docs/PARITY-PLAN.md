@@ -50,6 +50,14 @@ and Vulkan probes, measured a focused release build and exercised the
 editor, native MCP and a relocated Linux build. The levels are the
 reviewer's judgement. The user completed the Phase 4 physical walkthrough.
 
+On 2026-12-03 an agent re-rated five rows under the user-approved
+[audit follow-up](decisions/2026-12-03-audit-follow-up.md) (`R-RECORDS`):
+Extensibility, Networking and the former combined row, now split into 2D,
+Visual scripting and Localization. Each re-rated row names its creator job,
+sample, tests and what is **not verified**. Those levels are the agent's,
+from the source at `87bbf1db`, and await the next review. Other rows are
+unchanged.
+
 Levels: **0** absent. **1** prototype: works on one narrow path. **2**
 usable: the common job can be done, with clear gaps. **3** solid: what most
 small projects need. **4** parity for the common jobs.
@@ -67,7 +75,7 @@ small projects need. **4** parity for the common jobs.
 | Shaders | 1 | Author moving base colors in a typed Material Graph, or use WGSL for screen color, base color, emission, roughness, metallic and shading normals. Material functions can read every material map, animate with Play time expose four named parameters and read two textures of their own. Native and MCP edits share Undo and ship in standalone builds | Texture nodes and more outputs in the graph and per-camera shader settings | 5B |
 | Lighting and shadows | 2 | One sun with four shadow cascades, up to 1,024 point and spot lights, a 16-tile local shadow atlas, procedural or HDRI sky with image-based lighting and local specular probes baked from scene geometry | Diffuse light probes and baked lightmaps, area lights, soft shadow options | 5B |
 | Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog | Per-camera or volume settings; depth of field, motion blur, TAA, auto exposure | 5B |
-| Rendering at scale | 2 | Instancing, frustum culling, 50,000 instanced objects in about 5 ms offscreen | Occlusion by meshes other than large cubes, streaming | 5A |
+| Rendering at scale | 2 | Instancing, frustum culling, mesh LOD, occlusion by opaque cube walls. In the native editor the stock 50,000-object scene met 16.67 ms whole-frame work at p95 and the mixed one did not ([section 5](#5-performance-budgets)) | Occlusion by meshes other than large cubes, streaming, an attributed mixed-scene tail | 5A |
 | Scripting | 2 | Lua modules with live reload, repeatable random numbers, time, lifecycle and physics callbacks, coroutines, events, prefab spawning, object references, tags, declared Inspector fields including lists of text, and a [Lua reference](LUA-API.md) | Lists of numbers and references, and nested Inspector fields | Future scripting work |
 | Physics | 2 | Rigid bodies, primitive/mesh colliders, character controller, sensors, five joint types, hinge and slider motors, ray/shape casts, contact data and outlines. Layer names, collision matrix and query masks work in authoring, MCP, Play and Build | Ragdolls and vehicles | 5A, 5B |
 | Animation | 2 | Skinned clips, state machines, crossfades, 1D blend trees, events and masked override layers authored in the Inspector or through MCP. Runner Wave combines an independently timed gesture with locomotion | Additive layers, 2D trees, root motion, IK and retargeting | 5B |
@@ -85,12 +93,15 @@ small projects need. **4** parity for the common jobs.
 | Profiling and debugging | 2 | On Linux the Profiler records CPU, GPU, memory and Lua callback self time with source and owner lookup. Frame Debugger inspects Scene and Game draws. Lua supports breakpoints, locals and stepping | Standalone player capture, profile export and physical Windows verification | 5A |
 | AI workflow | 3 | Linux local discovery, approval, 34 advertised tools, shared Undo, screenshots, Play Checks, component and Lua references | Physical Windows proof of the transport | 5A |
 | Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Coverage for later phases | Ongoing |
-| Extensibility | 0 | Lua files in a project's `Editor/` folder add Tools commands that edit the scene as one Undo step; a command can declare arguments, asked for in a dialog, and buttons shown in the Inspector of objects with a named Script. A script can also declare a panel: the dockable Script Panels pane shows its fields, buttons and the lines it reports, with rows that select objects. A script can declare a keyboard shortcut, shown in Tools, the palette and Preferences. Asset packages: a folder of Assets exports to one file and imports into another project with its references intact (Linux) | Custom-drawn panels and inspectors, a package registry, MCP access to scripts | 5B |
-| Networking | 0 | Lua hosts or joins a TCP session, learns of peers and sends named messages; the player and editor Play own the driver. A Net Sync component replicates an object's transform from the game that controls it, smoothed elsewhere, without a script; a Dynamic body is simulated by its controller and follows as a kinematic body elsewhere, keeping its velocity on handover. `host.net.spawn` creates a prefab in every game, late joiners included, and only its controller or the host removes it. The controller of a Net Sync object sets small named values that every game reads, late joiners included. A host can announce itself and other copies search the local network for it. A two-window sample moves a capsule each | UDP gameplay traffic, encryption, prediction, proof on two machines | 5B, 6 |
-| 2D, visual scripting, localization | 0 | Localization: edit the project string table in Project Settings or through MCP. Canvas Text resolves its key at runtime and the built player remembers the chosen language. Visual scripting: a `.vscript` file of events and actions runs as a script with editable event/action lists, tagged-object iteration, and guarded source edits through MCP. 2D: sprite sheets, frame animation and a sorting order. 2D: a Tilemap is painted from a tile palette in the Scene view or through MCP, draws as one mesh and collides. 2D: a Sprite Renderer draws a texture unlit and blended in the object's XY plane, layered by depth, under an orthographic camera | A node canvas, general loops and math; sorting layers, rule tiles and tilemap layers; plurals and fonts for other scripts | 5B, 6 |
+| Extensibility | 2 | *Job: add a project command, Inspector button or panel that edits the scene, and share assets between projects.* Lua files in a project's `Editor/` folder add Tools commands that edit the scene as one Undo step; a command can declare arguments, asked for in a dialog, and buttons shown in the Inspector of objects with a named Script. A script can also declare a panel: the dockable Script Panels pane shows its fields, buttons and the lines it reports, with rows that select objects. A script can declare a keyboard shortcut, shown in Tools, the palette and Preferences. Asset packages: a folder of Assets exports to one file and imports into another project with its references intact (Linux). Sample: [Rot Yard](../examples/rot-yard/README.md) `Editor/` (Scatter Copies, Sliding Gate buttons). Tests: `the_sample_scatter_copies_places_twenty_copies_in_one_step`, `a_folder_round_trips_into_another_project_with_its_ids` | Custom-drawn panels and inspectors, a package registry, MCP access to scripts. **Not verified:** dialogs, panels and shortcuts by hand (injected events only); the package dialogs were not driven | 5B |
+| Networking | 1 | *Job: players on two computers see each other move, spawn objects and share a score.* Lua hosts or joins a TCP session, learns of peers and sends named messages; the player and editor Play own the driver. A Net Sync component, set in the Inspector or through `scene_components_edit`, replicates an object's transform from the game that controls it, smoothed elsewhere, without a script; a Dynamic body is simulated by its controller and follows as a kinematic body elsewhere, keeping its velocity on handover. `host.net.spawn` creates a prefab in every game, late joiners included, and only its controller or the host removes it. The controller of a Net Sync object sets small named values that every game reads, late joiners included. A host can announce itself and other copies search the local network for it. Sample: `examples/content/net-session`. Test: `two_players_host_join_and_see_each_others_capsule_follow` runs three games over loopback with a late joiner, thrown balls and scores. Two release builds connected on one machine in headless compositors (`P5B-63`). Level 1 until a session runs between two machines | UDP gameplay traffic, encryption, prediction, status UI. **Not verified:** two machines, discovery beyond loopback, editor Play with a live peer, the sample by hand | 5B, 6 |
+| 2D | 2 | *Job: build a small 2D platformer.* A Sprite Renderer draws a texture unlit and blended in the object's XY plane under an orthographic camera, with sheets, frame animation and a sorting order. A Tilemap is painted from a Tile Palette in the Scene view, one Undo per stroke, or through `paint_tiles` in MCP; it draws as one mesh and its painted cells collide. Physics on frozen axes, a 2D Scene view and Create → 2D items. Samples: `examples/content/platformer-2d` (a tilemap level) and `examples/content/sprites`. Tests: `platformer_2d_sample_lands_runs_jumps_onto_a_platform_and_takes_a_coin`, `a_stroke_is_one_undo_entry_written_on_release_and_escape_cancels_it`, `mcp_paints_cells_and_fills_as_one_guarded_edit_and_pages_rows`, `a_body_lands_on_a_painted_row_and_falls_through_an_erased_gap`, GPU `tilemap_cells_probe` | Sorting layers, rule and animated tiles, tilemap layers, tiles set from Lua, an edit-mode animation preview. **Not verified:** tile strokes by hand (in-process tests only), a built 2D game, the Create → 2D items clicked natively | 5B, 6 |
+| Visual scripting | 2 | *Job: give objects behaviour without writing Lua.* A `.vscript` file of events and actions (move, rotate, set and add variables, if, wait, spawn, destroy, emit, play sound, load scene, for each tagged object) compiles to Lua and runs as a Script. The Visual Script editor edits its event and action lists; MCP reads and replaces its source under scene and asset guards. Samples: `examples/content/visual-script`, [Shutter Puzzle](../examples/content/shutter-puzzle/README.md). Tests: `visual_script_sample_opens_the_gate_and_turns_the_fan`, `shutter_puzzle_sensor_lifts_the_three_shutters_in_order`. Shutter Puzzle matched in Play and a relocated build after an MCP edit; a real `claude -p` client authored a script (`P5B-60`) | A node canvas, general loops, math, drag to reorder, breakpoints. **Not verified:** typing in the editor by hand (in-process tests only) | 5B, 6 |
+| Localization | 2 | *Job: translate a game's UI text and let the player choose a language.* The project string table `strings.csv` is edited in Project Settings or through `project_localization_inspect` and `project_localization_edit`, with shared Undo. Canvas Text resolves its key at runtime and the built player remembers the chosen language. Sample: `examples/content/localization`. Tests: `localization_sample_switches_its_menu_between_two_languages`, `localization_mcp_shares_history_and_checks_exact_strings_bytes`. A real Codex client edited a cell, and a relocated Linux player kept French across a relaunch in a private compositor (`P5B-73`) | Plurals, fonts for non-Latin scripts, edit-mode preview, a separate default-language setting. **Not verified:** a physical walkthrough; the Game view language toggle ignored injected clicks | 5B |
 
-Of 32 areas, 0 are at level 4, 1 at level 3, 25 at level 2, 3 at level 1
-and 3 at level 0.
+Of 34 areas, 0 are at level 4, 1 at level 3, 29 at level 2, 4 at level 1
+and 0 at level 0. Before the 2026-12-03 re-rating, 32 areas counted 1, 25,
+3 and 3 at levels 3, 2, 1 and 0.
 
 The **Missing** column was checked against the code on 2026-12-02 by an
 agent and corrected in eleven rows where it named things that exist: the
@@ -112,7 +123,7 @@ sufficient state in [DIRECTION](DIRECTION.md) (level 2), then the next.
 Refinements of usable areas wait in the Inbox for a later pass.
 
 1. Localization: string tables, a language setting, localized Canvas text. Runtime string lookup landed in `P5B-52` and project CSV files in `P5B-64`. `P5B-73` adds authoring those files by hand and through MCP.
-2. 2D: sprites with sorting, an orthographic 2D workflow, 2D colliders. Done to the first step in `P5B-53` (the Sprite Renderer); sheets, animation and sorting order in `P5B-65`; a 2D physics workflow on frozen axes in `P5B-71`; sorting layers and tilemaps wait for a later pass.
+2. 2D: sprites with sorting, an orthographic 2D workflow, 2D colliders. Done to the first step in `P5B-53` (the Sprite Renderer); sheets, animation and sorting order in `P5B-65`; a 2D physics workflow on frozen axes in `P5B-71`; tilemaps in `P5B-79`; sorting layers wait for a later pass.
 3. Timeline: activation, audio and camera tracks. Done in `P5B-67`, which also lets the runtime switch objects on and off without Lua modules.
 4. Navigation: an edit-time bake with an overlay, ground under roofs. The Play overlay is done in `P5B-56` and the edit-time outline in `P5B-69`; ground under roofs needs a multi-level grid.
 5. Terrain: sculpting and texture layers in the editor. Sculpting is done in `P5B-57` and painted texture layers in `P5B-66`.
@@ -120,6 +131,14 @@ Refinements of usable areas wait in the Inbox for a later pass.
 7. Shaders: textures in material shaders. Done to the first step in `P5B-55` (the Base Color texture); every map and named parameters in `P5B-70`.
 8. Networking: a first replicated session on one machine. Done to the first step in `P5B-63` (host, join, messages) `P5B-72` (Net Sync) `P5B-82` (spawns), `P5B-84` (values) `P5B-90` (discovery) and `P5B-91` (Dynamic bodies).
 9. Visual scripting. Files run in `P5B-60`; the list editor in `P5B-62`.
+
+Every item above has its foundation, delivered in Phase 5B. On the
+2026-12-03 scorecard Networking stays at level 1 until a session is shown
+between two machines. Terrain and Shaders keep the reviewer's level 1 and
+are due a review against this queue. The other items are at level 2. Their remaining
+depth, such as a node canvas, a full 2D toolset and production networking,
+stays in the Phase 6 list and the Inbox. The user's phase order is
+unchanged.
 
 The user clarified on 2026-12-02 that a localization foundation is sufficient
 for now. P5B-73 provides shared authoring. Further language features wait for a later pass.
@@ -205,6 +224,9 @@ holds 60 fps; a creator finds a slow script with the profiler.
 **Phase 6 — High end and reach.** Ray tracing, virtualized geometry, large
 streamed worlds, networking, macOS, consoles, mobile, web, XR, a 2D toolset,
 visual scripting, an asset store. Scoped when Phase 5 is in sight.
+Since 2026-12-02 the breadth-first queue has delivered first foundations
+for networking, 2D and visual scripting in Phase 5B. Phase 6 keeps their
+depth.
 
 Every gap in section 2 has a home in a package, a phase list above, or
 section 6. When a review finds a gap with no home, it adds one.
@@ -318,7 +340,7 @@ engines.
 | Editor UI frame, 5,000 objects, without 3D | 4 ms at p95 | 0.49 to 1.35 ms with docked panels. Active scrubbing across 5,000 objects measured 1.462–1.484 ms p95 (`U-04`, 2026-11-29) |
 | Scene view, 5,000 objects, 1 M triangles, 1080p | 60 fps | 190 to 218 fps on the desktop (`C-EXIT`); offscreen 1.45 ms p50, 1.90 ms p95 (`L-3B-EXIT`) |
 | Lit interior, gallery scene, 1080p, 4× MSAA | 60 fps | 3.32 ms p50, 3.87 ms p95 offscreen (2026-11-27) |
-| Scene view, 50,000 instanced objects | 60 fps | 90.4–99.0 fps in the [native editor benchmark](decisions/2026-11-30-native-editor-benchmark.md), with 15.1 ms whole-frame work p95 (`P5A-23`) |
+| Scene view, 50,000 instanced objects | 60 fps; 16.67 ms whole-frame work at p95 | [Native editor benchmark](decisions/2026-11-30-native-editor-benchmark.md), three 30 s runs each (`P5A-23`, 2026-11-30). Stock scene, 600,000 triangles: 90.4–99.0 fps presented, whole-frame work p95 15.07 ms (15.57 ms counting unpaired frames as slow), within target. Mixed scene, 3.7 M base triangles with LODs and an imported mesh: 60.3–64.9 fps, p95 20.37 ms (20.76 ms), **over** target. `rot-render --write-scene PATH --objects 50000` writes the stock scene; the mixed fixture and the frame observer are not in the repository. The mixed tail is not yet attributed |
 | Changed asset file to visible | 1 s | 507 ms, one fixture |
 | Import a 50 MB model | 3 s, editor responsive | 251 to 314 ms (`C-EXIT`) |
 | Build a small project | 10 s | Folder 1.3 ms, archive 232 ms (`C-09`) |
@@ -354,7 +376,26 @@ Out of the first five phases unless the user says otherwise: a 2D toolset,
 visual scripting, multiplayer, consoles, mobile, XR, web export, an asset
 store and collaborative editing. They are listed under Phase 6.
 
+*Annotated 2026-12-03 (agent, `R-RECORDS`).* The list above is the
+2026-11-17 scope. After the user reaffirmed breadth first on 2026-12-02,
+Phase 5B shipped first foundations for three of these items. They are a
+2D sprite, tilemap and frozen-axis physics workflow, list-based visual
+scripts and a TCP session with Net Sync on one machine. Section 2 rates
+them. A full 2D toolset, a node canvas and production multiplayer remain
+Phase 6 work.
+
 ## 7. Changing this plan
+
+**Planning authority.** This plan and [BACKLOG](BACKLOG.md) choose the
+work ([decision, 2026-11-17](decisions/2026-11-17-parity-plan-and-working-framework.md)).
+[ROADMAP](ROADMAP.md) and the milestone sections of
+[DIRECTION](DIRECTION.md) are history. The
+[2026-12-03 audit decisions](decisions/2026-12-03-audit-follow-up.md) hold
+for recovery, building on [0039](decisions/0039-pending-recovery-repair.md),
+and keep [browser pairing](decisions/2026-11-15-browser-project-pairing.md)
+deferred. They keep native MCP as the desktop route under
+[Trust AI apps once](decisions/2026-11-17-trust-ai-apps-once.md) and
+[independent sessions](decisions/2026-11-30-independent-ai-sessions.md).
 
 The user sets the order of phases. Agents propose changes as one line under
 **Inbox** in BACKLOG with the reason.
