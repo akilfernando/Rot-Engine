@@ -262,6 +262,8 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.set_owner(object, peer)` | Host only. Stages handing a scene object with **Net Sync**, or an object from `host.net.spawn`, to a peer in the session, or back to the host with `1`. That game then sends its position and rotation. |
 | `host.net.owner(object)` | Returns the peer that owns a Net Sync object while hosting or connected, else `nil`. The host owns every one until it hands it out. |
 | `host.net.is_owner(object)` | Returns `true` when this game decides where the object is: it owns it, there is no session, or the object has no Net Sync. |
+| `host.net.set_value(object, key, value)` | Stages a shared value on an object with **Net Sync**. Only the game that controls the object may set it; elsewhere it is an error naming the controlling peer. `key` is 1 to 32 bytes. `value` is `nil` (removes the key), a Boolean, a finite number, a string up to 256 bytes or a list of 1 to 4 numbers. An object holds up to 16 values. Setting the value it already has sends nothing. |
+| `host.net.value(object, key)` | Returns a shared value of an object with **Net Sync**, or `nil`. Includes this callback's own staged `set_value`. |
 
 Listen with `host.on`:
 
@@ -271,6 +273,7 @@ Listen with `host.on`:
 | `net_peer_joined` | `{peer}`. A game that joins also hears about every peer already there. |
 | `net_peer_left` | `{peer}`. |
 | `"net:" .. name` | `{from, data}`, where `data` is the sent payload. |
+| `net_value` | `{object, key, value, from}`. Another game set a shared value; `value` is `nil` when it was removed. A game that joins hears one for every value already set. |
 
 Calls are staged and go out after the tick commits. A tick that fails sends
 nothing. Network events arrive before `on_update` on the next tick, up to
@@ -305,6 +308,18 @@ session removes every spawned object in that game. A spawn whose prefab
 this scene does not reference, or that breaks the ID or pose rules, is
 skipped with one Console warning; the host drops a game that sends one.
 Destroying more than 64 network objects in a tick is an error.
+
+Shared values are reliable and ordered, and a value never arrives before
+the spawn of its object. The host keeps the session's values and sends
+them to a game that joins, after the spawned objects. Values stay when
+control of an object changes and go when a spawned object is destroyed.
+The host drops a game that sets a value on an object it never
+controlled, and ignores poses from a game that does not control the
+object. Outside a session values stay in that game; starting or leaving
+a session clears them. A game makes up to 256 value changes a tick,
+within the 256 `host.net` calls; a second set of the same key in one
+tick replaces the first. `net_value` events share a lane of 256 a tick
+with spawns and removals, apart from the script event limit.
 
 ### Physics queries and Kinematic Sphere movement
 
