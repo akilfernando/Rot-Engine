@@ -70,6 +70,8 @@ pub(super) struct Frame {
     pub component_ai_controller_states: Option<Arc<std::collections::BTreeMap<String, String>>>,
     /// Net Sync objects' owners while in a session: (peer, this game).
     pub net_owners: Option<Arc<std::collections::BTreeMap<String, (u32, bool)>>>,
+    /// The Stats overlay's Network row while in a session.
+    pub net_row: Option<String>,
     pub resolved_transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
     pub state: Arc<rot_behavior::RuntimeState>,
     pub input: Option<Arc<LastConsumedInput>>,
@@ -1662,6 +1664,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
                 (!states.is_empty()).then(|| Arc::new(states))
             },
             net_owners: runtime.net_owners().map(Arc::new),
+            net_row: runtime.net_stats().row(),
             resolved_transform_camera: runtime.transform_camera(),
             input: execution.last_input.clone(),
             cursor: if runtime.ui_session().paused

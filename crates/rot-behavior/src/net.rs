@@ -227,6 +227,10 @@ pub enum NetEvent {
     },
     /// The search ended. Scripts hear it as `net_search_done`.
     SearchDone,
+    /// The driver's latest measure of its connections, about once a second
+    /// while in a session. Never delivered to scripts; `host.net.ping()` and
+    /// `host.net.stats()` read it.
+    Quality(NetQuality),
     /// Something the driver could not do or ignored, for the Console.
     Warning(String),
 }
@@ -244,6 +248,67 @@ impl NetEvent {
             self,
             Self::Spawn { .. } | Self::Despawn { .. } | Self::Value { .. }
         )
+    }
+}
+
+/// How well this game's direct connections are doing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NetQuality {
+    /// Round-trip time to each directly connected peer in milliseconds,
+    /// sorted by peer: a host's clients, or a client's host.
+    pub pings: Vec<(u32, f64)>,
+    /// Bytes this game sent and received a second, over the last second.
+    pub sent_per_second: f64,
+    pub received_per_second: f64,
+}
+
+/// A session at a glance: what `host.net.stats()` returns and the Stats
+/// overlay's Network row shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NetStats {
+    pub status: NetStatus,
+    /// Other games in the session.
+    pub peers: usize,
+    /// A client's round-trip time to the host; a host's mean over its
+    /// clients. `None` before the first measurement.
+    pub ping_ms: Option<f64>,
+    pub sent_per_second: f64,
+    pub received_per_second: f64,
+}
+
+impl NetStats {
+    /// `"host"`, `"client"` (joining or connected) or `"offline"`.
+    pub fn role(&self) -> &'static str {
+        match self.status {
+            NetStatus::Offline => "offline",
+            NetStatus::Hosting => "host",
+            NetStatus::Joining | NetStatus::Connected => "client",
+        }
+    }
+
+    /// The Stats overlay's Network row, such as "Host · 3 peers · 24 ms ·
+    /// 1.8 kB/s"; none while offline.
+    pub fn row(&self) -> Option<String> {
+        let role = match self.status {
+            NetStatus::Offline => return None,
+            NetStatus::Joining => return Some("Joining".into()),
+            NetStatus::Hosting => "Host",
+            NetStatus::Connected => "Client",
+        };
+        let mut row = match self.peers {
+            1 => format!("{role} · 1 peer"),
+            count => format!("{role} · {count} peers"),
+        };
+        if let Some(ping) = self.ping_ms {
+            row += &format!(" · {ping:.0} ms");
+        }
+        let rate = self.sent_per_second + self.received_per_second;
+        row += &match rate {
+            rate if rate < 1_000.0 => format!(" · {rate:.0} B/s"),
+            rate if rate < 1_000_000.0 => format!(" · {:.1} kB/s", rate / 1.0e3),
+            rate => format!(" · {:.1} MB/s", rate / 1.0e6),
+        };
+        Some(row)
     }
 }
 
@@ -289,9 +354,39 @@ pub(crate) struct NetState {
     /// Shared values by object and key, at most [`MAX_VALUES_PER_OBJECT`]
     /// each. Only objects with Net Sync hold them.
     pub(crate) values: Arc<BTreeMap<String, BTreeMap<String, Json>>>,
+    /// The driver's last measure of the session's connections.
+    pub(crate) quality: NetQuality,
 }
 
 impl NetState {
+    /// The measured round-trip time to `peer` in milliseconds, if this game
+    /// connects to it directly and has measured it.
+    pub(crate) fn ping(&self, peer: u32) -> Option<f64> {
+        self.quality
+            .pings
+            .iter()
+            .find(|(id, _)| *id == peer)
+            .map(|(_, ping)| *ping)
+    }
+
+    pub(crate) fn stats(&self) -> NetStats {
+        let pings = &self.quality.pings;
+        let ping_ms = match self.status {
+            NetStatus::Connected => self.ping(HOST_PEER),
+            NetStatus::Hosting if !pings.is_empty() => {
+                Some(pings.iter().map(|(_, ping)| ping).sum::<f64>() / pings.len() as f64)
+            }
+            _ => None,
+        };
+        NetStats {
+            status: self.status,
+            peers: self.peers.len(),
+            ping_ms,
+            sent_per_second: self.quality.sent_per_second,
+            received_per_second: self.quality.received_per_second,
+        }
+    }
+
     /// Hosting or connected: a session that Net Sync serves.
     pub(crate) fn live(&self) -> bool {
         matches!(self.status, NetStatus::Hosting | NetStatus::Connected)
@@ -379,6 +474,7 @@ impl NetState {
                 // Every status starts or ends a session, and with it the
                 // objects spawned in it and the values set in it.
                 self.owners.clear();
+                self.quality = NetQuality::default();
                 if !self.values.is_empty() {
                     self.values = Arc::default();
                 }
@@ -403,6 +499,12 @@ impl NetState {
                 }
                 // A peer's objects return to the host when it leaves.
                 self.owners.retain(|_, owner| owner != peer);
+                self.quality.pings.retain(|(id, _)| id != peer);
+            }
+            NetEvent::Quality(quality) => {
+                if self.live() {
+                    self.quality = quality.clone();
+                }
             }
             NetEvent::Owner { object, peer } => self.set_owner(object, *peer),
             NetEvent::Spawn {
@@ -1032,6 +1134,40 @@ mod tests {
         assert!(check_name("").is_err());
         assert!(check_name(&"n".repeat(MAX_NAME_BYTES)).is_ok());
         assert!(check_name(&"n".repeat(MAX_NAME_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn the_network_row_shows_role_peers_ping_and_rate_only_in_a_session() {
+        let stats = |status, peers, ping_ms, rate: f64| NetStats {
+            status,
+            peers,
+            ping_ms,
+            sent_per_second: rate / 2.0,
+            received_per_second: rate / 2.0,
+        };
+        let row = |stats: NetStats| stats.row();
+        assert_eq!(
+            row(stats(NetStatus::Hosting, 3, Some(23.6), 1_800.0)).as_deref(),
+            Some("Host · 3 peers · 24 ms · 1.8 kB/s")
+        );
+        assert_eq!(
+            row(stats(NetStatus::Hosting, 0, None, 0.0)).as_deref(),
+            Some("Host · 0 peers · 0 B/s")
+        );
+        assert_eq!(
+            row(stats(NetStatus::Connected, 1, Some(3.2), 512.0)).as_deref(),
+            Some("Client · 1 peer · 3 ms · 512 B/s")
+        );
+        assert_eq!(
+            row(stats(NetStatus::Connected, 2, Some(140.0), 2_500_000.0)).as_deref(),
+            Some("Client · 2 peers · 140 ms · 2.5 MB/s")
+        );
+        assert_eq!(
+            row(stats(NetStatus::Joining, 0, None, 0.0)).as_deref(),
+            Some("Joining")
+        );
+        assert_eq!(row(stats(NetStatus::Offline, 0, None, 0.0)), None);
+        assert_eq!(row(NetStats::default()), None);
     }
 
     #[test]

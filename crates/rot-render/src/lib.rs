@@ -1022,6 +1022,7 @@ pub struct ViewportWording {
     pub gpu: &'static str,
     pub draw_calls: &'static str,
     pub triangles: &'static str,
+    pub network: &'static str,
     pub fit_error: &'static str,
     pub light_error: &'static str,
     pub camera_error: &'static str,
@@ -1064,6 +1065,7 @@ static DEFAULT_VIEWPORT_WORDING: ViewportWording = ViewportWording {
     gpu: "GPU",
     draw_calls: "Draw Calls",
     triangles: "Triangles",
+    network: "Network",
     fit_error: "Cannot frame this content. Reduce its scale or widen the viewport.",
     light_error: "Invalid lighting. Check the light settings.",
     camera_error: "Game camera unavailable. Check the camera and viewport size.",
@@ -1155,6 +1157,8 @@ pub struct NavigationOptions {
     pub metrics: Option<MetricsHandle>,
     /// CPU time of the previous editor frame, for the Stats overlay.
     pub frame_cpu_seconds: Option<f32>,
+    /// The Stats overlay's Network row while the game is in a session.
+    pub network: Option<String>,
     pub profiler: Option<profiler::Receipt>,
     pub frame_debugger: Option<frame_debugger::Request>,
     /// The surface may hold keyboard focus (a running game owns the keys).
@@ -1192,6 +1196,7 @@ impl Default for NavigationOptions {
             show_colliders: false,
             metrics: None,
             frame_cpu_seconds: None,
+            network: None,
             profiler: None,
             frame_debugger: None,
             focusable: false,
@@ -2488,8 +2493,11 @@ fn paint_stats(
         (wording.triangles, format_count(triangles)),
     ];
     let font = egui::FontId::monospace(12.0);
+    let network = navigation.network.iter().map(|row| (wording.network, row));
     let text: String = rows
         .iter()
+        .map(|(label, value)| (*label, value))
+        .chain(network)
         .map(|(label, value)| format!("{label:<11}{value:>9}"))
         .collect::<Vec<_>>()
         .join("\n");

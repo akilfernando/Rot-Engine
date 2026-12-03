@@ -272,7 +272,7 @@ impl Tool {
         }
     }
 
-    /// The controls above the view. `layers` names the ground layers Paint
+    /// The controls along the bottom of the view. `layers` names the ground layers Paint
     /// can choose, the base first.
     fn bar(
         &mut self,
@@ -932,11 +932,9 @@ mod tests {
         assert!(middle(&tool) > raised);
         let brushes = tool.release().expect("a stroke was held");
         assert_eq!(centers(&brushes), [[0.0, 0.0], [1.0, 0.0], [1.0, 1.5]]);
-        assert!(
-            brushes
-                .iter()
-                .all(|brush| brush.mode == TerrainBrushMode::Raise && brush.radius == 4.0)
-        );
+        assert!(brushes
+            .iter()
+            .all(|brush| brush.mode == TerrainBrushMode::Raise && brush.radius == 4.0));
         assert!(!tool.stroking() && tool.preview.is_none());
         assert!(tool.release().is_none());
         assert!(!tool.drag([5.0, 5.0], 11.0), "no stroke, no stamp");
@@ -949,11 +947,9 @@ mod tests {
         tool.drag([4.0, -1.0], 0.01);
         let brushes = tool.release().unwrap();
         assert_eq!(centers(&brushes), [[2.0, -1.0], [4.0, -1.0]]);
-        assert!(
-            brushes
-                .iter()
-                .all(|brush| brush.mode == TerrainBrushMode::Lower)
-        );
+        assert!(brushes
+            .iter()
+            .all(|brush| brush.mode == TerrainBrushMode::Lower));
         tool.press([2.0, -1.0], false, 1.0);
         assert_eq!(tool.release().unwrap(), [tool.brush([2.0, -1.0], false)]);
     }
@@ -1024,18 +1020,16 @@ mod tests {
         assert_eq!(tool.target.as_ref().unwrap().revision, Some(1));
         let brushes = tool.release().unwrap();
         assert_eq!(brushes.len(), rot_assets::MAX_TERRAIN_STROKE);
-        assert!(
-            brushes
-                .iter()
-                .all(|brush| brush.mode == TerrainBrushMode::Paint { layer: 1 })
-        );
+        assert!(brushes
+            .iter()
+            .all(|brush| brush.mode == TerrainBrushMode::Paint { layer: 1 }));
     }
 
     #[test]
     fn the_scene_view_shows_the_stroke_until_the_written_mesh_replaces_it() {
         use rot_scene::{
-            Scene, Session,
             component_scene::{ComponentScene, ComponentSession},
+            Scene, Session,
         };
         use std::time::{Duration, Instant};
         let dir = tempfile::tempdir().unwrap();

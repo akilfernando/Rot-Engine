@@ -25,7 +25,7 @@ const PAYLOAD_LIMITS: JsonLimits = JsonLimits {
 };
 
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
-    let table = lua.create_table_with_capacity(0, 15)?;
+    let table = lua.create_table_with_capacity(0, 20)?;
     table.raw_set("spawn", lua.create_function(crate::net_spawn::spawn)?)?;
     table.raw_set(
         "set_value",
@@ -145,18 +145,41 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
         })?,
     )?;
     table.raw_set(
+        "ping",
+        lua.create_function(|lua, peer: Value| {
+            let peer =
+                match peer {
+                    Value::Nil => None,
+                    peer => Some(peer_id(peer).ok_or_else(|| {
+                        mlua::Error::runtime("host.net.ping takes nil or a peer id")
+                    })?),
+                };
+            let state = Arc::clone(&current_callback(lua)?.scene.net().state);
+            Ok(match peer {
+                None => state.stats().ping_ms,
+                Some(peer) => state.ping(peer),
+            })
+        })?,
+    )?;
+    table.raw_set(
+        "stats",
+        lua.create_function(|lua, ()| {
+            let stats = current_callback(lua)?.scene.net().state.stats();
+            let table = lua.create_table_with_capacity(0, 5)?;
+            table.raw_set("role", stats.role())?;
+            table.raw_set("peers", stats.peers)?;
+            table.raw_set("ping_ms", stats.ping_ms)?;
+            table.raw_set("sent_per_second", stats.sent_per_second)?;
+            table.raw_set("received_per_second", stats.received_per_second)?;
+            Ok(table)
+        })?,
+    )?;
+    table.raw_set(
         "set_owner",
         lua.create_function(|lua, (object, peer): (Value, Value)| {
             let object = live_object_id(lua, &object, "host.net.set_owner")?;
-            let peer = match peer {
-                Value::Integer(peer) => u32::try_from(peer).ok(),
-                Value::Number(peer) if peer.fract() == 0.0 && peer >= 1.0 => {
-                    u32::try_from(peer as i64).ok()
-                }
-                _ => None,
-            }
-            .filter(|peer| *peer > 0)
-            .ok_or_else(|| mlua::Error::runtime("host.net.set_owner peer must be a peer id"))?;
+            let peer = peer_id(peer)
+                .ok_or_else(|| mlua::Error::runtime("host.net.set_owner peer must be a peer id"))?;
             let state = Arc::clone(&current_callback(lua)?.scene.net().state);
             if state.status != NetStatus::Hosting {
                 return Err(mlua::Error::runtime(
@@ -195,6 +218,18 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
 
 fn stage(lua: &Lua, command: NetCommand) -> mlua::Result<()> {
     current_callback(lua)?.scene.stage_net(command)
+}
+
+/// A peer id: a whole number from 1, as an integer or a float.
+fn peer_id(value: Value) -> Option<u32> {
+    match value {
+        Value::Integer(peer) => u32::try_from(peer).ok(),
+        Value::Number(peer) if peer.fract() == 0.0 && peer >= 1.0 => {
+            u32::try_from(peer as i64).ok()
+        }
+        _ => None,
+    }
+    .filter(|peer| *peer > 0)
 }
 
 fn port_number(value: Value) -> mlua::Result<u16> {
@@ -313,6 +348,7 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
             | NetEvent::Owner { .. }
             | NetEvent::Spawn { .. }
             | NetEvent::Despawn { .. }
+            | NetEvent::Quality(_)
             | NetEvent::Warning(_) => continue,
         };
         attempt(&name);

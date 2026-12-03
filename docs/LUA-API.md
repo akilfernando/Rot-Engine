@@ -260,6 +260,8 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.status()` | Returns `"offline"`, `"hosting"`, `"joining"` or `"connected"`. |
 | `host.net.id()` | Returns this game's peer ID while hosting or connected, else `nil`. |
 | `host.net.peers()` | Returns the other peers' IDs as a sorted array. |
+| `host.net.ping([peer])` | Returns the round-trip time to a peer in milliseconds, the median of the last eight pings, or `nil` before the first answer. A host measures each client; a client measures only the host (peer 1), so another client's ping is `nil`. Without an argument: a client's ping to the host, or a host's mean over its clients. Updated about once a second. |
+| `host.net.stats()` | Returns `{role, peers, ping_ms, sent_per_second, received_per_second}`: `role` is `"host"`, `"client"` (joining or connected) or `"offline"`, `peers` counts the other games, `ping_ms` is `host.net.ping()`, and the rates are bytes a second over the last second. |
 | `host.net.spawn(prefab, pose)` | Spawns a prefab from a Script property in every game and returns its Object, like `host.spawn` without a parent. In a session its ID is `rot-net-{peer}-{n}` in every game, and so are its children's and components' IDs. This game controls it: with **Net Sync** it sends its pose. Outside a session it is `host.spawn`. Up to 64 a tick, and 1,024 spawned objects alive in a session. |
 | `host.net.set_owner(object, peer)` | Host only. Stages handing a scene object with **Net Sync**, or an object from `host.net.spawn`, to a peer in the session, or back to the host with `1`. That game then sends its position and rotation. |
 | `host.net.owner(object)` | Returns the peer that owns a Net Sync object while hosting or connected, else `nil`. The host owns every one until it hands it out. |
@@ -273,7 +275,7 @@ Listen with `host.on`:
 | --- | --- |
 | `net_status` | `{status, error}`. `error` explains a failed host or join, or a lost connection. |
 | `net_peer_joined` | `{peer}`. A game that joins also hears about every peer already there. |
-| `net_peer_left` | `{peer}`. |
+| `net_peer_left` | `{peer}`. Also raised when a game sends nothing for 5 seconds and the host drops it. |
 | `"net:" .. name` | `{from, data}`, where `data` is the sent payload. |
 | `net_value` | `{object, key, value, from}`. Another game set a shared value; `value` is `nil` when it was removed. A game that joins hears one for every value already set. |
 | `net_found` | `{address, port, name, peers, max_peers}`. A search heard from a host: pass `address` and `port` to `host.net.join`. `peers` counts the host. |

@@ -6,7 +6,7 @@ use super::{BuildOutcome, BuildUi};
 use crate::build_size::size;
 use crate::{
     editor_theme,
-    strings::{Text, tr},
+    strings::{tr, Text},
     ui_kit::{
         self,
         tokens::{ICON, SPACE_S, TEXT_SMALL},
@@ -308,7 +308,7 @@ fn middle_truncate(text: &str, max_chars: usize) -> String {
 mod tests {
     use super::super::{BuildArtifact, BuildEnd, BuildWorker, FolderArtifact, PublishError};
     use super::*;
-    use std::sync::{Arc, atomic::AtomicBool, mpsc};
+    use std::sync::{atomic::AtomicBool, mpsc, Arc};
     use std::time::Instant;
 
     fn running(ui: &mut BuildUi) -> mpsc::SyncSender<Result<BuildArtifact, PublishError>> {

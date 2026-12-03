@@ -26,7 +26,7 @@
 //! afterwards is closed unused.
 use rot_behavior::net::{
     check_name, check_net_value, check_object_id, check_payload, check_spawn, check_sync,
-    check_value_key, parse_net_object_id, NetCommand, NetEvent, NetStatus, SyncPose,
+    check_value_key, parse_net_object_id, NetCommand, NetEvent, NetQuality, NetStatus, SyncPose,
     MAX_EVENTS_PER_TICK, MAX_PEERS, MAX_SPAWNED, MAX_SPAWN_EVENTS_PER_TICK,
     MAX_SYNC_EVENTS_PER_TICK, MAX_TRACKED_SPAWNED, MAX_VALUES_PER_OBJECT,
 };
@@ -41,8 +41,9 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 /// 2 added Net Sync's `Sync` and `Owner` frames; 3 added `Spawn` and
-/// `Despawn`; 4 added `Value`; 5 added `Sync` velocities.
-const PROTOCOL: u32 = 5;
+/// `Despawn`; 4 added `Value`; 5 added `Sync` velocities; 6 added `Ping`
+/// and `Pong`.
+const PROTOCOL: u32 = 6;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 /// Bytes read from one connection in one poll.
 const MAX_READ_PER_POLL: usize = 4 * (MAX_FRAME_BYTES + 4);
@@ -52,6 +53,15 @@ const MAX_QUEUED_BYTES: usize = 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 /// The longest a whole join takes, name lookup and every address included.
 pub const JOIN_TIMEOUT: Duration = Duration::from_secs(5);
+/// How often each side pings each of its connections.
+const PING_INTERVAL: Duration = Duration::from_secs(1);
+/// A connection that sends nothing for this long is closed as if its socket
+/// had closed. Pings keep a quiet session above it.
+pub const IDLE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Round-trip times kept per connection; their median is reported.
+const PING_SAMPLES: usize = 8;
+/// How often the driver reports round-trip times and data rates.
+const QUALITY_INTERVAL: Duration = Duration::from_secs(1);
 /// Joins of one game still looking up a name or connecting. A lookup cannot
 /// be stopped, so an abandoned one finishes on its own; past this many, a
 /// further join fails at once rather than start another thread.
@@ -124,6 +134,13 @@ enum Wire {
         key: String,
         #[serde(default)]
         data: Json,
+    },
+    /// Asks the other side to echo `nonce` at once, to time the round trip.
+    Ping {
+        nonce: u32,
+    },
+    Pong {
+        nonce: u32,
     },
 }
 
@@ -213,28 +230,121 @@ fn frame(wire: &Wire) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// One TCP connection with its partial reads and unsent bytes.
+/// Where the driver reads the time for pings, timeouts and data rates: the
+/// system clock, or in this crate's tests a clock that stands still until a
+/// test moves it.
+#[derive(Clone)]
+struct Clock(Arc<dyn Fn() -> Instant + Send + Sync>);
+
+impl Default for Clock {
+    #[cfg(not(test))]
+    fn default() -> Self {
+        Self(Arc::new(Instant::now))
+    }
+
+    /// No test sees a ping, a timeout or a rate it did not ask for.
+    #[cfg(test)]
+    fn default() -> Self {
+        let start = Instant::now();
+        Self(Arc::new(move || start))
+    }
+}
+
+impl Clock {
+    fn now(&self) -> Instant {
+        (self.0)()
+    }
+}
+
+/// One TCP connection with its partial reads and unsent bytes, and what
+/// its pings and traffic show.
 struct Conn {
     stream: TcpStream,
     read: Vec<u8>,
     write: VecDeque<u8>,
+    /// When anything last arrived.
+    heard: Instant,
+    next_ping: Instant,
+    nonce: u32,
+    /// Pings sent and not yet answered, oldest first.
+    unanswered: VecDeque<(u32, Instant)>,
+    /// The latest round-trip times, oldest first.
+    round_trips: VecDeque<Duration>,
+    /// Bytes sent and received since the driver last took them.
+    sent: u64,
+    received: u64,
 }
 
 /// Why a connection ended.
 enum Closed {
     Gone,
     Bad,
+    /// Nothing arrived for [`IDLE_TIMEOUT`].
+    Silent,
 }
 
 impl Conn {
-    fn new(stream: TcpStream) -> io::Result<Self> {
+    fn new(stream: TcpStream, now: Instant) -> io::Result<Self> {
         stream.set_nonblocking(true)?;
         stream.set_nodelay(true)?;
         Ok(Self {
             stream,
             read: Vec::new(),
             write: VecDeque::new(),
+            heard: now,
+            next_ping: now,
+            nonce: 0,
+            unanswered: VecDeque::new(),
+            round_trips: VecDeque::new(),
+            sent: 0,
+            received: 0,
         })
+    }
+
+    /// Closes a connection silent for [`IDLE_TIMEOUT`], and pings when one
+    /// is due if `pinging`. Frames waiting to be read are not silence: a
+    /// busy game reads them on a later tick.
+    fn tend(&mut self, now: Instant, pinging: bool) -> Result<(), Closed> {
+        if self.read.is_empty() && now.saturating_duration_since(self.heard) >= IDLE_TIMEOUT {
+            return Err(Closed::Silent);
+        }
+        if !pinging || now < self.next_ping {
+            return Ok(());
+        }
+        self.nonce = self.nonce.wrapping_add(1);
+        self.next_ping = now + PING_INTERVAL;
+        if self.unanswered.len() == PING_SAMPLES {
+            self.unanswered.pop_front();
+        }
+        self.unanswered.push_back((self.nonce, now));
+        self.queue(&frame(&Wire::Ping { nonce: self.nonce }).expect("small frame"))
+    }
+
+    /// Times the answered ping; an unknown nonce is a ping long given up.
+    fn pong(&mut self, nonce: u32, now: Instant) {
+        let Some(index) = self.unanswered.iter().position(|(sent, _)| *sent == nonce) else {
+            return;
+        };
+        let (_, sent) = self.unanswered[index];
+        self.unanswered.drain(..=index);
+        if self.round_trips.len() == PING_SAMPLES {
+            self.round_trips.pop_front();
+        }
+        self.round_trips
+            .push_back(now.saturating_duration_since(sent));
+    }
+
+    /// The median of the latest round-trip times, in milliseconds.
+    fn ping_ms(&self) -> Option<f64> {
+        let mut times: Vec<Duration> = self.round_trips.iter().copied().collect();
+        times.sort_unstable();
+        let middle = times.len() / 2;
+        let median = match times.len() {
+            0 => return None,
+            count if count % 2 == 1 => times[middle],
+            _ => (times[middle - 1] + times[middle]) / 2,
+        };
+        Some(median.as_secs_f64() * 1000.0)
     }
 
     fn queue(&mut self, bytes: &[u8]) -> Result<(), Closed> {
@@ -252,6 +362,7 @@ impl Conn {
                 Ok(0) => return Err(Closed::Gone),
                 Ok(sent) => {
                     self.write.drain(..sent);
+                    self.sent += sent as u64;
                 }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -262,7 +373,7 @@ impl Conn {
     }
 
     /// Reads what has arrived, bounded per poll and by the buffer.
-    fn fill(&mut self) -> Result<(), Closed> {
+    fn fill(&mut self, now: Instant) -> Result<(), Closed> {
         let mut chunk = [0; 16 * 1024];
         let mut taken = 0;
         while taken < MAX_READ_PER_POLL && self.read.len() < MAX_READ_PER_POLL {
@@ -271,6 +382,8 @@ impl Conn {
                 Ok(count) => {
                     self.read.extend_from_slice(&chunk[..count]);
                     taken += count;
+                    self.received += count as u64;
+                    self.heard = now;
                 }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -611,6 +724,9 @@ pub struct NetDriver {
     discovery: Discovery,
     search: Option<discovery::Search>,
     dialing: Dialing,
+    clock: Clock,
+    /// When the current measure of round trips and traffic began.
+    measuring: Option<Instant>,
 }
 
 impl NetDriver {
@@ -634,6 +750,7 @@ impl NetDriver {
     pub fn restarted(&self) -> Self {
         Self {
             dialing: self.dialing.clone(),
+            clock: self.clock.clone(),
             ..Self::new(self.discovery.clone())
         }
     }
@@ -678,36 +795,94 @@ impl NetDriver {
     /// What happened since the last poll, at most a tick's worth; the rest
     /// waits for the next poll.
     pub fn poll(&mut self) -> Vec<NetEvent> {
+        let now = self.clock.now();
         let role = match std::mem::take(&mut self.role) {
-            Role::Joining(pending) => self.joined(pending),
+            Role::Joining(pending) => self.joined(pending, now),
             role => role,
         };
         match role {
             Role::Offline => {}
             Role::Joining(pending) => self.role = Role::Joining(pending),
             Role::Host(mut host) => {
-                self.accept(&mut host);
-                self.read_peers(&mut host);
+                self.accept(&mut host, now);
+                self.read_peers(&mut host, now);
+                self.tend_peers(&mut host, now);
                 self.role = Role::Host(host);
             }
-            Role::Client(mut client) => match self.read_host(&mut client) {
-                Ok(()) => self.role = Role::Client(client),
-                Err(closed) => self.status(
-                    NetStatus::Offline,
-                    None,
-                    Some(match closed {
+            Role::Client(mut client) => {
+                let read = self.read_host(&mut client, now);
+                match read.and_then(|()| client.conn.tend(now, client.id.is_some())) {
+                    Ok(()) => self.role = Role::Client(client),
+                    Err(closed) => self.close(Some(match closed {
                         Closed::Gone => "the host closed the session",
                         Closed::Bad => "the host sent data this game does not understand",
-                    }),
-                ),
-            },
+                        Closed::Silent => "the host stopped answering",
+                    })),
+                }
+            }
         }
+        self.measure(now);
         self.poll_discovery();
         self.flush();
         self.events.take_tick()
     }
 
+    /// Drops each peer silent too long and pings the others when due.
+    fn tend_peers(&mut self, host: &mut Hosting, now: Instant) {
+        let dropped: Vec<u32> = host
+            .peers
+            .iter_mut()
+            .filter_map(|peer| peer.conn.tend(now, true).is_err().then_some(peer.id))
+            .collect();
+        for id in dropped {
+            drop_peer(host, &mut self.events, id);
+        }
+    }
+
+    /// Once a [`QUALITY_INTERVAL`] in a session, reports each connection's
+    /// round-trip time and the bytes a second sent and received since the
+    /// last report.
+    fn measure(&mut self, now: Instant) {
+        let mut conns: Vec<(u32, &mut Conn)> = match &mut self.role {
+            Role::Host(host) => host
+                .peers
+                .iter_mut()
+                .map(|peer| (peer.id, &mut peer.conn))
+                .collect(),
+            Role::Client(Joined {
+                conn, id: Some(_), ..
+            }) => vec![(HOST_ID, conn)],
+            _ => {
+                self.measuring = None;
+                return;
+            }
+        };
+        let Some(start) = self.measuring else {
+            self.measuring = Some(now);
+            return;
+        };
+        let seconds = now.saturating_duration_since(start).as_secs_f64();
+        if seconds < QUALITY_INTERVAL.as_secs_f64() {
+            return;
+        }
+        let mut quality = NetQuality::default();
+        let (mut sent, mut received) = (0, 0);
+        for (id, conn) in &mut conns {
+            sent += std::mem::take(&mut conn.sent);
+            received += std::mem::take(&mut conn.received);
+            if let Some(ping) = conn.ping_ms() {
+                quality.pings.push((*id, ping));
+            }
+        }
+        quality.sent_per_second = sent as f64 / seconds;
+        quality.received_per_second = received as f64 / seconds;
+        self.measuring = Some(now);
+        self.events.push(NetEvent::Quality(quality));
+    }
+
     fn status(&mut self, status: NetStatus, id: Option<u32>, error: Option<&str>) {
+        // Every status starts or ends a session, and with it the measure.
+        self.measuring = None;
         self.events.push(NetEvent::Status {
             status,
             id,
@@ -786,9 +961,9 @@ impl NetDriver {
 
     /// What became of a join: a client, still joining, or offline with the
     /// reason reported.
-    fn joined(&mut self, pending: Pending) -> Role {
+    fn joined(&mut self, pending: Pending, now: Instant) -> Role {
         let error = match pending.result.try_recv() {
-            Ok(Ok(stream)) => match Conn::new(stream) {
+            Ok(Ok(stream)) => match Conn::new(stream, now) {
                 Ok(conn) => return Role::Client(Joined { conn, id: None }),
                 Err(error) => error,
             },
@@ -965,7 +1140,7 @@ impl NetDriver {
         }
     }
 
-    fn accept(&mut self, host: &mut Hosting) {
+    fn accept(&mut self, host: &mut Hosting, now: Instant) {
         loop {
             let stream = match host.listener.accept() {
                 Ok((stream, _)) => stream,
@@ -976,7 +1151,7 @@ impl NetDriver {
             if host.peers.len() + 1 >= MAX_PEERS || host.next_id == u32::MAX {
                 continue;
             }
-            let Ok(mut conn) = Conn::new(stream) else {
+            let Ok(mut conn) = Conn::new(stream, now) else {
                 continue;
             };
             let id = host.next_id;
@@ -1027,18 +1202,18 @@ impl NetDriver {
         }
     }
 
-    fn read_peers(&mut self, host: &mut Hosting) {
+    fn read_peers(&mut self, host: &mut Hosting, now: Instant) {
         // Relaying can drop other peers, so look each one up by id.
         let ids: Vec<u32> = host.peers.iter().map(|peer| peer.id).collect();
         for id in ids {
-            if self.read_peer(host, id).is_err() {
+            if self.read_peer(host, id, now).is_err() {
                 drop_peer(host, &mut self.events, id);
             }
         }
     }
 
-    fn read_peer(&mut self, host: &mut Hosting, from: u32) -> Result<(), Closed> {
-        let Some(filled) = host.conn(from).map(Conn::fill) else {
+    fn read_peer(&mut self, host: &mut Hosting, from: u32, now: Instant) -> Result<(), Closed> {
+        let Some(filled) = host.conn(from).map(|conn| conn.fill(now)) else {
             return Ok(());
         };
         while !self.events.full() {
@@ -1050,6 +1225,14 @@ impl NetDriver {
             };
             let (to, name, data) = match wire {
                 Wire::Msg { to, name, data, .. } => (to, name, data),
+                Wire::Ping { nonce } => {
+                    conn.queue(&frame(&Wire::Pong { nonce }).expect("small frame"))?;
+                    continue;
+                }
+                Wire::Pong { nonce } => {
+                    conn.pong(nonce, now);
+                    continue;
+                }
                 // A client's poses of objects it controls reach the host and
                 // every other peer; the rest are ignored.
                 Wire::Sync {
@@ -1179,8 +1362,8 @@ impl NetDriver {
         filled
     }
 
-    fn read_host(&mut self, client: &mut Joined) -> Result<(), Closed> {
-        let filled = client.conn.fill();
+    fn read_host(&mut self, client: &mut Joined, now: Instant) -> Result<(), Closed> {
+        let filled = client.conn.fill(now);
         while !self.events.full() {
             let Some(wire) = client.conn.next()? else {
                 break;
@@ -1189,6 +1372,16 @@ impl NetDriver {
                 (None, Wire::Welcome { v: PROTOCOL, id }) if id > HOST_ID => {
                     client.id = Some(id);
                     self.status(NetStatus::Connected, Some(id), None);
+                    continue;
+                }
+                (Some(_), Wire::Ping { nonce }) => {
+                    client
+                        .conn
+                        .queue(&frame(&Wire::Pong { nonce }).expect("small frame"))?;
+                    continue;
+                }
+                (Some(_), Wire::Pong { nonce }) => {
+                    client.conn.pong(nonce, now);
                     continue;
                 }
                 (Some(own), Wire::Joined { peer }) if peer != own && peer > 0 => {
@@ -1353,3 +1546,7 @@ mod tests;
 #[cfg(test)]
 #[path = "net_join_tests.rs"]
 mod join_tests;
+
+#[cfg(test)]
+#[path = "net_ping_tests.rs"]
+mod ping_tests;

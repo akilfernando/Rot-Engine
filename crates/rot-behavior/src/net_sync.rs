@@ -307,6 +307,7 @@ impl NetSyncRuntime {
                 | NetEvent::Value { .. }
                 | NetEvent::Found { .. }
                 | NetEvent::SearchDone
+                | NetEvent::Quality(_)
                 | NetEvent::Warning(_) => {}
             }
         }

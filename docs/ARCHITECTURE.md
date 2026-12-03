@@ -112,7 +112,14 @@ The editor's Play and the shipped player run the same runtime.
   objects. `rot-behavior/src/net_value.rs` is `host.net.set_value` and
   `value`; values live in `NetState` and the host driver keeps the
   session's table, who controls each object, and replays the values
-  after the spawns. The driver's `PROTOCOL` (5) changes with any frame.
+  after the spawns. The driver's `PROTOCOL` (6) changes with any frame.
+  Each side pings each of its connections once a second (`Ping`/`Pong`),
+  closes one silent for `IDLE_TIMEOUT` (5 s) as if its socket had closed,
+  and once a second hands the engine a `NetEvent::Quality` with each
+  connection's median round trip and the bytes a second sent and
+  received; `NetState::stats` turns it into `host.net.stats()` and the
+  Stats overlay's Network row. The driver reads time from a `Clock` that
+  this crate's tests hold still and advance.
   A Dynamic body with Net Sync that another game controls is driven:
   `NetSyncRuntime::drive_bodies` switches its Rapier body to kinematic
   position-based in place before the physics step

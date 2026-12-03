@@ -344,6 +344,7 @@ mod tests {
                 component_animators: None,
                 component_ai_controller_states: None,
                 net_owners: None,
+                net_row: None,
                 resolved_transform_camera: None,
                 command_schema_hash: None,
                 authoring: std::sync::Arc::new(Default::default()),
