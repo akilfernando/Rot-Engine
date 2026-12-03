@@ -18,6 +18,12 @@
 //!
 //! A host can announce itself on the local network and any game can search
 //! for hosts; see `net_discovery.rs`.
+//!
+//! Joining looks the host up and connects on a thread of its own, so a slow
+//! name lookup or an unanswered address never holds up a tick. Each attempt
+//! belongs to the driver that started it: a later Join, Host or Leave, or
+//! dropping the driver with its scene, abandons it, and whatever it finds
+//! afterwards is closed unused.
 use rot_behavior::net::{
     check_name, check_net_value, check_object_id, check_payload, check_spawn, check_sync,
     check_value_key, parse_net_object_id, NetCommand, NetEvent, NetStatus, SyncPose,
@@ -30,8 +36,9 @@ use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 
 /// 2 added Net Sync's `Sync` and `Owner` frames; 3 added `Spawn` and
 /// `Despawn`; 4 added `Value`; 5 added `Sync` velocities.
@@ -41,7 +48,14 @@ pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 const MAX_READ_PER_POLL: usize = 4 * (MAX_FRAME_BYTES + 4);
 /// Bytes queued for a peer that is not reading; past this it is dropped.
 const MAX_QUEUED_BYTES: usize = 1024 * 1024;
+/// The longest one address of a join is tried.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
+/// The longest a whole join takes, name lookup and every address included.
+pub const JOIN_TIMEOUT: Duration = Duration::from_secs(5);
+/// Joins of one game still looking up a name or connecting. A lookup cannot
+/// be stopped, so an abandoned one finishes on its own; past this many, a
+/// further join fails at once rather than start another thread.
+const MAX_JOINS_IN_FLIGHT: usize = 4;
 const HOST_ID: u32 = 1;
 
 #[path = "net_discovery.rs"]
@@ -423,7 +437,106 @@ enum Role {
     #[default]
     Offline,
     Host(Hosting),
+    /// Looking the host up and connecting, off the tick.
+    Joining(Pending),
     Client(Joined),
+}
+
+/// How a game reaches the host it joins: the name lookup and one
+/// connection attempt. The driver uses the system's resolver and TCP; a
+/// test supplies its own so that it needs no lookup and no outside
+/// connection.
+pub trait Dialer: Send + Sync {
+    /// The addresses `address` names, in the order to try them.
+    fn resolve(&self, address: &str, port: u16) -> io::Result<Vec<SocketAddr>>;
+    /// One attempt at `addr`, given up after `timeout`.
+    fn connect(&self, addr: SocketAddr, timeout: Duration) -> io::Result<TcpStream>;
+    /// The longest a whole join may take.
+    fn budget(&self) -> Duration {
+        JOIN_TIMEOUT
+    }
+}
+
+struct SystemDialer;
+
+impl Dialer for SystemDialer {
+    fn resolve(&self, address: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+        resolve(address, port)
+    }
+
+    fn connect(&self, addr: SocketAddr, timeout: Duration) -> io::Result<TcpStream> {
+        TcpStream::connect_timeout(&addr, timeout)
+    }
+}
+
+/// The dialer and the count of this game's joins still in flight, kept
+/// across scene restarts.
+#[derive(Clone)]
+struct Dialing {
+    dialer: Arc<dyn Dialer>,
+    in_flight: Arc<AtomicUsize>,
+}
+
+impl Default for Dialing {
+    fn default() -> Self {
+        Self {
+            dialer: Arc::new(SystemDialer),
+            in_flight: Arc::default(),
+        }
+    }
+}
+
+/// One join attempt in flight. Dropping it abandons the attempt: the
+/// thread tries no further address, and a connection it already made is
+/// closed when its send finds nobody receiving.
+struct Pending {
+    result: mpsc::Receiver<io::Result<TcpStream>>,
+    cancelled: Arc<AtomicBool>,
+    deadline: Instant,
+    address: String,
+    port: u16,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Counts a join thread while it lives.
+struct InFlight(Arc<AtomicUsize>);
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Looks `address` up and tries each address in turn until one answers,
+/// the attempt is abandoned, or `deadline` passes.
+fn dial(
+    dialer: &dyn Dialer,
+    address: &str,
+    port: u16,
+    deadline: Instant,
+    cancelled: &AtomicBool,
+) -> io::Result<TcpStream> {
+    let addrs = dialer.resolve(address, port)?;
+    let mut last = io::Error::from(io::ErrorKind::AddrNotAvailable);
+    for addr in addrs {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(io::Error::from(io::ErrorKind::Interrupted));
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::from(io::ErrorKind::TimedOut));
+        }
+        match dialer.connect(addr, left.min(CONNECT_TIMEOUT)) {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
 }
 
 /// Events waiting for a poll, with a count of each kind that has its own
@@ -497,6 +610,7 @@ pub struct NetDriver {
     prefabs: Arc<BTreeSet<String>>,
     discovery: Discovery,
     search: Option<discovery::Search>,
+    dialing: Dialing,
 }
 
 impl NetDriver {
@@ -509,9 +623,19 @@ impl NetDriver {
         }
     }
 
-    /// A fresh driver for the same game, as a new scene or run gets.
+    /// Joins through `dialer` instead of the system's resolver and TCP.
+    pub fn with_dialer(mut self, dialer: Arc<dyn Dialer>) -> Self {
+        self.dialing.dialer = dialer;
+        self
+    }
+
+    /// A fresh driver for the same game, as a new scene or run gets. A join
+    /// still in flight is abandoned with the old driver.
     pub fn restarted(&self) -> Self {
-        Self::new(self.discovery.clone())
+        Self {
+            dialing: self.dialing.clone(),
+            ..Self::new(self.discovery.clone())
+        }
     }
 
     /// The port a hosting driver listens on, useful after hosting on port 0.
@@ -554,8 +678,13 @@ impl NetDriver {
     /// What happened since the last poll, at most a tick's worth; the rest
     /// waits for the next poll.
     pub fn poll(&mut self) -> Vec<NetEvent> {
-        match std::mem::take(&mut self.role) {
+        let role = match std::mem::take(&mut self.role) {
+            Role::Joining(pending) => self.joined(pending),
+            role => role,
+        };
+        match role {
             Role::Offline => {}
+            Role::Joining(pending) => self.role = Role::Joining(pending),
             Role::Host(mut host) => {
                 self.accept(&mut host);
                 self.read_peers(&mut host);
@@ -610,26 +739,73 @@ impl NetDriver {
         }
     }
 
+    /// Starts joining on a thread of its own; [`Self::poll`] picks up the
+    /// connection or the reason there is none.
     fn join(&mut self, address: &str, port: u16) {
+        // Abandons any earlier attempt before counting this one.
         self.role = Role::Offline;
         self.status(NetStatus::Joining, None, None);
-        let stream = resolve(address, port).and_then(|addrs| {
-            let mut last = io::Error::from(io::ErrorKind::AddrNotAvailable);
-            for addr in addrs {
-                match TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) {
-                    Ok(stream) => return Conn::new(stream),
-                    Err(error) => last = error,
-                }
-            }
-            Err(last)
-        });
-        match stream {
-            Ok(conn) => self.role = Role::Client(Joined { conn, id: None }),
-            Err(error) => {
-                let error = format!("could not join {address}:{port}: {error}");
-                self.close(Some(&error));
-            }
+        match self.dial(address, port) {
+            Ok(pending) => self.role = Role::Joining(pending),
+            Err(error) => self.join_failed(address, port, &error),
         }
+    }
+
+    fn dial(&self, address: &str, port: u16) -> io::Result<Pending> {
+        let in_flight = &self.dialing.in_flight;
+        if in_flight.fetch_add(1, Ordering::Relaxed) >= MAX_JOINS_IN_FLIGHT {
+            in_flight.fetch_sub(1, Ordering::Relaxed);
+            return Err(io::Error::other(
+                "earlier joins are still looking for their host",
+            ));
+        }
+        let counted = InFlight(in_flight.clone());
+        let deadline = Instant::now() + self.dialing.dialer.budget();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (send, result) = mpsc::sync_channel(1);
+        let dialer = self.dialing.dialer.clone();
+        let (target, flag) = (address.to_owned(), cancelled.clone());
+        // A failed spawn drops the closure, and `counted` with it.
+        std::thread::Builder::new()
+            .name("rot-net-join".into())
+            .spawn(move || {
+                let _counted = counted;
+                let stream = dial(&*dialer, &target, port, deadline, &flag);
+                // Nobody receives once the attempt is abandoned; the stream
+                // then closes here.
+                let _ = send.send(stream);
+            })?;
+        Ok(Pending {
+            result,
+            cancelled,
+            deadline,
+            address: address.to_owned(),
+            port,
+        })
+    }
+
+    /// What became of a join: a client, still joining, or offline with the
+    /// reason reported.
+    fn joined(&mut self, pending: Pending) -> Role {
+        let error = match pending.result.try_recv() {
+            Ok(Ok(stream)) => match Conn::new(stream) {
+                Ok(conn) => return Role::Client(Joined { conn, id: None }),
+                Err(error) => error,
+            },
+            Ok(Err(error)) => error,
+            Err(mpsc::TryRecvError::Empty) if Instant::now() < pending.deadline => {
+                return Role::Joining(pending);
+            }
+            Err(mpsc::TryRecvError::Empty) => io::Error::from(io::ErrorKind::TimedOut),
+            Err(mpsc::TryRecvError::Disconnected) => io::Error::other("the attempt stopped"),
+        };
+        self.join_failed(&pending.address, pending.port, &error);
+        Role::Offline
+    }
+
+    fn join_failed(&mut self, address: &str, port: u16, error: &io::Error) {
+        let error = format!("could not join {address}:{port}: {error}");
+        self.close(Some(&error));
     }
 
     /// Sends a client's frame to the host once it has been welcomed.
@@ -649,7 +825,7 @@ impl NetDriver {
 
     fn send(&mut self, to: Option<u32>, name: String, data: Json) {
         match &mut self.role {
-            Role::Offline => {}
+            Role::Offline | Role::Joining(_) => {}
             Role::Client(_) => self.send_to_host(&Wire::Msg {
                 from: None,
                 to,
@@ -680,7 +856,7 @@ impl NetDriver {
 
     fn sync(&mut self, tick: u64, objects: &[SyncPose]) {
         match &mut self.role {
-            Role::Offline => {}
+            Role::Offline | Role::Joining(_) => {}
             Role::Client(_) => self.send_to_host(&sync_wire(None, tick, objects)),
             Role::Host(host) => {
                 broadcast(
@@ -704,7 +880,7 @@ impl NetDriver {
     /// This game's value, which the engine has already checked.
     fn value(&mut self, id: String, key: String, data: Json) {
         match &mut self.role {
-            Role::Offline => {}
+            Role::Offline | Role::Joining(_) => {}
             Role::Client(_) => self.send_to_host(&Wire::Value {
                 from: None,
                 id,
@@ -728,7 +904,7 @@ impl NetDriver {
     /// This game's own spawn, which the engine has already checked.
     fn spawn(&mut self, object: String, asset: String, pose: Transform) {
         match &mut self.role {
-            Role::Offline => {}
+            Role::Offline | Role::Joining(_) => {}
             Role::Client(_) => self.send_to_host(&spawn_wire(None, object, asset, &pose)),
             Role::Host(host) => {
                 if host.spawned.len() >= MAX_TRACKED_SPAWNED || host.spawned.contains_key(&object) {
@@ -753,7 +929,7 @@ impl NetDriver {
     /// one it controls.
     fn despawn(&mut self, object: String) {
         match &mut self.role {
-            Role::Offline => {}
+            Role::Offline | Role::Joining(_) => {}
             Role::Client(_) => self.send_to_host(&Wire::Despawn { from: None, object }),
             Role::Host(host) => {
                 if host.spawned.remove(&object).is_some() {
@@ -770,7 +946,7 @@ impl NetDriver {
 
     fn flush(&mut self) {
         match &mut self.role {
-            Role::Offline => {}
+            Role::Offline | Role::Joining(_) => {}
             Role::Client(client) => {
                 if client.conn.flush().is_err() {
                     self.close(Some("the host closed the session"));
@@ -1173,3 +1349,7 @@ fn drop_peer(host: &mut Hosting, events: &mut Events, id: u32) {
 #[cfg(test)]
 #[path = "net_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "net_join_tests.rs"]
+mod join_tests;
