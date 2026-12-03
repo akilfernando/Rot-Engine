@@ -95,6 +95,7 @@ All former Codex lanes are open to Claude.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-87](briefs/P5B-87.md) | Shaders: two own textures | in progress — Opus helper, 2026-12-03 |
+| [P5B-90](briefs/P5B-90.md) | Networking: find local games | in progress — Opus helper, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
