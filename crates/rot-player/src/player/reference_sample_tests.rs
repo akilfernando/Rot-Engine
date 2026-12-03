@@ -1,0 +1,448 @@
+//! Reference projects in `examples/` that had no behavioural check of their
+//! own. Each test plays the checked-in sample headlessly from its project
+//! files and asserts what its README promises at a known fixed tick. The
+//! inventory of every example and the route that checks it is in
+//! `docs/REFERENCE-PROJECTS.md`.
+use super::{step_with_input, PlayerApp};
+use rot_scene::component_scene::{ComponentScene, ScriptFile};
+use rot_scene::game_ui::UiInput;
+use rot_scene::input::{ActionFrame, ActionValue, ButtonState};
+use std::{fs, path::Path};
+
+type Run = rot_app::Runtime<PlayerApp>;
+
+const DT: std::time::Duration = rot_behavior::DEFAULT_FIXED_TICK;
+
+/// Ticks in `seconds` of Play at the default fixed tick.
+fn ticks(seconds: f64) -> u64 {
+    (seconds / DT.as_secs_f64()).round() as u64
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// Play `scene` from `examples/content/<folder>` as the player does: the
+/// project's Assets are imported from a scratch copy under `target/tmp`, its
+/// scripts are baked in and its clips are decoded.
+fn play(folder: &str, scene: &str) -> Run {
+    play_with(folder, scene, |_| {})
+}
+
+fn play_with(folder: &str, scene: &str, configure: impl FnOnce(&mut PlayerApp)) -> Run {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content")
+        .join(folder);
+    let mut scene =
+        ComponentScene::read_json(fs::File::open(example.join(scene)).unwrap()).unwrap();
+    let mut app = if example.join("Assets").is_dir() {
+        let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        fs::create_dir_all(&tmp).unwrap();
+        let temp = tempfile::Builder::new()
+            .prefix("reference-sample-")
+            .tempdir_in(tmp.canonicalize().unwrap())
+            .unwrap();
+        copy_dir(&example.join("Assets"), &temp.path().join("Assets"));
+        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let (info, text) = assets.verify_script(id).unwrap();
+                let file = ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: info.source.clone(),
+                    text: text.to_string(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
+        let mut app = PlayerApp::from_component_scene(
+            folder.into(),
+            Box::new(scene),
+            assets.mesh_snapshots(),
+            assets.texture_snapshots(),
+            DT,
+        )
+        .unwrap();
+        app.set_clips(rot_behavior::decode_clips(&assets.clip_snapshots()).unwrap());
+        app
+    } else {
+        PlayerApp::from_component_scene(
+            folder.into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            DT,
+        )
+        .unwrap()
+    };
+    app.route_script_logs_to_stderr();
+    configure(&mut app);
+    let mut run = rot_app::Runtime::new(app, DT).unwrap();
+    run.reset().unwrap();
+    run
+}
+
+fn game(run: &Run) -> &rot_behavior::Runtime {
+    run.app().runtime.as_ref().unwrap()
+}
+
+/// The text a UiText component shows now.
+fn text(run: &Run, component: &str) -> Option<String> {
+    game(run)
+        .draw_frame()
+        .ui()?
+        .overrides
+        .get(component)?
+        .text
+        .as_deref()
+        .map(str::to_owned)
+}
+
+fn enabled(run: &Run, object: &str) -> bool {
+    let scene = game(run).component_scene().unwrap();
+    scene.objects.iter().any(|o| o.id == object && o.enabled)
+}
+
+fn at(run: &Run, object: &str) -> [f32; 3] {
+    run.app().object_translation(object).unwrap()
+}
+
+fn active_camera(run: &Run) -> String {
+    let frame = game(run).draw_frame();
+    frame.active_camera().unwrap().component_id.clone()
+}
+
+fn press(action: &str) -> ActionFrame {
+    let mut frame = ActionFrame::default();
+    frame.0.insert(
+        action.into(),
+        ActionValue::Button(ButtonState {
+            held: true,
+            pressed: true,
+            released: false,
+        }),
+    );
+    frame
+}
+
+fn axes(values: &[(&str, f64)]) -> ActionFrame {
+    let mut frame = ActionFrame::default();
+    for &(action, value) in values {
+        frame.0.insert(action.into(), ActionValue::Axis1d { value });
+    }
+    frame
+}
+
+fn step_input(run: &mut Run, frame: ActionFrame) {
+    let tick = run.tick();
+    step_with_input(run, tick, frame).unwrap();
+}
+
+fn step(run: &mut Run, count: u64) {
+    for _ in 0..count {
+        run.step().unwrap();
+    }
+}
+
+#[test]
+fn bridge_delivery_sample_carrier_jumps_the_missing_span_and_delivers() {
+    let mut run = play("bridge-delivery", "loading-docks.scene.json");
+    let start = at(&run, "carrier");
+    assert_eq!(start[0], -5.0);
+    assert!(enabled(&run, "onboard-parcel") && !enabled(&run, "received-parcel"));
+    // Space calls the carrier on the first tick.
+    step_input(&mut run, press("call_carrier"));
+    let mut path = vec![at(&run, "carrier")];
+    for _ in 0..ticks(6.0) {
+        run.step().unwrap();
+        path.push(at(&run, "carrier"));
+    }
+    // README: from takeoff at X = -2 the carrier reaches X = -1 after half a
+    // second, the 1 m apex at X = 0 after one second and lands at X = 2
+    // after two seconds.
+    let takeoff = path
+        .iter()
+        .position(|p| p[0] > -2.0 + 1e-3)
+        .expect("the carrier never left Dispatch");
+    let after = |seconds: f64| path[takeoff + ticks(seconds) as usize];
+    let near = |value: f32, wanted: f32| (value - wanted).abs() < 0.1;
+    let (quarter, apex, landed) = (after(0.5), after(1.0), after(2.0));
+    assert!(
+        near(quarter[0], -1.0),
+        "{quarter:?} half a second after takeoff"
+    );
+    assert!(near(apex[0], 0.0), "{apex:?} one second after takeoff");
+    assert!(near(apex[1], start[1] + 1.0), "{apex:?} is the apex");
+    assert!(near(landed[0], 2.0), "{landed:?} two seconds after takeoff");
+    assert!(near(landed[1], start[1]), "{landed:?} is back on the bank");
+    // The span has no deck: nothing walks across it at bank height.
+    assert!(path
+        .iter()
+        .all(|p| p[0].abs() > 1.0 || p[1] > start[1] + 0.5));
+    let end = *path.last().unwrap();
+    assert!((end[0] - 5.0).abs() < 0.3, "{end:?} reached Receiving");
+    assert!(!enabled(&run, "onboard-parcel") && enabled(&run, "received-parcel"));
+    assert_eq!(
+        text(&run, "delivery-status-ui_text").as_deref(),
+        Some("Parcel delivered at Receiving")
+    );
+}
+
+#[test]
+fn signal_run_sample_directs_its_cameras_at_each_cue() {
+    let mut run = play("signal-run", "signal-run.scene.json");
+    // README cues: wide at 0.5 s, a hard cut to the tracking camera at
+    // 1.25 s, a 1.5 s blend back to the wide camera from 3.25 s.
+    let mut seen = Vec::new();
+    for tick in 1..=ticks(6.5) {
+        run.step().unwrap();
+        let camera = active_camera(&run);
+        let blend = game(&run).draw_frame().camera_blend().cloned();
+        if tick == ticks(2.0) {
+            // The directed shot rides with the cart: the Tracking Camera
+            // keeps its authored offset from the moving cart.
+            let cart = at(&run, "service-cart");
+            let eye = game(&run).transform_camera().unwrap().eye;
+            assert!(cart[0] > -2.6, "the cart is moving: {cart:?}");
+            assert!((eye[0] - (cart[0] - 1.34)).abs() < 1e-3, "{eye:?} {cart:?}");
+        }
+        if tick == ticks(1.25) + 1 {
+            assert_eq!(blend.as_ref().map(|b| b.seconds), None, "a hard cut");
+        }
+        if tick == ticks(3.25) + 1 {
+            let blend = blend.expect("the cut back to wide blends");
+            assert_eq!(blend.source_id.as_deref(), Some("tracking-camera"));
+            assert_eq!(blend.seconds, 1.5);
+        }
+        seen.push(camera);
+    }
+    let shot = |seconds: f64| seen[ticks(seconds) as usize - 1].as_str();
+    assert_eq!(
+        [shot(0.5), shot(2.0), shot(4.0), shot(5.25)],
+        [
+            "wide-camera",
+            "tracking-camera",
+            "wide-camera",
+            "wide-camera"
+        ]
+    );
+}
+
+#[test]
+fn guard_patrol_sample_pursues_the_visitor_and_returns_to_patrol() {
+    let mut run = play("guard-patrol", "guard-patrol.scene.json");
+    let state = |run: &Run| game(run).ai_controller_states().remove("guard-ai").unwrap();
+    // README: the guard patrols between the posts; the visitor arrives about
+    // seven seconds in and the guard follows it until it leaves at 13 s.
+    let mut states = Vec::new();
+    for _ in 0..ticks(16.0) {
+        run.step().unwrap();
+        let [x, _, z] = at(&run, "guard");
+        assert!(
+            !(x.abs() < 0.4 && (z - 1.0).abs() < 2.9),
+            "the guard went through the wall at {x},{z}"
+        );
+        states.push(state(&run));
+    }
+    let at_second = |seconds: f64| states[ticks(seconds) as usize - 1].as_str();
+    assert!(at_second(1.0).starts_with("patrol-"), "{}", at_second(1.0));
+    let first_pursuit = states.iter().position(|s| s == "pursue").unwrap();
+    assert!(
+        (ticks(6.6) as usize..ticks(8.0) as usize).contains(&first_pursuit),
+        "pursuit began at tick {first_pursuit}"
+    );
+    assert_eq!(at_second(12.0), "pursue");
+    assert_eq!(at_second(16.0), "patrol-south", "back on patrol");
+}
+
+#[test]
+fn ui_slider_sample_shows_and_applies_the_music_volume() {
+    let mut run = play("ui-slider", "slider.scene.json");
+    let music = |run: &Run| {
+        let mixer = game(run).audio_mixer();
+        let bus = mixer.settings.buses.iter().find(|b| b.name == "Music");
+        bus.unwrap().volume
+    };
+    assert_eq!(text(&run, "volume-label-text"), None, "authored Music 40%");
+    run.app_mut()
+        .dispatch_game_ui(
+            UiInput::ValueChanged("object-18ed12c484b71691-0".into(), 4.0),
+            Default::default(),
+        )
+        .unwrap();
+    run.step().unwrap();
+    assert_eq!(
+        text(&run, "volume-label-text").as_deref(),
+        Some("Music 80%")
+    );
+    assert!((music(&run) - 0.8).abs() < 1e-6, "{}", music(&run));
+}
+
+#[test]
+fn canvas_design_sample_confirm_button_says_confirmed() {
+    let mut run = play("canvas-design", "arrange-hud.scene.json");
+    step(&mut run, 1);
+    assert_eq!(text(&run, "confirm-button-text"), None, "authored Confirm");
+    run.app_mut()
+        .dispatch_game_ui(UiInput::Click("confirm-button".into()), Default::default())
+        .unwrap();
+    run.step().unwrap();
+    assert_eq!(
+        text(&run, "confirm-button-text").as_deref(),
+        Some("Confirmed")
+    );
+}
+
+#[test]
+fn screen_color_sample_switch_asks_for_the_stock_view() {
+    use rot_app::creation::{BuildScene, SceneCatalog};
+    // Its Scenes in Build, as in its project file. Nothing is loaded from
+    // the root: the test stops at the player's queued request.
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/screen-color");
+    let entry = |id: &str, file: &str, manifest: &str| BuildScene {
+        scene_id: id.into(),
+        file: file.into(),
+        manifest: manifest.into(),
+    };
+    let catalog = SceneCatalog::new(vec![
+        entry("tinted-preview", "tinted.scene.json", "app.json"),
+        entry("stock-preview", "stock.scene.json", "scenes/1/app.json"),
+    ])
+    .unwrap();
+    let root = rot_app::ResourceRoot::new(example.canonicalize().unwrap()).unwrap();
+    let mut run = play_with("screen-color", "tinted.scene.json", |app| {
+        app.set_catalog(root, catalog)
+    });
+    step(&mut run, 1);
+    run.app_mut()
+        .dispatch_game_ui(UiInput::Click("switch".into()), Default::default())
+        .unwrap();
+    run.app_mut().collect_scene_request();
+    assert_eq!(run.app().queued_load.as_deref(), Some("stock.scene.json"));
+}
+
+#[test]
+fn beacon_workshop_sample_rolls_the_cart_into_the_kiln_room() {
+    let mut run = play("beacon-workshop", "workshop.scene.json");
+    let start = at(&run, "cart");
+    // Hold D for three seconds at three metres a second.
+    for _ in 0..ticks(3.0) {
+        step_input(&mut run, axes(&[("move_x", 1.0)]));
+    }
+    let end = at(&run, "cart");
+    // The cart rolls past the probe's centre (X 2.8) into the kiln room
+    // and stops at the east Track Stop (X 5.63).
+    assert!((2.8..5.63).contains(&end[0]), "{start:?} -> {end:?}");
+    assert!(
+        (end[1] - start[1]).abs() < 0.1,
+        "stays on the track: {end:?}"
+    );
+}
+
+#[test]
+fn belt_crossing_sample_courier_crosses_both_conveyors_to_receiving() {
+    let mut run = play("belt-crossing", "loading-bay.scene.json");
+    assert_eq!(text(&run, "status-ui_text"), None);
+    // W drives along the bay from Dispatch (Z 3.65) across both belts at
+    // three metres a second. The radio reports the delivery when the courier
+    // reaches the receiving pad (Z -3.86, within 0.66), and not before.
+    let on_pad = |p: [f32; 3]| p[0].abs() < 1.15 && (p[2] + 3.86).abs() < 0.66;
+    let mut reached = None;
+    for tick in 1..=ticks(2.5) {
+        step_input(&mut run, axes(&[("move_z", -1.0)]));
+        let courier = at(&run, "courier");
+        if on_pad(courier) {
+            reached.get_or_insert(tick);
+        }
+        let reported = text(&run, "status-ui_text").is_some();
+        assert!(!reported || reached.is_some(), "early at {courier:?}");
+        // The script sees the position before this tick's move.
+        assert!(
+            reported || reached.is_none_or(|first| tick <= first + 1),
+            "late at {courier:?}"
+        );
+        if tick == ticks(2.0) {
+            assert!(courier[2] < -1.65, "past the eastbound belt: {courier:?}");
+        }
+    }
+    let end = at(&run, "courier");
+    assert!(on_pad(end), "{end:?}");
+    assert_eq!(
+        text(&run, "status-ui_text").as_deref(),
+        Some("Delivery received")
+    );
+}
+
+#[test]
+fn harbor_bell_sample_plays_its_cue_once_at_startup() {
+    use rot_scene::component_audio::SourceAction;
+    let mut run = play("harbor-bell", "harbor-bell.scene.json");
+    let mut plays = Vec::new();
+    for tick in 0..=ticks(7.0) {
+        if tick > 0 {
+            run.step().unwrap();
+        }
+        let batch = run.app().audio_batch();
+        let commands = batch.map_or(&[][..], |batch| &batch.commands);
+        plays.extend(
+            commands
+                .iter()
+                .filter(|c| c.source_id == "cue-component" && c.action == SourceAction::Play)
+                .map(|_| tick),
+        );
+    }
+    assert_eq!(plays, [0], "one Play when Play starts");
+}
+
+#[test]
+fn runner_wave_sample_masks_the_wave_to_the_right_arm() {
+    // Bones, by scene order.
+    const RIGHT_ARM: &str = "runner-rig-node-32";
+    const LEFT_UP_LEG: &str = "runner-rig-node-4";
+    let rotation = |run: &Run, id: &str| {
+        let scene = game(run).component_scene().unwrap();
+        let index = scene.objects.iter().position(|o| o.id == id).unwrap();
+        game(run).component_transforms().unwrap()[index].rotation
+    };
+    let run_for = |presses: usize| {
+        let mut run = play("runner-wave", "run-and-wave.scene.json");
+        for _ in 0..presses {
+            step_input(&mut run, press("wave"));
+            run.step().unwrap();
+        }
+        while run.tick() < ticks(1.0) {
+            run.step().unwrap();
+        }
+        run
+    };
+    let plain = run_for(0);
+    // Two presses: Off -> Half -> Full.
+    let waving = run_for(2);
+    assert_eq!(
+        text(&waving, "wave-label-ui_text").as_deref(),
+        Some("Wave  ·  Full")
+    );
+    let (wave, still) = (rotation(&waving, RIGHT_ARM), rotation(&plain, RIGHT_ARM));
+    let moved = (0..3)
+        .map(|i| (wave[i] - still[i]).abs())
+        .fold(0.0, f32::max);
+    assert!(moved > 0.2, "the right arm waves: {moved} rad");
+    // The Wave clip's extreme left-leg key is outside the shoulder mask.
+    assert_eq!(
+        rotation(&waving, LEFT_UP_LEG),
+        rotation(&plain, LEFT_UP_LEG)
+    );
+}

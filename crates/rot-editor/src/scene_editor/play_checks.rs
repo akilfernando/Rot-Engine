@@ -1597,14 +1597,23 @@ mod tests {
     use rot_scene::Session;
     use std::time::{Duration, Instant};
 
-    #[test]
-    fn canopy_saved_flag_check_matches_current_content() {
-        let sample =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rot-platformer");
-        let scratch = tempfile::tempdir().unwrap();
-        let project = scratch.path().join("Canopy Crossing");
+    /// Load and run a sample project's saved Play Check from a scratch copy.
+    /// With `pinned`, the saved identity must still match the content.
+    /// Without it, the scratch case is re-pinned to the current content
+    /// first, as the Play Checks window offers, keeping its expectations.
+    fn saved_sample_check_passes(sample: &str, name: &str, scene: &str, pinned: bool) {
+        let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples")
+            .join(sample);
+        let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let scratch = tempfile::Builder::new()
+            .prefix("saved-sample-check-")
+            .tempdir_in(tmp.canonicalize().unwrap())
+            .unwrap();
+        let project = scratch.path().join(name);
         crate::scene_editor::copy_canopy_sample(&sample, &project).unwrap();
-        let path = project.join("level-1.scene.json");
+        let path = project.join(scene);
         let session = rot_scene::component_scene::ComponentSession::open(&path).unwrap();
         let (assets, issues) = rot_assets::AssetStore::open_project(&project).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
@@ -1621,18 +1630,42 @@ mod tests {
             )
             .unwrap()
         };
-        let Completion::Loaded(case, _) = run(Work::Load) else {
-            panic!("expected to load the saved Level 1 Play Check");
+        let Completion::Loaded(mut case, _) = run(Work::Load) else {
+            panic!("expected to load the saved {scene} Play Check");
         };
         let Completion::Captured(identity) = run(Work::Capture) else {
-            panic!("expected to capture the current Level 1 identity");
+            panic!("expected to capture the current {scene} identity");
         };
-        assert_eq!(case.identity, identity);
-        // The recorded input must still reach the flag with this content.
+        if pinned {
+            assert_eq!(case.identity, identity);
+        } else {
+            case.identity = identity;
+            std::fs::write(check::sidecar_path(&path), case.encode().unwrap()).unwrap();
+        }
         let Completion::Ran(report) = run(Work::Run) else {
-            panic!("expected the Level 1 Play Check to run");
+            panic!("expected the {scene} Play Check to run");
         };
-        assert_eq!(report.status, check::Status::Passed);
+        assert_eq!(report.status, check::Status::Passed, "{report:?}");
+    }
+
+    #[test]
+    fn canopy_saved_flag_check_matches_current_content() {
+        // The recorded input must still reach the flag with this content.
+        saved_sample_check_passes(
+            "rot-platformer",
+            "Canopy Crossing",
+            "level-1.scene.json",
+            true,
+        );
+    }
+
+    #[test]
+    fn rot_yard_saved_gate_check_passes_on_current_content() {
+        // Two press-and-release cycles of Space slide the gate to local X 3
+        // by tick 120. The checked-in case's resource pin predates current
+        // Rot Yard assets (Stale in the Play Checks window), so this checks
+        // the recorded input and expectations against today's content.
+        saved_sample_check_passes("rot-yard", "Rot Yard", "lift.scene.json", false);
     }
 
     #[test]

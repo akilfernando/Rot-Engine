@@ -1,0 +1,63 @@
+# Reference projects and their checks
+
+Every tracked project under `examples/` and the route that exercises it
+([A16](PARITY-PLAN.md#4-architecture-decisions)). **Play** names a headless
+behavioural test that runs in the ordinary gate (`python3 scripts/check.py`)
+and asserts what the sample promises at a known fixed tick. **GPU** tests are
+`#[ignore]` and run only with `python3 scripts/check.py --gpu`. A project with
+no Play test states why. Checked 2026-12-03 against the test sources,
+including tests that read sample folders at run time.
+
+Add a row with every new example, and a Play test beside the others if the
+example plays.
+
+## Playable projects
+
+Unless a crate is named, tests are in `rot-player` (`src/player.rs` and
+`src/player/*_tests.rs`). R-SAMPLES added the tests marked ★; the samples
+had none before.
+
+| Project | Play test (crate) | Other routes and gaps |
+| --- | --- | --- |
+| `motion-lab` (Rust app) | its own `tests/generic.rs` (9 tests); `migrated_motion_lab_keeps_the_runtime_observation` (`rot-behavior/tests/cli.rs`) | Export: `scripts/tests/test_package_app.py` |
+| `rot-platformer` | `canopy_saved_flag_check_matches_current_content` (`rot-editor`, saved Level 1 Play Check); `canopy_title_continues_to_saved_course_and_restores_jump`; `platformer_replays_a_jump_onto_the_second_platform`; `canopy_*` camera, footstep and options tests | Levels 2 and 3 play only in the ignored packaged route `canopy_walks_to_the_flag_and_loads_fern_ravine` (`rot-player/tests/player.rs`, needs `ROT_CANOPY_BUILD`): manual |
+| `rot-yard` | ★ `rot_yard_saved_gate_check_passes_on_current_content` (`rot-editor`, saved Lift Play Check, re-pinned in a scratch copy because its checked-in resource pin is stale) | Gallery: GPU `phase3b_interior_exit_gate_probe`, CPU `rot_yard_gallery_scene_loads_and_projects_phase3b_features` (`rot-render`). Its prefab, gate model and editor scripts feed `rot-editor` prefab-stage, asset and editor-script tests. Riverside and Title scenes: manual |
+| `content/beacon-workshop` | ★ `beacon_workshop_sample_rolls_the_cart_into_the_kiln_room` | GPU `reflection_capture_gpu_probe`; CPU `moving_probe_owner_updates_preview_without_reprojecting_scene` (`rot-render`) |
+| `content/belt-crossing` | ★ `belt_crossing_sample_courier_crosses_both_conveyors_to_receiving` | Material graph: `material_shader_probe.rs` tests (`rot-render`) |
+| `content/bridge-delivery` | ★ `bridge_delivery_sample_carrier_jumps_the_missing_span_and_delivers` | Send Back with a bidirectional link: manual |
+| `content/canvas-design` | ★ `canvas_design_sample_confirm_button_says_confirmed` | Canvas editing: `component_canvas_design_tests.rs` (`rot-editor`) |
+| `content/chase-camera` | `chase_camera_course_clears_the_wall_recovers_at_fixed_rate_and_turns` (`rot-behavior`) | |
+| `content/guard-patrol` | ★ `guard_patrol_sample_pursues_the_visitor_and_returns_to_patrol` | Inspector: `ai_controller_name_focus_keeps_narrow_inspector_aligned` (`rot-editor`) |
+| `content/harbor-bell` | ★ `harbor_bell_sample_plays_its_cue_once_at_startup` | Score and render: `harbor_sample_has_the_same_pitch_timing_velocity_and_trailing_rest_in_all_formats` (`rot-assets`). Audible output: manual |
+| `content/joint-motor` | `joint_motor_sample_spins_its_wheel_and_shuttles_its_piston` | |
+| `content/localization` | `localization_sample_switches_its_menu_between_two_languages` | |
+| `content/navigation` | `navigation_sample_patrols_between_its_goals_around_the_walls`; `the_navigation_sample_outlines_as_play_does_after_its_first_path` (`rot-behavior`) | |
+| `content/net-session` | `two_players_host_join_and_see_each_others_capsule_follow` (127.0.0.1) | Two machines on a LAN: manual |
+| `content/particle-collision` | `collision_sample_keeps_its_sparks_above_the_floor` | |
+| `content/platformer-2d` | `platformer_2d_sample_lands_runs_jumps_onto_a_platform_and_takes_a_coin` | |
+| `content/runner-wave` | ★ `runner_wave_sample_masks_the_wave_to_the_right_arm` | Skinned appearance: manual |
+| `content/screen-color` | ★ `screen_color_sample_switch_asks_for_the_stock_view` | The scene load itself is the generic catalog route. Shader: GPU `screen_color_gpu_probe`; `screen_color_accepts_sample_and_reemits_one_function` (`rot-render`) |
+| `content/shutter-puzzle` | `shutter_puzzle_sensor_lifts_the_three_shutters_in_order` (`rot-behavior`) | |
+| `content/signal-run` | ★ `signal_run_sample_directs_its_cameras_at_each_cue` | Editor preview at cue times: `timeline_shot_inspection_follows_a_guarded_cut_edit_and_undo` (`rot-editor`) |
+| `content/sprites` | `sheet_sample_plays_its_runner_and_keeps_the_frame_over_the_disc` | Overlap scene: `the_sprites_sample_draws_two_blended_sprites_with_the_disc_in_front` (`rot-scene`) |
+| `content/terrain` | `terrain_sample_holds_a_ball_and_a_walking_agent_on_its_hills`; `terrain_sample_buoy_rises_and_falls_on_the_pond_waves` | |
+| `content/timeline` | `timeline_sample_raises_its_lift_and_door_and_carries_the_ball` | Editor Timeline tests (`rot-editor`) |
+| `content/ui-input` | `input_sample_greets_the_typed_name_and_welcomes_on_enter` | |
+| `content/ui-layout` | `layout_sample_stacks_its_menu_and_its_icons` | |
+| `content/ui-scroll` | `scroll_sample_lists_twelve_saves_in_a_box_that_shows_five` | |
+| `content/ui-slider` | ★ `ui_slider_sample_shows_and_applies_the_music_volume` | |
+| `content/ui-toggle` | `toggle_sample_mutes_and_restores_sound` | |
+| `content/visual-script` | `visual_script_sample_opens_the_gate_and_turns_the_fan` | |
+
+## Projects without a Play test
+
+| Project | Kind | Route |
+| --- | --- | --- |
+| `content/foliage` | Render sample, nothing moves | `foliage_draw_and_capture_keep_one_selectable_owner_and_stable_rows` (`rot-render`); editor brush tests in `component_foliage.rs`. Appearance: manual |
+| `content/hdri-sky` | Render sample, nothing moves | No test reads the sample. The feature has GPU `hdri_sky_gpu_probe` on a synthetic image. Appearance: manual |
+| `content/material-shader` | Render sample, shaders animate | `the_sample_scene_carries_a_function_that_passes_the_contract` (`rot-render`); `rot-editor` material tests read its WGSL. Appearance: manual |
+| `content/unlit-materials` | Render sample, nothing moves | `rot-editor` material tests in `component_material.rs`, `material_parameters.rs`, `material_shader_textures.rs` |
+| `arrangement.scene.json`, `content/scene.json` | Static three-mesh scenes for tools | `tracked_examples_read_canonically_and_legacy_scenes_migrate` (`rot-scene`); manual `scripts/ui_drive.py`, `mcp_smoke.py`, `measure_budgets.py` |
+| `content/scene.wgsl`, `content/screen-color.wgsl`, `content/meshes` | Shader and mesh fixtures for the root content | `rot-render` shader tests; `scripts/tests/test_package_app.py` |
+| `vertex-colors` | glTF import fixtures | `rot-assets` `glb_catalog`, `glb_unlit`, `glb_emissive` tests; `rot-editor` thumbnail and placement tests |
+| `logistics.scenario.json` | Retired logistics v1 scenario | Nothing reads it; `rot-scene` rejects the format. A removal candidate |
