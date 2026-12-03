@@ -215,8 +215,10 @@ plays or undoes is refused by name.
   appear in AI Activity.
 - If the script raises an error, or an operation fails, the editor undoes
   everything that run changed and puts the message in the Console. The
-  scene, its history and the selection are left as they were. A run whose
-  changes cannot be joined into one Undo step is undone the same way.
+  scene, its history and the selection are left as they were, so an edit
+  you had just undone can still be redone. A run whose changes cannot be
+  joined into one Undo step is undone the same way. A run that succeeds and
+  changes the scene clears **Redo**, as any new edit does.
 - Scripts cannot open files, start programs or reach the network. They have
   the same Lua libraries as game scripts.
 - A run stops after 10 million Lua instructions, 64 MiB of memory or 1,024

@@ -577,6 +577,10 @@ pub(super) struct ComponentWorkspace {
     layout_loaded: bool,
     layout_band: Option<bool>,
     dock_dirty: bool,
+    /// `dock_ui` has taken `dock` out while panes draw.
+    dock_borrowed: bool,
+    /// Dock changes a pane asked for while `dock_ui` held the tree.
+    dock_requests: Vec<component_dock::DockRequest>,
     dock_dragging: bool,
     closing_tabs: Vec<egui_tiles::TileId>,
     pane_focus: Option<(Pane, Option<u64>)>,
@@ -899,6 +903,8 @@ impl ComponentWorkspace {
             layout_loaded: false,
             layout_band: None,
             dock_dirty: false,
+            dock_borrowed: false,
+            dock_requests: Vec::new(),
             dock_dragging: false,
             closing_tabs: Vec::new(),
             pane_focus: None,
@@ -1398,6 +1404,7 @@ impl ComponentWorkspace {
         // The layout file sits beside the adopted preferences file.
         self.dock = None;
         self.other_dock = None;
+        self.dock_requests.clear();
         workspace.remember(&self.path);
         workspace.flush();
         match workspace.scene_view(&self.path) {

@@ -37,6 +37,9 @@ pub(super) struct Profiler {
     gpu_pending: Option<(u64, Receipt)>,
     last_present: Option<Instant>,
     resident: Option<Resident>,
+    /// Tests: the next `ui_for_scene` returns this, as if its button were clicked.
+    #[cfg(test)]
+    pub(super) click: Option<ScriptAction>,
 }
 
 struct Pending {
@@ -299,6 +302,10 @@ impl Profiler {
         ui: &mut egui::Ui,
         scene: Option<&ComponentScene>,
     ) -> Option<ScriptAction> {
+        #[cfg(test)]
+        if let Some(action) = self.click.take() {
+            return Some(action);
+        }
         let frame_label = ui
             .horizontal(|ui| {
                 let (button, tip) = if self.recording {

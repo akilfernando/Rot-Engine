@@ -121,23 +121,41 @@ fn a_run_of_three_edits_is_one_script_undo_step_and_not_an_ai_edit() {
     assert_eq!(editor.session.history_position(), (1, 1));
 }
 
+const EDIT_THEN_INVALID: &str = r#"
+return {
+    name = "Edit Then Invalid",
+    run = function(editor)
+        local id = editor.selection()[1]
+        editor.call("scene_rename", { object_id = id, name = "Partial" })
+        editor.call("scene_delete", { object_id = "no-such-object" })
+    end,
+}
+"#;
+
+/// Rename the first object as the Hierarchy does: an ordinary, labelled
+/// creator edit. Returns the scene bytes after it.
+fn human_rename(editor: &mut ComponentWorkspace, name: &str) -> Vec<u8> {
+    let revision = editor.session.revision();
+    let mut object = editor.session.scene().objects[0].clone();
+    object.name = name.into();
+    editor.session.put_object(revision, object).unwrap();
+    editor.session.label_edit(revision, "Rename");
+    scene_bytes(editor)
+}
+
 #[test]
-fn a_failed_run_leaves_the_scene_history_and_selection_as_they_were() {
-    let (_folder, mut editor) = project(&[
-        ("rename_copy_move.lua", THREE_EDITS),
-        ("two_then_fail.lua", TWO_THEN_FAIL),
-    ]);
-    // One earlier step and one pending Redo must survive the failed run.
-    choose(&mut editor, "Rename Copy Move");
+fn redo_after_a_failed_run_restores_the_creators_undone_edit() {
+    let (_folder, mut editor) = project(&[("two_then_fail.lua", TWO_THEN_FAIL)]);
+    let edited = human_rename(&mut editor, "Hand Edited");
     editor.command(Action::Undo);
     let first = editor.session.scene().objects[0].id.clone();
     editor.select(Some(first));
     let before = scene_bytes(&editor);
     let selection = editor.selection.clone();
     let anchor = editor.selection_anchor.clone();
-    let history = editor.session.history_position();
-    assert_eq!(history, (0, 1));
+    assert_eq!(editor.session.history_position(), (0, 1));
 
+    // A runtime error after two committed edits.
     choose(&mut editor, "Two Then Fail");
 
     assert_eq!(scene_bytes(&editor), before);
@@ -147,9 +165,93 @@ fn a_failed_run_leaves_the_scene_history_and_selection_as_they_were() {
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].starts_with("Two Then Fail stopped and changed nothing."));
     assert!(errors[0].contains("stopped on purpose"), "{}", errors[0]);
-    // The run made two edits, which cleared Redo; nothing comes back.
-    assert_eq!(editor.session.history_position(), (0, 0));
     assert!(!editor.session.is_dirty());
+    assert_eq!(editor.session.history_position(), (0, 1));
+    assert_eq!(editor.session.history_label(false), Some("Rename"));
+
+    editor.command(Action::Redo);
+    assert_eq!(scene_bytes(&editor), edited);
+    assert_eq!(editor.session.history_position(), (1, 1));
+    let action = editor.session.history_action(0).unwrap();
+    assert_eq!(action.label, Some("Rename"));
+    assert_eq!(action.origin, HistoryOrigin::Editor);
+    assert!(editor.session.is_dirty());
+
+    // An ordinary edit after the failed run still invalidates Redo.
+    editor.command(Action::Undo);
+    choose(&mut editor, "Two Then Fail");
+    assert_eq!(editor.session.history_position(), (0, 1));
+    human_rename(&mut editor, "Diverged");
+    assert_eq!(editor.session.history_position(), (1, 1));
+    assert_eq!(editor.session.history_label(false), None);
+}
+
+#[test]
+#[cfg(unix)]
+fn redo_after_a_failed_run_restores_an_undone_ai_edit_with_its_author() {
+    use serde_json::json;
+    let (_folder, mut editor) = project(&[("edit_then_invalid.lua", EDIT_THEN_INVALID)]);
+    let first = editor.session.scene().objects[0].id.clone();
+    let revision = editor.session.revision();
+    let reply = editor.ai_command(
+        "session",
+        "scene_rename",
+        &json!({
+            "expected_session_token": "session",
+            "expected_revision": revision.to_string(),
+            "object_id": first.clone(),
+            "name": "AI Named",
+        }),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let edited = scene_bytes(&editor);
+    let made = editor.session.history_action(0).unwrap();
+    assert_eq!(made.origin, HistoryOrigin::Ai);
+    let (label, created) = (made.label.map(str::to_owned), made.creation_revision);
+    assert!(label.is_some());
+    editor.command(Action::Undo);
+    editor.select(Some(first));
+    let before = scene_bytes(&editor);
+
+    // An operation the editor refuses, after one committed edit.
+    choose(&mut editor, "Edit Then Invalid");
+
+    assert_eq!(scene_bytes(&editor), before);
+    let errors = errors(&editor);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("scene_delete"), "{}", errors[0]);
+    assert_eq!(editor.session.history_position(), (0, 1));
+
+    editor.command(Action::Redo);
+    assert_eq!(scene_bytes(&editor), edited);
+    let action = editor.session.history_action(0).unwrap();
+    assert_eq!(action.origin, HistoryOrigin::Ai);
+    assert_eq!(action.label, label.as_deref());
+    assert_eq!(action.creation_revision, created);
+}
+
+#[test]
+fn a_successful_run_after_undo_is_one_step_and_replaces_the_pending_redo() {
+    let (_folder, mut editor) = project(&[("rename_copy_move.lua", THREE_EDITS)]);
+    human_rename(&mut editor, "Hand Edited");
+    editor.command(Action::Undo);
+    let first = editor.session.scene().objects[0].id.clone();
+    editor.select(Some(first));
+    let before = scene_bytes(&editor);
+    assert_eq!(editor.session.history_position(), (0, 1));
+
+    choose(&mut editor, "Rename Copy Move");
+
+    assert!(errors(&editor).is_empty(), "{:?}", errors(&editor));
+    assert_eq!(editor.session.history_position(), (1, 1));
+    assert_eq!(editor.session.history_label(true), Some("Rename Copy Move"));
+    assert_eq!(editor.session.history_label(false), None);
+    editor.command(Action::Undo);
+    assert_eq!(scene_bytes(&editor), before);
+    assert_eq!(
+        editor.session.history_label(false),
+        Some("Rename Copy Move")
+    );
 }
 
 #[test]
@@ -593,9 +695,13 @@ fn a_changed_file_is_read_again_and_not_run() {
 fn a_run_whose_steps_cannot_be_joined_is_undone_with_a_console_error() {
     use serde_json::json;
     let (_folder, mut editor) = project(&[]);
+    let edited = human_rename(&mut editor, "Hand Edited");
+    editor.command(Action::Undo);
     let before = scene_bytes(&editor);
     let selection = (editor.selection.clone(), editor.selection_anchor.clone());
     let (start, _) = editor.session.history_position();
+    // As a run starts.
+    editor.session.hold_redo();
     // A scene edit, then one that also writes a project file (scripts cannot
     // reach that operation; it stands in for any step with a file).
     let mut object = editor.session.scene().objects[0].clone();
@@ -621,7 +727,7 @@ fn a_run_whose_steps_cannot_be_joined_is_undone_with_a_console_error() {
     editor.finish_editor_script(start, "Mixed", selection, Ok(()));
 
     assert_eq!(scene_bytes(&editor), before);
-    assert_eq!(editor.session.history_position(), (start, start));
+    assert_eq!(editor.session.history_position(), (start, start + 1));
     let errors = errors(&editor);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
@@ -629,6 +735,9 @@ fn a_run_whose_steps_cannot_be_joined_is_undone_with_a_console_error() {
         "{}",
         errors[0]
     );
+    editor.command(Action::Redo);
+    assert_eq!(scene_bytes(&editor), edited);
+    assert_eq!(editor.session.history_label(true), Some("Rename"));
 }
 
 const DOOR_TOOLS: &str = r#"

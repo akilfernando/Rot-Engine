@@ -2,7 +2,7 @@
 //! and the command palette. A run edits the open scene through the
 //! operations AI apps use, without being recorded as an AI edit, and becomes
 //! one Undo step named after the script. A failed run is undone and leaves
-//! no history.
+//! no history: a Redo pending before it is still there afterwards.
 //!
 //! What a file declares (its name, `arguments` and `inspector` buttons) is
 //! read once per file text. Menus, the arguments dialog and the Inspector
@@ -372,6 +372,9 @@ impl ComponentWorkspace {
         }
         self.error = None;
         let (start, _) = self.session.history_position();
+        // Redo waits aside while the run commits, so the run can still be
+        // joined into one step, and comes back if the run is undone.
+        self.session.hold_redo();
         let selection = (self.selection.clone(), self.selection_anchor.clone());
         let chunk = format!("{FOLDER}/{}", run.file);
         let mut host = Host {
@@ -406,7 +409,9 @@ impl ComponentWorkspace {
 
     /// Join what a run committed into one Undo step. A run whose steps cannot
     /// be joined (one edited a file) is undone like a failed run. A failure
-    /// returns the message it put in the Console.
+    /// returns the message it put in the Console. Ends the session's Redo
+    /// hold: a joined step drops the held Redo, as any new edit does, and a
+    /// run that changed nothing or was undone gets it back.
     fn finish_editor_script(
         &mut self,
         start: usize,
@@ -417,12 +422,16 @@ impl ComponentWorkspace {
         let error = match result {
             Err(error) => error,
             // Nothing was committed: nothing to join.
-            Ok(()) if self.session.history_position().0 <= start => return None,
+            Ok(()) if self.session.history_position().0 <= start => {
+                self.session.release_redo();
+                return None;
+            }
             Ok(()) => {
                 if self
                     .session
                     .squash_history_since(start, name, HistoryOrigin::Script)
                 {
+                    self.session.release_redo();
                     return None;
                 }
                 Text::EditorScriptNotOneStep.plain().to_owned()
@@ -441,8 +450,11 @@ impl ComponentWorkspace {
         Some(message)
     }
 
-    /// Undo what a failed run committed, forget those steps, and restore the
-    /// selection, then refresh as the Undo command does.
+    /// Undo what a failed run committed, forget those steps, bring back the
+    /// Redo held before the run, and restore the selection, then refresh as
+    /// the Undo command does. If a step could not be undone, the run's
+    /// remaining steps stay applied and the held Redo no longer fits them, so
+    /// it is dropped.
     fn roll_back_editor_script(
         &mut self,
         start: usize,
@@ -456,6 +468,7 @@ impl ComponentWorkspace {
             undone += 1;
         }
         self.session.discard_redo(undone);
+        self.session.release_redo();
         self.asset_browser.selected = None;
         self.selection = selection;
         self.selection_anchor = anchor;
