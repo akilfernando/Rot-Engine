@@ -269,4 +269,90 @@ mod tests {
             HistoryOrigin::Editor
         );
     }
+
+    #[test]
+    fn a_terrain_stroke_between_scene_edits_undoes_and_redoes_in_order() {
+        use crate::component_scene::ProjectFileEdit;
+        use crate::SceneError;
+        let mut session = session();
+        let mut object = session.scene().objects[0].clone();
+        let named = |session: &ComponentSession| session.scene().objects[0].name.clone();
+        object.name = "First".into();
+        session.put_object(0, object.clone()).unwrap();
+        // The file after the stroke wrote it, held outside the session.
+        let mut file: Vec<u8> = b"hill".to_vec();
+        let stroke = ProjectFileEdit::Terrain {
+            path: "Assets/Terrain.terrain".into(),
+            before: b"flat".as_slice().into(),
+            after: b"hill".as_slice().into(),
+        };
+        let state = session.revision();
+        session
+            .edit_project_file(1, "Sculpt Terrain", stroke, || Ok(()))
+            .unwrap();
+        assert_eq!(session.revision(), 2);
+        object.name = "Second".into();
+        session.put_object(2, object).unwrap();
+        assert_eq!(session.history_position(), (3, 3));
+        assert_eq!(
+            session.history_action(1).unwrap().label,
+            Some("Sculpt Terrain")
+        );
+
+        // Publishing compares the file with the edit's `before` and writes
+        // its `after`, the way the editor publishes a `.terrain` file.
+        let publish = |file: &mut Vec<u8>, edit: &ProjectFileEdit| {
+            let ProjectFileEdit::Terrain {
+                path,
+                before,
+                after,
+            } = edit
+            else {
+                panic!("a terrain edit");
+            };
+            assert_eq!(path, "Assets/Terrain.terrain");
+            if file.as_slice() != &before[..] {
+                return Err(SceneError::Invalid("changed on disk".into()));
+            }
+            *file = after.to_vec();
+            Ok(())
+        };
+        let step = |session: &mut ComponentSession, file: &mut Vec<u8>, undo: bool| {
+            let revision = session.revision();
+            session.move_history_with_project(
+                revision,
+                undo,
+                |_| unreachable!("no prefab"),
+                |edit| publish(file, edit),
+            )
+        };
+        step(&mut session, &mut file, true).unwrap();
+        assert_eq!(
+            (named(&session).as_str(), file.as_slice()),
+            ("First", &b"hill"[..])
+        );
+        step(&mut session, &mut file, true).unwrap();
+        assert_eq!(
+            (named(&session).as_str(), file.as_slice()),
+            ("First", &b"flat"[..])
+        );
+        assert!(session.revision() > state);
+        step(&mut session, &mut file, true).unwrap();
+        assert_ne!(named(&session), "First");
+        step(&mut session, &mut file, false).unwrap();
+        step(&mut session, &mut file, false).unwrap();
+        assert_eq!(file, b"hill");
+        step(&mut session, &mut file, false).unwrap();
+        assert_eq!(named(&session), "Second");
+
+        // A file changed on disk meanwhile: Undo refuses and history stays.
+        step(&mut session, &mut file, true).unwrap();
+        file = b"edited elsewhere".to_vec();
+        let (position, revision) = (session.history_position(), session.revision());
+        assert!(step(&mut session, &mut file, true).is_err());
+        assert_eq!(session.history_position(), position);
+        assert_eq!(session.revision(), revision);
+        assert_eq!(file, b"edited elsewhere");
+        assert_eq!(session.history_label(true), Some("Sculpt Terrain"));
+    }
 }

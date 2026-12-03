@@ -223,6 +223,35 @@ impl Terrain {
         })
     }
 
+    /// The stored value every sample of a flat terrain starts at: a quarter
+    /// of the way up, so Lower has room below the ground.
+    pub const FLAT_SAMPLE: u16 = u16::MAX / 4 + 1;
+
+    /// A level terrain ready to sculpt: every sample at [`Self::FLAT_SAMPLE`],
+    /// all base layer.
+    pub fn flat(
+        size: [f32; 2],
+        height: f32,
+        columns: usize,
+        rows: usize,
+    ) -> Result<Self, AssetError> {
+        let terrain = Self {
+            size,
+            height,
+            columns,
+            rows,
+            heights: vec![Self::FLAT_SAMPLE; columns.saturating_mul(rows)],
+            weights: None,
+        };
+        terrain.validate()?;
+        Ok(terrain)
+    }
+
+    /// World height of a flat terrain's ground, for a terrain `height` high.
+    pub fn flat_level(height: f32) -> f32 {
+        f32::from(Self::FLAT_SAMPLE) / f32::from(u16::MAX) * height
+    }
+
     /// Heights from an image: its red (or only) channel, resampled with
     /// bilinear filtering to `columns` by `rows`. The image's top row becomes
     /// row 0.
@@ -811,6 +840,46 @@ mod tests {
             radius: 5.0,
             strength,
             height: 8.0,
+        }
+    }
+
+    #[test]
+    fn a_flat_terrain_is_level_a_quarter_up_and_reads_back() {
+        let terrain = Terrain::flat([64.0, 32.0], 8.0, 129, 65).unwrap();
+        assert_eq!(terrain.heights.len(), 129 * 65);
+        assert!(terrain.weights.is_none(), "all base layer");
+        for (column, row) in [(0, 0), (64, 32), (128, 64)] {
+            assert!((terrain.height_at(column, row) - 2.0).abs() < 1e-3);
+        }
+        assert_eq!(Terrain::flat_level(8.0), terrain.height_at(7, 9));
+        let mesh = terrain.to_mesh().unwrap();
+        assert!(mesh
+            .vertices
+            .iter()
+            .all(|vertex| vertex.normal == [0.0, 1.0, 0.0]));
+        assert_eq!(
+            Terrain::parse(&terrain.to_bytes().unwrap()).unwrap(),
+            terrain
+        );
+        // Lower has room: a stamp below the flat ground still moves it.
+        let mut lowered = terrain.clone();
+        assert!(lowered
+            .sculpt(&TerrainBrush {
+                mode: TerrainBrushMode::Lower,
+                center: [0.0, 0.0],
+                radius: 4.0,
+                strength: 1.0,
+                height: 0.0,
+            })
+            .unwrap());
+        assert!(lowered.height_at(64, 32) < 1.01);
+        for (size, height, columns, rows) in [
+            ([64.0, 64.0], 8.0, 1, 129),
+            ([64.0, 64.0], 8.0, 129, MAX_TERRAIN_SAMPLES + 1),
+            ([0.0, 64.0], 8.0, 129, 129),
+            ([64.0, 64.0], f32::NAN, 129, 129),
+        ] {
+            assert!(Terrain::flat(size, height, columns, rows).is_err());
         }
     }
 

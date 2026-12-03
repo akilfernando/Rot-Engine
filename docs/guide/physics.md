@@ -72,6 +72,17 @@ for a spinning wheel and a piston that reverses at each end.
    [Lua API](../LUA-API.md#script-lifecycle) lists collision and trigger
    callbacks and the [Controller API](../LUA-API.md#charactercontroller) shows movement calls.
 
+## Add a terrain
+
+Choose **Object → 3D Object → Terrain**, or **Create → 3D Object →
+Terrain** at the top of the Hierarchy. A flat `Assets/Terrain.terrain` file is written, 64 by 64
+units, 8 high and 129 by 129 samples, and once it has imported an object
+named **Terrain** appears and is selected. It shows the mesh, has a static
+**Mesh** collider, and sits so its ground is at height 0, with a quarter
+of the height below for **Lower**. **Edit → Undo** removes the object; the
+file stays in **Assets**. The next terrain is `Terrain 2.terrain`.
+[Sculpt](#sculpt-the-ground) it next.
+
 ## Make ground from a height image
 
 1. Put a PNG, JPEG or TGA image in **Assets**. Bright pixels are high
@@ -104,14 +115,17 @@ ball and a walking agent on three hills.
    you hold the pointer still. **Smooth** evens out bumps and **Flatten**
    moves the ground toward the **Height** you set. A click is one stamp.
 3. Release to keep the stroke, or press **Escape** while still holding to
-   drop it. **Undo Stamp** puts back the last stroke, up to 32 of them.
+   drop it. **Edit → Undo** (Ctrl+Z) takes back the whole stroke and
+   **Edit → Redo** puts it back, in order with your other edits.
    **Done**, **Escape** or another tool leaves the brush.
 
 The ground follows the pointer while you drag. On release the stroke
 rewrites the `.terrain` file once and reimports it, so every object that
 shows the mesh changes, and its Mesh collider and Nav Agents follow on the
 next Play. One stroke holds up to 256 stamps; a longer drag stops there
-and keeps what it has. Strokes are not on **Edit → Undo**. A connected AI app
+and keeps what it has. Each stroke is one **Sculpt Terrain** step in the
+Undo history. If the `.terrain` file was changed outside the editor after
+a stroke, Undo and Redo leave it alone and say so. A connected AI app
 uses `terrain_sculpt` with a `center` in the terrain's own X and Z, or
 `stamps`, a list of up to 256 centres that make one stroke.
 
@@ -132,8 +146,8 @@ uses `terrain_sculpt` with a `center` in the terrain's own X and Z, or
 
 The layers blend smoothly in the Scene view, the Game view, Play and a
 built game when the scene uses **Surface HDR**; Legacy SDR shows the Base
-Color map only. The paint is stored in the `.terrain` file, and **Undo
-Stamp** takes back a paint stroke like any other. A connected AI app sets
+Color map only. The paint is stored in the `.terrain` file, and **Edit →
+Undo** takes back a paint stroke, a **Paint Terrain** step, like any other. A connected AI app sets
 layers with `terrain_layers` and their tiling with `terrain_layer_tiling`
 in `scene_material_set`, and paints with `terrain_sculpt` mode `paint`
 and `layer` 0 to 3. The terrain sample has a dirt path painted between its

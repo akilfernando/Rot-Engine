@@ -55,6 +55,9 @@ pub(super) mod component_navigation;
 pub(super) mod component_net_sync;
 #[path = "component_sequencer.rs"]
 pub(super) mod component_sequencer;
+#[cfg(target_os = "linux")]
+#[path = "component_terrain.rs"]
+mod component_terrain;
 #[path = "component_tilemap.rs"]
 pub(super) mod component_tilemap;
 #[path = "component_timeline.rs"]
@@ -468,6 +471,10 @@ pub(super) struct ComponentWorkspace {
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
     #[cfg(target_os = "linux")]
     terrain_reply: Option<asset_writes::TerrainReply>,
+    /// Create > 3D Object > Terrain is writing its file: the parent the new
+    /// object goes under once the mesh has imported.
+    #[cfg(target_os = "linux")]
+    terrain_placement: Option<Option<String>>,
     #[cfg(all(target_os = "linux", feature = "inspection"))]
     inspection_asset_drop: bool,
     runtime: RuntimeUi,
@@ -850,6 +857,8 @@ impl ComponentWorkspace {
             ai_visual_script_write: None,
             #[cfg(target_os = "linux")]
             terrain_reply: None,
+            #[cfg(target_os = "linux")]
+            terrain_placement: None,
             #[cfg(all(target_os = "linux", feature = "inspection"))]
             inspection_asset_drop: false,
             runtime,
@@ -1155,15 +1164,24 @@ impl ComponentWorkspace {
                     created_script,
                     created_material,
                     created_terrain,
+                    terrain_stroke,
                 }) => {
                     self.asset_import = None;
                     self.finish_native_visual_script_save(&errors);
                     self.settle_terrain_stroke(&errors);
+                    if let Some(stroke) = terrain_stroke {
+                        self.record_terrain_stroke(stroke);
+                    }
                     if self.terrain_reply.is_some() {
                         if errors.is_empty() {
                             self.poll_assets(ctx);
                         }
                         self.finish_terrain_create(&errors, created_terrain);
+                    } else if self.terrain_placement.is_some() {
+                        if errors.is_empty() {
+                            self.poll_assets(ctx);
+                        }
+                        self.place_created_terrain(created_terrain);
                     }
                     if self.asset_import_cancel.take().is_some() && errors.is_empty() {
                         self.console.push(
@@ -1207,6 +1225,7 @@ impl ComponentWorkspace {
                         "The project asset worker stopped.".into()
                     ]);
                     self.finish_terrain_create(&["The project asset worker stopped.".into()], None);
+                    self.terrain_placement = None;
                     self.settle_terrain_stroke(&["The project asset worker stopped.".into()]);
                 }
                 Err(TryRecvError::Empty) => {}
@@ -2835,6 +2854,7 @@ impl ComponentWorkspace {
                 Action::CreateCylinder,
                 Action::CreatePlane,
                 Action::CreateWater,
+                Action::CreateTerrain,
                 Action::CreateDecal,
             ] {
                 self.menu_action(ui, action);
@@ -3018,6 +3038,13 @@ impl ComponentWorkspace {
                 self.toggle_terrain_tool();
                 return Handled::Done;
             }
+            #[cfg(target_os = "linux")]
+            Action::CreateTerrain => {
+                self.create_terrain(None);
+                return Handled::Done;
+            }
+            #[cfg(not(target_os = "linux"))]
+            Action::CreateTerrain => return Handled::Package("not available on this platform"),
             Action::SelectTool => {
                 self.tile_tool.exit();
                 self.foliage_tool.exit();
@@ -4791,7 +4818,10 @@ impl ComponentWorkspace {
                         || cfg!(target_os = "linux")
                             && matches!(
                                 action,
-                                Action::ImportAsset | Action::ExportPackage | Action::ImportPackage
+                                Action::ImportAsset
+                                    | Action::ExportPackage
+                                    | Action::ImportPackage
+                                    | Action::CreateTerrain
                             )
                         || cfg!(any(target_os = "linux", windows))
                             && matches!(action, Action::Export | Action::BuildAndRun)

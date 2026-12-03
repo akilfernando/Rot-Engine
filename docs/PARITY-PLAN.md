@@ -86,7 +86,7 @@ small projects need. **4** parity for the common jobs.
 | Scenes and game flow | 2 | Ordered build scenes, Lua load and restart, pause, scaled and unscaled waits, cross-scene globals and quit | Additive loading, streaming and loading progress | 5B |
 | Save data | 2 | Transactional Lua key/value stores with named slots, backup recovery, persistent mixer/bindings and per-project editor Play saves. Canopy stores unlocks and best times across relocated launches | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
 | Particles and effects | 2 | Deterministic CPU systems, textured billboards, collision with solid colliders in Play, drag and a constant force, Lua controls and editor preview | Trails, sub-emitters, hit events, GPU simulation and deeper authoring | 5B |
-| Terrain, foliage, water | 1 | A height image becomes a `.terrain` file, by hand or through MCP, that imports as a mesh for the Mesh Renderer, Mesh collider and Nav Agent; a Scene view brush and `terrain_sculpt` raise, lower, smooth and flatten it and paint up to three extra ground textures, each with its own tiling, by click or by drag as one undoable stroke. Brush or stamp instanced foliage in Scene or via MCP. A Water component draws a blended sheet with moving ripples and sky reflection, deepens in colour with the depth below it, fades at the shore and draws foam there and on crests, and scripts read its wave height. Dynamic bodies float on it by its Buoyancy and Drag | Large worlds (a higher grid limit with chunks and level of detail), floating bodies that right themselves | 5B |
+| Terrain, foliage, water | 2 | *Job: shape ground, paint it, add plants and water.* Object → 3D Object → Terrain makes a flat terrain with a collider, or a height image becomes a `.terrain` file, by hand or through MCP, that imports as a mesh for the Mesh Renderer, Mesh collider and Nav Agent; a Scene view brush and `terrain_sculpt` raise, lower, smooth and flatten it and paint up to three extra ground textures, each with its own tiling, by click or by drag, each stroke one step on Edit → Undo and MCP `scene_undo`. Brush or stamp instanced foliage in Scene or via MCP. A Water component draws a blended sheet with moving ripples and sky reflection, deepens in colour with the depth below it, fades at the shore and draws foam there and on crests, and scripts read its wave height. Dynamic bodies float on it by its Buoyancy and Drag. Rated 2 by the user on 2026-12-03, to take effect when `P5B-103` landed | Large worlds (a higher grid limit with chunks and level of detail), floating bodies that right themselves. **Not verified:** sculpting and painting by hand (injected events only), water in a built game | 5B |
 | Navigation and AI | 2 | Nav Agents route over walkable ground, avoid other agents and use directed Navigation Links across gaps. Native and MCP authoring share Undo. A guard can patrol, pursue a tagged target and resume its route without Lua | Ground under roofs, moving obstacles and behavior trees | 5B |
 | Timeline and cinematics | 2 | Dock and scrub a Timeline with zoom, pan, draggable marks and directed Game shots. Transform and activation tracks preview in Edit. Play adds audio, events and Animator starts. Native and MCP shot authoring share Undo | Curves, Animator states in Edit preview, clip blending, reusable sequence assets | 5B |
 | Build and platforms | 1 | One-click Linux folder/archive and Build and Run, with a card for progress, time, destination, size and largest files. A Development Build tick ships the game with pause, step, reset and Stats. A relocated three-course build plays and persists settings. `rot-editor --build` makes the same folder or archive with no window, for scripts and CI | Physical Windows proof of export and editor, an installer | 5A |
@@ -99,7 +99,7 @@ small projects need. **4** parity for the common jobs.
 | Visual scripting | 2 | *Job: give objects behaviour without writing Lua.* A `.vscript` file of events and actions (move, rotate, set and add variables, if, wait, spawn, destroy, emit, play sound, load scene, for each tagged object) compiles to Lua and runs as a Script. The Visual Script editor edits its event and action lists; MCP reads and replaces its source under scene and asset guards. Samples: `examples/content/visual-script`, [Shutter Puzzle](../examples/content/shutter-puzzle/README.md). Tests: `visual_script_sample_opens_the_gate_and_turns_the_fan`, `shutter_puzzle_sensor_lifts_the_three_shutters_in_order`. Shutter Puzzle matched in Play and a relocated build after an MCP edit; a real `claude -p` client authored a script (`P5B-60`) | A node canvas, general loops, math, drag to reorder, breakpoints. **Not verified:** typing in the editor by hand (in-process tests only) | 5B, 6 |
 | Localization | 2 | *Job: translate a game's UI text and let the player choose a language.* The project string table `strings.csv` is edited in Project Settings or through `project_localization_inspect` and `project_localization_edit`, with shared Undo. Canvas Text resolves its key at runtime and the built player remembers the chosen language. Sample: `examples/content/localization`. Tests: `localization_sample_switches_its_menu_between_two_languages`, `localization_mcp_shares_history_and_checks_exact_strings_bytes`. A real Codex client edited a cell, and a relocated Linux player kept French across a relaunch in a private compositor (`P5B-73`) | Plurals, fonts for non-Latin scripts, edit-mode preview, a separate default-language setting. **Not verified:** a physical walkthrough; the Game view language toggle ignored injected clicks | 5B |
 
-Of 34 areas, 0 are at level 4, 1 at level 3, 30 at level 2, 3 at level 1
+Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Before the 2026-12-03 re-rating, 32 areas counted 1, 25,
 3 and 3 at levels 3, 2, 1 and 0.
 
@@ -134,8 +134,8 @@ Refinements of usable areas wait in the Inbox for a later pass.
 
 Every item above has its foundation, delivered in Phase 5B. On the
 2026-12-03 scorecard Networking stays at level 1 until a session is shown
-between two machines. The user rated Shaders 2 on 2026-12-03. Terrain keeps level 1 until
-`P5B-103` (a blank terrain, sculpting on Edit → Undo) lands; the user agreed to rate it 2 then. The other items are at level 2. Their remaining
+between two machines. The user rated Shaders 2 on 2026-12-03. Terrain moved to 2 when
+`P5B-103` (a blank terrain, sculpting on Edit → Undo) landed, as the user agreed. The other items are at level 2. Their remaining
 depth, such as a node canvas, a full 2D toolset and production networking,
 stays in the Phase 6 list and the Inbox. The user's phase order is
 unchanged.
@@ -161,7 +161,7 @@ Stats covers Canopy's HUD. Both are in [BACKLOG](BACKLOG.md#inbox).
 Proposed by the agent from features Unity and Unreal have and Rot has no
 code for; the user approved this order on 2026-12-03. One first step
 each, two to four at a time, one per area. An area gets no second
-package until the queue has been through once. `P5B-103` runs ahead of it.
+package until the queue has been through once.
 
 1. Root motion.
 2. Nested prefabs and prefab variants.

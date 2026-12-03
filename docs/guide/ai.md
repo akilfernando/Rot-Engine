@@ -68,13 +68,17 @@ The edit writes to the project settings file and shares **Edit → Undo**.
 ## Sculpt a terrain
 
 Discover `terrain_create` and `terrain_sculpt` through `rot_tools`.
+`terrain_create` without an `image` writes a flat `Assets/Terrain.terrain`
+(then `Terrain 2`, and so on); with one, the heights come from the image.
+It places no object: give the mesh to an object with `scene_mesh`.
 `terrain_sculpt` takes the inspected session, revision and asset revision,
 the terrain's `asset_id`, a `mode`, `radius` and `strength`. Give either
 `center`, one `[x, z]` in the terrain's own space, or `stamps`, 1 to 256
 centres stamped in order with the same brush, for example a path. A
-`stamps` call is one file write and one **Undo Stamp** step in the
-creator's Sculpt Terrain bar, like a drag by hand. Sending both is
-refused.
+`stamps` call is one file write and one step in the shared **Edit →
+Undo** history, like a drag by hand, so `scene_undo` and `scene_redo`
+take it back and put it back. The reply's `revision` is the scene
+revision after that step. Sending both is refused.
 
 The textures a terrain paints are the material's `terrain_layers`, set
 with `scene_material_set`. `terrain_layer_tiling` gives each one its own

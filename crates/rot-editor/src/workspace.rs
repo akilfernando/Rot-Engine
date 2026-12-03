@@ -81,6 +81,7 @@ pub(super) enum Action {
     CreatePlane,
     CreateSprite,
     CreateWater,
+    CreateTerrain,
     CreateDecal,
     CreatePhysicsSprite,
     Create2dCamera,
@@ -176,7 +177,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 122] = [
+    pub const ALL: [Self; 123] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -219,6 +220,7 @@ impl Action {
         Self::CreatePlane,
         Self::CreateSprite,
         Self::CreateWater,
+        Self::CreateTerrain,
         Self::CreateDecal,
         Self::CreatePhysicsSprite,
         Self::Create2dCamera,
@@ -345,6 +347,7 @@ impl Action {
             Self::CreatePlane => Text::LabelCreatePlane.plain(),
             Self::CreateSprite => Text::Sprite.plain(),
             Self::CreateWater => Text::Water.plain(),
+            Self::CreateTerrain => Text::Terrain.plain(),
             Self::CreateDecal => Text::Decal.plain(),
             Self::CreatePhysicsSprite => Text::LabelCreatePhysicsSprite.plain(),
             Self::Create2dCamera => Text::LabelCreate2dCamera.plain(),
@@ -471,6 +474,7 @@ impl Action {
             Self::CreatePlane => "Create plane",
             Self::CreateSprite => "Create sprite",
             Self::CreateWater => "Create water",
+            Self::CreateTerrain => "Create terrain",
             Self::CreateDecal => "Create decal",
             Self::CreatePhysicsSprite => "Create physics sprite",
             Self::Create2dCamera => "Create 2D camera",
@@ -796,6 +800,7 @@ impl Default for Preferences {
                         Action::CreatePlane,
                         Action::CreateSprite,
                         Action::CreateWater,
+                        Action::CreateTerrain,
                         Action::CreateDecal,
                         Action::CreateLight,
                         Action::NewProject,
