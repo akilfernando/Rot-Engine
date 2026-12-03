@@ -103,8 +103,8 @@ its computer went to sleep, is dropped: the others hear `net_peer_left`,
 and a client whose host goes quiet hears `net_status` with status
 `offline` and the error "the host stopped answering".
 
-A paused game stays connected: paused or stepped in the editor, on a
-paused menu, or loading a scene, it keeps answering pings and a host
+A paused game stays connected: paused or stepped in the editor, or on a
+paused menu, it keeps answering pings and a host
 keeps passing messages between its other players. Its scripts do not
 react until it runs again; then they receive what arrived meanwhile, in
 order, a tick's worth at a time. If far more arrives during a pause than
