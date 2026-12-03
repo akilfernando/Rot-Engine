@@ -25,6 +25,8 @@ pub(in crate::scene_editor) mod buttons;
 mod dialog;
 #[path = "editor_script_panel.rs"]
 mod panel;
+#[path = "editor_script_shortcuts.rs"]
+mod shortcuts;
 
 const FOLDER: &str = "Editor";
 const MAX_FILES: usize = 64;
@@ -61,6 +63,7 @@ pub(in crate::scene_editor) struct EditorScripts {
     dialog: Option<dialog::Draft>,
     queued: Option<Run>,
     panel: panel::Panel,
+    shortcuts: shortcuts::Shortcuts,
 }
 
 impl EditorScripts {
@@ -124,10 +127,16 @@ impl EditorScripts {
                 None => {
                     let declaration =
                         rot_behavior::inspect_editor_script(&format!("{FOLDER}/{file}"), &text);
-                    if let Err(error) = &declaration {
-                        messages.push(
+                    match &declaration {
+                        Err(error) => messages.push(
                             named(Text::EditorScriptNotLoaded.plain()).replace("{error}", error),
-                        );
+                        ),
+                        Ok(declaration) => {
+                            messages.extend(declaration.warnings.iter().map(|warning| {
+                                named(Text::EditorScriptShortcutIgnored.plain())
+                                    .replace("{error}", warning)
+                            }))
+                        }
                     }
                     Entry {
                         file,
@@ -139,6 +148,7 @@ impl EditorScripts {
             };
             self.entries.push(entry);
         }
+        self.shortcuts.stale = true;
         messages
     }
 
@@ -205,6 +215,7 @@ impl ComponentWorkspace {
     /// Tools → Reload Editor Scripts: evaluate every file again.
     pub(super) fn reload_editor_scripts(&mut self) {
         self.editor_scripts.entries.clear();
+        self.editor_scripts.shortcuts.forget_warnings();
         self.load_editor_scripts();
         let count = self.editor_scripts.listed().count();
         self.console.push(
@@ -245,9 +256,11 @@ impl ComponentWorkspace {
             return;
         }
         let enabled = !blocked && self.editor_scripts_runnable();
+        let shortcuts = self.editor_scripts.tool_shortcuts();
         for (index, name) in names.iter().enumerate() {
+            let shortcut = shortcuts.get(index).cloned().unwrap_or_default();
             if ui
-                .add_enabled(enabled, egui::Button::new(name))
+                .add_enabled(enabled, egui::Button::new(name).shortcut_text(shortcut))
                 .on_disabled_hover_text(
                     self.editor_script_block()
                         .unwrap_or(Text::EditorScriptUnavailable.plain()),

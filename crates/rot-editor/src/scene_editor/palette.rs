@@ -12,6 +12,13 @@ pub(super) enum Run {
     Tool(usize),
 }
 
+/// The project's editor scripts as the palette lists them: Tools names
+/// and, at the same index, the keys shown beside each.
+pub(super) struct Tools<'a> {
+    pub names: &'a [String],
+    pub shortcuts: &'a [String],
+}
+
 #[derive(Default)]
 pub(super) struct Palette {
     query: String,
@@ -99,7 +106,7 @@ impl Palette {
         &mut self,
         ctx: &egui::Context,
         workspace: &Workspace,
-        tools: &[String],
+        tools: Tools<'_>,
         tools_enabled: bool,
         available: impl Fn(Action) -> bool,
         enabled: impl Fn(Action) -> bool,
@@ -110,7 +117,7 @@ impl Palette {
             .map(Run::Action)
             .collect();
         found.extend(
-            matching_tools(&self.query, tools)
+            matching_tools(&self.query, tools.names)
                 .into_iter()
                 .map(Run::Tool),
         );
@@ -166,9 +173,14 @@ impl Palette {
                                                 palette_label(action),
                                                 workspace.shortcut_hint(action),
                                             ),
-                                            Run::Tool(tool) => {
-                                                (tool_label(&tools[tool]), String::new())
-                                            }
+                                            Run::Tool(tool) => (
+                                                tool_label(&tools.names[tool]),
+                                                tools
+                                                    .shortcuts
+                                                    .get(tool)
+                                                    .cloned()
+                                                    .unwrap_or_default(),
+                                            ),
                                         };
                                         let row = ui.add_enabled(
                                             enabled(*run),

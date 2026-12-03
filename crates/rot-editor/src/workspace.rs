@@ -10,6 +10,8 @@ use std::{
 };
 
 mod external_tools;
+mod script_shortcuts;
+pub use script_shortcuts::ScriptShortcutRow;
 
 const MAX_SETTINGS_BYTES: usize = 64 * 1024;
 const MAX_WORKSPACE_BYTES: usize = 1024 * 1024;
@@ -1262,6 +1264,8 @@ pub(super) struct Workspace {
     /// Keyboard focus was placed in the Preferences window.
     settings_focused: bool,
     shortcut_query: String,
+    /// The project's editor script shortcuts, resolved against `bindings`.
+    pub script_shortcuts: Vec<ScriptShortcutRow>,
 }
 
 /// Preferences pages, in sidebar order.
@@ -1329,6 +1333,7 @@ impl Workspace {
             settings_page: SettingsPage::General,
             settings_focused: false,
             shortcut_query: String::new(),
+            script_shortcuts: Vec::new(),
             style_preview: None,
             storage: Storage {
                 path,
@@ -2088,6 +2093,7 @@ impl Workspace {
                 }
             });
         }
+        self.script_shortcuts_group(ui, &query);
     }
     fn ai_page(&mut self, ui: &mut egui::Ui) {
         ui.checkbox(

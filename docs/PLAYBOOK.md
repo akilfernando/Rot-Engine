@@ -274,6 +274,10 @@ next package.
   shortcut text. Pointer drags use `down:`, `move:` and `up:`; the
   window is never focused, so code that cancels on `!input.focused`
   cancels every injected drag.
+  The Inspector's text fields keep a typed draft only while the window
+  is focused (`Response::has_focus`), so the hidden window cannot type
+  into them; test typing with a focused `egui` context, as
+  `component_declared_properties.rs` does.
 - **egui focus.** A widget sensed without `FOCUSABLE` drops focus, and
   allocating an extra widget shifts auto ids so the focused one loses
   focus next frame; give helper widgets explicit ids (`ui.interact`). A

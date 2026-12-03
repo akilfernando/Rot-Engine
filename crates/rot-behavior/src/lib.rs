@@ -61,11 +61,12 @@ mod runtime_chase_camera;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
 mod component_topology;
 mod editor_script;
+mod editor_script_shortcut;
 pub use editor_script::{
     inspect_editor_script, run_editor_panel_script, run_editor_script, EditorScriptContext,
     EditorScriptDeclaration, EditorScriptHost, EditorScriptInspector, EditorScriptPanel,
-    EditorScriptReportLine, EDITOR_SCRIPT_OPERATIONS, MAX_EDITOR_SCRIPT_ARGUMENTS,
-    MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
+    EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
+    MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
 mod lua_component;
 mod lua_json;
