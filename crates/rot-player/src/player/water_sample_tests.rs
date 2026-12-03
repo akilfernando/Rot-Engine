@@ -34,6 +34,8 @@ fn terrain_sample_buoy_rises_and_falls_on_the_pond_waves() {
                 })
         })
         .expect("the sample has a pond");
+    // Its colour deepens over the hollow and its edge fades at the shore.
+    assert_eq!((water.clarity, water.shore_fade), (1.5, 0.4));
     let sources = scene
         .script_asset_ids()
         .into_iter()

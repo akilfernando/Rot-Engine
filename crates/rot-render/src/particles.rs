@@ -121,7 +121,9 @@ impl Camera {
 
 pub(super) struct ParticleGpuShared {
     camera_layout: wgpu::BindGroupLayout,
-    layout: wgpu::PipelineLayout,
+    /// For single-sample and multisampled targets: the lighting group's
+    /// scene depth binding differs.
+    layouts: [wgpu::PipelineLayout; 2],
     shader: wgpu::ShaderModule,
     pipelines: HashMap<(wgpu::TextureFormat, u32, usize), wgpu::RenderPipeline>,
 }
@@ -138,7 +140,7 @@ impl ParticleGpuShared {
     pub(super) fn new(
         device: &wgpu::Device,
         material: &wgpu::BindGroupLayout,
-        lighting: &wgpu::BindGroupLayout,
+        lighting: &[wgpu::BindGroupLayout; 2],
     ) -> Self {
         let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Particle billboard camera"),
@@ -153,14 +155,16 @@ impl ParticleGpuShared {
                 count: None,
             }],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Particle billboard"),
-            bind_group_layouts: &[Some(&camera_layout), Some(material), Some(lighting)],
-            immediate_size: 0,
+        let layouts = lighting.each_ref().map(|lighting| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("Particle billboard"),
+                bind_group_layouts: &[Some(&camera_layout), Some(material), Some(lighting)],
+                immediate_size: 0,
+            })
         });
         Self {
             camera_layout,
-            layout,
+            layouts,
             shader: device.create_shader_module(wgpu::include_wgsl!("particles.wgsl")),
             pipelines: HashMap::new(),
         }
@@ -179,7 +183,7 @@ impl ParticleGpuShared {
                 .or_insert_with(|| {
                     pipeline(
                         device,
-                        &self.layout,
+                        &self.layouts[usize::from(samples > 1)],
                         &self.shader,
                         draw.blend,
                         draw.texture.is_some(),

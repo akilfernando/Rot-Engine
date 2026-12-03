@@ -589,8 +589,10 @@ the second argument. The fields read the authored values.
 | --- | --- |
 | `Water:height_at(x, z)` | The world height of the surface at world `x`, `z` now: the object's height plus the waves the shader draws at `host.time()`, within **Wave Height** of it. Set an object's height to it to float the object. |
 | `Water.size` | `{x, z}` in scene units, before the object's scale. |
-| `Water.color` | Crest colour, `{r, g, b}` in `[0, 1]`. |
-| `Water.deep_color` | Trough colour, `{r, g, b}` in `[0, 1]`. |
+| `Water.color` | Shallow water colour, `{r, g, b}` in `[0, 1]`. |
+| `Water.deep_color` | Colour where the ground is far below, `{r, g, b}` in `[0, 1]`. |
+| `Water.clarity` | Metres of depth at which the colour reaches `deep_color`. |
+| `Water.shore_fade` | Metres of depth over which the edge fades in; 0 is a hard edge. |
 | `Water.opacity` | `[0, 1]`. |
 | `Water.smoothness` | `[0, 1]`. |
 | `Water.wave_height` | Scene units the waves rise and fall. |
