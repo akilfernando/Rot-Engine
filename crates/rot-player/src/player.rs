@@ -2082,13 +2082,40 @@ mod tests {
 
     #[test]
     fn scroll_sample_lists_twelve_saves_in_a_box_that_shows_five() {
+        use rot_scene::game_ui::UiInput;
         use std::{fs, path::Path};
         let example =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/ui-scroll");
-        let scene = ComponentScene::read_json(
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("Assets")).unwrap();
+        for entry in fs::read_dir(example.join("Assets")).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(
+                entry.path(),
+                temp.path().join("Assets").join(entry.file_name()),
+            )
+            .unwrap();
+        }
+        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut scene = ComponentScene::read_json(
             fs::File::open(example.join("save-list.scene.json")).unwrap(),
         )
         .unwrap();
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let (info, text) = assets.verify_script(id).unwrap();
+                let file = ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: info.source.clone(),
+                    text: text.to_string(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
         let app = PlayerApp::from_component_scene(
             "Scroll".into(),
@@ -2119,6 +2146,79 @@ mod tests {
             .collect();
         assert_eq!(saves.len(), 12, "every button is clipped by the list");
         assert_eq!((saves[0], saves[11]), ("save-01", "save-12"));
+
+        // A player drags the list up by 100 at one pixel per reference unit:
+        // the list is x 820 to 1100 and y 425 to 655 on a 1920 by 1080 screen.
+        let context = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
+        let mut pass = |runtime: &mut rot_app::Runtime<PlayerApp>, events| {
+            let mut sent = Vec::new();
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    sent = runtime
+                        .app_mut()
+                        .viewport_game_ui(ui, screen, true, true, None)
+                        .unwrap()
+                        .events;
+                },
+            );
+            output.textures_delta.clear();
+            sent
+        };
+        let button = |x, y, pressed| egui::Event::PointerButton {
+            pos: egui::pos2(x, y),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let moved = |x, y| egui::Event::PointerMoved(egui::pos2(x, y));
+        let hint = |runtime: &rot_app::Runtime<PlayerApp>| {
+            let game = runtime.app().runtime.as_ref().unwrap();
+            game.draw_frame()
+                .ui()
+                .unwrap()
+                .overrides
+                .get("hint-text")
+                .and_then(|entry| entry.text.as_deref())
+                .unwrap_or("Drag the list or its bar")
+                .to_owned()
+        };
+        // Save 01 is under the press; the drag starts once it has moved 8.
+        pass(
+            &mut runtime,
+            vec![moved(960.0, 450.0), button(960.0, 450.0, true)],
+        );
+        pass(&mut runtime, vec![moved(960.0, 430.0)]);
+        let dragged = pass(&mut runtime, vec![moved(960.0, 330.0)]);
+        assert_eq!(dragged, [UiInput::Scrolled("saves".into(), 100.0 / 310.0)]);
+        assert_eq!(runtime.app().ui_navigation.scroll_position("saves"), 100.0);
+        assert_eq!(
+            hint(&runtime),
+            "32% down the list",
+            "ui_scrolled reached the script"
+        );
+        let released = pass(&mut runtime, vec![button(960.0, 330.0, false)]);
+        assert!(released.is_empty(), "a drag clicks no save: {released:?}");
+
+        // Top, below the list, sets the list's scroll to 0.
+        pass(
+            &mut runtime,
+            vec![moved(960.0, 685.0), button(960.0, 685.0, true)],
+        );
+        let clicked = pass(&mut runtime, vec![button(960.0, 685.0, false)]);
+        assert_eq!(clicked, [UiInput::Click("top".into())]);
+        let after = pass(&mut runtime, Vec::new());
+        assert!(
+            after.is_empty(),
+            "a script's scroll is not reported back: {after:?}"
+        );
+        assert_eq!(runtime.app().ui_navigation.scroll_position("saves"), 0.0);
+        assert_eq!(hint(&runtime), "Drag the list or its bar");
     }
 
     #[test]

@@ -2710,6 +2710,7 @@ mod tests {
             rows[0].scroll,
             Some(UiScroll {
                 id: "list".into(),
+                component: "list-layout".into(),
                 horizontal: false,
                 padding: [4.0, 6.0, 4.0, 6.0],
                 // Eight 40-high items with 10 between them.

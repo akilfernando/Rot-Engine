@@ -36,6 +36,12 @@ impl Engine {
                     .draw_frame
                     .ui()
                     .is_some_and(|ui| ui.input_field(owner).is_some()),
+                // A scrolling group accepts a position it does not show.
+                UiInput::Scrolled(owner, position) => runtime.draw_frame.ui().is_some_and(|ui| {
+                    ui.scroll(owner).is_some_and(|scroll| {
+                        ui.scroll_value(scroll).unwrap_or(0.0) != position.clamp(0.0, 1.0)
+                    })
+                }),
                 UiInput::Menu => runtime.ui_session.menu_enabled,
                 UiInput::BindingChange => devices.binding_change.is_some(),
                 UiInput::CancelCapture => true,
@@ -93,6 +99,12 @@ pub(super) fn invoke(
             ("ui_value_changed", Some(owner.as_str()))
         }
         UiInput::Submit(owner) => ("ui_submit", Some(owner.as_str())),
+        UiInput::Scrolled(owner, position) => {
+            if !callback.stage_scroll(owner, *position) {
+                return Ok(());
+            }
+            ("ui_scrolled", Some(owner.as_str()))
+        }
         UiInput::Menu => ("ui_menu", None),
         UiInput::BindingChange => return Ok(()),
         UiInput::CancelCapture => ("binding_capture_cancelled", None),
@@ -102,8 +114,10 @@ pub(super) fn invoke(
     let owners: Vec<Option<&str>> = std::iter::once(owner)
         .chain(switched_off.iter().map(|other| Some(other.as_str())))
         .collect();
+    // Scrolling has no per-script callback, only its event.
+    let scripted = !matches!(event, UiInput::Scrolled(..));
     for owner in owners {
-        if let Some(owner) = owner {
+        if let Some(owner) = owner.filter(|_| scripted) {
             for (index, slot) in world.scripts.iter().enumerate() {
                 if slot.owner_id != owner
                     || !slot.active

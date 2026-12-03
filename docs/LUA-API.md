@@ -706,6 +706,21 @@ gameplay, and neither do Shift, Ctrl or Alt presses or keys held down.
 Play ends, the authored text returns. The caret stays at the end of the
 text; selection, copy and paste and IME composition are not supported.
 
+### Scrolling Layout Groups
+
+Access a Layout Group through `object:component("UiLayout")`. When **Scroll**
+is on, a player moves it with the mouse wheel, by dragging the list or its
+bar's thumb, by pressing the bar above or below the thumb, or by moving
+focus to a control out of view. Each move stores the new position and emits
+`ui_scrolled` with the group's Object, in one commit that does not advance
+the simulation tick. A script's own change does not emit it.
+
+| Signature | Behavior |
+| --- | --- |
+| `UiLayout.scroll` | How far the group has scrolled along its direction, from 0 at the start to 1 at the end, including a position set earlier in the same callback. Assign a finite number to move it; it is kept between 0 and 1. |
+
+The position lasts for the Play session; it is not saved with the scene.
+
 ### Camera
 
 | Signature | Behavior and limits |
