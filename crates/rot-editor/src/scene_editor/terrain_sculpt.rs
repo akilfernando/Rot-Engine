@@ -735,12 +735,13 @@ mod tests {
                     },
                 );
                 output.textures_delta.clear();
-                assert!(viewport.contains_rect(bar), "{viewport:?} clips {bar:?}");
-                assert!(
-                    (bar.bottom() - (viewport.bottom() - SPACE_S)).abs() <= 0.5,
-                    "terrain controls should sit below the viewport's view controls: {bar:?}"
-                );
             }
+            // The first pass measures the area before egui settles its anchor.
+            assert!(viewport.contains_rect(bar), "{viewport:?} clips {bar:?}");
+            assert!(
+                (bar.bottom() - (viewport.bottom() - SPACE_S)).abs() <= 0.5,
+                "terrain controls should sit below the viewport's view controls: {bar:?}"
+            );
             bar
         };
         let wide = layout(880.0);
