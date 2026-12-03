@@ -243,7 +243,14 @@ pub fn configure_setup(setup: &mut egui_wgpu::WgpuSetupCreateNew) {
 #[derive(Clone, Debug, Default)]
 pub struct Metrics {
     pub asset_pending: bool,
+    /// Admitted source payload of the live imported meshes; the quantity the
+    /// resolved mesh budget limits. Absent vertex colours count zero here.
+    pub asset_source_mesh_bytes: u64,
+    /// Actual GPU buffer bytes of the live imported meshes, including the
+    /// eight-byte white colour stored for each uncoloured vertex.
     pub asset_live_mesh_bytes: u64,
+    /// GPU buffer bytes held only by the retired generation until the queue
+    /// completes; buffers the live generation still shares count once, as live.
     pub asset_retired_mesh_bytes: u64,
     pub asset_live_texture_bytes: u64,
     pub asset_retired_texture_bytes: u64,
@@ -374,6 +381,7 @@ pub fn shadow_observation(render: &egui_wgpu::RenderState) -> Option<ShadowObser
 #[derive(Clone, Copy, Debug)]
 pub struct DisplayObservation {
     pub asset_pending: bool,
+    pub asset_source_mesh_bytes: u64,
     pub asset_live_mesh_bytes: u64,
     pub asset_retired_mesh_bytes: u64,
     pub asset_live_texture_bytes: u64,
@@ -402,6 +410,7 @@ pub fn display_observation(render: &egui_wgpu::RenderState) -> Option<DisplayObs
     let m = resources.metrics[ViewKey::Scene.index()].lock().ok()?;
     (m.frames > 0).then_some(DisplayObservation {
         asset_pending: m.asset_pending,
+        asset_source_mesh_bytes: m.asset_source_mesh_bytes,
         asset_live_mesh_bytes: m.asset_live_mesh_bytes,
         asset_retired_mesh_bytes: m.asset_retired_mesh_bytes,
         asset_live_texture_bytes: m.asset_live_texture_bytes,
@@ -4710,13 +4719,15 @@ impl SharedResources {
         }
     }
     fn asset_metrics(&self) {
-        let (retired_mesh, retired_texture) = self.assets.retired_bytes();
+        let (retired_mesh, retired_texture) = self.assets.retired_bytes(&self.meshes);
         let live_mesh = self.meshes.values().map(|mesh| mesh.bytes).sum();
+        let source_mesh = self.meshes.values().map(|mesh| mesh.source_bytes).sum();
         let live_texture = self.materials.bytes() - self.materials.fallback_bytes();
         for handle in &self.metrics {
             let mut metrics = handle.lock().expect("metrics lock");
             metrics.asset_pending = self.assets.pending();
             metrics.asset_epoch_phase = self.assets.phase();
+            metrics.asset_source_mesh_bytes = source_mesh;
             metrics.asset_live_mesh_bytes = live_mesh;
             metrics.asset_retired_mesh_bytes = retired_mesh;
             metrics.asset_live_texture_bytes = live_texture;
@@ -4969,13 +4980,18 @@ struct GpuMesh {
     indices: wgpu::Buffer,
     count: u32,
     has_colors: bool,
+    /// Actual GPU allocation: the sum of this mesh's buffer sizes.
     bytes: u64,
-    #[cfg(test)]
-    source_payload_bytes: u64,
+    /// Admitted source payload (`rot_assets::Mesh::payload_bytes`), which
+    /// does not count the white colour given to uncoloured vertices.
+    source_bytes: u64,
     bounds: [Vec3; 2],
     joint_bounds: Vec<Option<(Vec3, Vec3)>>,
 }
 impl GpuMesh {
+    /// Expected GPU bytes for a mesh: its source payload plus eight bytes of
+    /// white colour per vertex when the source has no colours.
+    #[cfg(test)]
     fn upload_bytes(mesh: &rot_assets::Mesh) -> u64 {
         let white_defaults = if mesh.colors.is_none() {
             mesh.vertices.len() * 8
@@ -5045,40 +5061,56 @@ impl GpuMesh {
         } else {
             Vec::new()
         };
+        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("retained scene vertices"),
+            contents: bytemuck::cast_slice(&vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let uvs = mesh.texcoords.as_ref().map(|uvs| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("retained scene UVs"),
+                contents: bytemuck::cast_slice(uvs),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        });
+        let tangents = mesh.tangents.as_ref().map(|tangents| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("retained scene tangents"),
+                contents: bytemuck::cast_slice(tangents),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        });
+        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("retained scene indices"),
+            contents: bytemuck::cast_slice(&mesh.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        // Report what was allocated, not what was admitted: an uncoloured
+        // vertex still carries an eight-byte white colour on the GPU.
+        let bytes = [
+            Some(&vertices),
+            uvs.as_ref(),
+            tangents.as_ref(),
+            skin.as_ref(),
+            Some(&indices),
+        ]
+        .into_iter()
+        .flatten()
+        .map(wgpu::Buffer::size)
+        .sum();
         Self {
             source,
             bounds: [low, high],
             joint_bounds,
-            vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("retained scene vertices"),
-                contents: bytemuck::cast_slice(&vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
-            uvs: mesh.texcoords.as_ref().map(|uvs| {
-                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("retained scene UVs"),
-                    contents: bytemuck::cast_slice(uvs),
-                    usage: wgpu::BufferUsages::VERTEX,
-                })
-            }),
-            tangents: mesh.tangents.as_ref().map(|tangents| {
-                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("retained scene tangents"),
-                    contents: bytemuck::cast_slice(tangents),
-                    usage: wgpu::BufferUsages::VERTEX,
-                })
-            }),
+            vertices,
+            uvs,
+            tangents,
             skin,
-            indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("retained scene indices"),
-                contents: bytemuck::cast_slice(&mesh.indices),
-                usage: wgpu::BufferUsages::INDEX,
-            }),
+            indices,
             count: mesh.indices.len() as u32,
             has_colors: mesh.colors.is_some(),
-            bytes: Self::upload_bytes(mesh),
-            #[cfg(test)]
-            source_payload_bytes: mesh.payload_bytes() as u64,
+            bytes,
+            source_bytes: mesh.payload_bytes() as u64,
         }
     }
 }
@@ -5110,7 +5142,7 @@ fn prepare_mesh(
     let total_bytes = meshes
         .iter()
         .filter(|(key, _)| key.as_str() != id)
-        .map(|(_, gpu)| gpu.source_payload_bytes)
+        .map(|(_, gpu)| gpu.source_bytes)
         .try_fold(candidate_bytes, u64::checked_add);
     if total_bytes.is_none_or(|bytes| bytes > rot_assets::MAX_RESOLVED_BYTES as u64) {
         eprintln!(

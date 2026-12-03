@@ -170,7 +170,8 @@ throttled and are not performance evidence.
 
 | File | What you write | Limit |
 | --- | --- | --- |
-| [BACKLOG](BACKLOG.md) | Your package's status phrase; new findings as one line under Inbox | 14 KB, enforced by the gate |
+| [BACKLOG](BACKLOG.md) | Your package's status phrase; a finding that needs ordering or action as one line under Inbox | 14 KB, enforced by the gate |
+| [FOLLOW-UPS](FOLLOW-UPS.md) | What your package left out or did not verify, as one line under its area; delete lines that are done | 12 KB, enforced by the gate |
 | [STATUS](STATUS.md) | What works now, known problems, what is not verified | 6 KB, enforced by the gate |
 | Creator guide and `docs/LUA-API.md` | How a creator uses the feature | When behavior changed |
 | [ARCHITECTURE](ARCHITECTURE.md) | The map and recipes | When you add a crate, a system or a step to a recipe |
@@ -203,13 +204,15 @@ A brief is the whole instruction for one package: Outcome, Why, Facts, Do,
 Done when, Not now, and the Sample line. It is one file in `docs/briefs/`,
 under 6 KB, and it is deleted when the package is done.
 
-- **Who writes them.** The strongest available model (Fable in Claude Code,
-  Astra in Codex), from the code, after the phase before it is reviewed.
-- **A mid-tier model may write a brief** only for a package whose whole
+- **Who writes them.** After the previous phase is reviewed, Fable in Claude
+  Code or the Sol Extra High lead in Codex writes briefs from the code. In
+  Codex, request specialist review under [section 11](#11-models-and-helpers).
+- **An implementation worker may write a brief** only for a package whose whole
   shape is a recipe in [ARCHITECTURE](ARCHITECTURE.md): one new component,
   one new Lua function, one new command. Copy the structure of an existing
-  brief. Anything that adds a system, changes a file format, changes the AI
-  trust model or redesigns a surface waits for the strongest model.
+  brief. The lead owns briefs that add a system, change a file format,
+  change AI trust or redesign a surface. AI trust changes also require the
+  independent review in section 5.
 - **When no ready brief is left in your lane,** take another lane. When none
   is left at all, stop and tell the user a planning pass is needed.
 - **When a brief is wrong.** A wrong fact: fix it and continue. A wrong
@@ -221,20 +224,46 @@ under 6 KB, and it is deleted when the package is done.
 
 ## 11. Models and helpers
 
-Use what your host offers. Do not research or benchmark models.
+**Codex.** Use the least expensive tier that can reliably do the work.
+The trusted project's [configuration](../.codex/config.toml) defaults the
+lead to GPT-6.2 Sol Extra High. An explicit session selection takes precedence.
 
-| Work | Claude Code | Codex |
-| --- | --- | --- |
-| Briefs, architecture, a hard bug, review of a phase exit or a risky change | Fable | Astra |
-| Implementing a package from its brief | Opus or Sonnet | Sol |
-| Code motion, renames, fixtures | Haiku | Luna |
-| Looking at many screenshots | A visual-capable model | Terra |
+| Role | Typical work |
+| --- | --- |
+| Sol Medium · `rot_support` | Bounded research, docs, fixtures, mechanical changes and straightforward regression tests |
+| Sol High · `rot_implementer` | Routine debugging and implementation, including assets, serialization, editor UI and MCP |
+| Sol Extra High · lead | Briefs, architecture, integration and difficult cross-module work, including renderer, ECS, physics, Lua and performance |
+| Astra High · `rot_reviewer` | Independent phase exits, critical design review and escalations |
 
-Helpers (subagents): use a read-only search agent to map unfamiliar code.
-Use at most two implementing helpers at once, on different lanes, each told
-its package id and the commit to start from. Review a helper's diff against
-the brief's Done-when list, and rerun its checks, before merging it. A
-helper's sandbox may refuse `git bisect run`, a commit message from a
+1. **Routine work.** One agent takes the change through verification. A small
+   renderer setting can stay with Sol High. Choose by difficulty and risk.
+2. **Complex work.** Keep coupled edits sequential. Delegate only when an
+   independent assignment saves time or context. Give each worker the package,
+   base commit, owned files, interface and acceptance checks. Keep at most two
+   implementing helpers on separate lanes and worktrees. The lead integrates
+   their diffs and reruns the brief's checks.
+3. **Critical work.** Escalate to the lead when two materially different
+   attempts fail or a reproducible defect still has no clear cause. Investigate
+   before retrying. Bring in Astra if that uncertainty persists, profiling
+   cannot explain a regression, or a change affects memory or thread safety,
+   GPU synchronization, engine invariants, fundamental public interfaces or
+   hard-to-reverse dependencies. Give the reviewer the requirements, relevant
+   code and measured evidence so it can reach an independent conclusion.
+   Verify the result with the applicable checks in section 7.
+
+Use the named roles when available. In clients that expose model and effort
+on spawn, select the corresponding pair explicitly with a fresh context and
+include the assignment. If the client cannot select the required tier, report
+the outstanding escalation. The suggested task mix (15% Medium, 45% High,
+30% Extra High, 10% Astra) is a planning estimate. It creates no quota.
+
+**Claude Code.** Use Fable for briefs, architecture, hard bugs and review of
+phase exits or risky changes. Use Opus or Sonnet for implementation, Haiku for
+code motion, renames and fixtures, and a visual-capable model for screenshot
+sets. Use a read-only search agent to map unfamiliar code. The two-helper
+limit and the lead's verification duties apply here too.
+
+A helper's sandbox may refuse `git bisect run`, a commit message from a
 heredoc and chained git commands: it bisects by hand and writes the message
 to a file for `git commit -F <file>`.
 

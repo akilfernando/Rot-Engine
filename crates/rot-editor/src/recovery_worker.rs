@@ -17,7 +17,7 @@ pub(super) enum Command {
     Boundary {
         id: u64,
         epoch: u64,
-        adopt: Option<Journal>,
+        adopt: Option<Box<Journal>>,
         retire: bool,
     },
     #[cfg_attr(not(test), allow(dead_code))]
@@ -83,7 +83,7 @@ impl Worker {
                         } => {
                             let result = if retire {
                                 let previous = journal.take();
-                                journal = adopt;
+                                journal = adopt.map(|journal| *journal);
                                 previous.map(Journal::retire).unwrap_or(Ok(()))
                             } else {
                                 Ok(())
@@ -193,7 +193,7 @@ mod tests {
             .send(Command::Boundary {
                 id: 10,
                 epoch: 1,
-                adopt: Some(adopted),
+                adopt: Some(Box::new(adopted)),
                 retire: true
             })
             .is_ok());

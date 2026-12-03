@@ -358,7 +358,7 @@ impl Drop for Runtime {
     fn drop(&mut self) {
         let metrics = self.metrics.lock().expect("metrics lock");
         eprintln!(
-            "Rot Engine shared 3D summary: scene={} fingerprint={} revision={} tick={} frames={} objects={} warmup=10 samples_cpu={} cpu_prepare_us_p50={:?} cpu_prepare_us_p95={:?} samples_gpu={} gpu_scene_us_p50={:?} gpu_scene_us_p95={:?} timestamps_enabled={} mesh_bytes={} mesh_uploads={} mesh_upload_bytes={} scene_draw_calls={} instance_capacity_bytes={} color_depth_bytes={} target_width={} target_height={} msaa_effective={}",
+            "Rot Engine shared 3D summary: scene={} fingerprint={} revision={} tick={} frames={} objects={} warmup=10 samples_cpu={} cpu_prepare_us_p50={:?} cpu_prepare_us_p95={:?} samples_gpu={} gpu_scene_us_p50={:?} gpu_scene_us_p95={:?} timestamps_enabled={} mesh_bytes={} asset_source_mesh_bytes={} asset_live_mesh_bytes={} asset_retired_mesh_bytes={} mesh_uploads={} mesh_upload_bytes={} scene_draw_calls={} instance_capacity_bytes={} color_depth_bytes={} target_width={} target_height={} msaa_effective={}",
             self.preview.scene().id,
             self.preview.scene().fingerprint(),
             self.preview.scene().revision,
@@ -373,6 +373,9 @@ impl Drop for Runtime {
             percentile(&metrics.gpu_scene_us, 0.95),
             metrics.timestamp_enabled,
             metrics.mesh_bytes,
+            metrics.asset_source_mesh_bytes,
+            metrics.asset_live_mesh_bytes,
+            metrics.asset_retired_mesh_bytes,
             metrics.mesh_uploads,
             metrics.mesh_upload_bytes,
             metrics.draw_calls,

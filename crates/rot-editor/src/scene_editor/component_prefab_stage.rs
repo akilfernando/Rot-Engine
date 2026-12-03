@@ -487,13 +487,14 @@ mod tests {
         editor.navigation.movement_speed = 2.0;
         let host = editor.session.scene().clone();
         let host_history = editor.session.history_position();
-        let host_recovery = editor.recovery_status();
+        let ctx = egui::Context::default();
+        let host_recovery = editor.recovery_status(&ctx);
         let host_file = fs::read(&editor.path).unwrap();
         let source_path = project_directory(&editor.path).join(SOURCE);
         editor.open_prefab_stage(PREFAB).unwrap();
         assert!(!editor.session.is_dirty());
-        assert_eq!(editor.recovery_status(), host_recovery);
-        assert!(editor.recovery_capture().is_some());
+        assert_eq!(editor.recovery_status(&ctx), host_recovery);
+        assert!(editor.recovery_capture(&ctx).is_some());
         assert!(!editor.can_recover_scene());
 
         let mut root = editor.session.scene().objects[0].clone();
@@ -653,6 +654,69 @@ mod tests {
         editor.leave_prefab_stage().unwrap();
         assert!(!editor.session.is_dirty());
         assert_eq!(editor.session.history_position(), (0, 1));
+    }
+
+    // Unique risk: an open prefab's unsaved draft must be recoverable apart
+    // from its host scene and come back as a separate prefab, leaving the
+    // original prefab, the host scene file and the recovery slot intact.
+    #[test]
+    fn prefab_draft_recovers_as_a_separate_prefab_and_keeps_the_slot() {
+        use crate::scene_editor::{Recovered, SceneEditor};
+        let (folder, mut editor) = project();
+        let root = project_directory(&editor.path).to_path_buf();
+        let host_file = fs::read(&editor.path).unwrap();
+        let ctx = egui::Context::default();
+        editor.open_prefab_stage(PREFAB).unwrap();
+        assert_eq!(
+            editor.recovery_status(&ctx).3,
+            0,
+            "an unchanged prefab has no draft"
+        );
+        editor.command(Action::CreateCube);
+        let draft = editor.session.scene().clone();
+        let (_, _, host_dirty, drafts) = editor.recovery_status(&ctx);
+        assert!(!host_dirty);
+        assert_ne!(drafts, 0);
+        let snapshot = editor.recovery_capture(&ctx).unwrap()().unwrap();
+        let recorded = snapshot.prefab_draft().unwrap();
+        assert_eq!(
+            (recorded.asset_id.as_str(), recorded.source.as_str()),
+            (PREFAB, SOURCE)
+        );
+
+        let store = crate::recovery::Store::open(folder.path().join("recovery")).unwrap();
+        let mut journal = store.allocate().unwrap();
+        journal.checkpoint(snapshot).unwrap();
+        drop(journal); // Crash.
+        let id = store.scan().unwrap()[0].id.clone();
+        for (attempt, expected) in [
+            "Assets/Riverside Recovered.prefab",
+            "Assets/Riverside Recovered 2.prefab",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let Ok(Recovered::Prefab(path)) = SceneEditor::prepare_recovered_prefab(&store, &id)
+            else {
+                panic!("prefab recovery {attempt} failed");
+            };
+            assert_eq!(path, expected);
+            let recovered = PrefabSource::read_json(&fs::read(root.join(&path)).unwrap()).unwrap();
+            assert_eq!(recovered.scene(), &draft);
+        }
+        assert_eq!(fs::read(root.join(SOURCE)).unwrap(), BYTES);
+        assert_eq!(fs::read(&editor.path).unwrap(), host_file);
+        let candidates = store.scan().unwrap();
+        assert_eq!(candidates.len(), 1, "the slot stays until accepted");
+        assert_eq!(
+            candidates[0].published.as_ref().unwrap().prefab.as_deref(),
+            Some("Assets/Riverside Recovered 2.prefab")
+        );
+        let (prefabs, issues) = rot_assets::AssetStore::open(&root)
+            .unwrap()
+            .read_project_prefabs();
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(prefabs.len(), 3, "each recovered prefab has its own ID");
     }
 
     #[test]

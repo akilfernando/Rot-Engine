@@ -30,6 +30,15 @@ Do not read `docs/archive/`, `docs/evidence/`, `docs/HISTORY.md`,
 history, they are large, and they describe ways of working that no longer
 apply. Check the code before believing any document about what the code does.
 
+## Codex engineering roles
+
+GPT-6.2 Sol Extra High leads planning, implementation and integration in
+this project. Handle routine tasks in one session. For independent work,
+delegate implementation to Sol High and bounded tests, research or docs to
+Sol Medium. Use GPT-6.2 Astra for independent phase exits and the escalation
+conditions in [Models and helpers](docs/PLAYBOOK.md#11-models-and-helpers).
+The lead owns the final checks. The user owns product direction and final decisions.
+
 ## What the user requires
 
 These are confirmed by the user. Do not trade them away.
@@ -56,7 +65,7 @@ These are confirmed by the user. Do not trade them away.
 - Breadth first (2026-11-23, reaffirmed 2026-12-02). Bring a missing or
   prototype area to a sufficient state, then move to the next
   underdeveloped area. Do not chain refinements of an area that is already
-  usable; put them in the Inbox for a later pass.
+  usable; put them in [Follow-ups](docs/FOLLOW-UPS.md) for a later pass.
 - Cost-efficient models must be able to implement the plan properly
   (2026-11-27). Every package therefore has a brief with verified facts,
   ordered steps and checks that can fail.

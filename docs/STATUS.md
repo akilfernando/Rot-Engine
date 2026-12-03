@@ -1,7 +1,7 @@
 # Status
 
 Updated 2026-12-03. Plan reviewed against code on 2026-11-27.
-[2026-11-29 checks](archive/STATUS-2026-12-03.md),
+[Checks through 2026-12-01](archive/STATUS-2026-12-03.md),
 [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
 [2026-11-17](archive/STATUS-2026-11-17.md).
@@ -43,17 +43,6 @@ Set export name, version, icon, window and anti-aliasing. Games open into the au
 
 [Parity scorecard](PARITY-PLAN.md#2-where-we-are).
 
-## Checked through 2026-12-01
-
-- 50,000 objects: stock scene 90–99 fps, 15.1 ms editor work p95; mixed scene 60–65 fps, 20.4 ms p95, over the 16.67 ms target.
-- 1,052 Rust and 28 Python checks. Split cameras passed in the Linux editor,
-  relocated builds and hosted Windows. Vulkan passed 21 probes.
-- Linux and hosted Windows passed multi-app MCP and relocated saves.
-  Linux edits: 14.3 ms p95. The saved Level 1 check passed at tick 268.
-- Linux Game and relocated builds rendered JPEG, TGA, HDR and 8K PNG.
-- Physics keyboard, Undo and MCP passed. Relocated Canopy collected all 30 coins.
-  Physics timings stayed within 1% of baseline.
-
 ## Checked on 2026-12-02 and 03
 
 - [Runner Wave](../examples/content/runner-wave/README.md) matched raw glTF at six ticks in Play and a relocated build. Gestures added 0.092 ms p95 across 64 rigs.
@@ -66,6 +55,8 @@ Set export name, version, icon, window and anti-aliasing. Games open into the au
 - Network discovery beyond loopback (no broadcast was sent, no second machine). Synced Dynamic bodies: in-process and two-player tests only.
 - Synced spawns in two windows or a built game; tile strokes, the dope sheet and editor script dialogs by hand (tests and injected events only).
 - Water depth colour and shore fade: GPU probes and a hidden-window Game view only; no trunk before image, no built game.
+- More by area in [Follow-ups](FOLLOW-UPS.md).
+- Crash recovery after a real crash; the Recovery window's new controls on screen.
 - Physical Windows Vulkan, keyboard startup, controller and stereo audio.
 - Canopy look feel and pointer-to-display gizmo latency.
 

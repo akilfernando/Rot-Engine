@@ -57,4 +57,46 @@ before switching.
 3. Use **File → Save As…** and **Save Scene As** to save a scene under a new
    name. Both scenes use the project's **Assets** folder.
 
+## Recover work after a crash
+
+While a scene has unsaved changes, the editor keeps a recovery copy on
+this computer, about two seconds after you stop editing. It never changes
+your project files. After a crash, **Recover Unfinished Work** opens at the
+next start; open it later from **Window → Recovery Checkpoints…**.
+
+Each recovery copy can hold three things, kept apart:
+
+- **Committed Scene Changes**: every edit that reached the scene (those in
+  Undo History). **Recover as New Scene** creates `Name Recovered.scene.json`
+  beside the original and opens it. The original scene is not changed.
+- **Unsaved prefab changes** from an open prefab. **Recover Prefab as New
+  Prefab** creates `Name Recovered.prefab` with its own ID beside the
+  original. The original prefab and its instances are not changed.
+- **Typing in Progress**: text you were still typing in one Inspector field,
+  with the object, component and field it belongs to. It is shown, with
+  the value it would have replaced and whether it was a valid number, so
+  you can type it again. Recovery never applies it.
+
+A recovery copy stays after you recover it. Once you have checked the
+recovered scene or prefab, choose **Accept Recovery** to remove the copy;
+use **Discard Recovery Copy** to remove one you do not need. If the
+editor crashes again in the meantime, both the original copy and one for
+the recovered scene are listed.
+
+Limits:
+
+- At most 16 recovery copies are kept. When all 16 are in use, the oldest
+  copy that has already been recovered into its project is removed to make
+  room. A copy that has not been recovered is never removed automatically;
+  if all 16 are unrecovered, new edits are not protected until you accept
+  or discard one; the Recovery window shows a warning.
+- One copy holds a scene up to 64 MiB, a prefab up to 16 MiB and field text
+  up to 16 KiB. Longer typing is not kept.
+- Typing is kept for Inspector fields of the selected object (its name,
+  Transform and component fields). It is recorded once you pause for about
+  a second. Typing in other windows, such as Project Settings, Input
+  Actions, the Hierarchy rename box, Visual Scripts or the Material, Game
+  UI and Timeline editors, is not kept, and neither are Undo History,
+  Play state or selection.
+
 Next, [build a scene](scene.md).
