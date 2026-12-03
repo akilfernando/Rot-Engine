@@ -867,7 +867,6 @@ impl eframe::App for Host {
             self.ai_prompt_ui(ui.ctx());
             self.editor.ai_apps_ui(ui.ctx());
             self.refresh_ai_status();
-            self.editor.ai_toast_ui(ui.ctx());
         }
         if let Some(component) = &mut self.editor.component {
             let frame_id = ui.ctx().cumulative_frame_nr();
@@ -875,6 +874,8 @@ impl eframe::App for Host {
             component.set_frame_cpu_seconds(cpu_usage);
             component.begin_profile_frame(frame_id, cpu_usage);
             let document = component.show(ui, &self.editor.ai_status);
+            #[cfg(any(unix, windows))]
+            self.editor.ai_status.toast_ui(ui.ctx());
             let close = component.take_recovery_close();
             let to_hub = component.take_hub_request();
             if std::mem::take(&mut component.recovery_requested) {

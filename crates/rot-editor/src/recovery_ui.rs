@@ -2,6 +2,10 @@
 use crate::recovery::{Candidate, Journal, Store};
 use crate::recovery_worker::{Capture, Command, Reply, Worker};
 use crate::strings::Text;
+use crate::ui_kit::{
+    self as kit,
+    tokens::{ICON, SPACE_L, SPACE_S, SPACE_XL, TEXT_TITLE},
+};
 use eframe::egui;
 use std::{
     path::PathBuf,
@@ -479,186 +483,219 @@ impl RecoveryUi {
             return None;
         }
         let mut intent = None;
-        egui::Modal::new(egui::Id::unique("recovery_picker")).show(ctx, |ui| {
-            ui.set_width((ctx.content_rect().width() - 48.0).clamp(220.0, 600.0));
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .ok()
-                .map(|time| time.as_secs());
-            ui.heading(Text::RecoveryHeading.plain());
-            if self.preparing_component {
-                ui.label(Text::RecoveryPreparingScene.plain());
-                return;
-            }
-            egui::ScrollArea::vertical()
-                .max_height((ctx.content_rect().height() - 170.0).max(64.0))
-                .show(ui, |ui| {
-                    for candidate in &self.candidates {
-                        ui.separator();
-                        let filename = candidate
-                            .origin
-                            .as_ref()
-                            .and_then(|path| path.file_name())
-                            .map(|name| name.to_string_lossy());
-                        ui.strong(
-                            filename
-                                .as_deref()
-                                .or(candidate.scene_id.as_deref())
-                                .unwrap_or(Text::RecoveryUnreadable.plain()),
-                        );
-                        let age = now.and_then(|now| now.checked_sub(candidate.timestamp));
-                        let saved = match age {
-                            Some(seconds @ 0..=59) => format!("Saved {seconds}s ago"),
-                            Some(seconds @ 60..=3599) => format!("Saved {} min ago", seconds / 60),
-                            Some(seconds @ 3600..=86399) => {
-                                format!("Saved {}h ago", seconds / 3600)
-                            }
-                            Some(seconds) => format!("Saved {} days ago", seconds / 86400),
-                            None => "Recorded time is later than the system clock".into(),
-                        };
-                        ui.weak(saved);
-                        if candidate.component {
-                            ui.label(Text::RecoveryComponentScope.plain())
-                                .on_hover_text(Text::RecoveryComponentScopeHint.plain());
-                        }
-                        if let Some(prefab) = &candidate.prefab {
-                            ui.label(format!("{} {prefab}", Text::RecoveryPrefabDraft.plain()));
-                        }
-                        if let Some(field) = &candidate.field {
-                            unfinished_field(ui, field);
-                        }
-                        if let Some(published) = &candidate.published {
-                            if let Some(scene) =
-                                published.scene.as_ref().and_then(|path| path.file_name())
-                            {
-                                ui.label(format!(
-                                    "{} {}",
-                                    Text::RecoveryPublishedScene.plain(),
-                                    scene.to_string_lossy()
-                                ));
-                            }
-                            if let Some(prefab) = &published.prefab {
-                                ui.label(format!(
-                                    "{} {prefab}",
-                                    Text::RecoveryPublishedPrefab.plain()
-                                ));
-                            }
-                        }
-                        egui::CollapsingHeader::new(Text::RecoveryDetails.plain())
-                            .id_salt(&candidate.id)
-                            .show(ui, |ui| {
-                                if let Some(path) = &candidate.origin {
-                                    ui.add(egui::Label::new(path.display().to_string()).wrap());
-                                }
-                                if let Some(scene_id) = &candidate.scene_id {
-                                    ui.label(format!("Scene ID {scene_id}"));
-                                }
-                                ui.label(format!("ID {}", candidate.id));
-                                ui.label(format!("Recorded Unix time {}", candidate.timestamp));
-                                if let Some(sequence) = candidate.sequence {
-                                    ui.label(format!(
-                                        "Sequence {sequence} within this checkpoint journal"
-                                    ));
-                                }
-                                if let Some(revision) = candidate.revision {
-                                    ui.label(format!("Scene version {revision}"));
-                                }
-                            });
-                        if let Some(error) = &candidate.error {
-                            ui.colored_label(ui.visuals().error_fg_color, error);
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            let usable = candidate.error.is_none();
-                            // Once a copy is in the project, Accept is the next step.
-                            let published = candidate.published.is_some();
-                            if published {
-                                let accept = ui
-                                    .button(Text::RecoveryAccept.plain())
-                                    .on_hover_text(Text::RecoveryAcceptHint.plain());
-                                if !self.focused {
-                                    accept.request_focus();
-                                    self.focused = true;
-                                }
-                                if accept.clicked() {
-                                    intent = Some(Intent::Discard(candidate.id.clone()));
-                                }
-                            }
-                            let restore = ui
-                                .add_enabled(
-                                    usable,
-                                    egui::Button::new(if candidate.component {
-                                        Text::RecoveryAsNewScene.plain()
-                                    } else {
-                                        Text::RecoveryRestore.plain()
-                                    }),
-                                )
-                                .on_hover_text(if candidate.component {
-                                    Text::RecoveryComponentCopyHint.plain()
-                                } else {
-                                    Text::RecoveryCopyHint.plain()
-                                });
-                            if !self.focused && usable {
-                                restore.request_focus();
-                                self.focused = true;
-                            }
-                            if restore.clicked() {
-                                intent = Some(Intent::Restore(candidate.id.clone()));
-                            }
-                            if candidate.prefab.is_some()
-                                && ui
-                                    .add_enabled(
-                                        usable,
-                                        egui::Button::new(Text::RecoveryPrefabAsNew.plain()),
-                                    )
-                                    .on_hover_text(Text::RecoveryPrefabCopyHint.plain())
-                                    .clicked()
-                            {
-                                intent = Some(Intent::RestorePrefab(candidate.id.clone()));
-                            }
-                            if !published
-                                && ui
-                                    .button(Text::RecoveryDiscard.plain())
-                                    .on_hover_text(Text::RecoveryCopyHint.plain())
-                                    .clicked()
-                            {
-                                intent = Some(Intent::Discard(candidate.id.clone()));
-                            }
+        egui::Modal::new(egui::Id::unique("recovery_picker"))
+            .frame(crate::editor_theme::dialog_frame(ctx))
+            .show(ctx, |ui| {
+                ui.set_width((ctx.content_rect().width() - 72.0).clamp(220.0, 600.0));
+                kit::dialog_heading(ui, Text::RecoveryHeading.plain());
+                let body_height = (ctx.content_rect().height() - 170.0).clamp(64.0, 520.0);
+                kit::dialog_body(ui, "recovery_list", body_height, |ui| {
+                    if self.preparing_component {
+                        ui.vertical_centered(|ui| {
+                            ui.add_space(SPACE_L);
+                            kit::motif::spinner(ui, ICON);
+                            ui.label(Text::RecoveryPreparingScene.plain());
+                            ui.add_space(SPACE_L);
                         });
+                        return;
                     }
                     if self.candidates.is_empty() {
-                        ui.label(Text::RecoveryNone.plain());
+                        if self.warning.is_empty() {
+                            kit::empty_state(ui, Text::RecoveryNone.plain(), None);
+                            ui.add_space(SPACE_XL);
+                        } else {
+                            ui.label(Text::RecoveryNone.plain());
+                        }
+                        return;
+                    }
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .ok()
+                        .map(|time| time.as_secs());
+                    for (index, candidate) in self.candidates.iter().enumerate() {
+                        if index != 0 {
+                            ui.add_space(SPACE_S);
+                        }
+                        ui.push_id(&candidate.id, |ui| {
+                            kit::section_card(ui).show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                if let Some(action) =
+                                    Self::candidate_ui(ui, candidate, now, &mut self.focused)
+                                {
+                                    intent = Some(action);
+                                }
+                            });
+                        });
                     }
                 });
-            if !self.warning.is_empty() {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(self.warning.lines().next().unwrap_or_default())
-                            .color(ui.visuals().warn_fg_color),
-                    )
-                    .truncate(),
-                )
-                .on_hover_text(&self.warning);
-            }
-            if !self.notice.is_empty() {
-                ui.add(egui::Label::new(self.notice.as_str()).wrap());
-            }
-            ui.horizontal_wrapped(|ui| {
-                if ui.button(Text::RecoveryRefresh.plain()).clicked() {
-                    self.refresh();
+                if self.preparing_component {
+                    return;
                 }
-                let keep = ui.button(Text::RecoveryKeep.plain());
-                if !self.focused {
-                    keep.request_focus();
-                    self.focused = true;
+                if let Some(warning) = self.warning.lines().next() {
+                    ui.add_space(SPACE_S);
+                    kit::status_warning(ui, warning).on_hover_text(&self.warning);
                 }
-                if keep.clicked()
-                    || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-                {
-                    self.open = false;
-                    self.focused = false;
-                    self.notice.clear();
+                if !self.notice.is_empty() {
+                    ui.add_space(SPACE_S);
+                    ui.add(egui::Label::new(self.notice.as_str()).wrap());
+                }
+                let refresh = Text::RecoveryRefresh.plain();
+                let keep = Text::RecoveryKeep.plain();
+                kit::dialog_footer(ui, &[refresh, keep], |ui| {
+                    if kit::button(ui, refresh).clicked() {
+                        self.refresh();
+                    }
+                    let keep = if self.candidates.is_empty() {
+                        kit::primary_button(ui, keep)
+                    } else {
+                        kit::button(ui, keep)
+                    };
+                    if !self.focused {
+                        keep.request_focus();
+                        self.focused = true;
+                    }
+                    if keep.clicked()
+                        || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                    {
+                        self.open = false;
+                        self.focused = false;
+                        self.notice.clear();
+                    }
+                });
+            });
+        intent
+    }
+
+    fn candidate_ui(
+        ui: &mut egui::Ui,
+        candidate: &Candidate,
+        now: Option<u64>,
+        focused: &mut bool,
+    ) -> Option<Intent> {
+        let filename = candidate
+            .origin
+            .as_ref()
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy());
+        let title = filename
+            .as_deref()
+            .or(candidate.scene_id.as_deref())
+            .unwrap_or(Text::RecoveryUnreadable.plain());
+        ui.label(egui::RichText::new(title).font(kit::semibold(TEXT_TITLE)));
+        let age = now.and_then(|now| now.checked_sub(candidate.timestamp));
+        let saved = match age {
+            Some(seconds @ 0..=59) => format!("Saved {seconds}s ago"),
+            Some(seconds @ 60..=3599) => format!("Saved {} min ago", seconds / 60),
+            Some(seconds @ 3600..=86399) => {
+                format!("Saved {}h ago", seconds / 3600)
+            }
+            Some(seconds) => format!("Saved {} days ago", seconds / 86400),
+            None => "Recorded time is later than the system clock".into(),
+        };
+        ui.weak(saved);
+        if candidate.component {
+            ui.label(Text::RecoveryComponentScope.plain())
+                .on_hover_text(Text::RecoveryComponentScopeHint.plain());
+        }
+        if let Some(prefab) = &candidate.prefab {
+            ui.label(format!("{} {prefab}", Text::RecoveryPrefabDraft.plain()));
+        }
+        if let Some(field) = &candidate.field {
+            unfinished_field(ui, field);
+        }
+        if let Some(published) = &candidate.published {
+            if let Some(scene) = published.scene.as_ref().and_then(|path| path.file_name()) {
+                ui.label(format!(
+                    "{} {}",
+                    Text::RecoveryPublishedScene.plain(),
+                    scene.to_string_lossy()
+                ));
+            }
+            if let Some(prefab) = &published.prefab {
+                ui.label(format!(
+                    "{} {prefab}",
+                    Text::RecoveryPublishedPrefab.plain()
+                ));
+            }
+        }
+        egui::CollapsingHeader::new(Text::RecoveryDetails.plain())
+            .id_salt(&candidate.id)
+            .show(ui, |ui| {
+                if let Some(path) = &candidate.origin {
+                    ui.add(egui::Label::new(path.display().to_string()).wrap());
+                }
+                if let Some(scene_id) = &candidate.scene_id {
+                    ui.label(format!("Scene ID {scene_id}"));
+                }
+                ui.label(format!("ID {}", candidate.id));
+                ui.label(format!("Recorded Unix time {}", candidate.timestamp));
+                if let Some(sequence) = candidate.sequence {
+                    ui.label(format!(
+                        "Sequence {sequence} within this checkpoint journal"
+                    ));
+                }
+                if let Some(revision) = candidate.revision {
+                    ui.label(format!("Scene version {revision}"));
                 }
             });
+        if let Some(error) = &candidate.error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+        ui.add_space(SPACE_S);
+        let mut intent = None;
+        ui.horizontal_wrapped(|ui| {
+            let usable = candidate.error.is_none();
+            // Once a copy is in the project, Accept is the next step.
+            let published = candidate.published.is_some();
+            if published {
+                let accept = kit::button(ui, Text::RecoveryAccept.plain())
+                    .on_hover_text(Text::RecoveryAcceptHint.plain());
+                if !*focused {
+                    accept.request_focus();
+                    *focused = true;
+                }
+                if accept.clicked() {
+                    intent = Some(Intent::Discard(candidate.id.clone()));
+                }
+            }
+            let restore_label = if candidate.component {
+                Text::RecoveryAsNewScene
+            } else {
+                Text::RecoveryRestore
+            };
+            let restore = ui
+                .add_enabled_ui(usable, |ui| kit::button(ui, restore_label.plain()))
+                .inner
+                .on_hover_text(if candidate.component {
+                    Text::RecoveryComponentCopyHint.plain()
+                } else {
+                    Text::RecoveryCopyHint.plain()
+                });
+            if !*focused && usable {
+                restore.request_focus();
+                *focused = true;
+            }
+            if restore.clicked() {
+                intent = Some(Intent::Restore(candidate.id.clone()));
+            }
+            if candidate.prefab.is_some()
+                && ui
+                    .add_enabled_ui(usable, |ui| {
+                        kit::button(ui, Text::RecoveryPrefabAsNew.plain())
+                    })
+                    .inner
+                    .on_hover_text(Text::RecoveryPrefabCopyHint.plain())
+                    .clicked()
+            {
+                intent = Some(Intent::RestorePrefab(candidate.id.clone()));
+            }
+            if !published
+                && kit::button(ui, Text::RecoveryDiscard.plain())
+                    .on_hover_text(Text::RecoveryCopyHint.plain())
+                    .clicked()
+            {
+                intent = Some(Intent::Discard(candidate.id.clone()));
+            }
         });
         intent
     }
@@ -674,6 +711,87 @@ mod tests {
         },
         time::Duration,
     };
+
+    #[test]
+    fn recovery_picker_keeps_keyboard_defaults_across_states() {
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let frame = |recovery: &mut RecoveryUi, key: Option<egui::Key>| {
+            let mut intent = None;
+            let events = key
+                .into_iter()
+                .flat_map(|key| {
+                    [true, false].map(|pressed| egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    })
+                })
+                .collect();
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    intent = recovery.ui(ui.ctx());
+                },
+            );
+            intent
+        };
+        let mut recovery = RecoveryUi::disabled();
+        recovery.show_picker();
+        assert!(frame(&mut recovery, None).is_none());
+        assert!(frame(&mut recovery, Some(egui::Key::Enter)).is_none());
+        assert!(!recovery.open);
+        assert!(!recovery.focused);
+
+        let candidate = |id: &str, error| Candidate {
+            id: id.into(),
+            origin: Some(PathBuf::from(format!("{id}.scene.json"))),
+            scene_id: None,
+            timestamp: 0,
+            sequence: None,
+            revision: None,
+            component: true,
+            field: None,
+            prefab: None,
+            published: None,
+            error,
+        };
+        recovery.candidates = vec![
+            candidate("unreadable", Some("An unreadable checkpoint".into())),
+            candidate("ready", None),
+        ];
+        recovery.show_picker();
+        assert!(frame(&mut recovery, None).is_none());
+        assert!(matches!(
+            frame(&mut recovery, Some(egui::Key::Enter)),
+            Some(Intent::Restore(id)) if id == "ready"
+        ));
+
+        recovery.preparing_component = true;
+        assert!(frame(&mut recovery, Some(egui::Key::Escape)).is_none());
+        assert!(recovery.open);
+
+        recovery.preparing_component = false;
+        recovery.set_notice("Prepared".into());
+        assert!(frame(&mut recovery, Some(egui::Key::Escape)).is_none());
+        assert!(!recovery.open);
+        assert!(recovery.notice.is_empty());
+
+        recovery.candidates[1].published = Some(crate::recovery::Published::default());
+        recovery.show_picker();
+        assert!(frame(&mut recovery, None).is_none());
+        assert!(matches!(
+            frame(&mut recovery, Some(egui::Key::Enter)),
+            Some(Intent::Discard(id)) if id == "ready"
+        ));
+    }
+
     #[test]
     fn covering_component_save_retires_even_with_capture_in_flight() {
         use rot_scene::component_scene::{ComponentScene, ComponentSession};

@@ -190,6 +190,15 @@ impl Host {
     pub(super) fn connection_status_ui(&self, ui: &mut egui::Ui) {
         let state = self.connection_state();
         let (status, description) = match state {
+            "retired"
+                if self
+                    .editor
+                    .component
+                    .as_ref()
+                    .is_some_and(|component| !component.ai_listening_allowed()) =>
+            {
+                (Text::AiConnectionsDisabled.plain(), "")
+            }
             "retired" => (
                 "Not listening",
                 "Start Listening so AI apps can find this editor.",

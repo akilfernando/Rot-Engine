@@ -86,6 +86,12 @@ pub(in crate::scene_editor) fn notice_id() -> egui::Id {
     egui::Id::unique("rot_build_notice")
 }
 
+pub(in crate::scene_editor) fn notice_rect(ctx: &egui::Context) -> Option<egui::Rect> {
+    ctx.data(|data| data.get_temp::<(u64, egui::Rect)>(notice_id()))
+        .filter(|(pass, _)| *pass == ctx.cumulative_pass_nr())
+        .map(|(_, rect)| rect)
+}
+
 impl BuildUi {
     pub(in crate::scene_editor) fn notice(&self) -> Option<Notice<'_>> {
         if let (Some(worker), Some((stage, can_cancel))) = (&self.worker, self.progress()) {
@@ -120,7 +126,7 @@ impl BuildUi {
         let mut cancel = false;
         let mut close = false;
         let mut open = false;
-        egui::Area::new(notice_id())
+        let card = egui::Area::new(notice_id())
             .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -40.0))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
@@ -214,6 +220,8 @@ impl BuildUi {
                     }
                 });
             });
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|data| data.insert_temp(notice_id(), (pass, card.response.rect)));
         if cancel {
             self.cancel_progress();
         }
@@ -465,6 +473,39 @@ mod tests {
         assert!(shown.contains(&path), "{shown:?}");
         assert!(shown.iter().any(|label| label == "Build finished in 3 s"));
         assert!(!shown.iter().any(|label| label == Text::BuildCancel.plain()));
+    }
+
+    #[test]
+    fn ai_toast_stays_above_the_visible_build_card() {
+        let ctx = egui::Context::default();
+        let mut build = BuildUi::default();
+        let _worker = running(&mut build);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(640.0, 720.0),
+            )),
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            let _ = ctx.run_ui(input.clone(), |ui| {
+                assert!(build.show_notice(ui.ctx()).is_none());
+                crate::scene_editor::ai_indicator::paint_toast(ui.ctx(), "Codex connected");
+            });
+        }
+        let mut stacked_bottom = None;
+        let _ = ctx.run_ui(input.clone(), |ui| {
+            assert!(build.show_notice(ui.ctx()).is_none());
+            let card = notice_rect(ui.ctx()).unwrap();
+            let toast = crate::scene_editor::ai_indicator::paint_toast(ui.ctx(), "Codex connected");
+            assert!(toast.bottom() + SPACE_S <= card.top() + 0.5);
+            stacked_bottom = Some(toast.bottom());
+        });
+        let _ = ctx.run_ui(input, |ui| {
+            assert!(notice_rect(ui.ctx()).is_none());
+            let toast = crate::scene_editor::ai_indicator::paint_toast(ui.ctx(), "Codex connected");
+            assert!(toast.bottom() > stacked_bottom.unwrap());
+        });
     }
 
     #[test]

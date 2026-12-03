@@ -2,7 +2,11 @@ use super::{
     project_startup::{ProjectDirectory, ScenePin, SceneRow},
     OpenedScene,
 };
-use crate::{editor_theme, strings::Text};
+use crate::{
+    editor_theme,
+    strings::Text,
+    ui_kit::{self as kit, tokens::SPACE_XL},
+};
 use eframe::egui;
 use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
@@ -223,8 +227,8 @@ impl Picker {
         egui::Modal::new(egui::Id::unique("project-scenes"))
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
-                ui.set_width((ctx.content_rect().width() - 48.0).clamp(260.0, 480.0));
-                ui.heading("Project Scenes");
+                ui.set_width((ctx.content_rect().width() - 2.0 * SPACE_XL).clamp(260.0, 480.0));
+                kit::dialog_heading(ui, Text::ProjectScenesTitle.plain());
                 if let Some((pin, _)) = &self.chosen {
                     ui.input_mut(|input| {
                         input.events.retain(|event| {
@@ -241,23 +245,6 @@ impl Picker {
                     });
                     ui.label(pin.filename());
                     ui.label(Text::ComponentUnsaved.plain());
-                    ui.horizontal_wrapped(|ui| {
-                        let save =
-                            editor_theme::primary_button(ui, Text::ComponentSaveOpen.plain());
-                        if self.search_focus {
-                            save.request_focus();
-                            self.search_focus = false;
-                        }
-                        let discard = ui.button(Text::ComponentDiscardOpen.plain());
-                        let cancel = ui.button(Text::ComponentCancel.plain());
-                        if save.clicked() || discard.clicked() {
-                            let (pin, scene) = self.chosen.take().expect("confirmed scene");
-                            outcome = Some(Outcome::Open(pin, scene, save.clicked()));
-                        }
-                        if cancel.clicked() {
-                            outcome = Some(Outcome::Cancel);
-                        }
-                    });
                 } else {
                     let (up, down) = if self.loading.is_none()
                         && ui.memory(|memory| memory.has_focus(search_id))
@@ -271,7 +258,7 @@ impl Picker {
                     } else {
                         (false, false)
                     };
-                    let search_label = ui.label("Search Scenes");
+                    let search_label = ui.label(Text::ProjectScenesSearch.plain());
                     let edit = ui
                         .add_enabled(
                             self.loading.is_none(),
@@ -303,11 +290,11 @@ impl Picker {
                         activate |= enter;
                     }
                     if self.scan.is_some() {
-                        ui.label("Looking for scenes…");
+                        ui.label(Text::ProjectScenesLooking.plain());
                     } else if self.loading.is_some() {
-                        ui.label("Opening scene…");
+                        ui.label(Text::ProjectScenesOpening.plain());
                     } else if self.matches.is_empty() && self.error.is_none() {
-                        ui.label("No scenes found.");
+                        ui.label(Text::ProjectScenesEmpty.plain());
                     }
                     let max_height = (ctx.content_rect().height() * 0.42).clamp(96.0, 310.0);
                     let row_height = 28.0;
@@ -340,35 +327,65 @@ impl Picker {
                             }
                         }
                     });
-                    ui.horizontal_wrapped(|ui| {
+                }
+                if let Some(error) = &self.error {
+                    ui.colored_label(editor_theme::colors(ui).error, error);
+                }
+                let cancel = Text::ComponentCancel.plain();
+                if self.chosen.is_some() {
+                    let discard = Text::ComponentDiscardOpen.plain();
+                    let save = Text::ComponentSaveOpen.plain();
+                    kit::dialog_footer(ui, &[discard, cancel, save], |ui| {
+                        let discard = kit::button(ui, discard).clicked();
+                        let cancel = kit::button(ui, cancel).clicked();
+                        let save = kit::primary_button(ui, save);
+                        if std::mem::take(&mut self.search_focus) {
+                            save.request_focus();
+                        }
+                        if cancel {
+                            outcome = Some(Outcome::Cancel);
+                        } else if save.clicked() || discard {
+                            let (pin, scene) = self.chosen.take().expect("confirmed scene");
+                            outcome = Some(Outcome::Open(pin, scene, save.clicked()));
+                        }
+                    });
+                } else {
+                    let opening = self.purpose == Purpose::Open;
+                    let primary = if opening {
+                        Text::ComponentOpen
+                    } else {
+                        Text::ProjectScenesChoose
+                    }
+                    .plain();
+                    let browse = Text::Browse.plain();
+                    let refresh = Text::ProjectScenesRefresh.plain();
+                    let actions: &[&str] = if opening {
+                        &[refresh, browse, cancel, primary]
+                    } else {
+                        &[refresh, cancel, primary]
+                    };
+                    kit::dialog_footer(ui, actions, |ui| {
                         let ready = self.loading.is_none() && self.scan.is_none();
-                        let action = if self.purpose == Purpose::Open {
-                            "Open"
-                        } else {
-                            "Choose"
-                        };
-                        activate |= ui
-                            .add_enabled(
-                                ready && !self.matches.is_empty(),
-                                egui::Button::new(action),
-                            )
-                            .clicked();
                         if ui
-                            .add_enabled(ready, egui::Button::new("Refresh"))
+                            .add_enabled_ui(ready, |ui| kit::button(ui, refresh))
+                            .inner
                             .clicked()
                         {
                             self.refresh(ctx);
                         }
-                        if self.purpose == Purpose::Open && ui.button("Browse…").clicked() {
+                        if opening && kit::button(ui, browse).clicked() {
                             outcome = Some(Outcome::Browse);
                         }
-                        if ui.button(Text::ComponentCancel.plain()).clicked() {
+                        if kit::button(ui, cancel).clicked() {
                             outcome = Some(Outcome::Cancel);
                         }
+                        activate |= ui
+                            .add_enabled_ui(ready && !self.matches.is_empty(), |ui| {
+                                kit::primary_button(ui, primary)
+                            })
+                            .inner
+                            .clicked();
                     });
-                }
-                if let Some(error) = &self.error {
-                    ui.colored_label(editor_theme::colors(ui).error, error);
                 }
             });
         if activate && outcome.is_none() && self.scan.is_none() && self.loading.is_none() {
@@ -411,6 +428,7 @@ mod tests {
         assert_eq!(picker.matches.len(), 3);
 
         let ctx = egui::Context::default();
+        editor_theme::configure(&ctx);
         let frame = |picker: &mut Picker, events| {
             let mut outcome = None;
             ctx.run_ui(
