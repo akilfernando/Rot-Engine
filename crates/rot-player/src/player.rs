@@ -2151,7 +2151,7 @@ mod tests {
         // the list is x 820 to 1100 and y 425 to 655 on a 1920 by 1080 screen.
         let context = egui::Context::default();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
-        let mut pass = |runtime: &mut rot_app::Runtime<PlayerApp>, events| {
+        let pass = |runtime: &mut rot_app::Runtime<PlayerApp>, events| {
             let mut sent = Vec::new();
             let mut output = context.run_ui(
                 egui::RawInput {
