@@ -109,6 +109,20 @@ pub(super) fn default_tree() -> Tree<Pane> {
     tree
 }
 
+/// A dock change asked for while `dock_ui` has the tree out for drawing.
+/// Applying it to `self.dock` then would reload `layout.json` into an empty
+/// slot and be overwritten when `dock_ui` puts the drawn tree back, so it
+/// waits until the tree is back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DockRequest {
+    Show(Pane, bool),
+    Hide(Pane),
+    Toggle(Pane),
+    Switch(LayoutKind),
+    Reset,
+    SplitSceneAndGame,
+}
+
 /// The two layouts. Each keeps its own arrangement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LayoutKind {
@@ -632,6 +646,8 @@ impl ComponentWorkspace {
             self.show_pane(Pane::Hierarchy, false);
         }
         let mut tree = self.dock.take().unwrap_or_else(default_tree);
+        // Until the tree is back, panes' dock changes queue in `dock_requests`.
+        self.dock_borrowed = true;
         for tile in std::mem::take(&mut self.closing_tabs) {
             if matches!(tree.tiles.get(tile), Some(Tile::Pane(Pane::FrameDebugger))) {
                 self.frame_debugger.release();
@@ -709,6 +725,13 @@ impl ComponentWorkspace {
             self.game_view.maximized = Some(game_tree);
         }
         self.dock = Some(tree);
+        self.dock_borrowed = false;
+        // Changes panes asked for while drawing; egui_tiles has finished
+        // this frame's layout, so hiding a tile is safe here.
+        if !self.dock_requests.is_empty() {
+            self.apply_dock_requests();
+            ui.ctx().request_repaint();
+        }
         if !ui.ctx().will_discard() {
             self.live_views.retain(|key| match key {
                 rot_render::ViewKey::Scene => {
@@ -790,9 +813,31 @@ impl ComponentWorkspace {
         }
     }
 
+    /// Queue `request` if `dock_ui` holds the tree; true when queued.
+    fn defer_dock(&mut self, request: DockRequest) -> bool {
+        if self.dock_borrowed {
+            self.dock_requests.push(request);
+        }
+        self.dock_borrowed
+    }
+
+    fn apply_dock_requests(&mut self) {
+        for request in std::mem::take(&mut self.dock_requests) {
+            match request {
+                DockRequest::Show(pane, focus) => self.show_pane(pane, focus),
+                DockRequest::Hide(pane) => self.hide_pane(pane),
+                DockRequest::Toggle(pane) => self.toggle_pane(pane),
+                DockRequest::Switch(kind) => self.switch_layout(kind),
+                DockRequest::Reset => self.reset_layout(),
+                DockRequest::SplitSceneAndGame => self.split_scene_and_game(),
+            }
+        }
+    }
+
     /// Load the saved layouts once.
     pub(super) fn ensure_dock(&mut self) {
-        if self.dock.is_some() {
+        // While `dock_ui` draws, the tree is out, not missing.
+        if self.dock.is_some() || self.dock_borrowed {
             return;
         }
         let path = layout_path(self.workspace.state_path());
@@ -813,6 +858,9 @@ impl ComponentWorkspace {
 
     /// Show the other layout; each keeps its own arrangement.
     pub(super) fn switch_layout(&mut self, kind: LayoutKind) {
+        if self.defer_dock(DockRequest::Switch(kind)) {
+            return;
+        }
         self.ensure_dock();
         if kind == self.active_layout {
             return;
@@ -898,6 +946,9 @@ impl ComponentWorkspace {
     /// Show `pane`'s tab, bring it to the front, and optionally focus its
     /// first control.
     pub(super) fn show_pane(&mut self, pane: Pane, focus: bool) {
+        if self.defer_dock(DockRequest::Show(pane, focus)) {
+            return;
+        }
         self.ensure_dock();
         let tree = self.dock.as_mut().unwrap();
         if let Some(tile) = tile_of(tree, pane) {
@@ -911,6 +962,9 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn hide_pane(&mut self, pane: Pane) {
+        if self.defer_dock(DockRequest::Hide(pane)) {
+            return;
+        }
         if pane == Pane::Timeline {
             self.sequencer.close();
         }
@@ -927,6 +981,10 @@ impl ComponentWorkspace {
 
     /// Window's check marks: show a hidden panel, hide a shown one.
     pub(super) fn toggle_pane(&mut self, pane: Pane) {
+        // Decide against the tree being drawn, not the empty slot.
+        if self.defer_dock(DockRequest::Toggle(pane)) {
+            return;
+        }
         if self.pane_visible(pane) {
             self.hide_pane(pane);
         } else {
@@ -935,6 +993,9 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn reset_layout(&mut self) {
+        if self.defer_dock(DockRequest::Reset) {
+            return;
+        }
         self.ensure_dock();
         self.dock = Some(self.active_layout.tree());
         self.dock_dirty = true;
@@ -1028,6 +1089,9 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn split_scene_and_game(&mut self) {
+        if self.defer_dock(DockRequest::SplitSceneAndGame) {
+            return;
+        }
         self.show_pane(Pane::Scene, false);
         self.show_pane(Pane::Game, false);
         let tree = self.dock.as_mut().unwrap();
@@ -2774,6 +2838,72 @@ mod tests {
         std::fs::write(&layout, value.to_string()).unwrap();
         let (saved, warning) = load_layouts(Some(&layout));
         assert!(warning.is_some() && !saved.loaded);
+    }
+
+    /// R-DOCK: the Profiler's Select Owner runs inside `dock_ui`, which has
+    /// the tree out. Its request to show a hidden Hierarchy must land on the
+    /// drawn tree, not on a copy reloaded from `layout.json` that replaces
+    /// the unsaved other layout and is then discarded. Edit and Play.
+    #[test]
+    fn profiler_owner_opens_hidden_hierarchy_and_keeps_both_layouts() {
+        use crate::scene_editor::profiler::ScriptAction;
+        // `invisible` is a hash set: compare it as a sorted list.
+        let as_json = |tree: &Tree<Pane>| {
+            let mut value = serde_json::to_value(tree).unwrap();
+            if let Some(serde_json::Value::Array(hidden)) = value.pointer_mut("/tiles/invisible") {
+                hidden.sort_by_key(|tile| tile.as_u64());
+            }
+            value
+        };
+        for play in [false, true] {
+            let mut rig = Rig::new();
+            let mut editor = rig.editor();
+            rig.frame(&mut editor, vec![]);
+            editor.show_pane(Pane::Profiler, false);
+            editor.hide_pane(Pane::Hierarchy);
+            rig.frame(&mut editor, vec![]);
+            assert!(!editor.pane_visible(Pane::Hierarchy));
+            if play {
+                editor.command(Action::Play);
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                while !editor.runtime.is_playing() {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "{}",
+                        editor.runtime.status
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    rig.frame(&mut editor, vec![]);
+                }
+            }
+            assert!(editor.pane_active(Pane::Profiler), "Profiler draws");
+            // The other layout has a change that is not in layout.json yet.
+            let other = editor.other_dock.as_mut().unwrap();
+            let console = tile_of(other, Pane::Console).unwrap();
+            assert!(other.is_visible(console));
+            other.set_visible(console, false);
+            let other = as_json(editor.other_dock.as_ref().unwrap());
+
+            let owner = editor.session.scene().objects[0].id.clone();
+            editor.profiler.click = Some(ScriptAction::Owner(owner.clone()));
+            rig.frame(&mut editor, vec![]);
+            assert!(editor.profiler.click.is_none(), "the Profiler pane ran");
+            assert!(editor.dock_requests.is_empty());
+            rig.frame(&mut editor, vec![]);
+            assert!(editor.pane_active(Pane::Hierarchy), "play: {play}");
+            assert_eq!(as_json(editor.other_dock.as_ref().unwrap()), other);
+            assert!(editor.selection.contains(&owner));
+            rig.frame(&mut editor, vec![]);
+            let focused = rig.ctx.memory(|memory| memory.focused());
+            assert!(focused.is_some(), "a Hierarchy row has keyboard focus");
+            assert_eq!(focused, editor.hierarchy_clipboard_focus);
+
+            drop(editor);
+            let mut reopened = rig.editor();
+            rig.frame(&mut reopened, vec![]);
+            assert!(reopened.pane_visible(Pane::Hierarchy), "play: {play}");
+            assert_eq!(as_json(reopened.other_dock.as_ref().unwrap()), other);
+        }
     }
 
     #[test]

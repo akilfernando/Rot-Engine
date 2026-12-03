@@ -9,6 +9,7 @@ import errno
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -20,7 +21,50 @@ CRATES = KIT_CRATES
 ROOT_FILES = ("Cargo.lock", "rust-toolchain.toml", "LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.txt")
 # Compiler inputs and compatibility fixtures outside the selected crate trees.
 SHARED_INPUTS = ("examples/content/scene.wgsl", "examples/content/screen-color.wgsl")
+# Files the kit's test targets embed with include_str!/include_bytes!, plus the
+# licence/provenance texts that travel with them. Reviewed one by one: this is
+# an allowlist, never a recursive copy of an example project. export() refuses
+# a kit whose compile-time includes do not resolve inside it.
+TEST_INPUTS = (
+    "crates/rot-assets/tests/fixtures/audio/tone.flac",
+    "crates/rot-assets/tests/fixtures/audio/tone.mp3",
+    "crates/rot-assets/tests/fixtures/audio/tone.ogg",
+    "crates/rot-render/fixtures/sdr/tony/tony_mc_mapface.dds",
+    "crates/rot-render/fixtures/sdr/tony/LICENSE-MIT",
+    "crates/rot-render/fixtures/sdr/tony/README.md",
+    "docs/LUA-API.md",
+    "examples/arrangement.scene.json",
+    "examples/content/beacon-workshop/workshop.scene.json",
+    "examples/content/chase-camera/cart-course.scene.json",
+    "examples/content/foliage/Assets/Bayberry.obj",
+    "examples/content/foliage/foxglove-ridge.scene.json",
+    "examples/content/material-shader/Assets/Noise.png.rotmeta",
+    "examples/content/material-shader/crates.scene.json",
+    "examples/content/material-shader/dissolve.wgsl",
+    "examples/content/material-shader/flow.wgsl",
+    "examples/content/material-shader/painted-stripes.wgsl",
+    "examples/content/material-shader/ripples.wgsl",
+    "examples/content/material-shader/stripes.wgsl",
+    "examples/content/scene.json",
+    "examples/content/shutter-puzzle/Assets/Shutters.vscript",
+    "examples/content/shutter-puzzle/shutter-puzzle.scene.json",
+    "examples/content/sprites/overlap.scene.json",
+    # Kenney CC0 assets; the README's credits table records their provenance.
+    "examples/rot-platformer/README.md",
+    "examples/rot-platformer/Assets/Kenney/Textures/colormap.png",
+    "examples/rot-platformer/Assets/Kenney/cloud.glb",
+    "examples/rot-platformer/Assets/Kenney/cloud.glb.rotmeta",
+    "examples/rot-platformer/level-1.scene.json",
+    "examples/vertex-colors/EmissiveSign.gltf",
+    "examples/vertex-colors/UnlitPaint.gltf",
+    "examples/vertex-colors/VertexPaint.gltf",
+)
 VENDOR_FILES = ("Cargo.toml", "Cargo.toml.orig", "build.rs", "README.md", "LICENSE.MIT", "LICENSE.APACHE", "ROT-PATCH.md")
+# Rot's patched egui-winit: rot-app calls its Rot-only input/cursor API, so the
+# registry crate a fresh lock would pick does not compile.
+EGUI_WINIT_FILES = ("Cargo.toml", "README.md", "LICENSE-MIT", "LICENSE-APACHE", "ROT-PATCH.md")
+PATCHES = {"wgpu-hal": "third_party/wgpu-hal", "egui-winit": "third_party/egui-winit"}
+INCLUDE = re.compile(r'(?:\binclude_(?:str|bytes)!\(\s*|#\[path\s*=\s*)"([^"]+)"')
 PACKAGING_FILES = ("scripts/package_app.py", "scripts/dependency_notices.py")
 MLUA_FILES = ("Cargo.toml", "Cargo.toml.orig", "README.md", "README.upstream", "FAQ.upstream", "CHANGELOG.upstream", "LICENSE", "ROT-PATCH.md", "ROT-local.patch", ".cargo_vcs_info.json", "rustfmt.toml", "tarpaulin.toml", "typos.toml", "codecov.yml", ".gitignore")
 
@@ -38,6 +82,18 @@ def copy_tree(root: Path, relative: str, stage: Path, extensions: set[str]) -> N
         ):
             name = path.relative_to(root).as_posix()
             put(stage, name, read_regular(root, name))
+
+
+def unresolved_includes(tree: Path) -> list[str]:
+    """Compile-time file references in the tree's Rust sources that do not resolve inside it."""
+    tree = tree.resolve()
+    missing = []
+    for source in sorted(tree.rglob("*.rs")):
+        for match in INCLUDE.finditer(source.read_text(encoding="utf-8", errors="replace")):
+            target = (source.parent / match.group(1)).resolve()
+            if not target.is_relative_to(tree) or not target.is_file():
+                missing.append(f"{source.relative_to(tree).as_posix()} -> {match.group(1)}")
+    return missing
 
 
 def publish_tree(stage: Path, output: Path) -> None:
@@ -62,7 +118,9 @@ def export(root: Path, output: Path, normalize_lock: bool = True, app: str = "mo
     output = output.parent.resolve(strict=True) / output.name
     if output.exists() or output.is_symlink():
         raise ValueError(f"refusing to overwrite {output}")
-    if output.is_relative_to(root.resolve()):
+    # The checkout's ignored build directory is allowed so checks can stage a
+    # kit beside their other temporary files; the source tree itself is not.
+    if output.is_relative_to(root.resolve()) and not output.is_relative_to(root.resolve() / "target"):
         raise ValueError("export destination must be outside the checkout")
     notices(root, [])  # Validate supplemental source text hashes before publishing.
     with tempfile.TemporaryDirectory(prefix=".rot-source-", dir=output.parent) as temporary:
@@ -70,15 +128,15 @@ def export(root: Path, output: Path, normalize_lock: bool = True, app: str = "mo
         stage.mkdir()
         workspace = tomllib.loads(read_regular(root, "Cargo.toml").decode())
         members = ["crates/" + name for name in spec.crates] + [spec.sample]
-        excluded = ["third_party/wgpu-hal"] + (["third_party/mlua"] if app == "motion-lab" else [])
+        excluded = list(PATCHES.values()) + (["third_party/mlua"] if app == "motion-lab" else [])
         package = workspace["workspace"]["package"]
         # Deliberately synthesize only the inherited fields needed by this kit.
         lines = ["[workspace]", "members = " + json.dumps(members), 'resolver = "2"',
                  'exclude = ' + json.dumps(excluded), "", "[workspace.package]"]
         lines += [f"{key} = {json.dumps(package[key])}" for key in
                   ("version", "edition", "publish", "license", "repository")]
-        lines += ["", "[workspace.lints.rust]", 'unsafe_code = "forbid"', "",
-                  "[patch.crates-io]", 'wgpu-hal = { path = "third_party/wgpu-hal" }', ""]
+        lines += ["", "[workspace.lints.rust]", 'unsafe_code = "forbid"', "", "[patch.crates-io]"]
+        lines += [f"{name} = {{ path = {json.dumps(path)} }}" for name, path in PATCHES.items()] + [""]
         put(stage, "Cargo.toml", "\n".join(lines).encode())
         for name in ROOT_FILES:
             put(stage, name, read_regular(root, name))
@@ -101,7 +159,7 @@ def export(root: Path, output: Path, normalize_lock: bool = True, app: str = "mo
         copy_tree(root, sample + "/src", stage, {".rs", ".wgsl"})
         if (root / sample / "tests").is_dir():
             copy_tree(root, sample + "/tests", stage, {".rs", ".json", ".obj", ".wgsl"})
-        for name in SHARED_INPUTS:
+        for name in SHARED_INPUTS + TEST_INPUTS:
             put(stage, name, read_regular(root, name))
         for name in spec.resources:
             relative = sample + "/resources/" + name
@@ -111,6 +169,10 @@ def export(root: Path, output: Path, normalize_lock: bool = True, app: str = "mo
             put(stage, relative, read_regular(root, relative))
         copy_tree(root, "third_party/wgpu-hal/src", stage, {".rs", ".wgsl", ".h", ".mm", ".frag", ".vert"})
         copy_tree(root, "third_party/wgpu-hal/examples", stage, {".rs", ".wgsl", ".html"})
+        for name in EGUI_WINIT_FILES:
+            relative = "third_party/egui-winit/" + name
+            put(stage, relative, read_regular(root, relative))
+        copy_tree(root, "third_party/egui-winit/src", stage, {".rs"})
         if app == "motion-lab":
             for name in MLUA_FILES:
                 relative = "third_party/mlua/" + name
@@ -125,6 +187,9 @@ def export(root: Path, output: Path, normalize_lock: bool = True, app: str = "mo
             relative = "packaging/" + text["path"]
             put(stage, relative, read_regular(root, relative))
         put(stage, "README.md", read_regular(root, spec.source_readme))
+        missing = unresolved_includes(stage)
+        if missing:
+            raise ValueError("exported sources reference files outside the kit: " + "; ".join(missing))
         if normalize_lock:
             # Remove irrelevant workspace-only lock entries without updating any
             # existing selected versions; offline means this exports cached deps.

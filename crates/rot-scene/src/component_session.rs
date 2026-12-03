@@ -36,6 +36,8 @@ pub struct ComponentSession {
     saved_state: Option<u64>,
     undo: Vec<HistoryEntry>,
     redo: Vec<HistoryEntry>,
+    /// Redo set aside while a guarded command runs; see `hold_redo`.
+    held_redo: Option<history_runs::HeldRedo>,
     saved: Option<SavedDocument>,
 }
 
@@ -463,6 +465,7 @@ impl ComponentSession {
             saved_state: None,
             undo: Vec::new(),
             redo: Vec::new(),
+            held_redo: None,
             saved: None,
         })
     }
@@ -479,6 +482,7 @@ impl ComponentSession {
             saved_state: Some(0),
             undo: Vec::new(),
             redo: Vec::new(),
+            held_redo: None,
             saved: None,
         }
     }
@@ -511,6 +515,7 @@ impl ComponentSession {
             saved_state: None,
             undo: Vec::new(),
             redo: Vec::new(),
+            held_redo: None,
             saved: None,
         }
     }
@@ -581,6 +586,7 @@ impl ComponentSession {
             saved_state: Some(0),
             undo: Vec::new(),
             redo: Vec::new(),
+            held_redo: None,
             saved: Some(saved),
         }
     }
@@ -594,9 +600,7 @@ impl ComponentSession {
     }
 
     fn retained_huds(&self) -> impl Iterator<Item = &crate::hud::Hud> {
-        self.undo
-            .iter()
-            .chain(&self.redo)
+        self.history_entries()
             .flat_map(|entry| &entry.changes)
             .filter_map(|change| match change {
                 SceneChange::Hud(hud) => Some(hud),
@@ -689,9 +693,7 @@ impl ComponentSession {
 
     fn action_ids(&self) -> impl Iterator<Item = &str> {
         self.scene.actions.keys().map(String::as_str).chain(
-            self.undo
-                .iter()
-                .chain(&self.redo)
+            self.history_entries()
                 .flat_map(|entry| &entry.changes)
                 .filter_map(|change| match change {
                     SceneChange::Action { id, .. } => Some(id.as_str()),
@@ -1821,6 +1823,7 @@ impl ComponentSession {
         // removed parts. Keep the accepted scene and start new history.
         self.undo.clear();
         self.redo.clear();
+        self.held_redo = None;
         Ok(revision)
     }
 
