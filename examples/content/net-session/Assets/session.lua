@@ -42,7 +42,9 @@ local function status_line(host, port)
     end
     local others_count = #host.net.peers()
     local role = status == "hosting" and "Hosting" or "Connected"
-    return role .. " as peer " .. host.net.id() .. ". Others here: " .. others_count .. "."
+    local ping = host.net.ping()
+    local measured = ping and string.format(" Ping %.0f ms.", ping) or ""
+    return role .. " as peer " .. host.net.id() .. "." .. measured .. " Others here: " .. others_count .. "."
 end
 
 -- The host plays capsule 1; every other capsule belongs to the peer it was
