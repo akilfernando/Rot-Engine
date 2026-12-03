@@ -176,11 +176,10 @@ and checked-in supplements; this does not resolve all other-platform gaps.
 
 [`packaging/license-sources.json`](../packaging/license-sources.json) records
 upstream URLs, versions, access date2026-11-04 and SHA-256 for preserved files
-under `packaging/licenses/`. On 2026-12-03 the Motion Lab binary packager
-still refuses two selected dependencies with no readable licence text in
-the published crate or a checked supplement: gilrs-core 0.6.8 and
-rapier3d-f64 0.36.1. Their texts must be retrieved from the recorded
-upstream commits before Motion Lab can be packaged.
+under `packaging/licenses/`. On 2026-12-03 the texts for gilrs 0.11.2,
+gilrs-core 0.6.8 and rapier3d-f64 0.36.1 were retrieved from the commits
+their published crates record, and the Motion Lab notice check passes for
+all 333 selected packages. No Motion Lab archive was built after that.
 Supplemental coverage: AccessKit0.25.2 and its
 Linux common/consumer/unix/winit versions, egui family0.37.0, profiling and
 profiling-procmacros1.0.18 (same upstream commit),
