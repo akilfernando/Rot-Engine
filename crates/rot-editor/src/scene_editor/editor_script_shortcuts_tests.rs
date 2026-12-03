@@ -237,10 +237,8 @@ fn the_keys_run_the_script_as_one_undo_step_and_open_the_dialog_for_arguments() 
         warnings,
         [
             "Editor/same_keys.lua: Ctrl+Alt+J is taken by Rename Selected (Editor/rename.lua). Run Same Keys from Tools.",
-            &format!(
-                "Editor/save_keys.lua: Ctrl+Shift+S is taken by {}. Run Save Keys from Tools.",
-                Action::SaveAs.label()
-            ),
+            // The menu label's ellipsis is dropped before the full stop.
+            "Editor/save_keys.lua: Ctrl+Shift+S is taken by Save As. Run Save Keys from Tools.",
         ],
     );
     let before = scene_bytes(&editor);

@@ -67,7 +67,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Action, SettingsPage};
+    use super::super::SettingsPage;
     use super::*;
 
     #[test]
@@ -86,7 +86,7 @@ mod tests {
                 file: "save_keys.lua".into(),
                 name: "Save Keys".into(),
                 keys: "Ctrl+Shift+S".into(),
-                holder: Some(Action::SaveAs.label().into()),
+                holder: Some("Save As".into()),
             },
         ];
         let frame = |w: &mut Workspace| {
@@ -113,7 +113,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let texts = frame(&mut w);
-        let taken = format!("Taken by {}", Action::SaveAs.label());
+        let taken = "Taken by Save As".to_owned();
         for text in [
             "Editor Scripts",
             "Scatter Copies",

@@ -155,7 +155,7 @@ impl EditorScripts {
         self.shortcuts.resolved.clear();
         for ((file, name, text, keys), holder) in declared.iter().zip(&holders) {
             let holder = holder.map(|holder| match holder {
-                Holder::Command(action) => action.label().to_owned(),
+                Holder::Command(action) => action.label().trim_end_matches('…').to_owned(),
                 Holder::Script(index) => {
                     format!("{} ({FOLDER}/{})", declared[index].1, declared[index].0)
                 }
