@@ -23,7 +23,7 @@ Anyone may add a line that needs ordering or action. The user or planner orders 
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Rot Yard's saved Play Check is stale; re-pin it. Nothing reads `examples/logistics.scenario.json` or the hdri-sky sample.
-- `phase3b_interior_exit_gate_probe` (16.67 ms frame p95) fails on trunk while four compiler slots are busy: 3 of 3 runs on 2026-12-03. It passed 34 of 34 at load 5 on `a78264d5`; alone with two helpers building it passed 2 of 3 runs (16.78 ms). Run `check.py --gpu` on a quiet machine or loosen the probe.
+- Frame-time budgets are checked only by GPU probes on the shared laptop. `phase3b_interior_exit_gate_probe` now asserts work time, not wall-clock tail (2026-12-03). A quiet-machine release benchmark run with a recorded baseline is still missing.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
   a scene, an idle adapter kept its socket for 35 s. A second client could
