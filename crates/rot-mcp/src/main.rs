@@ -633,17 +633,18 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 "expected_session_token",
                 "expected_revision",
                 "expected_asset_revision",
-                "image",
             ],
-            &["size", "height", "columns", "rows"],
+            &["image", "size", "height", "columns", "rows"],
         ) && args["expected_session_token"]
             .as_str()
             .is_some_and(|value| !value.is_empty() && value.len() <= 256)
             && canonical_u64(&args["expected_revision"])
             && canonical_u64(&args["expected_asset_revision"])
-            && args["image"]
-                .as_str()
-                .is_some_and(|image| !image.is_empty() && image.len() <= 256)
+            && args.get("image").is_none_or(|image| {
+                image
+                    .as_str()
+                    .is_some_and(|image| !image.is_empty() && image.len() <= 256)
+            })
             && args.get("size").is_none_or(|size| {
                 size.as_array()
                     .is_some_and(|sides| sides.len() == 2 && sides.iter().all(extent))
@@ -1003,8 +1004,8 @@ fn tools() -> Value {
         ("scene_model_place", "Place a registered static GLB model as ordinary editable scene hierarchy/material copies under a creator-owned root. Requires inspected session, scene and asset revisions plus clean human drafts. Optional name labels the root. One atomic unsaved Undo entry; does not reimport or save. Reimport updates shared resources, not local scene values."),
         ("scene_prefab", "Open, save or close Prefab Mode. Create, place, apply, revert or unpack a prefab from the scene."),
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
-        ("terrain_create", "Make a .terrain height file beside a project image and import it as a mesh; bright pixels are high ground. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
-        ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke and one Undo Stamp step. The .terrain file is rewritten and reimported, so every object showing the mesh follows; returns asset_id, source and asset_revision."),
+        ("terrain_create", "Make a .terrain height file and import it as a mesh. With image, the file goes beside that project image and bright pixels are high ground; without one it is a flat Assets/Terrain.terrain (then Terrain 2, ...) of 129 by 129 samples, its ground a quarter of the way up so lower has room. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
+        ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain or Paint Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
         ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb amount or echo amount (each 0 to 1), in shared Undo. Master takes no effect. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
         ("scene_inspect", "Page scene objects and edit guards. Set screen_color true for the source."),
@@ -1073,16 +1074,16 @@ fn tools() -> Value {
         }
         if name == "terrain_create" {
             let extent = json!({"type":"number","minimum":0.01,"maximum":10000});
-            let samples = json!({"type":"integer","minimum":2,"maximum":257,"description":"Default: the image's pixels, at most 257."});
+            let samples = json!({"type":"integer","minimum":2,"maximum":257,"description":"Default: the image's pixels, at most 257, or 129 without an image."});
             properties.insert("expected_asset_revision".into(), decimal.clone());
-            properties.insert("image".into(), json!({"type":"string","minLength":1,"maxLength":256,"description":"PNG, JPEG or TGA under Assets/. Colour images use red."}));
+            properties.insert("image".into(), json!({"type":"string","minLength":1,"maxLength":256,"description":"PNG, JPEG or TGA under Assets/. Colour images use red. Leave out for a flat terrain."}));
             properties.insert("size".into(), json!({"type":"array","items":extent,"minItems":2,"maxItems":2,"description":"[x, z] footprint in units. Default [64, 64]."}));
             let mut height = extent.clone();
             height["description"] = json!("Height of a white pixel. Default 8.");
             properties.insert("height".into(), height);
             properties.insert("columns".into(), samples.clone());
             properties.insert("rows".into(), samples);
-            required.extend(["expected_asset_revision", "image"]);
+            required.push("expected_asset_revision");
         }
         if name == "terrain_sculpt" {
             properties.insert("expected_asset_revision".into(), decimal.clone());
@@ -2392,8 +2393,7 @@ mod tests {
             json!([
                 "expected_session_token",
                 "expected_revision",
-                "expected_asset_revision",
-                "image"
+                "expected_asset_revision"
             ])
         );
         assert_eq!(schema["additionalProperties"], false);
@@ -2431,8 +2431,15 @@ mod tests {
             bad[key] = value.clone();
             assert!(!valid_arguments("terrain_create", &bad), "{key}: {value}");
         }
+        // Without an image the terrain is flat.
+        let mut flat = full.clone();
+        flat.as_object_mut().unwrap().remove("image");
+        assert!(valid_arguments("terrain_create", &flat));
         let mut missing = good.clone();
-        missing.as_object_mut().unwrap().remove("image");
+        missing
+            .as_object_mut()
+            .unwrap()
+            .remove("expected_asset_revision");
         assert!(!valid_arguments("terrain_create", &missing));
     }
 

@@ -1,7 +1,8 @@
 //! Scene view brush for the selected object's terrain. Holding the button
 //! and dragging stamps the tool's own copy of the heights, which the Scene
 //! view shows at once; release queues the whole stroke with the asset
-//! worker, which rewrites and reimports the file as one Undo Stamp step.
+//! worker, which rewrites and reimports the file. The written stroke is one
+//! step on Edit > Undo.
 use super::{ComponentWorkspace, Projector};
 use crate::{
     editor_theme, scene_editor::project_assets::FileAction, strings::Text, ui_kit::tokens::SPACE_S,
@@ -70,7 +71,6 @@ impl Default for Tool {
 }
 
 enum Request {
-    Undo,
     Exit,
 }
 
@@ -172,6 +172,13 @@ impl Tool {
         self.preview = None;
         self.forget_copy();
         true
+    }
+
+    /// Read the copy from the file again at the next frame.
+    pub(in crate::scene_editor::component_workspace) fn reread(&mut self) {
+        if let Some(target) = &mut self.target {
+            target.revision = None;
+        }
     }
 
     /// Read the copy from the file at the next frame, and show the imported
@@ -278,7 +285,6 @@ impl Tool {
         &mut self,
         ui: &egui::Ui,
         viewport: egui::Rect,
-        busy: bool,
         problem: Option<&str>,
         layers: &[String],
     ) -> egui::InnerResponse<Option<Request>> {
@@ -346,13 +352,6 @@ impl Tool {
                                     .range(0.0..=top)
                                     .prefix((Text::TerrainSculptHeight.plain(), " ")),
                             );
-                        }
-                        if ui
-                            .add_enabled(!busy, egui::Button::new(Text::TerrainSculptUndo.plain()))
-                            .on_hover_text(Text::TerrainSculptUndoTip.plain())
-                            .clicked()
-                        {
-                            request = Some(Request::Undo);
                         }
                         if ui.button(Text::ComponentCloseEditor.plain()).clicked() {
                             request = Some(Request::Exit);
@@ -534,7 +533,7 @@ impl ComponentWorkspace {
         let layers = self.paint_layer_names();
         let bar = self
             .terrain_tool
-            .bar(ui, viewport.rect, busy, problem.as_deref(), &layers);
+            .bar(ui, viewport.rect, problem.as_deref(), &layers);
         let mut request = bar.inner;
         let over_bar = bar.response.contains_pointer();
         let (cursor, escape, shift, pressed, held, alt, unfocused, now) = ui.input(|input| {
@@ -586,18 +585,8 @@ impl ComponentWorkspace {
                 ui.ctx().request_repaint();
             }
         }
-        let source = self
-            .terrain_tool
-            .target
-            .as_ref()
-            .map(|target| target.source.clone());
-        let catalog = self.assets.as_ref().map(|store| store.state_identity());
-        match (request, source, catalog) {
-            (Some(Request::Exit), ..) => self.terrain_tool.exit(),
-            (Some(Request::Undo), Some(source), Some(catalog)) => {
-                self.submit_asset_action(catalog, FileAction::UndoTerrain(source));
-            }
-            _ => {}
+        if let Some(Request::Exit) = request {
+            self.terrain_tool.exit();
         }
         true
     }
@@ -653,8 +642,9 @@ impl ComponentWorkspace {
         dropped
     }
 
-    /// The button is up, or the stroke is full: write its stamps as one
-    /// Undo Stamp step. The preview stays until the reimported mesh arrives.
+    /// The button is up, or the stroke is full: write its stamps with one
+    /// file write, which becomes one Undo step when the worker reports it.
+    /// The preview stays until the reimported mesh arrives.
     fn finish_terrain_stroke(&mut self) {
         let Some(brushes) = self.terrain_tool.release() else {
             return;
@@ -731,7 +721,7 @@ mod tests {
                         ..Default::default()
                     },
                     |ui| {
-                        bar = tool.bar(ui, viewport, false, None, &layers).response.rect;
+                        bar = tool.bar(ui, viewport, None, &layers).response.rect;
                     },
                 );
                 output.textures_delta.clear();
@@ -1143,5 +1133,8 @@ mod tests {
         );
         let written = Terrain::parse(&std::fs::read(&file).unwrap()).unwrap();
         assert!((written.height_at(4, 4) - dragged).abs() < 1e-3);
+        // The released stroke is one step on Edit > Undo.
+        assert_eq!(editor.session.history_position(), (1, 1));
+        assert_eq!(editor.session.history_label(true), Some("Sculpt Terrain"));
     }
 }

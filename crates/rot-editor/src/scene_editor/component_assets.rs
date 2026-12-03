@@ -340,7 +340,7 @@ impl Browser {
     pub(super) fn create_terrain(&mut self, image: PathBuf) {
         self.open = true;
         self.context_action = Some(ContextAction::File(FileAction::CreateTerrain {
-            image,
+            image: Some(image),
             settings: Default::default(),
         }));
     }
@@ -1570,7 +1570,7 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         )))
     } else if row.can_import_roughness && ui.button(Text::AssetCreateTerrain.plain()).clicked() {
         Some(ContextAction::File(FileAction::CreateTerrain {
-            image: source.to_owned(),
+            image: Some(source.to_owned()),
             settings: Default::default(),
         }))
     } else if ui

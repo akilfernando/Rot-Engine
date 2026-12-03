@@ -223,6 +223,13 @@ pub enum ProjectFileEdit {
     Player(ProjectPlayerEdit),
     Material(ProjectMaterialEdit),
     Strings(ProjectStringsEdit),
+    /// One sculpt or paint stroke: a `.terrain` file's whole bytes before
+    /// and after. `path` is relative to the project root.
+    Terrain {
+        path: String,
+        before: Arc<[u8]>,
+        after: Arc<[u8]>,
+    },
 }
 
 impl ProjectFileEdit {
@@ -231,6 +238,7 @@ impl ProjectFileEdit {
             Self::Player(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
             Self::Material(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
             Self::Strings(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
+            Self::Terrain { before, after, .. } => std::mem::swap(before, after),
         }
         self
     }

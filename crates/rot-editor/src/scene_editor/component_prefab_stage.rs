@@ -120,6 +120,7 @@ impl ComponentWorkspace {
                     | Action::GameUi
                     | Action::SetGameCameraFromView
                     | Action::SculptTerrain
+                    | Action::CreateTerrain
             )
     }
 

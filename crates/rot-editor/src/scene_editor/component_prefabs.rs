@@ -30,6 +30,23 @@ fn invalid(message: impl Into<String>) -> SceneError {
     SceneError::Invalid(message.into())
 }
 
+/// Put a terrain stroke's other bytes back for Undo or Redo. A file that no
+/// longer holds `current` was changed on disk: refuse, so history stays put.
+fn publish_terrain_history(
+    root: &Path,
+    path: &str,
+    current: &[u8],
+    target: &[u8],
+) -> Result<(), SceneError> {
+    let changed = || invalid(Text::TerrainHistoryChanged.plain().replace("{path}", path));
+    match rot_assets::read_project_terrain(root, path) {
+        Ok((_, bytes)) if bytes == current => {}
+        _ => return Err(changed()),
+    }
+    rot_assets::publish_project_terrain(root, path, current, target)
+        .map_err(|error| invalid(error.to_string()))
+}
+
 fn publish(
     root: &Path,
     files: &BTreeMap<String, PrefabFile>,
@@ -263,10 +280,26 @@ impl ComponentWorkspace {
         }
     }
 
+    /// Undo or Redo rewrote a `.terrain` file: import its mesh again, and
+    /// have the brush read the heights again.
+    fn reimport_terrain_history(&mut self) {
+        #[cfg(target_os = "linux")]
+        self.terrain_tool.reread();
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(Err(error)) = self.asset_watcher.as_ref().map(|worker| worker.refresh()) {
+            self.asset_import_error = Some(error);
+        }
+    }
+
     pub(super) fn prefab_history(&mut self, revision: u64, undo: bool) -> Result<u64, SceneError> {
         let mut published = None;
         let mut material_published = None;
         let mut localization_published = false;
+        let mut terrain_published = false;
+        #[cfg(target_os = "linux")]
+        let terrain_busy = self.asset_import.is_some();
+        #[cfg(not(target_os = "linux"))]
+        let terrain_busy = false;
         use super::component_player::HistoryChange;
         let mut project_change = HistoryChange::default();
         let root = project_directory(&self.path);
@@ -314,6 +347,18 @@ impl ComponentWorkspace {
                         localization_published = true;
                         Ok(())
                     }
+                    ProjectFileEdit::Terrain {
+                        path,
+                        before,
+                        after,
+                    } => {
+                        if terrain_busy {
+                            return Err(invalid(Text::AssetOperationBusy.plain()));
+                        }
+                        publish_terrain_history(root, path, before, after)?;
+                        terrain_published = true;
+                        Ok(())
+                    }
                 }
             },
         )?;
@@ -338,6 +383,9 @@ impl ComponentWorkspace {
         }
         if let Some(edit) = published {
             self.accept_prefab_edit(edit);
+        }
+        if terrain_published {
+            self.reimport_terrain_history();
         }
         Ok(revision)
     }
