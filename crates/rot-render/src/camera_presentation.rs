@@ -285,7 +285,7 @@ pub(super) fn scene_packet(
     start: Instant,
 ) -> SceneCallback {
     let scene = draw.scene;
-    let (lighting, shadow, _) = pack_view_lighting(draw);
+    let (mut lighting, shadow, _) = pack_view_lighting(draw);
     let camera = projection * view;
     let PreparedDraws {
         mut groups,
@@ -306,6 +306,7 @@ pub(super) fn scene_packet(
     for group in &mut groups {
         group.qualify_assets();
     }
+    material_shader::set_view_time(&mut lighting, &groups, navigation, &draw);
     SceneCallback {
         receipt: FrameReceipt(Arc::new(FrameEvidence {
             view_key: navigation.view_key,
