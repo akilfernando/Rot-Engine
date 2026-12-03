@@ -295,6 +295,8 @@
               0.06,
               0.12
             ],
+            "clarity": 1.5,
+            "shore_fade": 0.4,
             "opacity": 0.8,
             "smoothness": 0.9,
             "wave_height": 0.12,

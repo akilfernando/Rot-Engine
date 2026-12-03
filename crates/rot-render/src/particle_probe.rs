@@ -9,7 +9,7 @@ use std::time::Duration;
 
 pub(super) struct Harness {
     pub render: egui_wgpu::RenderState,
-    metrics: MetricsHandle,
+    pub metrics: MetricsHandle,
     pub context: egui::Context,
     pub size: [u32; 2],
     target: wgpu::Texture,
@@ -33,8 +33,8 @@ impl Harness {
         let mut renderer = egui_wgpu::Renderer::new(&device, COLOR, Default::default());
         let samples = supported_samples(&adapter, &device, requested_samples);
         let mut resources = Resources::new(&device, &queue, COLOR, samples);
-        if let Some(samples) = supported_hdr_samples(&adapter, &device, requested_samples) {
-            resources.enable_hdr(&device, samples);
+        if let Some(samples) = supported_hdr_sample_counts(&adapter, &device, requested_samples) {
+            resources.enable_hdr_counts(&device, samples);
         }
         let metrics = Arc::clone(&resources.primary().metrics);
         renderer.callback_resources.insert(resources);
@@ -240,7 +240,7 @@ impl Harness {
     }
 }
 
-fn extent([width, height]: [u32; 2]) -> wgpu::Extent3d {
+pub(super) fn extent([width, height]: [u32; 2]) -> wgpu::Extent3d {
     wgpu::Extent3d {
         width,
         height,

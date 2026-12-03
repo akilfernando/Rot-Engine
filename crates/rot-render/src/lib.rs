@@ -57,9 +57,9 @@ use surface_pick::ray_triangle;
 pub use surface_pick::{SurfaceHit, SurfacePoint};
 mod material_shader;
 pub use material_shader::{
-    surface_shader_builtins, surface_shader_parameters, surface_shader_texture_uses,
-    surface_shaders_pending, validate_surface_shader, ShaderParameter, ShaderParameterKind,
-    MAX_SHADER_PARAMETERS, MAX_SURFACE_SHADER_BYTES,
+    surface_shader_builtins, surface_shader_parameters, surface_shader_reads_depth,
+    surface_shader_texture_uses, surface_shaders_pending, validate_surface_shader, ShaderParameter,
+    ShaderParameterKind, MAX_SHADER_PARAMETERS, MAX_SURFACE_SHADER_BYTES,
 };
 mod scene_pipeline;
 use scene_pipeline::{scene_pipeline_format_mode, ScenePipelines};
@@ -85,7 +85,7 @@ mod unlit_probe;
 use cluster_gpu::{ClusterCamera, ClusterGpu};
 #[cfg(test)]
 use lighting_gpu::LightingPacket;
-use lighting_gpu::{LightingGpu, PackedLighting, LIGHTING_BYTES};
+use lighting_gpu::{LightingGpu, LightingLayouts, PackedLighting, LIGHTING_BYTES};
 use material_gpu::{BindingKey, MaterialGpu, MaterialTextureInputs};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -201,7 +201,12 @@ pub fn refresh_shader(render: &egui_wgpu::RenderState, source: &str) -> Result<(
     let candidate = if builtin {
         r.builtin_sdr.clone()
     } else {
-        validated_pipeline(&render.device, &r.pipeline_layout, source, r.sample_count)?
+        validated_pipeline(
+            &render.device,
+            r.pipeline_layout(r.sample_count),
+            source,
+            r.sample_count,
+        )?
     };
     r.pipeline = candidate;
     r.builtin_appearance = builtin;
@@ -282,6 +287,9 @@ pub struct Metrics {
     pub lighting_upload_bytes: u64,
     /// Indexed scene draw calls in the last frame, excluding composite/UI.
     pub draw_calls: usize,
+    /// Scene colour passes in the last frame: 2 when a blended material
+    /// read the opaque scene's depth, otherwise 1.
+    pub scene_passes: u32,
     pub instance_capacity_bytes: u64,
     pub culled_objects: usize,
     /// Projectable instances tested against current-frame occluders.
@@ -537,8 +545,8 @@ pub fn install_with_sample_limit(
         sample_count,
     );
     resources.requested_samples = requested;
-    if let Some(samples) = supported_hdr_samples(&render.adapter, &render.device, requested) {
-        resources.enable_hdr(&render.device, samples);
+    if let Some(samples) = supported_hdr_sample_counts(&render.adapter, &render.device, requested) {
+        resources.enable_hdr_counts(&render.device, samples);
     }
     let metrics = resources.metrics[ViewKey::Scene.index()].clone();
     eprintln!(
@@ -3997,21 +4005,69 @@ struct Instance {
     pbr_params: [f32; 4],
     pbr_maps: [f32; 4],
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HdrSampleCounts {
+    /// Bitmask of supported HDR sample counts (bits 1, 2, 4) compatible with
+    /// every pass attachment (`HDR_COLOR`, `SELECTION_MASK`, `DEPTH`) and the
+    /// configured sample-count limit.
+    mask: u8,
+}
+
+impl HdrSampleCounts {
+    fn from_flags(
+        color_and_mask: wgpu::TextureFormatFeatureFlags,
+        depth: wgpu::TextureFormatFeatureFlags,
+        limit: u32,
+    ) -> Self {
+        let mut mask = 1u8;
+        let resolve = color_and_mask.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE);
+        for count in [2u32, 4u32] {
+            if count <= limit
+                && resolve
+                && color_and_mask.sample_count_supported(count)
+                && depth.sample_count_supported(count)
+            {
+                mask |= count as u8;
+            }
+        }
+        Self { mask }
+    }
+
+    fn single(count: u32) -> Self {
+        let mask = match count {
+            2 => 1 | 2,
+            4 => 1 | 4,
+            _ => 1,
+        };
+        Self { mask }
+    }
+
+    fn choose(self, requested: u32) -> u32 {
+        [4u32, 2, 1]
+            .into_iter()
+            .find(|&count| count <= requested && (self.mask & (count as u8)) != 0)
+            .unwrap_or(1)
+    }
+
+    fn max(self) -> u32 {
+        self.choose(4)
+    }
+
+    fn for_anti_aliasing(self, anti_aliasing: Option<rot_scene::AntiAliasing>) -> u32 {
+        match anti_aliasing {
+            Some(rot_scene::AntiAliasing::Msaa2x) => self.choose(2),
+            Some(rot_scene::AntiAliasing::Fxaa | rot_scene::AntiAliasing::Off) => 1,
+            _ => self.max(),
+        }
+    }
+}
+
 fn choose_samples(
     color: wgpu::TextureFormatFeatureFlags,
     depth: wgpu::TextureFormatFeatureFlags,
     requested: u32,
 ) -> u32 {
-    [4, 2, 1]
-        .into_iter()
-        .find(|&count| {
-            count <= requested
-                && (count == 1
-                    || (color.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE)
-                        && color.sample_count_supported(count)
-                        && depth.sample_count_supported(count)))
-        })
-        .unwrap_or(1)
+    HdrSampleCounts::from_flags(color, depth, requested).max()
 }
 fn supported_samples(adapter: &wgpu::Adapter, device: &wgpu::Device, requested: u32) -> u32 {
     let flags = |format: wgpu::TextureFormat| {
@@ -4031,11 +4087,11 @@ fn supported_samples(adapter: &wgpu::Adapter, device: &wgpu::Device, requested: 
         requested,
     )
 }
-fn supported_hdr_samples(
+fn supported_hdr_sample_counts(
     adapter: &wgpu::Adapter,
     device: &wgpu::Device,
     requested: u32,
-) -> Option<u32> {
+) -> Option<HdrSampleCounts> {
     let features = |format: wgpu::TextureFormat| {
         let actual = adapter.get_texture_format_features(format);
         let guaranteed = format.guaranteed_format_features(device.features());
@@ -4066,11 +4122,19 @@ fn supported_hdr_samples(
     {
         return None;
     }
-    Some(choose_samples(
+    Some(HdrSampleCounts::from_flags(
         color.flags & mask.flags,
         depth.flags,
         requested,
     ))
+}
+#[cfg(test)]
+fn supported_hdr_samples(
+    adapter: &wgpu::Adapter,
+    device: &wgpu::Device,
+    requested: u32,
+) -> Option<u32> {
+    supported_hdr_sample_counts(adapter, device, requested).map(HdrSampleCounts::max)
 }
 fn format_target_bytes(size: [u32; 2], samples: u32, format: wgpu::TextureFormat) -> u64 {
     let color = if format == HDR_COLOR { 8 } else { 4 };
@@ -4284,7 +4348,7 @@ struct SharedResources {
     debug_sdr: Option<ScenePipelines>,
     selection_sdr: SelectionPipelines,
     selection_hdr: BTreeMap<u32, SelectionPipelines>,
-    hdr_samples: Option<u32>,
+    hdr_samples: Option<HdrSampleCounts>,
     requested_samples: u32,
     pipeline: ScenePipelines,
     composite_layout: wgpu::BindGroupLayout,
@@ -4295,7 +4359,8 @@ struct SharedResources {
     default_tangent: wgpu::Buffer,
     default_skin: wgpu::Buffer,
     meshes: BTreeMap<String, GpuMesh>,
-    pipeline_layout: wgpu::PipelineLayout,
+    /// For single-sample and multisampled targets; see `pipeline_layout`.
+    pipeline_layouts: [wgpu::PipelineLayout; 2],
     materials: MaterialGpu,
     assets: asset_gpu::AssetGpu,
     builtin_appearance: bool,
@@ -4305,7 +4370,7 @@ struct SharedResources {
     editor_grid_sdr: Option<wgpu::RenderPipeline>,
     editor_grid_hdr: BTreeMap<u32, wgpu::RenderPipeline>,
     sample_count: u32,
-    lighting_layout: wgpu::BindGroupLayout,
+    lighting_layouts: LightingLayouts,
     cluster_shared: cluster_gpu::ClusterGpuShared,
     ibl_shared: ibl_gpu::IblGpuShared,
     shadows_shared: shadow_gpu::ShadowGpuShared,
@@ -4365,22 +4430,31 @@ impl SharedResources {
         let materials = MaterialGpu::new(device, queue);
         let ibl_shared = ibl_gpu::IblGpu::shared(device, queue);
         let cluster_shared = ClusterGpu::shared(device);
-        let lighting_layout = LightingGpu::layout(device);
+        let lighting_layouts = LightingLayouts::new(device, queue);
         let shadows_shared =
             shadow_gpu::ShadowGpu::shared(device, queue, &instance_layout, &materials.layout);
         let shadow_layout = &shadows_shared.layout;
         let post_shared = post_gpu::PostGpu::shared(device, queue);
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fixed scene ABI"),
-            bind_group_layouts: &[
-                Some(&camera_layout),
-                Some(&materials.layout),
-                Some(&lighting_layout),
-                Some(shadow_layout),
-            ],
-            immediate_size: 0,
+        // One for single-sample targets and one for multisampled ones: the
+        // scene depth binding differs.
+        let pipeline_layouts = lighting_layouts.layouts.each_ref().map(|lighting_layout| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("fixed scene ABI"),
+                bind_group_layouts: &[
+                    Some(&camera_layout),
+                    Some(&materials.layout),
+                    Some(lighting_layout),
+                    Some(shadow_layout),
+                ],
+                immediate_size: 0,
+            })
         });
-        let pipeline = scene_pipeline(device, &pipeline_layout, default_shader(), sample_count);
+        let pipeline = scene_pipeline(
+            device,
+            &pipeline_layouts[usize::from(sample_count > 1)],
+            default_shader(),
+            sample_count,
+        );
         let selection_sdr = selection_pipelines(device, &camera_layout, sample_count);
         let tex_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -4519,7 +4593,7 @@ impl SharedResources {
             default_tangent,
             default_skin,
             meshes: BTreeMap::new(),
-            pipeline_layout,
+            pipeline_layouts,
             materials,
             assets: Default::default(),
             builtin_appearance: true,
@@ -4529,7 +4603,7 @@ impl SharedResources {
             editor_grid_sdr: None,
             editor_grid_hdr: BTreeMap::new(),
             sample_count,
-            lighting_layout,
+            lighting_layouts,
             cluster_shared,
             ibl_shared,
             shadows_shared,
@@ -4538,9 +4612,12 @@ impl SharedResources {
             metrics,
         }
     }
-    fn enable_hdr(&mut self, device: &wgpu::Device, samples: u32) {
+    fn enable_hdr_counts(&mut self, device: &wgpu::Device, samples: HdrSampleCounts) {
         self.hdr_samples = Some(samples);
-        self.ensure_hdr_pipelines(device, samples);
+        self.ensure_hdr_pipelines(device, samples.max());
+    }
+    fn enable_hdr(&mut self, device: &wgpu::Device, samples: u32) {
+        self.enable_hdr_counts(device, HdrSampleCounts::single(samples));
     }
     /// The bank for a material's surface function, when `base` is an HDR bank.
     fn surface_pipelines(&self, base: &ScenePipelines, source: &str) -> Option<&ScenePipelines> {
@@ -4565,19 +4642,24 @@ impl SharedResources {
         self.reflection_pipelines.entry(samples).or_insert_with(|| {
             scene_pipeline::scene_pipeline_lazy(
                 device,
-                &self.pipeline_layout,
+                &self.pipeline_layouts[usize::from(samples > 1)],
                 surface_shader_with_reflections(),
                 samples,
                 HDR_COLOR,
+                false,
             )
         });
+    }
+    /// The scene pipeline layout for a target of `samples`.
+    fn pipeline_layout(&self, samples: u32) -> &wgpu::PipelineLayout {
+        &self.pipeline_layouts[usize::from(samples > 1)]
     }
 
     fn ensure_hdr_pipelines(&mut self, device: &wgpu::Device, samples: u32) {
         self.hdr_pipelines.entry(samples).or_insert_with(|| {
             scene_pipeline_format(
                 device,
-                &self.pipeline_layout,
+                &self.pipeline_layouts[usize::from(samples > 1)],
                 surface_shader(),
                 samples,
                 HDR_COLOR,
@@ -4600,7 +4682,7 @@ impl SharedResources {
                 self.wireframe_hdr.entry(samples).or_insert_with(|| {
                     scene_pipeline_format_mode(
                         device,
-                        &self.pipeline_layout,
+                        &self.pipeline_layouts[usize::from(samples > 1)],
                         surface_shader(),
                         samples,
                         HDR_COLOR,
@@ -4611,7 +4693,7 @@ impl SharedResources {
             } else if self.wireframe_sdr.is_none() {
                 self.wireframe_sdr = Some(scene_pipeline_format_mode(
                     device,
-                    &self.pipeline_layout,
+                    &self.pipeline_layouts[usize::from(samples > 1)],
                     surface_shader(),
                     samples,
                     COLOR,
@@ -4622,7 +4704,7 @@ impl SharedResources {
         } else if needs_debug_sdr && self.debug_sdr.is_none() {
             self.debug_sdr = Some(scene_pipeline_format_mode(
                 device,
-                &self.pipeline_layout,
+                &self.pipeline_layouts[usize::from(samples > 1)],
                 surface_shader(),
                 samples,
                 COLOR,
@@ -4831,6 +4913,13 @@ fn scene_pipeline_format(
         false,
     )
 }
+/// Whether a frame's scene pass splits in two: only when a blended draw's
+/// material function reads the opaque scene's depth. Each draw is its
+/// alpha mode and whether it reads the depth.
+fn split_scene_pass(mut draws: impl Iterator<Item = (rot_scene::AlphaMode, bool)>) -> bool {
+    draws.any(|(mode, reads_depth)| mode == rot_scene::AlphaMode::Blend && reads_depth)
+}
+
 /// Engine-owned geometry: fixed renderer overhead outside the imported asset
 /// admission total and the 64-asset closure.
 struct BuiltinMeshes {
@@ -5150,12 +5239,9 @@ impl SceneCallback {
         let applied_hdr = requested_hdr && r.builtin_appearance && r.hdr_samples.is_some();
         let format = if applied_hdr { HDR_COLOR } else { COLOR };
         let samples = if applied_hdr {
-            let max_hdr = r.hdr_samples.unwrap();
-            match self.post_process.map(|p| p.anti_aliasing) {
-                Some(rot_scene::AntiAliasing::Msaa2x) => max_hdr.min(2),
-                Some(rot_scene::AntiAliasing::Fxaa | rot_scene::AntiAliasing::Off) => 1,
-                _ => max_hdr,
-            }
+            r.hdr_samples
+                .unwrap()
+                .for_anti_aliasing(self.post_process.map(|p| p.anti_aliasing))
         } else {
             r.sample_count
         };
@@ -5184,7 +5270,7 @@ impl SceneCallback {
         for (source, keys) in wanted {
             r.surface_banks.ensure(
                 device,
-                &r.pipeline_layout,
+                &r.pipeline_layouts[usize::from(target.0 > 1)],
                 target,
                 source,
                 keys,
@@ -5493,6 +5579,8 @@ impl SceneCallback {
         if local_bind_changed || sky_bind_changed {
             view.lighting.rebuild_bind(device, &view.ibl, &view.cluster);
         }
+        view.lighting
+            .ensure_samples(device, &view.ibl, &view.cluster, samples);
         let draw_sky = r.builtin_appearance
             && self.sky.is_some_and(|sky| sky.show_backdrop)
             && matches!(effective_mode, ShadingMode::Lit | ShadingMode::Unlit);
@@ -5501,14 +5589,18 @@ impl SceneCallback {
                 &mut r.ibl_shared,
                 device,
                 queue,
-                &view.lighting.layout,
+                view.lighting.layout(),
                 (format, samples),
                 (self.inv_camera, self.camera_eye_mode),
             );
         }
         let particles_ready = self.particles.as_ref().is_some_and(|particles| {
             let shared = r.particle_pipelines.get_or_insert_with(|| {
-                particles::ParticleGpuShared::new(device, &r.materials.layout, &r.lighting_layout)
+                particles::ParticleGpuShared::new(
+                    device,
+                    &r.materials.layout,
+                    &r.lighting_layouts.layouts,
+                )
             });
             let gpu = view
                 .particles
@@ -5625,73 +5717,119 @@ impl SceneCallback {
         let mut indexed_draws = 0;
         let mut color_instances = 0;
         let mut color_indices = 0;
-        {
+        // A blended draw whose material reads the scene's depth needs the
+        // opaque depth stored first: the scene pass splits in two, opaque
+        // then blended, and the second keeps the depth attached read-only.
+        let split = applied_hdr
+            && split_scene_pass(self.groups.iter().map(|group| {
+                let reads = group.binding.surface.as_deref().is_some_and(|source| {
+                    r.surface_pipelines(pipelines, source)
+                        .is_some_and(ScenePipelines::reads_depth)
+                });
+                (group.alpha_mode, !group.visible_range.is_empty() && reads)
+            }));
+        if split {
+            view.lighting
+                .scene_depth_bind(device, &view.ibl, &view.cluster, &target.depth);
+        }
+        view.metrics.lock().expect("metrics lock").scene_passes = 1 + u32::from(split);
+        use frame_debugger::replay::{
+            bind_scene, bind_scene_lit, draw_grid, draw_mesh_range, ColorOp,
+        };
+        let mut draw_group =
+            |pass: &mut wgpu::RenderPass<'_>,
+             idx: usize,
+             color_ops: &mut Option<frame_debugger::Trace<ColorOp>>| {
+                let group = &self.groups[idx];
+                let range = color_ranges.range(idx, group);
+                if range.is_empty() {
+                    return;
+                }
+                let instances = range.len();
+                let indices = draw_mesh_range(pass, r, pipelines, group, range);
+                indexed_draws += 1;
+                color_instances += instances;
+                color_indices += u64::from(indices) * instances as u64;
+                if let Some(ops) = color_ops {
+                    ops.push(ColorOp::Mesh(idx));
+                }
+            };
+        for blended_pass in [false, true] {
+            if blended_pass && !split {
+                break;
+            }
+            let opaque_pass = !blended_pass;
+            let mut color = target.color_attachment(self.show_editor_grid, self.background);
+            if split && opaque_pass {
+                // Keep the multisampled colour for the blended pass; it resolves.
+                color.resolve_target = None;
+                color.ops.store = wgpu::StoreOp::Store;
+            } else if blended_pass {
+                color.ops.load = wgpu::LoadOp::Load;
+            }
+            let depth_ops = opaque_pass.then_some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(1.0),
+                store: if split || selection || ssao_active {
+                    wgpu::StoreOp::Store
+                } else {
+                    wgpu::StoreOp::Discard
+                },
+            });
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Rot Engine 3D scene"),
-                color_attachments: &[Some(
-                    target.color_attachment(self.show_editor_grid, self.background),
-                )],
+                label: Some(if blended_pass {
+                    "Rot Engine 3D scene, blended over depth"
+                } else {
+                    "Rot Engine 3D scene"
+                }),
+                color_attachments: &[Some(color)],
+                // The blended pass reads the depth it is attached with.
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &target.depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: if selection || ssao_active {
-                            wgpu::StoreOp::Store
-                        } else {
-                            wgpu::StoreOp::Discard
-                        },
-                    }),
+                    depth_ops,
                     stencil_ops: None,
                 }),
                 timestamp_writes: timing.map(|t| wgpu::RenderPassTimestampWrites {
                     query_set: &t.queries,
-                    beginning_of_pass_write_index: Some(2),
-                    end_of_pass_write_index: Some(3),
+                    beginning_of_pass_write_index: opaque_pass.then_some(2),
+                    end_of_pass_write_index: (blended_pass || !split).then_some(3),
                 }),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            use frame_debugger::replay::{bind_scene, draw_grid, draw_mesh_range, ColorOp};
-            let mut draw_group =
-                |pass: &mut wgpu::RenderPass<'_>,
-                 idx: usize,
-                 color_ops: &mut Option<frame_debugger::Trace<ColorOp>>| {
-                    let group = &self.groups[idx];
-                    let range = color_ranges.range(idx, group);
-                    if range.is_empty() {
-                        return;
-                    }
-                    let instances = range.len();
-                    let indices = draw_mesh_range(pass, r, pipelines, group, range);
-                    indexed_draws += 1;
-                    color_instances += instances;
-                    color_indices += u64::from(indices) * instances as u64;
-                    if let Some(ops) = color_ops {
-                        ops.push(ColorOp::Mesh(idx));
-                    }
-                };
-            bind_scene(&mut pass, view);
-            for (index, _) in self
-                .groups
-                .iter()
-                .enumerate()
-                .filter(|(_, g)| g.alpha_mode != rot_scene::AlphaMode::Blend)
-            {
-                draw_group(&mut pass, index, &mut color_ops);
-            }
-            if draw_sky {
-                view.ibl.render_sky(&mut pass, &view.lighting.bind);
-            }
-            if let Some(grid) = grid {
-                draw_grid(&mut pass, grid, &view.camera_bind);
-            }
-            // Keep normal binding order and only append events when armed.
-            if let Some(ops) = &mut color_ops {
-                if draw_sky {
-                    ops.push(ColorOp::Sky);
+            let lighting = if blended_pass {
+                view.lighting
+                    .scene_depth_group()
+                    .expect("made for a split frame")
+            } else {
+                &view.lighting.bind
+            };
+            if opaque_pass {
+                bind_scene(&mut pass, view);
+                for (index, _) in self
+                    .groups
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, g)| g.alpha_mode != rot_scene::AlphaMode::Blend)
+                {
+                    draw_group(&mut pass, index, &mut color_ops);
                 }
-                if grid.is_some() {
-                    ops.push(ColorOp::Grid);
+                if draw_sky {
+                    view.ibl.render_sky(&mut pass, &view.lighting.bind);
+                }
+                if let Some(grid) = grid {
+                    draw_grid(&mut pass, grid, &view.camera_bind);
+                }
+                // Keep normal binding order and only append events when armed.
+                if let Some(ops) = &mut color_ops {
+                    if draw_sky {
+                        ops.push(ColorOp::Sky);
+                    }
+                    if grid.is_some() {
+                        ops.push(ColorOp::Grid);
+                    }
+                }
+                if split {
+                    continue;
                 }
             }
             if let Some(particles) = &self.particles {
@@ -5701,7 +5839,7 @@ impl SceneCallback {
                     match *draw {
                         TransparentDraw::Mesh(index) => {
                             if !mesh_bound {
-                                bind_scene(&mut pass, view);
+                                bind_scene_lit(&mut pass, view, lighting);
                                 mesh_bound = true;
                             }
                             draw_group(&mut pass, index, &mut color_ops);
@@ -5715,7 +5853,7 @@ impl SceneCallback {
                                     r.particle_pipelines.as_ref().expect("particle pipelines"),
                                     &particles.draws[index],
                                     &r.materials,
-                                    &view.lighting.bind,
+                                    lighting,
                                     (format, samples),
                                 );
                             if let Some(ops) = &mut color_ops {
@@ -5731,7 +5869,7 @@ impl SceneCallback {
                 .iter()
                 .any(|g| g.alpha_mode == rot_scene::AlphaMode::Blend)
             {
-                bind_scene(&mut pass, view);
+                bind_scene_lit(&mut pass, view, lighting);
                 for (index, _) in self
                     .groups
                     .iter()
@@ -6430,6 +6568,66 @@ mod tests {
         for period in [0., -1., f64::NAN, f64::INFINITY] {
             assert_eq!(gpu_durations(&[10, 20], false, period), None);
         }
+    }
+
+    /// The surface shader declares every texture its pipeline layout holds
+    /// for the fragment stage. The scene depth binding is the sixteenth:
+    /// exactly wgpu's default limit, the one the editor requests.
+    #[test]
+    fn the_surface_shader_samples_at_most_the_default_texture_limit() {
+        for samples in [1, 4] {
+            let source = scene_pipeline::with_depth_declaration(surface_shader(), samples);
+            let module = wgpu::naga::front::wgsl::parse_str(&source).unwrap();
+            let textures: Vec<_> = module
+                .global_variables
+                .iter()
+                .filter(|(_, var)| {
+                    matches!(
+                        module.types[var.ty].inner,
+                        wgpu::naga::TypeInner::Image { .. }
+                    )
+                })
+                .filter_map(|(_, var)| var.binding)
+                .map(|binding| (binding.group, binding.binding))
+                .collect();
+            assert_eq!(
+                textures.len() as u32,
+                wgpu::Limits::default().max_sampled_textures_per_shader_stage,
+                "{textures:?}"
+            );
+            assert!(textures.contains(&(2, 11)), "the scene depth");
+            let multisampled = module.global_variables.iter().any(|(_, var)| {
+                matches!(
+                    module.types[var.ty].inner,
+                    wgpu::naga::TypeInner::Image {
+                        class: wgpu::naga::ImageClass::Depth { multi: true },
+                        ..
+                    }
+                )
+            });
+            assert_eq!(multisampled, samples > 1);
+        }
+        // The custom-shader starting point has no depth binding to change.
+        assert_eq!(
+            scene_pipeline::with_depth_declaration(default_shader(), 4),
+            default_shader()
+        );
+    }
+
+    #[test]
+    fn only_a_blended_draw_that_reads_depth_splits_the_scene_pass() {
+        use rot_scene::AlphaMode::{Blend, Mask, Opaque};
+        assert!(!split_scene_pass(std::iter::empty()));
+        assert!(!split_scene_pass(
+            [(Opaque, false), (Blend, false), (Mask, false)].into_iter()
+        ));
+        // An opaque or cut-out material that reads depth reads the far value.
+        assert!(!split_scene_pass(
+            [(Opaque, true), (Mask, true)].into_iter()
+        ));
+        assert!(split_scene_pass(
+            [(Opaque, false), (Blend, true)].into_iter()
+        ));
     }
 
     // Protect the actual Rust/WGSL uniform boundary and direction convention;
@@ -8195,6 +8393,67 @@ mod tests {
         ] {
             assert_eq!(choose_samples(color, depth, requested), expected);
         }
+        // Adapter supporting 1x and 4x (without 2x) must never select 2x when
+        // AntiAliasing::Msaa2x is requested; every attachment in the pass and
+        // the configured sample limit must agree on the chosen count.
+        let one_and_four = F::MULTISAMPLE_X4 | F::MULTISAMPLE_RESOLVE;
+        let counts_1_4 = HdrSampleCounts::from_flags(one_and_four, F::MULTISAMPLE_X4, 4);
+        assert_eq!(counts_1_4.max(), 4);
+        assert_eq!(
+            counts_1_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa4x)),
+            4
+        );
+        assert_eq!(
+            counts_1_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa2x)),
+            1
+        );
+        assert_eq!(
+            counts_1_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Fxaa)),
+            1
+        );
+        assert_eq!(
+            counts_1_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Off)),
+            1
+        );
+        assert_eq!(counts_1_4.for_anti_aliasing(None), 4);
+        // If any attachment (e.g. selection mask or depth) lacks 2x, 2x is unavailable.
+        let mask_without_2x = resolved & one_and_four;
+        assert_eq!(
+            HdrSampleCounts::from_flags(mask_without_2x, both, 4)
+                .for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa2x)),
+            1
+        );
+        assert_eq!(
+            HdrSampleCounts::from_flags(resolved, F::MULTISAMPLE_X4, 4)
+                .for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa2x)),
+            1
+        );
+        // When all attachments support 1x/2x/4x, the configured limit caps selection.
+        let counts_all_4 = HdrSampleCounts::from_flags(resolved, both, 4);
+        assert_eq!(
+            counts_all_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa2x)),
+            2
+        );
+        assert_eq!(
+            counts_all_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa4x)),
+            4
+        );
+        let counts_all_2 = HdrSampleCounts::from_flags(resolved, both, 2);
+        assert_eq!(
+            counts_all_2.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa4x)),
+            2
+        );
+        assert_eq!(
+            counts_all_2.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa2x)),
+            2
+        );
+        // 1x/4x-only adapter under a configured limit of 2 must fall back to 1x.
+        let counts_1_4_limit_2 = HdrSampleCounts::from_flags(one_and_four, F::MULTISAMPLE_X4, 2);
+        assert_eq!(counts_1_4_limit_2.max(), 1);
+        assert_eq!(
+            counts_1_4_limit_2.for_anti_aliasing(Some(rot_scene::AntiAliasing::Msaa2x)),
+            1
+        );
         for (samples, bytes_per_pixel) in [(1, 13), (2, 35), (4, 61)] {
             assert_eq!(
                 format_target_bytes([1, 1], samples, HDR_COLOR),
@@ -8280,7 +8539,7 @@ mod tests {
             let mut r = Resources::new(&device, &queue, COLOR, samples);
             validated_pipeline(
                 &device,
-                &r.pipeline_layout,
+                r.pipeline_layout(samples),
                 include_str!("../../../examples/content/scene.wgsl"),
                 samples,
             )
@@ -8290,14 +8549,22 @@ mod tests {
                 &queue,
                 std::iter::once((&BindingKey::default(), MaterialTextureInputs::default())),
             );
-            r.pipeline = validated_pipeline(&device, &r.pipeline_layout, default_shader(), samples)
-                .expect("valid replacement");
+            r.pipeline = validated_pipeline(
+                &device,
+                r.pipeline_layout(samples),
+                default_shader(),
+                samples,
+            )
+            .expect("valid replacement");
             for source in [
                 "invalid shader",
                 &default_shader().replace("@binding(0)", "@binding(1)"),
                 &default_shader().replace("@group(2) @binding(0)", "@group(2) @binding(1)"),
             ] {
-                assert!(validated_pipeline(&device, &r.pipeline_layout, source, samples).is_err());
+                assert!(
+                    validated_pipeline(&device, r.pipeline_layout(samples), source, samples)
+                        .is_err()
+                );
             }
             let camera = Camera::fit(&Scene::demo(), &BTreeMap::new(), 1.0)
                 .unwrap()

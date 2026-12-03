@@ -19,8 +19,13 @@ fn the_water_shader_passes_the_material_shader_contract() {
         [
             ("deep".to_owned(), ShaderParameterKind::Vec3),
             ("waves".to_owned(), ShaderParameterKind::Vec4),
+            ("shore".to_owned(), ShaderParameterKind::Vec2),
         ]
     );
+    // It reads the scene's depth, so a frame with water splits its pass.
+    assert!(crate::material_shader::surface_shader_reads_depth(
+        WATER_SHADER
+    ));
     // Every value the material sets is one the shader declares.
     let material = Water::default().material();
     assert!(material
@@ -42,6 +47,8 @@ fn broadcast(a: &Value, b: &Value, op: impl Fn(f32, f32) -> f32) -> Value {
 struct Evaluator<'a> {
     function: &'a naga::Function,
     module: &'a naga::Module,
+    /// What `scene_depth` returns.
+    depth: f32,
     arguments: &'a [Value],
 }
 
@@ -113,12 +120,20 @@ impl Evaluator<'_> {
                     other => panic!("the evaluator lacks {other:?}"),
                 }
             }
+            // The only call the contract allows here is scene_depth.
+            Expression::CallResult(_) => vec![self.depth],
             other => panic!("the evaluator lacks {other:?}"),
         }
     }
 
-    /// Runs a function of `let` statements and one `return`.
+    /// Runs a function over deep water: nothing within a kilometre below.
     fn run(module: &naga::Module, name: &str, arguments: &[Value]) -> Value {
+        Self::run_at(module, name, arguments, 1000.0)
+    }
+
+    /// Runs a function of `let` statements and one `return`, with
+    /// `scene_depth` returning `depth`.
+    fn run_at(module: &naga::Module, name: &str, arguments: &[Value], depth: f32) -> Value {
         let (_, function) = module
             .functions
             .iter()
@@ -135,15 +150,77 @@ impl Evaluator<'_> {
         Evaluator {
             function,
             module,
+            depth,
             arguments,
         }
         .value(returned)
     }
 }
 
+/// The water shader with the engine's `scene_depth` stub, so it parses.
+fn water_module() -> naga::Module {
+    naga::front::wgsl::parse_str(&format!(
+        "{WATER_SHADER}\nfn scene_depth(world: vec3<f32>) -> f32 {{ return world.x; }}"
+    ))
+    .unwrap()
+}
+
+#[test]
+fn the_water_shader_mixes_by_depth_and_fades_its_shore() {
+    let module = water_module();
+    let calm = Water {
+        wave_height: 0.0,
+        clarity: 2.0,
+        shore_fade: 0.5,
+        ..Water::default()
+    };
+    let shore = vec![calm.clarity, calm.shore_fade];
+    let colour = |depth: f32| {
+        Evaluator::run_at(
+            &module,
+            "surface",
+            &[
+                vec![0.0; 3],
+                vec![0.0; 2],
+                vec![0.0; 3],
+                vec![0.0],
+                vec![1.0; 3],
+                calm.wave_parameter().to_vec(),
+                shore.clone(),
+            ],
+            depth,
+        )[0]
+    };
+    let alpha = |depth: f32, shore: &Value| {
+        Evaluator::run_at(
+            &module,
+            "alpha",
+            &[vec![0.8], vec![0.0; 2], vec![0.0; 3], shore.clone()],
+            depth,
+        )[0]
+    };
+    // Calm water rests at the middle of a trough: 0.85 of the deep colour
+    // at full depth. Shallow water keeps the base colour.
+    assert_eq!(colour(0.0), 0.0);
+    assert!((colour(1.0) - 0.425).abs() < 1e-5, "{}", colour(1.0));
+    assert!((colour(2.0) - 0.85).abs() < 1e-5);
+    assert_eq!(colour(2.0), colour(1000.0), "past Clarity it is deep");
+    // The edge fades in over Shore Fade: none at the waterline, smooth,
+    // and the material's own alpha once deep enough.
+    assert_eq!(alpha(0.0, &shore), 0.0);
+    assert!((alpha(0.25, &shore) - 0.4).abs() < 1e-5);
+    assert!(alpha(0.1, &shore) < alpha(0.25, &shore));
+    assert!((alpha(0.5, &shore) - 0.8).abs() < 1e-6);
+    assert!((alpha(1000.0, &shore) - 0.8).abs() < 1e-6);
+    // Shore Fade 0 is a hard edge.
+    let hard = vec![2.0, 0.0];
+    assert_eq!(alpha(0.0, &hard), 0.0);
+    assert!((alpha(0.001, &hard) - 0.8).abs() < 1e-6);
+}
+
 #[test]
 fn the_water_shader_draws_the_waves_height_at_evaluates() {
-    let module = naga::front::wgsl::parse_str(WATER_SHADER).unwrap();
+    let module = water_module();
     let waters = [
         Water::default(),
         Water {
@@ -169,8 +246,9 @@ fn the_water_shader_draws_the_waves_height_at_evaluates() {
             for &time in &[0.0_f32, 0.4, 2.75, 19.0] {
                 let world = vec![x, 1.5, z];
                 let uv = vec![0.5, 0.5];
-                // The surface mixes from the base toward the deep colour
-                // with the trough fraction: black to white reads it out.
+                // Over deep water the surface mixes from the base toward
+                // the deep colour by 0.7 at a crest to 1 in a trough:
+                // black to white reads the trough fraction out.
                 let mixed = Evaluator::run(
                     &module,
                     "surface",
@@ -181,12 +259,13 @@ fn the_water_shader_draws_the_waves_height_at_evaluates() {
                         vec![time],
                         vec![1.0; 3],
                         waves.clone(),
+                        vec![water.clarity, water.shore_fade],
                     ],
                 );
                 let h = water.height_at(x, z, time);
                 let trough = (0.5 - 0.5 * h / height).clamp(0.0, 1.0);
                 assert!(
-                    (mixed[0] - trough).abs() < 1e-4,
+                    (mixed[0] - (0.7 + 0.3 * trough)).abs() < 1e-4,
                     "trough at ({x}, {z}) t {time}: shader {} rust {trough}",
                     mixed[0]
                 );

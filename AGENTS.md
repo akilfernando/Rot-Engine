@@ -5,6 +5,10 @@ feature and UX parity with Unity and Unreal, with performance as a core
 requirement, for two workflows: using the editor by hand, and using it beside
 an AI app that edits the open project through MCP.
 
+The GitHub repository is [akilfernando/Rot-Engine](https://github.com/akilfernando/Rot-Engine).
+Use `https://github.com/akilfernando/Rot-Engine.git` for HTTPS or
+`git@github.com:akilfernando/Rot-Engine.git` for SSH.
+
 ## Start here
 
 1. [docs/PLAYBOOK.md](docs/PLAYBOOK.md): how to work. Read it every session.

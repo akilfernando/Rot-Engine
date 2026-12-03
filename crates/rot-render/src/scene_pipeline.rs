@@ -12,6 +12,27 @@ struct PipelineBank {
     eager: [OnceLock<wgpu::RenderPipeline>; VARIANT_COUNT],
     lazy: Option<(PipelineFactory, VertexAttributes)>,
     painted: Option<PaintedBank>,
+    /// Whether its material function reads the opaque scene's depth, so a
+    /// blended draw with it needs the scene pass split.
+    reads_depth: bool,
+}
+
+/// The surface shader's scene depth binding as written, for one sample.
+const SCENE_DEPTH_SINGLE: &str = "var scene_depth_texture: texture_depth_2d;";
+/// The same binding for a multisampled target.
+const SCENE_DEPTH_MULTI: &str = "var scene_depth_texture: texture_depth_multisampled_2d;";
+
+/// A source with its scene depth binding declared for `sample_count`, so
+/// it matches the pipeline layout of that count. Sources without the
+/// binding are returned unchanged.
+pub(super) fn with_depth_declaration(source: &str, sample_count: u32) -> std::borrow::Cow<'_, str> {
+    if sample_count > 1 && source.contains(SCENE_DEPTH_SINGLE) {
+        source
+            .replacen(SCENE_DEPTH_SINGLE, SCENE_DEPTH_MULTI, 1)
+            .into()
+    } else {
+        source.into()
+    }
 }
 
 struct PaintedBank {
@@ -55,6 +76,11 @@ impl ScenePipelines {
             let (factory, attributes) = self.0.lazy.as_ref().expect("an eager bank is full");
             factory.create(variant, "vs_white", attributes)
         })
+    }
+
+    /// Whether its material function reads the opaque scene's depth.
+    pub(super) fn reads_depth(&self) -> bool {
+        self.0.reads_depth
     }
 
     /// Whether two handles are the same bank.
@@ -284,7 +310,7 @@ pub(super) fn scene_pipeline_format_mode(
         layout: layout.clone(),
         shader: device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Rot Engine refreshable scene shader"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
+            source: wgpu::ShaderSource::Wgsl(with_depth_declaration(source, sample_count)),
         }),
         sample_count,
         format,
@@ -310,6 +336,7 @@ pub(super) fn scene_pipeline_format_mode(
         eager,
         lazy: None,
         painted,
+        reads_depth: false,
     }))
 }
 
@@ -322,13 +349,14 @@ pub(super) fn scene_pipeline_lazy(
     source: &str,
     sample_count: u32,
     format: wgpu::TextureFormat,
+    reads_depth: bool,
 ) -> ScenePipelines {
     let factory = PipelineFactory {
         device: device.clone(),
         layout: layout.clone(),
         shader: device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Rot Engine material surface shader"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
+            source: wgpu::ShaderSource::Wgsl(with_depth_declaration(source, sample_count)),
         }),
         sample_count,
         format,
@@ -348,5 +376,6 @@ pub(super) fn scene_pipeline_lazy(
             attributes: VertexAttributes::for_entry(module.as_ref(), "vs"),
             variants: std::array::from_fn(|_| OnceLock::new()),
         }),
+        reads_depth,
     }))
 }

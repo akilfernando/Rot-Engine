@@ -24,6 +24,9 @@ const METALLIC_HOOK: &str = "// Material metallic hook";
 /// Where it calls the normal function. `n`, the unit world-space shading
 /// normal after the normal map, is in scope.
 const NORMAL_HOOK: &str = "// Material normal hook";
+/// Where it calls the alpha function, for Blend materials only. `out_alpha`,
+/// the coverage after Opacity and the Base Color texture, is in scope.
+const ALPHA_HOOK: &str = "// Material alpha hook";
 /// How messages refer to a material's source.
 const LABEL: &str = "surface shader";
 /// Distinct sources kept per sample count before the oldest are dropped.
@@ -60,7 +63,7 @@ const SCALAR_ARGUMENTS: &[&[Argument]] = &[
 ];
 
 /// What a material's source may declare: any of these, at least one.
-const CONTRACTS: [Contract; 5] = [
+const CONTRACTS: [Contract; 6] = [
     // The base colour, from the texture colour times the tint.
     Contract {
         name: "surface",
@@ -111,12 +114,25 @@ const CONTRACTS: [Contract; 5] = [
         arguments: ARGUMENTS,
         result: Argument::Vector(VectorSize::Tri),
     },
+    // How opaque a Blend material is, from its Opacity times the Base Color
+    // texture's alpha. Other alpha modes ignore it.
+    Contract {
+        name: "alpha",
+        emitted: "rot_material_alpha",
+        label: LABEL,
+        signature: "fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> f32",
+        arguments: SCALAR_ARGUMENTS,
+        result: Argument::Scalar,
+    },
 ];
 
-/// The material's maps, read at any UV, and the shader's own two textures.
-/// `surface.wgsl` defines each emitted function; the stubs only give the
-/// checker their shapes.
-const BUILTINS: [Builtin; 8] = [
+/// The builtin that reads the opaque scene's depth.
+pub const SCENE_DEPTH: &str = "scene_depth";
+
+/// The material's maps, read at any UV, the shader's own two textures and
+/// the depth of the opaque scene behind a point. `surface.wgsl` defines
+/// each emitted function; the stubs only give the checker their shapes.
+const BUILTINS: [Builtin; 9] = [
     // Base Color.
     Builtin {
         name: "base_texture",
@@ -162,6 +178,14 @@ const BUILTINS: [Builtin; 8] = [
         name: rot_scene::SHADER_TEXTURE_NAMES[1],
         emitted: "rot_texture_b",
         stub: "fn texture_b(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+    },
+    // Metres from `world` to the opaque surface behind it along the view
+    // ray: at least 0, and 1,000 when nothing is behind or the depth is
+    // not bound. Only Blend draws see the scene; others read 1,000.
+    Builtin {
+        name: SCENE_DEPTH,
+        emitted: "rot_scene_depth",
+        stub: "fn scene_depth(world: vec3<f32>) -> f32 { return world.x; }",
     },
 ];
 
@@ -243,6 +267,12 @@ pub fn surface_shader_builtins(source: &str) -> Result<Vec<&'static str>, String
     checked(source).map(|checked| checked.called)
 }
 
+/// Whether a shader reads the opaque scene's depth with `scene_depth`. A
+/// source that fails its check does not.
+pub fn surface_shader_reads_depth(source: &str) -> bool {
+    surface_shader_builtins(source).is_ok_and(|called| called.contains(&SCENE_DEPTH))
+}
+
 /// Which of the material's own textures, `texture_a` then `texture_b`, a
 /// shader reads. A source that fails its check reads none.
 pub fn surface_shader_texture_uses(source: Option<&str>) -> [bool; rot_scene::MAX_SHADER_TEXTURES] {
@@ -279,7 +309,7 @@ enum Keep {
 
 /// Where each contract's function is called: its hook, the value it
 /// replaces, and what is kept of the result.
-const HOOKS: [(&str, &str, Keep); 5] = [
+const HOOKS: [(&str, &str, Keep); 6] = [
     (
         HOOK,
         "albedo",
@@ -295,6 +325,7 @@ const HOOKS: [(&str, &str, Keep); 5] = [
     (ROUGHNESS_HOOK, "response.y", Keep::Within("0.08", "1.0")),
     (METALLIC_HOOK, "metallic", Keep::Within("0.0", "1.0")),
     (NORMAL_HOOK, "n", Keep::Direction),
+    (ALPHA_HOOK, "out_alpha", Keep::Within("0.0", "1.0")),
 ];
 
 /// Check a surface function without a renderer.
@@ -467,7 +498,9 @@ fn compile(
     };
     match composed_with_surface(source, surface) {
         Ok(shader) => {
-            let bank = scene_pipeline_lazy(device, layout, &shader, samples, HDR_COLOR);
+            let reads_depth = surface_shader_reads_depth(source);
+            let bank =
+                scene_pipeline_lazy(device, layout, &shader, samples, HDR_COLOR, reads_depth);
             for &key in warm {
                 bank.warm(key);
             }
@@ -789,8 +822,8 @@ mod tests {
                 "expected fn metallic(base: f32,",
             ),
             (
-                format!("{rough}\n{metal}\n{SIGNATURE} {{ return base; }}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn sixth() {{}}"),
-                "must declare only the surface, emission, roughness, metallic, normal functions",
+                format!("{rough}\n{metal}\n{SIGNATURE} {{ return base; }}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 {{ return base; }}\nfn seventh() {{}}"),
+                "must declare only the surface, emission, roughness, metallic, normal, alpha functions",
             ),
         ] {
             let error = validate_surface_shader(&source).expect_err(&source);
@@ -1335,5 +1368,76 @@ fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, speed: f32, glow: 
             expected,
             "missing overrides use the graph default"
         );
+    }
+
+    #[test]
+    fn scene_depth_is_reported_and_called_by_its_engine_name() {
+        let deep = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { let d = scene_depth(world); return base * clamp(d, 0.0, 1.0); }";
+        validate_surface_shader(deep).unwrap();
+        assert_eq!(surface_shader_builtins(deep).unwrap(), [SCENE_DEPTH]);
+        assert!(surface_shader_reads_depth(deep));
+        let shader = composed(deep).unwrap();
+        assert_eq!(
+            shader.matches("rot_scene_depth(").count(),
+            2,
+            "the engine's definition and the authored call"
+        );
+        assert_eq!(shader.matches("fn rot_scene_depth(").count(), 1);
+        wgpu::naga::front::wgsl::parse_str(&shader).unwrap();
+        let plain = format!("{SIGNATURE} {{ return base; }}");
+        assert!(!surface_shader_reads_depth(&plain));
+        assert!(!surface_shader_reads_depth("not wgsl"));
+        // Its argument is a world position, and it returns one number.
+        for refused in [
+            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return base * scene_depth(uv); }",
+            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return scene_depth(world); }",
+        ] {
+            assert!(validate_surface_shader(refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn alpha_is_called_only_for_blend_and_kept_within_zero_and_one() {
+        let fade = "fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 { return base * scene_depth(world); }";
+        validate_surface_shader(fade).unwrap();
+        let shader = composed(fade).unwrap();
+        let call =
+            "out_alpha = clamp(rot_material_alpha(out_alpha, v.uv, v.world_position), 0.0, 1.0);";
+        assert!(shader.contains(call), "{shader}");
+        // The call sits inside the Blend-only branch.
+        let branch = shader.find("if v.pbr_maps.w < -1.5 {").unwrap();
+        let at = shader.find(call).unwrap();
+        assert!(at > branch && !shader[branch..at].contains('}'));
+        assert!(!shader.contains(ALPHA_HOOK));
+        wgpu::naga::front::wgsl::parse_str(&shader).unwrap();
+        // Time and parameters follow, as for the other functions.
+        let timed = "fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>, time: f32, edge: f32) -> f32 { return base * fract(time) * edge; }";
+        let shader = composed(timed).unwrap();
+        assert!(shader.contains(
+            "rot_material_alpha(out_alpha, v.uv, v.world_position, lighting.ambient.w, material_parameters[0].x)"
+        ));
+        // Without one the shader leaves alpha alone.
+        let plain = composed(&format!("{SIGNATURE} {{ return base; }}")).unwrap();
+        assert!(!plain.contains("rot_material_alpha"));
+        for refused in [
+            "fn alpha(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> f32 { return 1.0; }",
+            "fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return vec3(base); }",
+        ] {
+            let error = validate_surface_shader(refused).unwrap_err();
+            assert!(error.contains("fn alpha(base: f32"), "{error}");
+        }
+    }
+
+    #[test]
+    fn the_screen_colour_shader_refuses_scene_depth_and_alpha() {
+        let depth = "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> { return rgb * scene_depth(vec3<f32>(uv, 0.0)); }";
+        assert!(crate::validate_screen_color(depth).is_err());
+        let alpha = "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> { return rgb; }\nfn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 { return base; }";
+        assert!(crate::validate_screen_color(alpha).is_err());
+        // The same functions pass the surface contract.
+        validate_surface_shader(
+            "fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 { return base * scene_depth(world); }",
+        )
+        .unwrap();
     }
 }

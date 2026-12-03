@@ -47,6 +47,12 @@ impl UserData for WaterHandle {
             let rgb = Self::field(lua, handle, |water| water.deep_color)?;
             lua.create_sequence_from(rgb.map(f64::from))
         });
+        fields.add_field_method_get("clarity", |lua, handle| {
+            Self::field(lua, handle, |water| water.clarity)
+        });
+        fields.add_field_method_get("shore_fade", |lua, handle| {
+            Self::field(lua, handle, |water| water.shore_fade)
+        });
         fields.add_field_method_get("opacity", |lua, handle| {
             Self::field(lua, handle, |water| water.opacity)
         });
