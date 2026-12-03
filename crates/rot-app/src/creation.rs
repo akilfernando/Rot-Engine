@@ -19,7 +19,9 @@ use std::{
 };
 
 mod catalog;
+mod clips;
 pub use catalog::{BuildScene, SceneCatalog, SCENE_CATALOG_NAME};
+pub use clips::{ClipCost, LoadedClips};
 
 pub const DESCRIPTOR_NAME: &str = "app.json";
 pub const FORMAT: &str = "rot-application";
@@ -948,6 +950,12 @@ pub struct CreationManifest {
     pub tick_nanos: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_camera: Option<InitialCamera>,
+    /// A Development Build: the player opens with its pause, step and reset
+    /// controls and the Stats overlay. Omitted when false, so a normal
+    /// build's descriptor is unchanged; a player older than this field
+    /// refuses a development descriptor as an unknown field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub development: bool,
 }
 
 // A present null is invalid, rather than becoming an omitted time unit.
@@ -1424,23 +1432,6 @@ impl CreationManifest {
         Ok(sounds)
     }
 
-    /// Read and strictly validate each accepted `rot-clip` payload. The exact
-    /// bytes are returned so callers can both decode and pin them.
-    pub fn load_animations(
-        &self,
-        root: &ResourceRoot,
-    ) -> Result<BTreeMap<String, Arc<Vec<u8>>>, String> {
-        self.validate()?;
-        let mut clips = BTreeMap::new();
-        for (id, path) in self.animations.iter().flatten() {
-            let bytes = root.read(path, rot_scene::MAX_CLIP_BYTES)?;
-            rot_scene::Clip::decode(&bytes)
-                .map_err(|error| format!("animation clip {id}: {error}"))?;
-            clips.insert(id.clone(), Arc::new(bytes));
-        }
-        Ok(clips)
-    }
-
     pub fn load_textures(&self, root: &ResourceRoot) -> Result<TextureMap, String> {
         self.validate()?;
         let mut textures = TextureMap::new();
@@ -1886,6 +1877,28 @@ mod tests {
             manifest.save_game_name(),
             rot_support::save_data::game_directory_name("../destination")
         );
+    }
+
+    #[test]
+    fn development_flag_is_absent_from_a_normal_descriptor_and_round_trips() {
+        // The exact bytes a normal build wrote before the flag existed.
+        let normal = concat!(
+            r#"{"format":"rot-application","version":5,"title":"Game","scene":"scene.rotscene","#,
+            r#""meshes":{},"texture_roles":{},"tick_nanos":16666667}"#
+        );
+        let manifest: CreationManifest = serde_json::from_str(normal).unwrap();
+        assert!(!manifest.development);
+        assert_eq!(serde_json::to_string(&manifest).unwrap(), normal);
+        let mut development = manifest.clone();
+        development.development = true;
+        let text = serde_json::to_string(&development).unwrap();
+        assert_eq!(
+            text,
+            normal.replace("16666667}", "16666667,\"development\":true}")
+        );
+        let reopened: CreationManifest = serde_json::from_str(&text).unwrap();
+        assert!(reopened.development);
+        reopened.validate().unwrap();
     }
 
     #[test]
@@ -2413,10 +2426,12 @@ mod tests {
             serde_json::from_slice(&serde_json::to_vec(&manifest).unwrap()).unwrap();
         assert_eq!(reloaded.animations, manifest.animations);
         manifest.load_session(&root).unwrap();
+        let loaded = manifest.load_clips(&root, &LoadedClips::default()).unwrap();
         assert_eq!(
-            manifest.load_animations(&root).unwrap()["glb-clip-swing"].as_slice(),
-            clip
+            loaded.get("glb-clip-swing").map(|clip| clip.as_ref()),
+            Some(&rot_scene::Clip::decode(clip).unwrap())
         );
+        assert_eq!(loaded.cost().encoded_bytes, clip.len() as u64);
 
         raw["version"] = NO_ANIMATION_VERSION.into();
         raw["sounds"] = serde_json::json!({});
@@ -2449,7 +2464,7 @@ mod tests {
         .unwrap();
         let error = CreationManifest::load(&root)
             .unwrap()
-            .load_animations(&root)
+            .load_clips(&root, &LoadedClips::default())
             .unwrap_err();
         assert!(error.contains("animation clip glb-clip-swing"), "{error}");
     }
@@ -2590,6 +2605,7 @@ mod tests {
             tick_millis: None,
             tick_nanos: Some(16_666_667),
             initial_camera: None,
+            development: false,
         };
         std::fs::write(
             directory.path().join(DESCRIPTOR_NAME),

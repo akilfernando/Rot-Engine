@@ -240,6 +240,93 @@ pub(super) fn belt_materials() -> [OpaqueMaterial; 2] {
     [graph, control]
 }
 
+/// The WGSL a graph of `(id, kind)` nodes compiles to.
+fn graph_source(nodes: Vec<(&str, rot_scene::MaterialNodeKind)>) -> String {
+    let graph = rot_scene::MaterialGraph {
+        nodes: nodes
+            .into_iter()
+            .enumerate()
+            .map(|(index, (id, kind))| rot_scene::MaterialNode {
+                id: id.into(),
+                position: [index as f32 * 200.0, 0.0],
+                kind,
+            })
+            .collect(),
+    };
+    graph.emit_wgsl().unwrap()
+}
+
+type GraphCase = (
+    Vec<(&'static str, rot_scene::MaterialNodeKind)>,
+    &'static str,
+    Vec<Option<Arc<rot_assets::Texture>>>,
+    [[u8; 3]; 2],
+);
+
+/// Sample Texture graphs, the WGSL each must match, the slots and the
+/// expected left and right readings. `halves` is dark at U 0.25 and light
+/// at U 0.75; `[low, high]` are their display values.
+fn graph_sample_cases(
+    halves: &Arc<rot_assets::Texture>,
+    [low, high]: [[u8; 3]; 2],
+) -> [GraphCase; 4] {
+    use rot_scene::{MaterialNodeKind as K, MaterialTextureChannel as C, MaterialTextureSlot as S};
+    let sample = |slot, channel, u: Option<&str>, v: Option<&str>| K::SampleTexture {
+        slot,
+        channel,
+        u: u.map(Into::into),
+        v: v.map(Into::into),
+    };
+    let output = |color: &str| K::Output {
+        color: Some(color.into()),
+    };
+    // Green is light on the left and dark on the right, red the other way,
+    // so reading the wrong channel fails.
+    let channels = rot_assets::TextureRole::Data;
+    let crossed = row_texture(channels, [[51, 204, 0, 255], [204, 51, 0, 255]]);
+    [
+        (
+            vec![("a", sample(S::A, C::Color, None, None)), ("out", output("a"))],
+            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return texture_a(uv).rgb; }",
+            vec![Some(Arc::clone(halves))],
+            [low, high],
+        ),
+        (
+            vec![("b", sample(S::B, C::Color, None, None)), ("out", output("b"))],
+            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return texture_b(uv).rgb; }",
+            vec![None, Some(Arc::clone(halves))],
+            [low, high],
+        ),
+        // Half a turn along U with Repeat swaps the halves.
+        (
+            vec![
+                ("u", K::UvU),
+                ("v", K::UvV),
+                ("half", K::Float { value: 0.5, parameter: None }),
+                ("moved", K::Add { a: Some("u".into()), b: Some("half".into()) }),
+                ("a", sample(S::A, C::Color, Some("moved"), Some("v"))),
+                ("out", output("a")),
+            ],
+            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return texture_a(vec2<f32>(uv.x + 0.5, uv.y)).rgb; }",
+            vec![Some(Arc::clone(halves))],
+            [high, low],
+        ),
+        // One channel weights a black-to-white Mix.
+        (
+            vec![
+                ("g", sample(S::A, C::G, None, None)),
+                ("black", K::Color { value: [0.0; 3] }),
+                ("white", K::Color { value: [1.0; 3] }),
+                ("grey", K::Mix { a: Some("black".into()), b: Some("white".into()), weight: Some("g".into()) }),
+                ("out", output("grey")),
+            ],
+            "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return mix(vec3<f32>(0.0), vec3<f32>(1.0), texture_a(uv).g); }",
+            vec![Some(crossed)],
+            [high, low],
+        ),
+    ]
+}
+
 pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u32) {
     let mut r = Resources::new(device, queue, COLOR, 1);
     r.enable_hdr(device, hdr_samples);
@@ -733,6 +820,26 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         );
         texture_reads.push([left, right]);
     }
+    // A graph Sample Texture node draws what the same hand-written read
+    // draws, pixel for pixel: each slot, a connected coordinate, one channel.
+    let graph_reads = graph_sample_cases(&halves, [low_expected, high_expected]).map(
+        |(nodes, wgsl, slots, expected)| {
+            let source = graph_source(nodes);
+            *extra.borrow_mut() = shader(slots);
+            let pixels = [&source as &str, wgsl].map(|source| {
+                render(hdr, Some(source));
+                let (_, left, right, _, _, _) = render(hdr, Some(source));
+                [left, right]
+            });
+            assert_eq!(pixels[0], pixels[1], "graph {source} differs from {wgsl}");
+            assert!(
+                close(pixels[0][0], expected[0]) && close(pixels[0][1], expected[1]),
+                "{source}: expected {expected:?}, got {:?}",
+                pixels[0]
+            );
+            pixels[0]
+        },
+    );
     // One mid-grey image as Linear data reads 0.5; as colour it is decoded
     // from sRGB and reads about 0.22. A test only if they differ.
     let grey = [128, 128, 128, 255];
@@ -775,6 +882,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         "a terrain-layer plane without colours is all base: {layered_left:?} {layered_right:?}"
     );
     *extra.borrow_mut() = Extra::default();
+    eprintln!("GPU probe: graph Sample Texture matched WGSL pixel for pixel {graph_reads:?}");
     eprintln!(
         "GPU probe: shader textures passed; texture_a/texture_b halves {texture_reads:?}, mid grey linear {linear_grey:?} vs sRGB {srgb_grey:?}, {data_built:?} pipeline variant(s) across the swap, terrain layer plane {layered_left:?}"
     );

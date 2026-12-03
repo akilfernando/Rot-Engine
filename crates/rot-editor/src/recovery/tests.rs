@@ -362,3 +362,262 @@ fn completed_component_checkpoint_roundtrips_more_than_the_legacy_limit() {
     journal.retire().unwrap();
     assert!(store.scan().unwrap().is_empty());
 }
+
+fn component_scene(id: &str) -> rot_scene::component_scene::ComponentScene {
+    let mut scene = rot_scene::component_scene::ComponentScene::from_legacy(
+        &Session::new(Scene::demo()).unwrap(),
+    )
+    .unwrap();
+    scene.id = id.into();
+    scene
+}
+
+fn field_draft(text: &str, check: DraftCheck) -> FieldDraft {
+    FieldDraft {
+        document_id: "workshop".into(),
+        prefab: false,
+        target_id: "left".into(),
+        target_name: "Left".into(),
+        component: "Rigidbody".into(),
+        field: "Mass".into(),
+        text: text.into(),
+        original: "1".into(),
+        check,
+    }
+}
+
+fn component_checkpoint(origin: &Path, scene_id: &str, field: Option<FieldDraft>) -> Snapshot {
+    Snapshot::capture_component(&component_scene(scene_id), origin.to_path_buf(), [3; 32], 4)
+        .unwrap()
+        .with_drafts(field, None)
+        .unwrap()
+}
+
+fn record_version(journal: &Journal) -> u64 {
+    let record: Value =
+        serde_json::from_slice(&fs::read(journal.path.join(RECORD_FILE)).unwrap()).unwrap();
+    record["version"].as_u64().unwrap()
+}
+
+fn only(mut candidates: Vec<Candidate>) -> Candidate {
+    assert_eq!(candidates.len(), 1);
+    candidates.remove(0)
+}
+
+// Unique risk: typed text and prefab drafts must travel beside the committed
+// scene with their identity, never inside it, and stay within their bounds.
+#[test]
+fn drafts_are_stored_apart_from_the_committed_scene_with_their_identity() {
+    use rot_scene::component_scene::PrefabSource;
+    let temp = tempfile::tempdir().unwrap();
+    let origin = temp.path().join("Workshop.scene.json");
+    let store = Store::open(temp.path().join("recovery")).unwrap();
+    let mut journal = store.allocate().unwrap();
+    journal
+        .checkpoint(component_checkpoint(&origin, "workshop", None))
+        .unwrap();
+    assert_eq!(record_version(&journal), 2, "older editors still read it");
+
+    let host = component_scene("workshop");
+    let prefab_source = PrefabSource::from_selection(&host, "left").unwrap();
+    let prefab = PrefabDraft::capture(
+        "prefab-left".into(),
+        "Assets/Left.prefab".into(),
+        "a".repeat(64),
+        prefab_source.scene(),
+    )
+    .unwrap();
+    let invalid = field_draft("2..5", DraftCheck::Invalid);
+    journal
+        .checkpoint(
+            Snapshot::capture_component(&host, origin.clone(), [3; 32], 5)
+                .unwrap()
+                .with_drafts(Some(invalid.clone()), Some(prefab))
+                .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(record_version(&journal), 3);
+    let key = id(&journal);
+    drop(journal);
+    let candidate = only(store.scan().unwrap());
+    assert_eq!(candidate.field.as_ref(), Some(&invalid));
+    assert_eq!(candidate.prefab.as_deref(), Some("Assets/Left.prefab"));
+    assert!(candidate.published.is_none());
+    let (journal, claimed) = store.claim(&key).unwrap();
+    assert_eq!(
+        claimed.restore_component().unwrap(),
+        host,
+        "the typed text never enters the committed scene"
+    );
+    assert_eq!(
+        PrefabSource::read_json(&claimed.prefab_draft().unwrap().bytes().unwrap()).unwrap(),
+        prefab_source
+    );
+    drop(journal);
+
+    let oversized = field_draft(&"9".repeat(MAX_FIELD_TEXT_BYTES + 1), DraftCheck::Invalid);
+    assert!(!oversized.fits());
+    assert!(Snapshot::capture_component(&host, origin, [3; 32], 5)
+        .unwrap()
+        .with_drafts(Some(oversized), None)
+        .is_err());
+    assert!(
+        snapshot(&authored_session())
+            .with_drafts(Some(field_draft("1", DraftCheck::Valid)), None)
+            .is_err(),
+        "legacy records carry no separate drafts"
+    );
+}
+
+// Unique risk: a slot must keep recording one scene; a stale window or a
+// reused journal must not overwrite another document's recovery copy.
+#[test]
+fn a_slot_refuses_a_different_scene_and_keeps_its_record() {
+    let temp = tempfile::tempdir().unwrap();
+    let origin = temp.path().join("Workshop.scene.json");
+    let other = temp.path().join("Other.scene.json");
+    let store = Store::open(temp.path().join("recovery")).unwrap();
+    let mut journal = store.allocate().unwrap();
+    journal
+        .checkpoint(component_checkpoint(&origin, "workshop", None))
+        .unwrap();
+    let before = fs::read(journal.path.join(RECORD_FILE)).unwrap();
+    for (path, scene) in [(&other, "workshop"), (&origin, "other")] {
+        let error = journal
+            .checkpoint(component_checkpoint(path, scene, None))
+            .unwrap_err();
+        assert!(error.contains("another scene"), "{error}");
+    }
+    assert_eq!(fs::read(journal.path.join(RECORD_FILE)).unwrap(), before);
+    let key = id(&journal);
+    drop(journal);
+    let (mut claimed, _) = store.claim(&key).unwrap();
+    assert!(claimed
+        .checkpoint(component_checkpoint(&other, "workshop", None))
+        .is_err());
+    claimed
+        .checkpoint(component_checkpoint(&origin, "workshop", None))
+        .unwrap();
+}
+
+// Unique risk: publishing a recovered sibling must not retire the original
+// slot. It stays through a second crash until Accept/Discard, and a note
+// written for other checkpoint bytes never marks a record as published.
+#[test]
+fn published_slot_stays_through_a_second_crash_until_accepted() {
+    let temp = tempfile::tempdir().unwrap();
+    let origin = temp.path().join("Workshop.scene.json");
+    let sibling = temp.path().join("Workshop Recovered.scene.json");
+    let store = Store::open(temp.path().join("recovery")).unwrap();
+    let mut first = store.allocate().unwrap();
+    first
+        .checkpoint(component_checkpoint(&origin, "workshop", None))
+        .unwrap();
+    let original = id(&first);
+    let record = fs::read(first.path.join(RECORD_FILE)).unwrap();
+    drop(first); // First crash.
+
+    let (claimed, _) = store.claim(&original).unwrap();
+    claimed
+        .mark_published(|published| published.scene = Some(sibling.clone()))
+        .unwrap();
+    drop(claimed);
+    let candidate = only(store.scan().unwrap());
+    assert_eq!(
+        candidate.published.as_ref().and_then(|p| p.scene.as_ref()),
+        Some(&sibling)
+    );
+    assert_eq!(
+        fs::read(store.path(&original).unwrap().join(RECORD_FILE)).unwrap(),
+        record
+    );
+
+    // Editing the recovered sibling records a new slot, then a second crash.
+    let mut second = store.allocate().unwrap();
+    second
+        .checkpoint(component_checkpoint(&sibling, "workshop-recovered", None))
+        .unwrap();
+    let recovered = id(&second);
+    drop(second);
+    let candidates = store.scan().unwrap();
+    assert_eq!(candidates.len(), 2);
+    assert!(candidates
+        .iter()
+        .any(|c| c.id == original && c.published.is_some()));
+    assert!(candidates
+        .iter()
+        .any(|c| c.id == recovered && c.published.is_none()));
+
+    // A note for different bytes describes nothing.
+    let note = store.path(&recovered).unwrap().join(PUBLISHED_FILE);
+    fs::copy(store.path(&original).unwrap().join(PUBLISHED_FILE), &note).unwrap();
+    assert!(store
+        .scan()
+        .unwrap()
+        .iter()
+        .any(|c| c.id == recovered && c.published.is_none() && c.error.is_none()));
+    fs::remove_file(note).unwrap();
+
+    store.discard(&original).unwrap(); // Accept.
+    assert_eq!(only(store.scan().unwrap()).id, recovered);
+}
+
+fn set_timestamp(store: &Store, key: &str, timestamp: u64) {
+    let path = store.path(key).unwrap().join(RECORD_FILE);
+    // Edit only the timestamp: the raw scene document keeps its checksum.
+    let record = String::from_utf8(fs::read(&path).unwrap()).unwrap();
+    let start = record.find("\"timestamp\":").unwrap() + "\"timestamp\":".len();
+    let end = start + record[start..].find(',').unwrap();
+    let edited = format!("{}{timestamp}{}", &record[..start], &record[end..]);
+    fs::write(&path, edited).unwrap();
+}
+
+// Unique risk: the storage bound may only retire copies already published in
+// the project, oldest first; the only copy of work is never pruned.
+#[test]
+fn a_full_store_prunes_only_the_oldest_published_slot() {
+    let temp = tempfile::tempdir().unwrap();
+    let origin = temp.path().join("Workshop.scene.json");
+    let store = Store::open(temp.path().join("recovery")).unwrap();
+    let mut keys = Vec::new();
+    for index in 0..MAX_RECORDS {
+        let mut journal = store.allocate().unwrap();
+        journal
+            .checkpoint(component_checkpoint(
+                &origin,
+                &format!("scene-{index}"),
+                None,
+            ))
+            .unwrap();
+        keys.push(id(&journal));
+    }
+    for (index, key) in keys.iter().enumerate() {
+        set_timestamp(&store, key, 1_000 + index as u64);
+    }
+    let full = store.allocate().err().unwrap();
+    assert!(full.contains("16"), "{full}");
+    assert_eq!(store.scan().unwrap().len(), MAX_RECORDS);
+
+    // Publish three; the oldest of them stays open in another window.
+    for key in [&keys[2], &keys[5], &keys[9]] {
+        let (claimed, _) = store.claim(key).unwrap();
+        claimed
+            .mark_published(|published| published.prefab = Some("Assets/A.prefab".into()))
+            .unwrap();
+    }
+    let (held, _) = store.claim(&keys[2]).unwrap();
+    let replacement = store.allocate().unwrap();
+    assert!(
+        store.path(&keys[5]).is_err(),
+        "oldest free published slot goes"
+    );
+    assert!(store.path(&keys[9]).is_ok());
+    assert!(store.path(&keys[2]).is_ok(), "a held slot is never pruned");
+    for (index, key) in keys.iter().enumerate() {
+        if index != 5 {
+            assert!(store.path(key).is_ok(), "slot {index} kept");
+        }
+    }
+    drop(held);
+    drop(replacement);
+}

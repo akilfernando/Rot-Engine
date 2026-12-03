@@ -11,7 +11,48 @@ use std::{
 
 pub(super) enum Intent {
     Restore(String),
+    RestorePrefab(String),
+    /// Discard, or Accept once the recovery is published in the project.
     Discard(String),
+}
+
+/// Unfinished typing is shown for re-entry and never applied.
+fn unfinished_field(ui: &mut egui::Ui, field: &crate::recovery::FieldDraft) {
+    use crate::recovery::DraftCheck;
+    ui.label(Text::RecoveryUnfinishedTyping.plain())
+        .on_hover_text(Text::RecoveryUnfinishedTypingHint.plain());
+    let place: Vec<&str> = [&field.target_name, &field.component, &field.field]
+        .into_iter()
+        .map(String::as_str)
+        .filter(|part| !part.is_empty())
+        .collect();
+    ui.weak(place.join(" › "));
+    // A read-only text box keeps the exact text selectable.
+    let mut text = field.text.as_str();
+    ui.add(
+        egui::TextEdit::singleline(&mut text)
+            .desired_width(f32::INFINITY)
+            .font(egui::TextStyle::Monospace),
+    );
+    match field.check {
+        DraftCheck::Invalid => {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                Text::RecoveryTypedInvalid.plain(),
+            );
+        }
+        DraftCheck::Valid => {
+            ui.weak(Text::RecoveryTypedValid.plain());
+        }
+        DraftCheck::Unchecked => {
+            ui.weak(Text::RecoveryTypedUnchecked.plain());
+        }
+    }
+    ui.weak(format!(
+        "{} {}",
+        Text::RecoveryTypedWas.plain(),
+        field.original
+    ));
 }
 type Stamp = (u64, u64, u64, bool);
 pub(super) struct RecoveryUi {
@@ -21,6 +62,7 @@ pub(super) struct RecoveryUi {
     pub open: bool,
     pub preparing_component: bool,
     pub warning: String,
+    notice: String,
     warning_generation: u64,
     submitted: Option<(Option<Stamp>, u64)>,
     deadline: crate::recovery::Deadline,
@@ -51,6 +93,7 @@ impl RecoveryUi {
             open: false,
             preparing_component: false,
             warning: String::new(),
+            notice: String::new(),
             warning_generation: 0,
             submitted: None,
             deadline: crate::recovery::Deadline::default(),
@@ -130,6 +173,10 @@ impl RecoveryUi {
         self.warning = warning;
         self.warning_generation = self.warning_generation.wrapping_add(1);
     }
+    /// A one-line result shown in the Recovery window until it closes.
+    pub fn set_notice(&mut self, notice: String) {
+        self.notice = notice;
+    }
     pub fn show_picker(&mut self) {
         self.refresh();
         self.open = true;
@@ -166,11 +213,15 @@ impl RecoveryUi {
             true,
         );
     }
+    /// `drafts` keys unfinished typing or a prefab draft kept beside the
+    /// committed scene; 0 means none. With no unsaved changes and no drafts,
+    /// this window's slot is retired: the project file holds everything.
     pub fn observe_component(
         &mut self,
         revision: u64,
         save_generation: u64,
         dirty: bool,
+        drafts: u64,
         now: Instant,
     ) {
         if self
@@ -180,7 +231,7 @@ impl RecoveryUi {
         {
             self.retire();
         }
-        self.observe_stamp((revision, 0, 0, dirty), now, false);
+        self.observe_stamp((revision, drafts, 0, dirty || drafts != 0), now, true);
     }
     pub fn reset_document(&mut self) {
         self.component_save_generation = None;
@@ -289,7 +340,7 @@ impl RecoveryUi {
             self.pending_control = Some(Command::Boundary {
                 id,
                 epoch: self.epoch,
-                adopt,
+                adopt: adopt.map(Box::new),
                 retire,
             });
             self.flush_control();
@@ -317,7 +368,7 @@ impl RecoveryUi {
                 self.broken = true;
                 match command {
                     Command::Boundary { id, adopt, .. } => {
-                        self.failed_adopt = adopt;
+                        self.failed_adopt = adopt.map(|journal| *journal);
                         self.boundary = None;
                         self.ack = Some((id, Err(Text::RecoveryRestart.plain().into())));
                     }
@@ -470,6 +521,29 @@ impl RecoveryUi {
                             ui.label(Text::RecoveryComponentScope.plain())
                                 .on_hover_text(Text::RecoveryComponentScopeHint.plain());
                         }
+                        if let Some(prefab) = &candidate.prefab {
+                            ui.label(format!("{} {prefab}", Text::RecoveryPrefabDraft.plain()));
+                        }
+                        if let Some(field) = &candidate.field {
+                            unfinished_field(ui, field);
+                        }
+                        if let Some(published) = &candidate.published {
+                            if let Some(scene) =
+                                published.scene.as_ref().and_then(|path| path.file_name())
+                            {
+                                ui.label(format!(
+                                    "{} {}",
+                                    Text::RecoveryPublishedScene.plain(),
+                                    scene.to_string_lossy()
+                                ));
+                            }
+                            if let Some(prefab) = &published.prefab {
+                                ui.label(format!(
+                                    "{} {prefab}",
+                                    Text::RecoveryPublishedPrefab.plain()
+                                ));
+                            }
+                        }
                         egui::CollapsingHeader::new(Text::RecoveryDetails.plain())
                             .id_salt(&candidate.id)
                             .show(ui, |ui| {
@@ -494,9 +568,24 @@ impl RecoveryUi {
                             ui.colored_label(ui.visuals().error_fg_color, error);
                         }
                         ui.horizontal_wrapped(|ui| {
+                            let usable = candidate.error.is_none();
+                            // Once a copy is in the project, Accept is the next step.
+                            let published = candidate.published.is_some();
+                            if published {
+                                let accept = ui
+                                    .button(Text::RecoveryAccept.plain())
+                                    .on_hover_text(Text::RecoveryAcceptHint.plain());
+                                if !self.focused {
+                                    accept.request_focus();
+                                    self.focused = true;
+                                }
+                                if accept.clicked() {
+                                    intent = Some(Intent::Discard(candidate.id.clone()));
+                                }
+                            }
                             let restore = ui
                                 .add_enabled(
-                                    candidate.error.is_none(),
+                                    usable,
                                     egui::Button::new(if candidate.component {
                                         Text::RecoveryAsNewScene.plain()
                                     } else {
@@ -508,17 +597,29 @@ impl RecoveryUi {
                                 } else {
                                     Text::RecoveryCopyHint.plain()
                                 });
-                            if !self.focused && candidate.error.is_none() {
+                            if !self.focused && usable {
                                 restore.request_focus();
                                 self.focused = true;
                             }
                             if restore.clicked() {
                                 intent = Some(Intent::Restore(candidate.id.clone()));
                             }
-                            if ui
-                                .button(Text::RecoveryDiscard.plain())
-                                .on_hover_text(Text::RecoveryCopyHint.plain())
-                                .clicked()
+                            if candidate.prefab.is_some()
+                                && ui
+                                    .add_enabled(
+                                        usable,
+                                        egui::Button::new(Text::RecoveryPrefabAsNew.plain()),
+                                    )
+                                    .on_hover_text(Text::RecoveryPrefabCopyHint.plain())
+                                    .clicked()
+                            {
+                                intent = Some(Intent::RestorePrefab(candidate.id.clone()));
+                            }
+                            if !published
+                                && ui
+                                    .button(Text::RecoveryDiscard.plain())
+                                    .on_hover_text(Text::RecoveryCopyHint.plain())
+                                    .clicked()
                             {
                                 intent = Some(Intent::Discard(candidate.id.clone()));
                             }
@@ -538,6 +639,9 @@ impl RecoveryUi {
                 )
                 .on_hover_text(&self.warning);
             }
+            if !self.notice.is_empty() {
+                ui.add(egui::Label::new(self.notice.as_str()).wrap());
+            }
             ui.horizontal_wrapped(|ui| {
                 if ui.button(Text::RecoveryRefresh.plain()).clicked() {
                     self.refresh();
@@ -552,6 +656,7 @@ impl RecoveryUi {
                 {
                     self.open = false;
                     self.focused = false;
+                    self.notice.clear();
                 }
             });
         });
@@ -584,7 +689,7 @@ mod tests {
         object.name = "First dirty revision".into();
         session.put_object(0, object.clone()).unwrap();
         let (path, digest, pin) = session.recovery_snapshot().unwrap();
-        recovery.observe_component(1, 0, true, Instant::now());
+        recovery.observe_component(1, 0, true, 0, Instant::now());
         recovery.checkpoint(crate::recovery::Snapshot::capture_component(
             &pin, path, digest, 1,
         ));
@@ -592,7 +697,7 @@ mod tests {
 
         object.name = "Second dirty revision".into();
         session.put_object(1, object).unwrap();
-        recovery.observe_component(2, 0, true, Instant::now());
+        recovery.observe_component(2, 0, true, 0, Instant::now());
         let (path, digest, pin) = session.recovery_snapshot().unwrap();
         let (started, begin) = mpsc::channel();
         let (release, gate) = mpsc::channel();
@@ -609,6 +714,7 @@ mod tests {
             2,
             session.save_generation(),
             session.is_dirty(),
+            0,
             Instant::now(),
         );
         release.send(()).unwrap();

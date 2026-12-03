@@ -72,7 +72,7 @@ small projects need. **4** parity for the common jobs.
 | Assets and import | 2 | Files-first assets, stable IDs, Linux reimport, OBJ, glTF and GLB with hierarchy, lights, cameras, clips, skins, vertex colors and Unlit materials, standalone PNG, WAV, OGG, MP3 and FLAC. Sidecars store sound load type, texture role and mesh normal policy | FBX, morph targets, a second UV set, and import controls for texture size and mipmaps | 5A, 5B |
 | Prefabs | 2 | Prefab Mode edits assemblies in isolation. Linked instances, apply and revert for transform, tint and material, per-instance tags and script values, unpack, spawning a prefab subtree from Lua | Nested prefabs, variants, overrides for every property | 5B |
 | Materials | 2 | Metallic-roughness PBR with six maps, emission above white, Unlit shading, alpha modes, double-sided, tiling, material files | Material instances, a preview in the material editor, and the remaining glTF material extensions | 5B |
-| Shaders | 1 | Author moving base colors in a typed Material Graph, or use WGSL for screen color, base color, emission, roughness, metallic and shading normals. Material functions can read every material map, animate with Play time expose four named parameters and read two textures of their own. Native and MCP edits share Undo and ship in standalone builds | Texture nodes and more outputs in the graph and per-camera shader settings | 5B |
+| Shaders | 1 | Author moving base colors in a typed Material Graph that can sample two textures by channel with scrolled coordinates, or use WGSL for screen color, base color, emission, roughness, metallic and shading normals. Material functions can read every material map, animate with Play time expose four named parameters and read two textures of their own. Native and MCP edits share Undo and ship in standalone builds | More outputs in the graph (emission, roughness, normal) and per-camera shader settings | 5B |
 | Lighting and shadows | 2 | One sun with four shadow cascades, up to 1,024 point and spot lights, a 16-tile local shadow atlas, procedural or HDRI sky with image-based lighting and local specular probes baked from scene geometry | Diffuse light probes and baked lightmaps, area lights, soft shadow options | 5B |
 | Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog | Per-camera or volume settings; depth of field, motion blur, TAA, auto exposure | 5B |
 | Rendering at scale | 2 | Instancing, frustum culling, mesh LOD, occlusion by opaque cube walls. In the native editor the stock 50,000-object scene met 16.67 ms whole-frame work at p95 and the mixed one did not ([section 5](#5-performance-budgets)) | Occlusion by meshes other than large cubes, streaming, an attributed mixed-scene tail | 5A |
@@ -89,7 +89,7 @@ small projects need. **4** parity for the common jobs.
 | Terrain, foliage, water | 1 | A height image becomes a `.terrain` file, by hand or through MCP, that imports as a mesh for the Mesh Renderer, Mesh collider and Nav Agent; a Scene view brush and `terrain_sculpt` raise, lower, smooth and flatten it and paint up to three extra ground textures, by click or by drag as one undoable stroke. Brush or stamp instanced foliage in Scene or via MCP. A Water component draws a blended sheet with moving ripples and sky reflection, deepens in colour with the depth below it and fades at the shore, and scripts read its wave height | Per-layer tiling, level of detail, large worlds, foam and buoyancy | 5B |
 | Navigation and AI | 2 | Nav Agents route over walkable ground, avoid other agents and use directed Navigation Links across gaps. Native and MCP authoring share Undo. A guard can patrol, pursue a tagged target and resume its route without Lua | Ground under roofs, moving obstacles and behavior trees | 5B |
 | Timeline and cinematics | 2 | Dock and scrub a Timeline with zoom, pan, draggable marks and directed Game shots. Transform and activation tracks preview in Edit. Play adds audio, events and Animator starts. Native and MCP shot authoring share Undo | Curves, Animator states in Edit preview, clip blending, reusable sequence assets | 5B |
-| Build and platforms | 1 | One-click Linux folder/archive and Build and Run, with a card for progress, time, destination and Open Build Folder. A relocated three-course build plays and persists settings. `rot-editor --build` makes the same folder or archive with no window, for scripts and CI | Physical Windows proof of export and editor, an installer | 5A |
+| Build and platforms | 1 | One-click Linux folder/archive and Build and Run, with a card for progress, time, destination, size and largest files. A Development Build tick ships the game with pause, step, reset and Stats. A relocated three-course build plays and persists settings. `rot-editor --build` makes the same folder or archive with no window, for scripts and CI | Physical Windows proof of export and editor, an installer | 5A |
 | Profiling and debugging | 2 | On Linux the Profiler records CPU, GPU, memory and Lua callback self time with source and owner lookup. Frame Debugger inspects Scene and Game draws. Lua supports breakpoints, locals and stepping | Standalone player capture, profile export and physical Windows verification | 5A |
 | AI workflow | 3 | Linux local discovery, approval, 34 advertised tools, shared Undo, screenshots, Play Checks, component and Lua references | Physical Windows proof of the transport | 5A |
 | Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Coverage for later phases | Ongoing |
@@ -310,9 +310,13 @@ with numbered host versions gets no new features.
 **A15. Sound is components and buses** (agent, 2026-11-27). Audio Source and
 Audio Listener components, mixer buses, one output path for every platform.
 
-**A16. Reference projects are tests** (agent, 2026-11-27). Each project in
-`examples/` has a headless Play test in the gate. The sample of the active
-phase gains something from every package of that phase.
+**A16. Reference projects are tests** (agent, 2026-11-27). Each playable
+project in `examples/` has a headless Play test in the gate that checks its
+behaviour at a known tick. Render-only samples rely on the GPU route or a
+manual look, and import fixtures on their importer tests.
+[Reference projects](REFERENCE-PROJECTS.md) names each project's route and
+the stated exceptions. The sample of the active phase gains something from
+every package of that phase.
 
 ## 5. Performance budgets
 
@@ -332,7 +336,7 @@ engines.
 | AI edit of one object, round trip | 30 ms at p95 | 3.8 ms p50, 6.6 ms p95 (`P-01`) |
 | AI screenshot | 250 ms | 58 ms median (`P-01`) |
 | MCP tool list | 15 KB | 14,982 bytes for a compact native JSON-RPC tools/list response with 34 tools (P4-EXIT review) |
-| Editor memory, empty project | 300 MB | 284 MB at the hub, 293 MB with a small scene (`P-01`). Basic 3D template, release, three runs: RSS 361 MB Legacy and 365 MB with the new look, Pss 272 and 274 (`P5B-08`); the metric `P-01` used is not recorded |
+| Editor memory, empty project | 300 MB | [Memory baseline](#memory-figures) (`R-MEM`): peak RSS, median (range) of five trials. Hub: cold 302.2 MiB (300.4–303.1), **over**; warm 259.1 (258.1–259.4). Basic 3D project open: cold 319.7 (317.5–320.2), **over**; warm 279.1 (278.8–279.2). PSS at the end, cold/warm: hub 220.6/180.4, Basic 3D 233.8/196.1. The older `P-01` and `P5B-08` figures used unrecorded or mixed metrics |
 | Editor UI frame, 5,000 objects, without 3D | 4 ms at p95 | 0.49 to 1.35 ms with docked panels. Active scrubbing across 5,000 objects measured 1.462–1.484 ms p95 (`U-04`, 2026-11-29) |
 | Scene view, 5,000 objects, 1 M triangles, 1080p | 60 fps | 190 to 218 fps on the desktop (`C-EXIT`); offscreen 1.45 ms p50, 1.90 ms p95 (`L-3B-EXIT`) |
 | Lit interior, gallery scene, 1080p, 4× MSAA | 60 fps | 3.32 ms p50, 3.87 ms p95 offscreen (2026-11-27) |
@@ -340,7 +344,9 @@ engines.
 | Changed asset file to visible | 1 s | 507 ms, one fixture |
 | Import a 50 MB model | 3 s, editor responsive | 251 to 314 ms (`C-EXIT`) |
 | Build a small project | 10 s | Folder 1.3 ms, archive 232 ms (`C-09`) |
-| Built game, empty scene | Starts in 1 s, under 150 MB | First frame 156 ms warm, 365 ms cold. Peak memory 127 MiB warm, **164 MiB cold, over** (`C-EXIT`) |
+| Built game, empty scene | Starts in 1 s, under 150 MB | First frame 156 ms warm, 365 ms cold (`C-EXIT`). [Memory baseline](#memory-figures) (`R-MEM`): peak RSS cold 163.8 MiB (162.6–164.5), **over**; warm 125.9 (125.5–126.2). PSS 106.5 cold, 80.7 warm |
+| Built game, Basic 3D template | No budget; baseline for clip and mesh work | [Memory baseline](#memory-figures) (`R-MEM`): peak RSS cold 314.7 MiB (313.9–314.9), warm 271.1 (271.0–310.7; one warm trial at 310.7). PSS 188.7 cold, 158.8 warm |
+| Built game, 16 animation clips, 38.0 MiB encoded, 68.5 MiB decoded heap | No budget; per-file limit only | `R-CLIPS`, [memory method](#memory-figures), cold peak RSS median (range) of five trials, before → after decoding once and sharing unchanged clips. Startup 230.6 (227.1–231.5) → 228.6 (227.2–229.0). Switch to a scene with the same clips 333.7 (331.9–334.9) → 231.7 (231.0–232.5). Switch to 16 different clips 334.2 (332.6–334.9) → 294.2 (293.6–296.4). PSS medians 172.4 → 171.3, 277.5 → 175.7, 276.3 → 237.4. Synthetic package, 2026-12-03, machine busy |
 | Built Canopy, Level 1 at 1920×1080 | 60 fps | Focused private Wayland on RTX 4060, three release runs: Stats CPU p50/p95 medians 2.822/3.202 ms, 301 frames per run. These are CPU work times. Title first buffer at authored size: 778.6 ms fresh profile and 166.0–166.6 ms warm (P4-EXIT review) |
 | 10,000 script updates per frame | 2 ms | Five CPU-pinned release runs, shipping limits. Independent median p50/p95: logic 1.596/1.654 ms, transform writes 1.760/1.870 ms (P4-EXIT) |
 | 1,000 active rigid bodies | 4 ms per step | Full step 0.646 ms p50, 1.555 ms p95 in the same five runs (P4-EXIT) |
@@ -351,6 +357,38 @@ engines.
 | One chase camera among 1,000 static colliders | Measure rig cost | Five paired Linux release trials on one core, 10,000 ticks each. Median tick p95 was 0.196 µs with an ordinary camera and 1.607 µs with the chase rig. The rig performed one sweep per tick, the ordinary camera zero. |
 | 100 Nav Agents | 0.5 ms CPU median | Release, 2026-12-03. On the 40-box floor, whole tick median 0.438 ms and p99 0.687 ms; first bake/path 28.97 ms (base median 0.432 ms, p99 0.709 ms, first 29.85 ms). On two banks with 64 links, median 0.365 ms, p99 4.033 ms, first 10.52 ms and 500 completed crossings per run. Each figure is the median of three runs. |
 | 500 game UI elements | 0.5 ms CPU | 0.156 ms p95 with tessellation for 250 labels and 250 images. For a separate grid of 500 buttons, input, layout and paint during keyboard navigation took 0.135 ms p95 before tessellation (release, 1920×1080, 2026-11-29) |
+
+### Memory figures
+
+Memory rows use cold peak process RSS as the primary figure, with Linux PSS
+alongside (decided 2026-12-03). Reproduce with
+`python3 scripts/measure_memory.py --trials 5` after
+`cargo build --release --locked -p rot-editor -p rot-player --features rot-editor/inspection`.
+The script's docstring has the full definition.
+
+- **Units.** MiB (2^20 bytes). The budgets say MB; 300 MB is 286.1 MiB and
+  150 MB is 143.1 MiB. Every exceedance marked above holds under either
+  reading, and every figure not marked is under both.
+- **Scope.** The editor or game process and its descendants (none were seen).
+  The compositor, gamescope and the harness are excluded.
+- **Peak RSS.** The kernel high-water mark `VmHWM`, read at the end of the
+  trial, or the highest whole-tree `VmRSS` sampled every 0.1 s if that is
+  larger (they differed by at most 0.3 MiB). **PSS** is `Pss` from
+  `smaps_rollup` at the end of the trial; it shifts with whatever else maps
+  the same libraries, so its range is wider.
+- **Trial.** Launch, wait for the hub's New Project… or the Basic 3D Cube
+  label, or for the game process, then settle 10 s (editor) or 15 s (game).
+  The editor ran on hidden workspace 2 at 1280×800 through `ui_drive.py`;
+  games ran in a private headless gamescope at 1280×720.
+- **Cold** is a fresh private HOME, XDG directories, driver shader cache and
+  project copy, with the OS page cache as found (never dropped). **Warm**
+  reuses one primed profile and shader cache. Cold and warm trials
+  alternate. Content: the Basic 3D and Empty New Project templates, built
+  with `rot-editor --build`.
+- **Machine.** 2026-12-03, `1547e40c` sources, release build with the
+  editor's inspection feature; i9-13900H, 31.0 GiB, RTX 4060 Laptop GPU
+  with NVIDIA 620.73.04, kernel 7.3.6, gamescope 3.17.0. Other agents were
+  compiling; no timing is reported.
 
 How to stay inside them:
 

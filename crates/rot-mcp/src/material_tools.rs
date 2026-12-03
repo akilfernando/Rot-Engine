@@ -93,7 +93,7 @@ fn graph_schema() -> Value {
     let node = super::object_schema(
         json!({
             "id":id_schema(false),"position":position,"kind":{"oneOf":[
-                kind("uv_u", &[]),kind("time", &[]),kind("base_color", &[]),
+                kind("uv_u", &[]),kind("uv_v", &[]),kind("time", &[]),kind("base_color", &[]),
                 super::object_schema(json!({
                     "type":{"const":"float"},"value":value,
                     "parameter":{"type":["string","null"],
@@ -106,7 +106,11 @@ fn graph_schema() -> Value {
                 }),vec!["type","value"]),
                 kind("add", &["a","b"]),kind("multiply", &["a","b"]),kind("fract", &["value"]),
                 kind("step", &["edge","value"]),kind("mix", &["a","b","weight"]),
-                kind("output", &["color"])
+                kind("output", &["color"]),
+                super::object_schema(json!({
+                    "type":{"const":"sample_texture"},"slot":{"enum":["a","b"]},
+                    "channel":{"enum":["color","r","g","b","a"]},"u":input.clone(),"v":input.clone()
+                }),vec!["type","slot","channel"])
             ]}
         }),
         vec!["id", "position", "kind"],
@@ -118,7 +122,7 @@ fn graph_schema() -> Value {
         vec!["nodes"],
     );
     graph["type"] = json!(["object", "null"]);
-    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Multiply, Fract, Step and Mix weight take Float. Mix A/B and Output Color take Color. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
+    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Multiply, Fract, Step and Mix weight take Float. Mix A/B and Output Color take Color. sample_texture reads shader_textures slot a (texture_a) or b; channel color is a Color, r/g/b/a a Float; unconnected u/v use the mesh UV. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
     graph
 }
 
@@ -462,7 +466,15 @@ mod tests {
         let kinds = nodes["items"]["properties"]["kind"]["oneOf"]
             .as_array()
             .unwrap();
-        assert_eq!(kinds.len(), 11);
+        assert_eq!(kinds.len(), 13);
+        let sample = kinds
+            .iter()
+            .find(|kind| kind["properties"]["type"]["const"] == "sample_texture")
+            .unwrap();
+        assert_eq!(sample["required"], json!(["type", "slot", "channel"]));
+        assert!(kinds
+            .iter()
+            .any(|kind| kind["properties"]["type"]["const"] == "uv_v"));
         let mix = kinds
             .iter()
             .find(|kind| kind["properties"]["type"]["const"] == "mix")
@@ -484,6 +496,22 @@ mod tests {
         fields["material_graph"] = Value::Null;
         assert!(valid_material(&fields));
         fields["surface_shader"] = Value::Null;
+        let sampling = json!({"nodes":[
+            {"id":"v","position":[0,0],"kind":{"type":"uv_v"}},
+            {"id":"arrow","position":[0,0],"kind":{"type":"sample_texture","slot":"b","channel":"color","v":"v"}},
+            {"id":"output","position":[250,0],"kind":{"type":"output","color":"arrow"}}
+        ]});
+        fields["material_graph"] = sampling.clone();
+        assert!(valid_material(&fields));
+        for (pointer, value) in [
+            ("/nodes/1/kind/slot", json!("c")),
+            ("/nodes/1/kind/channel", json!("rgb")),
+        ] {
+            let mut malformed = sampling.clone();
+            *malformed.pointer_mut(pointer).unwrap() = value;
+            fields["material_graph"] = malformed;
+            assert!(!valid_material(&fields), "{pointer}");
+        }
         for (pointer, value) in [
             ("/nodes/0/position", json!([1.0, "0"])),
             ("/nodes/0/kind", json!({"type":"base_color","bogus":true})),

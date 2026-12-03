@@ -1,5 +1,8 @@
 #[path = "component_session_activity.rs"]
 mod ai_activity;
+#[cfg(test)]
+#[path = "component_session_bulk_tests.rs"]
+mod bulk_tests;
 #[path = "component_session_history.rs"]
 mod history_runs;
 
@@ -275,6 +278,10 @@ enum SceneChange {
     },
     InsertCopies(Vec<(usize, ObjectNode)>),
     RemoveCopies(Vec<usize>),
+    /// Remove the objects at these ascending indices, moving each survivor once.
+    RemoveObjects(Vec<usize>),
+    /// Put objects back at ascending final indices, moving each survivor once.
+    InsertObjects(Vec<(usize, ObjectNode)>),
     Display(
         DisplayProfile,
         Option<BackgroundColor>,
@@ -346,6 +353,37 @@ impl SceneChange {
                 }
                 objects.extend(original);
                 Self::InsertCopies(copies)
+            }
+            // Objects before the first affected index stay where they are.
+            Self::RemoveObjects(indices) => {
+                let first = indices.first().copied().unwrap_or(objects.len());
+                let tail = objects.split_off(first);
+                let mut removed = Vec::with_capacity(indices.len());
+                let mut next = indices.into_iter().peekable();
+                for (index, object) in (first..).zip(tail) {
+                    if next.next_if_eq(&index).is_some() {
+                        removed.push((index, object));
+                    } else {
+                        objects.push(object);
+                    }
+                }
+                debug_assert!(next.next().is_none(), "removed index out of range");
+                Self::InsertObjects(removed)
+            }
+            Self::InsertObjects(inserted) => {
+                let first = inserted.first().map_or(objects.len(), |(index, _)| *index);
+                let mut tail = objects.split_off(first).into_iter();
+                let mut indices = Vec::with_capacity(inserted.len());
+                objects.reserve(tail.len() + inserted.len());
+                for (index, object) in inserted {
+                    let before = index - objects.len();
+                    objects.extend(tail.by_ref().take(before));
+                    debug_assert_eq!(objects.len(), index, "insert index out of range");
+                    indices.push(index);
+                    objects.push(object);
+                }
+                objects.extend(tail);
+                Self::RemoveObjects(indices)
             }
             Self::Hud(value) => Self::Hud(std::mem::replace(&mut scene.hud, value)),
             Self::Display(value, background, sky, fog, post_process, screen_color, image) => {
@@ -685,6 +723,12 @@ impl ComponentSession {
     pub fn recovery_snapshot(&self) -> Option<(PathBuf, [u8; 32], Arc<ComponentScene>)> {
         let saved = self.saved.as_ref()?;
         Some((saved.path.clone(), saved.digest, Arc::clone(&self.scene)))
+    }
+
+    /// Cheap pin of the current document, including one with no file such as
+    /// a prefab draft.
+    pub fn shared_scene(&self) -> Arc<ComponentScene> {
+        Arc::clone(&self.scene)
     }
 
     /// Advances only after successfully publishing the current state.
@@ -1632,13 +1676,14 @@ impl ComponentSession {
             .into_iter()
             .map(|(index, object)| SceneChange::Replace { index, object })
             .collect();
-        changes.extend(
+        // One ordered batch: each survivor moves once, here and on Undo.
+        changes.push(SceneChange::RemoveObjects(
             remove
                 .into_iter()
                 .enumerate()
-                .rev()
-                .filter_map(|(index, remove)| remove.then_some(SceneChange::Remove { index })),
-        );
+                .filter_map(|(index, remove)| remove.then_some(index))
+                .collect(),
+        ));
         self.commit(changes)
     }
 
@@ -1675,9 +1720,12 @@ impl ComponentSession {
             })
             .collect();
         let mut links = BTreeMap::new();
-        for index in changes.iter().filter_map(|change| match change {
-            SceneChange::Remove { index } | SceneChange::Replace { index, .. } => Some(*index),
-            _ => None,
+        for &index in changes.iter().flat_map(|change| match change {
+            SceneChange::Remove { index } | SceneChange::Replace { index, .. } => {
+                std::slice::from_ref(index)
+            }
+            SceneChange::RemoveObjects(indices) => indices.as_slice(),
+            _ => &[],
         }) {
             let old = &self.scene.objects[index];
             let Some(&root) = owners.get(old.id.as_str()) else {
@@ -2080,7 +2128,9 @@ impl ComponentSession {
         if !changes.iter().any(|change| {
             matches!(
                 change,
-                SceneChange::Remove { .. } | SceneChange::RemoveCopies(_)
+                SceneChange::Remove { .. }
+                    | SceneChange::RemoveCopies(_)
+                    | SceneChange::RemoveObjects(_)
             )
         }) {
             let mut edited: Vec<_> = changes
@@ -2176,13 +2226,20 @@ impl ComponentSession {
             !inverse
                 .iter()
                 .any(|change| matches!(change, SceneChange::GameplayCamera(_)))
-                && inverse.iter().any(|change| match change {
-                    SceneChange::Insert { object, .. } | SceneChange::Replace { object, .. } => {
+                && inverse.iter().any(|change| {
+                    let held = |object: &ObjectNode| {
                         object.components.iter().any(|component| {
                             component.id == id && matches!(component.kind, Component::Camera { .. })
                         })
+                    };
+                    match change {
+                        SceneChange::Insert { object, .. }
+                        | SceneChange::Replace { object, .. } => held(object),
+                        SceneChange::InsertObjects(objects) => {
+                            objects.iter().any(|(_, object)| held(object))
+                        }
+                        _ => false,
                     }
-                    _ => false,
                 })
                 && self.scene.designated_camera().is_none()
         }) {

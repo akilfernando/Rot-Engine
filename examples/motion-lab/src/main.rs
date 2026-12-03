@@ -486,9 +486,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         tick_duration,
     )?;
     app.set_sounds(manifest.load_sounds(&root)?);
-    app.set_clips(rot_behavior::decode_clips(
-        &manifest.load_animations(&root)?,
-    )?);
+    app.set_clips(manifest.load_clips(&root, &Default::default())?.clips());
     app.set_creation_presentation(manifest.title.clone());
     let routed = transition.is_some();
     if let Some(route) = transition {
@@ -788,11 +786,11 @@ fn execute_play_check(options: &Options) -> Result<bool, String> {
         }
     }
     // Pin the exact accepted clip bytes, as the editor's export snapshot does.
-    let clip_payloads = manifest.load_animations(&root)?;
-    for (id, bytes) in &clip_payloads {
-        pins.insert(id.clone(), ResourcePin::clip(bytes));
+    let loaded = manifest.load_clips(&root, &Default::default())?;
+    for (id, pin) in loaded.pins() {
+        pins.insert(id.clone(), pin);
     }
-    let clips = rot_behavior::decode_clips(&clip_payloads)?;
+    let clips = loaded.clips();
     let tick_nanos =
         u64::try_from(manifest.tick_duration().as_nanos()).map_err(|error| error.to_string())?;
     let report = play_check::run(

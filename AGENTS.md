@@ -65,7 +65,7 @@ These are confirmed by the user. Do not trade them away.
 - Breadth first (2026-11-23, reaffirmed 2026-12-02). Bring a missing or
   prototype area to a sufficient state, then move to the next
   underdeveloped area. Do not chain refinements of an area that is already
-  usable; put them in the Inbox for a later pass.
+  usable; put them in [Follow-ups](docs/FOLLOW-UPS.md) for a later pass.
 - Cost-efficient models must be able to implement the plan properly
   (2026-11-27). Every package therefore has a brief with verified facts,
   ordered steps and checks that can fail.

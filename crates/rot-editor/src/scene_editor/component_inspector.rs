@@ -217,6 +217,8 @@ impl TransformEdit {
 }
 
 pub(super) fn transform(ui: &mut egui::Ui, draft: &mut ObjectNode) -> TransformEdit {
+    let _object = component_field::draft_object(ui, &draft.id, &draft.name);
+    let _card = component_field::draft_component(ui, Text::ComponentTransform.plain());
     ui.strong(Text::ComponentTransform.plain());
     let transform = &mut draft.transform;
     let mut edit = transform_vector(
@@ -543,6 +545,7 @@ pub(super) fn components(
     let collider_body_type = attached_body_type(draft, scene_objects);
     let mut renderer_count = 0;
     let draft_id = draft.id.clone();
+    let _draft_scope = component_field::draft_object(ui, &draft.id, &draft.name);
     for (index, component) in draft.components.iter_mut().enumerate() {
         let label = component_label(&component.kind);
         let heading =
@@ -646,6 +649,7 @@ pub(super) fn components(
         if reveal == Some(component.id.as_str()) {
             header.set_open(true);
         }
+        let card_scope = component_field::draft_component(ui, &heading);
         let (_, title, _) = header.body_unindented(|ui| match &mut component.kind {
             Component::Foliage(foliage) => {
                 mesh_reveal = mesh_fields(
@@ -1295,6 +1299,7 @@ pub(super) fn components(
                 skin_fields(ui, joints, scene_objects);
             }
         });
+        drop(card_scope);
         card.end(ui);
         if title.inner.clicked() {
             if let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id) {

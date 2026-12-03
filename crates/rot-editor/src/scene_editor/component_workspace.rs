@@ -205,6 +205,9 @@ mod component_inspector_commit_tests;
 #[cfg(test)]
 #[path = "component_lod_tests.rs"]
 mod component_lod_tests;
+#[cfg(test)]
+#[path = "component_recovery_tests.rs"]
+mod component_recovery_tests;
 
 const RUNTIME_GENERATION: u64 = 1;
 
@@ -2048,27 +2051,101 @@ impl ComponentWorkspace {
         }
     }
 
-    pub(super) fn recovery_status(&self) -> (u64, u64, bool) {
+    /// Committed revision, save generation, dirty, and a key for unfinished
+    /// work kept beside the committed scene (0 when there is none).
+    pub(super) fn recovery_status(&self, ctx: &egui::Context) -> (u64, u64, bool, u64) {
+        use std::hash::{Hash, Hasher};
         let session = self.host_session();
+        let field = self.unfinished_field(ctx);
+        let prefab = self.prefab_draft_revision();
+        let key = if field.is_none() && prefab.is_none() {
+            0
+        } else {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            if let Some(field) = &field {
+                (
+                    &field.target_id,
+                    &field.component,
+                    &field.field,
+                    &field.text,
+                )
+                    .hash(&mut hasher);
+            }
+            prefab.hash(&mut hasher);
+            hasher.finish().max(1)
+        };
         (
             session.revision(),
             session.save_generation(),
             session.is_dirty(),
+            key,
         )
     }
 
-    pub(super) fn recovery_capture(&self) -> Option<crate::recovery_worker::Capture> {
+    /// The open prefab's working revision while it has unsaved changes.
+    fn prefab_draft_revision(&self) -> Option<u64> {
+        (self.prefab_stage.is_some() && self.session.is_dirty()).then(|| self.session.revision())
+    }
+
+    fn unfinished_field(&self, ctx: &egui::Context) -> Option<crate::recovery::FieldDraft> {
+        let field = component_field::unfinished(ctx)?;
+        let (document_id, prefab) = match &self.prefab_stage {
+            Some(stage) => (stage.file.id.clone(), true),
+            None => (self.session.scene().id.clone(), false),
+        };
+        let draft = crate::recovery::FieldDraft {
+            document_id,
+            prefab,
+            target_id: field.target_id,
+            target_name: field.target_name,
+            component: field.component,
+            field: field.field,
+            text: field.text,
+            original: field.original,
+            check: match field.valid {
+                Some(true) => crate::recovery::DraftCheck::Valid,
+                Some(false) => crate::recovery::DraftCheck::Invalid,
+                None => crate::recovery::DraftCheck::Unchecked,
+            },
+        };
+        // Text over the documented bound is not recoverable.
+        draft.fits().then_some(draft)
+    }
+
+    pub(super) fn recovery_capture(
+        &self,
+        ctx: &egui::Context,
+    ) -> Option<crate::recovery_worker::Capture> {
         let project = self.startup_project.as_ref().ok()?.clone();
         let session = self.host_session();
         let (path, digest, scene) = session.recovery_snapshot()?;
         let revision = session.revision();
+        let field = self.unfinished_field(ctx);
+        let prefab = self
+            .prefab_stage
+            .as_ref()
+            .filter(|_| self.prefab_draft_revision().is_some())
+            .map(|stage| {
+                (
+                    stage.file.id.clone(),
+                    stage.file.source.clone(),
+                    stage.file.hash.clone(),
+                    self.session.shared_scene(),
+                )
+            });
         Some(Box::new(move || {
             if !project.direct_sibling(&path) {
                 return Err(
                     "The scene must be in the original project folder for recovery.".into(),
                 );
             }
-            crate::recovery::Snapshot::capture_component(&scene, path, digest, revision)
+            let prefab = prefab
+                .map(|(asset, source, hash, draft)| {
+                    crate::recovery::PrefabDraft::capture(asset, source, hash, &draft)
+                })
+                .transpose()?;
+            crate::recovery::Snapshot::capture_component(&scene, path, digest, revision)?
+                .with_drafts(field, prefab)
         }))
     }
 

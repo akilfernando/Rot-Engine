@@ -44,6 +44,35 @@ fn creation_info_reports_runtime_profile() {
 }
 
 #[test]
+fn headless_output_ignores_the_development_build_flag() {
+    let run = |development: bool| {
+        let directory = tempfile::tempdir().unwrap();
+        write_empty_package(directory.path(), "dev-check");
+        if development {
+            let path = directory.path().join("app.json");
+            let mut descriptor: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            descriptor["development"] = json!(true);
+            fs::write(&path, serde_json::to_vec(&descriptor).unwrap()).unwrap();
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_rot-player"))
+            .arg("--creation")
+            .arg(directory.path().join("app.json"))
+            .args(["--headless", "--ticks", "3"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+    let normal = run(false);
+    assert!(!normal.is_empty());
+    assert_eq!(normal, run(true));
+}
+
+#[test]
 fn packaged_application_runs_sibling_app_json_from_unrelated_cwd() {
     let tmp_root = Path::new(env!("CARGO_TARGET_TMPDIR"));
     fs::create_dir_all(tmp_root).unwrap();
@@ -802,7 +831,9 @@ fn canopy_walks_to_the_flag_and_loads_fern_ravine() {
     .unwrap();
     app.set_sounds(manifest.load_sounds(&resources).unwrap());
     app.set_clips(
-        rot_behavior::decode_clips(&manifest.load_animations(&resources).unwrap()).unwrap(),
+        manifest
+            .load_clips(&resources, &Default::default())
+            .unwrap(),
     );
     app.set_input_settings(manifest.input);
     app.set_physics_settings(manifest.physics);
@@ -959,4 +990,201 @@ fn packaged_save_survives_player_restart_using_project_identity() {
     assert_eq!(store.load("campaign").unwrap().data["visits"], json!(2));
     assert_eq!(store.load("default").unwrap().data["closed"], json!(true));
     assert!(!data.join("save-level").exists());
+}
+
+fn clip_json(end: f32) -> String {
+    format!(
+        r#"{{"format":"rot-clip","version":1,"duration":2.0,"tracks":[{{"node":"Rig/Arm","property":"translation","interpolation":"linear","times":[0.0,2.0],"values":[[0.0,0.0,0.0],[{end},0.0,0.0]]}}]}}"#
+    )
+}
+
+/// One animated scene package: "owner" plays `clip_id` on "arm". `script`
+/// adds a controller object running that Lua source.
+fn write_animated_package(root: &Path, id: &str, clip_id: &str, clip: &str, script: Option<&str>) {
+    use rot_scene::{AnimationBinding, Group, Object};
+    let mut scene = Scene::empty(id);
+    scene.objects.push(Object::cube("arm", None));
+    scene.hierarchy.groups.insert(
+        "owner".into(),
+        Group {
+            name: None,
+            transform: Transform::default(),
+        },
+    );
+    scene.hierarchy.parents.insert("arm".into(), "owner".into());
+    let mut session = Session::new(scene).unwrap();
+    let binding = AnimationBinding {
+        clip: clip_id.into(),
+        looping: true,
+        targets: [("Rig/Arm".to_owned(), "arm".to_owned())].into(),
+    };
+    session.set_animation(0, "owner", Some(binding)).unwrap();
+    let scene = ComponentScene::from_legacy(&session).unwrap();
+    scene.save_new(root.join("scene.json")).unwrap();
+    if let Some(text) = script {
+        let path = root.join("scene.json");
+        let mut document: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        document["scene"]["script_files"] = json!({"flow": {
+            "asset_id": "flow", "path": "flow.lua", "text": text
+        }});
+        document["scene"]["objects"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "id":"controller", "name":"Controller", "enabled":true,
+                "transform": Transform::default(),
+                "components":[{"id":"script","enabled":true,"type":"script","binding":{
+                    "object_id":"controller","source_id":"flow","enabled":true,"properties":{}
+                }}]
+            }));
+        fs::write(path, serde_json::to_vec(&document).unwrap()).unwrap();
+    }
+    fs::create_dir_all(root.join("animations")).unwrap();
+    fs::write(root.join("animations/0000.json"), clip).unwrap();
+    fs::write(
+        root.join("app.json"),
+        serde_json::to_vec(&json!({
+            "format": rot_app::creation::FORMAT,
+            "version": rot_app::creation::VERSION,
+            "title": id,
+            "scene": "scene.json",
+            "tick_nanos": 16_666_667_u64,
+            "meshes": {},
+            "texture_roles": {},
+            "animations": {clip_id: "animations/0000.json"}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+}
+
+/// Starts the package at `root`; with a catalog it is the source of a switch.
+fn start_animated(
+    root: &Path,
+    catalog: Option<rot_app::creation::SceneCatalog>,
+) -> rot_app::Runtime<rot_player::player::PlayerApp> {
+    use rot_app::{creation::CreationManifest, ResourceRoot, Runtime};
+    let resources = ResourceRoot::new(root).unwrap();
+    let manifest = CreationManifest::load(&resources).unwrap();
+    let dt = manifest.tick_duration();
+    let scene = manifest
+        .load_runtime_scene(&resources)
+        .unwrap()
+        .into_scene();
+    let mut app = rot_player::player::PlayerApp::from_component_scene(
+        manifest.title.clone(),
+        scene,
+        Default::default(),
+        Default::default(),
+        dt,
+    )
+    .unwrap();
+    app.set_clips(
+        manifest
+            .load_clips(&resources, &Default::default())
+            .unwrap(),
+    );
+    if let Some(catalog) = catalog {
+        app.set_catalog(resources, catalog);
+    }
+    let mut runtime = Runtime::new(app, dt).unwrap();
+    runtime.reset().unwrap();
+    runtime.set_running(true);
+    runtime
+}
+
+// Unique risk: a scene switch decodes clips the running scene already holds,
+// keeps a stale clip whose bytes changed under the same ID, or a bad
+// destination replaces the running scene's clips.
+#[test]
+fn scene_switch_decodes_only_new_or_changed_clips_and_keeps_poses() {
+    use rot_app::creation::{BuildScene, SceneCatalog};
+    use rot_scene::Clip;
+    let catalog = SceneCatalog::new(vec![
+        BuildScene {
+            scene_id: "source".into(),
+            file: "title.scene.json".into(),
+            manifest: "app.json".into(),
+        },
+        BuildScene {
+            scene_id: "destination".into(),
+            file: "level-two.scene.json".into(),
+            manifest: "scenes/1/app.json".into(),
+        },
+    ])
+    .unwrap();
+    let switch = r#"return {on_update=function(o,p,dt,h) h.load_scene("level-two") end}"#;
+    const TICKS: usize = 30;
+    // Destination clip ID and bytes, then the decodes and reuses the switch makes.
+    let cases = [
+        ("swing", clip_json(2.0), 0, 1),
+        ("wave", clip_json(2.0), 1, 0),
+        ("swing", clip_json(4.0), 1, 0),
+    ];
+    let mut poses = Vec::new();
+    for (clip_id, bytes, decodes, reused) in cases {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("scenes/1");
+        fs::create_dir_all(&target).unwrap();
+        write_animated_package(tmp.path(), "source", "swing", &clip_json(2.0), Some(switch));
+        write_animated_package(&target, "destination", clip_id, &bytes, None);
+
+        // Reference: the destination started directly, decoded fresh.
+        let mut direct = start_animated(&target, None);
+        for _ in 0..TICKS {
+            direct.step().unwrap();
+        }
+        let expected = direct.app().object_translation("arm").unwrap();
+
+        let mut game = start_animated(tmp.path(), Some(catalog.clone()));
+        let source_clip = game.app().loaded_clips().get("swing").unwrap().clone();
+        let before = Clip::decodes_on_this_thread();
+        game.step().unwrap();
+        assert_eq!(game.app().scene_id(), "destination", "{clip_id}");
+        assert_eq!(
+            Clip::decodes_on_this_thread() - before,
+            decodes,
+            "{clip_id}"
+        );
+        let cost = game.app().loaded_clips().cost();
+        assert_eq!((cost.decoded, cost.reused), (decodes as usize, reused));
+        assert_eq!(cost.encoded_bytes, bytes.len() as u64);
+        let shared = std::sync::Arc::ptr_eq(
+            game.app().loaded_clips().get(clip_id).unwrap(),
+            &source_clip,
+        );
+        assert_eq!(shared, reused == 1, "{clip_id}");
+        for _ in 0..TICKS {
+            game.step().unwrap();
+        }
+        let pose = game.app().object_translation("arm").unwrap();
+        assert_eq!(pose, expected, "{clip_id}");
+        poses.push(pose);
+    }
+    // The changed payload under the same ID moves the arm further.
+    assert_eq!(poses[0], poses[1]);
+    assert!(poses[2][0] > poses[0][0] + 0.1, "{poses:?}");
+
+    // A bad destination clip fails the switch; the source keeps its clips.
+    let tmp = tempfile::tempdir().unwrap();
+    let target = tmp.path().join("scenes/1");
+    fs::create_dir_all(&target).unwrap();
+    write_animated_package(tmp.path(), "source", "swing", &clip_json(2.0), Some(switch));
+    write_animated_package(&target, "destination", "wave", &clip_json(2.0), None);
+    fs::write(
+        target.join("animations/0000.json"),
+        r#"{"format":"rot-clip","version":1,"duration":2.0,"tracks":[]}"#,
+    )
+    .unwrap();
+    let mut game = start_animated(tmp.path(), Some(catalog));
+    let source_clip = game.app().loaded_clips().get("swing").unwrap().clone();
+    let source_cost = game.app().loaded_clips().cost();
+    let result = game.step();
+    assert_eq!(game.app().scene_id(), "source", "{:?}", result.err());
+    assert_eq!(game.app().loaded_clips().cost(), source_cost);
+    assert!(std::sync::Arc::ptr_eq(
+        game.app().loaded_clips().get("swing").unwrap(),
+        &source_clip
+    ));
+    assert!(game.app().loaded_clips().get("wave").is_none());
 }
