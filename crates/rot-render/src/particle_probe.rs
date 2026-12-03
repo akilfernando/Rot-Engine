@@ -240,7 +240,7 @@ impl Harness {
     }
 }
 
-fn extent([width, height]: [u32; 2]) -> wgpu::Extent3d {
+pub(super) fn extent([width, height]: [u32; 2]) -> wgpu::Extent3d {
     wgpu::Extent3d {
         width,
         height,
