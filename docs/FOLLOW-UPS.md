@@ -37,3 +37,4 @@ What finished packages left out and what nobody has verified. Read the entry for
 - R-BULK: timings from a busy machine. R-MESH: optional colour storage was only [sketched](decisions/2026-12-03-optional-mesh-colour-storage.md); the Profiler hover breakdown is unseen.
 - AI Play: a real client did not find that `behavior_runtime_reset` must come before play (P5B-60); say so in the tool descriptions.
 - R-CLIPS: editor Play still decodes the catalog's clips on every Play start; decoded clips take about 1.8 times their file size; no total clip cap exists (a proposal, not applied); the measurements used synthetic 16-clip packages on a busy machine.
+- Material Graph next: emission, roughness and normal outputs; slot and channel shown on a Sample Texture card; the material editor still offers Terrain Layers on a material with shader textures. P5B-92 was not tried with a real AI client or in a built game.
