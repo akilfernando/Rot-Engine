@@ -31,11 +31,15 @@ use std::time::{Duration, Instant};
 
 mod cook;
 mod notice;
+mod project_request;
 use cook::{SceneDependencies, COOKED_SCENE_NAME};
 use host_build::APPLICATION;
 pub(super) use host_build::PLAYER;
 pub(super) use notice::notice_id;
 use notice::BuildStage;
+#[cfg(test)]
+use project_request::ProjectBuildError;
+pub(crate) use project_request::{build_project, installed_player, ProjectBuild};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum OutputFormat {
@@ -902,35 +906,13 @@ impl StartupSelection {
         };
         let file = match observed.choice() {
             Ok(Some((file, _))) => file.to_owned(),
-            Ok(None) => {
-                return match observed.explicit_build_scenes() {
-                    Err(error) => Self::Ready(Err(error)),
-                    Ok(_) => Self::Ready(Ok(Box::new(BuildStartup {
-                        observed,
-                        saved: None,
-                        transition: None,
-                        scenes: None,
-                    }))),
-                }
-            }
-            Err(reason) => return Self::Ready(Err(reason.to_owned())),
+            Ok(None) | Err(_) => return Self::Ready(project_request::load_startup(observed)),
         };
         let (sender, result) = mpsc::sync_channel(1);
         let worker = std::thread::Builder::new()
             .name("rot-startup".into())
             .spawn(move || {
-                let loaded = (|| {
-                    let saved = observed.load_startup()?;
-                    let transition = observed.load_transition(saved.scene())?;
-                    let scenes = observed.explicit_build_scenes()?;
-                    Ok(Box::new(BuildStartup {
-                        observed,
-                        saved: Some(Box::new(saved)),
-                        transition,
-                        scenes,
-                    }))
-                })();
-                let _ = sender.send(loaded);
+                let _ = sender.send(project_request::load_startup(observed));
             });
         match worker {
             Ok(_) => Self::Preparing { file, result },
@@ -1656,95 +1638,10 @@ impl BuildUi {
         let Some(StartupSelection::Ready(observation)) = &self.startup else {
             return Err(BuildFailureKind::SceneUnavailable.detail(Text::StartupPreparing.plain()));
         };
-        let observation = observation
-            .as_ref()
-            .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
-        // Keep typed build asset failures distinct from settings conflicts.
         observation
-            .observed
-            .with_current(|_| {
-                observation.observed.verify_transition_target()?;
-                let source = observation.saved.as_deref().unwrap_or(session);
-                let player = observation.observed.player_window()?.clone();
-                let input = observation.observed.input_settings()?;
-                let audio = observation.observed.audio_settings()?;
-                let physics = observation.observed.physics_settings()?;
-                let request = BuildRequest::capture(source, assets).and_then(|mut request| {
-                    request.project_root = observation.observed.project_root().to_owned();
-                    request.game_name = observation
-                        .observed
-                        .project_root()
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned());
-                    request.player = player;
-                    request.input = input;
-                    request.audio = audio.clone();
-                    request.physics = physics.clone();
-                    request.strings = observation
-                        .observed
-                        .string_table()
-                        .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
-                    if let Some(transition) = &observation.transition {
-                        let mut target = BuildRequest::capture(&transition.session, assets)
-                            .map_err(|failure| {
-                                failure.at_transition_target(&transition.session.scene().id)
-                            })?;
-                        target.project_root = request.project_root.clone();
-                        target.input = input;
-                        target.audio = audio.clone();
-                        target.physics = physics.clone();
-                        target.strings.clone_from(&request.strings);
-                        let route = StartupTransition::new(
-                            source.scene().id.clone(),
-                            transition.action_id.clone(),
-                            transition.session.scene().id.clone(),
-                        );
-                        request.transition = Some((route, Box::new(target)));
-                    }
-                    if let Some(scenes) = &observation.scenes {
-                        request.run_lifecycle = false;
-                        if let Some((_, target)) = request.transition.as_mut() {
-                            target.run_lifecycle = false;
-                        }
-                        let mut catalog_entries = Vec::new();
-                        let mut requests = Vec::new();
-                        for (index, (file, scene)) in scenes.iter().enumerate() {
-                            let reused_transition = index > 0
-                                && observation.transition.as_ref().is_some_and(|route| {
-                                    route.session.scene().id == scene.scene().id
-                                });
-                            let manifest = if index == 0 {
-                                DESCRIPTOR_NAME.to_owned()
-                            } else if reused_transition {
-                                format!("{STARTUP_TARGET_DIRECTORY}/{DESCRIPTOR_NAME}")
-                            } else {
-                                format!("scenes/{index}/{DESCRIPTOR_NAME}")
-                            };
-                            catalog_entries.push(BuildScene {
-                                scene_id: scene.scene().id.clone(),
-                                file: file.clone(),
-                                manifest,
-                            });
-                            if index > 0 && !reused_transition {
-                                let mut extra = BuildRequest::capture(scene, assets)?;
-                                extra.project_root = request.project_root.clone();
-                                extra.input = input;
-                                extra.audio = audio.clone();
-                                extra.physics = physics.clone();
-                                extra.run_lifecycle = false;
-                                requests.push((format!("scenes/{index}"), extra));
-                            }
-                        }
-                        let catalog = SceneCatalog::new(catalog_entries)
-                            .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
-                        request.catalog = Some((catalog, requests));
-                    }
-                    Ok(request)
-                });
-                observation.observed.verify_transition_target()?;
-                Ok(request)
-            })
+            .as_ref()
             .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?
+            .capture_request(session, assets)
     }
 
     fn start(
@@ -1756,14 +1653,7 @@ impl BuildUi {
         run: bool,
     ) -> Result<BuildWorker, BuildFailure> {
         let request = self.capture_project_request(session, assets)?;
-        let executable = std::env::current_exe()
-            .map_err(|error| BuildFailureKind::PlayerUnavailable.detail(error))?;
-        let player = executable
-            .parent()
-            .ok_or_else(|| {
-                BuildFailureKind::PlayerUnavailable.detail("The editor has no parent directory.")
-            })?
-            .join(PLAYER);
+        let player = project_request::player_beside_editor()?;
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
         let stage = Arc::new(AtomicU8::new(BuildStage::Preparing as u8));
@@ -3842,3 +3732,7 @@ mod script_replay_test;
 #[cfg(test)]
 #[path = "component_build/visual_script_test.rs"]
 mod visual_script_test;
+
+#[cfg(test)]
+#[path = "component_build/cli_build_test.rs"]
+mod cli_build_test;

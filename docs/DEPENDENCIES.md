@@ -5,7 +5,7 @@ This inventory covers every external package in the locked workspace resolution,
 Cargo's declared SPDX license expression is metadata supplied by each package. Its presence is not an independent license review or certification.
 Project source licensing does not change the licenses of dependencies.
 
-External locked package versions: **519**. Packages with no discovered readable license text: **74**.
+External locked package versions: **520**. Packages with no discovered readable license text: **74**.
 
 | Package | Version | Cargo source | Declared license expression | Upstream repository |
 | --- | --- | --- | --- | --- |
@@ -89,6 +89,7 @@ External locked package versions: **519**. Packages with no discovered readable 
 | crossbeam-utils | 0.8.23 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/crossbeam-rs/crossbeam](https://github.com/crossbeam-rs/crossbeam) |
 | crunchy | 0.2.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/eira-fransham/crunchy](https://github.com/eira-fransham/crunchy) |
 | crypto-common | 0.1.7 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/RustCrypto/traits](https://github.com/RustCrypto/traits) |
+| ctrlc | 3.5.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/Detegr/rust-ctrlc.git](https://github.com/Detegr/rust-ctrlc.git) |
 | cursor-icon | 1.2.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0 OR Zlib` | [https://github.com/rust-windowing/cursor-icon](https://github.com/rust-windowing/cursor-icon) |
 | darling | 0.21.3 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/TedDriggs/darling](https://github.com/TedDriggs/darling) |
 | darling_core | 0.21.3 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/TedDriggs/darling](https://github.com/TedDriggs/darling) |

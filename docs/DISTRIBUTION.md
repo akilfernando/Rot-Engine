@@ -46,6 +46,15 @@ offline during generation to reduce the copied lockfile to this workspace
 without updating selected versions. An unavailable cached dependency fails the
 export visibly. Native desktop/GPU requirements still apply.
 
+A creator's game can also be built without the editor window:
+`rot-editor --build <project folder> --out <destination> [--format
+folder|archive] [--json]` runs the Build dialog's capture, staging and
+publication on the project's saved files, prints what it made, and exits 0 on
+success, 2 on bad arguments, 3 when the project or a scene can't be read, 4
+when the destination exists or can't be written, and 5 when `rot-player` is
+missing beside the editor. See
+[Build from the command line](guide/play-and-build.md#build-from-the-command-line).
+
 ## Export the non-game application
 
 ```sh
