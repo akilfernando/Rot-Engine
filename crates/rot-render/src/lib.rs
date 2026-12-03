@@ -6531,7 +6531,7 @@ mod tests {
                         wgpu::naga::TypeInner::Image { .. }
                     )
                 })
-                .filter_map(|(_, var)| var.binding.clone())
+                .filter_map(|(_, var)| var.binding)
                 .map(|binding| (binding.group, binding.binding))
                 .collect();
             assert_eq!(
