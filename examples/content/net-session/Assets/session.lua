@@ -8,23 +8,24 @@
 -- press, for example in a dedicated host build. The host announces itself
 -- as Name; set Address to 0.0.0.0 to let other computers find and join it.
 --
--- Press B to roll a ball from your capsule. host.net.spawn creates it in
--- every game with the same ID; this game controls it, so it rolls it and
--- its Net Sync sends where it is. After a few seconds this game destroys
--- it, and it goes from every game.
+-- Press B to throw a ball from your capsule. host.net.spawn creates it in
+-- every game with the same ID. The ball is a Dynamic Rigid Body with Net
+-- Sync: this game controls it, so its physics simulates it, and every other
+-- game shows it where this one says it is. After a few seconds this game
+-- destroys it, and it goes from every game.
 --
 -- Catch your own ball before it is gone to score. The score is a shared
 -- value on your capsule: the game that controls the capsule sets it, and
 -- every game, including one that joins later, shows the same scores.
 local CAPSULES = 4
 local BALL_SPEED = 3.0
-local BALL_SECONDS = 3.0
+local BALL_SECONDS = 6.0
 -- How close, across the floor, a capsule must come to catch a ball.
 local CATCH = 0.8
 local capsules = {} -- capsule number -> object
 local shown = {} -- capsule number -> whether its mesh is on
 local given = {} -- capsule number -> the peer the host gave it to
-local balls = {} -- {object, age} for each ball this game rolled
+local balls = {} -- {object, age, thrown} for each ball this game threw
 local started = false
 local searching = false
 local found_none = false
@@ -75,7 +76,7 @@ local function caught(capsule, ball)
     return dx * dx + dz * dz < CATCH * CATCH
 end
 
--- Rolls this game's balls away from the camera and destroys each one when
+-- Throws each new ball away from the camera and destroys each one when
 -- its time is up, or when its capsule catches it and scores. A ball the
 -- session took away has no pose left.
 local function roll(host, dt, capsule)
@@ -91,8 +92,10 @@ local function roll(host, dt, capsule)
             elseif ball.age >= BALL_SECONDS then
                 host.destroy(ball.object)
             else
-                pose.translation[3] = pose.translation[3] - BALL_SPEED * dt
-                ball.object:set_transform(pose)
+                if not ball.thrown then
+                    ball.thrown = true
+                    ball.object:component("RigidBody"):set_velocity({0, 1.5, -BALL_SPEED})
+                end
                 kept[#kept + 1] = ball
             end
         elseif ball.age == 0 then

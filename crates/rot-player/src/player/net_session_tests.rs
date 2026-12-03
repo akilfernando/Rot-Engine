@@ -315,6 +315,24 @@ fn two_players_host_join_and_see_each_others_capsule_follow() {
         |_| (frame(None, 0.0), frame(None, 0.0)),
         |a, _| z(a).is_some_and(|z| z < start - 1.0),
     );
+    // The ball is a Dynamic body that B simulates: it comes to rest on the
+    // floor, and A shows it resting in the same place.
+    let ball = |player: &Player| game(player).object_translation("rot-net-2-1");
+    let last = std::cell::Cell::new(None);
+    run(
+        &mut a,
+        &mut b,
+        |_| (frame(None, 0.0), frame(None, 0.0)),
+        |a, b| {
+            let now = ball(b);
+            now.is_some() && last.replace(now) == now && ball(a) == now
+        },
+    );
+    let rest = ball(&b).unwrap();
+    assert!(
+        (rest[1] - 0.25).abs() < 0.01 && rest[2] < start - 1.0,
+        "{rest:?} from {start}"
+    );
     run(
         &mut a,
         &mut b,

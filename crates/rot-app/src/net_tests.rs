@@ -323,6 +323,7 @@ fn pose(object: &str, x: f32) -> SyncPose {
         object: object.into(),
         translation: [x, 0.0, 0.0],
         rotation: [0.0, 0.0, 0.0, 1.0],
+        velocity: None,
     }
 }
 
@@ -402,6 +403,71 @@ fn net_sync_frames_relay_and_only_the_host_hands_out_objects() {
     ];
     assert_eq!(as_, expected);
     assert_eq!(bs, expected);
+}
+
+#[test]
+fn net_sync_velocities_relay_with_their_poses() {
+    let (mut h, mut a, mut b, _) = session();
+    hand(&mut h, &mut a, &mut b, "ball", 2);
+    let thrown = |x: f32| SyncPose {
+        velocity: Some(([x, 2.0, 0.0], [0.0, 0.5, 0.0])),
+        ..pose("ball", x)
+    };
+    // A client's velocities reach the host and the other client, beside
+    // poses that carry none.
+    a.apply(vec![NetCommand::Sync {
+        tick: 7,
+        objects: vec![thrown(3.0)],
+    }]);
+    let [hs, bs] = pump([&mut h, &mut b], |[h, b]| !h.is_empty() && !b.is_empty());
+    assert_eq!(hs, [synced(2, 7, vec![thrown(3.0)])]);
+    assert_eq!(bs, [synced(2, 7, vec![thrown(3.0)])]);
+    h.apply(vec![NetCommand::Sync {
+        tick: 9,
+        objects: vec![pose("cube", 1.0), thrown(-1.0)],
+    }]);
+    let [as_] = pump([&mut a], |[a]| !a.is_empty());
+    assert_eq!(as_, [synced(1, 9, vec![pose("cube", 1.0), thrown(-1.0)])]);
+    // On the wire, velocities are a separate list, left out when empty.
+    let text = String::from_utf8(frame(&sync_wire(None, 1, &[thrown(3.0)])).unwrap()[4..].to_vec())
+        .unwrap();
+    assert!(
+        text.contains(r#""velocities":[["ball",[3.0,2.0,0.0],[0.0,0.5,0.0]]]"#),
+        "{text}"
+    );
+    let text =
+        String::from_utf8(frame(&sync_wire(None, 1, &[pose("cube", 1.0)])).unwrap()[4..].to_vec())
+            .unwrap();
+    assert!(!text.contains("velocities"), "{text}");
+}
+
+#[test]
+fn a_peer_with_bad_net_sync_velocities_is_dropped() {
+    let (mut h, port) = host();
+    let raw_sync = |velocities: Json| {
+        let body = serde_json::to_vec(&json!({"t": "sync", "tick": 1,
+            "objects": [["ball", [0, 0, 0], [0, 0, 0, 1]]], "velocities": velocities}))
+        .unwrap();
+        let mut bytes = (body.len() as u32).to_be_bytes().to_vec();
+        bytes.extend(body);
+        bytes
+    };
+    let cases = [
+        raw_sync(json!([["ball", [1e30, 0, 0], [0, 0, 0]]])),
+        raw_sync(json!([["ball", [0, 0, 0], [0, 20000, 0]]])),
+        raw_sync(json!([["ball", [0, 0], [0, 0, 0]]])),
+        raw_sync(json!([
+            ["ball", [0, 0, 0], [0, 0, 0]],
+            ["ball", [0, 0, 0], [0, 0, 0]]
+        ])),
+    ];
+    for (id, bytes) in (2..).zip(cases) {
+        let mut raw = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        pump([&mut h], |[h]| has(h, &NetEvent::PeerJoined(id)));
+        raw.write_all(&bytes).unwrap();
+        let [hs] = pump([&mut h], |[h]| !h.is_empty());
+        assert_eq!(hs, [NetEvent::PeerLeft(id)], "peer {id}");
+    }
 }
 
 #[test]
@@ -491,6 +557,7 @@ fn a_host_with_bad_net_sync_frames_or_the_old_protocol_ends_the_session() {
                 from: Some(2),
                 tick: 1,
                 objects: vec![("cube".into(), [0.0; 3], [0.0, 0.0, 0.0, 1.0])],
+                velocities: Vec::new(),
             },
         ],
         vec![
@@ -499,6 +566,7 @@ fn a_host_with_bad_net_sync_frames_or_the_old_protocol_ends_the_session() {
                 from: Some(1),
                 tick: 1,
                 objects: vec![("cube".into(), [0.0; 3], [0.0; 4])],
+                velocities: Vec::new(),
             },
         ],
     ];
@@ -790,6 +858,26 @@ fn a_protocol_2_host_is_refused() {
     let mut a = join(port);
     let (mut raw, _) = listener.accept().unwrap();
     raw.write_all(&frame(&Wire::Welcome { v: 2, id: 2 }).unwrap())
+        .unwrap();
+    let [events] = pump([&mut a], |[a]| a.len() == 2);
+    assert!(
+        matches!(
+            &events[1],
+            NetEvent::Status { status: NetStatus::Offline, error: Some(error), .. }
+                if error.contains("does not understand")
+        ),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_protocol_4_host_is_refused() {
+    // Protocol 4 had no Sync velocities.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut a = join(port);
+    let (mut raw, _) = listener.accept().unwrap();
+    raw.write_all(&frame(&Wire::Welcome { v: 4, id: 2 }).unwrap())
         .unwrap();
     let [events] = pump([&mut a], |[a]| a.len() == 2);
     assert!(

@@ -40,6 +40,9 @@ pub const MAX_SYNC_OBJECTS: usize = 256;
 pub const MAX_SYNC_EVENTS_PER_TICK: usize = 256;
 /// A received translation, matching the scene's transform limit.
 pub const MAX_SYNC_TRANSLATION: f32 = 10_000.0;
+/// A received velocity component, linear (units a second) or angular
+/// (radians a second).
+pub const MAX_SYNC_VELOCITY: f32 = 10_000.0;
 /// Events other than `Sync` kept for later ticks while ticks fail. Past
 /// this the oldest are folded into the session state and dropped.
 const MAX_RETAINED_EVENTS: usize = 4 * MAX_EVENTS_PER_TICK;
@@ -156,12 +159,13 @@ pub enum NetCommand {
 }
 
 /// One Net Sync object's local position and rotation (a unit quaternion,
-/// x y z w).
+/// x y z w), and for a Dynamic body its linear and angular velocity.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SyncPose {
     pub object: String,
     pub translation: [f32; 3],
     pub rotation: [f32; 4],
+    pub velocity: Option<([f32; 3], [f32; 3])>,
 }
 
 /// What happened on the network since the last tick.
@@ -876,6 +880,17 @@ pub fn check_sync(objects: &mut [SyncPose]) -> Result<(), String> {
             return Err("a Sync rotation must be a finite, non-zero quaternion".into());
         }
         pose.rotation = [x, y, z, w].map(|value| (value / length) as f32);
+        if let Some((linear, angular)) = pose.velocity {
+            if !linear
+                .iter()
+                .chain(&angular)
+                .all(|value| value.is_finite() && value.abs() <= MAX_SYNC_VELOCITY)
+            {
+                return Err(format!(
+                    "a Sync velocity must be finite within ±{MAX_SYNC_VELOCITY}"
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -1052,6 +1067,7 @@ mod tests {
                 object: object.into(),
                 translation: [0.0; 3],
                 rotation: [0.0, 0.0, 0.0, 1.0],
+                velocity: None,
             }],
         }
     }
@@ -1146,7 +1162,20 @@ mod tests {
             object: object.into(),
             translation,
             rotation,
+            velocity: None,
         };
+        let moving = |velocity: ([f32; 3], [f32; 3])| SyncPose {
+            velocity: Some(velocity),
+            ..pose("ball", [0.0; 3], [0.0, 0.0, 0.0, 1.0])
+        };
+        check_sync(&mut [moving(([1.0, -2.0, 3.0], [0.0, 10_000.0, 0.0]))]).unwrap();
+        for velocity in [
+            ([f32::NAN, 0.0, 0.0], [0.0; 3]),
+            ([0.0; 3], [0.0, f32::INFINITY, 0.0]),
+            ([0.0, 0.0, -10_001.0], [0.0; 3]),
+        ] {
+            assert!(check_sync(&mut [moving(velocity)]).is_err(), "{velocity:?}");
+        }
         let mut good = [pose("cube", [1.0, -2.0, 3.0], [0.0, 0.0, 0.0, 2.0])];
         check_sync(&mut good).unwrap();
         assert_eq!(good[0].rotation, [0.0, 0.0, 0.0, 1.0]);

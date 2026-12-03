@@ -1,6 +1,6 @@
 //! Authored network replication data. The runtime that sends and smooths
 //! poses lives in `rot-behavior`.
-use crate::component_scene::{Component, ComponentInstance, RigidBodyType};
+use crate::component_scene::{Component, ComponentInstance};
 use crate::SceneError;
 use serde::{Deserialize, Serialize};
 
@@ -41,8 +41,8 @@ impl NetSync {
     }
 }
 
-/// One Net Sync per object, and not beside a Dynamic Rigid Body, which
-/// would fight the received pose.
+/// One Net Sync per object. Beside a Dynamic Rigid Body, the game that
+/// controls the object simulates it and every other game drives it.
 pub(crate) fn validate_net_sync(
     object_id: &str,
     components: &[ComponentInstance],
@@ -54,25 +54,9 @@ pub(crate) fn validate_net_sync(
             count += 1;
         }
     }
-    if count == 0 {
-        return Ok(());
-    }
     if count > 1 {
         return Err(SceneError::Invalid(format!(
             "object {object_id} cannot have more than one NetSync component"
-        )));
-    }
-    if components.iter().any(|component| {
-        matches!(
-            component.kind,
-            Component::RigidBody {
-                body_type: RigidBodyType::Dynamic,
-                ..
-            }
-        )
-    }) {
-        return Err(SceneError::Invalid(format!(
-            "object {object_id} cannot combine NetSync with a Dynamic RigidBody"
         )));
     }
     Ok(())
@@ -81,7 +65,7 @@ pub(crate) fn validate_net_sync(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::component_scene::{ComponentScene, ObjectNode};
+    use crate::component_scene::{ComponentScene, ObjectNode, RigidBodyType};
 
     fn part(id: &str, kind: Component) -> ComponentInstance {
         ComponentInstance {
@@ -174,7 +158,6 @@ mod tests {
         ]);
         assert!(two.validate().is_err());
         let falling = scene_with(vec![sync(NetSync::default()), body(RigidBodyType::Dynamic)]);
-        let error = falling.validate().unwrap_err().to_string();
-        assert!(error.contains("Dynamic"), "{error}");
+        falling.validate().unwrap();
     }
 }
