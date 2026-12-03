@@ -19,8 +19,13 @@ fn the_water_shader_passes_the_material_shader_contract() {
         [
             ("deep".to_owned(), ShaderParameterKind::Vec3),
             ("waves".to_owned(), ShaderParameterKind::Vec4),
-            ("shore".to_owned(), ShaderParameterKind::Vec2),
+            ("shore".to_owned(), ShaderParameterKind::Vec4),
+            ("foam".to_owned(), ShaderParameterKind::Vec3),
         ]
+    );
+    assert_eq!(
+        declared.len(),
+        crate::material_shader::MAX_SHADER_PARAMETERS
     );
     // It reads the scene's depth, so a frame with water splits its pass.
     assert!(crate::material_shader::surface_shader_reads_depth(
@@ -90,6 +95,8 @@ impl Evaluator<'_> {
                     BinaryOperator::Subtract => broadcast(&a, &b, |x, y| x - y),
                     BinaryOperator::Multiply => broadcast(&a, &b, |x, y| x * y),
                     BinaryOperator::Divide => broadcast(&a, &b, |x, y| x / y),
+                    // Booleans are 1 and 0.
+                    BinaryOperator::Greater => broadcast(&a, &b, |x, y| f32::from(x > y)),
                     other => panic!("the evaluator lacks {other:?}"),
                 }
             }
@@ -117,7 +124,26 @@ impl Evaluator<'_> {
                         let blend = broadcast(&a, &to, |x, y| y - x);
                         broadcast(&a, &broadcast(&blend, &t, |d, t| d * t), |x, y| x + y)
                     }
+                    MathFunction::SmoothStep => {
+                        let (high, x) = (b(), c());
+                        let span = broadcast(&high, &a, |h, l| h - l);
+                        let t = broadcast(&broadcast(&x, &a, |x, l| x - l), &span, |d, s| {
+                            (d / s).clamp(0.0, 1.0)
+                        });
+                        t.into_iter().map(|t| t * t * (3.0 - 2.0 * t)).collect()
+                    }
                     other => panic!("the evaluator lacks {other:?}"),
+                }
+            }
+            Expression::Select {
+                condition,
+                accept,
+                reject,
+            } => {
+                if self.value(*condition)[0] != 0.0 {
+                    self.value(*accept)
+                } else {
+                    self.value(*reject)
                 }
             }
             // The only call the contract allows here is scene_depth.
@@ -174,7 +200,7 @@ fn the_water_shader_mixes_by_depth_and_fades_its_shore() {
         shore_fade: 0.5,
         ..Water::default()
     };
-    let shore = vec![calm.clarity, calm.shore_fade];
+    let shore = vec![calm.clarity, calm.shore_fade, 0.0, 0.0];
     let colour = |depth: f32| {
         Evaluator::run_at(
             &module,
@@ -187,6 +213,7 @@ fn the_water_shader_mixes_by_depth_and_fades_its_shore() {
                 vec![1.0; 3],
                 calm.wave_parameter().to_vec(),
                 shore.clone(),
+                vec![1.0; 3],
             ],
             depth,
         )[0]
@@ -195,7 +222,14 @@ fn the_water_shader_mixes_by_depth_and_fades_its_shore() {
         Evaluator::run_at(
             &module,
             "alpha",
-            &[vec![0.8], vec![0.0; 2], vec![0.0; 3], shore.clone()],
+            &[
+                vec![0.8],
+                vec![0.0; 2],
+                vec![0.0; 3],
+                vec![0.0],
+                calm.wave_parameter().to_vec(),
+                shore.clone(),
+            ],
             depth,
         )[0]
     };
@@ -213,9 +247,123 @@ fn the_water_shader_mixes_by_depth_and_fades_its_shore() {
     assert!((alpha(0.5, &shore) - 0.8).abs() < 1e-6);
     assert!((alpha(1000.0, &shore) - 0.8).abs() < 1e-6);
     // Shore Fade 0 is a hard edge.
-    let hard = vec![2.0, 0.0];
+    let hard = vec![2.0, 0.0, 0.0, 0.0];
     assert_eq!(alpha(0.0, &hard), 0.0);
     assert!((alpha(0.001, &hard) - 0.8).abs() < 1e-6);
+}
+
+/// Runs `name` at world `x`, `z`, time 0, over ground `depth` below, for
+/// `water`: black base, white deep colour, red foam; roughness and alpha
+/// start at 0.2 and 0.8.
+fn foam_at(module: &naga::Module, name: &str, water: &Water, x: f32, z: f32, depth: f32) -> Value {
+    let shore = vec![water.clarity, water.shore_fade, water.foam, water.whitecaps];
+    let waves = water.wave_parameter().to_vec();
+    let place = [vec![0.0; 2], vec![x, 0.0, z], vec![0.0]];
+    let arguments: Vec<Value> = match name {
+        "surface" => [vec![0.0; 3]]
+            .into_iter()
+            .chain(place)
+            .chain([vec![1.0; 3], waves, shore, vec![1.0, 0.0, 0.0]])
+            .collect(),
+        "alpha" => [vec![0.8]]
+            .into_iter()
+            .chain(place)
+            .chain([waves, shore])
+            .collect(),
+        _ => [vec![0.2]]
+            .into_iter()
+            .chain(place)
+            .chain([waves, shore])
+            .collect(),
+    };
+    Evaluator::run_at(module, name, &arguments, depth)
+}
+
+/// How much of `foam_at`'s surface colour is foam: the water there is grey
+/// and the foam red.
+fn foam_share(colour: Value) -> f32 {
+    colour[0] - colour[1]
+}
+
+#[test]
+fn foam_covers_the_shore_band_and_the_tallest_crests() {
+    let module = water_module();
+    let calm = Water {
+        wave_height: 0.0,
+        clarity: 2.0,
+        shore_fade: 0.5,
+        foam: 0.4,
+        ..Water::default()
+    };
+    // At the waterline the surface is all foam: the foam colour, opaque
+    // and rough, where the edge fade alone would hide it.
+    let at = |name, water: &Water, depth| foam_at(&module, name, water, 1.3, -0.7, depth);
+    assert_eq!(at("surface", &calm, 0.0), [1.0, 0.0, 0.0]);
+    assert_eq!(at("alpha", &calm, 0.0), [1.0]);
+    assert_eq!(at("roughness", &calm, 0.0), [1.0]);
+    // Past Foam it is plain water, exactly.
+    let plain = Water {
+        foam: 0.0,
+        ..calm.clone()
+    };
+    for name in ["surface", "alpha", "roughness"] {
+        assert_eq!(at(name, &calm, 0.45), at(name, &plain, 0.45), "{name}");
+    }
+    // The band's edge moves along the shore with the lace pattern: at
+    // 0.25 deep some places foam and some do not.
+    let mut foamy = 0;
+    let mut clear = 0;
+    for step in 0..200 {
+        let x = step as f32 * 0.05;
+        let red = foam_share(foam_at(&module, "surface", &calm, x, 0.3, 0.25));
+        if red > 0.2 {
+            foamy += 1;
+        } else if red == 0.0 {
+            clear += 1;
+        }
+    }
+    assert!(
+        foamy > 20 && clear > 20,
+        "a broken edge: {foamy} foamy, {clear} clear"
+    );
+
+    // Whitecaps: none in a trough, foam on the tallest crests, none on
+    // calm water, and none at all with Whitecaps 0.
+    let rough = Water {
+        wave_height: 0.5,
+        whitecaps: 0.5,
+        ..Water::default()
+    };
+    let (mut crest, mut trough) = ((0.0, f32::MIN), (0.0, f32::MAX));
+    for step in 0..2000 {
+        let x = step as f32 * 0.01;
+        let h = rough.height_at(x, 0.0, 0.0);
+        if h > crest.1 {
+            crest = (x, h);
+        }
+        if h < trough.1 {
+            trough = (x, h);
+        }
+    }
+    let deep = 1000.0;
+    let red = |water: &Water, x| foam_share(foam_at(&module, "surface", water, x, 0.0, deep));
+    assert!(
+        red(&rough, crest.0) >= 0.5,
+        "crest at {crest:?}: {}",
+        red(&rough, crest.0)
+    );
+    assert_eq!(red(&rough, trough.0), 0.0, "trough at {trough:?}");
+    let none = Water {
+        whitecaps: 0.0,
+        ..rough.clone()
+    };
+    assert_eq!(red(&none, crest.0), 0.0);
+    let flat = Water {
+        wave_height: 0.0,
+        whitecaps: 1.0,
+        ..rough.clone()
+    };
+    assert_eq!(red(&flat, crest.0), 0.0, "calm water has no whitecaps");
 }
 
 #[test]
@@ -259,7 +407,8 @@ fn the_water_shader_draws_the_waves_height_at_evaluates() {
                         vec![time],
                         vec![1.0; 3],
                         waves.clone(),
-                        vec![water.clarity, water.shore_fade],
+                        vec![water.clarity, water.shore_fade, 0.0, 0.0],
+                        vec![1.0; 3],
                     ],
                 );
                 let h = water.height_at(x, z, time);

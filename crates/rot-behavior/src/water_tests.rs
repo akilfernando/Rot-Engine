@@ -13,6 +13,7 @@ return {
         assert(water.wave_height == 0.25 and water.direction == 30)
         assert(water.size[1] == 12 and water.size[2] == 8)
         assert(water.clarity == 2 and math.abs(water.shore_fade - 0.3) < 1e-6)
+        assert(water.foam == 0.5 and water.whitecaps == 0.25 and water.foam_color[3] == 0.5)
         assert(host.find("pond"):component("Water", "missing") == nil)
         assert(host.self:component("Water") == nil)
     end,
@@ -46,6 +47,9 @@ fn a_script_floats_an_object_on_the_waves_the_shader_draws() {
         size: [12.0, 8.0],
         wave_height: 0.25,
         direction: 30.0,
+        foam: 0.5,
+        foam_color: [1.0, 1.0, 0.5],
+        whitecaps: 0.25,
         ..Water::default()
     };
     let mut scene =
