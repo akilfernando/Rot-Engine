@@ -15,9 +15,13 @@ pub(super) struct CameraWrites {
     pub(super) enabled: BTreeMap<String, bool>,
     pub(super) fovs: BTreeMap<String, f32>,
     pub(super) switch: Option<CameraSwitch>,
+    /// Follow camera aims. They change only the chase sample, never the
+    /// scene, so they are not part of `is_empty`.
+    pub(super) looks: BTreeMap<String, super::runtime_chase_camera::LookWrite>,
 }
 
 impl CameraWrites {
+    /// Whether the writes need the draw plan or frame rebuilt.
     pub(super) fn is_empty(&self) -> bool {
         self.priorities.is_empty()
             && self.enabled.is_empty()

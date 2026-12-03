@@ -4,8 +4,12 @@ use crate::{Engine, Limits};
 use glam::Vec3;
 use rot_scene::camera_output::CameraOutput;
 use rot_scene::component_scene::{
-    CameraView, Component, ComponentInstance, ComponentScene, ObjectNode, ScriptFile,
+    CameraView, ChaseLook, Component, ComponentInstance, ComponentScene, ObjectNode, ScriptFile,
     ScriptMovement, ThirdPersonFollowView,
+};
+use rot_scene::input::{
+    ActionDefinition, ActionFrame, ActionKind, ActionValue, GamepadAxis, GamepadEvent,
+    GamepadFrame, KeyEventAccumulator, MouseAxis,
 };
 use rot_scene::timeline::TimelineCameraCut;
 use rot_scene::{BehaviorBinding, BindingTarget, ColliderRole, RigidBodyType};
@@ -13,10 +17,65 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 fn course() -> ComponentScene {
-    ComponentScene::read_json(
+    let mut scene = ComponentScene::read_json(
         &include_bytes!("../../../examples/content/chase-camera/cart-course.scene.json")[..],
     )
-    .unwrap()
+    .unwrap();
+    let id = "chase-cursor-lock".to_owned();
+    let file = ScriptFile {
+        asset_id: id.clone(),
+        path: "Assets/look.lua".into(),
+        text: include_str!("../../../examples/content/chase-camera/Assets/look.lua").into(),
+    };
+    scene
+        .bake_script_assets(BTreeMap::from([(id, file)]))
+        .unwrap();
+    scene
+}
+
+fn look(runtime: &crate::Runtime, id: &str) -> ChaseLook {
+    let samples = runtime.draw_frame().chase_camera_samples().unwrap();
+    rot_scene::chase_sample(samples, id).unwrap().look
+}
+
+fn axes(x: f64, y: f64) -> ActionFrame {
+    ActionFrame(BTreeMap::from([
+        ("look_x".into(), ActionValue::Axis1d { value: x }),
+        ("look_y".into(), ActionValue::Axis1d { value: y }),
+    ]))
+}
+
+fn script(scene: &mut ComponentScene, owner: &str, text: &str) {
+    scene.script_files.insert(
+        "probe".into(),
+        ScriptFile {
+            asset_id: "probe".into(),
+            path: "Assets/probe.lua".into(),
+            text: text.into(),
+        },
+    );
+    scene
+        .objects
+        .iter_mut()
+        .find(|object| object.id == owner)
+        .unwrap()
+        .components
+        .push(ComponentInstance {
+            id: "probe-script".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object(owner.into()),
+                    source_id: "probe".into(),
+                    enabled: true,
+                    properties: BTreeMap::new(),
+                    state_defaults: BTreeMap::new(),
+                    commands: BTreeMap::new(),
+                },
+                source_kind: None,
+                movement: ScriptMovement::Ordinary,
+            },
+        });
 }
 
 fn arm(runtime: &crate::Runtime, id: &str) -> (Vec3, Vec3, f32) {
@@ -308,6 +367,271 @@ fn chase_camera_blends_share_physics_pose_in_both_directions_and_outputs() {
         }
     }
     assert!(ordinary.is_some() && restored > ordinary);
+}
+
+fn look_actions(scene: &mut ComponentScene) {
+    for (id, mouse, gamepad) in [
+        ("look_x", MouseAxis::X, GamepadAxis::RightX),
+        ("look_y", MouseAxis::Y, GamepadAxis::RightY),
+    ] {
+        scene.actions.insert(
+            id.into(),
+            ActionDefinition {
+                label: None,
+                kind: ActionKind::Axis1d {
+                    negative: Vec::new(),
+                    positive: Vec::new(),
+                    mouse: Some(mouse),
+                    gamepad: Some(gamepad),
+                    sensitivity: 0.075,
+                },
+            },
+        );
+    }
+}
+
+fn looking_follow() -> CameraView {
+    let CameraView::ThirdPersonFollow(mut view) = follow() else {
+        unreachable!("follow")
+    };
+    view.look_yaw_action = Some("look_x".into());
+    view.look_pitch_action = Some("look_y".into());
+    CameraView::ThirdPersonFollow(view)
+}
+
+#[test]
+fn chase_camera_player_look_turns_recentres_and_the_probe_clears_the_turned_arm() {
+    let mut scene = base_scene();
+    look_actions(&mut scene);
+    let mut cart = box_object("cart", [0.0; 3], [0.5; 3], None);
+    cart.components.clear();
+    scene.objects.push(cart);
+    // Clear of the arm behind the cart, across it once the view turns right.
+    scene.objects.push(box_object(
+        "wall",
+        [-2.0, 1.25, 0.0],
+        [0.25, 2.0, 2.0],
+        None,
+    ));
+    scene
+        .objects
+        .push(camera("chase", "chase-view", looking_follow()));
+    scene.gameplay_camera = Some("chase-view".into());
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(arm(&runtime, "chase-view").2, 4.5);
+
+    // The stick turns at 120°/s: 30 ticks at 60 Hz is 60°.
+    for _ in 0..30 {
+        engine
+            .step_with_input(&mut runtime, &axes(1.0, 0.0))
+            .unwrap();
+    }
+    let (_, forward, _) = arm(&runtime, "chase-view");
+    let expected = Vec3::new(60f32.to_radians().sin(), 0.0, -60f32.to_radians().cos());
+    assert!(forward.abs_diff_eq(expected, 1e-5), "{forward:?}");
+    for _ in 0..15 {
+        engine
+            .step_with_input(&mut runtime, &axes(1.0, 0.0))
+            .unwrap();
+    }
+    assert!((look(&runtime, "chase-view").yaw_degrees - 90.0).abs() < 1e-9);
+    let (eye, forward, distance) = arm(&runtime, "chase-view");
+    assert!(forward.abs_diff_eq(Vec3::X, 1e-5), "{forward:?}");
+    // The wall face is x = -1.75; the probe keeps its radius clear of it.
+    assert!(eye.x - 0.25 >= -1.75 - 1e-4, "{eye:?}");
+    assert!(distance > 1.4 && distance < 1.5, "{distance}");
+
+    // Pitch stops at its maximum.
+    for _ in 0..60 {
+        engine
+            .step_with_input(&mut runtime, &axes(0.0, 1.0))
+            .unwrap();
+    }
+    let pitched = look(&runtime, "chase-view");
+    assert!(
+        (pitched.pitch_offset_degrees - 60.0).abs() < 1e-9,
+        "{pitched:?}"
+    );
+
+    // Two seconds without input, then the view returns at 90°/s.
+    for _ in 0..119 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let idle = look(&runtime, "chase-view");
+    assert_eq!(
+        (idle.yaw_degrees, idle.pitch_offset_degrees),
+        (pitched.yaw_degrees, pitched.pitch_offset_degrees)
+    );
+    engine.step(&mut runtime).unwrap();
+    assert!((look(&runtime, "chase-view").yaw_degrees - 88.5).abs() < 1e-9);
+    engine
+        .step_with_input(&mut runtime, &axes(0.25, 0.0))
+        .unwrap();
+    let resumed = look(&runtime, "chase-view");
+    assert!((resumed.yaw_degrees - 89.0).abs() < 1e-9, "{resumed:?}");
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(
+        look(&runtime, "chase-view").yaw_degrees,
+        resumed.yaw_degrees
+    );
+    for _ in 0..300 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let rest = look(&runtime, "chase-view");
+    assert_eq!((rest.yaw_degrees, rest.pitch_offset_degrees), (0.0, 0.0));
+    let (_, forward, distance) = arm(&runtime, "chase-view");
+    assert!(forward.abs_diff_eq(-Vec3::Z, 1e-6) && (distance - 4.5).abs() < 1e-5);
+
+    // Reset starts from rest, and a missing action stops Play naming it.
+    let runtime = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(look(&runtime, "chase-view"), ChaseLook::default());
+    scene.actions.remove("look_y");
+    let error = engine.reset_component(&scene, 0).err().unwrap().to_string();
+    assert!(
+        error.contains("look_y") && error.contains("chase-view"),
+        "{error}"
+    );
+}
+
+#[test]
+fn chase_camera_player_look_mouse_and_stick_turn_the_same_at_any_render_rate() {
+    let mut scene = course();
+    look_actions(&mut scene);
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    // `frames` render frames each deliver `per_frame` pixels and run
+    // `ticks_per_frame` fixed ticks, as a slower display catches up.
+    let mut turn = |frames: usize, ticks_per_frame: usize, per_frame: f64, stick: f32| {
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let mut input = KeyEventAccumulator::new(scene.actions.clone()).unwrap();
+        input.gamepad_frame(&GamepadFrame {
+            connected: true,
+            device_changed: false,
+            events: vec![GamepadEvent::Axis(GamepadAxis::RightX, stick)],
+        });
+        for _ in 0..frames {
+            input.mouse_motion(per_frame, 0.0);
+            for _ in 0..ticks_per_frame {
+                let frame = input.take_snapshot().into_frame();
+                engine.step_with_input(&mut runtime, &frame).unwrap();
+            }
+        }
+        look(&runtime, "chase-view").yaw_degrees
+    };
+    // 60 pixels × 0.075 × 120°/s × 1/60 s = 9°, whether the pixels arrive
+    // over six 60 Hz frames or two 20 Hz frames. The sensitivity is an f32.
+    let fast = turn(6, 1, 10.0, 0.0);
+    let slow = turn(2, 3, 30.0, 0.0);
+    assert!(
+        (fast - 9.0).abs() < 1e-5 && (slow - fast).abs() < 1e-9,
+        "{fast} {slow}"
+    );
+    // A held stick turns 2° per tick at full deflection either way.
+    let fast = turn(6, 1, 0.0, 1.0);
+    let slow = turn(2, 3, 0.0, 1.0);
+    assert!(
+        (fast - 12.0).abs() < 1e-9 && (slow - 12.0).abs() < 1e-9,
+        "{fast} {slow}"
+    );
+}
+
+#[test]
+fn chase_camera_player_look_rejected_tick_keeps_the_look() {
+    let mut scene = course();
+    script(
+        &mut scene,
+        "timeline",
+        r#"return { on_update = function(o, p, dt, host)
+            if host.frame() == 20 then error("reject this tick") end
+        end }"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    for _ in 0..19 {
+        engine
+            .step_with_input(&mut runtime, &axes(1.0, 1.0))
+            .unwrap();
+    }
+    let committed = runtime.draw_frame().chase_camera_samples().unwrap().clone();
+    let before = look(&runtime, "chase-view");
+    assert!(before.yaw_degrees > 37.0 && before.pitch_offset_degrees > 37.0);
+    engine
+        .step_with_input(&mut runtime, &axes(1.0, 1.0))
+        .expect_err("script deliberately rejects the tick");
+    assert!(std::sync::Arc::ptr_eq(
+        &committed,
+        runtime.draw_frame().chase_camera_samples().unwrap()
+    ));
+    assert_eq!(look(&runtime, "chase-view"), before);
+}
+
+#[test]
+fn chase_camera_lua_aims_and_reads_the_look() {
+    let mut scene = course();
+    scene.objects.push(camera(
+        "ordinary",
+        "ordinary-view",
+        CameraView::transform_perspective(50.0),
+    ));
+    script(
+        &mut scene,
+        "timeline",
+        r#"local chase, ordinary
+        return {
+          on_start = function(o, p, host)
+            chase = host.find("chase"):component("Camera")
+            ordinary = host.find("ordinary"):component("Camera")
+            assert(ordinary.look_yaw == nil and ordinary.look_pitch == nil)
+          end,
+          on_update = function(o, p, dt, host)
+            if host.frame() == 2 then
+              assert(chase.look_yaw == 0 and chase.look_pitch == 0)
+              chase.look_yaw = 190
+              chase.look_pitch = 80
+            elseif host.frame() == 3 then
+              assert(chase.look_yaw == -170, tostring(chase.look_yaw))
+              assert(chase.look_pitch == 60, tostring(chase.look_pitch))
+            end
+          end,
+        }"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    engine.step(&mut runtime).unwrap();
+    let aimed = look(&runtime, "chase-view");
+    assert_eq!(
+        (aimed.yaw_degrees, aimed.pitch_offset_degrees),
+        (-170.0, 60.0)
+    );
+    engine.step(&mut runtime).unwrap();
+    let (_, forward, _) = arm(&runtime, "chase-view");
+    assert!(forward.y < -0.86, "{forward:?}");
+
+    // Writes to a camera without a follow view, or of a non-finite angle, fail.
+    for (assignment, expected) in [
+        (
+            r#"host.find("ordinary"):component("Camera").look_yaw = 10"#,
+            "requires a Third Person Follow camera",
+        ),
+        (
+            r#"host.find("chase"):component("Camera").look_pitch = 0 / 0"#,
+            "finite number of degrees",
+        ),
+    ] {
+        let mut scene = course();
+        scene.objects.push(camera(
+            "ordinary",
+            "ordinary-view",
+            CameraView::transform_perspective(50.0),
+        ));
+        let text = format!("return {{ on_update = function(o, p, dt, host) {assignment} end }}");
+        script(&mut scene, "timeline", &text);
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let error = engine.step(&mut runtime).unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
 }
 
 #[test]

@@ -927,7 +927,7 @@ pub(super) fn components(
                 if reveal.is_some() {
                     script_reveal = reveal;
                 }
-                submit |= super::component_chase_camera::view_fields(ui, view, references);
+                submit |= super::component_chase_camera::view_fields(ui, view, references, actions);
             }
             Component::ReflectionProbe(value) => {
                 let (changed, edit) = component_reflection_probe::fields(

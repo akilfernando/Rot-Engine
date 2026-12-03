@@ -485,6 +485,99 @@ fn chase_camera_mcp_replaces_the_view_with_the_same_history_guards() {
 }
 
 #[test]
+fn chase_camera_player_look_speed_enter_saves_one_edit() {
+    use rot_scene::component_scene::{CameraView, ThirdPersonFollowView};
+    let follow = |speed| {
+        move |target: String| {
+            let mut view = ThirdPersonFollowView::new(target);
+            view.look_speed_degrees = speed;
+            Component::Camera {
+                view: CameraView::ThirdPersonFollow(view),
+                priority: 0,
+                output: None,
+            }
+        }
+    };
+    let mut rig = Rig::new(|scene| {
+        let target = scene.objects[1].id.clone();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "chase-look".into(),
+            enabled: true,
+            kind: follow(120.0)(target),
+        });
+    });
+    let target = rig.editor.session.scene().objects[1].id.clone();
+    let before = rig.editor.session.scene().clone();
+    for field in [Text::CameraYawAction, Text::CameraPitchAction] {
+        assert!(component_field::test_field(&rig.ctx, field).is_some());
+    }
+    rig.type_in(Text::CameraLookSpeed, "200");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    rig.assert_change(before, Text::CameraLookSpeed.plain(), |scene| {
+        assert_eq!(
+            scene.objects[0].components[0].kind,
+            follow(200.0)(target.clone())
+        )
+    });
+}
+
+#[test]
+fn chase_camera_player_look_mcp_set_then_inspect() {
+    use rot_scene::component_scene::CameraView;
+    use serde_json::json;
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("chase-look-mcp-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    let mut rig = Rig::in_dir(dir, |scene| {
+        scene.objects[0]
+            .components
+            .push(AddComponent::Camera.instance("chase-test".into()));
+    });
+    let before = rig.editor.session.scene().clone();
+    let id = &before.objects[0].id;
+    let view = json!({
+        "type":"third_person_follow","target":before.objects[1].id,"pivot_height":1.25,
+        "arm_distance":4.5,"elevation_degrees":12.0,"vertical_fov_degrees":55.0,
+        "probe_radius":0.25,"recovery_speed":3.0,"look_yaw_action":"look_x",
+        "look_pitch_action":"look_y","look_speed_degrees":200.0,"pitch_min_degrees":-20.0,
+        "pitch_max_degrees":70.0,"recentre_delay":0.0,"recentre_speed_degrees":45.0
+    });
+    let reply = rig.editor.ai_command(
+        "scene",
+        "scene_components_edit",
+        &json!({
+            "expected_session_token":"scene","expected_revision":"0","edits":[
+                {"operation":"replace","object_id":id,"component":{
+                    "id":"chase-test","enabled":true,"type":"camera","view":view
+                }}
+            ]
+        }),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let inspected = rig.editor.ai_command(
+        "scene",
+        "scene_components_inspect",
+        &json!({"object_id":id,"component_id":"chase-test"}),
+    );
+    assert_eq!(inspected["result"]["component"]["view"], view);
+    let Component::Camera {
+        view: CameraView::ThirdPersonFollow(saved),
+        ..
+    } = &rig.editor.session.scene().objects[0].components[0].kind
+    else {
+        panic!("camera view")
+    };
+    assert_eq!(saved.look_yaw_action.as_deref(), Some("look_x"));
+    assert_eq!(saved.recentre_delay, 0.0);
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+}
+
+#[test]
 fn camera_priority_enter_saves_one_signed_edit() {
     numeric(
         AddComponent::Camera.instance("camera".into()).kind,

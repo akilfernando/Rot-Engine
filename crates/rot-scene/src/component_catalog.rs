@@ -90,7 +90,16 @@ pub fn chase_camera_view_schema() -> Value {
             "elevation_degrees":numeric(-89.0, 89.0, "Angle above horizontal in degrees."),
             "vertical_fov_degrees":numeric(10.0, 120.0, "Perspective vertical field of view in degrees."),
             "probe_radius":numeric(0.001, 1000.0, "Radius of the Play collision probe in scene units."),
-            "recovery_speed":numeric(0.01, 1000.0, "Outward arm extension in scene units per second.")
+            "recovery_speed":numeric(0.01, 1000.0, "Outward arm extension in scene units per second."),
+            "look_yaw_action":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
+                "description":"Optional Player Look. ID of an Axis action that turns the view around the target; positive turns right. Omit for none. Play stops with an error when the action is missing or a Button."},
+            "look_pitch_action":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
+                "description":"Optional Axis action that raises the camera (positive looks down, as mouse and stick Y report). Omit for none."},
+            "look_speed_degrees":numeric(1.0, 720.0, "Optional, default 120. Degrees per second at axis value 1. Mouse motion is scaled by the action's sensitivity."),
+            "pitch_min_degrees":numeric(-89.0, 89.0, "Optional, default -10. Lowest look angle above horizontal."),
+            "pitch_max_degrees":numeric(-89.0, 89.0, "Optional, default 60. Highest look angle; at least pitch_min_degrees."),
+            "recentre_delay":numeric(0.0, 60.0, "Optional, default 2. Seconds without look input before the view returns behind the target; 0 never returns."),
+            "recentre_speed_degrees":numeric(1.0, 720.0, "Optional, default 90. Degrees per second while returning.")
         },
         "examples":[crate::component_scene::ThirdPersonFollowView::new("cart".into())]
     })
@@ -421,6 +430,23 @@ mod tests {
             schema["required"].as_array().unwrap().len(),
             example.as_object().unwrap().len()
         );
+        // Every Player Look field is described and optional.
+        let mut view = crate::component_scene::ThirdPersonFollowView::new("cart".into());
+        view.look_yaw_action = Some("look_x".into());
+        view.look_pitch_action = Some("look_y".into());
+        view.look_speed_degrees = 200.0;
+        view.pitch_min_degrees = -20.0;
+        view.pitch_max_degrees = 70.0;
+        view.recentre_delay = 0.0;
+        view.recentre_speed_degrees = 45.0;
+        let written = serde_json::to_value(view).unwrap();
+        let properties = schema["properties"].as_object().unwrap();
+        assert_eq!(written.as_object().unwrap().len(), properties.len());
+        assert!(written
+            .as_object()
+            .unwrap()
+            .keys()
+            .all(|key| properties.contains_key(key)));
     }
 
     // Construct every field explicitly. A new variant requires a match arm; a new

@@ -2,9 +2,35 @@
 use super::component_runtime::ComponentWorld;
 use super::physics::{CastShapeSpec, PhysicsQueryFilter};
 use crate::Runtime;
-use rot_scene::component_scene::TransformCameraPose;
+use rot_scene::component_scene::{ChaseLook, TransformCameraPose};
+use rot_scene::input::{ActionValue, ValidatedActionFrame};
 use rot_scene::{chase_sample, ChaseCameraSample, SceneDrawFrame, SceneError};
+use std::collections::BTreeMap;
 use std::sync::Arc;
+
+/// A script's aim for one follow camera, in degrees.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct LookWrite {
+    pub(super) yaw: Option<f64>,
+    pub(super) pitch: Option<f64>,
+}
+
+/// What turns the view in a committed tick: the admitted actions and the
+/// script aims.
+#[derive(Clone, Copy)]
+pub(super) struct LookInput<'a> {
+    pub(super) frame: Option<&'a ValidatedActionFrame>,
+    pub(super) writes: Option<&'a BTreeMap<String, LookWrite>>,
+}
+
+impl LookInput<'_> {
+    fn axis(&self, action: Option<&str>) -> f64 {
+        match action.and_then(|id| self.frame?.get(id)) {
+            Some(ActionValue::Axis1d { value }) => *value,
+            _ => 0.0,
+        }
+    }
+}
 
 #[cfg(test)]
 thread_local! {
@@ -22,6 +48,7 @@ impl ComponentWorld {
         draw: &mut SceneDrawFrame,
         previous: Option<&Arc<[ChaseCameraSample]>>,
         fixed_dt: f64,
+        look_input: Option<LookInput<'_>>,
     ) {
         let cameras = self.draw_plan.chase_cameras();
         if cameras.is_empty() && draw.chase_camera_samples().is_none() {
@@ -35,10 +62,31 @@ impl ComponentWorld {
                 continue;
             }
             let target = plan.target_index;
-            let Ok(arm) = plan
-                .view
-                .resolve_arm(self.world_matrices[target], self.world_rotations[target])
-            else {
+            // A new target starts from rest, like the arm.
+            let prior = previous
+                .and_then(|samples| chase_sample(samples, &plan.id))
+                .filter(|previous| previous.target_id == plan.target_id);
+            let mut look = prior.map_or_else(ChaseLook::default, |prior| prior.look);
+            // A rig without look actions only turns when a script aims it.
+            let input = look_input.filter(|input| {
+                plan.view.has_look_actions() || input.writes.is_some_and(|w| !w.is_empty())
+            });
+            if let Some(input) = input {
+                if let Some(aim) = input.writes.and_then(|writes| writes.get(plan.id.as_ref())) {
+                    look = plan.view.aim_look(look, aim.yaw, aim.pitch);
+                }
+                look = plan.view.advance_look(
+                    look,
+                    input.axis(plan.view.look_yaw_action.as_deref()),
+                    input.axis(plan.view.look_pitch_action.as_deref()),
+                    fixed_dt,
+                );
+            }
+            let Ok(arm) = plan.view.resolve_arm_looking(
+                self.world_matrices[target],
+                self.world_rotations[target],
+                look,
+            ) else {
                 continue;
             };
             let distance = if let Some(physics) = physics {
@@ -61,13 +109,9 @@ impl ComponentWorld {
                     .map_or(arm.distance, |hit| {
                         (hit.distance - (radius * 0.1).min(0.02)).clamp(0.0, arm.distance)
                     });
-                previous
-                    .and_then(|samples| chase_sample(samples, &plan.id))
-                    .filter(|previous| previous.target_id == plan.target_id)
-                    .map_or(clear, |previous| {
-                        clear
-                            .min(previous.distance + f64::from(plan.view.recovery_speed) * fixed_dt)
-                    })
+                prior.map_or(clear, |previous| {
+                    clear.min(previous.distance + f64::from(plan.view.recovery_speed) * fixed_dt)
+                })
             } else {
                 arm.distance
             };
@@ -84,6 +128,7 @@ impl ComponentWorld {
                 target_id: Arc::clone(&plan.target_id),
                 distance,
                 pose,
+                look,
             });
         }
         samples.sort_unstable_by(|a, b| a.id.cmp(&b.id));

@@ -209,6 +209,7 @@ impl Engine {
                 host_per_slot: Some(Rc::clone(&modules.host_per_slot)),
                 batch_state: None,
                 batch_slots: None,
+                chase_cameras: runtime.draw_frame.chase_camera_samples().cloned(),
             },
         );
         let mut transforms = None;

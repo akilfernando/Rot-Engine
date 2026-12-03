@@ -2,7 +2,7 @@
 mod camera;
 use crate::camera_output::{ordered_outputs, CameraOutput, CameraOutputView};
 use crate::component_scene::{
-    CameraView, Component, ComponentScene, Geometry, MeshLodLevel, ObjectHierarchy,
+    CameraView, ChaseLook, Component, ComponentScene, Geometry, MeshLodLevel, ObjectHierarchy,
     ThirdPersonFollowView, TransformCameraPose, TransformLens, TransformProjection,
 };
 use crate::foliage::{FoliageRows, Placements};
@@ -724,6 +724,8 @@ pub struct ChaseCameraSample {
     pub target_id: Arc<str>,
     pub distance: f64,
     pub pose: TransformCameraPose,
+    /// The player's look when the camera names look actions or a script aimed it.
+    pub look: ChaseLook,
 }
 
 /// Samples are sorted by camera ID before being attached to a frame.

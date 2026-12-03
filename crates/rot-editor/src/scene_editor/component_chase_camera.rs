@@ -4,6 +4,7 @@ use super::{combo_focus::ComboFocus, component_field, component_inspector};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::{CameraView, ThirdPersonFollowView};
+use rot_scene::input::{ActionKind, ActionMap};
 
 const MODE: &str = "camera-mode";
 const TARGET: &str = "chase-camera-target";
@@ -12,6 +13,7 @@ pub(super) fn view_fields(
     ui: &mut egui::Ui,
     view: &mut CameraView,
     references: &References<'_>,
+    actions: &ActionMap,
 ) -> bool {
     // Until a valid target is picked, leave the committed Camera View intact.
     let id = ui.scope_id().with("chase-camera-setup");
@@ -80,7 +82,10 @@ pub(super) fn view_fields(
 
     let fields_changed = match view {
         CameraView::Transform(_) => component_inspector::transform_camera_fields(ui, view),
-        CameraView::ThirdPersonFollow(view) => follow_fields(ui, view),
+        CameraView::ThirdPersonFollow(view) => {
+            let follow = follow_fields(ui, view);
+            look_fields(ui, view, actions) || follow
+        }
         CameraView::Orbit(view) => {
             if let rot_scene::PlayerAnchor::Fixed {
                 position: [x, y, z],
@@ -353,6 +358,151 @@ fn follow_fields(ui: &mut egui::Ui, view: &mut ThirdPersonFollowView) -> bool {
                 .on_hover_text(hint.plain());
         });
         changed |= *value != before;
+    }
+    changed
+}
+
+/// Axis actions and limits the player turns the follow view with.
+fn look_fields(ui: &mut egui::Ui, view: &mut ThirdPersonFollowView, actions: &ActionMap) -> bool {
+    ui_kit::section_title(ui, Text::CameraPlayerLook.plain());
+    let mut changed = false;
+    for (label, salt, action) in [
+        (
+            Text::CameraYawAction,
+            "camera-look-yaw-action",
+            &mut view.look_yaw_action,
+        ),
+        (
+            Text::CameraPitchAction,
+            "camera-look-pitch-action",
+            &mut view.look_pitch_action,
+        ),
+    ] {
+        changed |= look_action_field(ui, label, salt, action, actions);
+    }
+    let (min, max) = (view.pitch_min_degrees, view.pitch_max_degrees);
+    for (label, value, speed, range, suffix, hint) in [
+        (
+            Text::CameraLookSpeed,
+            &mut view.look_speed_degrees,
+            1.0,
+            ThirdPersonFollowView::LOOK_SPEED_DEGREES,
+            "°/s",
+            Text::CameraLookSpeedHint,
+        ),
+        (
+            Text::CameraPitchMin,
+            &mut view.pitch_min_degrees,
+            0.25,
+            *ThirdPersonFollowView::PITCH_LIMIT_DEGREES.start()..=max,
+            "°",
+            Text::CameraPitchLimitHint,
+        ),
+        (
+            Text::CameraPitchMax,
+            &mut view.pitch_max_degrees,
+            0.25,
+            min..=*ThirdPersonFollowView::PITCH_LIMIT_DEGREES.end(),
+            "°",
+            Text::CameraPitchLimitHint,
+        ),
+        (
+            Text::CameraRecenterDelay,
+            &mut view.recentre_delay,
+            0.05,
+            ThirdPersonFollowView::RECENTRE_DELAY,
+            " s",
+            Text::CameraRecenterDelayHint,
+        ),
+        (
+            Text::CameraRecenterSpeed,
+            &mut view.recentre_speed_degrees,
+            1.0,
+            ThirdPersonFollowView::RECENTRE_SPEED_DEGREES,
+            "°/s",
+            Text::CameraRecenterSpeedHint,
+        ),
+    ] {
+        let before = *value;
+        ui_kit::property_row_with_label(ui, label.plain(), |ui, field_label| {
+            component_field::number_with_suffix(ui, value, label, speed, range, suffix)
+                .labelled_by(field_label)
+                .on_hover_text(hint.plain());
+        });
+        changed |= *value != before;
+    }
+    changed
+}
+
+fn look_action_field(
+    ui: &mut egui::Ui,
+    label: Text,
+    salt: &str,
+    action: &mut Option<String>,
+    actions: &ActionMap,
+) -> bool {
+    let axes = || {
+        actions
+            .iter()
+            .filter(|(_, definition)| matches!(definition.kind, ActionKind::Axis1d { .. }))
+    };
+    let name = |id: &str| {
+        actions
+            .get(id)
+            .and_then(|action| action.label.clone())
+            .unwrap_or_else(|| id.to_owned())
+    };
+    let mut changed = false;
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, field_label| {
+        let focus = ComboFocus::capture(ui, salt);
+        let mut picked = false;
+        let response = egui::ComboBox::from_id_salt(salt)
+            .width(ui.available_width())
+            .wrap_mode(egui::TextWrapMode::Truncate)
+            .selected_text(
+                action
+                    .as_deref()
+                    .map_or_else(|| Text::CameraLookNone.plain().to_owned(), name),
+            )
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(action.is_none(), Text::CameraLookNone.plain())
+                    .clicked()
+                {
+                    changed = action.take().is_some();
+                    picked = true;
+                    ui.close();
+                }
+                for (id, _) in axes() {
+                    if ui
+                        .selectable_label(action.as_deref() == Some(id.as_str()), name(id))
+                        .on_hover_text(id)
+                        .clicked()
+                    {
+                        changed = action.as_deref() != Some(id.as_str());
+                        *action = Some(id.clone());
+                        picked = true;
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(field_label)
+            .on_hover_text(Text::CameraLookActionHint.plain());
+        focus.restore(ui, &response, picked);
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, response.id);
+    });
+    if changed {
+        component_field::note(ui, label);
+    }
+    if let Some(id) = action.as_deref() {
+        if !axes().any(|(axis, _)| axis == id) {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!("Axis {id:?} is unavailable."),
+            );
+        }
     }
     changed
 }

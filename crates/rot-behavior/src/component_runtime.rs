@@ -40,6 +40,7 @@ use super::net_sync::{NetSyncRuntime, NetSyncTick};
 use super::particles::{self, ParticleRuntime};
 use super::physics::{CollisionLayers, LayerOverrides, PhysicsState};
 use super::runtime_camera::{CameraPresentation, CameraReload};
+use super::runtime_chase_camera::LookInput;
 use super::spatial::{
     collider_slot, collider_slots, world_collider_transform, ComponentColliderSlot,
 };
@@ -2105,7 +2106,12 @@ impl Engine {
                 ));
             }
         }
-        world_mut.publish_chase_cameras(&mut runtime.draw_frame, previous_chase.as_ref(), 0.0);
+        world_mut.publish_chase_cameras(
+            &mut runtime.draw_frame,
+            previous_chase.as_ref(),
+            0.0,
+            None,
+        );
         if let Some(presentation) = camera_presentation {
             presentation.commit(&mut runtime.draw_frame, world_mut, None);
         }
@@ -2344,6 +2350,7 @@ impl Engine {
                 host_per_slot: Some(Rc::clone(&modules.host_per_slot)),
                 batch_state: None,
                 batch_slots: None,
+                chase_cameras: runtime.draw_frame.chase_camera_samples().cloned(),
             },
         );
         let mut replacements = Vec::new();
@@ -2573,7 +2580,12 @@ impl Engine {
             world.timeline.sync(&world.scene);
             world.visual_overrides = Arc::new(overrides);
             world.draw_plan = draw_plan;
-            world.publish_chase_cameras(&mut draw, runtime.draw_frame.chase_camera_samples(), 0.0);
+            world.publish_chase_cameras(
+                &mut draw,
+                runtime.draw_frame.chase_camera_samples(),
+                0.0,
+                None,
+            );
             if let Some(presentation) = presentation {
                 presentation.commit(&mut draw, world, switch);
             }
@@ -2765,6 +2777,18 @@ impl Engine {
             Some(prepared) => Arc::clone(&prepared.draw_plan),
             None => component_draw_plan(scene, &hierarchy, &object_indices, revision)?,
         };
+        for camera in draw_plan.chase_cameras() {
+            camera
+                .view
+                .validate_look_actions(&scene.actions, &camera.id)
+                .map_err(|error| {
+                    diag(
+                        DiagnosticCode::InvalidAuthoring,
+                        Phase::Setup,
+                        &error.to_string(),
+                    )
+                })?;
+        }
 
         let (animations, mut animator_states, animated_objects) =
             self.resolve_animators(scene, &hierarchy, &object_indices, 0..scene.objects.len())?;
@@ -3104,6 +3128,7 @@ impl Engine {
                         host_per_slot: host_per_slot.as_ref().map(Rc::clone),
                         batch_state: None,
                         batch_slots: None,
+                        chase_cameras: None,
                     },
                 )
             });
@@ -3496,7 +3521,11 @@ impl Engine {
                 }
                 world.physics = Some(physics_rc);
             }
-            world.publish_chase_cameras(&mut runtime.draw_frame, None, 0.0);
+            let look = LookInput {
+                frame: None,
+                writes: reset_writes.as_ref().map(|writes| &writes.cameras.looks),
+            };
+            world.publish_chase_cameras(&mut runtime.draw_frame, None, 0.0, Some(look));
             if let Some(presentation) = camera_presentation {
                 presentation.commit(&mut runtime.draw_frame, world, camera_switch);
             }
@@ -3615,6 +3644,10 @@ impl Engine {
                 &mut runtime.draw_frame,
                 previous_chase.as_ref(),
                 chase_dt,
+                Some(LookInput {
+                    frame: Some(&validated),
+                    writes: None,
+                }),
             );
             if let Some(presentation) = presentation {
                 presentation.commit(&mut runtime.draw_frame, world_mut, None);
@@ -3712,6 +3745,10 @@ impl Engine {
                 &mut runtime.draw_frame,
                 previous_chase.as_ref(),
                 chase_dt,
+                Some(LookInput {
+                    frame: Some(&validated),
+                    writes: None,
+                }),
             );
             if let Some(presentation) = presentation {
                 presentation.commit(&mut runtime.draw_frame, world_mut, None);
@@ -3954,6 +3991,7 @@ impl Engine {
                                 .slot_index_vec,
                         )
                     }),
+                    chase_cameras: previous_chase.clone(),
                 },
             )
         });
@@ -5056,7 +5094,15 @@ impl Engine {
         if let Some(draw) = staged_draw {
             runtime.draw_frame = draw;
         }
-        world_mut.publish_chase_cameras(&mut runtime.draw_frame, previous_chase.as_ref(), chase_dt);
+        world_mut.publish_chase_cameras(
+            &mut runtime.draw_frame,
+            previous_chase.as_ref(),
+            chase_dt,
+            Some(LookInput {
+                frame: Some(&validated),
+                writes: writes.as_ref().map(|writes| &writes.cameras.looks),
+            }),
+        );
         if let Some(presentation) = camera_presentation {
             presentation.commit(&mut runtime.draw_frame, world_mut, camera_switch);
         }

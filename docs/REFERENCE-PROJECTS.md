@@ -26,7 +26,7 @@ had none before.
 | `content/belt-crossing` | ★ `belt_crossing_sample_courier_crosses_both_conveyors_to_receiving` | Material graph: `material_shader_probe.rs` tests (`rot-render`) |
 | `content/bridge-delivery` | ★ `bridge_delivery_sample_carrier_jumps_the_missing_span_and_delivers` | Send Back with a bidirectional link: manual |
 | `content/canvas-design` | ★ `canvas_design_sample_confirm_button_says_confirmed` | Canvas editing: `component_canvas_design_tests.rs` (`rot-editor`) |
-| `content/chase-camera` | `chase_camera_course_clears_the_wall_recovers_at_fixed_rate_and_turns` (`rot-behavior`) | |
+| `content/chase-camera` | `chase_camera_course_clears_the_wall_recovers_at_fixed_rate_and_turns` (`rot-behavior`) | Player Look: `chase_camera_player_look_mouse_and_stick_turn_the_same_at_any_render_rate` (`rot-behavior`). Cursor lock and a real mouse: manual |
 | `content/guard-patrol` | ★ `guard_patrol_sample_pursues_the_visitor_and_returns_to_patrol` | Inspector: `ai_controller_name_focus_keeps_narrow_inspector_aligned` (`rot-editor`) |
 | `content/harbor-bell` | ★ `harbor_bell_sample_plays_its_cue_once_at_startup` | Score and render: `harbor_sample_has_the_same_pitch_timing_velocity_and_trailing_rest_in_all_formats` (`rot-assets`). Audible output: manual |
 | `content/joint-motor` | `joint_motor_sample_spins_its_wheel_and_shuttles_its_piston` | |
