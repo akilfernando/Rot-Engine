@@ -69,6 +69,8 @@ All former Codex lanes are open to Claude.
 | --- | --- | --- |
 | [P5B-108](briefs/P5B-108.md) | A running game adds and removes another scene's objects | in progress — Opus helper, 2026-12-04 |
 | [P5B-107](briefs/P5B-107.md) | Depth of field and auto exposure | in progress — Opus helper, 2026-12-04 |
+| [P5B-109](briefs/P5B-109.md) | Two-bone IK: a hand or foot reaches a target | in progress — helper, 2026-12-04 |
+| [P5B-110](briefs/P5B-110.md) | Material instances that follow a parent material | in progress — helper, 2026-12-04 |
 
 - **Phase 6 — High end and reach.**
 
