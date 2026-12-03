@@ -365,8 +365,12 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
 - In `creation_export_inspect.build`, `output_format` is `folder` or
   `linux_archive`. Archive builds report `state: "compressing"` while the
   worker is compressing the staged game. After publication, `archive_bytes`
-  reports the final compressed byte count as a decimal string. Choose the
-  output format and start publication in the editor's Build dialog.
+  reports the final compressed byte count as a decimal string. A published
+  build also reports `development` (whether it is a Development Build),
+  `files`, `bytes` (the total, a decimal string) and `largest`, the five
+  largest files as `{path, bytes}` with decimal-string bytes. Choose the
+  output format and Development Build and start publication in the editor's
+  Build dialog.
 - For a v23 Linux player, read `project_startup.player_window` for the
   effective `title`, windowed logical `initial_size` (`width`, `height`),
   and `mode` (`windowed` or `borderless_fullscreen`). The corresponding

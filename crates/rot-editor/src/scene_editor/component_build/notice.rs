@@ -3,6 +3,7 @@
 //! button to open it. Unreal's packaging notification and Unity's build
 //! progress are the reference.
 use super::{BuildOutcome, BuildUi};
+use crate::build_size::size;
 use crate::{
     editor_theme,
     strings::{tr, Text},
@@ -21,6 +22,8 @@ const CANCELLED_FOR: Duration = Duration::from_secs(4);
 const CARD_WIDTH: f32 = 360.0;
 /// Characters of the destination path shown before it is shortened.
 const PATH_CHARS: usize = 52;
+/// Characters of a largest file's path shown before it is shortened.
+const LARGEST_PATH_CHARS: usize = 40;
 
 /// The step a running build is on, shared with the worker as a `u8`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,6 +194,7 @@ impl BuildUi {
                                 .selectable(false),
                             )
                             .on_hover_text(&full);
+                            self.show_size_report(ui);
                             ui.add_space(SPACE_S);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                                 let label = if *archive {
@@ -219,6 +223,57 @@ impl BuildUi {
         open.then(|| self.open_destination().err())
             .flatten()
             .map(|error| error.plain().to_owned())
+    }
+}
+
+impl BuildUi {
+    /// The finished build's size: a Development Build marker, the file count
+    /// and total, then the largest files with their sizes.
+    fn show_size_report(&self, ui: &mut egui::Ui) {
+        let secondary = editor_theme::colors(ui).secondary;
+        let mut summary = Vec::new();
+        if self.built_development {
+            summary.push(Text::BuildDevelopment.plain().to_owned());
+        }
+        if let Some(report) = &self.size_report {
+            summary.push(
+                Text::BuildSizeSummary
+                    .plain()
+                    .replace("{files}", &report.files.to_string())
+                    .replace("{size}", &size(report.bytes)),
+            );
+        }
+        if summary.is_empty() {
+            return;
+        }
+        ui.label(egui::RichText::new(summary.join(" · ")).size(TEXT_SMALL));
+        let Some(report) = &self.size_report else {
+            return;
+        };
+        egui::Grid::new("build_largest_files")
+            .num_columns(2)
+            .spacing([SPACE_S, 0.0])
+            .show(ui, |ui| {
+                for (path, bytes) in &report.largest {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(size(*bytes))
+                                .size(TEXT_SMALL)
+                                .color(secondary),
+                        );
+                    });
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(middle_truncate(path, LARGEST_PATH_CHARS))
+                                .size(TEXT_SMALL)
+                                .color(secondary),
+                        )
+                        .selectable(false),
+                    )
+                    .on_hover_text(path);
+                    ui.end_row();
+                }
+            });
     }
 }
 
@@ -410,6 +465,68 @@ mod tests {
         assert!(shown.contains(&path), "{shown:?}");
         assert!(shown.iter().any(|label| label == "Build finished in 3 s"));
         assert!(!shown.iter().any(|label| label == Text::BuildCancel.plain()));
+    }
+
+    #[test]
+    fn the_card_and_inspect_report_a_development_build_and_its_size() {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().canonicalize().unwrap().join("Game Build");
+        std::fs::create_dir_all(output.join("assets")).unwrap();
+        std::fs::write(output.join("application"), vec![0; 1_000]).unwrap();
+        std::fs::write(output.join("assets/level.rotmesh"), vec![0; 200]).unwrap();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut build = BuildUi {
+            development: true,
+            ..Default::default()
+        };
+        let sender = running(&mut build);
+        build.built_development = build.development;
+        sender
+            .send(Ok(BuildArtifact::Folder(FolderArtifact {
+                path: output.clone(),
+                directory: super::super::host_build::open_directory(&output).unwrap(),
+            })))
+            .unwrap();
+        build.poll();
+        let inspected = build.inspect();
+        assert_eq!(inspected["development"], true);
+        assert_eq!(inspected["files"], 2);
+        assert_eq!(inspected["bytes"], "1200");
+        assert_eq!(
+            inspected["largest"],
+            serde_json::json!([
+                {"path": "application", "bytes": "1000"},
+                {"path": "assets/level.rotmesh", "bytes": "200"},
+            ])
+        );
+        let shown = labels(&ctx, &mut build);
+        assert!(
+            shown
+                .iter()
+                .any(|label| label == "Development Build · 2 files · 1.2 KB"),
+            "{shown:?}"
+        );
+        for expected in ["1.0 KB", "application", "200 B", "assets/level.rotmesh"] {
+            assert!(shown.iter().any(|label| label == expected), "{shown:?}");
+        }
+
+        // A normal build says nothing about development.
+        let mut normal = BuildUi::default();
+        let sender = running(&mut normal);
+        sender
+            .send(Ok(BuildArtifact::Folder(FolderArtifact {
+                path: output.clone(),
+                directory: super::super::host_build::open_directory(&output).unwrap(),
+            })))
+            .unwrap();
+        normal.poll();
+        assert_eq!(normal.inspect()["development"], false);
+        let shown = labels(&ctx, &mut normal);
+        assert!(
+            shown.iter().any(|label| label == "2 files · 1.2 KB"),
+            "{shown:?}"
+        );
     }
 
     #[test]

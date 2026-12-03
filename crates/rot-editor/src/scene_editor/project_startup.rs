@@ -47,6 +47,41 @@ struct Settings {
     physics: PhysicsSettings,
     #[serde(default, skip_serializing_if = "no_physics_generations")]
     physics_generation_high_water: [u32; LAYER_COUNT],
+    #[serde(default, skip_serializing_if = "BuildPreferences::is_default")]
+    build: BuildPreferences,
+}
+
+/// What the Build dialog remembers for the project: the output format and
+/// the Development Build tick. The destination is not remembered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BuildPreferences {
+    #[serde(default, skip_serializing_if = "BuildFormat::is_folder")]
+    pub(crate) format: BuildFormat,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) development: bool,
+}
+
+impl BuildPreferences {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The remembered output format. A Linux archive remembered on a platform
+/// without archives opens as a folder.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BuildFormat {
+    #[default]
+    Folder,
+    LinuxArchive,
+}
+
+impl BuildFormat {
+    fn is_folder(&self) -> bool {
+        *self == Self::Folder
+    }
 }
 
 fn no_physics_generations(generations: &[u32; LAYER_COUNT]) -> bool {
@@ -1378,6 +1413,7 @@ impl Observation {
             audio: self.settings_value()?.audio,
             physics: self.settings_value()?.physics,
             physics_generation_high_water: self.settings_value()?.physics_generation_high_water,
+            build: self.settings_value()?.build,
         })
         .map_err(error)?;
         self.with_lock(|| {
@@ -1463,6 +1499,7 @@ impl Observation {
                         physics_generation_high_water: self
                             .settings_value()?
                             .physics_generation_high_water,
+                        build: self.settings_value()?.build,
                     })
                     .map_err(error)?;
                     self.publish(&bytes, || {
@@ -1832,6 +1869,22 @@ impl Observation {
             })
     }
 
+    pub(super) fn build_preferences(&self) -> Result<BuildPreferences, String> {
+        Ok(self.settings_value()?.build)
+    }
+
+    /// Remember the Build dialog's choices, keeping every other setting.
+    pub(super) fn set_build_preferences(&self, build: BuildPreferences) -> Result<(), String> {
+        self.with_lock(|| {
+            let mut settings = self.settings_value()?;
+            if settings.build == build {
+                return Ok(());
+            }
+            settings.build = build;
+            self.publish_settings(&settings)
+        })
+    }
+
     pub(super) fn set_player_window(&self, player: PlayerWindow) -> Result<(), String> {
         player.validate_project()?;
         let before = self.raw_player_window()?;
@@ -1871,6 +1924,7 @@ impl Observation {
             || !settings.audio.is_default()
             || !settings.physics.is_default()
             || !no_physics_generations(&settings.physics_generation_high_water)
+            || !settings.build.is_default()
         {
             let bytes = serde_json::to_vec(settings).map_err(error)?;
             self.publish(&bytes, || self.verify_settings())
@@ -1890,6 +1944,7 @@ impl Observation {
                 audio,
                 physics,
                 physics_generation_high_water,
+                build,
                 ..
             } = self.settings_value().unwrap_or_default();
             self.publish_settings(&Settings {
@@ -1898,6 +1953,7 @@ impl Observation {
                 audio,
                 physics,
                 physics_generation_high_water,
+                build,
                 ..Default::default()
             })
         })
@@ -2343,6 +2399,73 @@ mod tests {
             saved,
             serde_json::json!({"player":{"title":"Older Project"}})
         );
+    }
+
+    #[test]
+    fn build_preferences_round_trip_and_an_older_file_resaves_to_its_bytes() {
+        let project = tempfile::tempdir().unwrap();
+        let older = br#"{"player":{"title":"Older Project"},"input":{"gamepad_dead_zone":0.3}}"#;
+        std::fs::write(project.path().join(SETTINGS), older).unwrap();
+        let directory = ProjectDirectory::capture(project.path()).unwrap();
+        let first = directory.observe().unwrap();
+        assert_eq!(
+            first.build_preferences().unwrap(),
+            BuildPreferences::default()
+        );
+        first
+            .set_build_preferences(BuildPreferences::default())
+            .unwrap();
+        assert_eq!(std::fs::read(project.path().join(SETTINGS)).unwrap(), older);
+
+        let remembered = BuildPreferences {
+            format: BuildFormat::LinuxArchive,
+            development: true,
+        };
+        first.set_build_preferences(remembered).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(project.path().join(SETTINGS)).unwrap()).unwrap();
+        assert_eq!(
+            saved["build"],
+            serde_json::json!({"format":"linux_archive","development":true})
+        );
+        let reopened = directory.observe().unwrap();
+        assert_eq!(reopened.build_preferences().unwrap(), remembered);
+        assert_eq!(
+            reopened.player_window().unwrap().title.as_deref(),
+            Some("Older Project")
+        );
+        reopened.reset().unwrap();
+        let after_reset = directory.observe().unwrap();
+        assert_eq!(after_reset.build_preferences().unwrap(), remembered);
+        let only_development = BuildPreferences {
+            development: true,
+            ..Default::default()
+        };
+        after_reset.set_build_preferences(only_development).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(project.path().join(SETTINGS)).unwrap()).unwrap();
+        assert_eq!(saved["build"], serde_json::json!({"development":true}));
+        directory
+            .observe()
+            .unwrap()
+            .set_build_preferences(BuildPreferences::default())
+            .unwrap();
+        assert_eq!(std::fs::read(project.path().join(SETTINGS)).unwrap(), older);
+
+        let fresh = tempfile::tempdir().unwrap();
+        let directory = ProjectDirectory::capture(fresh.path()).unwrap();
+        directory
+            .observe()
+            .unwrap()
+            .set_build_preferences(only_development)
+            .unwrap();
+        assert!(fresh.path().join(SETTINGS).is_file());
+        directory
+            .observe()
+            .unwrap()
+            .set_build_preferences(BuildPreferences::default())
+            .unwrap();
+        assert!(!fresh.path().join(SETTINGS).exists());
     }
 
     #[test]
