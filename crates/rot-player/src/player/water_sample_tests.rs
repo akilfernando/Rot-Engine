@@ -118,8 +118,11 @@ fn terrain_sample_crate_floats_on_the_pond() {
     );
     assert!(
         highest - lowest > water.wave_height * 0.3,
-        "it bobs on the waves rather than resting on the ground: {lowest}..{highest}"
+        "it bobs on the waves: {lowest}..{highest}"
     );
+    // The pond is 0.35 deep over a bed at y 0; resting on the bed would
+    // put the 0.4 crate's centre at 0.2.
+    assert!(lowest > 0.23, "it never settles on the bed: {lowest}");
     let end = runtime.app().object_translation("crate").unwrap();
     let drift = ((end[0] + 20.0).abs()).max((end[2] - 20.0).abs());
     assert!(drift < 7.0, "still over the pond: {end:?}");
