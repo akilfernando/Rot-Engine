@@ -192,6 +192,9 @@ struct PhysicsBodySlot {
     component_id: String,
     body_type: RigidBodyType,
     handle: RigidBodyHandle,
+    /// A Dynamic body another game controls: kinematic here, following the
+    /// poses it receives. See `physics_net.rs`.
+    driven: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -292,6 +295,8 @@ pub(crate) struct PhysicsState {
     pending_events: Vec<PhysicsContactEvent>,
     collect_events: bool,
     has_simulation: bool,
+    /// Bodies with `driven` set.
+    driven_count: usize,
 }
 
 impl Clone for PhysicsState {
@@ -337,6 +342,7 @@ impl Clone for PhysicsState {
             pending_events: self.pending_events.clone(),
             collect_events: self.collect_events,
             has_simulation: self.has_simulation,
+            driven_count: self.driven_count,
         }
     }
 }
@@ -697,6 +703,7 @@ impl PhysicsState {
                 component_id: authored.component_id.clone(),
                 body_type: authored.body_type,
                 handle,
+                driven: false,
             });
         }
 
@@ -958,6 +965,7 @@ impl PhysicsState {
             pending_events: Vec::new(),
             collect_events,
             has_simulation,
+            driven_count: 0,
         }))
     }
 
@@ -1450,6 +1458,7 @@ impl PhysicsState {
                     slot.is_sliding = prev.cc_slots[prev_idx].is_sliding;
                 }
             }
+            next.adopt_driven(prev);
             next.pending_events = prev.pending_events.clone();
             next.retain_allowed_events(scene, layers);
         }
@@ -1498,6 +1507,9 @@ impl PhysicsState {
                 if let Some(body) = self.world.bodies.get_mut(slot.handle) {
                     match slot.body_type {
                         RigidBodyType::Kinematic => body.set_next_kinematic_position(pose),
+                        RigidBodyType::Dynamic if slot.driven => {
+                            body.set_next_kinematic_position(pose);
+                        }
                         RigidBodyType::Dynamic | RigidBodyType::Static => {
                             body.set_position(pose, true);
                         }
@@ -1646,12 +1658,23 @@ impl PhysicsState {
         self.apply_joint_motor_writes(&carried);
     }
 
-    pub(super) fn apply_lua_writes(&mut self, writes: &BTreeMap<String, RigidBodyWrite>) {
+    /// Applies scripts' body writes. Writes to a body another game controls
+    /// are dropped; returns those bodies' owner indices.
+    pub(super) fn apply_lua_writes(
+        &mut self,
+        writes: &BTreeMap<String, RigidBodyWrite>,
+    ) -> Vec<usize> {
+        let mut ignored = Vec::new();
         for (component_id, write) in writes {
             let Some(&slot_idx) = self.component_to_body.get(component_id) else {
                 continue;
             };
-            let handle = self.body_slots[slot_idx].handle;
+            let slot = &self.body_slots[slot_idx];
+            if slot.driven {
+                ignored.push(slot.owner_index);
+                continue;
+            }
+            let handle = slot.handle;
             let Some(body) = self.world.bodies.get_mut(handle) else {
                 continue;
             };
@@ -1684,6 +1707,7 @@ impl PhysicsState {
                 body.apply_impulse(Vector::new(j[0], j[1], j[2]), true);
             }
         }
+        ignored
     }
 
     fn debug_shape(&self, scene: &ComponentScene, handle: ColliderHandle) -> Option<DebugShape> {
@@ -2003,7 +2027,7 @@ impl PhysicsState {
         let mut clone_fn = Some(clone_committed);
         let mut changed = false;
         for slot in &self.body_slots {
-            if slot.body_type != RigidBodyType::Dynamic {
+            if slot.body_type != RigidBodyType::Dynamic || slot.driven {
                 continue;
             }
             let Some(body) = self.world.bodies.get(slot.handle) else {
@@ -2142,6 +2166,9 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
     }
     joint
 }
+
+#[path = "physics_net.rs"]
+mod net;
 
 #[cfg(test)]
 #[path = "physics_mesh_tests.rs"]
