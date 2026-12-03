@@ -1260,6 +1260,8 @@ editor_text! {
     WaterWaveLength => "Wave Length",
     WaterWaveSpeed => "Wave Speed",
     WaterDirection => "Direction",
+    WaterBuoyancy => "Buoyancy",
+    WaterDrag => "Drag",
     WaterSurfaceHdrOnly => "Waves show with the Surface HDR display. Legacy SDR draws flat water.",
     NetSendRate => "Send Rate",
     NetInterpolate => "Interpolate",

@@ -105,7 +105,12 @@ impl AddComponent {
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
                 Self::Tilemap => Component::Tilemap(Default::default()),
-                Self::Water => Component::Water(Default::default()),
+                // Added by hand, water floats bodies; data that leaves
+                // Buoyancy out keeps 0.
+                Self::Water => Component::Water(rot_scene::water::Water {
+                    buoyancy: 1.0,
+                    ..Default::default()
+                }),
                 Self::UiCanvas => Component::UiCanvas(Default::default()),
                 Self::UiRect => Component::UiRect(Default::default()),
                 Self::UiText => Component::UiText(Default::default()),

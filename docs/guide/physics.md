@@ -16,6 +16,9 @@ Use the **Basic 3D** project from [Getting started](getting-started.md).
 The Collider gives an object its collision shape. The Rigid Body
 determines how it moves. A solid floor can use a Collider by itself.
 
+To make a body float, put it over a Water surface with **Buoyancy**
+above 0; see [Add water](look.md#add-water).
+
 ## Constrain a body
 
 1. On the cube with a **Dynamic** Rigid Body, choose **Add Component →
