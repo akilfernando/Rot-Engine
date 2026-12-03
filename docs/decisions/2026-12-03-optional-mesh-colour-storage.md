@@ -13,7 +13,7 @@ Renderer metrics now report three separate mesh numbers: `asset_source_mesh_byte
 ## Measured bytes
 
 - Probe fixture in `geometry_probe.rs`: a 100-vertex coloured UV mesh and a 60-vertex uncoloured mesh. Source 5,464 bytes, GPU 5,944. The 480-byte difference is 60 × 8. Replacing the uncoloured mesh with an otherwise identical coloured one gives source = GPU = 5,932, and 1,932 retired bytes until completion.
-- Shipped examples: 11,541 glTF vertices, 9,476 of them uncoloured, so the padding costs 75,808 bytes (74 KiB) across all example assets.
+- Shipped examples: 11,541 glTF vertices, 9,476 of them uncoloured, so the padding costs 75,808 bytes (74 KiB) across all example assets. Counted from the glTF POSITION accessors and COLOR_0 presence, before import. For context, the [memory baseline](../PARITY-PLAN.md#memory-figures) records a 314.7 MiB cold peak RSS for the built Basic 3D template.
 - Worst case: a closure of position/normal-only geometry at the 256 MiB source cap uses up to a third more vertex memory on the GPU, about 341 MiB, and up to twice that while a full replacement retires.
 
 ## Candidate design, not prototyped
