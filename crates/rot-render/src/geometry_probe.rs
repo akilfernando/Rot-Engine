@@ -2,6 +2,7 @@
 use super::*;
 
 pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
+    verify_mesh_memory_accounting(device, queue);
     let plain = Arc::new(mesh(
         false,
         rot_assets::MAX_VERTICES,
@@ -63,6 +64,112 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
         budget
     );
     verify_case(device, queue, "exact-mixed", mixed);
+}
+
+/// Source, live GPU and retired-generation mesh bytes are reported apart.
+/// An uncoloured vertex is admitted at 24 bytes and stored at 32.
+fn verify_mesh_memory_accounting(device: &wgpu::Device, queue: &wgpu::Queue) {
+    let coloured = |mut mesh: rot_assets::Mesh| {
+        mesh.colors = Some(vec![[u16::MAX, 0, 0, u16::MAX]; mesh.vertices.len()]);
+        rot_assets::validate_mesh(&mesh).unwrap();
+        Arc::new(mesh)
+    };
+    // Painted: 100 vertices with UVs and colours. Plain: 60 vertices, neither.
+    let painted = coloured(mesh(true, 100, 3));
+    let plain = Arc::new(mesh(false, 60, 3));
+    let plain_painted = coloured(mesh(false, 60, 3));
+    assert_eq!(painted.payload_bytes(), 100 * (24 + 8 + 8) + 12);
+    assert_eq!(plain.payload_bytes(), 60 * 24 + 12);
+    assert_eq!(plain_painted.payload_bytes(), 60 * (24 + 8) + 12);
+    let group = |key: &str, mesh: &Arc<rot_assets::Mesh>| DrawGroup {
+        alpha_mode: rot_scene::AlphaMode::Opaque,
+        double_sided: false,
+        key: Some(key.to_owned()),
+        primitive: None,
+        binding: BindingKey::default(),
+        texture: None,
+        roughness: None,
+        metallic: None,
+        normal: None,
+        emissive: None,
+        occlusion: None,
+        layers: Default::default(),
+        lod_bounds: None,
+        occluder_hint: Default::default(),
+        mesh: Some(mesh.clone()),
+        instances: Vec::new(),
+        range: 0..0,
+        visible_range: 0..0,
+    };
+    let context = egui::Context::default();
+    let mut r = Resources::new(device, queue, COLOR, 1);
+    let bytes = |r: &Resources| {
+        let metrics = r.metrics[ViewKey::Scene.index()].lock().unwrap();
+        (
+            metrics.asset_source_mesh_bytes,
+            metrics.asset_live_mesh_bytes,
+            metrics.asset_retired_mesh_bytes,
+        )
+    };
+    let replace = |r: &mut Resources, groups: &[DrawGroup]| {
+        let r = &mut **r;
+        let plan = r.assets.plan_mesh(&r.meshes, groups);
+        assert!(plan.changed(&r.meshes));
+        if !r.meshes.is_empty() {
+            r.assets.begin(&r.meshes, &r.materials, &context);
+        }
+        let uploaded = plan.apply(device, &mut r.meshes);
+        r.asset_metrics();
+        uploaded
+    };
+
+    // Mixed scene: the plain mesh costs 60 * 8 white-colour bytes more on the
+    // GPU than its admitted source; the painted mesh costs the same.
+    let mixed = [group("painted", &painted), group("plain", &plain)];
+    let (uploads, upload_bytes) = replace(&mut r, &mixed);
+    assert_eq!(uploads, 2);
+    assert_eq!(bytes(&r), (4012 + 1452, 4012 + 1932, 0));
+    assert_eq!(upload_bytes, 4012 + 1932);
+    for gpu in r.meshes.values() {
+        let actual = gpu.vertices.size()
+            + gpu.uvs.as_ref().map_or(0, wgpu::Buffer::size)
+            + gpu.tangents.as_ref().map_or(0, wgpu::Buffer::size)
+            + gpu.skin.as_ref().map_or(0, wgpu::Buffer::size)
+            + gpu.indices.size();
+        assert_eq!(gpu.bytes, actual, "live bytes are actual buffer sizes");
+    }
+    assert_eq!(
+        r.meshes["plain"].bytes - r.meshes["plain"].source_bytes,
+        60 * 8
+    );
+
+    // Live replacement: the plain mesh becomes an otherwise identical
+    // coloured mesh. Only the replaced buffers are held by the retired
+    // generation; the unchanged painted mesh is shared and counted once.
+    queue.submit(std::iter::empty());
+    let replaced = [group("painted", &painted), group("plain", &plain_painted)];
+    assert_eq!(replace(&mut r, &replaced), (1, 1932));
+    assert!(r.assets.pending());
+    assert_eq!(bytes(&r), (4012 + 1932, 4012 + 1932, 1932));
+    assert_eq!(
+        r.meshes["plain"].bytes, r.meshes["plain"].source_bytes,
+        "a coloured mesh is stored at its admitted size"
+    );
+
+    // Genuine queue completion releases the retired generation.
+    assert!(r.arm_assets(queue, &context).unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert!(!r.assets.reap());
+    r.asset_metrics();
+    assert_eq!(bytes(&r), (4012 + 1932, 4012 + 1932, 0));
+
+    // Removing a mesh retires its buffers in full.
+    queue.submit(std::iter::empty());
+    replace(&mut r, &replaced[..1]);
+    assert_eq!(bytes(&r), (4012, 4012, 1932));
+    eprintln!(
+        "Mesh memory accounting: mixed source=5464 gpu=5944; replacement retired=1932 exclusive"
+    );
 }
 
 fn mesh(uv: bool, vertices: usize, indices: usize) -> rot_assets::Mesh {
