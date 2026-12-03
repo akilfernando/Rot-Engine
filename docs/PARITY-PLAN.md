@@ -70,7 +70,7 @@ small projects need. **4** parity for the common jobs.
 | Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats, collider outlines in edit and Play, pickable speaker icons with range guides | None found by the 2026-12-02 check; due a review | 5A |
 | Game view and Play | 2 | Camera preview, aspect ratios, Maximize on Play, live edits, saved Play Checks, docked Script Debugger. The Canopy replay reaches the Level 1 flag | None found by the 2026-12-02 check; due a review | 5A |
 | Assets and import | 2 | Files-first assets, stable IDs, Linux reimport, OBJ, glTF and GLB with hierarchy, lights, cameras, clips, skins, vertex colors and Unlit materials, standalone PNG, WAV, OGG, MP3 and FLAC. Sidecars store sound load type, texture role and mesh normal policy | FBX, morph targets, a second UV set, and import controls for texture size and mipmaps | 5A, 5B |
-| Prefabs | 2 | Prefab Mode edits assemblies in isolation. Linked instances, apply and revert for transform, tint and material, per-instance tags and script values, unpack, spawning a prefab subtree from Lua | Nested prefabs, variants, overrides for every property | 5B |
+| Prefabs | 2 | Prefab Mode edits assemblies in isolation and can place one prefab inside another, which stays linked through scenes, builds and spawns. Linked instances, apply and revert for transform, tint and material, per-instance tags and script values, unpack, spawning a prefab subtree from Lua | Prefab variants, overrides for every property, scene overrides on an inner prefab | 5B |
 | Materials | 2 | Metallic-roughness PBR with six maps, emission above white, Unlit shading, alpha modes, double-sided, tiling, material files | Material instances, a preview in the material editor, and the remaining glTF material extensions | 5B |
 | Shaders | 2 | *Job: give a surface a custom moving or textured look without leaving the editor.* Author moving base colors in a typed Material Graph that can sample two textures by channel with scrolled coordinates and drive emission, roughness, metallic and opacity, with maths nodes (sine, smoothstep, clamp, power) and world position, or use WGSL for screen color, base color, emission, roughness, metallic and shading normals. Material functions can read every material map, animate with Play time expose four named parameters and read two textures of their own. Native and MCP edits share Undo and ship in standalone builds. Samples: Belt Crossing, `examples/content/material-shader`. Rated 2 by the user on 2026-12-03 on the agent's recommendation, from tests and GPU probes | A normal output, noise and subgraphs in the graph, and per-camera shader settings. **Not verified:** a graph wired by hand, a real AI client on the graph tools, a graph material in a built game | 5B |
 | Lighting and shadows | 2 | One sun with four shadow cascades, up to 1,024 point and spot lights, a 16-tile local shadow atlas, procedural or HDRI sky with image-based lighting and local specular probes baked from scene geometry | Diffuse light probes and baked lightmaps, area lights, soft shadow options | 5B |
@@ -164,7 +164,7 @@ each, two to four at a time, one per area. An area gets no second
 package until the queue has been through once.
 
 1. Root motion.
-2. Nested prefabs and prefab variants.
+2. Nested prefabs and prefab variants. Nesting landed in `P5B-104`; variants wait for a later pass.
 3. Decals.
 4. Depth of field and auto exposure.
 5. Two-bone IK for feet and hands.
