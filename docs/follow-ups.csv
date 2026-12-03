@@ -39,7 +39,7 @@ Game UI,flaw,Toggle `set_on` ignores the toggle group,,small,open
 Game UI,left out,"Input Field: a movable caret, selection, copy and paste, IME, multi-line, masking",P5B-36,package,open
 Game UI,flaw,Gamepad buttons reach gameplay while an Input Field has focus,P5B-36,small,open
 Game UI,not verified,The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own,P5B-36,small,open
-Game UI,left out,"Drag to scroll, a draggable bar and scroll position from Lua",P5B-101,package,planned
+Game UI,left out,"Drag to scroll, a draggable bar and scroll position from Lua",P5B-101,package,done
 Game UI,left out,Scroll inertia and overscroll,,small,open
 Game UI,flaw,Under 6 units of trailing padding the scroll bar overlays the children's edge,,small,open
 Game UI,not verified,The scroll wheel was tested with injected events only,,user,open
@@ -125,3 +125,8 @@ Profiling and debugging,not verified,The Profiler's mesh memory hover breakdown 
 Animation,flaw,Editor Play decodes the catalog's clips on every Play start,R-CLIPS,small,open
 Animation,flaw,Decoded clips take about 1.8 times their file size; no total clip cap exists,R-CLIPS,package,open
 Animation,not verified,Clip memory was measured with synthetic 16-clip packages on a busy machine,R-CLIPS,small,open
+Game UI,not verified,A list drag and thumb hover have never been seen on screen: the editor routes Game UI pointer input only to a focused window,P5B-101,user,open
+Game UI,not verified,The editor path for a player's scroll (`UiInput::Scrolled`) has no test of its own,P5B-101,small,open
+Game UI,flaw,A Layout edit during Play does not clear a stale scroll position,P5B-101,small,open
+Game UI,flaw,"A list with only text and no controls gets no Game UI input, so it cannot be dragged",P5B-101,small,open
+Game UI,left out,An `on_scrolled` script callback (only the `ui_scrolled` event exists),P5B-101,small,open
