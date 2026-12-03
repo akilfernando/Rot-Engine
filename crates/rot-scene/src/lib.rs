@@ -236,9 +236,13 @@ pub struct OpaqueMaterial {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub occlusion_texture: Option<String>,
     /// Up to three ground textures a terrain paints over its Base Color
-    /// map, which is layer 0. They share the material's tiling.
+    /// map, which is layer 0.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub terrain_layers: Vec<String>,
+    /// Entry *i* multiplies the material's Tiling for terrain layer *i* + 1;
+    /// missing entries are 1. Omitted when every value is 1.
+    #[serde(skip_serializing_if = "is_identity_layer_tiling")]
+    pub terrain_layer_tiling: Vec<f32>,
     /// The surface shader's own textures: the first is `texture_a`, the
     /// second `texture_b`. They use the terrain layers' bindings, so a
     /// material has one or the other.
@@ -269,6 +273,8 @@ pub struct OpaqueMaterial {
 pub const MAX_EMISSION_INTENSITY: f32 = 1000.0;
 /// Ground textures a terrain paints besides its Base Color map.
 pub const MAX_TERRAIN_LAYERS: usize = 3;
+/// Range of one terrain layer's tiling multiplier.
+pub const TERRAIN_LAYER_TILING_RANGE: std::ops::RangeInclusive<f32> = 0.05..=64.0;
 /// Textures a surface shader reads by its own names.
 pub const MAX_SHADER_TEXTURES: usize = 2;
 /// The functions a surface shader calls to read them, in slot order.
@@ -308,6 +314,7 @@ impl Default for OpaqueMaterial {
             emissive_texture: None,
             occlusion_texture: None,
             terrain_layers: Vec::new(),
+            terrain_layer_tiling: Vec::new(),
             shader_textures: Vec::new(),
             uv_tiling: identity_uv_tiling(),
             uv_offset: [0.0; 2],
@@ -343,6 +350,10 @@ fn is_identity_uv_tiling(value: &[f32; 2]) -> bool {
 
 fn is_zero_uv_offset(value: &[f32; 2]) -> bool {
     *value == [0.0; 2]
+}
+
+fn is_identity_layer_tiling(value: &[f32]) -> bool {
+    value.iter().all(|scale| *scale == 1.0)
 }
 
 impl OpaqueMaterial {
@@ -440,6 +451,24 @@ impl OpaqueMaterial {
                 "a material has at most {MAX_TERRAIN_LAYERS} terrain layers"
             )));
         }
+        if self.terrain_layer_tiling.len() > self.terrain_layers.len() {
+            return Err(SceneError::Invalid(format!(
+                "terrain_layer_tiling has {} values but the material has {} terrain layers",
+                self.terrain_layer_tiling.len(),
+                self.terrain_layers.len()
+            )));
+        }
+        if let Some(scale) = self
+            .terrain_layer_tiling
+            .iter()
+            .find(|scale| !TERRAIN_LAYER_TILING_RANGE.contains(scale))
+        {
+            return Err(SceneError::Invalid(format!(
+                "terrain_layer_tiling value {scale} must be in {}..={}",
+                TERRAIN_LAYER_TILING_RANGE.start(),
+                TERRAIN_LAYER_TILING_RANGE.end()
+            )));
+        }
         if self.shader_textures.len() > MAX_SHADER_TEXTURES {
             return Err(SceneError::Invalid(format!(
                 "a material has at most {MAX_SHADER_TEXTURES} shader textures"
@@ -463,6 +492,15 @@ impl OpaqueMaterial {
             || self.occlusion_texture.is_some()
             || !self.terrain_layers.is_empty()
             || self.shader_texture_ids().next().is_some()
+    }
+    /// Tiling multiplier of terrain layer `layer`, counted from 1; the Base
+    /// Color map is layer 0 and keeps the material's Tiling.
+    pub fn terrain_layer_scale(&self, layer: usize) -> f32 {
+        layer
+            .checked_sub(1)
+            .and_then(|index| self.terrain_layer_tiling.get(index))
+            .copied()
+            .unwrap_or(1.0)
     }
     /// The texture assets of the shader's own slots that are set.
     pub fn shader_texture_ids(&self) -> impl Iterator<Item = &String> {

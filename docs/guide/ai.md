@@ -76,6 +76,14 @@ centres stamped in order with the same brush, for example a path. A
 creator's Sculpt Terrain bar, like a drag by hand. Sending both is
 refused.
 
+The textures a terrain paints are the material's `terrain_layers`, set
+with `scene_material_set`. `terrain_layer_tiling` gives each one its own
+repeat: the first entry is layer 1, from 0.05 to 64, multiplying
+`uv_tiling`.
+Below 1 the texture reads larger, for coarse rock beside fine grass.
+Missing entries are 1, null resets them all, and more entries than
+layers is refused. `material_inspect` returns one value per layer.
+
 ## Edit a Screen Color Shader
 
 Call `scene_inspect` with `{"screen_color":true}` to read the exact

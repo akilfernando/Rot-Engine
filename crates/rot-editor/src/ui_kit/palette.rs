@@ -3,10 +3,12 @@
 use eframe::egui::Color32;
 
 /// Chrome colors for one theme. `accent` is also used as text, so it must
-/// remain readable on every surface; `on_accent` is the primary button label.
+/// remain readable on every surface. Primary actions have their own fill.
 #[derive(Debug, PartialEq)]
 pub struct Palette {
     pub background: Color32,
+    /// Shelf for toolbar controls and dock tabs.
+    pub chrome: Color32,
     pub surface: Color32,
     pub raised: Color32,
     pub hover: Color32,
@@ -16,9 +18,11 @@ pub struct Palette {
     pub text: Color32,
     pub secondary: Color32,
     pub accent: Color32,
-    pub accent_hover: Color32,
-    pub accent_pressed: Color32,
     pub on_accent: Color32,
+    pub primary: Color32,
+    pub primary_hover: Color32,
+    pub primary_pressed: Color32,
+    pub on_primary: Color32,
     pub selection: Color32,
     pub success: Color32,
     pub warning: Color32,
@@ -32,6 +36,7 @@ pub(crate) const fn rgb(hex: u32) -> Color32 {
 
 pub const DARK: Palette = Palette {
     background: rgb(0x151314),
+    chrome: rgb(0x2c2327),
     surface: rgb(0x201d1e),
     raised: rgb(0x292527),
     hover: rgb(0x382e30),
@@ -41,9 +46,11 @@ pub const DARK: Palette = Palette {
     text: rgb(0xf1e8e3),
     secondary: rgb(0xb9adaa),
     accent: rgb(0xef9aa2),
-    accent_hover: rgb(0xf9b2b7),
-    accent_pressed: rgb(0xdd838c),
     on_accent: rgb(0x151314),
+    primary: rgb(0xa35346),
+    primary_hover: rgb(0xb05c4d),
+    primary_pressed: rgb(0x88453b),
+    on_primary: rgb(0xffffff),
     selection: rgb(0x583439),
     success: rgb(0x9bddab),
     warning: rgb(0xffc078),
@@ -54,6 +61,7 @@ pub const DARK: Palette = Palette {
 /// Dark text and accents on pure-black panels; raised controls stay lifted.
 pub const OLED_BLACK: Palette = Palette {
     background: rgb(0x000000),
+    chrome: rgb(0x140e12),
     surface: rgb(0x000000),
     raised: rgb(0x121820),
     hover: rgb(0x1c242d),
@@ -67,6 +75,7 @@ pub const OLED_BLACK: Palette = Palette {
 /// Light chrome uses graphite text and deep oxide accents.
 pub const LIGHT: Palette = Palette {
     background: rgb(0xeee6e1),
+    chrome: rgb(0xe9dad7),
     surface: rgb(0xf7efeb),
     raised: rgb(0xffffff),
     hover: rgb(0xece1de),
@@ -76,9 +85,11 @@ pub const LIGHT: Palette = Palette {
     text: rgb(0x151314),
     secondary: rgb(0x634f4d),
     accent: rgb(0x96373e),
-    accent_hover: rgb(0xa34249),
-    accent_pressed: rgb(0x7d2d34),
     on_accent: rgb(0xffffff),
+    primary: DARK.primary,
+    primary_hover: DARK.primary_hover,
+    primary_pressed: DARK.primary_pressed,
+    on_primary: DARK.on_primary,
     selection: rgb(0xf0d9dc),
     success: rgb(0x2f6b3f),
     warning: rgb(0x8a5300),
@@ -89,6 +100,7 @@ pub const LIGHT: Palette = Palette {
 /// Plain style: a neutral Unity/Unreal-like palette (UX-STANDARDS §9).
 pub const PLAIN_DARK: Palette = Palette {
     background: rgb(0x1b1b1c),
+    chrome: rgb(0x2d2d2f),
     surface: rgb(0x242425),
     raised: rgb(0x2d2d2f),
     hover: rgb(0x3a3a3d),
@@ -98,9 +110,11 @@ pub const PLAIN_DARK: Palette = Palette {
     text: rgb(0xe6e6e8),
     secondary: rgb(0xa9a9ae),
     accent: rgb(0x5aa2ea),
-    accent_hover: rgb(0x7ab6ef),
-    accent_pressed: rgb(0x4790d8),
     on_accent: rgb(0x0b1622),
+    primary: rgb(0x5aa2ea),
+    primary_hover: rgb(0x7ab6ef),
+    primary_pressed: rgb(0x4790d8),
+    on_primary: rgb(0x0b1622),
     selection: rgb(0x1f3b57),
     success: rgb(0x6cc38a),
     warning: rgb(0xe8b454),
@@ -111,6 +125,7 @@ pub const PLAIN_DARK: Palette = Palette {
 /// Plain on pure black for OLED panels.
 pub const PLAIN_OLED_BLACK: Palette = Palette {
     background: rgb(0x000000),
+    chrome: rgb(0x141416),
     surface: rgb(0x000000),
     raised: rgb(0x141416),
     hover: rgb(0x1f1f22),
@@ -122,6 +137,7 @@ pub const PLAIN_OLED_BLACK: Palette = Palette {
 
 pub const PLAIN_LIGHT: Palette = Palette {
     background: rgb(0xececee),
+    chrome: rgb(0xe8e8eb),
     surface: rgb(0xf6f6f7),
     raised: rgb(0xffffff),
     hover: rgb(0xe4e4e8),
@@ -132,9 +148,11 @@ pub const PLAIN_LIGHT: Palette = Palette {
     secondary: rgb(0x55555c),
     // #1F6FCC from the standard fails 4.5:1 on `background`; one step darker.
     accent: rgb(0x1a62b6),
-    accent_hover: rgb(0x1f6fcc),
-    accent_pressed: rgb(0x1757a3),
     on_accent: rgb(0xffffff),
+    primary: rgb(0x1a62b6),
+    primary_hover: rgb(0x1f6fcc),
+    primary_pressed: rgb(0x1757a3),
+    on_primary: rgb(0xffffff),
     selection: rgb(0xcfe3fa),
     success: rgb(0x1e7a3e),
     warning: rgb(0x8a5a00),

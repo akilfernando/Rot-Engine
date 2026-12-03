@@ -37,6 +37,8 @@ pub const TEXT_SMALL: f32 = 12.0;
 pub const TEXT_TITLE: f32 = 13.0;
 /// Dialog titles, in the semibold face.
 pub const TEXT_DIALOG_TITLE: f32 = 15.0;
+/// Title of a modal with a dedicated header.
+pub const TEXT_MODAL_TITLE: f32 = 20.0;
 /// Console and code.
 pub const TEXT_MONO: f32 = 12.0;
 
