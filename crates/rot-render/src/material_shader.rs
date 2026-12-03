@@ -1228,7 +1228,14 @@ fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, speed: f32, glow: 
         // Without parameters nothing is passed and nothing is declared.
         let plain = format!("{SIGNATURE} {{ return base; }}");
         assert!(surface_shader_parameters(&plain).unwrap().is_empty());
-        assert!(!composed(&plain).unwrap().contains("material_parameters["));
+        // (Only the terrain layers' tiling lane is read, as without a shader.)
+        assert_eq!(
+            composed(&plain)
+                .unwrap()
+                .matches("material_parameters[")
+                .count(),
+            surface_shader().matches("material_parameters[").count()
+        );
         // Only an argument named time is the seconds of Play.
         let renamed = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, t: f32) -> vec3<f32> { return base * t; }";
         assert_eq!(
