@@ -288,9 +288,13 @@ with numbered host versions gets no new features.
 **A15. Sound is components and buses** (agent, 2026-11-27). Audio Source and
 Audio Listener components, mixer buses, one output path for every platform.
 
-**A16. Reference projects are tests** (agent, 2026-11-27). Each project in
-`examples/` has a headless Play test in the gate. The sample of the active
-phase gains something from every package of that phase.
+**A16. Reference projects are tests** (agent, 2026-11-27). Each playable
+project in `examples/` has a headless Play test in the gate that checks its
+behaviour at a known tick. Render-only samples rely on the GPU route or a
+manual look, and import fixtures on their importer tests.
+[Reference projects](REFERENCE-PROJECTS.md) names each project's route and
+the stated exceptions. The sample of the active phase gains something from
+every package of that phase.
 
 ## 5. Performance budgets
 
