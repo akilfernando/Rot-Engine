@@ -1,50 +1,11 @@
 # Standalone application and development distribution
 
-Updated2026-11-05. Creator-owned saved scenes use the [shared editor/MCP creator workflow](guide/play-and-build.md), with a once-prepared runtime template and no per-creation Cargo. Its integration verification is tracked separately.
+Updated 2026-12-03. Creator-owned saved scenes use the [shared editor/MCP creator workflow](guide/play-and-build.md), with a once-prepared runtime template and no per-creation Cargo; that is the ordinary game-folder export.
 
- This is the bounded Linux x86_64 development workflow for M7 Yard and the M8 Motion Lab consumer, not a public binary release or supported OS/GPU matrix. The shared kit is `crates/rot-app`. Yard remains the default `--app yard`; `--app motion-lab` selects the non-game Scene5/Lua consumer and its legacy Rhai compatibility mode. [M8 independent source/build/package evidence](evidence/M8-independent-reuse.md) passed on the recorded local configuration; native presentation remains a separate check.
-The app owns its logistics rules, challenge settings, scene and UI. The kit
-supplies bounded ticking, lifecycle, read-only resource access and the shared
-Vulkan host. Editor and MCP are independent authoring tools, not runtime
-prerequisites.
-
-## Create your application
-
-From a checkout with the pinned Rust toolchain and cached registry dependencies:
-
-```sh
-python3 scripts/new_app.py /tmp/my-rot-app
-cd /tmp/my-rot-app
-cargo run --locked --offline -p rot-yard -- --headless --resources examples/yard-app/resources
-cargo run --locked --offline -p rot-yard -- --resources examples/yard-app/resources
-```
-
-Choose a new directory outside the checkout; an existing destination is never
-overwritten. Edit `examples/yard-app/src/lib.rs`, then rebuild. Source exports
-contain the sample, app/assets/scene/render/core crates, their relevant source
-and compatibility tests, the owned logistics fixture, pinned toolchain,
-normalized lockfile, full bounded HAL source/patch provenance and licenses.
-The binary packager, its dependency-notice helper and runtime README are included
-so creators can package an edited build without returning to the checkout.
-All engine path dependencies and the root HAL override remain relative inside
-the generated workspace. There is no dependency on the original checkout.
-
-The export uses an explicit set of crate/source extensions and exactly
-`resources/truck.obj`; it does not copy repository history, editor/MCP/viewer/CLI
-crates, `.env`, build output, authored caches/locks, user configuration or
-arbitrary project files. Symlinks are rejected. Staging occurs beside the
-destination; Linux `renameat2(RENAME_NOREPLACE)` publishes the complete tree
-atomically and refuses overwrite races. A failure leaves no partial project.
-The source manifest records export-time hashes, excluding itself; creator edits
-intentionally invalidate those original hashes. This is a deliberate export
-allowlist, not a universal secret detector for arbitrary source edits.
-
-Registry dependencies are **not** vendored. A fresh machine needs registry
-access to fetch the locked packages and to install the pinned toolchain;
-`--offline` works with those prerequisites already cached. Cargo metadata runs
-offline during generation to reduce the copied lockfile to this workspace
-without updating selected versions. An unavailable cached dependency fails the
-export visibly. Native desktop/GPU requirements still apply.
+This page covers the bounded Linux x86_64 development workflow for exporting the Motion Lab example as an editable source workspace and packaging a built copy. It is not a public binary release or supported OS/GPU matrix. The shared kit is `crates/rot-app`. Motion Lab is the only exportable example and the default `--app motion-lab`; the former Yard example and its `--app yard` selector no longer exist.
+Motion Lab owns its scene and UI. The kit supplies bounded ticking, lifecycle,
+read-only resource access and the shared Vulkan host. Editor and MCP are
+independent authoring tools, not runtime prerequisites.
 
 A creator's game can also be built without the editor window:
 `rot-editor --build <project folder> --out <destination> [--format
@@ -55,43 +16,101 @@ when the destination exists or can't be written, and 5 when `rot-player` is
 missing beside the editor. See
 [Build from the command line](guide/play-and-build.md#build-from-the-command-line).
 
-## Export the non-game application
+## Export Motion Lab as an editable workspace
+
+From a checkout with the pinned Rust toolchain and cached registry dependencies:
 
 ```sh
-python3 scripts/new_app.py --app motion-lab /tmp/my-motion-lab
-cd /tmp/my-motion-lab
+python3 scripts/new_app.py ~/my-motion-lab
+cd ~/my-motion-lab
+cargo check --locked --offline -p rot-motion-lab
 cargo run --locked --offline -p rot-motion-lab -- --generic-demo --headless --ticks 10
+cargo test --locked --offline --workspace --no-run
 cargo run --locked --offline -p rot-motion-lab -- --generic-demo
 ```
 
-The selected source export includes only Motion Lab, the common kit and its optional `rot-script`/`rot-behavior` backends, the reviewed mlua source/patch and required templates. Owned resources are exactly `motion.rhai` and `generic.scene.json`; arbitrary project files remain excluded. Lua is bundled at build time; a C compiler/linker is needed, but system Lua is not. The kit itself gains no mandatory interpreter. The new consumer reads Scene5 snapshots, leaving source/history authoring to the generic editor; it adds no competing source editor. Existing Rhai project1 files stay distinct and are not silently converted.
+The headless demo prints JSON for ten fixed ticks and opens no window; the
+last command opens the native viewer. Choose a new directory outside the
+checkout (the checkout's ignored `target/` directory is also accepted, for
+checks); an existing destination is never overwritten. Edit
+`examples/motion-lab/src`, then rebuild.
 
-The source export requires only versioned vendor inputs. In particular, mlua’s ignored development `Cargo.lock` is not exported or required; the exported workspace’s root lock controls selected dependency versions. This avoids relying on a file present only in a developer checkout.
+The export contains Motion Lab, the shared kit crates (`rot-app`,
+`rot-assets`, `rot-scene`, `rot-render`, `rot-support`) and the Lua backend
+`rot-behavior`, with their source and tests; the pinned toolchain; a
+normalized lockfile; the patched vendored crates Rot's root manifest
+overrides (`third_party/wgpu-hal` and `third_party/egui-winit`, each with its
+licences and `ROT-PATCH.md`) and the reviewed mlua source/patch; the owned
+resource `generic.scene.json`; the binary packager and its dependency-notice
+helper; Rot's licences, the full third-party notice bundle and the checked-in
+licence supplements. `rot-app` calls Rot-only egui-winit input and cursor
+functions, so the kit patches egui-winit exactly as the checkout does; the
+registry crate would not compile.
 
-Both selectors preserve previous locked registry versions. Use a fresh destination. `--app` is an explicit known-example selector, not an arbitrary filesystem/package upload. Source manifests identify the selected application; binary manifests and archive roots use the same identity. The user reactivated M9 development on2026-11-05; public publication remains separate. Candidate acceptance is tracked in [ALPHA-CANDIDATE.md](ALPHA-CANDIDATE.md).
+The kit's test targets embed some files from outside those crates with
+`include_str!`/`include_bytes!` (sample scenes, glTF and audio fixtures, the
+Tony McMapface LUT with its MIT licence, Kenney CC0 platformer assets with
+their credits README, and `docs/LUA-API.md`). `scripts/new_app.py` lists each
+one in `TEST_INPUTS` and copies them at their original relative paths. The
+export refuses to publish a kit in which any compile-time include or
+`#[path]` module does not resolve inside the kit. Fourteen tests read
+whole example projects or generated docs at run time and are not
+self-contained in a kit: three `rot-assets` visual-script tests
+(`examples/content/visual-script`, `docs/VISUAL-SCRIPT.md`), five
+`rot-assets` `music_composer` tests (Harbor Bell), two `rot-behavior`
+`nav_preview` tests and `canopy_animation` (content and platformer
+projects), and three `rot-render` tests (Rot Yard gallery, Belt Crossing,
+SDR fixtures). Those projects are not exported, so `cargo test` in a kit
+reports those 14 failures while every test target compiles and the rest
+pass (checked 2026-12-03).
+
+The export uses explicit file lists and source extensions; it does not copy
+repository history, editor/MCP/player crates, `.env`, build output, authored
+caches/locks, user configuration or arbitrary project files. Symlinks are
+rejected. Staging occurs beside the destination; Linux
+`renameat2(RENAME_NOREPLACE)` publishes the complete tree atomically and
+refuses overwrite races. A failure leaves no partial project. The source
+manifest records export-time hashes, excluding itself; creator edits
+intentionally invalidate those original hashes. This is a deliberate export
+allowlist, not a universal secret detector for arbitrary source edits.
+
+All engine path dependencies and `[patch.crates-io]` overrides are relative
+inside the generated workspace; there is no dependency on the original
+checkout. Registry dependencies are **not** vendored. A fresh machine needs
+registry access to fetch the locked packages and to install the pinned
+toolchain; `--offline` works with those prerequisites already cached. Cargo
+metadata runs offline during generation to reduce the copied lockfile to this
+workspace without updating selected versions. An unavailable cached
+dependency fails the export visibly. Lua is bundled at build time; a C
+compiler/linker is needed, but system Lua is not. Native desktop/GPU
+requirements still apply.
+
+mlua's ignored development `Cargo.lock` is not exported or required; the
+exported workspace's root lock controls selected dependency versions. The
+generic mode reads Scene snapshots, leaving source/history authoring to the
+generic editor. `--app` is an explicit known-example selector, not an
+arbitrary filesystem/package upload. Source manifests identify the selected
+application; binary manifests and archive roots use the same identity.
 
 ## Package the built application
 
-Build with local compiler paths remapped before creating an archive:
-
-```sh
-RUSTFLAGS="--remap-path-prefix=$PWD=/rot-source --remap-path-prefix=$HOME=/rot-build -C debuginfo=0" cargo build --locked --offline --release -p rot-yard
-python3 scripts/package_app.py --output /tmp/rot-yard-linux-x86_64.tar.gz
-mkdir /tmp/relocated-yard
-tar -xzf /tmp/rot-yard-linux-x86_64.tar.gz -C /tmp/relocated-yard
-cd /tmp
-/tmp/relocated-yard/rot-yard/rot-yard --headless
-/tmp/relocated-yard/rot-yard/rot-yard --headless --capacity 3
-```
-
-For Motion Lab, remap both Rust and bundled-C compiler paths and select it explicitly:
+Build with local Rust and bundled-C compiler paths remapped before creating an
+archive, then run the packaged copy from an unrelated directory:
 
 ```sh
 CFLAGS="-ffile-prefix-map=$PWD=/rot-source -ffile-prefix-map=$HOME=/rot-build" RUSTFLAGS="--remap-path-prefix=$PWD=/rot-source --remap-path-prefix=$HOME=/rot-build -C debuginfo=0" cargo build --locked --offline --release -p rot-motion-lab
-python3 scripts/package_app.py --app motion-lab --binary /absolute/path/to/rot-motion-lab --output /tmp/my-motion-lab.tar.gz
+python3 scripts/package_app.py --output ~/rot-motion-lab-linux-x86_64.tar.gz
+mkdir ~/relocated-motion-lab
+tar -xzf ~/rot-motion-lab-linux-x86_64.tar.gz -C ~/relocated-motion-lab
+cd ~
+~/relocated-motion-lab/rot-motion-lab/rot-motion-lab --generic-demo --headless --ticks 10
 ```
 
-Its payload contains the two owned resources, application-specific README and active backend notices. Use `--generic-demo` or `--scene resources/generic.scene.json`; no checkout/editor is a runtime prerequisite. The original no-argument/`--script`/`--project` modes remain the separate legacy experiment.
+Its payload contains the owned `resources/generic.scene.json`, the
+application-specific README and active backend notices. Use `--generic-demo`
+or `--scene resources/generic.scene.json`; no checkout/editor is a runtime
+prerequisite. The original no-argument/`--script`/`--project` modes remain the
+separate legacy experiment.
 
 `--binary PATH` selects a different built executable. The packager requires a
 regular executable Linux x86_64 ELF, rejects binary bytes containing the current
@@ -101,16 +120,10 @@ possible credentials or compile paths. The remapped prefix is a diagnostic
 source label, not a filesystem runtime dependency. Release builds retain Rust
 panic/error behavior while omitting compiler debuginfo.
 
-The archive contains only the executable, the owned `resources/truck.obj`, a
-runtime README, original Rot Engine licenses, readable dependency notices and
-supplemental provenance, and a JSON manifest. Resource lookup defaults to the
-`resources` directory beside the executable and does not depend on the working
-directory. The resource is read-only; no project cache, editor or MCP is
-required. A missing resource reports how to restore it or use `--resources`.
-The native application starts paused; its toolbar exposes Run/Pause, Step,
-Reset and round settings. The default capacity misses the challenge target;
-capacity3 wins. Completed headless challenges exit0, including a missed target;
-invalid inputs/resources exit2.
+The archive contains only the executable, the owned resource, a runtime
+README, original Rot Engine licenses, readable dependency notices and
+supplemental provenance, and a JSON manifest. The resource is read-only; no
+project cache, editor or MCP is required.
 
 The manifest records SHA-256/lengths of all other payload files, application,
 target, selected normal/build dependency inventory, ELF `DT_NEEDED` libraries,
@@ -163,8 +176,14 @@ and checked-in supplements; this does not resolve all other-platform gaps.
 
 [`packaging/license-sources.json`](../packaging/license-sources.json) records
 upstream URLs, versions, access date2026-11-04 and SHA-256 for preserved files
-under `packaging/licenses/`. Supplemental coverage: AccessKit0.25.2 and its
-Linux common/consumer/unix/winit versions, egui family0.37.0, profiling1.0.18,
+under `packaging/licenses/`. On 2026-12-03 the Motion Lab binary packager
+still refuses two selected dependencies with no readable licence text in
+the published crate or a checked supplement: gilrs-core 0.6.8 and
+rapier3d-f64 0.36.1. Their texts must be retrieved from the recorded
+upstream commits before Motion Lab can be packaged.
+Supplemental coverage: AccessKit0.25.2 and its
+Linux common/consumer/unix/winit versions, egui family0.37.0, profiling and
+profiling-procmacros1.0.18 (same upstream commit),
 and spirv0.4.0+sdk-1.4.341.0. Sources use the package's published VCS commit
 when available. The egui-family published commit7c0b404 could not be retrieved;
 those texts use the exact upstream0.37.0 release tag, peeled commit841a328.

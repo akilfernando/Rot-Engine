@@ -46,6 +46,11 @@ class DistributionTests(unittest.TestCase):
         put("third_party/wgpu-hal/src/lib.rs", "pub fn patched() {}\n")
         put("third_party/wgpu-hal/src/gles/shaders/clear.frag", "void main() {}\n")
         put("third_party/wgpu-hal/examples/a.rs", "fn main() {}\n")
+        for name in new_app.EGUI_WINIT_FILES:
+            put("third_party/egui-winit/" + name, "fixture\n")
+        put("third_party/egui-winit/src/rot_input.rs", "pub fn rot_modifier_events() {}\n")
+        for name in new_app.TEST_INPUTS:
+            put(name, "test input fixture\n")
         for name in new_app.MLUA_FILES:
             if name != "Cargo.lock":
                 put("third_party/mlua/" + name, "pinned upstream fixture\n")
@@ -74,6 +79,11 @@ class DistributionTests(unittest.TestCase):
         self.assertIn("crates/rot-support", cargo["workspace"]["members"])
         self.assertIn("third_party/mlua", cargo["workspace"]["exclude"])
         self.assertTrue((moved / cargo["patch"]["crates-io"]["wgpu-hal"]["path"] / "src/lib.rs").is_file())
+        # rot-app calls Rot-only egui-winit API; the kit must patch it like the checkout does.
+        self.assertTrue((moved / cargo["patch"]["crates-io"]["egui-winit"]["path"] / "src/rot_input.rs").is_file())
+        self.assertIn("third_party/egui-winit", cargo["workspace"]["exclude"])
+        for name in new_app.TEST_INPUTS:
+            self.assertTrue((moved / name).is_file(), name)
         self.assertTrue((moved / "third_party/wgpu-hal/src/gles/shaders/clear.frag").is_file())
         self.assertTrue((moved / "third_party/mlua/ROT-PATCH.md").is_file())
         self.assertFalse((moved / "third_party/mlua/Cargo.lock").exists())
@@ -113,6 +123,47 @@ class DistributionTests(unittest.TestCase):
             self.assertEqual((moved / name).read_bytes(), original)
             self.assertEqual(files[name]["sha256"], hashlib.sha256(original).hexdigest())
             self.assertEqual(files[name]["bytes"], len(original))
+
+    def test_include_outside_the_kit_refuses_export(self):
+        """A compile-time include the allowlist does not carry fails the export before publication."""
+        package_app.put(self.root, "crates/rot-scene/src/lib.rs",
+                        b'const A: &[u8] = include_bytes!(\n    "../../../examples/unlisted.bin"\n);\n')
+        package_app.put(self.root, "examples/unlisted.bin", b"fixture")
+        destination = self.base / "my-app"
+        with self.assertRaisesRegex(ValueError, r"crates/rot-scene/src/lib.rs -> \.\./\.\./\.\./examples/unlisted.bin"):
+            new_app.export(self.root, destination, normalize_lock=False)
+        self.assertFalse(destination.exists())
+
+    @unittest.skipUnless(shutil.which("cargo"), "cargo required")
+    def test_real_normalized_export_resolves_every_path_inside_the_kit(self):
+        """The shipped lock-normalized kit resolves patched crates and fixtures inside itself after relocation."""
+        root = Path(__file__).resolve().parents[2]
+        checkout = tomllib.loads((root / "Cargo.toml").read_text())
+        self.assertEqual(set(new_app.PATCHES), set(checkout["patch"]["crates-io"]))
+        # Make sure the registry cache holds the checkout's locked packages, so the
+        # export's offline normalization below cannot fail for a cold cache.
+        subprocess.run([package_app.cargo(), "metadata", "--locked", "--format-version", "1"],
+                       cwd=root, check=True, stdout=subprocess.DEVNULL)
+        scratch = root / "target/tmp"
+        scratch.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="new-app-test-", dir=scratch) as temporary:
+            base = Path(temporary)
+            new_app.export(root, base / "exported")
+            kit = base / "relocated"
+            (base / "exported").rename(kit)
+            self.assertEqual(new_app.unresolved_includes(kit), [])
+            meta = json.loads(subprocess.check_output(
+                [package_app.cargo(), "metadata", "--offline", "--locked", "--format-version", "1"],
+                cwd=kit, text=True))
+            local = {p["name"]: Path(p["manifest_path"]) for p in meta["packages"] if p["source"] is None}
+            for path in local.values():
+                self.assertTrue(path.is_relative_to(kit.resolve()), path)
+            self.assertEqual(local["egui-winit"], kit.resolve() / "third_party/egui-winit/Cargo.toml")
+            self.assertEqual(local["wgpu-hal"], kit.resolve() / "third_party/wgpu-hal/Cargo.toml")
+            lock = tomllib.loads((kit / "Cargo.lock").read_text())
+            locked = [p for p in lock["package"] if p["name"] == "egui-winit"]
+            self.assertEqual(len(locked), 1)
+            self.assertNotIn("source", locked[0])
 
     def test_export_missing_file_and_symlink_fail_without_partial_destination(self):
         """Incomplete or symlinked sources cannot escape or expose a partial source project."""
