@@ -1,6 +1,9 @@
 //! One isolated play-check job shared by the ordinary editor and native bridge.
-use super::{component_workspace::ComponentWorkspace, project_startup::ProjectDirectory};
+use super::{
+    component_workspace::ComponentWorkspace, project_startup::ProjectDirectory, toolbar_icons::Icon,
+};
 use crate::strings::Text;
+use crate::ui_kit::{self as kit, tokens::*};
 use eframe::egui;
 use rot_app::creation::RuntimeScene;
 use rot_behavior::play_check::{
@@ -879,7 +882,7 @@ impl Host {
             .frame(crate::editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width((ctx.content_rect().width() - 72.).clamp(240., 620.));
-                ui.heading(Text::PlayChecks.plain());
+                kit::dialog_heading(ui, Text::PlayChecks.plain());
                 ui.horizontal(|ui| {
                     ui.selectable_value(
                         &mut self.page,
@@ -888,6 +891,9 @@ impl Host {
                     );
                     ui.selectable_value(&mut self.page, Page::Edit, Text::PlayChecksEdit.plain());
                 });
+                ui.add_space(SPACE_XS);
+                ui.separator();
+                ui.add_space(SPACE_XS);
                 if self.page == Page::Edit {
                     ui.horizontal_wrapped(|ui| {
                         for (label, command, available) in [
@@ -907,88 +913,104 @@ impl Host {
                             }
                         }
                     });
+                    ui.add_space(SPACE_M);
                 }
-                ui.separator();
                 let page = self.page;
-                egui::ScrollArea::vertical()
-                    .id_salt(match page {
-                        Page::Results => "play_check_results",
-                        Page::Edit => "play_check_edit",
-                    })
-                    .max_height((ctx.content_rect().height() - 188.).max(90.))
-                    .auto_shrink([false, page == Page::Results])
-                    .show(ui, |ui| match page {
-                        Page::Results => self.show_results(ui),
-                        Page::Edit => {
-                            if !self.edit_message.is_empty() {
-                                ui.label(&self.edit_message);
-                            }
-                            ui.add_enabled_ui(!busy, |ui| {
-                                if let Some(case) = &mut self.draft {
-                                    let label = ui.label(Text::CheckName.plain());
-                                    ui.add(
-                                        egui::TextEdit::singleline(&mut case.name).char_limit(128),
-                                    )
-                                    .labelled_by(label.id);
-                                    ui.weak(if case.identity.scene_sha256.is_empty() {
-                                        Text::PlayCheckNoScene.plain()
-                                    } else {
-                                        Text::PlayCheckSceneCaptured.plain()
-                                    });
-                                    egui::CollapsingHeader::new(format!(
+                let body_id = match page {
+                    Page::Results => "play_check_results",
+                    Page::Edit => "play_check_edit",
+                };
+                let body_height = (ctx.content_rect().height() - 220.0).clamp(90.0, 490.0);
+                kit::dialog_body(ui, body_id, body_height, |ui| match page {
+                    Page::Results => self.show_results(ui),
+                    Page::Edit => {
+                        if !self.edit_message.is_empty() {
+                            ui.label(&self.edit_message);
+                        }
+                        ui.add_enabled_ui(!busy, |ui| {
+                            if let Some(case) = &mut self.draft {
+                                kit::section_card(ui).show(ui, |ui| {
+                                    ui.set_min_width(ui.available_width());
+                                    kit::property_row_with_label(
+                                        ui,
+                                        Text::CheckName.plain(),
+                                        |ui, label| {
+                                            ui.add(
+                                                egui::TextEdit::singleline(&mut case.name)
+                                                    .desired_width(f32::INFINITY)
+                                                    .char_limit(128),
+                                            )
+                                            .labelled_by(label);
+                                        },
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(
+                                            if case.identity.scene_sha256.is_empty() {
+                                                Text::PlayCheckNoScene.plain()
+                                            } else {
+                                                Text::PlayCheckSceneCaptured.plain()
+                                            },
+                                        )
+                                        .small()
+                                        .weak(),
+                                    );
+                                });
+                                ui.add_space(SPACE_M);
+                                egui::CollapsingHeader::new(
+                                    egui::RichText::new(format!(
                                         "{} ({})",
                                         Text::OrderedInputFrames.plain(),
                                         case.frames.len(),
                                     ))
-                                    .id_salt("play_check_frames")
-                                    .default_open(case.frames.len() <= 8)
-                                    .show(ui, |ui| {
-                                        edit_frames(
-                                            ui,
-                                            &mut case.frames,
-                                            actions,
-                                            &mut self.frame_page,
-                                        )
-                                    });
-                                    edit_expectations(ui, &mut case.expectations);
-                                } else {
-                                    ui.label(Text::PlayChecksNoDraft.plain());
-                                }
-                            });
-                        }
-                    });
-                ui.separator();
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |ui| {
-                        let (label, command, enabled) = match page {
-                            Page::Results => (Text::RunSavedCheck, DialogAction::Run, !busy),
-                            Page::Edit => (
-                                Text::SaveCheck,
-                                DialogAction::Save,
-                                !busy && self.draft.is_some(),
-                            ),
-                        };
-                        ui.add_enabled_ui(enabled, |ui| {
-                            if crate::editor_theme::primary_button(ui, label.plain()).clicked() {
-                                action = Some(command);
+                                    .font(kit::semibold(TEXT_TITLE)),
+                                )
+                                .id_salt("play_check_frames")
+                                .default_open(case.frames.len() <= 8)
+                                .show(ui, |ui| {
+                                    edit_frames(ui, &mut case.frames, actions, &mut self.frame_page)
+                                });
+                                ui.add_space(SPACE_M);
+                                edit_expectations(ui, &mut case.expectations);
+                            } else {
+                                ui.label(Text::PlayChecksNoDraft.plain());
                             }
                         });
-                        if let Some(job) = &self.active {
-                            if ui
-                                .add_enabled(
-                                    !job.cancel.load(Ordering::Acquire),
-                                    egui::Button::new(Text::CancelOperation.plain()),
-                                )
-                                .clicked()
-                            {
-                                action = Some(DialogAction::Cancel);
-                            }
+                    }
+                });
+                let (label, command, enabled) = match page {
+                    Page::Results => (Text::RunSavedCheck, DialogAction::Run, !busy),
+                    Page::Edit => (
+                        Text::SaveCheck,
+                        DialogAction::Save,
+                        !busy && self.draft.is_some(),
+                    ),
+                };
+                let buttons = [
+                    Text::CancelOperation.plain(),
+                    Text::PlayChecksClose.plain(),
+                    label.plain(),
+                ];
+                kit::dialog_footer(ui, &buttons[usize::from(!busy)..], |ui| {
+                    if let Some(job) = &self.active {
+                        if ui
+                            .add_enabled(
+                                !job.cancel.load(Ordering::Acquire),
+                                egui::Button::new(Text::CancelOperation.plain()),
+                            )
+                            .clicked()
+                        {
+                            action = Some(DialogAction::Cancel);
                         }
-                        close = ui.button(Text::PlayChecksClose.plain()).clicked();
-                    },
-                );
+                    }
+                    close = kit::button(ui, Text::PlayChecksClose.plain()).clicked();
+                    if ui
+                        .add_enabled_ui(enabled, |ui| kit::primary_button(ui, label.plain()))
+                        .inner
+                        .clicked()
+                    {
+                        action = Some(command);
+                    }
+                });
             });
         if close {
             self.open = false;
@@ -1047,25 +1069,37 @@ impl Host {
     fn show_results(&self, ui: &mut egui::Ui) {
         let id = match &self.latest_run {
             None => {
-                ui.label(Text::PlayChecksNoResults.plain());
+                kit::section_card(ui).show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    kit::section_title(ui, Text::PlayChecksNoResults.plain());
+                    ui.label(
+                        egui::RichText::new(Text::PlayChecksIsolatedPreview.plain())
+                            .small()
+                            .weak(),
+                    );
+                });
                 return;
             }
             Some(Err(error)) => {
-                ui.strong(Text::PlayChecksRunFailed.plain());
+                kit::status_error(ui, Text::PlayChecksRunFailed.plain());
                 ui.label(error);
                 return;
             }
             Some(Ok(id)) => *id,
         };
         if let Some(job) = self.active.as_ref().filter(|job| job.id == id) {
-            ui.strong(
-                if job.cancel.load(Ordering::Acquire) {
-                    Text::PlayChecksCancelling
-                } else {
-                    Text::PlayChecksRunning
-                }
-                .plain(),
-            );
+            ui.horizontal(|ui| {
+                kit::motif::spinner(ui, ICON);
+                kit::section_title(
+                    ui,
+                    if job.cancel.load(Ordering::Acquire) {
+                        Text::PlayChecksCancelling
+                    } else {
+                        Text::PlayChecksRunning
+                    }
+                    .plain(),
+                );
+            });
             return;
         }
         let Some(receipt) = self
@@ -1077,7 +1111,7 @@ impl Host {
             return;
         };
         let Some(report) = receipt.get("report") else {
-            ui.strong(Text::PlayChecksRunFailed.plain());
+            kit::status_error(ui, Text::PlayChecksRunFailed.plain());
             if let Some(diagnostic) = receipt["diagnostic"].as_str() {
                 ui.label(diagnostic);
             }
@@ -1087,22 +1121,58 @@ impl Host {
             .as_str()
             .unwrap_or(Text::PlayChecksSavedCheck.plain());
         let status = status_label(&report["status"]);
-        let summary = if let Some(tick) = report["completed_tick"].as_u64() {
-            format!("{name} · {status} · {} {tick}", Text::CompletedTick.plain())
-        } else {
-            format!("{name} · {status}")
-        };
-        ui.strong(summary);
-        if let Some(text) = report["diagnostic"].as_str() {
-            ui.label(text);
-        }
-        if let Some(rows) = report["results"].as_array() {
-            for passed in [false, true] {
-                for row in rows.iter().filter(|row| (row["passed"] == true) == passed) {
-                    show_assertion(ui, row, passed);
+        let rows = report["results"].as_array();
+        kit::section_card(ui)
+            .fill(kit::colors(ui).background)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    let palette = kit::colors(ui);
+                    let color = match report["status"].as_str() {
+                        Some("passed") => palette.success,
+                        Some("assertion_failed" | "invalid_case" | "script_error") => palette.error,
+                        _ => palette.warning,
+                    };
+                    ui.label(
+                        egui::RichText::new(status)
+                            .font(kit::semibold(TEXT_DIALOG_TITLE))
+                            .color(color),
+                    );
+                    if let Some(tick) = report["completed_tick"].as_u64() {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} {tick}",
+                                    Text::CompletedTick.plain()
+                                ))
+                                .small()
+                                .weak(),
+                            );
+                        });
+                    }
+                });
+                kit::section_title(ui, name);
+                if let Some(rows) = rows.filter(|rows| !rows.is_empty()) {
+                    let passed = rows.iter().filter(|row| row["passed"] == true).count();
+                    let counts = Text::PlayChecksAssertCount
+                        .plain()
+                        .replace("{passed}", &passed.to_string())
+                        .replace("{total}", &rows.len().to_string());
+                    ui.label(egui::RichText::new(counts).small().weak());
                 }
-            }
-        }
+                if let Some(text) = report["diagnostic"].as_str() {
+                    ui.label(text);
+                }
+                if let Some(rows) = rows.filter(|rows| !rows.is_empty()) {
+                    ui.add_space(SPACE_XS);
+                    ui.separator();
+                    for passed in [false, true] {
+                        for row in rows.iter().filter(|row| (row["passed"] == true) == passed) {
+                            show_assertion(ui, row, passed);
+                        }
+                    }
+                }
+            });
     }
 }
 
@@ -1112,6 +1182,34 @@ fn edit_frames(
     actions: &rot_scene::input::ActionMap,
     page: &mut usize,
 ) {
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .add_enabled(
+                frames.len() < check::MAX_FRAMES,
+                egui::Button::new(Text::AddNeutralFrame.plain()),
+            )
+            .clicked()
+        {
+            frames.push(ActionFrame::default());
+            *page = (frames.len() - 1) / FRAME_PAGE_SIZE;
+        }
+        if ui
+            .add_enabled(
+                !frames.is_empty() && frames.len() < check::MAX_FRAMES,
+                egui::Button::new(Text::DuplicateLastFrame.plain()),
+            )
+            .clicked()
+        {
+            frames.push(frames.last().unwrap().clone());
+            *page = (frames.len() - 1) / FRAME_PAGE_SIZE;
+        }
+        ui.label(
+            egui::RichText::new(format!("{} / {}", frames.len(), check::MAX_FRAMES))
+                .small()
+                .weak(),
+        );
+    });
+    ui.add_space(SPACE_XS);
     let pages = frames.len().div_ceil(FRAME_PAGE_SIZE).max(1);
     *page = (*page).min(pages - 1);
     if pages > 1 {
@@ -1150,330 +1248,391 @@ fn edit_frames(
         .take(FRAME_PAGE_SIZE)
     {
         ui.push_id(("check_frame", index), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(format!("Frame {}", index + 1));
-                ui.menu_button(format!("Add action to frame {}", index + 1), |ui| {
-                    for (id, definition) in actions {
-                        if !frame.0.contains_key(id) && ui.button(id).clicked() {
-                            frame.0.insert(
-                                id.clone(),
-                                match definition.kind {
-                                    rot_scene::input::ActionKind::Button { .. } => {
-                                        ActionValue::Button(ButtonState::default())
-                                    }
-                                    rot_scene::input::ActionKind::Axis1d { .. } => {
-                                        ActionValue::Axis1d { value: 0.0 }
-                                    }
-                                },
-                            );
-                            ui.close();
-                        }
-                    }
-                    if actions.is_empty() {
-                        ui.label(Text::NoSavedInputActions.plain());
-                    }
-                });
-                if ui.button(format!("Remove frame {}", index + 1)).clicked() {
-                    remove = Some(index);
-                }
-            });
-            let mut remove_action = None;
-            for (id, value) in &mut frame.0 {
-                ui.push_id(id, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(id);
-                        ui.label(match value {
-                            ActionValue::Axis1d { .. } => Text::Axis.plain(),
-                            ActionValue::Button(_) => Text::Button.plain(),
-                        });
-                        match value {
-                            ActionValue::Axis1d { value } => {
-                                let source = actions.get(id).map(|action| &action.kind);
-                                let mouse = source.is_some_and(|kind| {
-                                    matches!(
-                                        kind,
-                                        rot_scene::input::ActionKind::Axis1d { mouse: Some(_), .. }
-                                    )
-                                });
-                                let field = egui::DragValue::new(value);
-                                let gamepad = source.is_some_and(|kind| kind.uses_gamepad());
-                                if mouse {
-                                    ui.add(field.speed(0.1).max_decimals_opt(None));
-                                } else if gamepad {
-                                    ui.add(field.speed(0.01).range(-1..=1).max_decimals_opt(None));
-                                } else {
-                                    ui.add(field.range(-1..=1));
-                                }
-                            }
-                            ActionValue::Button(state) => {
-                                ui.checkbox(&mut state.held, Text::Held.plain());
-                                ui.checkbox(&mut state.pressed, Text::Pressed.plain());
-                                ui.checkbox(&mut state.released, Text::Released.plain());
-                            }
-                        }
-                        if ui.button(Text::RemoveAction.plain()).clicked() {
-                            remove_action = Some(id.clone());
-                        }
-                    });
-                });
-            }
-            if let Some(id) = remove_action {
-                frame.0.remove(&id);
+            if edit_frame(ui, index, frame, actions) {
+                remove = Some(index);
             }
         });
     }
     if let Some(index) = remove {
         frames.remove(index);
     }
-    ui.horizontal_wrapped(|ui| {
-        if ui
-            .add_enabled(
-                frames.len() < check::MAX_FRAMES,
-                egui::Button::new(Text::AddNeutralFrame.plain()),
-            )
-            .clicked()
-        {
-            frames.push(ActionFrame::default());
-            *page = (frames.len() - 1) / FRAME_PAGE_SIZE;
-        }
-        if ui
-            .add_enabled(
-                !frames.is_empty() && frames.len() < check::MAX_FRAMES,
-                egui::Button::new(Text::DuplicateLastFrame.plain()),
-            )
-            .clicked()
-        {
-            frames.push(frames.last().unwrap().clone());
-            *page = (frames.len() - 1) / FRAME_PAGE_SIZE;
-        }
-        ui.label(format!("{} / {}", frames.len(), check::MAX_FRAMES));
-    });
 }
+
+fn edit_frame(
+    ui: &mut egui::Ui,
+    index: usize,
+    frame: &mut ActionFrame,
+    actions: &rot_scene::input::ActionMap,
+) -> bool {
+    let frame_number = index + 1;
+    let label = format!("{} {frame_number:02}", Text::PlayChecksFrame.plain());
+    let mut expanded = egui::collapsing_header::CollapsingState::load_with_default_open(
+        ui.ctx(),
+        ui.make_persistent_id("expanded"),
+        index == 0,
+    );
+    kit::inspector_card(ui)
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            let remove_frame = ui
+                .horizontal(|ui| {
+                    let palette = kit::colors(ui);
+                    let mut title = egui::text::LayoutJob::default();
+                    title.append(
+                        &label,
+                        0.0,
+                        egui::TextFormat::simple(kit::semibold(TEXT_BODY), palette.text),
+                    );
+                    let count = frame.0.len();
+                    if count > 0 {
+                        let unit = if count == 1 {
+                            Text::PlayChecksFrameAction
+                        } else {
+                            Text::PlayChecksFrameActions
+                        };
+                        title.append(
+                            &format!("{count} {}", unit.plain()),
+                            SPACE_S,
+                            egui::TextFormat::simple(
+                                egui::FontId::proportional(TEXT_SMALL),
+                                palette.secondary,
+                            ),
+                        );
+                    }
+                    if kit::disclosure_button(ui, title, &label, expanded.is_open()).clicked() {
+                        expanded.toggle(ui);
+                    }
+                    ui.add_space(
+                        (ui.available_width() - 2.0 * (CONTROL_HEIGHT + SPACE_S)).max(0.0),
+                    );
+                    let add = crate::editor_theme::text_menu(ui, "+", |ui| {
+                        for (id, definition) in actions {
+                            if !frame.0.contains_key(id) && ui.button(id).clicked() {
+                                frame.0.insert(
+                                    id.clone(),
+                                    match definition.kind {
+                                        rot_scene::input::ActionKind::Button { .. } => {
+                                            ActionValue::Button(ButtonState::default())
+                                        }
+                                        rot_scene::input::ActionKind::Axis1d { .. } => {
+                                            ActionValue::Axis1d { value: 0.0 }
+                                        }
+                                    },
+                                );
+                                expanded.set_open(true);
+                                ui.close();
+                            }
+                        }
+                        if actions.is_empty() {
+                            ui.label(Text::NoSavedInputActions.plain());
+                        }
+                    });
+                    let name = Text::AddCheckAction
+                        .plain()
+                        .replace("{frame}", &frame_number.to_string());
+                    add.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, add.enabled(), &name)
+                    });
+                    add.on_hover_text(name);
+                    Icon::Remove
+                        .button(
+                            ui,
+                            true,
+                            None,
+                            &Text::PlayChecksRemoveFrame
+                                .plain()
+                                .replace("{frame}", &frame_number.to_string()),
+                            "",
+                        )
+                        .clicked()
+                })
+                .inner;
+            expanded.show_body_unindented(ui, |ui| {
+                if !frame.0.is_empty() {
+                    ui.separator();
+                }
+                frame.0.retain(|id, value| {
+                    ui.push_id(id, |ui| edit_frame_action(ui, id, value, actions))
+                        .inner
+                });
+            });
+            remove_frame
+        })
+        .inner
+}
+
+fn edit_frame_action(
+    ui: &mut egui::Ui,
+    id: &str,
+    value: &mut ActionValue,
+    actions: &rot_scene::input::ActionMap,
+) -> bool {
+    kit::property_row(ui, id, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            match value {
+                ActionValue::Axis1d { value } => {
+                    let source = actions.get(id).map(|action| &action.kind);
+                    let mouse = source.is_some_and(|kind| {
+                        matches!(
+                            kind,
+                            rot_scene::input::ActionKind::Axis1d { mouse: Some(_), .. }
+                        )
+                    });
+                    let field = egui::DragValue::new(value);
+                    let gamepad = source.is_some_and(|kind| kind.uses_gamepad());
+                    if mouse {
+                        ui.add(field.speed(0.1).max_decimals_opt(None));
+                    } else if gamepad {
+                        ui.add(field.speed(0.01).range(-1..=1).max_decimals_opt(None));
+                    } else {
+                        ui.add(field.range(-1..=1));
+                    }
+                }
+                ActionValue::Button(state) => {
+                    ui.checkbox(&mut state.held, Text::Held.plain());
+                    ui.checkbox(&mut state.pressed, Text::Pressed.plain());
+                    ui.checkbox(&mut state.released, Text::Released.plain());
+                }
+            }
+            !Icon::Remove
+                .button(ui, true, None, Text::RemoveAction.plain(), "")
+                .clicked()
+        })
+        .inner
+    })
+}
+
 fn edit_expectations(ui: &mut egui::Ui, expectations: &mut Vec<Expectation>) {
-    ui.heading(Text::FinalExpectations.plain());
+    kit::section_title(ui, Text::FinalExpectations.plain());
     let mut remove = None;
     for (index, expectation) in expectations.iter_mut().enumerate() {
         ui.push_id(("check_expectation", index), |ui| {
-            ui.separator();
-            ui.horizontal_wrapped(|ui| {
-                ui.label(format!("Assertion {}", index + 1));
-                egui::ComboBox::from_id_salt("selection")
-                    .selected_text(match expectation.select {
-                        Selection::Tick => Text::CompletedTick.plain(),
-                        Selection::Translation { .. } => Text::ObjectLocalTranslation.plain(),
-                        Selection::ObjectEnabled { .. } => Text::ObjectEnabled.plain(),
-                        Selection::State { .. } => Text::CreatorState.plain(),
-                    })
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(
-                                matches!(expectation.select, Selection::Tick),
-                                Text::CompletedTick.plain(),
-                            )
-                            .clicked()
-                        {
-                            if !matches!(expectation.select, Selection::Tick) {
-                                expectation.select = Selection::Tick;
-                                expectation.comparison = Comparison::Equals {
-                                    expected: StateValue::Number(0.),
-                                    tolerance: None,
-                                };
-                            }
-                            ui.close();
-                        }
-                        if ui
-                            .selectable_label(
-                                matches!(expectation.select, Selection::Translation { .. }),
-                                Text::ObjectLocalTranslation.plain(),
-                            )
-                            .clicked()
-                        {
-                            if !matches!(expectation.select, Selection::Translation { .. }) {
-                                expectation.select = Selection::Translation {
-                                    object_id: String::new(),
-                                };
-                                expectation.comparison = Comparison::Equals {
-                                    expected: StateValue::Vec3([0.; 3]),
-                                    tolerance: Some(0.0001),
-                                };
-                            }
-                            ui.close();
-                        }
-                        if ui
-                            .selectable_label(
-                                matches!(expectation.select, Selection::ObjectEnabled { .. }),
-                                Text::ObjectEnabled.plain(),
-                            )
-                            .clicked()
-                        {
-                            if !matches!(expectation.select, Selection::ObjectEnabled { .. }) {
-                                expectation.select = Selection::ObjectEnabled {
-                                    object_id: String::new(),
-                                };
-                                expectation.comparison = Comparison::Equals {
-                                    expected: StateValue::Bool(true),
-                                    tolerance: None,
-                                };
-                            }
-                            ui.close();
-                        }
-                        if ui
-                            .selectable_label(
-                                matches!(expectation.select, Selection::State { .. }),
-                                Text::CreatorState.plain(),
-                            )
-                            .clicked()
-                        {
-                            if !matches!(expectation.select, Selection::State { .. }) {
-                                expectation.select = Selection::State {
-                                    binding_id: String::new(),
-                                    field: String::new(),
-                                };
-                            }
-                            ui.close();
-                        }
-                    });
-                if ui
-                    .button(format!("Remove assertion {}", index + 1))
-                    .clicked()
-                {
-                    remove = Some(index);
-                }
-            });
-            match &mut expectation.select {
-                Selection::Tick => {}
-                Selection::Translation { object_id } | Selection::ObjectEnabled { object_id } => {
-                    let label = ui.label(Text::ObjectId.plain());
-                    ui.add(egui::TextEdit::singleline(object_id).char_limit(128))
-                        .labelled_by(label.id);
-                }
-                Selection::State { binding_id, field } => {
-                    ui.label(Text::ScriptAttachmentId.plain());
-                    ui.add(egui::TextEdit::singleline(binding_id).char_limit(64));
-                    ui.label(Text::StateField.plain());
-                    ui.add(egui::TextEdit::singleline(field).char_limit(64));
-                }
-            }
-            if matches!(expectation.select, Selection::State { .. }) {
-                egui::ComboBox::from_id_salt("comparison")
-                    .selected_text(match expectation.comparison {
-                        Comparison::Equals { .. } => Text::Equals.plain(),
-                        Comparison::Range { .. } => Text::NumericRange.plain(),
-                    })
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(
-                                matches!(expectation.comparison, Comparison::Equals { .. }),
-                                Text::Equals.plain(),
-                            )
-                            .clicked()
-                        {
-                            if !matches!(expectation.comparison, Comparison::Equals { .. }) {
-                                expectation.comparison = Comparison::Equals {
-                                    expected: StateValue::Number(0.),
-                                    tolerance: None,
-                                };
-                            }
-                            ui.close();
-                        }
-                        if ui
-                            .selectable_label(
-                                matches!(expectation.comparison, Comparison::Range { .. }),
-                                Text::NumericRange.plain(),
-                            )
-                            .clicked()
-                        {
-                            if !matches!(expectation.comparison, Comparison::Range { .. }) {
-                                expectation.comparison = Comparison::Range { min: 0., max: 1. };
-                            }
-                            ui.close();
-                        }
-                    });
-            } else {
-                ui.label(Text::Equals.plain());
-            }
-            match &mut expectation.comparison {
-                Comparison::Range { min, max } => {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(Text::Minimum.plain());
-                        ui.add(egui::DragValue::new(min));
-                        ui.label(Text::Maximum.plain());
-                        ui.add(egui::DragValue::new(max));
-                    });
-                }
-                Comparison::Equals {
-                    expected,
-                    tolerance,
-                } => {
-                    if matches!(expectation.select, Selection::State { .. }) {
-                        egui::ComboBox::from_id_salt("value_type")
-                            .selected_text(match expected {
-                                StateValue::Number(_) => Text::Number.plain(),
-                                StateValue::Vec3(_) => Text::Vector.plain(),
-                                StateValue::Bool(_) => Text::Boolean.plain(),
-                                StateValue::Text(_) => Text::RuntimeStateTextLabel.plain(),
-                            })
-                            .show_ui(ui, |ui| {
-                                for (label, value) in [
-                                    ("Number", StateValue::Number(0.)),
-                                    ("Vector", StateValue::Vec3([0.; 3])),
-                                    ("Boolean", StateValue::Bool(false)),
-                                    ("Text", StateValue::Text(String::new())),
-                                ] {
-                                    if ui
-                                        .selectable_label(
-                                            std::mem::discriminant(expected)
-                                                == std::mem::discriminant(&value),
-                                            label,
-                                        )
-                                        .clicked()
-                                    {
-                                        if std::mem::discriminant(expected)
-                                            != std::mem::discriminant(&value)
-                                        {
-                                            *expected = value;
-                                        }
-                                        ui.close();
-                                    }
+            kit::inspector_card(ui).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    kit::section_title(
+                        ui,
+                        &format!("{} {}", Text::PlayChecksAssertion.plain(), index + 1),
+                    );
+                    egui::ComboBox::from_id_salt("selection")
+                        .selected_text(match expectation.select {
+                            Selection::Tick => Text::CompletedTick.plain(),
+                            Selection::Translation { .. } => Text::ObjectLocalTranslation.plain(),
+                            Selection::ObjectEnabled { .. } => Text::ObjectEnabled.plain(),
+                            Selection::State { .. } => Text::CreatorState.plain(),
+                        })
+                        .show_ui(ui, |ui| {
+                            if ui
+                                .selectable_label(
+                                    matches!(expectation.select, Selection::Tick),
+                                    Text::CompletedTick.plain(),
+                                )
+                                .clicked()
+                            {
+                                if !matches!(expectation.select, Selection::Tick) {
+                                    expectation.select = Selection::Tick;
+                                    expectation.comparison = Comparison::Equals {
+                                        expected: StateValue::Number(0.),
+                                        tolerance: None,
+                                    };
                                 }
-                            });
-                    }
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(Text::Expected.plain());
-                        match expected {
-                            StateValue::Number(value) => {
-                                ui.add(egui::DragValue::new(value));
+                                ui.close();
                             }
-                            StateValue::Vec3(values) => {
-                                for (axis, value) in ["X", "Y", "Z"].into_iter().zip(values) {
-                                    ui.label(axis);
+                            if ui
+                                .selectable_label(
+                                    matches!(expectation.select, Selection::Translation { .. }),
+                                    Text::ObjectLocalTranslation.plain(),
+                                )
+                                .clicked()
+                            {
+                                if !matches!(expectation.select, Selection::Translation { .. }) {
+                                    expectation.select = Selection::Translation {
+                                        object_id: String::new(),
+                                    };
+                                    expectation.comparison = Comparison::Equals {
+                                        expected: StateValue::Vec3([0.; 3]),
+                                        tolerance: Some(0.0001),
+                                    };
+                                }
+                                ui.close();
+                            }
+                            if ui
+                                .selectable_label(
+                                    matches!(expectation.select, Selection::ObjectEnabled { .. }),
+                                    Text::ObjectEnabled.plain(),
+                                )
+                                .clicked()
+                            {
+                                if !matches!(expectation.select, Selection::ObjectEnabled { .. }) {
+                                    expectation.select = Selection::ObjectEnabled {
+                                        object_id: String::new(),
+                                    };
+                                    expectation.comparison = Comparison::Equals {
+                                        expected: StateValue::Bool(true),
+                                        tolerance: None,
+                                    };
+                                }
+                                ui.close();
+                            }
+                            if ui
+                                .selectable_label(
+                                    matches!(expectation.select, Selection::State { .. }),
+                                    Text::CreatorState.plain(),
+                                )
+                                .clicked()
+                            {
+                                if !matches!(expectation.select, Selection::State { .. }) {
+                                    expectation.select = Selection::State {
+                                        binding_id: String::new(),
+                                        field: String::new(),
+                                    };
+                                }
+                                ui.close();
+                            }
+                        });
+                    if Icon::Remove
+                        .button(ui, true, None, Text::PlayChecksRemoveAssertion.plain(), "")
+                        .clicked()
+                    {
+                        remove = Some(index);
+                    }
+                });
+                match &mut expectation.select {
+                    Selection::Tick => {}
+                    Selection::Translation { object_id }
+                    | Selection::ObjectEnabled { object_id } => {
+                        let label = ui.label(Text::ObjectId.plain());
+                        ui.add(egui::TextEdit::singleline(object_id).char_limit(128))
+                            .labelled_by(label.id);
+                    }
+                    Selection::State { binding_id, field } => {
+                        ui.label(Text::ScriptAttachmentId.plain());
+                        ui.add(egui::TextEdit::singleline(binding_id).char_limit(64));
+                        ui.label(Text::StateField.plain());
+                        ui.add(egui::TextEdit::singleline(field).char_limit(64));
+                    }
+                }
+                if matches!(expectation.select, Selection::State { .. }) {
+                    egui::ComboBox::from_id_salt("comparison")
+                        .selected_text(match expectation.comparison {
+                            Comparison::Equals { .. } => Text::Equals.plain(),
+                            Comparison::Range { .. } => Text::NumericRange.plain(),
+                        })
+                        .show_ui(ui, |ui| {
+                            if ui
+                                .selectable_label(
+                                    matches!(expectation.comparison, Comparison::Equals { .. }),
+                                    Text::Equals.plain(),
+                                )
+                                .clicked()
+                            {
+                                if !matches!(expectation.comparison, Comparison::Equals { .. }) {
+                                    expectation.comparison = Comparison::Equals {
+                                        expected: StateValue::Number(0.),
+                                        tolerance: None,
+                                    };
+                                }
+                                ui.close();
+                            }
+                            if ui
+                                .selectable_label(
+                                    matches!(expectation.comparison, Comparison::Range { .. }),
+                                    Text::NumericRange.plain(),
+                                )
+                                .clicked()
+                            {
+                                if !matches!(expectation.comparison, Comparison::Range { .. }) {
+                                    expectation.comparison = Comparison::Range { min: 0., max: 1. };
+                                }
+                                ui.close();
+                            }
+                        });
+                } else {
+                    ui.label(Text::Equals.plain());
+                }
+                match &mut expectation.comparison {
+                    Comparison::Range { min, max } => {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(Text::Minimum.plain());
+                            ui.add(egui::DragValue::new(min));
+                            ui.label(Text::Maximum.plain());
+                            ui.add(egui::DragValue::new(max));
+                        });
+                    }
+                    Comparison::Equals {
+                        expected,
+                        tolerance,
+                    } => {
+                        if matches!(expectation.select, Selection::State { .. }) {
+                            egui::ComboBox::from_id_salt("value_type")
+                                .selected_text(match expected {
+                                    StateValue::Number(_) => Text::Number.plain(),
+                                    StateValue::Vec3(_) => Text::Vector.plain(),
+                                    StateValue::Bool(_) => Text::Boolean.plain(),
+                                    StateValue::Text(_) => Text::RuntimeStateTextLabel.plain(),
+                                })
+                                .show_ui(ui, |ui| {
+                                    for (label, value) in [
+                                        ("Number", StateValue::Number(0.)),
+                                        ("Vector", StateValue::Vec3([0.; 3])),
+                                        ("Boolean", StateValue::Bool(false)),
+                                        ("Text", StateValue::Text(String::new())),
+                                    ] {
+                                        if ui
+                                            .selectable_label(
+                                                std::mem::discriminant(expected)
+                                                    == std::mem::discriminant(&value),
+                                                label,
+                                            )
+                                            .clicked()
+                                        {
+                                            if std::mem::discriminant(expected)
+                                                != std::mem::discriminant(&value)
+                                            {
+                                                *expected = value;
+                                            }
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(Text::Expected.plain());
+                            match expected {
+                                StateValue::Number(value) => {
                                     ui.add(egui::DragValue::new(value));
                                 }
+                                StateValue::Vec3(values) => {
+                                    for (axis, value) in ["X", "Y", "Z"].into_iter().zip(values) {
+                                        ui.label(axis);
+                                        ui.add(egui::DragValue::new(value));
+                                    }
+                                }
+                                StateValue::Bool(value) => {
+                                    ui.checkbox(value, Text::True.plain());
+                                }
+                                StateValue::Text(value) => {
+                                    ui.add(egui::TextEdit::singleline(value).char_limit(256));
+                                }
                             }
-                            StateValue::Bool(value) => {
-                                ui.checkbox(value, Text::True.plain());
-                            }
-                            StateValue::Text(value) => {
-                                ui.add(egui::TextEdit::singleline(value).char_limit(256));
-                            }
-                        }
-                    });
-                    if !matches!(expectation.select, Selection::Tick)
-                        && matches!(expected, StateValue::Number(_) | StateValue::Vec3(_))
-                    {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(Text::Tolerance.plain());
-                            ui.add(
-                                egui::DragValue::new(tolerance.get_or_insert(0.))
-                                    .range(0.0..=1000.0)
-                                    .speed(0.0001),
-                            );
                         });
-                    } else {
-                        *tolerance = None;
+                        if !matches!(expectation.select, Selection::Tick)
+                            && matches!(expected, StateValue::Number(_) | StateValue::Vec3(_))
+                        {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(Text::Tolerance.plain());
+                                ui.add(
+                                    egui::DragValue::new(tolerance.get_or_insert(0.))
+                                        .range(0.0..=1000.0)
+                                        .speed(0.0001),
+                                );
+                            });
+                        } else {
+                            *tolerance = None;
+                        }
                     }
                 }
-            }
+            })
         });
     }
     if let Some(index) = remove {
@@ -1792,10 +1951,14 @@ mod tests {
             paint_host(&mut host, vec![]);
         }
         let shapes = paint_host(&mut host, vec![]);
-        text_rect(&shapes, "Gate travel · Assertion failed · Completed Tick 2");
+        let result = text_rect(&shapes, "Assertion failed");
+        text_rect(&shapes, "Completed Tick 2");
+        text_rect(&shapes, "Gate travel");
+        text_rect(&shapes, "1 of 2 assertions passed");
         let failed = text_rect(&shapes, "Assertion 2 · Object Local Translation · Fail");
         let passed = text_rect(&shapes, "Assertion 1 · Object Local Translation · Pass");
         assert!(failed.min.y < passed.min.y);
+        assert!(result.max.y < failed.min.y);
         text_rect(&shapes, "Expected  (3, 0, 0)");
         text_rect(&shapes, "Actual  (2, 0, 0)");
         text_rect(&shapes, "Run Saved Check");
@@ -1816,10 +1979,10 @@ mod tests {
         text_rect(&shapes, "Check Name");
         text_rect(&shapes, "Input Frames (120)");
         text_rect(&shapes, "Assertions");
-        text_rect(&shapes, "Capture Current Identity");
+        text_rect(&shapes, "Capture Saved Scene");
         text_rect(&shapes, "Save Check");
         text_rect(&shapes, "Close");
-        assert!(!has_text(&shapes, "Gate travel · Assertion failed"));
+        assert!(!has_text(&shapes, "1 of 2 assertions passed"));
 
         paint_host(
             &mut host,
@@ -1858,7 +2021,8 @@ mod tests {
             .unwrap();
         host.poll();
         let stale = paint_host(&mut host, vec![]);
-        text_rect(&stale, "Saved Check · Out of date");
+        text_rect(&stale, "Saved Check");
+        text_rect(&stale, "Out of date");
         assert!(!has_text(&stale, "Gate travel"));
         host.dialog_action(&ctx, None, DialogAction::Run, |_| {
             Err("Save the scene first.".into())

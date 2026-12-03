@@ -3385,28 +3385,8 @@ fn hierarchy_disclosure(ui: &mut egui::Ui, name: &str, collapsed: bool) -> egui:
     .replace("{name}", name);
     let response = ui.add_sized([size, ROW_HEIGHT], egui::Button::new("").frame(false));
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &label));
-    let origin = response.rect.center();
-    let points = if collapsed {
-        [[-2.0, -4.0], [2.0, 0.0], [-2.0, 4.0]]
-    } else {
-        [[-4.0, -2.0], [0.0, 2.0], [4.0, -2.0]]
-    };
-    let widget = ui.style().interact(&response);
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            response.rect,
-            widget.corner_radius,
-            ui.visuals().selection.stroke,
-            egui::StrokeKind::Inside,
-        );
-    }
-    ui.painter().add(egui::Shape::line(
-        points
-            .into_iter()
-            .map(|[x, y]| origin + egui::vec2(x, y))
-            .collect(),
-        widget.fg_stroke,
-    ));
+    crate::ui_kit::disclosure_chevron(ui, &response, response.rect.center(), !collapsed);
+    crate::editor_theme::paint_focus_ring(ui, &response);
     response.on_hover_text(label)
 }
 

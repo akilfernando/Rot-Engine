@@ -112,3 +112,56 @@ pub fn background(ui: &egui::Ui, rect: Rect) {
         painter.add(egui::Shape::line(points, Stroke::new(1.0, color)));
     }
 }
+
+/// Static line art for the open space beside the project hub title.
+pub fn hub_threads(ui: &egui::Ui, rect: Rect) {
+    if !rot(ui) {
+        return;
+    }
+    let palette = crate::editor_theme::colors(ui);
+    let line = palette.chrome.lerp_to_gamma(palette.accent, 0.15);
+    let painter = ui.painter_at(rect);
+    for (width, points) in [
+        (
+            1.5,
+            [(1.00, 0.90), (0.72, 1.02), (0.54, -0.04), (0.24, 0.24)],
+        ),
+        (
+            1.0,
+            [(0.84, 0.84), (0.74, 0.77), (0.64, 0.26), (0.72, 0.04)],
+        ),
+        (
+            1.0,
+            [(0.68, 0.53), (0.56, 0.31), (0.48, 0.88), (0.36, 0.88)],
+        ),
+        (
+            1.0,
+            [(0.51, 0.32), (0.44, 0.28), (0.38, 0.04), (0.32, 0.08)],
+        ),
+        (
+            1.0,
+            [(0.52, 0.62), (0.45, 0.72), (0.43, 0.95), (0.46, 0.98)],
+        ),
+        (
+            1.0,
+            [(0.34, 0.18), (0.26, 0.17), (0.20, 0.42), (0.12, 0.46)],
+        ),
+        (
+            1.0,
+            [(0.74, 0.62), (0.82, 0.72), (0.86, 0.38), (0.94, 0.42)],
+        ),
+        (
+            1.0,
+            [(0.67, 0.21), (0.65, 0.18), (0.63, 0.20), (0.60, 0.10)],
+        ),
+    ] {
+        let points =
+            points.map(|(x, y)| rect.min + egui::vec2(rect.width() * x, rect.height() * y));
+        painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+            points,
+            false,
+            Color32::TRANSPARENT,
+            Stroke::new(width, line),
+        ));
+    }
+}

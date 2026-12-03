@@ -90,14 +90,14 @@ pub(super) fn default_tree() -> Tree<Pane> {
     let views = tiles.insert_tab_tile(vec![scene, game]);
     let right = tiles.insert_tab_tile(vec![inspector]);
     let bottom = tiles.insert_tab_tile(vec![assets, console]);
-    let mut top = Linear::new(LinearDir::Horizontal, vec![left, views, right]);
-    top.shares.set_share(left, 0.1875);
-    top.shares.set_share(views, 0.5425);
-    top.shares.set_share(right, 0.27);
-    let top = tiles.insert_new(Tile::Container(Container::Linear(top)));
-    let mut root = Linear::new(LinearDir::Vertical, vec![top, bottom]);
-    root.shares.set_share(top, 0.755);
-    root.shares.set_share(bottom, 0.245);
+    let mut center = Linear::new(LinearDir::Vertical, vec![views, bottom]);
+    center.shares.set_share(views, 0.70);
+    center.shares.set_share(bottom, 0.30);
+    let center = tiles.insert_new(Tile::Container(Container::Linear(center)));
+    let mut root = Linear::new(LinearDir::Horizontal, vec![left, center, right]);
+    root.shares.set_share(left, 0.1875);
+    root.shares.set_share(center, 0.5425);
+    root.shares.set_share(right, 0.27);
     let root = tiles.insert_new(Tile::Container(Container::Linear(root)));
     let mut tree = Tree::new(egui::Id::unique("rot_dock"), root, tiles);
     insert_hidden_pane(&mut tree, Pane::ScriptDebugger);
@@ -346,6 +346,8 @@ pub(super) struct PaneEnv {
 
 struct Dock<'a> {
     editor: &'a mut ComponentWorkspace,
+    palette: &'static editor_theme::Palette,
+    tree_id: egui::Id,
     env: PaneEnv,
     draw_viewport: bool,
     maximized: bool,
@@ -362,6 +364,8 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
         _tile_id: TileId,
         pane: &mut Pane,
     ) -> egui_tiles::UiResponse {
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, self.palette.surface);
         let editor = &mut *self.editor;
         let env = self.env;
         let margin = crate::ui_kit::tokens::SPACE_S as i8;
@@ -523,11 +527,13 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
     fn tab_title_for_pane(&mut self, pane: &Pane) -> egui::WidgetText {
         let title = pane.title();
         let errors = self.editor.console.count(crate::console::Level::Error);
-        if *pane == Pane::Console && errors > 0 {
-            format!("{title} ({errors})").into()
+        let text = if *pane == Pane::Console && errors > 0 {
+            egui::RichText::new(format!("{title} ({errors})"))
         } else {
-            title.into()
-        }
+            egui::RichText::new(title)
+        };
+        text.font(crate::ui_kit::semibold(crate::ui_kit::tokens::TEXT_TITLE))
+            .into()
     }
 
     fn on_tab_button(
@@ -574,7 +580,19 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
     }
 
     fn gap_width(&self, _style: &egui::Style) -> f32 {
-        2.0
+        crate::ui_kit::tokens::SPACE_XS
+    }
+
+    fn resize_stroke(&self, style: &egui::Style, state: egui_tiles::ResizeState) -> egui::Stroke {
+        use egui_tiles::ResizeState;
+        match state {
+            ResizeState::Idle => egui::Stroke::NONE,
+            ResizeState::Hovering => egui::Stroke::new(
+                crate::ui_kit::tokens::SPACE_XXS,
+                self.palette.control_border,
+            ),
+            ResizeState::Dragging => style.visuals.selection.stroke,
+        }
     }
 
     fn min_size(&self) -> f32 {
@@ -594,33 +612,77 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
 
     fn tab_outline_stroke(
         &self,
-        visuals: &egui::Visuals,
+        _visuals: &egui::Visuals,
         _tiles: &Tiles<Pane>,
         _tile_id: TileId,
-        state: &egui_tiles::TabState,
+        _state: &egui_tiles::TabState,
     ) -> egui::Stroke {
-        if state.active {
-            egui::Stroke::new(1.0, visuals.selection.stroke.color)
-        } else {
-            egui::Stroke::NONE
-        }
+        egui::Stroke::NONE
     }
 
-    fn tab_bar_color(&self, visuals: &egui::Visuals) -> egui::Color32 {
-        visuals.faint_bg_color
+    fn tab_bar_color(&self, _visuals: &egui::Visuals) -> egui::Color32 {
+        self.palette.chrome
     }
 
     fn tab_bg_color(
         &self,
-        visuals: &egui::Visuals,
+        _visuals: &egui::Visuals,
         _tiles: &Tiles<Pane>,
         _tile_id: TileId,
         state: &egui_tiles::TabState,
     ) -> egui::Color32 {
         if state.active {
-            visuals.panel_fill
+            self.palette.surface
         } else {
-            visuals.faint_bg_color
+            egui::Color32::TRANSPARENT
+        }
+    }
+
+    fn tab_text_color(
+        &self,
+        _visuals: &egui::Visuals,
+        _tiles: &Tiles<Pane>,
+        _tile_id: TileId,
+        state: &egui_tiles::TabState,
+    ) -> egui::Color32 {
+        if state.active {
+            self.palette.text
+        } else {
+            self.palette.secondary
+        }
+    }
+
+    // This slot shares the tabs' scroll clip, so the underline and focus
+    // stroke move with the tab when its strip overflows.
+    fn tab_bar_trailing_ui(
+        &mut self,
+        tiles: &Tiles<Pane>,
+        ui: &mut egui::Ui,
+        _tile_id: TileId,
+        tabs: &egui_tiles::Tabs,
+    ) {
+        use crate::ui_kit::tokens::{SPACE_S, SPACE_XL, SPACE_XXS};
+        let focused = ui.memory(|memory| memory.focused());
+        for tab in &tabs.children {
+            let id = tab.egui_id(self.tree_id);
+            let active = tabs.active == Some(*tab);
+            if !tiles.is_visible(*tab)
+                || (!active && focused != Some(id))
+                || ui.ctx().dragged_id() == Some(id)
+            {
+                continue;
+            }
+            if let Some(response) = ui.ctx().read_response(id) {
+                if active && ui.is_rect_visible(response.rect) {
+                    let left = response.rect.left() + SPACE_S;
+                    ui.painter().hline(
+                        left..=left + SPACE_XL,
+                        response.rect.bottom() - SPACE_XXS / 2.0,
+                        egui::Stroke::new(SPACE_XXS, self.palette.accent),
+                    );
+                }
+                editor_theme::paint_focus_ring(ui, &response);
+            }
         }
     }
 }
@@ -699,15 +761,21 @@ impl ComponentWorkspace {
                 .take()
                 .unwrap_or_else(maximized_game_tree)
         });
-        // No margin, but keep the theme's surface behind every pane: an
-        // unfilled frame shows the window clear colour instead.
-        let surface = ui.visuals().panel_fill;
+        let palette = editor_theme::colors(ui);
+        let tree_to_draw = game_tree.as_mut().unwrap_or(&mut tree);
+        let tree_id = tree_to_draw.id();
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(surface))
+            .frame(
+                egui::Frame::new()
+                    .fill(palette.background)
+                    .inner_margin(crate::ui_kit::tokens::SPACE_XS),
+            )
             .show(ui, |ui| {
-                game_tree.as_mut().unwrap_or(&mut tree).ui(
+                tree_to_draw.ui(
                     &mut Dock {
                         editor: self,
+                        palette,
+                        tree_id,
                         env,
                         draw_viewport,
                         maximized,
@@ -1328,6 +1396,16 @@ impl ComponentWorkspace {
                                     palette.raised
                                 },
                             );
+                            if active {
+                                let accent = egui::Rect::from_min_size(
+                                    row_rect.left_top() + egui::vec2(0.0, SPACE_XS),
+                                    egui::vec2(
+                                        crate::ui_kit::tokens::SPACE_XXS,
+                                        ROW_HEIGHT - 2.0 * SPACE_XS,
+                                    ),
+                                );
+                                ui.painter().rect_filled(accent, 1.0, palette.accent);
+                            }
                         }
                         let value = self.view_flags.get(index).copied().unwrap_or_default();
                         let inherited = self.parents[index]
@@ -3040,6 +3118,18 @@ mod tests {
         let narrow = egui::vec2(960.0, 1080.0);
         rig.frame_at(&mut editor, wide, true, vec![]);
         assert_eq!(editor.active_layout, LayoutKind::Default);
+        let scene = pane_rect(&editor, Pane::Scene);
+        let assets = pane_rect(&editor, Pane::Assets);
+        assert_eq!(scene.x_range(), assets.x_range());
+        assert!(scene.bottom() < assets.top());
+        assert_eq!(
+            pane_rect(&editor, Pane::Hierarchy).bottom(),
+            assets.bottom()
+        );
+        assert_eq!(
+            pane_rect(&editor, Pane::Inspector).bottom(),
+            assets.bottom()
+        );
         editor.hide_pane(Pane::Hierarchy);
         rig.frame_at(&mut editor, narrow, true, vec![]);
         rig.frame_at(&mut editor, narrow, true, vec![]);

@@ -111,6 +111,125 @@ pub fn button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ui.add(egui::Button::new(label).min_size(egui::vec2(MIN_HIT, CONTROL_HEIGHT)))
 }
 
+pub fn dialog_heading(ui: &mut egui::Ui, title: &str) {
+    ui.label(RichText::new(title).font(semibold(TEXT_MODAL_TITLE)));
+    ui.add_space(SPACE_M);
+}
+
+pub fn dialog_body<R>(
+    ui: &mut egui::Ui,
+    id: &str,
+    max_height: f32,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    ui.scope(|ui| {
+        ui.spacing_mut().scroll = egui::style::ScrollStyle {
+            bar_width: SPACE_XS,
+            floating_width: SPACE_XS,
+            floating_allocated_width: SPACE_S,
+            dormant_handle_opacity: 0.48,
+            active_handle_opacity: 0.65,
+            ..egui::style::ScrollStyle::floating()
+        };
+        egui::ScrollArea::vertical()
+            .id_salt(id)
+            .max_height(max_height)
+            .auto_shrink([false, true])
+            .show(ui, contents)
+            .inner
+    })
+    .inner
+}
+
+/// Paint the same disclosure shape in collection rows and object trees.
+pub fn disclosure_chevron(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    center: egui::Pos2,
+    open: bool,
+) {
+    let points = if open {
+        [[-4.0, -2.0], [0.0, 2.0], [4.0, -2.0]]
+    } else {
+        [[-2.0, -4.0], [2.0, 0.0], [-2.0, 4.0]]
+    };
+    ui.painter().add(egui::Shape::line(
+        points
+            .into_iter()
+            .map(|[x, y]| center + egui::vec2(x, y))
+            .collect(),
+        ui.style().interact(response).fg_stroke,
+    ));
+}
+
+pub fn disclosure_button(
+    ui: &mut egui::Ui,
+    mut title: egui::text::LayoutJob,
+    label: &str,
+    open: bool,
+) -> egui::Response {
+    if let Some(section) = title.sections.first_mut() {
+        section.leading_space += ICON;
+    }
+    let response = ui.add(egui::Button::new(title).frame_when_inactive(false));
+    disclosure_chevron(
+        ui,
+        &response,
+        response.rect.left_center() + egui::vec2(ui.spacing().button_padding.x + ICON / 2.0, 0.0),
+        open,
+    );
+    let action = if open {
+        Text::HierarchyCollapse
+    } else {
+        Text::HierarchyExpand
+    };
+    let description = action.plain().replace("{name}", label);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), &description)
+    });
+    crate::editor_theme::paint_focus_ring(ui, &response);
+    response.on_hover_text(description)
+}
+
+/// Right-align a row while creating its controls in reading and Tab order.
+pub fn align_actions_right(ui: &mut egui::Ui, labels: &[&str]) {
+    let padding = 2.0 * ui.spacing().button_padding.x;
+    let gap = ui.spacing().item_spacing.x;
+    let width: f32 = labels
+        .iter()
+        .map(|label| {
+            let text = egui::WidgetText::from(*label)
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Extend),
+                    f32::INFINITY,
+                    egui::TextStyle::Button,
+                )
+                .size()
+                .x;
+            (text + padding).max(MIN_HIT) + gap
+        })
+        .sum::<f32>()
+        - gap;
+    ui.add_space((ui.available_width() - width - gap).max(0.0));
+}
+
+/// Keep the footer outside the caller's scroll area, with the primary action last.
+pub fn dialog_footer<R>(
+    ui: &mut egui::Ui,
+    actions: &[&str],
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    ui.add_space(SPACE_XS);
+    ui.separator();
+    ui.add_space(SPACE_XS);
+    ui.horizontal_wrapped(|ui| {
+        align_actions_right(ui, actions);
+        contents(ui)
+    })
+    .inner
+}
+
 /// A 24×24 icon button. Its accessible name and tooltip are `name`, with the
 /// shortcut in parentheses when it has one. `selected` fills the background.
 pub fn icon_button(
@@ -288,6 +407,13 @@ pub fn inspector_card(ui: &egui::Ui) -> egui::Frame {
         .stroke(egui::Stroke::new(1.0, palette.divider))
         .corner_radius(RADIUS_CONTROL)
         .inner_margin(egui::Margin::symmetric(SPACE_S as i8, SPACE_XS as i8))
+}
+
+/// A group of related content within a dialog.
+pub fn section_card(ui: &egui::Ui) -> egui::Frame {
+    inspector_card(ui)
+        .corner_radius(RADIUS_MENU)
+        .inner_margin(SPACE_M)
 }
 
 /// A collapsible subsection within a panel or card.
