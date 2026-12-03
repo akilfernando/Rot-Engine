@@ -55,7 +55,7 @@ static DIAGNOSTICS: Diagnostics = Diagnostics;
 /// Launch a single shared scene viewport. No editor, MCP listener, cache writes or new GPU path.
 /// Existing caller loggers are preserved; otherwise warning/error diagnostics go to stderr.
 pub fn run<A: Application>(app: A, options: HostOptions) -> Result<(), String> {
-    run_host(app, options, false, true, None)
+    run_host(app, options, false, true, false, None)
 }
 
 /// Launch with scene resources deferred while the view can use a solid SDR
@@ -64,18 +64,43 @@ pub fn run_with_deferred_scene_renderer<A: Application>(
     app: A,
     options: HostOptions,
 ) -> Result<(), String> {
-    run_host(app, options, true, true, None)
+    run_host(app, options, true, true, false, None)
 }
 
 /// Launch the packaged player and defer scene resources until they are needed.
-/// Development mode exposes the host toolbar and diagnostics.
+/// Development mode (a Development Build or `--development`) exposes the host
+/// toolbar and diagnostics, opens with the Stats overlay and marks the title.
 pub fn run_packaged_player<A: Application>(
     app: A,
     options: HostOptions,
     development: bool,
     icon: Option<Arc<egui::IconData>>,
 ) -> Result<(), String> {
-    run_host(app, options, true, development, icon)
+    run_host(app, options, true, development, development, icon)
+}
+
+/// The window title. A packaged development build says so, as Unity's and
+/// Unreal's development players do.
+fn window_title(options: &HostOptions, development_build: bool) -> String {
+    let title = options.player_window.effective_title(&options.title);
+    if development_build {
+        format!("{title} (Development)")
+    } else {
+        title
+    }
+}
+
+fn initial_navigation(
+    camera: Option<rot_render::CameraState>,
+    development: bool,
+    development_build: bool,
+) -> rot_render::NavigationOptions {
+    rot_render::NavigationOptions {
+        camera,
+        show_controls: development,
+        show_stats: development_build,
+        ..Default::default()
+    }
 }
 
 fn run_host<A: Application>(
@@ -83,6 +108,7 @@ fn run_host<A: Application>(
     options: HostOptions,
     defer_scene_renderer: bool,
     development: bool,
+    development_build: bool,
     icon: Option<Arc<egui::IconData>>,
 ) -> Result<(), String> {
     if options.title.trim().is_empty() || options.app_id.trim().is_empty() {
@@ -129,7 +155,7 @@ fn run_host<A: Application>(
         },
         ..Default::default()
     };
-    let title = options.player_window.effective_title(&options.title);
+    let title = window_title(&options, development_build);
     let exit_error = Arc::new(Mutex::new(None));
     let host_error = exit_error.clone();
     eframe::run_native(&title, native, Box::new(move |cc| {
@@ -161,11 +187,7 @@ fn run_host<A: Application>(
             last_action_frame: None,
             last_buffered_frame: None,
             last_buffered_input_frame: None,
-            navigation: rot_render::NavigationOptions {
-                camera: options.initial_camera,
-                show_controls: development,
-                ..Default::default()
-            },
+            navigation: initial_navigation(options.initial_camera, development, development_build),
             runtime, metrics, defer_scene_renderer, screen_color: Default::default(), render: Some(render.clone()), options, last_frame: Instant::now(), error: None,
             ui_frames: 0, exit_error: host_error,
         }))
@@ -493,6 +515,13 @@ impl<A: Application> Host<A> {
                     "Paused"
                 });
                 ui.label(format!("Tick {}", self.runtime.tick()));
+                if ui
+                    .selectable_label(self.navigation.show_stats, "Stats")
+                    .on_hover_text("Frame time, draw calls and triangles over the game view")
+                    .clicked()
+                {
+                    self.navigation.show_stats = !self.navigation.show_stats;
+                }
                 if self.runtime.app().keyboard_actions().is_some() {
                     let game_menu = self
                         .runtime
@@ -995,6 +1024,30 @@ impl<A: Application> Drop for Host<A> {
 mod tests {
     use super::*;
     use crate::{Content, MeshMap, Step};
+
+    #[test]
+    fn a_development_build_opens_with_controls_stats_and_a_marked_title() {
+        let options = HostOptions {
+            title: "rail".into(),
+            ..Default::default()
+        };
+        assert_eq!(window_title(&options, false), "Rot Engine | rail");
+        assert_eq!(
+            window_title(&options, true),
+            "Rot Engine | rail (Development)"
+        );
+        let mut authored = options.clone();
+        authored.player_window.title = Some("Night Rail".into());
+        assert_eq!(window_title(&authored, true), "Night Rail (Development)");
+
+        let normal = initial_navigation(None, false, false);
+        assert!(!normal.show_controls && !normal.show_stats);
+        let development = initial_navigation(None, true, true);
+        assert!(development.show_controls && development.show_stats);
+        // Other development hosts keep their controls without the overlay.
+        let tool = initial_navigation(None, true, false);
+        assert!(tool.show_controls && !tool.show_stats);
+    }
 
     // The overlay must observe the same post-advance scene used by the viewport.
     // A sidebar callback runs earlier and would expose an older tick here.

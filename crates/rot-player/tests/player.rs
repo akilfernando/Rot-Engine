@@ -44,6 +44,35 @@ fn creation_info_reports_runtime_profile() {
 }
 
 #[test]
+fn headless_output_ignores_the_development_build_flag() {
+    let run = |development: bool| {
+        let directory = tempfile::tempdir().unwrap();
+        write_empty_package(directory.path(), "dev-check");
+        if development {
+            let path = directory.path().join("app.json");
+            let mut descriptor: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            descriptor["development"] = json!(true);
+            fs::write(&path, serde_json::to_vec(&descriptor).unwrap()).unwrap();
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_rot-player"))
+            .arg("--creation")
+            .arg(directory.path().join("app.json"))
+            .args(["--headless", "--ticks", "3"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+    let normal = run(false);
+    assert!(!normal.is_empty());
+    assert_eq!(normal, run(true));
+}
+
+#[test]
 fn packaged_application_runs_sibling_app_json_from_unrelated_cwd() {
     let tmp_root = Path::new(env!("CARGO_TARGET_TMPDIR"));
     fs::create_dir_all(tmp_root).unwrap();
