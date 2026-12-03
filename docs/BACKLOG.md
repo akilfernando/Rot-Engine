@@ -68,6 +68,8 @@ All former Codex lanes are open to Claude.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-100](briefs/P5B-100.md) | Water foam at the shore and on crests | in progress — Opus helper, 2026-12-03 |
+| [P5B-101](briefs/P5B-101.md) | Game UI drag scrolling and a scrollbar to grab | in progress — Opus helper, 2026-12-03 |
+| [P5B-102](briefs/P5B-102.md) | The player looks around with the follow camera | in progress — Opus helper, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
