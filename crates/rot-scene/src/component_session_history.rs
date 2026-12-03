@@ -1,7 +1,54 @@
 //! Join or drop a run of history entries, for commands made of several edits.
 use super::{ComponentSession, HistoryEntry, HistoryOrigin};
 
+/// The Redo entries a guarded command set aside, and how many Undo entries
+/// were applied when it started.
+#[derive(Clone)]
+pub(super) struct HeldRedo {
+    undo_len: usize,
+    entries: Vec<HistoryEntry>,
+}
+
 impl ComponentSession {
+    /// Undo, Redo and any Redo held aside by a running guarded command.
+    pub(super) fn history_entries(&self) -> impl Iterator<Item = &HistoryEntry> {
+        self.undo
+            .iter()
+            .chain(&self.redo)
+            .chain(self.held_redo.iter().flat_map(|held| &held.entries))
+    }
+
+    /// Set the pending Redo aside before a command made of several edits,
+    /// such as an editor script. While it runs, Redo is empty and each edit
+    /// commits as usual. `release_redo` brings the entries back if the
+    /// command leaves no step applied. A second hold before release keeps
+    /// the first.
+    pub fn hold_redo(&mut self) {
+        if self.held_redo.is_none() {
+            self.held_redo = Some(HeldRedo {
+                undo_len: self.undo.len(),
+                entries: std::mem::take(&mut self.redo),
+            });
+        }
+    }
+
+    /// End a hold. When Undo is back where it started (the command changed
+    /// nothing, or its steps were all undone), the held entries replace
+    /// whatever Redo holds, which can only be the command's own undone
+    /// steps. When the command left a step applied, it diverged from the
+    /// held entries, so they are dropped as an ordinary edit drops Redo.
+    /// Returns whether the held entries came back.
+    pub fn release_redo(&mut self) -> bool {
+        let Some(held) = self.held_redo.take() else {
+            return false;
+        };
+        if self.undo.len() != held.undo_len {
+            return false;
+        }
+        self.redo = held.entries;
+        true
+    }
+
     /// Join every entry pushed after the first `len` into one Undo step with
     /// `label` and `origin`. Undo applies the newest changes first, so the
     /// joined entry keeps that order and the oldest entry's saved state.
@@ -43,7 +90,8 @@ impl ComponentSession {
     }
 
     /// Forget the newest `count` Redo entries, after a failed command was
-    /// undone step by step, so it leaves no trace in the history.
+    /// undone step by step, so it leaves no trace in the history. A held
+    /// Redo is not affected.
     pub fn discard_redo(&mut self, count: usize) {
         let keep = self.redo.len().saturating_sub(count);
         self.redo.truncate(keep);
@@ -128,6 +176,75 @@ mod tests {
         assert_eq!(session.history_position(), (1, 1));
         assert!(session.squash_history_since(0, "One", HistoryOrigin::Script));
         assert_eq!(session.history_action(0).unwrap().label, Some("One"));
+    }
+
+    #[test]
+    fn held_redo_returns_after_an_undone_command_and_keeps_its_label_and_author() {
+        let mut session = session();
+        let mut object = session.scene().objects[0].clone();
+        object.name = "Mine".into();
+        session.put_object(0, object.clone()).unwrap();
+        session.label_edit(0, "Rename");
+        session.mark_ai_edit(0, "AI edit");
+        let edited = bytes(&session);
+        session.undo(1).unwrap();
+        let before = bytes(&session);
+
+        session.hold_redo();
+        assert_eq!(session.history_position(), (0, 0));
+        object.name = "Run".into();
+        session.put_object(2, object.clone()).unwrap();
+        session.undo(3).unwrap();
+        session.discard_redo(1);
+        assert!(session.release_redo());
+        assert_eq!(bytes(&session), before);
+        assert_eq!(session.history_position(), (0, 1));
+        let action = session.history_action(0).unwrap();
+        assert_eq!(action.label, Some("Rename"));
+        assert_eq!(action.origin, HistoryOrigin::Ai);
+        assert_eq!(action.creation_revision, 1);
+        session.redo(4).unwrap();
+        assert_eq!(bytes(&session), edited);
+
+        // A command that commits nothing gets Redo back too.
+        session.undo(5).unwrap();
+        session.hold_redo();
+        assert!(session.release_redo());
+        assert_eq!(session.history_position(), (0, 1));
+        // Without a hold there is nothing to release.
+        assert!(!session.release_redo());
+        assert_eq!(session.history_position(), (0, 1));
+    }
+
+    #[test]
+    fn a_command_that_leaves_a_step_applied_drops_the_held_redo() {
+        let mut session = session();
+        let mut object = session.scene().objects[0].clone();
+        object.name = "Mine".into();
+        session.put_object(0, object.clone()).unwrap();
+        session.undo(1).unwrap();
+        session.hold_redo();
+        object.name = "First".into();
+        session.put_object(2, object.clone()).unwrap();
+        object.name = "Second".into();
+        session.put_object(3, object).unwrap();
+        assert!(session.squash_history_since(0, "Script", HistoryOrigin::Script));
+        assert!(!session.release_redo());
+        assert_eq!(session.history_position(), (1, 1));
+        assert_eq!(session.history_label(false), None);
+    }
+
+    #[test]
+    fn held_redo_still_reserves_its_action_ids() {
+        let mut session = session();
+        let id = session.allocate_action_ids(1).unwrap().remove(0);
+        session
+            .set_action(0, &id, Some(crate::input::ActionDefinition::default()))
+            .unwrap();
+        session.undo(1).unwrap();
+        assert!(session.contains_action_id(&id));
+        session.hold_redo();
+        assert!(session.contains_action_id(&id));
     }
 
     #[test]
