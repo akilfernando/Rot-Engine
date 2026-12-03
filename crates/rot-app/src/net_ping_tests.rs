@@ -302,3 +302,165 @@ fn the_reported_ping_is_the_median_of_the_last_eight() {
     conn.pong(9_999, time.now());
     assert_eq!(conn.ping_ms(), Some(55.0));
 }
+
+fn say(to: Option<u32>, name: &str) -> NetCommand {
+    NetCommand::Send {
+        to,
+        name: name.into(),
+        payload: Json::Null,
+    }
+}
+
+fn messages(events: &[NetEvent]) -> Vec<(u32, &str)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            NetEvent::Message { from, name, .. } => Some((*from, name.as_str())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn dropped(events: &[NetEvent]) -> bool {
+    events.iter().any(|event| {
+        matches!(
+            event,
+            NetEvent::PeerLeft(_)
+                | NetEvent::Status {
+                    status: NetStatus::Offline,
+                    ..
+                }
+        )
+    })
+}
+
+#[test]
+fn a_host_that_is_only_serviced_keeps_its_clients_and_they_keep_it() {
+    let time = Time::new();
+    let (mut h, port) = hosting(&time);
+    let mut a = joining(&time, port);
+    pump([&mut h, &mut a], |[h, _]| has(h, &NetEvent::PeerJoined(2)));
+    let mut b = joining(&time, port);
+    pump([&mut h, &mut a, &mut b], |[h, _, b]| {
+        has(h, &NetEvent::PeerJoined(3)) && has(b, &NetEvent::PeerJoined(2))
+    });
+
+    // The host pauses for 30 seconds: it is serviced, never polled, while
+    // its clients tick. Meanwhile they send it messages.
+    let mut held = Vec::new();
+    let (mut seen_a, mut seen_b) = (Vec::new(), Vec::new());
+    for second in 1..=30 {
+        time.advance(PING_INTERVAL);
+        match second {
+            10 => a.apply(vec![say(None, "first")]),
+            11 => b.apply(vec![say(Some(HOST_ID), "second")]),
+            12 => a.apply(vec![say(None, "third")]),
+            _ => {}
+        }
+        let now = time.now();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        // Every side has heard from every other at this second.
+        while !(peer_conn(&h, 2).is_some_and(|conn| conn.heard == now)
+            && peer_conn(&h, 3).is_some_and(|conn| conn.heard == now)
+            && host_conn(&a).is_some_and(|conn| conn.heard == now)
+            && host_conn(&b).is_some_and(|conn| conn.heard == now))
+        {
+            assert!(Instant::now() < deadline, "second {second}");
+            h.service();
+            seen_a.extend(a.poll());
+            seen_b.extend(b.poll());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        held.push(h.events.queue.len());
+    }
+    assert!(
+        !dropped(&seen_a) && !dropped(&seen_b),
+        "{seen_a:?} {seen_b:?}"
+    );
+    assert!(peer_conn(&h, 2).is_some() && peer_conn(&h, 3).is_some());
+    // The paused host still relayed `a`'s messages to `b`.
+    assert_eq!(messages(&seen_b), [(2, "first"), (2, "third")]);
+    // It held every event for its scripts, which see them in order at the
+    // next poll.
+    assert!(held.windows(2).all(|pair| pair[0] <= pair[1]), "{held:?}");
+    let events = h.poll();
+    assert!(!dropped(&events), "{events:?}");
+    assert_eq!(
+        messages(&events),
+        [(2, "first"), (3, "second"), (2, "third")]
+    );
+    assert_eq!(qualities(&events).len(), 30);
+    assert!(h.events.queue.is_empty() && h.events.bytes == 0);
+
+    // Without servicing, the same pause loses both clients' host.
+    for _ in 0..5 {
+        time.advance(PING_INTERVAL);
+        seen_a.extend(a.poll());
+        seen_b.extend(b.poll());
+    }
+    assert!(host_conn(&a).is_none() && host_conn(&b).is_none());
+}
+
+#[test]
+fn a_serviced_backlog_past_its_limit_closes_the_session_with_an_error() {
+    let time = Time::new();
+    let (mut h, port) = hosting(&time);
+    let mut a = joining(&time, port);
+    pump([&mut h, &mut a], |[h, a]| {
+        has(h, &NetEvent::PeerJoined(2)) && has(a, &status(NetStatus::Connected, Some(2)))
+    });
+    h.events.limit = 256 * 1024;
+    let text = Json::String("x".repeat(4000));
+    let shout = |count: usize| -> Vec<NetCommand> {
+        (0..count)
+            .map(|index| NetCommand::Send {
+                to: None,
+                name: format!("m{index}"),
+                payload: text.clone(),
+            })
+            .collect()
+    };
+    // Under the limit, a paused host holds what arrives.
+    a.apply(shout(32));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while h.events.queue.len() < 32 {
+        assert!(Instant::now() < deadline);
+        h.service();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(h.in_session());
+
+    // Past it the session closes, and the held events go with it.
+    a.apply(shout(64));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seen = Vec::new();
+    while h.in_session() {
+        assert!(Instant::now() < deadline);
+        h.service();
+        seen.extend(a.poll());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(
+        h.poll(),
+        [NetEvent::Status {
+            status: NetStatus::Offline,
+            id: None,
+            error: Some(PAUSED_OVERFLOW.into()),
+        }]
+    );
+    if !dropped(&seen) {
+        let [events] = pump([&mut a], |[a]| dropped(a));
+        seen.extend(events);
+    }
+    assert!(
+        has(
+            &seen,
+            &NetEvent::Status {
+                status: NetStatus::Offline,
+                id: None,
+                error: Some("the host closed the session".into()),
+            }
+        ),
+        "{seen:?}"
+    );
+}
