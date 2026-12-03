@@ -304,6 +304,9 @@ pub(crate) struct PhysicsState {
     has_simulation: bool,
     /// Bodies with `driven` set.
     driven_count: usize,
+    /// Objects with an enabled Water whose Buoyancy is above 0. See
+    /// `physics_water.rs`.
+    waters: Vec<usize>,
 }
 
 impl Clone for PhysicsState {
@@ -350,6 +353,7 @@ impl Clone for PhysicsState {
             collect_events: self.collect_events,
             has_simulation: self.has_simulation,
             driven_count: self.driven_count,
+            waters: self.waters.clone(),
         }
     }
 }
@@ -502,6 +506,7 @@ impl PhysicsState {
         let mut authored_bodies = Vec::new();
         let mut authored_joints = Vec::new();
         let mut authored_ccs = Vec::new();
+        let mut waters = Vec::new();
         let mut owner_to_body = vec![None; scene.objects.len()];
         let mut owner_id_to_index = HashMap::with_capacity(scene.objects.len());
         for (idx, obj) in scene.objects.iter().enumerate() {
@@ -595,6 +600,7 @@ impl PhysicsState {
                             snap_to_ground: *snap_to_ground,
                         });
                     }
+                    Component::Water(water) if water.buoyancy > 0.0 => waters.push(owner_index),
                     _ => {}
                 }
             }
@@ -977,6 +983,7 @@ impl PhysicsState {
             collect_events,
             has_simulation,
             driven_count: 0,
+            waters,
         }))
     }
 
@@ -2184,6 +2191,8 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
 
 #[path = "physics_net.rs"]
 mod net;
+#[path = "physics_water.rs"]
+mod water;
 pub(crate) use net::BodyVelocity;
 
 #[cfg(test)]
