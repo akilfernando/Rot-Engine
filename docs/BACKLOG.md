@@ -48,7 +48,7 @@ Anyone may add a line. The user or planner orders them.
 - Rot Yard's saved Play Check is stale; re-pin it. Nothing reads `examples/logistics.scenario.json` or the hdri-sky sample.
 - R-RECOVER: the Recovery window's Accept button and typing box are untested and unseen; no real crash; typing is captured in Inspector fields only; an older installed editor cannot read draft records. Pruning only restored slots and never applying typed text are the helper's choices.
 - R-BULK timings came from a busy machine; the delete summary now lists objects in scene order.
-- `phase3b_interior_exit_gate_probe` (16.67 ms frame p95) fails on trunk while four compiler slots are busy: 3 of 3 runs on 2026-12-03. Run `check.py --gpu` on a quiet machine or loosen the probe.
+- `phase3b_interior_exit_gate_probe` (16.67 ms frame p95) fails on trunk while four compiler slots are busy: 3 of 3 runs on 2026-12-03. It passed 34 of 34 at load 5 on `a78264d5`. Run `check.py --gpu` on a quiet machine or loosen the probe.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
   a scene, an idle adapter kept its socket for 35 s. A second client could
@@ -56,7 +56,7 @@ Anyone may add a line. The user or planner orders them.
 - `Component::Skin` stores inverse bind matrices in the scene file for every
   instance. Reference the model's skin so reimport updates them.
 - Unmet checks that need a focused window: first-frame time of a new shadowed Basic 3D project (`P5B-11`); open time and idle frames of the new-scene look (`P5B-08`); Slider drag and keys (`P5B-13`), Input Field typing (`P5B-36`) and Toggle clicks (`P5B-46`) in the Game view and a built game.
-- Editor RSS with the Basic 3D template measured 361 MB in a release build (365 MB with the new look, Pss 272 and 274). The 300 MB budget row does not say which metric it uses.
+- Memory (R-MEM, cold peak RSS, MiB): hub 302, Basic 3D editor 320 and empty player 164 are over their budgets; warm figures are under. Measured on an inspection build; one warm Basic 3D game trial read 311 against a 271 median, cause unknown.
 - About 320 `cfg(unix)` and `cfg(target_os = "linux")` gates remain in
   `rot-editor`, 102 of them in `component_workspace.rs`. Passing
   `cargo check` on Windows does not mean a feature exists there.
@@ -91,9 +91,8 @@ Take these in order as lanes free up. [Approved scope](decisions/2026-12-03-audi
 
 | Package | Status |
 | --- | --- |
-| [Memory baseline](briefs/R-MEM.md) | in progress — Opus helper, 2026-12-03 |
-| [Clip loading](briefs/R-CLIPS.md) | open |
-| [Mesh accounting](briefs/R-MESH.md) | open |
+| [Clip loading](briefs/R-CLIPS.md) | in progress — Opus helper, 2026-12-03 |
+| [Mesh accounting](briefs/R-MESH.md) | in progress — Opus helper, 2026-12-03 |
 
 ### Phase 5A — Ship and scale
 
@@ -110,13 +109,14 @@ All former Codex lanes are open to Claude.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-92](briefs/P5B-92.md) | Graph texture nodes | open |
 
 - **Phase 6 — High end and reach.**
 
 ## Done
 
 - **Phase 5B.** Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization runtime and table authoring: 52, 64, 73. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Tagged-object loops and shared source editing: P5B-VSCRIPT-TAGS. Timeline activation, audio, camera cuts: 67. Terrain texture layers: 66. Instanced foliage: 74. Prefab Mode: 75. AI Controller: 76. Editor scripts: 68. Walkable ground while editing: 69. 2D physics workflow: 71. Shader maps and parameters: 70. Net Sync: 72. Canvas editing: P5B-CANVAS. Timeline dope sheet: 78. Timeline animations: 77. Water: 80. Tilemap: 79. Editor script arguments: 81. Synced spawns: 82. Terrain drag sculpting: 83. Script Panels: 85. Shared net values: 84. Script shortcuts: 86. Command-line build: 89. Shader textures: 87. Local game discovery: 90. Water depth and shore: 88. Synced Dynamic bodies: 91.
-- **Audit repairs.** R-REDO, R-RECORDS, R-LOCALE, R-DOCK, R-EXPORT, R-CAM-TIME, R-JOIN, R-BULK, R-SAMPLES ([inventory](REFERENCE-PROJECTS.md)), R-RECOVER.
+- **Audit repairs.** R-REDO, R-RECORDS, R-LOCALE, R-DOCK, R-EXPORT, R-CAM-TIME, R-JOIN, R-BULK, R-SAMPLES ([inventory](REFERENCE-PROJECTS.md)), R-RECOVER, R-MEM.
 - **Correctness repairs (2026-12-03).** Terrain picking (`Terrain::ray_hit`), HDR mip downsampling (`downsample_hdr`), MSAA selection (`HdrSampleCounts`), standalone collider offsets (`StaticColliderSlot`).
 
 Details are in `git log` and the archives:

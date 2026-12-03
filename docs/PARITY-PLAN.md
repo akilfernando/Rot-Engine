@@ -336,7 +336,7 @@ engines.
 | AI edit of one object, round trip | 30 ms at p95 | 3.8 ms p50, 6.6 ms p95 (`P-01`) |
 | AI screenshot | 250 ms | 58 ms median (`P-01`) |
 | MCP tool list | 15 KB | 14,982 bytes for a compact native JSON-RPC tools/list response with 34 tools (P4-EXIT review) |
-| Editor memory, empty project | 300 MB | 284 MB at the hub, 293 MB with a small scene (`P-01`). Basic 3D template, release, three runs: RSS 361 MB Legacy and 365 MB with the new look, Pss 272 and 274 (`P5B-08`); the metric `P-01` used is not recorded |
+| Editor memory, empty project | 300 MB | [Memory baseline](#memory-figures) (`R-MEM`): peak RSS, median (range) of five trials. Hub: cold 302.2 MiB (300.4–303.1), **over**; warm 259.1 (258.1–259.4). Basic 3D project open: cold 319.7 (317.5–320.2), **over**; warm 279.1 (278.8–279.2). PSS at the end, cold/warm: hub 220.6/180.4, Basic 3D 233.8/196.1. The older `P-01` and `P5B-08` figures used unrecorded or mixed metrics |
 | Editor UI frame, 5,000 objects, without 3D | 4 ms at p95 | 0.49 to 1.35 ms with docked panels. Active scrubbing across 5,000 objects measured 1.462–1.484 ms p95 (`U-04`, 2026-11-29) |
 | Scene view, 5,000 objects, 1 M triangles, 1080p | 60 fps | 190 to 218 fps on the desktop (`C-EXIT`); offscreen 1.45 ms p50, 1.90 ms p95 (`L-3B-EXIT`) |
 | Lit interior, gallery scene, 1080p, 4× MSAA | 60 fps | 3.32 ms p50, 3.87 ms p95 offscreen (2026-11-27) |
@@ -344,7 +344,8 @@ engines.
 | Changed asset file to visible | 1 s | 507 ms, one fixture |
 | Import a 50 MB model | 3 s, editor responsive | 251 to 314 ms (`C-EXIT`) |
 | Build a small project | 10 s | Folder 1.3 ms, archive 232 ms (`C-09`) |
-| Built game, empty scene | Starts in 1 s, under 150 MB | First frame 156 ms warm, 365 ms cold. Peak memory 127 MiB warm, **164 MiB cold, over** (`C-EXIT`) |
+| Built game, empty scene | Starts in 1 s, under 150 MB | First frame 156 ms warm, 365 ms cold (`C-EXIT`). [Memory baseline](#memory-figures) (`R-MEM`): peak RSS cold 163.8 MiB (162.6–164.5), **over**; warm 125.9 (125.5–126.2). PSS 106.5 cold, 80.7 warm |
+| Built game, Basic 3D template | No budget; baseline for clip and mesh work | [Memory baseline](#memory-figures) (`R-MEM`): peak RSS cold 314.7 MiB (313.9–314.9), warm 271.1 (271.0–310.7; one warm trial at 310.7). PSS 188.7 cold, 158.8 warm |
 | Built Canopy, Level 1 at 1920×1080 | 60 fps | Focused private Wayland on RTX 4060, three release runs: Stats CPU p50/p95 medians 2.822/3.202 ms, 301 frames per run. These are CPU work times. Title first buffer at authored size: 778.6 ms fresh profile and 166.0–166.6 ms warm (P4-EXIT review) |
 | 10,000 script updates per frame | 2 ms | Five CPU-pinned release runs, shipping limits. Independent median p50/p95: logic 1.596/1.654 ms, transform writes 1.760/1.870 ms (P4-EXIT) |
 | 1,000 active rigid bodies | 4 ms per step | Full step 0.646 ms p50, 1.555 ms p95 in the same five runs (P4-EXIT) |
@@ -355,6 +356,38 @@ engines.
 | One chase camera among 1,000 static colliders | Measure rig cost | Five paired Linux release trials on one core, 10,000 ticks each. Median tick p95 was 0.196 µs with an ordinary camera and 1.607 µs with the chase rig. The rig performed one sweep per tick, the ordinary camera zero. |
 | 100 Nav Agents | 0.5 ms CPU median | Release, 2026-12-03. On the 40-box floor, whole tick median 0.438 ms and p99 0.687 ms; first bake/path 28.97 ms (base median 0.432 ms, p99 0.709 ms, first 29.85 ms). On two banks with 64 links, median 0.365 ms, p99 4.033 ms, first 10.52 ms and 500 completed crossings per run. Each figure is the median of three runs. |
 | 500 game UI elements | 0.5 ms CPU | 0.156 ms p95 with tessellation for 250 labels and 250 images. For a separate grid of 500 buttons, input, layout and paint during keyboard navigation took 0.135 ms p95 before tessellation (release, 1920×1080, 2026-11-29) |
+
+### Memory figures
+
+Memory rows use cold peak process RSS as the primary figure, with Linux PSS
+alongside (decided 2026-12-03). Reproduce with
+`python3 scripts/measure_memory.py --trials 5` after
+`cargo build --release --locked -p rot-editor -p rot-player --features rot-editor/inspection`.
+The script's docstring has the full definition.
+
+- **Units.** MiB (2^20 bytes). The budgets say MB; 300 MB is 286.1 MiB and
+  150 MB is 143.1 MiB. Every exceedance marked above holds under either
+  reading, and every figure not marked is under both.
+- **Scope.** The editor or game process and its descendants (none were seen).
+  The compositor, gamescope and the harness are excluded.
+- **Peak RSS.** The kernel high-water mark `VmHWM`, read at the end of the
+  trial, or the highest whole-tree `VmRSS` sampled every 0.1 s if that is
+  larger (they differed by at most 0.3 MiB). **PSS** is `Pss` from
+  `smaps_rollup` at the end of the trial; it shifts with whatever else maps
+  the same libraries, so its range is wider.
+- **Trial.** Launch, wait for the hub's New Project… or the Basic 3D Cube
+  label, or for the game process, then settle 10 s (editor) or 15 s (game).
+  The editor ran on hidden workspace 2 at 1280×800 through `ui_drive.py`;
+  games ran in a private headless gamescope at 1280×720.
+- **Cold** is a fresh private HOME, XDG directories, driver shader cache and
+  project copy, with the OS page cache as found (never dropped). **Warm**
+  reuses one primed profile and shader cache. Cold and warm trials
+  alternate. Content: the Basic 3D and Empty New Project templates, built
+  with `rot-editor --build`.
+- **Machine.** 2026-12-03, `1547e40c` sources, release build with the
+  editor's inspection feature; i9-13900H, 31.0 GiB, RTX 4060 Laptop GPU
+  with NVIDIA 620.73.04, kernel 7.3.6, gamescope 3.17.0. Other agents were
+  compiling; no timing is reported.
 
 How to stay inside them:
 
