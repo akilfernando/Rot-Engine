@@ -126,6 +126,18 @@ Under **Shader Parameters**, change the material’s `speed` from 1 to −1
 to reverse the stripes. Materials can share the same graph with different
 parameter values. Graphs render in Surface HDR.
 
+To scroll a texture, add **Sample Texture**. In its settings, **Slot**
+chooses the material's **Texture A** or **Texture B**. **Channel**
+chooses **RGB** for a Color, or **R**, **G**, **B** or **A** for one Float.
+Its **U** and **V** inputs take Float values; an input left on **Mesh UV**
+reads the mesh's own coordinate. The Eastbound belt in Belt Crossing
+connects the scrolled **UV U** value to **U** and **UV V** to **V**. It
+uses RGB for the arrow's colour and A as the **Weight** of a **Mix** over
+charcoal. After **Apply Graph**, **Shader Textures** under the graph's
+parameters shows a picker and a **Linear data** tick for each slot the
+graph samples. An empty slot reads white. A material with terrain layers
+cannot sample a texture, because the layers use the same slots.
+
 **Clear Graph** removes the shader effect. To switch to hand-written source,
 use **Replace with WGSL** and **Compile and Apply**. Applying a graph to a
 material with WGSL replaces that source. Scene Undo restores the previous

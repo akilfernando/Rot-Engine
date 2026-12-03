@@ -14,6 +14,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(all(unix, test))]
+#[path = "material_graph_texture_tests.rs"]
+mod material_graph_texture_tests;
 #[path = "material_parameters.rs"]
 mod material_parameters;
 #[path = "material_shader_textures.rs"]
@@ -1354,6 +1357,18 @@ fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
             if !draft.replace_graph_with_wgsl {
                 let (id, state) = surface_draft(ui, &effective.surface_shader);
                 material_parameters::rows(ui, &state.declared, &mut effective.shader_parameters);
+                // The slots the graph samples; each row labels its own Undo step.
+                let choices = material_shader_textures::Choices {
+                    colour: &draft.base_colors,
+                    data: &draft.data_maps,
+                    sources: &draft.texture_sources,
+                };
+                material_shader_textures::show(
+                    ui,
+                    state.textures,
+                    &mut effective.shader_textures,
+                    &choices,
+                );
                 ui.data_mut(|data| data.insert_temp(id.with("draft"), state));
                 ui.weak(Text::MaterialSurfaceHdrOnly.plain());
                 return false;

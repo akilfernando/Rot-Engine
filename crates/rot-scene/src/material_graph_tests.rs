@@ -247,3 +247,233 @@ fn material_graph_scene_and_asset_load_regenerate_stale_source_and_seed_defaults
     assert_eq!(loaded.material_graph, material.material_graph);
     assert_eq!(loaded.shader_parameters["speed"][0], 1.25);
 }
+
+fn scrolling_arrows(channel: &str, u_input: bool) -> MaterialGraph {
+    let mut sample = json!({"type":"sample_texture","slot":"a","channel":channel,"v":"scroll"});
+    if u_input {
+        sample["u"] = json!("u");
+    }
+    serde_json::from_value(json!({"nodes": [
+        {"id":"u","position":[0,0],"kind":{"type":"uv_u"}},
+        {"id":"v","position":[0,80],"kind":{"type":"uv_v"}},
+        {"id":"time","position":[0,160],"kind":{"type":"time"}},
+        {"id":"scroll","position":[180,80],"kind":{"type":"add","a":"v","b":"time"}},
+        {"id":"arrow","position":[360,0],"kind":sample},
+        {"id":"base","position":[360,160],"kind":{"type":"base_color"}},
+        {"id":"out","position":[540,0],"kind":{"type":"output","color":"arrow"}}
+    ]}))
+    .unwrap()
+}
+
+#[test]
+fn material_graph_sample_texture_emits_slot_swizzle_and_mesh_uv_defaults() {
+    let source = scrolling_arrows("color", true).emit_wgsl().unwrap();
+    assert!(
+        source.contains("= uv.x;") && source.contains("= uv.y;"),
+        "{source}"
+    );
+    assert!(
+        source.contains(
+            "let graph_node_4: vec3<f32> = texture_a(vec2<f32>(graph_node_0, graph_node_3)).rgb;"
+        ),
+        "{source}"
+    );
+    let source = scrolling_arrows("color", false).emit_wgsl().unwrap();
+    assert!(
+        source.contains("texture_a(vec2<f32>(uv.x, graph_node_2)).rgb"),
+        "{source}"
+    );
+
+    let mut graph = MaterialGraph::default();
+    graph.nodes.extend([
+        node(
+            "mask",
+            MaterialNodeKind::SampleTexture {
+                slot: MaterialTextureSlot::B,
+                channel: MaterialTextureChannel::G,
+                u: None,
+                v: None,
+            },
+        ),
+        node(
+            "tint",
+            MaterialNodeKind::Color {
+                value: [1.0, 0.0, 0.0],
+            },
+        ),
+        node(
+            "paint",
+            MaterialNodeKind::Mix {
+                a: Some("base".into()),
+                b: Some("tint".into()),
+                weight: Some("mask".into()),
+            },
+        ),
+    ]);
+    assert!(graph.nodes[1]
+        .kind
+        .set_input(MaterialPort::Color, Some("paint".into())));
+    let source = graph.emit_wgsl().unwrap();
+    assert!(source.contains(": f32 = texture_b(uv).g;"), "{source}");
+    let mut material = OpaqueMaterial::default();
+    material.set_material_graph(graph).unwrap();
+    assert_eq!(
+        material.material_graph.as_ref().unwrap().texture_uses(),
+        [false, true]
+    );
+    // A disconnected sampler emits nothing and uses no slot.
+    let mut graph = MaterialGraph::default();
+    graph.nodes.push(node(
+        "loose",
+        MaterialNodeKind::SampleTexture {
+            slot: MaterialTextureSlot::A,
+            channel: MaterialTextureChannel::Color,
+            u: None,
+            v: None,
+        },
+    ));
+    assert!(!graph.emit_wgsl().unwrap().contains("texture_a"));
+    material.set_material_graph(graph).unwrap();
+    assert_eq!(
+        material.material_graph.as_ref().unwrap().texture_uses(),
+        [false; 2]
+    );
+    for parameter in ["texture_a", "texture_b", "vec2"] {
+        let mut graph = stripes();
+        graph.nodes[3].kind = MaterialNodeKind::Float {
+            value: 1.0,
+            parameter: Some(parameter.into()),
+        };
+        assert!(graph.emit_wgsl().is_err(), "{parameter}");
+    }
+}
+
+#[test]
+fn material_graph_sample_texture_checks_channel_types_and_cycles_through_uv_inputs() {
+    // An RGB sample cannot feed a Float port.
+    let mut graph = scrolling_arrows("color", false);
+    graph.nodes.push(node(
+        "scaled",
+        MaterialNodeKind::Multiply {
+            a: Some("arrow".into()),
+            b: Some("time".into()),
+        },
+    ));
+    let error = graph.emit_wgsl().unwrap_err();
+    assert_eq!(error.node.as_deref(), Some("scaled"));
+    assert_eq!(error.port, Some(MaterialPort::A));
+    assert!(error.message.contains("needs a Float"), "{error}");
+    // A single channel cannot feed the Color output.
+    let error = scrolling_arrows("a", false).emit_wgsl().unwrap_err();
+    assert_eq!(error.port, Some(MaterialPort::Color));
+    assert!(error.message.contains("needs a Color"), "{error}");
+    // A Color cannot drive a texture coordinate.
+    let mut graph = scrolling_arrows("color", false);
+    assert!(graph.nodes[4]
+        .kind
+        .set_input(MaterialPort::U, Some("base".into())));
+    let error = graph.emit_wgsl().unwrap_err();
+    assert_eq!(error.node.as_deref(), Some("arrow"));
+    assert_eq!(error.port, Some(MaterialPort::U));
+    assert!(error.message.contains("needs a Float"), "{error}");
+
+    // The sampled red channel feeds back into its own U coordinate.
+    let mut graph = scrolling_arrows("color", false);
+    graph.nodes[4].kind = MaterialNodeKind::SampleTexture {
+        slot: MaterialTextureSlot::A,
+        channel: MaterialTextureChannel::R,
+        u: Some("scroll".into()),
+        v: None,
+    };
+    assert!(graph.nodes[3]
+        .kind
+        .set_input(MaterialPort::B, Some("arrow".into())));
+    graph.nodes.push(node(
+        "shade",
+        MaterialNodeKind::Mix {
+            a: Some("base".into()),
+            b: Some("base".into()),
+            weight: Some("arrow".into()),
+        },
+    ));
+    assert!(graph.nodes[6]
+        .kind
+        .set_input(MaterialPort::Color, Some("shade".into())));
+    let error = graph.emit_wgsl().unwrap_err();
+    assert_eq!(error.node.as_deref(), Some("scroll"));
+    assert_eq!(error.port, Some(MaterialPort::B));
+    assert!(error.message.contains("makes a cycle"), "{error}");
+    assert!(serde_json::from_value::<MaterialGraph>(json!({"nodes":[{
+        "id":"bad","position":[0,0],"kind":{"type":"sample_texture","slot":"c","channel":"r"}
+    }]}))
+    .is_err());
+    assert!(serde_json::from_value::<MaterialGraph>(json!({"nodes":[{
+        "id":"bad","position":[0,0],"kind":{"type":"uv_v","value":1}
+    }]}))
+    .is_err());
+}
+
+#[test]
+fn material_graph_sampling_material_round_trips_and_refuses_terrain_layers() {
+    let mut material = OpaqueMaterial {
+        shader_textures: vec![crate::ShaderTexture {
+            texture: Some("arrow".into()),
+            linear: false,
+        }],
+        ..OpaqueMaterial::default()
+    };
+    material
+        .set_material_graph(scrolling_arrows("color", true))
+        .unwrap();
+    material.validate().unwrap();
+    let asset = MaterialSource::new(material.clone()).unwrap();
+    let bytes = asset.write_json().unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(saved["material"].get("surface_shader").is_none());
+    assert_eq!(
+        saved["material"]["material_graph"]["nodes"][4]["kind"],
+        json!({"type":"sample_texture","slot":"a","channel":"color","u":"u","v":"scroll"})
+    );
+    let reopened = MaterialSource::read_json(&bytes).unwrap();
+    assert_eq!(reopened.material(), &material);
+    assert_eq!(reopened.write_json().unwrap(), bytes);
+    assert_eq!(
+        reopened
+            .material()
+            .material_graph
+            .as_ref()
+            .unwrap()
+            .texture_uses(),
+        [true, false]
+    );
+
+    // Terrain layers use the same bindings as the graph's texture slots.
+    let mut terrain = OpaqueMaterial {
+        terrain_layers: vec!["grass".into()],
+        ..OpaqueMaterial::default()
+    };
+    terrain.set_material_graph(stripes()).unwrap();
+    terrain.validate().unwrap();
+    let error = terrain
+        .set_material_graph(scrolling_arrows("color", false))
+        .unwrap_err();
+    assert!(
+        error.message.contains("terrain_layers and shader_textures"),
+        "{error}"
+    );
+    let mut layered = material.clone();
+    layered.shader_textures.clear();
+    layered.terrain_layers = vec!["grass".into()];
+    let error = layered.validate().unwrap_err().to_string();
+    assert!(
+        error.contains("terrain_layers and shader_textures"),
+        "{error}"
+    );
+    let mut saved = saved;
+    saved["material"]
+        .as_object_mut()
+        .unwrap()
+        .remove("shader_textures");
+    saved["material"]["terrain_layers"] = json!(["grass"]);
+    assert!(MaterialSource::read_json(&serde_json::to_vec(&saved).unwrap()).is_err());
+}

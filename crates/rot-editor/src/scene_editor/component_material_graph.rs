@@ -4,7 +4,7 @@ use crate::{editor_theme, strings::Text, ui_kit, ui_kit::tokens::*};
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use rot_scene::{
     MaterialGraph, MaterialGraphError, MaterialNode, MaterialNodeKind, MaterialPort,
-    MaterialValueType, MAX_MATERIAL_GRAPH_NODES,
+    MaterialTextureChannel, MaterialTextureSlot, MaterialValueType, MAX_MATERIAL_GRAPH_NODES,
 };
 use std::collections::HashMap;
 
@@ -239,6 +239,9 @@ impl Draft {
                     Text::MaterialGraphColor.plain(),
                     |ui, label| ui.color_edit_button_rgb(value).labelled_by(label).changed(),
                 ),
+                MaterialNodeKind::SampleTexture { slot, channel, .. } => {
+                    sample_fields(ui, slot, channel)
+                }
                 _ => false,
             };
             for (coordinate, label) in node
@@ -282,7 +285,12 @@ impl Draft {
         ty: MaterialValueType,
     ) -> bool {
         let current = self.graph.nodes[target].kind.input(port);
-        let disconnected = Text::MaterialGraphNoSource.plain();
+        let disconnected = if self.graph.nodes[target].kind.input_is_optional(port) {
+            Text::MaterialGraphMeshUv
+        } else {
+            Text::MaterialGraphNoSource
+        }
+        .plain();
         let current_name = current
             .and_then(|id| self.graph.nodes.iter().find(|node| node.id == id))
             .map(node_name);
@@ -664,10 +672,53 @@ fn float_fields(ui: &mut egui::Ui, value: &mut f32, parameter: &mut Option<Strin
     }
 }
 
-fn all_kinds() -> [MaterialNodeKind; 11] {
+/// Slot and Channel pickers of a Sample Texture node.
+fn sample_fields(
+    ui: &mut egui::Ui,
+    slot: &mut MaterialTextureSlot,
+    channel: &mut MaterialTextureChannel,
+) -> bool {
+    let mut changed = false;
+    picker(
+        ui,
+        "graph_texture_slot",
+        Text::MaterialGraphSlot.plain(),
+        slot.label(),
+        |ui| {
+            for choice in MaterialTextureSlot::ALL {
+                if option(ui, *slot == choice, choice.label()) {
+                    changed |= *slot != choice;
+                    *slot = choice;
+                    return true;
+                }
+            }
+            false
+        },
+    );
+    picker(
+        ui,
+        "graph_texture_channel",
+        Text::MaterialGraphChannel.plain(),
+        channel.label(),
+        |ui| {
+            for choice in MaterialTextureChannel::ALL {
+                if option(ui, *channel == choice, choice.label()) {
+                    changed |= *channel != choice;
+                    *channel = choice;
+                    return true;
+                }
+            }
+            false
+        },
+    );
+    changed
+}
+
+fn all_kinds() -> [MaterialNodeKind; 13] {
     use MaterialNodeKind::*;
     [
         UvU,
+        UvV,
         Time,
         Float {
             value: 0.5,
@@ -687,6 +738,12 @@ fn all_kinds() -> [MaterialNodeKind; 11] {
             b: None,
             weight: None,
         },
+        SampleTexture {
+            slot: MaterialTextureSlot::A,
+            channel: MaterialTextureChannel::Color,
+            u: None,
+            v: None,
+        },
         Output { color: None },
     ]
 }
@@ -699,6 +756,8 @@ fn kind_name(kind: &MaterialNodeKind) -> &'static str {
     use MaterialNodeKind::*;
     match kind {
         UvU => Text::MaterialGraphUvU,
+        UvV => Text::MaterialGraphUvV,
+        SampleTexture { .. } => Text::MaterialGraphSampleTexture,
         Time => Text::MaterialGraphTime,
         Float { .. } => Text::MaterialGraphFloat,
         Color { .. } => Text::MaterialGraphColor,
@@ -729,6 +788,8 @@ fn port_name(port: MaterialPort) -> &'static str {
         MaterialPort::Value => Text::MaterialGraphFloatValue,
         MaterialPort::Weight => Text::MaterialGraphPortWeight,
         MaterialPort::Color => Text::MaterialGraphColor,
+        MaterialPort::U => Text::MaterialGraphPortU,
+        MaterialPort::V => Text::MaterialGraphPortV,
     }
     .plain()
 }

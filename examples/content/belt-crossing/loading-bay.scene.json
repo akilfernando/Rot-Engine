@@ -2522,11 +2522,16 @@
         }
       },
       "belt-east": {
-        "name": "Eastbound Hazard Stripes",
+        "name": "Eastbound Arrows",
         "tint": [
           1,
           1,
           1
+        ],
+        "shader_textures": [
+          {
+            "texture": "belt-arrow"
+          }
         ],
         "filter": "linear",
         "address": "repeat",
@@ -2579,6 +2584,16 @@
               }
             },
             {
+              "id": "across",
+              "position": [
+                0,
+                460
+              ],
+              "kind": {
+                "type": "uv_v"
+              }
+            },
+            {
               "id": "repeat",
               "position": [
                 210,
@@ -2615,44 +2630,38 @@
               }
             },
             {
-              "id": "wrap",
+              "id": "arrow",
               "position": [
                 630,
                 110
               ],
               "kind": {
-                "type": "fract",
-                "value": "phase"
+                "type": "sample_texture",
+                "slot": "a",
+                "channel": "color",
+                "u": "phase",
+                "v": "across"
               }
             },
             {
-              "id": "edge",
+              "id": "coverage",
               "position": [
                 630,
-                0
+                300
               ],
               "kind": {
-                "type": "float",
-                "value": 0.5
-              }
-            },
-            {
-              "id": "mask",
-              "position": [
-                840,
-                70
-              ],
-              "kind": {
-                "type": "step",
-                "edge": "edge",
-                "value": "wrap"
+                "type": "sample_texture",
+                "slot": "a",
+                "channel": "a",
+                "u": "phase",
+                "v": "across"
               }
             },
             {
               "id": "dark",
               "position": [
-                840,
-                220
+                630,
+                460
               ],
               "kind": {
                 "type": "color",
@@ -2664,42 +2673,27 @@
               }
             },
             {
-              "id": "amber",
+              "id": "arrows",
               "position": [
-                840,
-                320
-              ],
-              "kind": {
-                "type": "color",
-                "value": [
-                  0.92,
-                  0.43,
-                  0.045
-                ]
-              }
-            },
-            {
-              "id": "stripes",
-              "position": [
-                1060,
-                160
+                860,
+                200
               ],
               "kind": {
                 "type": "mix",
                 "a": "dark",
-                "b": "amber",
-                "weight": "mask"
+                "b": "arrow",
+                "weight": "coverage"
               }
             },
             {
               "id": "surface",
               "position": [
-                1280,
-                160
+                1080,
+                200
               ],
               "kind": {
                 "type": "output",
-                "color": "stripes"
+                "color": "arrows"
               }
             }
           ]
