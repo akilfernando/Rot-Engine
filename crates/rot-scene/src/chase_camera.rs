@@ -1,5 +1,6 @@
 //! Authored perspective follow rig and its renderer-independent nominal arm.
 use crate::component_scene::{CameraClip, TransformCameraPose, TransformProjection};
+use crate::input::{ActionKind, ActionMap};
 use crate::{validate_id, SceneError};
 use glam::{DMat4, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,85 @@ pub struct ThirdPersonFollowView {
     pub vertical_fov_degrees: f32,
     pub probe_radius: f32,
     pub recovery_speed: f32,
+    /// Axis action that turns the view around the target. None leaves the
+    /// view behind the target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look_yaw_action: Option<String>,
+    /// Axis action that raises or lowers the view within the pitch limits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look_pitch_action: Option<String>,
+    /// Degrees per second at an axis value of 1.
+    #[serde(default = "look_speed", skip_serializing_if = "is_look_speed")]
+    pub look_speed_degrees: f32,
+    #[serde(default = "pitch_min", skip_serializing_if = "is_pitch_min")]
+    pub pitch_min_degrees: f32,
+    #[serde(default = "pitch_max", skip_serializing_if = "is_pitch_max")]
+    pub pitch_max_degrees: f32,
+    /// Seconds without look input before the view returns behind the target.
+    /// Zero keeps the view where the player left it.
+    #[serde(default = "recentre_delay", skip_serializing_if = "is_recentre_delay")]
+    pub recentre_delay: f32,
+    #[serde(default = "recentre_speed", skip_serializing_if = "is_recentre_speed")]
+    pub recentre_speed_degrees: f32,
+}
+
+const fn look_speed() -> f32 {
+    120.0
+}
+const fn pitch_min() -> f32 {
+    -10.0
+}
+const fn pitch_max() -> f32 {
+    60.0
+}
+const fn recentre_delay() -> f32 {
+    2.0
+}
+const fn recentre_speed() -> f32 {
+    90.0
+}
+fn is_look_speed(value: &f32) -> bool {
+    *value == look_speed()
+}
+fn is_pitch_min(value: &f32) -> bool {
+    *value == pitch_min()
+}
+fn is_pitch_max(value: &f32) -> bool {
+    *value == pitch_max()
+}
+fn is_recentre_delay(value: &f32) -> bool {
+    *value == recentre_delay()
+}
+fn is_recentre_speed(value: &f32) -> bool {
+    *value == recentre_speed()
+}
+
+/// Player look state of one follow camera during Play: a yaw from the
+/// target's heading and a pitch offset from the authored elevation.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ChaseLook {
+    pub yaw_degrees: f64,
+    pub pitch_offset_degrees: f64,
+    /// Seconds since the last look input, held at the recentre delay.
+    pub idle_seconds: f64,
+}
+
+/// Wrap an angle in degrees to (-180, 180].
+fn wrap_degrees(degrees: f64) -> f64 {
+    let wrapped = (degrees + 180.0).rem_euclid(360.0) - 180.0;
+    if wrapped == -180.0 {
+        180.0
+    } else {
+        wrapped
+    }
+}
+
+fn approach(value: f64, goal: f64, step: f64) -> f64 {
+    if (goal - value).abs() <= step {
+        goal
+    } else {
+        value + step.copysign(goal - value)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +112,10 @@ impl ThirdPersonFollowView {
     pub const VERTICAL_FOV_DEGREES: RangeInclusive<f32> = 10.0..=120.0;
     pub const PROBE_RADIUS: RangeInclusive<f32> = 0.001..=1000.0;
     pub const RECOVERY_SPEED: RangeInclusive<f32> = 0.01..=1000.0;
+    pub const LOOK_SPEED_DEGREES: RangeInclusive<f32> = 1.0..=720.0;
+    pub const PITCH_LIMIT_DEGREES: RangeInclusive<f32> = -89.0..=89.0;
+    pub const RECENTRE_DELAY: RangeInclusive<f32> = 0.0..=60.0;
+    pub const RECENTRE_SPEED_DEGREES: RangeInclusive<f32> = 1.0..=720.0;
 
     pub fn new(target: String) -> Self {
         Self {
@@ -43,6 +127,13 @@ impl ThirdPersonFollowView {
             vertical_fov_degrees: 55.0,
             probe_radius: 0.25,
             recovery_speed: 3.0,
+            look_yaw_action: None,
+            look_pitch_action: None,
+            look_speed_degrees: look_speed(),
+            pitch_min_degrees: pitch_min(),
+            pitch_max_degrees: pitch_max(),
+            recentre_delay: recentre_delay(),
+            recentre_speed_degrees: recentre_speed(),
         }
     }
 
@@ -60,11 +151,136 @@ impl ThirdPersonFollowView {
                     .into(),
             ));
         }
+        for action in [&self.look_yaw_action, &self.look_pitch_action]
+            .into_iter()
+            .flatten()
+        {
+            validate_id(action)?;
+        }
+        if !Self::LOOK_SPEED_DEGREES.contains(&self.look_speed_degrees)
+            || !Self::PITCH_LIMIT_DEGREES.contains(&self.pitch_min_degrees)
+            || !Self::PITCH_LIMIT_DEGREES.contains(&self.pitch_max_degrees)
+            || self.pitch_min_degrees > self.pitch_max_degrees
+            || !Self::RECENTRE_DELAY.contains(&self.recentre_delay)
+            || !Self::RECENTRE_SPEED_DEGREES.contains(&self.recentre_speed_degrees)
+        {
+            return Err(SceneError::Invalid(
+                "Third Person Follow Player Look requires a look speed of 1..720°/s, pitch limits within ±89° with the minimum at most the maximum, a recentre delay of 0..60 s and a recentre speed of 1..720°/s."
+                    .into(),
+            ));
+        }
         Ok(())
+    }
+
+    /// Each named look action must be an Axis action of the project.
+    pub fn validate_look_actions(
+        &self,
+        actions: &ActionMap,
+        camera: &str,
+    ) -> Result<(), SceneError> {
+        for action in [&self.look_yaw_action, &self.look_pitch_action]
+            .into_iter()
+            .flatten()
+        {
+            if !actions
+                .get(action)
+                .is_some_and(|definition| matches!(definition.kind, ActionKind::Axis1d { .. }))
+            {
+                return Err(SceneError::Invalid(format!(
+                    "Camera {camera} needs Axis action {action:?} for Player Look. Choose an existing Axis action or None."
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn has_look_actions(&self) -> bool {
+        self.look_yaw_action.is_some() || self.look_pitch_action.is_some()
+    }
+
+    /// Degrees above horizontal for this look state.
+    pub fn look_pitch(&self, look: ChaseLook) -> f64 {
+        f64::from(self.elevation_degrees) + look.pitch_offset_degrees
+    }
+
+    /// Aim the view from a script. Pitch is held within the limits and the
+    /// recentre delay starts again.
+    pub fn aim_look(&self, look: ChaseLook, yaw: Option<f64>, pitch: Option<f64>) -> ChaseLook {
+        let mut next = look;
+        if let Some(yaw) = yaw.filter(|yaw| yaw.is_finite()) {
+            next.yaw_degrees = wrap_degrees(yaw);
+        }
+        if let Some(pitch) = pitch.filter(|pitch| pitch.is_finite()) {
+            next.pitch_offset_degrees = pitch.clamp(
+                f64::from(self.pitch_min_degrees),
+                f64::from(self.pitch_max_degrees),
+            ) - f64::from(self.elevation_degrees);
+        }
+        next.idle_seconds = 0.0;
+        next
+    }
+
+    /// Advance the look by one tick of `dt` seconds. An axis value of 1
+    /// turns `look_speed_degrees` per second. A mouse axis carries the
+    /// motion since the previous tick and is delivered once, so its turn
+    /// is the same at any render rate.
+    pub fn advance_look(
+        &self,
+        look: ChaseLook,
+        yaw_axis: f64,
+        pitch_axis: f64,
+        dt: f64,
+    ) -> ChaseLook {
+        if !self.has_look_actions() || dt.is_nan() || dt <= 0.0 {
+            return look;
+        }
+        let finite = |value: f64| if value.is_finite() { value } else { 0.0 };
+        let (yaw_axis, pitch_axis) = (finite(yaw_axis), finite(pitch_axis));
+        let mut next = look;
+        if yaw_axis != 0.0 || pitch_axis != 0.0 {
+            let turn = f64::from(self.look_speed_degrees) * dt;
+            next.yaw_degrees = wrap_degrees(look.yaw_degrees + yaw_axis * turn);
+            if pitch_axis != 0.0 {
+                let pitch = (self.look_pitch(look) + pitch_axis * turn).clamp(
+                    f64::from(self.pitch_min_degrees),
+                    f64::from(self.pitch_max_degrees),
+                );
+                next.pitch_offset_degrees = pitch - f64::from(self.elevation_degrees);
+            }
+            next.idle_seconds = 0.0;
+            return next;
+        }
+        let delay = f64::from(self.recentre_delay);
+        if delay <= 0.0 {
+            return next;
+        }
+        let idle = look.idle_seconds + dt;
+        // Tolerate rounding in the summed ticks so the delay ends on its tick.
+        if idle + 1e-9 < delay {
+            next.idle_seconds = idle;
+            return next;
+        }
+        // Holding the idle time at the delay keeps a settled view unchanged.
+        next.idle_seconds = delay;
+        let step = f64::from(self.recentre_speed_degrees) * dt;
+        next.yaw_degrees = approach(look.yaw_degrees, 0.0, step);
+        next.pitch_offset_degrees = approach(look.pitch_offset_degrees, 0.0, step);
+        next
     }
 
     /// Use a scale-independent world rotation and the full affine translation.
     pub fn resolve_arm(&self, world: DMat4, rotation: DQuat) -> Result<ChaseArm, SceneError> {
+        self.resolve_arm_looking(world, rotation, ChaseLook::default())
+    }
+
+    /// The arm turned by the player's look: the heading rotated by the yaw
+    /// (positive turns the view right) at the look pitch.
+    pub fn resolve_arm_looking(
+        &self,
+        world: DMat4,
+        rotation: DQuat,
+        look: ChaseLook,
+    ) -> Result<ChaseArm, SceneError> {
         let pivot = world.w_axis.truncate() + DVec3::Y * f64::from(self.pivot_height);
         if !pivot.as_vec3().is_finite() || !rotation.is_finite() {
             return Err(SceneError::Invalid(
@@ -81,7 +297,13 @@ impl ThirdPersonFollowView {
             // supplies a horizontal heading with a deterministic sign.
             flatten(rotation * DVec3::X).normalize().cross(DVec3::Y)
         };
-        let (rise, run) = f64::from(self.elevation_degrees).to_radians().sin_cos();
+        let heading = if look.yaw_degrees == 0.0 {
+            heading
+        } else {
+            (DQuat::from_rotation_y(-look.yaw_degrees.to_radians()) * heading).normalize()
+        };
+        let pitch = self.look_pitch(look).clamp(-89.0, 89.0);
+        let (rise, run) = pitch.to_radians().sin_cos();
         let direction = heading * run + DVec3::Y * rise;
         let right = DVec3::Y.cross(heading);
         let up = direction.cross(right);
@@ -267,5 +489,184 @@ mod tests {
             .unwrap();
         assert!(matches!(&cart.components[0].kind,
             Component::Camera { view, .. } if view.followed_target() == Some(placed_cart.as_str())));
+    }
+
+    #[test]
+    fn player_look_fields_are_omitted_at_defaults_and_round_trip() {
+        let old = serde_json::json!({"type":"third_person_follow","target":"cart",
+            "pivot_height":1.25,"arm_distance":4.5,"elevation_degrees":12.0,
+            "vertical_fov_degrees":55.0,"probe_radius":0.25,"recovery_speed":3.0});
+        let view: ThirdPersonFollowView = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(view, ThirdPersonFollowView::new("cart".into()));
+        assert_eq!(serde_json::to_value(&view).unwrap(), old);
+        let mut scene = rig_scene();
+        let mut first = Vec::new();
+        scene.write_json(&mut first).unwrap();
+        let mut second = Vec::new();
+        ComponentScene::read_json(first.as_slice())
+            .unwrap()
+            .write_json(&mut second)
+            .unwrap();
+        assert_eq!(first, second);
+        assert!(!String::from_utf8(first).unwrap().contains("look"));
+
+        let Component::Camera {
+            view: CameraView::ThirdPersonFollow(view),
+            ..
+        } = &mut scene.objects[1].components[0].kind
+        else {
+            unreachable!("camera")
+        };
+        view.look_yaw_action = Some("look_x".into());
+        view.look_pitch_action = Some("look_y".into());
+        view.look_speed_degrees = 200.0;
+        view.pitch_min_degrees = -30.0;
+        view.pitch_max_degrees = 70.0;
+        view.recentre_delay = 0.0;
+        view.recentre_speed_degrees = 45.0;
+        let edited = view.clone();
+        let mut json = Vec::new();
+        scene.write_json(&mut json).unwrap();
+        let reopened = ComponentScene::read_json(json.as_slice()).unwrap();
+        assert_eq!(
+            reopened.designated_camera().unwrap().2,
+            &CameraView::ThirdPersonFollow(edited.clone())
+        );
+
+        for invalid in [
+            |view: &mut ThirdPersonFollowView| view.look_speed_degrees = 0.5,
+            |view: &mut ThirdPersonFollowView| view.pitch_min_degrees = -90.0,
+            |view: &mut ThirdPersonFollowView| view.pitch_max_degrees = -40.0,
+            |view: &mut ThirdPersonFollowView| view.recentre_delay = 61.0,
+            |view: &mut ThirdPersonFollowView| view.recentre_speed_degrees = 721.0,
+            |view: &mut ThirdPersonFollowView| view.look_yaw_action = Some("../x".into()),
+        ] {
+            let mut view = edited.clone();
+            invalid(&mut view);
+            assert!(view.validate_settings().is_err(), "{view:?}");
+        }
+        edited.validate_settings().unwrap();
+    }
+
+    #[test]
+    fn player_look_needs_existing_axis_actions() {
+        use crate::input::{ActionDefinition, ActionKind};
+        let axis = ActionDefinition {
+            label: None,
+            kind: ActionKind::Axis1d {
+                negative: Vec::new(),
+                positive: Vec::new(),
+                mouse: None,
+                gamepad: None,
+                sensitivity: 1.0,
+            },
+        };
+        let button = ActionDefinition {
+            label: None,
+            kind: ActionKind::Button {
+                keys: Vec::new(),
+                mouse_buttons: Vec::new(),
+                gamepad_buttons: Vec::new(),
+            },
+        };
+        let actions = std::collections::BTreeMap::from([
+            ("look_x".to_owned(), axis),
+            ("jump".to_owned(), button),
+        ]);
+        let mut view = ThirdPersonFollowView::new("cart".into());
+        view.validate_look_actions(&actions, "chase").unwrap();
+        view.look_yaw_action = Some("look_x".into());
+        view.validate_look_actions(&actions, "chase").unwrap();
+        for missing in ["jump", "look_y"] {
+            view.look_pitch_action = Some(missing.into());
+            let error = view
+                .validate_look_actions(&actions, "chase")
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains(missing) && error.contains("chase"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn player_look_turns_clamps_and_recentres() {
+        let dt = 1.0 / 60.0;
+        let mut view = ThirdPersonFollowView::new("cart".into());
+        let rest = ChaseLook::default();
+        // Without look actions the view keeps its authored angle.
+        assert_eq!(view.advance_look(rest, 1.0, 1.0, dt), rest);
+        view.look_yaw_action = Some("look_x".into());
+        view.look_pitch_action = Some("look_y".into());
+        let mut look = rest;
+        for _ in 0..30 {
+            look = view.advance_look(look, 1.0, 0.0, dt);
+        }
+        assert!((look.yaw_degrees - 60.0).abs() < 1e-9, "{look:?}");
+        for _ in 0..120 {
+            look = view.advance_look(look, 0.0, 1.0, dt);
+        }
+        assert_eq!(view.look_pitch(look), 60.0);
+        for _ in 0..240 {
+            look = view.advance_look(look, 0.0, -1.0, dt);
+        }
+        assert_eq!(view.look_pitch(look), -10.0);
+        // Idle for just under the delay: nothing moves.
+        let held = look;
+        for _ in 0..119 {
+            look = view.advance_look(look, 0.0, 0.0, dt);
+        }
+        assert_eq!(
+            (look.yaw_degrees, look.pitch_offset_degrees),
+            (held.yaw_degrees, held.pitch_offset_degrees)
+        );
+        look = view.advance_look(look, 0.0, 0.0, dt);
+        assert!((look.yaw_degrees - (60.0 - 1.5)).abs() < 1e-9, "{look:?}");
+        // New input stops the recentre and restarts the delay.
+        look = view.advance_look(look, 0.5, 0.0, dt);
+        assert_eq!(look.idle_seconds, 0.0);
+        let turned = look.yaw_degrees;
+        look = view.advance_look(look, 0.0, 0.0, dt);
+        assert_eq!(look.yaw_degrees, turned);
+        for _ in 0..600 {
+            look = view.advance_look(look, 0.0, 0.0, dt);
+        }
+        assert_eq!((look.yaw_degrees, look.pitch_offset_degrees), (0.0, 0.0));
+        assert_eq!(look.idle_seconds, 2.0);
+        view.recentre_delay = 0.0;
+        let kept = view.advance_look(view.aim_look(rest, Some(190.0), Some(80.0)), 0.0, 0.0, dt);
+        assert_eq!(kept.yaw_degrees, -170.0);
+        assert_eq!(view.look_pitch(kept), 60.0);
+        for _ in 0..600 {
+            assert_eq!(view.advance_look(kept, 0.0, 0.0, dt), kept);
+        }
+    }
+
+    #[test]
+    fn player_look_yaw_turns_the_view_right_and_pitch_raises_the_arm() {
+        let view = ThirdPersonFollowView::new("cart".into());
+        let look = ChaseLook {
+            yaw_degrees: 90.0,
+            pitch_offset_degrees: -12.0,
+            idle_seconds: 0.0,
+        };
+        let arm = view
+            .resolve_arm_looking(DMat4::IDENTITY, DQuat::IDENTITY, look)
+            .unwrap();
+        let pose = arm.pose(arm.distance, None).unwrap();
+        let forward = glam::Vec3::from_array(pose.forward);
+        assert!(forward.abs_diff_eq(glam::Vec3::X, 1e-6), "{forward:?}");
+        let up = view
+            .resolve_arm_looking(
+                DMat4::IDENTITY,
+                DQuat::IDENTITY,
+                ChaseLook {
+                    pitch_offset_degrees: 30.0,
+                    ..ChaseLook::default()
+                },
+            )
+            .unwrap();
+        assert!((up.direction.y - 42f64.to_radians().sin()).abs() < 1e-9);
     }
 }

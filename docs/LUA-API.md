@@ -716,6 +716,8 @@ text; selection, copy and paste and IME composition are not supported.
 | `Camera:set_fov(degrees)` | Stages a vertical FOV in `[10, 120]` on a Transform Perspective camera. |
 | `Camera:set_enabled(enabled)` | Stages the Boolean enabled flag. |
 | `Camera:set_priority(priority)` | Stages a signed 32-bit whole-number priority for this Play session. A change in the active camera cuts. |
+| `Camera.look_yaw` | Third Person Follow only, otherwise `nil`. The committed Player Look turn from behind the target in degrees, within `(-180, 180]`; positive turns the view right. Assigning a finite number stages a new yaw and restarts the Recenter Delay. |
+| `Camera.look_pitch` | Third Person Follow only, otherwise `nil`. The committed view angle above horizontal in degrees; it starts at Elevation. Assigning a finite number stages a pitch held within Pitch Min and Pitch Max and restarts the Recenter Delay. |
 
 These requests take effect when the callback's tick commits. A blend eases
 position, orientation and perspective FOV on rendered frames using the

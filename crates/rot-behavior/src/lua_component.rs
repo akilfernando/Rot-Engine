@@ -2397,6 +2397,8 @@ struct CameraSlot {
     authored_fov: Option<f32>,
     authored_priority: i32,
     primary: bool,
+    /// The Third Person Follow view, which `look_yaw` and `look_pitch` turn.
+    follow: Option<Box<rot_scene::component_scene::ThirdPersonFollowView>>,
 }
 
 #[derive(Debug)]
@@ -2547,6 +2549,12 @@ impl ObjectLookup {
                             primary: rot_scene::camera_output::CameraOutput::is_primary(
                                 output.as_ref(),
                             ),
+                            follow: match view {
+                                rot_scene::component_scene::CameraView::ThirdPersonFollow(view) => {
+                                    Some(Box::new(view.clone()))
+                                }
+                                _ => None,
+                            },
                         });
                     }
                     Component::RigidBody {
@@ -2804,6 +2812,7 @@ pub(super) struct CallbackSnapshot {
     host_per_slot: Option<Rc<Vec<Option<Table>>>>,
     batch_state: Option<Table>,
     batch_slots: Option<Arc<Vec<usize>>>,
+    chase_cameras: Option<Arc<[rot_scene::ChaseCameraSample]>>,
     batch_override_depth: Cell<u32>,
     pub(super) active_slot: Cell<usize>,
     writes_dirty: Cell<bool>,
@@ -2969,6 +2978,8 @@ pub(super) struct CallbackContext<'a> {
     pub(super) host_per_slot: Option<Rc<Vec<Option<Table>>>>,
     pub(super) batch_state: Option<Table>,
     pub(super) batch_slots: Option<Arc<Vec<usize>>>,
+    /// Committed follow camera samples, for `Camera.look_yaw` and `look_pitch`.
+    pub(super) chase_cameras: Option<Arc<[rot_scene::ChaseCameraSample]>>,
 }
 
 impl CurrentCallback {
@@ -3003,6 +3014,7 @@ impl CurrentCallback {
             host_per_slot: ctx.host_per_slot,
             batch_state: ctx.batch_state,
             batch_slots: ctx.batch_slots,
+            chase_cameras: ctx.chase_cameras,
             batch_override_depth: Cell::new(0),
             active_slot: Cell::new(0),
             writes_dirty: Cell::new(false),
@@ -3220,6 +3232,7 @@ impl CurrentCallback {
             || !writes.ui.is_empty()
             || !writes.ui_controls.is_empty()
             || !writes.cameras.is_empty()
+            || !writes.cameras.looks.is_empty()
             || !writes.rigid_bodies.is_empty()
             || !writes.character_moves.is_empty()
             || !writes.nav_commands.is_empty()
@@ -3934,6 +3947,56 @@ impl CameraHandle {
         }
         snapshot.lookup.camera_indices.get(&self.id).copied()
     }
+
+    /// The follow view and its look at the committed tick; rest when the
+    /// camera has no sample yet.
+    fn committed_look<'a>(
+        &self,
+        snapshot: &'a CallbackSnapshot,
+    ) -> Option<(
+        &'a rot_scene::component_scene::ThirdPersonFollowView,
+        rot_scene::component_scene::ChaseLook,
+    )> {
+        let view = snapshot.lookup.cameras[self.index_in(snapshot)?]
+            .follow
+            .as_deref()?;
+        let look = snapshot
+            .chase_cameras
+            .as_deref()
+            .and_then(|samples| rot_scene::chase_sample(samples, &self.id))
+            .map(|sample| sample.look)
+            .unwrap_or_default();
+        Some((view, look))
+    }
+
+    fn stage_look(
+        &self,
+        lua: &Lua,
+        name: &str,
+        degrees: f64,
+        slot: impl FnOnce(&mut super::runtime_chase_camera::LookWrite) -> &mut Option<f64>,
+    ) -> mlua::Result<()> {
+        let snapshot = current_callback(lua)?;
+        let index = self.index_in(&snapshot).ok_or_else(|| {
+            mlua::Error::runtime(format!(
+                "{name} requires a Camera from the current Play session"
+            ))
+        })?;
+        if snapshot.lookup.cameras[index].follow.is_none() {
+            return Err(mlua::Error::runtime(format!(
+                "{name} requires a Third Person Follow camera"
+            )));
+        }
+        if !degrees.is_finite() {
+            return Err(mlua::Error::runtime(format!(
+                "Camera {name} must be a finite number of degrees"
+            )));
+        }
+        snapshot.writes_dirty.set(true);
+        let mut writes = snapshot.writes.borrow_mut();
+        *slot(writes.cameras.looks.entry(self.id.clone()).or_default()) = Some(degrees);
+        Ok(())
+    }
 }
 
 impl UserData for CameraHandle {
@@ -3961,6 +4024,24 @@ impl UserData for CameraHandle {
             Ok(handle
                 .index_in(&snapshot)
                 .map(|index| snapshot.lookup.cameras[index].authored_priority))
+        });
+        fields.add_field_method_get("look_yaw", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle
+                .committed_look(&snapshot)
+                .map(|(_, look)| look.yaw_degrees))
+        });
+        fields.add_field_method_get("look_pitch", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle
+                .committed_look(&snapshot)
+                .map(|(view, look)| view.look_pitch(look)))
+        });
+        fields.add_field_method_set("look_yaw", |lua, handle, degrees: f64| {
+            handle.stage_look(lua, "look_yaw", degrees, |write| &mut write.yaw)
+        });
+        fields.add_field_method_set("look_pitch", |lua, handle, degrees: f64| {
+            handle.stage_look(lua, "look_pitch", degrees, |write| &mut write.pitch)
         });
     }
 

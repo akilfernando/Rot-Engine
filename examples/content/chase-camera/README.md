@@ -9,6 +9,13 @@ probe pulls the camera forward while the wall crosses its view. The arm
 returns at up to 3 units per second after the cart clears the wall. The
 camera follows the cart's turn on the final stretch.
 
+Move the mouse or the right stick to look around the cart. **Look X** and
+**Look Y** are the camera's **Player Look** actions, and
+[look.lua](Assets/look.lua) locks the cursor when Play starts. Up and
+down stop at the pitch limits. Two seconds after you let go, the view
+swings back behind the cart. The table below is the course without look
+input.
+
 | Fixed tick at 60 Hz | Arm distance | Expected view |
 | --- | ---: | --- |
 | 60 | 4.50 | Clear, looking along −Z |

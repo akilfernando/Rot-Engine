@@ -107,6 +107,23 @@ at the recovery speed once there is room. Open
 [Cart Course](../../examples/content/chase-camera/) and press **Play**
 to see the camera pass a wall and follow the cart through a turn.
 
+### Let the player look around
+
+Under **Player Look**, pick an **Axis** action for **Yaw Action** and
+another for **Pitch Action**. An action that binds both the mouse and a
+gamepad stick turns the view with either; set the mouse's **Sensitivity**
+on the action. **Look Speed** is degrees per second at full stick.
+**Pitch Min** and **Pitch Max** limit how far the view tilts. After
+**Recenter Delay** seconds without look input the view returns behind
+the target at **Recenter Speed**; a delay of 0 leaves it where the player
+put it. With no actions picked the camera stays behind the target. The
+probe keeps the turned camera clear of walls as before.
+
+To keep the mouse in the Game view, call `host.set_cursor_locked(true)`
+from a script's `on_start`, as the Cart Course does. Scripts can aim the
+view with the Camera's `look_yaw` and `look_pitch`. Play stops with an
+error naming the action when a picked action is missing or is a Button.
+
 For a connected AI app, describe `topic:components` using `rot_tools`.
 Read the Camera with `scene_components_inspect`, then pass its complete
 component to a guarded `scene_components_edit` replacement with the

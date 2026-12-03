@@ -15,7 +15,8 @@
         "parent": null,
         "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
         "components": [
-          {"id": "chase-view", "enabled": true, "type": "camera", "view": {"type": "third_person_follow", "target": "cart", "pivot_height": 1.25, "arm_distance": 4.5, "elevation_degrees": 0, "vertical_fov_degrees": 55, "probe_radius": 0.25, "recovery_speed": 3}}
+          {"id": "chase-view", "enabled": true, "type": "camera", "view": {"type": "third_person_follow", "target": "cart", "pivot_height": 1.25, "arm_distance": 4.5, "elevation_degrees": 0, "vertical_fov_degrees": 55, "probe_radius": 0.25, "recovery_speed": 3, "look_yaw_action": "look_x", "look_pitch_action": "look_y"}},
+          {"id": "cursor-lock", "enabled": true, "type": "script", "source_kind": "asset", "binding": {"object_id": "chase", "source_id": "chase-cursor-lock", "enabled": true, "properties": {}}}
         ]
       },
       {
@@ -384,6 +385,10 @@
         ]
       }
     ],
+    "actions": {
+      "look_x": {"label": "Look X", "kind": {"type": "axis1d", "negative": [], "positive": [], "mouse": "x", "gamepad": "right_x", "sensitivity": 0.075}},
+      "look_y": {"label": "Look Y", "kind": {"type": "axis1d", "negative": [], "positive": [], "mouse": "y", "gamepad": "right_y", "sensitivity": 0.075}}
+    },
     "materials": {
       "asphalt": {"name": "Blue-gray road", "tint": [0.102, 0.142, 0.171], "response": {"type": "dielectric", "roughness": 0.75}, "filter": "linear", "address": "repeat"},
       "wall": {"name": "Concrete", "tint": [0.47, 0.55, 0.57], "response": {"type": "dielectric", "roughness": 0.75}, "filter": "linear", "address": "repeat"},

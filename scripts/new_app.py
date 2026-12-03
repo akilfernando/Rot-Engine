@@ -35,6 +35,7 @@ TEST_INPUTS = (
     "docs/LUA-API.md",
     "examples/arrangement.scene.json",
     "examples/content/beacon-workshop/workshop.scene.json",
+    "examples/content/chase-camera/Assets/look.lua",
     "examples/content/chase-camera/cart-course.scene.json",
     "examples/content/foliage/Assets/Bayberry.obj",
     "examples/content/foliage/foxglove-ridge.scene.json",
