@@ -14,8 +14,9 @@ What it measures (docs/PARITY-PLAN.md section 5 uses these figures):
   /proc/PID/status, read at the end of the trial. It is not sampled, so a
   short spike between samples is still counted. With descendants, their
   `VmHWM` values are added, which can overstate a peak they did not share.
-- Sampled RSS: `VmRSS` of the whole tree every 0.1 s, highest value kept. It
-  only cross-checks the high-water mark.
+  The tree's `VmRSS` is also sampled every 0.1 s; the kernel batches its RSS
+  counters, so a sample can exceed `VmHWM` by a few pages, and the peak is
+  the larger of the two.
 - PSS (Linux only): `Pss` from /proc/PID/smaps_rollup, read once at the end
   of the trial, after the settle time. Shared pages are divided among the
   processes that map them.
@@ -89,8 +90,11 @@ def reading(status_text, rollup_text):
 def trial_result(readings, sampled_peak_kib, descendants):
     """Combine the process and its descendants into one trial's figures (MiB)."""
     pss = [r["pss_kib"] for r in readings]
+    high_water = sum(r["peak_rss_kib"] for r in readings)
     return {
-        "peak_rss_mib": mib(sum(r["peak_rss_kib"] for r in readings)),
+        # The kernel batches RSS counter updates, so VmHWM can trail a sample by a few pages.
+        "peak_rss_mib": mib(max(high_water, sampled_peak_kib)),
+        "high_water_rss_mib": mib(high_water),
         "pss_mib": mib(sum(pss)) if all(value is not None for value in pss) else None,
         "sampled_peak_rss_mib": mib(sampled_peak_kib),
         "descendants": descendants,
@@ -203,6 +207,8 @@ def editor(args, out, home, scene=None):
     env["ROT_EDITOR_STATE"] = str(Path(env["XDG_STATE_HOME"]) / "rot/editor.json")
     env["ROT_RECOVERY_DIR"] = str(Path(env["XDG_STATE_HOME"]) / "rot/recovery")
     (Path(out) / "run/pid").unlink(missing_ok=True)
+    while ui_drive.desktop()["workspace"] == 2:  # the user is looking at the test workspace
+        time.sleep(5)
     return ui_drive.Editor(args.editor, out, scene, 120, env, False, None, in_place=True)
 
 
@@ -245,7 +251,8 @@ def game_env(home, runtime):
 def measure_game(args, application, home, log):
     """Run a built game in a private headless gamescope and measure the game process."""
     runtime = ROOT / "target/tmp/rt"
-    if len(str(runtime / "gamescope-0.lock")) > 100:
+    # A Unix socket path holds at most 107 bytes; leave room for gamescope's suffixes.
+    if len(str(runtime / "gamescope-0")) > 100:
         raise SystemExit(f"{runtime} is too long for a Wayland socket path")
     shutil.rmtree(runtime, ignore_errors=True)
     runtime.mkdir(mode=0o700, parents=True)
@@ -316,7 +323,7 @@ def build_game(args, project, destination):
 def machine(args):
     def run(*argv):
         try:
-            return subprocess.check_output(argv, text=True, stderr=subprocess.DEVNULL).strip()
+            return subprocess.check_output(argv, text=True, stderr=subprocess.STDOUT).strip().splitlines()[0]
         except (OSError, subprocess.CalledProcessError):
             return None
     cpu = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
@@ -376,7 +383,7 @@ def main():
                   f"warm {trials['warm'][-1]['peak_rss_mib']} MiB", file=sys.stderr, flush=True)
         report["scenarios"][name] = {
             state: {"trials": runs, **{metric: summarize(runs, metric) for metric in
-                                      ("peak_rss_mib", "pss_mib", "sampled_peak_rss_mib")}}
+                                      ("peak_rss_mib", "high_water_rss_mib", "pss_mib", "sampled_peak_rss_mib")}}
             for state, runs in trials.items()}
     if ui_drive.desktop() != before:
         print("warning: the active workspace or window changed during the run", file=sys.stderr)

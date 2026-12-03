@@ -34,6 +34,9 @@ class MemoryParserTests(unittest.TestCase):
         self.assertEqual(trial["peak_rss_mib"], 200.0)
         self.assertEqual(trial["pss_mib"], 100.0)
         self.assertEqual(trial["sampled_peak_rss_mib"], 150.0)
+        # A sample above a lagging high-water mark raises the peak.
+        lagging = measure_memory.trial_result([result], sampled_peak_kib=206848, descendants=0)
+        self.assertEqual((lagging["peak_rss_mib"], lagging["high_water_rss_mib"]), (202.0, 200.0))
 
     def test_descendants_are_added_and_missing_pss_is_not_zero(self):
         child = {"peak_rss_kib": 10240, "rss_kib": 5120, "pss_kib": None}
