@@ -4,10 +4,7 @@
 //! worker, which rewrites and reimports the file as one Undo Stamp step.
 use super::{ComponentWorkspace, Projector};
 use crate::{
-    editor_theme,
-    scene_editor::project_assets::FileAction,
-    strings::Text,
-    ui_kit::tokens::{SPACE_S, TOOLBAR_HEIGHT},
+    editor_theme, scene_editor::project_assets::FileAction, strings::Text, ui_kit::tokens::SPACE_S,
 };
 use eframe::egui;
 use egui::AtomExt as _;
@@ -290,11 +287,10 @@ impl Tool {
             .as_ref()
             .and_then(|target| target.terrain.as_ref())
             .map_or(*rot_assets::TERRAIN_EXTENT.end(), |terrain| terrain.height);
-        let mut bounds = viewport.shrink(SPACE_S);
-        bounds.min.y += TOOLBAR_HEIGHT;
+        let bounds = viewport.shrink(SPACE_S);
         egui::Area::new(egui::Id::unique("terrain-sculpt-bar"))
             .order(egui::Order::Foreground)
-            .fixed_pos(bounds.left_top())
+            .anchor(egui::Align2::LEFT_BOTTOM, egui::Vec2::ZERO)
             .constrain_to(bounds)
             .default_width(bounds.width())
             .show(ui.ctx(), |ui| {
@@ -303,7 +299,7 @@ impl Tool {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.strong(Text::TerrainSculpt.plain());
-                        egui::ComboBox::from_id_salt("terrain-sculpt-mode")
+                        let mode = egui::ComboBox::from_id_salt("terrain-sculpt-mode")
                             .selected_text(mode_label(self.mode))
                             .show_ui(ui, |ui| {
                                 for mode in TerrainBrushMode::ALL {
@@ -312,6 +308,13 @@ impl Tool {
                             })
                             .response
                             .on_hover_text(Text::TerrainSculptHint.plain());
+                        mode.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::ComboBox,
+                                mode.enabled(),
+                                mode_label(self.mode),
+                            )
+                        });
                         ui.add(
                             egui::DragValue::new(&mut self.radius)
                                 .speed(0.1)
@@ -733,6 +736,10 @@ mod tests {
                 );
                 output.textures_delta.clear();
                 assert!(viewport.contains_rect(bar), "{viewport:?} clips {bar:?}");
+                assert!(
+                    (bar.bottom() - (viewport.bottom() - SPACE_S)).abs() <= 0.5,
+                    "terrain controls should sit below the viewport's view controls: {bar:?}"
+                );
             }
             bar
         };
@@ -925,9 +932,11 @@ mod tests {
         assert!(middle(&tool) > raised);
         let brushes = tool.release().expect("a stroke was held");
         assert_eq!(centers(&brushes), [[0.0, 0.0], [1.0, 0.0], [1.0, 1.5]]);
-        assert!(brushes
-            .iter()
-            .all(|brush| brush.mode == TerrainBrushMode::Raise && brush.radius == 4.0));
+        assert!(
+            brushes
+                .iter()
+                .all(|brush| brush.mode == TerrainBrushMode::Raise && brush.radius == 4.0)
+        );
         assert!(!tool.stroking() && tool.preview.is_none());
         assert!(tool.release().is_none());
         assert!(!tool.drag([5.0, 5.0], 11.0), "no stroke, no stamp");
@@ -940,9 +949,11 @@ mod tests {
         tool.drag([4.0, -1.0], 0.01);
         let brushes = tool.release().unwrap();
         assert_eq!(centers(&brushes), [[2.0, -1.0], [4.0, -1.0]]);
-        assert!(brushes
-            .iter()
-            .all(|brush| brush.mode == TerrainBrushMode::Lower));
+        assert!(
+            brushes
+                .iter()
+                .all(|brush| brush.mode == TerrainBrushMode::Lower)
+        );
         tool.press([2.0, -1.0], false, 1.0);
         assert_eq!(tool.release().unwrap(), [tool.brush([2.0, -1.0], false)]);
     }
@@ -1013,16 +1024,18 @@ mod tests {
         assert_eq!(tool.target.as_ref().unwrap().revision, Some(1));
         let brushes = tool.release().unwrap();
         assert_eq!(brushes.len(), rot_assets::MAX_TERRAIN_STROKE);
-        assert!(brushes
-            .iter()
-            .all(|brush| brush.mode == TerrainBrushMode::Paint { layer: 1 }));
+        assert!(
+            brushes
+                .iter()
+                .all(|brush| brush.mode == TerrainBrushMode::Paint { layer: 1 })
+        );
     }
 
     #[test]
     fn the_scene_view_shows_the_stroke_until_the_written_mesh_replaces_it() {
         use rot_scene::{
-            component_scene::{ComponentScene, ComponentSession},
             Scene, Session,
+            component_scene::{ComponentScene, ComponentSession},
         };
         use std::time::{Duration, Instant};
         let dir = tempfile::tempdir().unwrap();
