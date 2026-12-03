@@ -14,48 +14,22 @@ the row and brief, and add the ID under Done.
 
 ## Inbox
 
+Anyone may add a line that needs ordering or action. The user or planner orders them. Leftovers and unverified notes from a finished package go in [Follow-ups](FOLLOW-UPS.md).
+
 - P5A-04 still needs Windows hardware Vulkan, Windows.Gaming.Input controller and stereo device or loopback evidence. Hosted Windows verified native release startup, relocated gameplay and saves, and software Vulkan. [Hosted native release verification](https://github.com/akilfernando/Ruster/actions/runs/46451674906)
-Anyone may add a line. The user or planner orders them.
-
 - Portable component Play Checks need per-scene packaging and an independently verified cooked-content identity. The standalone `--play-check` command uses legacy sessions. Current component checks run in the editor and through MCP.
-
 - Motion Lab binary packaging still refuses: no redistribution texts for gilrs-core 0.6.8 and rapier3d-f64 0.36.1 (they need fetching from upstream). In the exported kit (R-EXPORT) 14 tests fail at run time because they read example projects that are not exported; the kit run was by hand, on a warm registry cache.
 - Music Composer follow-up requested by the user: import external MIDI and turn a hummed or played melody into editable notes, with pitch and rhythm correction.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
-- Audio effects next: reverb size and decay, echo time and feedback, EQ, effects on Master, a mixer panel, snapshots. Bus effects are measured in rendered audio by tests but nobody has listened to them, and no build with one was captured.
-- Material shaders next: graph texture nodes, Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, Legacy SDR, more graph outputs. `normal_texture` was not probed on the GPU; the parameter and texture rows sit below the dialog's first screen; the help line names only `base_texture`. Materials draw plain until a worker compiles the shader; a new mesh kind compiles on first draw. Unchecked: idle repaint. Thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box: injected keys only.
-- Build next: profiles, a development build, a size report in the Build card, an installer. `rot-editor --build`: debug binary, Linux only; the dialog does not refuse a destination inside `Assets`; it adds the `ctrlc` crate (helper's choice).
-- Toggle next: dropdowns; `set_on` ignores the group.
-- Packages next: an MCP tool, picking single assets, dependencies outside the folder, Windows. Native dialogs not driven.
-- Editor scripts next: rebinding script shortcuts (no native key press was sent, P5B-86), one pane per script, a file watcher, MCP access. Script Panels: keyboard reach, scale 1.5 and the palette entry were not checked natively. Tooltips and scale 1.5: egui tests only. `refresh_prefab` in a rollback: untested. R-REDO: a rollback whose own Undo fails and runs in Prefab Mode are untested.
-- 2D next: tiles set from Lua, rule and animated tiles, tilemap layers, fill tools, sorting layers, named clips, an edit-mode animation preview, a Character Controller plane lock. `paint_tiles` arguments are in `rot_tools describe` only; strokes: tests only. Play Values shows the authored Frame. P5B-71's Constrain to 2D and Create items were not clicked natively.
-- R-LOCALE: with no save store, Reset returns to the first language; the asynchronous scene load is untested. The mixed 50k scene and the frame observer are not in the repository (R-RECORDS).
-- Localization later: a separate default-language setting, edit-mode preview, plurals and non-Latin font coverage. The user considers the existing foundation sufficient for now.
-- Input Field next (P5B-36 left out): a movable caret, selection, copy and paste, IME, multi-line, masking. Gamepad buttons reach gameplay during focus. The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own.
-- Particles next (P5B-42, 43 left out): a sphere cast, collision in the Scene preview, hit callbacks, sub-emitters, trails.
-- MCP refusals name wrong or missing keys only (P5B-42), not wrong values.
-- Script list properties next (P5B-41 left out): lists of numbers (three numbers are a vector), vectors and references (which need remapping).
-- Scrolling next: drag to scroll, a draggable bar, inertia, scroll position from Lua. Under 6 units of trailing padding the bar overlays the children's edge. The wheel was tested with injected events only.
-- UI layout next: a fixed row count and fill direction for grids, wrapping, flexible sizes, a group that fits its content, scroll views, per-child alignment.
-- Joint motors next (P5B-20 left out): position and spring drives, Ball joints, breakable joints. Scripts that set a motor velocity reversed in P5B-61; only files are converted. The joint's Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard.
-- Timeline next: curves, multi-select, Animator state previews and clips without states, event parameters and reusable sequence assets.
-- Water next: foam, sun glint, vertex waves, buoyancy. Looks quilted from above. Not run as a built game. Water in a second camera or render texture: unprobed (R-CAM-TIME). P5B-88: frame about 3% slower without water (noisy run).
-- Terrain next: stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66 standalone untested. Drags (P5B-83): injected events only; the Paint bar overlaps the Inspector at 1280 wide; preview cost at 257 × 257 unmeasured; `ui_drive.py` copies miss `.rotmeta` assets.
-- Navigation next: ground under roofs and bridges, moving obstacles, crowd avoidance, MCP path queries. Height awaits stacked ground.
-- Shortcuts do nothing while an Inspector control has focus.
-- R-DOCK: only the Profiler path is tested; no native run.
 - Rot Yard's saved Play Check is stale; re-pin it. Nothing reads `examples/logistics.scenario.json` or the hdri-sky sample.
-- R-RECOVER: the Recovery window's Accept button and typing box are untested and unseen; no real crash; typing is captured in Inspector fields only; an older installed editor cannot read draft records.
-- R-BULK: timings from a busy machine. R-MESH: optional colour storage was only [sketched](decisions/2026-12-03-optional-mesh-colour-storage.md); the Profiler hover breakdown is unseen.
-- `phase3b_interior_exit_gate_probe` (16.67 ms frame p95) fails on trunk while four compiler slots are busy: 3 of 3 runs on 2026-12-03. It passed 34 of 34 at load 5 on `a78264d5`. Run `check.py --gpu` on a quiet machine or loosen the probe.
+- `phase3b_interior_exit_gate_probe` (16.67 ms frame p95) fails on trunk while four compiler slots are busy: 3 of 3 runs on 2026-12-03. It passed 34 of 34 at load 5 on `a78264d5`; alone with two helpers building it passed 2 of 3 runs (16.78 ms). Run `check.py --gpu` on a quiet machine or loosen the probe.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
   a scene, an idle adapter kept its socket for 35 s. A second client could
   read only after explicit disconnect. Improve the occupied-editor message.
 - `Component::Skin` stores inverse bind matrices in the scene file for every
   instance. Reference the model's skin so reimport updates them.
-- Unmet checks that need a focused window: first-frame time of a new shadowed Basic 3D project (`P5B-11`); open time and idle frames of the new-scene look (`P5B-08`); Slider drag and keys (`P5B-13`), Input Field typing (`P5B-36`) and Toggle clicks (`P5B-46`) in the Game view and a built game.
 - Memory (R-MEM, cold peak RSS, MiB): hub 302, Basic 3D editor 320 and empty player 164 are over their budgets; warm figures are under. Inspection build; one warm game trial read 311 against a 271 median.
 - About 320 `cfg(unix)` and `cfg(target_os = "linux")` gates remain in
   `rot-editor`, 102 of them in `component_workspace.rs`. Passing
@@ -63,18 +37,11 @@ Anyone may add a line. The user or planner orders them.
 - Legacy code still compiled: the v1 to v22 `Scene`, `update()` scripts with
   numbered host APIs, legacy MCP operations. Plan its removal once the
   examples use only module scripts.
-- Six source files are over 4,000 lines. Split one by moving code only when
+- Eleven source files are over 4,000 lines. Split one by moving code only when
   a package is about to change it heavily.
-- No gate test loaded an example project before `P4-S1`. Add the Rot Yard
-  lift Play Check to the gate the same way.
 - Cross-scene Paste still needs safe transfer for material and asset dependencies, scripts and other scene-local data.
 - The legacy Game HUD caps label text at 32 KiB and panel metadata at 16 KiB.
   Canvas stores its text on individual objects.
-
-- Build card next (P5B-59 left out): it shares the AI toast's corner and the two can overlap; Open Build Folder was not clicked natively; no tabwalk, Light or Plain check.
-- AI Play: a real client did not find that `behavior_runtime_reset` must come before play (P5B-60); say so in the tool descriptions.
-- Visual Script next: general loops, math, a node canvas, drag to reorder, breakpoints on actions. Typing in the editor and the Create menu item were tested in-process only; a combo opened by an injected click swallowed the first Escape.
-- Networking next: UDP, encryption, prediction, status UI. Editor Play was not run with a live peer (P5B-63, 72, 82); Controlled By was not seen on screen. R-JOIN: editor Play and a built player were not run; hosting still binds synchronously; accept has no per-poll limit. A pose arriving in its Spawn's tick is dropped. A large join greeting can pass the 1 MiB peer queue. Discovery (P5B-90): loopback tests only; one announcing game per computer. Dynamic sync (P5B-91): sample not run by hand; `bench_1k_active_rigid_bodies` hit a slow band more often than trunk in noisy runs.
 - The Game Stats panel covers Canopy’s top-left hearts and coin counter. Keep diagnostics clear of authored HUD content in P5A-15.
 
 ## Now
