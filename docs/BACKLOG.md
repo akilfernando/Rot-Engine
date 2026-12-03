@@ -98,7 +98,7 @@ Finish active packages. Take these in order as lanes free up, starting with Redo
 
 ### Correctness repairs — Antigravity
 
-- Terrain picking (`Terrain::ray_hit`): in progress — Antigravity, 2026-12-03
+- HDR mip downsampling (`downsample_hdr`): in progress — Antigravity, 2026-12-03
 
 ### Phase 5A — Ship and scale
 
