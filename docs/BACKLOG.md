@@ -96,9 +96,9 @@ Finish active packages. Take these in order as lanes free up, starting with Redo
 | [Mesh accounting](briefs/R-MESH.md) | open |
 | [Sample coverage](briefs/R-SAMPLES.md) | open |
 
-### Correctness repairs — Antigravity
+### Antigravity
 
-- MSAA selection (`target_mode` / `HdrSampleCounts`): in progress — Antigravity, 2026-12-03
+- Standalone collider offsets: in progress — 2026-12-03
 
 ### Phase 5A — Ship and scale
 
