@@ -3,8 +3,11 @@
 //! view shows at once; release queues the whole stroke with the asset
 //! worker, which rewrites and reimports the file as one Undo Stamp step.
 use super::{ComponentWorkspace, Projector};
-use crate::{editor_theme, scene_editor::project_assets::FileAction, strings::Text};
+use crate::{
+    editor_theme, scene_editor::project_assets::FileAction, strings::Text, ui_kit::tokens::SPACE_S,
+};
 use eframe::egui;
+use egui::AtomExt as _;
 use glam::{DMat4, DVec3};
 use rot_assets::{Mesh, Terrain, TerrainBrush, TerrainBrushMode};
 use rot_render::ViewportInteraction;
@@ -269,31 +272,34 @@ impl Tool {
         }
     }
 
-    /// The controls above the view. `layers` names the ground layers Paint
-    /// can choose, the base first. Returns what was asked for and whether
-    /// the pointer is over them.
+    /// The controls along the bottom of the view. `layers` names the ground layers Paint
+    /// can choose, the base first.
     fn bar(
         &mut self,
         ui: &egui::Ui,
-        viewport: &ViewportInteraction,
+        viewport: egui::Rect,
         busy: bool,
         problem: Option<&str>,
         layers: &[String],
-    ) -> (Option<Request>, bool) {
-        let mut request = None;
+    ) -> egui::InnerResponse<Option<Request>> {
         let top = self
             .target
             .as_ref()
             .and_then(|target| target.terrain.as_ref())
             .map_or(*rot_assets::TERRAIN_EXTENT.end(), |terrain| terrain.height);
-        let area = egui::Area::new(egui::Id::unique("terrain-sculpt-bar"))
+        let bounds = viewport.shrink(SPACE_S);
+        egui::Area::new(egui::Id::unique("terrain-sculpt-bar"))
             .order(egui::Order::Foreground)
-            .fixed_pos(viewport.rect.left_top() + egui::vec2(8.0, 44.0))
+            .anchor(egui::Align2::LEFT_BOTTOM, egui::Vec2::ZERO)
+            .constrain_to(bounds)
+            .default_width(bounds.width())
             .show(ui.ctx(), |ui| {
+                ui.set_max_width(bounds.width());
+                let mut request = None;
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.strong(Text::TerrainSculpt.plain());
-                        egui::ComboBox::from_id_salt("terrain-sculpt-mode")
+                        let mode = egui::ComboBox::from_id_salt("terrain-sculpt-mode")
                             .selected_text(mode_label(self.mode))
                             .show_ui(ui, |ui| {
                                 for mode in TerrainBrushMode::ALL {
@@ -302,36 +308,43 @@ impl Tool {
                             })
                             .response
                             .on_hover_text(Text::TerrainSculptHint.plain());
-                        ui.label(Text::TerrainSculptRadius.plain());
+                        mode.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::ComboBox,
+                                mode.enabled(),
+                                mode_label(self.mode),
+                            )
+                        });
                         ui.add(
                             egui::DragValue::new(&mut self.radius)
                                 .speed(0.1)
-                                .range(0.05..=*rot_assets::TERRAIN_EXTENT.end()),
+                                .range(0.05..=*rot_assets::TERRAIN_EXTENT.end())
+                                .prefix((Text::TerrainSculptRadius.plain(), " ")),
                         );
-                        ui.label(Text::TerrainSculptStrength.plain());
-                        match self.mode {
-                            TerrainBrushMode::Raise | TerrainBrushMode::Lower => ui.add(
+                        let strength = match self.mode {
+                            TerrainBrushMode::Raise | TerrainBrushMode::Lower => {
                                 egui::DragValue::new(&mut self.strength)
                                     .speed(0.05)
-                                    .range(0.01..=top),
-                            ),
+                                    .range(0.01..=top)
+                            }
                             TerrainBrushMode::Smooth
                             | TerrainBrushMode::Flatten
-                            | TerrainBrushMode::Paint { .. } => ui.add(
+                            | TerrainBrushMode::Paint { .. } => {
                                 egui::DragValue::new(&mut self.blend)
                                     .speed(0.01)
-                                    .range(0.01..=1.0),
-                            ),
+                                    .range(0.01..=1.0)
+                            }
                         };
+                        ui.add(strength.prefix((Text::TerrainSculptStrength.plain(), " ")));
                         if self.mode.paints() {
                             self.layer_choice(ui, layers);
                         }
                         if self.mode == TerrainBrushMode::Flatten {
-                            ui.label(Text::TerrainSculptHeight.plain());
                             ui.add(
                                 egui::DragValue::new(&mut self.height)
                                     .speed(0.05)
-                                    .range(0.0..=top),
+                                    .range(0.0..=top)
+                                    .prefix((Text::TerrainSculptHeight.plain(), " ")),
                             );
                         }
                         if ui
@@ -356,20 +369,24 @@ impl Tool {
                         ui.small(Text::TerrainSculptHint.plain());
                     }
                 });
-            });
-        (request, area.response.contains_pointer())
+                request
+            })
     }
 
     /// Paint's Layer choice, named after each layer's texture file.
     fn layer_choice(&mut self, ui: &mut egui::Ui, layers: &[String]) {
         self.layer = self.layer.min(layers.len().saturating_sub(1) as u8);
-        ui.label(Text::TerrainSculptLayer.plain());
+        let selected = layers
+            .get(usize::from(self.layer))
+            .map_or("", String::as_str);
         let response = egui::ComboBox::from_id_salt("terrain-sculpt-layer")
-            .selected_text(
-                layers
-                    .get(usize::from(self.layer))
-                    .map_or("", String::as_str),
-            )
+            .truncate()
+            .selected_text((
+                Text::TerrainSculptLayer.plain(),
+                selected
+                    .atom_max_width(ui.spacing().combo_width)
+                    .atom_shrink(true),
+            ))
             .show_ui(ui, |ui| {
                 for (index, name) in layers.iter().enumerate() {
                     ui.selectable_value(&mut self.layer, index as u8, name);
@@ -378,6 +395,8 @@ impl Tool {
             .response;
         if layers.len() < 2 {
             response.on_hover_text(Text::TerrainSculptNoLayers.plain());
+        } else {
+            response.on_hover_text(selected);
         }
     }
 
@@ -513,9 +532,11 @@ impl ComponentWorkspace {
         let busy = blocked || self.asset_import.is_some() || self.ai_asset_write.is_some();
         let problem = self.asset_import_error.clone();
         let layers = self.paint_layer_names();
-        let (mut request, over_bar) =
-            self.terrain_tool
-                .bar(ui, viewport, busy, problem.as_deref(), &layers);
+        let bar = self
+            .terrain_tool
+            .bar(ui, viewport.rect, busy, problem.as_deref(), &layers);
+        let mut request = bar.inner;
+        let over_bar = bar.response.contains_pointer();
         let (cursor, escape, shift, pressed, held, alt, unfocused, now) = ui.input(|input| {
             (
                 input.pointer.hover_pos(),
@@ -682,6 +703,52 @@ impl ComponentWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paint_bar_wraps_inside_the_scene_when_the_dock_narrows() {
+        let ctx = egui::Context::default();
+        editor_theme::configure(&ctx);
+        let mut tool = Tool {
+            mode: TerrainBrushMode::Paint { layer: 1 },
+            layer: 1,
+            ..Default::default()
+        };
+        let layers = [
+            "Grass.png".to_owned(),
+            format!("{} Rock.png", "Very Long Texture Name ".repeat(6)),
+        ];
+        let mut layout = |width| {
+            let viewport =
+                egui::Rect::from_min_size(egui::pos2(200.0, 80.0), egui::vec2(width, 500.0));
+            let mut bar = egui::Rect::NOTHING;
+            for _ in 0..2 {
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1280.0, 800.0),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        bar = tool.bar(ui, viewport, false, None, &layers).response.rect;
+                    },
+                );
+                output.textures_delta.clear();
+            }
+            // The first pass measures the area before egui settles its anchor.
+            assert!(viewport.contains_rect(bar), "{viewport:?} clips {bar:?}");
+            assert!(
+                (bar.bottom() - (viewport.bottom() - SPACE_S)).abs() <= 0.5,
+                "terrain controls should sit below the viewport's view controls: {bar:?}"
+            );
+            bar
+        };
+        let wide = layout(880.0);
+        let narrow = layout(380.0);
+        assert!(narrow.height() > wide.height());
+        assert_eq!(layout(880.0), wide);
+    }
 
     #[test]
     fn shift_swaps_raise_and_lower_and_blend_modes_use_the_blend() {

@@ -374,6 +374,11 @@ impl Runtime {
 
     /// Owners of the scene's Net Sync objects while in a session: (peer,
     /// whether it is this game). `None` when the scene has none.
+    /// The committed session at a glance, for the Stats overlay.
+    pub fn net_stats(&self) -> net::NetStats {
+        self.scene_flow.net.state().stats()
+    }
+
     pub fn net_owners(&self) -> Option<std::collections::BTreeMap<String, (u32, bool)>> {
         let world = self.component_world.as_ref()?;
         (!world.net_sync.is_empty()).then(|| world.net_sync.owners(self.scene_flow.net.state()))

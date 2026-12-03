@@ -107,8 +107,10 @@ impl ComponentWorkspace {
                             ),
                         );
                         if ui
-                            .add_enabled(index > 0, egui::Button::new("↑"))
-                            .on_hover_text(Text::BuildScenesMoveUp.plain())
+                            .add_enabled_ui(index > 0, |ui| {
+                                scene_button(ui, "↑", Text::BuildScenesMoveUp, file)
+                            })
+                            .inner
                             .clicked()
                         {
                             let mut scenes = state.scenes.clone();
@@ -116,19 +118,17 @@ impl ComponentWorkspace {
                             changed = Some(scenes);
                         }
                         if ui
-                            .add_enabled(index + 1 < state.scenes.len(), egui::Button::new("↓"))
-                            .on_hover_text(Text::BuildScenesMoveDown.plain())
+                            .add_enabled_ui(index + 1 < state.scenes.len(), |ui| {
+                                scene_button(ui, "↓", Text::BuildScenesMoveDown, file)
+                            })
+                            .inner
                             .clicked()
                         {
                             let mut scenes = state.scenes.clone();
                             scenes.swap(index, index + 1);
                             changed = Some(scenes);
                         }
-                        if ui
-                            .button("×")
-                            .on_hover_text(Text::BuildScenesRemove.plain())
-                            .clicked()
-                        {
+                        if scene_button(ui, "×", Text::BuildScenesRemove, file).clicked() {
                             let mut scenes = state.scenes.clone();
                             scenes.remove(index);
                             changed = Some(scenes);
@@ -202,4 +202,14 @@ impl ComponentWorkspace {
             }
         }
     }
+}
+
+fn scene_button(ui: &mut egui::Ui, icon: &str, action: Text, file: &str) -> egui::Response {
+    ui_kit::icon_button(
+        ui,
+        icon,
+        &action.plain().replace("{scene}", file),
+        None,
+        false,
+    )
 }

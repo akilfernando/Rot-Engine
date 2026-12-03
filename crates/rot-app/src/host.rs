@@ -668,6 +668,9 @@ impl<A: Application> Host<A> {
         let mut game_pointer_region = true;
         panel.show(root, |ui| {
             if can_render {
+                if self.navigation.show_stats {
+                    self.navigation.network = self.runtime.app().network_row();
+                }
                 self.navigation.player_view = self.runtime.app().content().has_player_camera()
                     || self.options.player_window_controls && self.options.initial_camera.is_none();
                 let mut surface = {

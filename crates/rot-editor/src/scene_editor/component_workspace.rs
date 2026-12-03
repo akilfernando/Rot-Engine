@@ -19,7 +19,10 @@ use crate::behavior_ui::{PlayShortcut, RuntimeSource, RuntimeUi};
 use crate::editor_theme;
 use crate::manipulation::{Pivot, Tool};
 use crate::strings::Text;
-use crate::ui_kit::tokens::{ROW_HEIGHT, SPACE_XS};
+use crate::ui_kit::{
+    self as kit,
+    tokens::{ROW_HEIGHT, SPACE_XL, SPACE_XS},
+};
 use crate::workspace::{Action, SceneViewState, SettingsPage, Workspace};
 use eframe::egui;
 use rot_scene::component_scene::{
@@ -603,6 +606,7 @@ pub(super) struct ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     build_after_save: Option<Action>,
     close_pending: bool,
+    close_prompt_focused: bool,
     clear_play_save_data_pending: bool,
     close_approved: bool,
     /// The Exit prompt in front of the user returns to the project hub.
@@ -927,6 +931,7 @@ impl ComponentWorkspace {
             #[cfg(any(target_os = "linux", windows))]
             build_after_save: None,
             close_pending: false,
+            close_prompt_focused: false,
             clear_play_save_data_pending: false,
             close_approved: false,
             close_to_hub: false,
@@ -4572,6 +4577,7 @@ impl ComponentWorkspace {
         if self.current_animation_preview().is_some()
             && !self.play_checks.open
             && !self.hierarchy_search.is_active()
+            && !self.close_pending
             && !self.authored_edit_pending()
             && !self.ai_transition_pending()
             && self.project_settings.is_none()
@@ -4938,9 +4944,12 @@ impl ComponentWorkspace {
             egui::Modal::new(egui::Id::unique("component_open"))
                 .frame(editor_theme::dialog_frame(&ctx))
                 .show(&ctx, |ui| {
-                    ui.heading(Text::ComponentOpenScene.plain());
+                    ui.set_width((ctx.content_rect().width() - 2.0 * SPACE_XL).clamp(260.0, 480.0));
+                    kit::dialog_heading(ui, Text::ComponentOpenScene.plain());
                     let label = ui.label(Text::ComponentSceneFile.plain());
-                    let edit = ui.text_edit_singleline(&mut path).labelled_by(label.id);
+                    let edit = ui
+                        .add(egui::TextEdit::singleline(&mut path).desired_width(f32::INFINITY))
+                        .labelled_by(label.id);
                     if !self.open_focused {
                         edit.request_focus();
                         self.open_focused = true;
@@ -4953,6 +4962,13 @@ impl ComponentWorkspace {
                         project_picker::BrowseKind::OpenScene,
                     );
                     self.error = (!error.is_empty()).then_some(error);
+                    let dirty = self.session.is_dirty();
+                    if dirty {
+                        ui.label(Text::ComponentUnsaved.plain());
+                    }
+                    if let Some(error) = &self.error {
+                        ui.colored_label(editor_theme::colors(ui).error, error);
+                    }
                     cancel = ui.input_mut(|input| {
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
                     });
@@ -4960,38 +4976,41 @@ impl ComponentWorkspace {
                         && ui.input_mut(|input| {
                             input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
                         });
-                    let dirty = self.session.is_dirty();
                     let target = std::path::Path::new(path.trim());
-                    let mut action = None;
-                    ui.horizontal_wrapped(|ui| {
-                        if dirty {
-                            ui.label(Text::ComponentUnsaved.plain());
-                        }
-                        ui.add_enabled_ui(!path.trim().is_empty(), |ui| {
-                            let primary = if dirty {
-                                Text::ComponentSaveOpen
-                            } else {
-                                Text::ComponentOpen
-                            };
-                            if editor_theme::primary_button(ui, primary.plain()).clicked() || submit
-                            {
-                                action = Some(dirty);
-                            }
-                            if dirty && ui.button(Text::ComponentDiscardOpen.plain()).clicked() {
-                                action = Some(false);
-                            }
-                        });
-                        cancel |= ui.button(Text::ComponentCancel.plain()).clicked();
-                    });
-                    if !cancel {
-                        if let Some(save) = action {
-                            if !path.trim().is_empty() {
-                                opened = self.open_document(target, save);
-                            }
-                        }
+                    let ready = !target.as_os_str().is_empty();
+                    let primary = if dirty {
+                        Text::ComponentSaveOpen
+                    } else {
+                        Text::ComponentOpen
                     }
-                    if let Some(error) = &self.error {
-                        ui.colored_label(editor_theme::colors(ui).error, error);
+                    .plain();
+                    let discard = Text::ComponentDiscardOpen.plain();
+                    let cancel_label = Text::ComponentCancel.plain();
+                    let actions = [discard, cancel_label, primary];
+                    let action = kit::dialog_footer(ui, &actions[usize::from(!dirty)..], |ui| {
+                        let discard = dirty
+                            && ui
+                                .add_enabled_ui(ready, |ui| kit::button(ui, discard))
+                                .inner
+                                .clicked();
+                        cancel |= kit::button(ui, cancel_label).clicked();
+                        let open = ui
+                            .add_enabled_ui(ready, |ui| kit::primary_button(ui, primary))
+                            .inner
+                            .clicked();
+                        if open || ready && submit {
+                            Some(dirty)
+                        } else if discard {
+                            Some(false)
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(save) = action.filter(|_| !cancel) {
+                        opened = self.open_document(target, save);
+                        if self.error.is_some() {
+                            ctx.request_repaint();
+                        }
                     }
                 });
             if !cancel && opened.is_none() {
@@ -5008,26 +5027,41 @@ impl ComponentWorkspace {
             self.show_clear_play_save_data(&ctx);
         }
         if self.close_pending {
-            egui::Modal::new(egui::Id::unique("component_close"))
+            let modal = egui::Modal::new(egui::Id::unique("component_close"))
                 .frame(editor_theme::dialog_frame(&ctx))
                 .show(&ctx, |ui| {
-                    ui.heading(Text::ComponentUnsaved.plain());
-                    if editor_theme::primary_button(ui, Text::ComponentSaveClose.plain()).clicked()
-                        && self.save()
-                        || ui.button(Text::ComponentDiscardClose.plain()).clicked()
-                    {
-                        self.close_pending = false;
-                        self.approve_exit();
-                    }
-                    if ui.button(Text::ComponentCancel.plain()).clicked()
-                        || ui.input_mut(|input| {
-                            input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
-                        })
-                    {
-                        self.close_pending = false;
-                        self.close_to_hub = false;
-                    }
+                    ui.set_width((ctx.content_rect().width() - 2.0 * SPACE_XL).clamp(260.0, 400.0));
+                    kit::dialog_heading(ui, Text::ComponentUnsaved.plain());
+                    let discard = Text::ComponentDiscardClose.plain();
+                    let cancel = Text::ComponentCancel.plain();
+                    let save = Text::ComponentSaveClose.plain();
+                    kit::dialog_footer(ui, &[discard, cancel, save], |ui| {
+                        let discard = kit::button(ui, discard).clicked();
+                        let cancel = kit::button(ui, cancel).clicked();
+                        let save = kit::primary_button(ui, save);
+                        if !std::mem::replace(&mut self.close_prompt_focused, true) {
+                            save.request_focus();
+                            ctx.request_repaint();
+                        }
+                        (discard, cancel, save.clicked())
+                    })
                 });
+            let (discard, cancel, save) = modal.inner;
+            if cancel
+                || modal.is_top_modal
+                    && !modal.any_popup_open
+                    && ctx.input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+                    })
+            {
+                self.close_pending = false;
+                self.close_prompt_focused = false;
+                self.close_to_hub = false;
+            } else if discard || save && self.save() {
+                self.close_pending = false;
+                self.close_prompt_focused = false;
+                self.approve_exit();
+            }
         }
         let route_clipboard_keys = ctx.input(|input| input.focused)
             && !shortcuts_blocked
@@ -5056,6 +5090,82 @@ impl ComponentWorkspace {
 mod tests {
     use super::*;
     use rot_scene::{component_scene::ComponentScene, Scene, Session};
+
+    #[test]
+    fn dirty_exit_keyboard_saves_retries_and_cancels() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("scene.json");
+        let original =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("exit")).unwrap()).unwrap();
+        original.save_new(&path).unwrap();
+        let original_bytes = std::fs::read(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.command(Action::CreateCube);
+        assert!(editor.session.is_dirty());
+
+        let ctx = egui::Context::default();
+        editor_theme::configure(&ctx);
+        let frame = |editor: &mut ComponentWorkspace, events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    assert!(editor.show_workspace(ui, false).is_none());
+                },
+            )
+            .textures_delta
+            .clear();
+        };
+        let key = |key, modifiers| {
+            [true, false]
+                .into_iter()
+                .map(|pressed| egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                })
+                .collect()
+        };
+        let none = egui::Modifiers::NONE;
+
+        editor.command(Action::NewProject);
+        frame(&mut editor, vec![]);
+        frame(&mut editor, key(egui::Key::Tab, egui::Modifiers::SHIFT));
+        frame(&mut editor, vec![]);
+        frame(&mut editor, key(egui::Key::Enter, none));
+        assert!(!editor.close_pending && !editor.close_to_hub);
+        assert!(!editor.close_approved && !editor.take_hub_request());
+        assert!(editor.session.is_dirty());
+        assert_eq!(std::fs::read(&path).unwrap(), original_bytes);
+
+        std::fs::write(&path, b"External changes").unwrap();
+        editor.command(Action::Quit);
+        frame(&mut editor, vec![]);
+        frame(&mut editor, key(egui::Key::Enter, none));
+        assert!(editor.error.is_some(), "Enter tried to save");
+        assert!(editor.close_pending && !editor.close_approved);
+        assert_eq!(std::fs::read(&path).unwrap(), b"External changes");
+        frame(&mut editor, key(egui::Key::Escape, none));
+        assert!(!editor.close_pending && !editor.close_approved);
+        assert!(editor.session.is_dirty());
+
+        std::fs::write(&path, original_bytes).unwrap();
+        editor.command(Action::Quit);
+        frame(&mut editor, vec![]);
+        frame(&mut editor, key(egui::Key::Enter, none));
+        assert!(!editor.close_pending && editor.close_approved);
+        assert!(!editor.session.is_dirty());
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene().objects.len(),
+            1
+        );
+    }
 
     #[test]
     fn clear_play_save_data_command_preserves_game_saves_and_other_project_files() {

@@ -84,6 +84,30 @@ updates small and send movement about ten times a second, not every
 tick. A `net_status` event reports a failed host or join, or a lost
 connection, in `event.error`.
 
+## Connection quality
+
+Every game pings each game it is connected to once a second.
+`host.net.ping()` returns the round trip in milliseconds: a client's to
+the host, or on the host the mean over its clients. `host.net.ping(2)`
+asks about one peer. A client talks only to the host, so it has no ping
+for the other clients. `host.net.stats()` returns the role, the number
+of other games, the ping, and the bytes sent and received a second.
+
+```lua
+local ping = host.net.ping()
+host.log(ping and string.format("%.0f ms", ping) or "measuring...")
+```
+
+A game that sends nothing for 5 seconds, because its cable was pulled or
+its computer went to sleep, is dropped: the others hear `net_peer_left`,
+and a client whose host goes quiet hears `net_status` with status
+`offline` and the error "the host stopped answering". A game paused in
+the editor or blocked for 5 seconds is dropped the same way.
+
+Turn on **Stats** in the Game view, or in a development build's toolbar,
+to see a Network row such as `Host · 3 peers · 24 ms · 1.8 kB/s` while a
+session is live.
+
 ## Replicate movement with Net Sync
 
 Select an object, choose **Add Component > Net Sync**, and it replicates

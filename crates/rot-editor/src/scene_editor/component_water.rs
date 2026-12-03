@@ -67,6 +67,20 @@ pub(in crate::scene_editor) fn fields(ui: &mut egui::Ui, value: &mut Water, lega
         1.0,
         -Water::MAX_DIRECTION..=Water::MAX_DIRECTION,
     );
+    number(
+        ui,
+        Text::WaterBuoyancy,
+        &mut value.buoyancy,
+        0.01,
+        0.0..=Water::MAX_BUOYANCY,
+    );
+    number(
+        ui,
+        Text::WaterDrag,
+        &mut value.drag,
+        0.05,
+        0.0..=Water::MAX_DRAG,
+    );
     if legacy_display {
         ui.weak(Text::WaterSurfaceHdrOnly.plain());
     }
@@ -185,6 +199,8 @@ mod tests {
         let created = editor.session.scene().objects.last().unwrap().clone();
         assert_eq!(created.name, "Water");
         assert_eq!(stored(&editor).unwrap().size, [20.0, 20.0]);
+        assert_eq!(stored(&editor).unwrap().buoyancy, 1.0, "floats bodies");
+        assert_eq!(stored(&editor).unwrap().drag, 1.0);
         editor.command(Action::Undo);
         assert_eq!(editor.session.scene(), &before, "one Undo step");
     }
@@ -234,7 +250,7 @@ mod tests {
             "replace",
             "pond-water",
             json!({"wave_height":0.4, "direction":90.0, "opacity":0.5,
-                   "clarity":5.0, "shore_fade":0.0}),
+                   "clarity":5.0, "shore_fade":0.0, "buoyancy":0.8, "drag":2.5}),
         );
         assert_eq!(changed["ok"], true, "{changed}");
         let inspected = editor.ai_command(
@@ -247,12 +263,16 @@ mod tests {
         assert_eq!(component["wave_height"].as_f64().unwrap() as f32, 0.4);
         assert_eq!(component["clarity"].as_f64().unwrap() as f32, 5.0);
         assert_eq!(component["shore_fade"].as_f64().unwrap() as f32, 0.0);
+        assert_eq!(component["buoyancy"].as_f64().unwrap() as f32, 0.8);
+        assert_eq!(component["drag"].as_f64().unwrap() as f32, 2.5);
         let revision = editor.session.revision();
         for invalid in [
             json!({"opacity":2.0}),
             json!({"wave_length":0.0}),
             json!({"clarity":0.0}),
             json!({"shore_fade":20.0}),
+            json!({"buoyancy":11.0}),
+            json!({"drag":-1.0}),
         ] {
             let refused = edit(&mut editor, "replace", "pond-water", invalid);
             assert_eq!(refused["ok"], false, "{refused}");

@@ -898,6 +898,10 @@ impl Application for PlayerApp {
         self.reset()
     }
 
+    fn network_row(&self) -> Option<String> {
+        self.runtime.as_ref()?.net_stats().row()
+    }
+
     fn reset(&mut self) -> Result<(), String> {
         self.finish_play();
         self.net = self.net.as_ref().map(rot_app::NetDriver::restarted);

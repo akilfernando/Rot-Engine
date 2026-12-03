@@ -302,7 +302,8 @@
             "wave_height": 0.12,
             "wave_length": 2.5,
             "wave_speed": 1.0,
-            "direction": 30.0
+            "direction": 30.0,
+            "buoyancy": 1.0
           }
         ]
       },
@@ -355,6 +356,70 @@
               "properties": {}
             },
             "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "crate",
+        "name": "Floating Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -21.5,
+            2.5,
+            18.5
+          ],
+          "rotation": [
+            0.0,
+            0.35,
+            0.0
+          ],
+          "scale": [
+            0.4,
+            0.4,
+            0.4
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.36,
+              0.18,
+              1.0
+            ]
+          },
+          {
+            "id": "crate-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "mass": 4.0
           }
         ]
       }
