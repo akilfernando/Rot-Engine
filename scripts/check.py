@@ -177,6 +177,7 @@ LINK = re.compile(r"!?\[[^\]\n]*\]\(\s*(<[^>]+>|[^\s)]+)(?:\s+[^)]*)?\)|^\s*\[[^
 DOC_BYTE_LIMITS = {
     "docs/STATUS.md": 6_000,
     "docs/BACKLOG.md": 14_000,
+    "docs/FOLLOW-UPS.md": 12_000,
 }
 BRIEF_BYTE_LIMIT = 6_000
 

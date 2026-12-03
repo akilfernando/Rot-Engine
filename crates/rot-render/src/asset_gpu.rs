@@ -148,7 +148,8 @@ impl AssetGpu {
     ) {
         assert!(self.epoch.is_none() && self.retired.is_none());
         // Handle clones share unchanged GPU resources; CPU identities stay Weak.
-        // Count both generations conservatively, even for shared handles.
+        // Retired mesh accounting excludes buffers the live generation shares;
+        // textures still count both generations conservatively.
         self.retired = Some(Retired {
             meshes: meshes.clone(),
             materials: materials.generation(),
@@ -204,10 +205,20 @@ impl AssetGpu {
     pub fn genuinely_completed(&self) -> bool {
         matches!(&self.epoch, Some(Epoch::Armed(done)) if done.load(Ordering::Acquire))
     }
-    pub fn retired_bytes(&self) -> (u64, u64) {
+    /// Mesh bytes held only by the retired generation, and its texture bytes.
+    /// A retired mesh whose buffers the live generation still uses is not
+    /// extra memory, so it is counted once, as live.
+    pub fn retired_bytes(&self, live: &BTreeMap<String, GpuMesh>) -> (u64, u64) {
         self.retired.as_ref().map_or((0, 0), |old| {
             (
-                old.meshes.values().map(|mesh| mesh.bytes).sum(),
+                old.meshes
+                    .iter()
+                    .filter(|(id, mesh)| {
+                        live.get(*id)
+                            .is_none_or(|current| current.vertices != mesh.vertices)
+                    })
+                    .map(|(_, mesh)| mesh.bytes)
+                    .sum(),
                 old.materials.bytes(),
             )
         })

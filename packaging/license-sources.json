@@ -396,6 +396,53 @@
           "version": "2.5.0"
         }
       ]
+    },
+    {
+      "path": "licenses/gilrs-LICENSE-APACHE.txt",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "source": "https://gitlab.com/gilrs-project/gilrs/-/raw/07e286e24b046cf39e5c367daa2770b805a64692/LICENSE-APACHE",
+      "accessed": "2026-12-03",
+      "notes": "gilrs 0.11.2 and gilrs-core 0.6.8 are published from this repository and commit (their .cargo_vcs_info.json records 07e286e24b046cf39e5c367daa2770b805a64692) and declare Apache-2.0/MIT; this repository-root text covers both crates.",
+      "packages": [
+        {
+          "name": "gilrs",
+          "version": "0.11.2"
+        },
+        {
+          "name": "gilrs-core",
+          "version": "0.6.8"
+        }
+      ]
+    },
+    {
+      "path": "licenses/gilrs-LICENSE-MIT.txt",
+      "sha256": "74497fa3c93ebb5ec32d85de117469cb3fab3276f7c02426f14c0f19f31f4424",
+      "source": "https://gitlab.com/gilrs-project/gilrs/-/raw/07e286e24b046cf39e5c367daa2770b805a64692/LICENSE-MIT",
+      "accessed": "2026-12-03",
+      "notes": "gilrs 0.11.2 and gilrs-core 0.6.8 are published from this repository and commit (their .cargo_vcs_info.json records 07e286e24b046cf39e5c367daa2770b805a64692) and declare Apache-2.0/MIT; this repository-root text covers both crates.",
+      "packages": [
+        {
+          "name": "gilrs",
+          "version": "0.11.2"
+        },
+        {
+          "name": "gilrs-core",
+          "version": "0.6.8"
+        }
+      ]
+    },
+    {
+      "path": "licenses/rapier3d-f64-LICENSE.txt",
+      "sha256": "ceacfa4d7fa67df64ab09a56fe248c50a3bfc9bc00374d69bd74ad763b14b89c",
+      "source": "https://raw.githubusercontent.com/dimforge/rapier/475caa3ff4646fd9a796b67d14116256f4962bc7/LICENSE",
+      "accessed": "2026-12-03",
+      "notes": "rapier3d-f64 0.36.1 records this commit in .cargo_vcs_info.json, marked dirty, and declares Apache-2.0; the text is the repository-root LICENSE at that commit.",
+      "packages": [
+        {
+          "name": "rapier3d-f64",
+          "version": "0.36.1"
+        }
+      ]
     }
   ]
 }

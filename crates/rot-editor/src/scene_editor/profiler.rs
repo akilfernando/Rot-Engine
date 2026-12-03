@@ -6,7 +6,7 @@ pub(super) use scripts::Action as ScriptAction;
 use crate::behavior_worker::{Frame as PlayFrame, PlayProfile};
 use crate::strings::Text;
 use eframe::egui;
-use rot_render::profiler::{Gpu, Receipt, Sample};
+use rot_render::profiler::{AssetBytes, Gpu, Receipt, Sample};
 use rot_scene::component_scene::ComponentScene;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -484,6 +484,10 @@ impl Profiler {
                 if let Some((_, age)) = frame.resident {
                     response.on_hover_text(format!("Sample age {} ms", age.as_millis()));
                 }
+            } else if *label == "Tracked Assets" {
+                if let Some(assets) = &frame.render.assets {
+                    response.on_hover_text(asset_breakdown(assets));
+                }
             }
         }
         if response.has_focus() {
@@ -511,6 +515,20 @@ const TRACKS: [Track; 6] = [
         frame.render.asset_bytes.map(|bytes| bytes as f64 / MIB)
     }),
 ];
+
+/// Tracked Assets counts GPU memory. Mesh source bytes are what the import
+/// budget admits; uncoloured vertices take more room on the GPU.
+fn asset_breakdown(assets: &AssetBytes) -> String {
+    let mib = |bytes: u64| bytes as f64 / MIB;
+    format!(
+        "Meshes on GPU {:.2} MiB, retiring {:.2} MiB (source {:.2} MiB)\nTextures on GPU {:.2} MiB, retiring {:.2} MiB",
+        mib(assets.mesh_live),
+        mib(assets.mesh_retired),
+        mib(assets.mesh_source),
+        mib(assets.texture_live),
+        mib(assets.texture_retired),
+    )
+}
 
 fn draw_line(painter: &egui::Painter, line: &mut Vec<egui::Pos2>, color: egui::Color32) {
     match line.len() {
@@ -705,6 +723,21 @@ mod tests {
     }
 
     #[test]
+    fn tracked_assets_breakdown_keeps_source_apart_from_gpu() {
+        let text = asset_breakdown(&AssetBytes {
+            mesh_source: 3 * 1024 * 1024,
+            mesh_live: 4 * 1024 * 1024,
+            mesh_retired: 1024 * 1024,
+            texture_live: 2 * 1024 * 1024,
+            texture_retired: 0,
+        });
+        assert_eq!(
+            text,
+            "Meshes on GPU 4.00 MiB, retiring 1.00 MiB (source 3.00 MiB)\nTextures on GPU 2.00 MiB, retiring 0.00 MiB"
+        );
+    }
+
+    #[test]
     #[ignore = "explicit release benchmark of a populated chart and editor recorder"]
     fn benchmark_profiler_recording() {
         let fixture = |id: u64| Frame {
@@ -714,6 +747,7 @@ mod tests {
             render: Sample {
                 prepare_us: Some(1100.0 + (id % 19) as f64 * 10.0),
                 asset_bytes: Some(35_600_000 + id % 25 * 18_000),
+                assets: None,
                 gpu: Gpu::MeasuredUs(960.0 + (id % 15) as f64 * 14.0),
             },
             resident: Some((140_000_000 + id % 60 * 100_000, Duration::ZERO)),
