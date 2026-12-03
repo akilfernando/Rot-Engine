@@ -25,6 +25,14 @@ host.net.leave()
 `connected`. `host.net.id()` is this game's peer number and
 `host.net.peers()` lists the others.
 
+Joining happens in the background, so the game keeps running while it
+looks up the host's name and connects. The status stays `joining` until
+the host welcomes the game, which then becomes `connected`. If nothing
+answers within 5 seconds, a `net_status` event reports `offline` with
+the reason. Call `host.net.leave()`, `host.net.join` again or
+`host.net.host` while a join is in progress to give it up; a scene load
+or stopping Play gives it up too.
+
 ## Find games on the local network
 
 A host can announce itself, and players find it without typing an

@@ -252,7 +252,7 @@ the host, which passes them on to everyone else or to the one peer named.
 | Signature | Behavior and limits |
 | --- | --- |
 | `host.net.host(port [, address])` | Stages hosting on a port from 1 to 65535. The address defaults to `"127.0.0.1"`, this machine only. Pass `"0.0.0.0"` to accept games on the local network. |
-| `host.net.join(address, port)` | Stages joining a host, for example `host.net.join("127.0.0.1", 7777)`. |
+| `host.net.join(address, port)` | Stages joining a host, for example `host.net.join("127.0.0.1", 7777)`. The status becomes `"joining"` on the next tick and the game keeps running while the join looks up the address and connects in the background, trying each address it names for up to 1 second and giving up after 5 seconds in all. `"connected"` follows once the host welcomes this game; a failure arrives on a later tick as `net_status` with status `"offline"` and an `error`. `leave`, another `join`, `host`, a scene load or stopping Play gives up a join in progress, and anything it reaches afterwards is disconnected. |
 | `host.net.leave()` | Stages leaving the session, or closing it on the host. |
 | `host.net.announce(name)` | While hosting, answers searches from copies of the same game on the local network with `name`, 1 to 48 bytes of text. `nil` stops. Call it after `host.net.host`, in the same tick or later; leaving or losing the session stops it. An error on a game that is joining or connected. |
 | `host.net.search([seconds])` | Stages a search of the local network for announcing hosts of the same game, for 0.5 to 10 seconds (default 2). Each host found raises `net_found` once, then `net_search_done` follows. A second call restarts the search. |
