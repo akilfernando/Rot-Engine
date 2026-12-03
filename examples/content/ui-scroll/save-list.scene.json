@@ -1447,6 +1447,185 @@
             "wrap": true
           }
         ]
+      },
+      {
+        "id": "hint",
+        "name": "Hint",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hint-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -200.0,
+              125.0
+            ],
+            "offset_max": [
+              200.0,
+              160.0
+            ]
+          },
+          {
+            "id": "hint-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Drag the list or its bar",
+            "font_size": 22.0,
+            "color": [
+              0.85,
+              0.88,
+              0.9,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "top",
+        "name": "Top",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "top-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -60.0,
+              -165.0
+            ],
+            "offset_max": [
+              60.0,
+              -125.0
+            ]
+          },
+          {
+            "id": "top-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.24,
+              0.42,
+              0.34,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "top-button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true,
+            "normal": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "highlighted": [
+              0.9607843,
+              0.9607843,
+              0.9607843,
+              1.0
+            ],
+            "pressed": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              1.0
+            ],
+            "disabled": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              0.5019608
+            ]
+          },
+          {
+            "id": "top-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Top",
+            "font_size": 20.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          },
+          {
+            "id": "top-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "top",
+              "source_id": "asset-f4c7c1e9972082f7ffcbb07d",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
       }
     ],
     "background": [

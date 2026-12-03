@@ -458,6 +458,149 @@ fn input_field_typing_stores_the_text_runs_owner_and_submit_without_stepping() {
 }
 
 #[test]
+fn a_player_scroll_is_stored_and_emitted_and_a_script_sets_it_within_range() {
+    use rot_scene::game_ui::{UiCanvas, UiInput, UiLayout, UiRect};
+
+    let mut scene = empty_component_scene("scroll-test");
+    scene.objects.extend([
+        simple_object("canvas", None),
+        simple_object("list", Some("canvas")),
+        simple_object("plain", Some("canvas")),
+        simple_object("observer", None),
+    ]);
+    scene.objects[0].components.push(ComponentInstance {
+        id: "canvas-component".into(),
+        enabled: true,
+        kind: Component::UiCanvas(UiCanvas::default()),
+    });
+    for (index, scroll) in [(1, true), (2, false)] {
+        let id = scene.objects[index].id.clone();
+        scene.objects[index].components.extend([
+            ComponentInstance {
+                id: format!("{id}-rect"),
+                enabled: true,
+                kind: Component::UiRect(UiRect::default()),
+            },
+            ComponentInstance {
+                id: format!("{id}-layout"),
+                enabled: true,
+                kind: Component::UiLayout(UiLayout {
+                    scroll,
+                    ..UiLayout::default()
+                }),
+            },
+        ]);
+    }
+    attach_file_script(
+        &mut scene,
+        "observer",
+        "observed",
+        "observed-file",
+        "Assets/Observer.lua",
+        r#"return {
+            on_start = function(_, _, host)
+                local layout = host.find("list"):component("UiLayout")
+                assert(layout.scroll == 0, "it starts at the top")
+                host.on("ui_scrolled", function(object, listener)
+                    local scroll = object:component("UiLayout").scroll
+                    listener.log(string.format("scrolled %s %.2f", object.id, scroll))
+                end)
+                host.on("top", function(_, listener)
+                    local layout = listener.find("list"):component("UiLayout")
+                    layout.scroll = 5
+                    assert(layout.scroll == 1, "past the end is the end")
+                    layout.scroll = -1
+                    assert(layout.scroll == 0, "before the start is the start")
+                    layout.scroll = 0.75
+                    listener.log("set " .. layout.scroll)
+                end)
+            end,
+            on_update = function(_, _, _, host)
+                if host.frame() == 1 then host.emit("top") end
+            end
+        }"#,
+        BTreeMap::new(),
+    );
+
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let devices = rot_scene::input::InputDevices::default();
+    let shown = |runtime: &crate::Runtime| {
+        let ui = runtime.draw_frame().ui().unwrap();
+        ui.scroll_value(ui.scroll("list").unwrap())
+    };
+    let logs = |runtime: &crate::Runtime| -> Vec<String> {
+        runtime
+            .script_logs()
+            .iter()
+            .map(|log| log.message.clone())
+            .collect()
+    };
+    let mut send = |runtime: &mut crate::Runtime, owner: &str, position: f32| {
+        engine
+            .dispatch_game_ui(
+                runtime,
+                &UiInput::Scrolled(owner.into(), position),
+                &devices,
+            )
+            .unwrap()
+    };
+    assert_eq!(shown(&runtime), None, "nobody has moved it");
+    assert!(send(&mut runtime, "list", 0.25));
+    assert_eq!(
+        runtime.tick(),
+        0,
+        "scrolling does not advance the simulation"
+    );
+    assert_eq!(shown(&runtime), Some(0.25));
+    assert_eq!(logs(&runtime), ["scrolled list 0.25"]);
+    assert!(
+        !send(&mut runtime, "list", 0.25),
+        "the same position is not a change"
+    );
+    assert!(
+        !send(&mut runtime, "plain", 0.5),
+        "a group that does not scroll"
+    );
+    assert!(!send(&mut runtime, "missing", 0.5));
+    assert!(send(&mut runtime, "list", 2.0), "kept to the end");
+    assert_eq!(shown(&runtime), Some(1.0));
+
+    // A script's position is stored the same way and raises no event.
+    let mut lines = Vec::new();
+    for _ in 0..2 {
+        engine.step(&mut runtime).unwrap();
+        lines.extend(logs(&runtime));
+    }
+    assert_eq!(shown(&runtime), Some(0.75));
+    assert!(lines.contains(&"set 0.75".to_owned()), "{lines:?}");
+    assert!(
+        lines.iter().all(|line| !line.starts_with("scrolled")),
+        "{lines:?}"
+    );
+
+    // A position that is not a number is refused, with a reason.
+    let mut scene = scene.clone();
+    attach_file_script(
+        &mut scene,
+        "canvas",
+        "bad",
+        "bad-file",
+        "Assets/Bad.lua",
+        r#"return { on_start = function(_, _, host)
+            host.find("list"):component("UiLayout").scroll = 0 / 0
+        end }"#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let error = match engine.reset_component(&scene, 0) {
+        Ok(mut runtime) => engine.step(&mut runtime).unwrap_err(),
+        Err(error) => error,
+    };
+    assert!(error.message.contains("finite number"), "{}", error.message);
+}
+
+#[test]
 fn slider_change_stores_the_value_runs_owner_and_emits_without_stepping() {
     use rot_scene::game_ui::{UiCanvas, UiInput, UiRect, UiSlider};
 

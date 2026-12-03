@@ -2496,7 +2496,8 @@ impl ObjectLookup {
                     | Component::UiButton(_)
                     | Component::UiSlider(_)
                     | Component::UiToggle(_)
-                    | Component::UiInputField(_) => {
+                    | Component::UiInputField(_)
+                    | Component::UiLayout(_) => {
                         ui_components.insert(component.id.clone());
                     }
                     Component::Light {
@@ -3106,6 +3107,29 @@ impl CurrentCallback {
             return false;
         };
         snapshot.writes.borrow_mut().ui.entry(id).or_default().text = Some(Arc::from(text));
+        snapshot.writes_dirty.set(true);
+        true
+    }
+
+    /// Stage a player's scroll of the Layout Group on `owner`, from 0 to 1,
+    /// before its event runs. False when the object has no Layout Group.
+    pub(super) fn stage_scroll(&self, owner: &str, position: f32) -> bool {
+        let snapshot = self.snapshot();
+        let Some(&index) = snapshot.lookup.ids.get(owner) else {
+            return false;
+        };
+        let Some(id) = snapshot.lookup.scene.objects[index]
+            .components
+            .iter()
+            .find_map(|component| match &component.kind {
+                Component::UiLayout(_) => Some(component.id.clone()),
+                _ => None,
+            })
+        else {
+            return false;
+        };
+        snapshot.writes.borrow_mut().ui.entry(id).or_default().value =
+            Some(position.clamp(0.0, 1.0));
         snapshot.writes_dirty.set(true);
         true
     }
@@ -3725,7 +3749,7 @@ impl UserData for ObjectHandle {
                     b"Tilemap" => tilemap::component(lua, &snapshot, owner, id),
                     b"Water" => water::component(lua, &snapshot, owner, id),
                     b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" | b"UiToggle"
-                    | b"UiInputField" => {
+                    | b"UiInputField" | b"UiLayout" => {
                         game_ui::component(lua, &snapshot, owner, kind.as_bytes().as_ref(), id)
                     }
                     _ => Ok(None),

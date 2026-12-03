@@ -359,18 +359,19 @@ impl GameUiPainter {
             // A scrolling group shows where it is with a thin bar on its
             // trailing edge, when there is something to scroll.
             for ((row, rect), clip) in layer.rows.iter().zip(&self.rects).zip(&self.clips) {
-                let Some((bar, thick)) = row
-                    .scroll
-                    .as_ref()
-                    .and_then(|scroll| scroll_bar(scroll, *rect, scale, position(scroll)))
-                else {
+                let Some((scroll, (bar, thick))) = row.scroll.as_ref().and_then(|scroll| {
+                    Some((scroll, scroll_bar(scroll, *rect, scale, position(scroll))?))
+                }) else {
                     continue;
                 };
+                let (hovered, pressed) = navigation.map_or((false, false), |navigation| {
+                    navigation.thumb_state(&scroll.id)
+                });
                 // Within the group's own box, and whatever clips the group.
                 let bounds = clip.map_or(*rect, |clip| rect.intersect(clip));
                 painter
                     .with_clip_rect(bounds.intersect(painter.clip_rect()))
-                    .rect_filled(bar, thick * 0.5, Color32::from_white_alpha(140));
+                    .rect_filled(bar, thick * 0.5, scroll_thumb_color(hovered, pressed));
             }
             if let Some(navigation) = navigation {
                 for ((row, rect), clip) in layer.rows.iter().zip(&self.rects).zip(&self.clips) {
@@ -544,6 +545,57 @@ pub(crate) fn scroll_bar(
     };
     Some((bar, thick))
 }
+
+/// The bar's colour: its own translucent white, lighter while the pointer
+/// is over the thumb and lighter again while the thumb is held.
+pub(crate) fn scroll_thumb_color(hovered: bool, pressed: bool) -> Color32 {
+    Color32::from_white_alpha(if pressed {
+        240
+    } else if hovered {
+        190
+    } else {
+        140
+    })
+}
+
+/// Where a press reaches a scrolling group's bar, and how long its thumb
+/// is: the bar's whole track, at least `SCROLL_GRAB` reference units
+/// across, kept inside the group. Nothing when everything fits.
+pub(crate) fn scroll_bar_zone(
+    scroll: &rot_scene::game_ui::UiScroll,
+    rect: Rect,
+    scale: f32,
+) -> Option<(Rect, f32)> {
+    let (bar, thick) = scroll_bar(scroll, rect, scale, 0.0)?;
+    let viewport = scroll_view(scroll, rect, scale, 0.0).0;
+    let width = (SCROLL_GRAB * scale).max(thick);
+    if scroll.horizontal {
+        let top = (bar.center().y - width * 0.5)
+            .min(rect.bottom() - width)
+            .max(rect.top());
+        Some((
+            Rect::from_min_max(
+                pos2(viewport.left(), top),
+                pos2(viewport.right(), top + width),
+            ),
+            bar.width(),
+        ))
+    } else {
+        let left = (bar.center().x - width * 0.5)
+            .min(rect.right() - width)
+            .max(rect.left());
+        Some((
+            Rect::from_min_max(
+                pos2(left, viewport.top()),
+                pos2(left + width, viewport.bottom()),
+            ),
+            bar.height(),
+        ))
+    }
+}
+
+/// How wide a scroll bar is to the pointer, in reference units.
+const SCROLL_GRAB: f32 = 12.0;
 
 pub(crate) fn resolve_rect(parent: Rect, rect: &UiRect, scale: f32) -> Rect {
     let x = |anchor, offset| parent.left() + parent.width() * anchor + offset * scale;
@@ -1112,6 +1164,7 @@ mod tests {
         let group = Rect::from_min_size(pos2(100.0, 50.0), vec2(200.0, 120.0));
         let scroll = |horizontal, padding: f32, content| UiScroll {
             id: "list".into(),
+            component: "list-layout".into(),
             horizontal,
             padding: [padding; 4],
             content,

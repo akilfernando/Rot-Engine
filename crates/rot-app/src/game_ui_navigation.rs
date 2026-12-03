@@ -1,7 +1,7 @@
 //! Shared hit testing and focus for the editor Game view and packaged player.
 use crate::{
     egui,
-    game_ui::{resolve_rect, scroll_view},
+    game_ui::{resolve_rect, scroll_bar_zone, scroll_view},
 };
 use egui::{Pos2, Rect, Vec2};
 use rot_scene::{
@@ -43,12 +43,77 @@ struct Hit {
 /// A scrolling group on screen this frame.
 struct View {
     id: String,
+    /// Where its children show, cut to whatever clips it.
     viewport: Rect,
+    /// The whole viewport: the track its bar runs along.
+    area: Rect,
     horizontal: bool,
     /// The farthest it scrolls, in reference units.
     limit: f32,
     /// Pixels per reference unit.
     scale: f32,
+    /// Where a press reaches its bar, and the thumb's length in pixels.
+    bar: Option<(Rect, f32)>,
+    /// The position the runtime shows, from 0 to 1, once a player or a
+    /// script has moved it.
+    shown: Option<f32>,
+}
+
+impl View {
+    /// A point's coordinate along the scroll direction.
+    fn along(&self, pos: Pos2) -> f32 {
+        if self.horizontal {
+            pos.x
+        } else {
+            pos.y
+        }
+    }
+
+    /// The viewport's start and length along the scroll direction.
+    fn track(&self) -> (f32, f32) {
+        if self.horizontal {
+            (self.area.left(), self.area.width())
+        } else {
+            (self.area.top(), self.area.height())
+        }
+    }
+
+    /// Where the thumb starts and ends along the track at a position.
+    fn thumb(&self, position: f32) -> Option<(f32, f32)> {
+        let (_, thumb) = self.bar?;
+        let (start, length) = self.track();
+        let low = start + (length - thumb) * (position / self.limit).clamp(0.0, 1.0);
+        Some((low, low + thumb))
+    }
+}
+
+/// What a held pointer is doing to a scrolling group.
+enum Drag {
+    /// Pressed inside a scrolling group; it drags the content once it moves
+    /// far enough along the group's direction. A press on a slider records
+    /// whether the slider runs sideways: it keeps movement along its own axis.
+    Pending { start: Pos2, slider: Option<bool> },
+    /// The content follows the pointer from where the drag began.
+    Content { id: String, from: f32, origin: f32 },
+    /// The thumb follows the pointer, held this far from its start.
+    Thumb { id: String, grab: f32 },
+    /// A press on the track paged the group once.
+    Track,
+}
+
+/// How far a press moves along a scrolling group, in reference units,
+/// before it drags the content instead of clicking.
+const DRAG_START: f32 = 8.0;
+
+/// A scrolling group's position as the runtime knows it.
+#[derive(Default)]
+struct ScrollSync {
+    /// The runtime's position when last looked at.
+    seen: Option<f32>,
+    /// Positions sent to the runtime that it has not shown yet, oldest first.
+    sent: VecDeque<f32>,
+    /// The position, in reference units, last reported or set by a script.
+    reported: f32,
 }
 
 /// What a player is typing into the focused input field. The local text is
@@ -119,6 +184,10 @@ pub struct GameUiNavigation {
     row_views: Vec<Option<usize>>,
     /// The focus the views were last scrolled to show.
     shown_focus: Option<String>,
+    drag: Option<Drag>,
+    /// The scrolling group whose thumb is under the pointer.
+    thumb_hover: Option<String>,
+    scroll_sync: HashMap<String, ScrollSync>,
 }
 
 #[derive(Default)]
@@ -164,6 +233,8 @@ impl GameUiNavigation {
 
     pub fn cancel_input(&mut self) {
         self.pressed = None;
+        self.drag = None;
+        self.thumb_hover = None;
         self.pointer_owned = false;
         self.submit_key = false;
         self.submit_pad = false;
@@ -173,15 +244,178 @@ impl GameUiNavigation {
     }
 
     /// How far a scrolling group has scrolled, in reference units.
-    pub(crate) fn scroll_position(&self, id: &str) -> f32 {
+    pub fn scroll_position(&self, id: &str) -> f32 {
         self.scroll.get(id).copied().unwrap_or(0.0)
     }
 
     /// Scroll a group by an amount in reference units, within its range.
     fn scroll_by(&mut self, view: usize, amount: f32) {
+        let position = self.scroll_position(&self.views[view].id) + amount;
+        self.scroll_to(view, position);
+    }
+
+    /// Scroll a group to a position in reference units, within its range.
+    fn scroll_to(&mut self, view: usize, position: f32) {
         let view = &self.views[view];
-        let position = (self.scroll_position(&view.id) + amount).clamp(0.0, view.limit);
-        self.scroll.insert(view.id.clone(), position);
+        self.scroll
+            .insert(view.id.clone(), position.clamp(0.0, view.limit));
+    }
+
+    /// Whether the pointer is over a group's thumb, and whether it holds it.
+    pub(crate) fn thumb_state(&self, id: &str) -> (bool, bool) {
+        let held = matches!(&self.drag, Some(Drag::Thumb { id: held, .. }) if held == id);
+        (self.thumb_hover.as_deref() == Some(id), held)
+    }
+
+    /// The innermost scrolling group whose bar is under the pointer.
+    fn bar_at(&self, pos: Pos2) -> Option<usize> {
+        self.views
+            .iter()
+            .rposition(|view| view.bar.is_some_and(|(zone, _)| zone.contains(pos)))
+    }
+
+    /// The scrolling group whose thumb is under the pointer.
+    fn thumb_at(&self, pos: Pos2) -> Option<String> {
+        let view = &self.views[self.bar_at(pos)?];
+        let (low, high) = view.thumb(self.scroll_position(&view.id))?;
+        (low..=high)
+            .contains(&view.along(pos))
+            .then(|| view.id.clone())
+    }
+
+    /// A press on a bar: the thumb is held, the track pages once.
+    fn press_bar(&mut self, index: usize, pos: Pos2) {
+        let view = &self.views[index];
+        let along = view.along(pos);
+        let Some((low, high)) = view.thumb(self.scroll_position(&view.id)) else {
+            return;
+        };
+        if (low..=high).contains(&along) {
+            self.drag = Some(Drag::Thumb {
+                id: view.id.clone(),
+                grab: along - low,
+            });
+        } else {
+            let page = view.track().1 / view.scale;
+            self.scroll_by(index, if along < low { -page } else { page });
+            self.drag = Some(Drag::Track);
+        }
+    }
+
+    fn view(&self, id: &str) -> Option<usize> {
+        self.views.iter().position(|view| view.id == id)
+    }
+
+    /// Move what a held pointer drags. Returns whether it holds a group.
+    fn drag_to(&mut self, pos: Pos2) -> bool {
+        match self.drag.take() {
+            Some(Drag::Pending { start, slider }) => {
+                let moved = pos - start;
+                // The innermost group that this movement runs along.
+                let target = self.views.iter().rposition(|view| {
+                    let (along, across) = if view.horizontal {
+                        (moved.x, moved.y)
+                    } else {
+                        (moved.y, moved.x)
+                    };
+                    view.limit > 0.0
+                        && view.viewport.contains(start)
+                        && along.abs() > DRAG_START * view.scale
+                        && slider.is_none_or(|sideways| {
+                            sideways != view.horizontal && along.abs() > across.abs()
+                        })
+                });
+                let Some(index) = target else {
+                    self.drag = Some(Drag::Pending { start, slider });
+                    return false;
+                };
+                // The pressed control will not click, nor a slider follow.
+                self.pressed = None;
+                let view = &self.views[index];
+                self.drag = Some(Drag::Content {
+                    id: view.id.clone(),
+                    from: view.along(pos),
+                    origin: self.scroll_position(&view.id),
+                });
+                true
+            }
+            Some(Drag::Content { id, from, origin }) => {
+                if let Some(index) = self.view(&id) {
+                    let view = &self.views[index];
+                    // The content follows the pointer: dragging up shows what is below.
+                    let position = origin - (view.along(pos) - from) / view.scale;
+                    self.scroll_to(index, position);
+                }
+                self.drag = Some(Drag::Content { id, from, origin });
+                true
+            }
+            Some(Drag::Thumb { id, grab }) => {
+                if let Some(index) = self.view(&id) {
+                    let view = &self.views[index];
+                    let (start, length) = view.track();
+                    let travel = length - view.bar.map_or(length, |(_, thumb)| thumb);
+                    if travel > 0.0 {
+                        let fraction = (view.along(pos) - grab - start) / travel;
+                        self.scroll_to(index, fraction.clamp(0.0, 1.0) * view.limit);
+                    }
+                }
+                self.drag = Some(Drag::Thumb { id, grab });
+                true
+            }
+            other => {
+                let held = matches!(other, Some(Drag::Track));
+                self.drag = other;
+                held
+            }
+        }
+    }
+
+    /// Take a position a script set, and let go of the runtime's echoes of
+    /// the positions sent to it.
+    fn sync_scroll(&mut self) {
+        for view in &self.views {
+            let sync = self.scroll_sync.entry(view.id.clone()).or_default();
+            if view.shown == sync.seen {
+                continue;
+            }
+            sync.seen = view.shown;
+            let Some(shown) = view.shown else {
+                continue;
+            };
+            if let Some(index) = sync.sent.iter().position(|sent| *sent == shown) {
+                sync.sent.drain(..=index);
+            } else {
+                sync.sent.clear();
+                let position = shown * view.limit;
+                sync.reported = position;
+                self.scroll.insert(view.id.clone(), position);
+            }
+        }
+    }
+
+    /// Tell the runtime where each group that moved is now, from 0 to 1.
+    fn report_scroll(&mut self, input: &mut GameUiInput) {
+        for view in &self.views {
+            let position = self.scroll.get(&view.id).copied().unwrap_or(0.0);
+            let sync = self.scroll_sync.entry(view.id.clone()).or_default();
+            if position == sync.reported {
+                continue;
+            }
+            sync.reported = position;
+            let fraction = if view.limit > 0.0 {
+                (position / view.limit).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            // A runtime that never answers must not grow this.
+            if sync.sent.len() >= 64 {
+                sync.sent.pop_front();
+            }
+            sync.sent.push_back(fraction);
+            input
+                .events
+                .push(UiInput::Scrolled(view.id.clone(), fraction));
+        }
     }
 
     /// When focus has moved to a control outside its viewport, scroll just
@@ -347,16 +581,22 @@ impl GameUiNavigation {
                     // The nearest scrolling row above clips it.
                     let view = row.clip.and_then(|index| self.row_views[index]);
                     self.row_views.push(row.scroll.as_ref().map(|scroll| {
-                        let (viewport, _, limit) = scroll_view(scroll, rect, scale, 0.0);
-                        let viewport = view.map_or(viewport, |outer| {
-                            viewport.intersect(self.views[outer].viewport)
-                        });
+                        let (area, _, limit) = scroll_view(scroll, rect, scale, 0.0);
+                        // Whatever clips the group clips its viewport and its bar.
+                        let outer =
+                            view.map_or(clip, |outer| clip.intersect(self.views[outer].viewport));
+                        let bar = scroll_bar_zone(scroll, rect, scale)
+                            .map(|(zone, thumb)| (zone.intersect(outer), thumb))
+                            .filter(|(zone, _)| zone.is_positive());
                         self.views.push(View {
                             id: scroll.id.clone(),
-                            viewport: viewport.intersect(clip),
+                            viewport: area.intersect(outer),
+                            area,
                             horizontal: scroll.horizontal,
                             limit,
                             scale,
+                            bar,
+                            shown: frame.scroll_value(scroll),
                         });
                         self.views.len() - 1
                     }));
@@ -434,6 +674,7 @@ impl GameUiNavigation {
             self.hover = None;
         }
         self.sync_typing();
+        self.sync_scroll();
         self.show_focus();
     }
 
@@ -580,6 +821,8 @@ impl GameUiNavigation {
             self.pressed = None;
             self.pointer_owned = false;
             self.hover = None;
+            self.drag = None;
+            self.thumb_hover = None;
         }
         let mut result = GameUiInput::default();
         if capture_binding {
@@ -634,6 +877,12 @@ impl GameUiNavigation {
                             .filter(|hit| hit.enabled)
                             .map(|hit| hit.owner.clone());
                         self.pointer_mode = self.hover.is_some() || self.pointer_owned;
+                        if self.drag_to(pos) {
+                            // The group moves under the pointer: no control is hovered.
+                            self.hover = None;
+                        } else {
+                            self.thumb_hover = self.thumb_at(pos);
+                        }
                         // Dragging a pressed slider follows the pointer anywhere.
                         let dragged = self.pressed.as_ref().and_then(|owner| {
                             let hit = self.hits.iter().find(|hit| hit.owner == *owner)?;
@@ -645,6 +894,7 @@ impl GameUiNavigation {
                     }
                     egui::Event::PointerGone => {
                         self.hover = None;
+                        self.thumb_hover = None;
                         self.pointer_mode = self.pointer_owned;
                     }
                     egui::Event::PointerButton {
@@ -654,21 +904,57 @@ impl GameUiNavigation {
                         ..
                     } if pointer => {
                         if pressed {
+                            // A scrolling group's bar is drawn over its items.
+                            if let Some(index) = self.bar_at(pos) {
+                                self.press_bar(index, pos);
+                                self.pointer_owned = true;
+                                self.pointer_mode = true;
+                                self.pressed = None;
+                                result.pointer = true;
+                                return false;
+                            }
+                            // Inside a group with something to scroll, a press
+                            // may become a drag of its content.
+                            let scrolls = self
+                                .views
+                                .iter()
+                                .any(|view| view.limit > 0.0 && view.viewport.contains(pos));
                             if let Some(hit) = self.hit(pos) {
                                 let owner = hit.enabled.then(|| hit.owner.clone());
                                 let start = owner.clone().zip(hit.value_at(pos));
+                                let slider = hit.slider.as_ref().map(|(slider, ..)| {
+                                    matches!(
+                                        slider.direction,
+                                        UiFillDirection::Left | UiFillDirection::Right
+                                    )
+                                });
                                 if let Some((owner, value)) = start {
                                     self.set_slider(owner, value, &mut result);
                                 }
                                 self.pointer_owned = true;
                                 self.pointer_mode = true;
                                 self.focus = owner.clone().or_else(|| self.focus.clone());
+                                // A pointer press does not scroll to what it pressed.
+                                self.shown_focus.clone_from(&self.focus);
                                 self.pressed = owner;
+                                self.drag = scrolls.then_some(Drag::Pending { start: pos, slider });
+                                result.pointer = true;
+                                return false;
+                            }
+                            if scrolls {
+                                self.pointer_owned = true;
+                                self.pointer_mode = true;
+                                self.pressed = None;
+                                self.drag = Some(Drag::Pending {
+                                    start: pos,
+                                    slider: None,
+                                });
                                 result.pointer = true;
                                 return false;
                             }
                         } else if self.pointer_owned {
                             self.pointer_owned = false;
+                            self.drag = None;
                             let pressed = self.pressed.take();
                             if self
                                 .hit(pos)
@@ -850,6 +1136,7 @@ impl GameUiNavigation {
             });
         }
         result.pointer |= self.pointer_owned;
+        self.report_scroll(&mut result);
         // Focus may have moved this frame: typing follows it at once.
         self.sync_typing();
         result.text_capture = keyboard && self.field().is_some();
@@ -1841,6 +2128,7 @@ mod tests {
             button: None,
             scroll: scrolls.then(|| UiScroll {
                 id: "list".into(),
+                component: "list-layout".into(),
                 horizontal: false,
                 padding: [0.0; 4],
                 content: 230.0,
@@ -1930,7 +2218,12 @@ mod tests {
 
         // One line down is 40 pixels: the items move up by 40.
         let (turned, native) = pass(&ctx, &mut nav, &frame, vec![wheel(-1.0)], None);
-        assert!(turned.pointer && turned.events.is_empty());
+        // It clicks nothing; it reports where the list is now.
+        assert!(turned.pointer);
+        assert_eq!(
+            turned.events,
+            [UiInput::Scrolled("list".into(), 40.0 / 130.0)]
+        );
         assert_eq!(native.scroll, 0.0, "the wheel did not reach gameplay");
         assert_eq!(nav.scroll_position("list"), 40.0);
         pass(&ctx, &mut nav, &frame, Vec::new(), None);
@@ -2067,5 +2360,500 @@ mod tests {
             click(&mut nav, egui::pos2(100.0, 60.0)),
             [UiInput::Click("item-3".into())]
         );
+    }
+
+    fn mouse(pos: Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn moved(x: f32, y: f32) -> egui::Event {
+        egui::Event::PointerMoved(egui::pos2(x, y))
+    }
+
+    fn clicks(events: &[UiInput]) -> Vec<&UiInput> {
+        events
+            .iter()
+            .filter(|event| !matches!(event, UiInput::Scrolled(..)))
+            .collect()
+    }
+
+    #[test]
+    fn a_short_press_in_a_list_clicks_and_a_drag_scrolls_without_clicking() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = list_frame(true);
+        // Item 0 spans y 50 to 80. Five pixels of wobble is still a click.
+        let at = egui::pos2(100.0, 60.0);
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![moved(100.0, 60.0), mouse(at, true)],
+            None,
+        );
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 55.0)], None);
+        let (up, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(100.0, 55.0), false)],
+            None,
+        );
+        assert_eq!(up.events, [UiInput::Click("item-0".into())]);
+        assert_eq!(nav.scroll_position("list"), 0.0);
+
+        // Past eight pixels along the list it drags: the content follows
+        // the pointer from there, and the release clicks nothing.
+        pass(&ctx, &mut nav, &frame, vec![mouse(at, true)], None);
+        let (start, _) = pass(&ctx, &mut nav, &frame, vec![moved(100.0, 40.0)], None);
+        assert!(start.events.is_empty() && start.pointer);
+        let (drag, _) = pass(&ctx, &mut nav, &frame, vec![moved(100.0, 10.0)], None);
+        assert_eq!(nav.scroll_position("list"), 30.0);
+        assert_eq!(
+            drag.events,
+            [UiInput::Scrolled("list".into(), 30.0 / 130.0)]
+        );
+        // It follows the pointer outside the list, and stops at the end.
+        pass(&ctx, &mut nav, &frame, vec![moved(150.0, -400.0)], None);
+        assert_eq!(nav.scroll_position("list"), 130.0);
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 20.0)], None);
+        assert_eq!(
+            nav.scroll_position("list"),
+            20.0,
+            "back to 20 above the start"
+        );
+        let (released, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(100.0, 20.0), false)],
+            None,
+        );
+        assert!(clicks(&released.events).is_empty(), "{:?}", released.events);
+        assert!(!nav.owns_pointer());
+        // Dragging down shows what is above, and stops at the start.
+        pass(&ctx, &mut nav, &frame, vec![mouse(at, true)], None);
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 70.0)], None);
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 80.0)], None);
+        assert_eq!(nav.scroll_position("list"), 10.0);
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 400.0)], None);
+        assert_eq!(nav.scroll_position("list"), 0.0);
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(100.0, 400.0), false)],
+            None,
+        );
+
+        // Sideways movement does not drag a column: the press still clicks.
+        pass(&ctx, &mut nav, &frame, vec![mouse(at, true)], None);
+        pass(&ctx, &mut nav, &frame, vec![moved(150.0, 62.0)], None);
+        let (side, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(150.0, 62.0), false)],
+            None,
+        );
+        assert_eq!(side.events, [UiInput::Click("item-0".into())]);
+        assert_eq!(nav.scroll_position("list"), 0.0);
+    }
+
+    #[test]
+    fn a_press_inside_a_list_is_the_lists_and_does_not_reach_gameplay() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = list_frame(true);
+        // Between items 0 and 1: no control, but inside the list.
+        let gap = egui::pos2(100.0, 85.0);
+        let (down, gameplay) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![moved(100.0, 85.0), mouse(gap, true)],
+            None,
+        );
+        assert!(down.pointer && nav.owns_pointer());
+        assert!(
+            gameplay.transitions.is_empty(),
+            "gameplay must not see the press"
+        );
+        // A drag from there scrolls too.
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 70.0)], None);
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 45.0)], None);
+        assert_eq!(nav.scroll_position("list"), 25.0);
+        let (up, gameplay) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(100.0, 45.0), false)],
+            None,
+        );
+        assert!(up.pointer && clicks(&up.events).is_empty());
+        assert!(gameplay.transitions.is_empty(), "nor the release");
+        // Outside the list a press is still the game's.
+        let (outside, gameplay) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(5.0, 5.0), true)],
+            None,
+        );
+        assert!(!outside.pointer);
+        assert!(!gameplay.transitions.is_empty());
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(5.0, 5.0), false)],
+            None,
+        );
+        // So is one in a list with nothing to scroll.
+        let mut plain = GameUiNavigation::default();
+        let still = list_frame(false);
+        pass(&ctx, &mut plain, &still, Vec::new(), None);
+        let (fits, gameplay) = pass(&ctx, &mut plain, &still, vec![mouse(gap, true)], None);
+        assert!(!fits.pointer);
+        assert!(!gameplay.transitions.is_empty());
+    }
+
+    #[test]
+    fn a_slider_in_a_list_keeps_a_drag_across_the_list_and_gives_one_along_it() {
+        let ctx = egui::Context::default();
+        let mut frame = list_frame(true);
+        // Item 1, y 90 to 120 across x 20 to 180, is a sideways slider.
+        Arc::make_mut(&mut frame.plan).layers[0].rows[2]
+            .button
+            .as_mut()
+            .unwrap()
+            .slider = Some(UiSlider::default());
+        let mut nav = GameUiNavigation::default();
+        let at = egui::pos2(100.0, 105.0);
+        let (down, _) = pass(&ctx, &mut nav, &frame, vec![mouse(at, true)], None);
+        assert_eq!(down.events, [changed("item-1", 0.5)]);
+        // Across the list, with some wobble along it, the slider follows.
+        let (across, _) = pass(&ctx, &mut nav, &frame, vec![moved(60.0, 111.0)], None);
+        assert_eq!(across.events, [changed("item-1", 0.25)]);
+        let (far, _) = pass(&ctx, &mut nav, &frame, vec![moved(40.0, 95.0)], None);
+        assert_eq!(far.events, [changed("item-1", 0.125)]);
+        assert_eq!(nav.scroll_position("list"), 0.0);
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(40.0, 95.0), false)],
+            None,
+        );
+
+        // Mostly along the list, the press becomes a scroll and the slider stops.
+        let mut nav = GameUiNavigation::default();
+        pass(&ctx, &mut nav, &frame, vec![mouse(at, true)], None);
+        let (start, _) = pass(&ctx, &mut nav, &frame, vec![moved(97.0, 80.0)], None);
+        assert!(start.events.is_empty(), "{:?}", start.events);
+        let (drag, _) = pass(&ctx, &mut nav, &frame, vec![moved(90.0, 60.0)], None);
+        assert_eq!(
+            drag.events,
+            [UiInput::Scrolled("list".into(), 20.0 / 130.0)]
+        );
+        let (up, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(90.0, 60.0), false)],
+            None,
+        );
+        assert!(clicks(&up.events).is_empty());
+    }
+
+    /// An outer column, x 20 to 180 and y 50 to 150, holding an inner
+    /// column 60 high at its top and one button below that.
+    fn nested_frame() -> UiFrame {
+        use rot_scene::game_ui::UiScroll;
+        let scroll = |id: &str, content| {
+            Some(UiScroll {
+                id: id.into(),
+                component: format!("{id}-layout"),
+                horizontal: false,
+                padding: [0.0; 4],
+                content,
+            })
+        };
+        let item = |owner: String, parent, top: f32, height: f32| UiRow {
+            owner_index: 0,
+            layout_controlled: false,
+            parent: Some(parent),
+            rect: Some(UiRect::anchored(
+                [0.0, 1.0],
+                [1.0, 1.0],
+                [0.0, -top - height],
+                [0.0, -top],
+            )),
+            elements: Vec::new(),
+            button: Some(ButtonEntry {
+                id: format!("{owner}-control"),
+                owner,
+                style: UiButton::default(),
+                slider: None,
+                input: None,
+                toggle: None,
+            }),
+            scroll: None,
+            clip: Some(parent),
+        };
+        let mut rows = vec![
+            UiRow {
+                owner_index: 0,
+                layout_controlled: false,
+                parent: None,
+                rect: Some(UiRect {
+                    offset_min: [-80.0, -50.0],
+                    offset_max: [80.0, 50.0],
+                    ..UiRect::default()
+                }),
+                elements: Vec::new(),
+                button: None,
+                scroll: scroll("outer", 300.0),
+                clip: None,
+            },
+            UiRow {
+                button: None,
+                scroll: scroll("inner", 200.0),
+                ..item(String::new(), 0, 0.0, 60.0)
+            },
+        ];
+        for index in 0..5 {
+            rows.push(item(format!("inner-{index}"), 1, index as f32 * 40.0, 30.0));
+        }
+        rows.push(item("outer-item".into(), 0, 70.0, 30.0));
+        UiFrame {
+            plan: Arc::new(UiDrawPlan {
+                layers: vec![UiLayer {
+                    canvas: "nested".into(),
+                    order: 0,
+                    reference_height: 200.0,
+                    rows,
+                }],
+                has_buttons: true,
+            }),
+            overrides: Arc::default(),
+            strings: Arc::default(),
+        }
+    }
+
+    #[test]
+    fn a_drag_in_a_list_inside_a_list_scrolls_the_inner_one() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = nested_frame();
+        // Inner item 0 spans y 50 to 80.
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(100.0, 70.0), true)],
+            None,
+        );
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 60.0)], None);
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 30.0)], None);
+        assert_eq!(
+            (nav.scroll_position("inner"), nav.scroll_position("outer")),
+            (30.0, 0.0)
+        );
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(100.0, 30.0), false)],
+            None,
+        );
+        // Below the inner list, the outer one drags.
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(100.0, 135.0), true)],
+            None,
+        );
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 120.0)], None);
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 100.0)], None);
+        assert_eq!(
+            (nav.scroll_position("inner"), nav.scroll_position("outer")),
+            (30.0, 20.0)
+        );
+    }
+
+    #[test]
+    fn dragging_the_thumb_maps_to_the_list_and_a_press_on_the_track_pages() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = list_frame(true);
+        // A 100-high viewport over 230 of content: the thumb is 100 * 100 / 230
+        // long and travels the rest of the track, y 50 to 150. The bar is 4
+        // wide at x 176 to 180; the pointer reaches it from x 168.
+        let thumb = 100.0 * 100.0 / 230.0;
+        let travel = 100.0 - thumb;
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        let grab = egui::pos2(170.0, 60.0);
+        let (down, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![moved(170.0, 60.0), mouse(grab, true)],
+            None,
+        );
+        assert!(
+            down.pointer && down.events.is_empty(),
+            "the item under the bar is not pressed"
+        );
+        assert_eq!(nav.thumb_state("list"), (true, true));
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![moved(170.0, 60.0 + travel)],
+            None,
+        );
+        assert!(
+            near(nav.scroll_position("list"), 130.0),
+            "{}",
+            nav.scroll_position("list")
+        );
+        pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![moved(170.0, 60.0 + travel * 0.5)],
+            None,
+        );
+        assert!(
+            near(nav.scroll_position("list"), 65.0),
+            "{}",
+            nav.scroll_position("list")
+        );
+        pass(&ctx, &mut nav, &frame, vec![moved(0.0, 500.0)], None);
+        assert_eq!(nav.scroll_position("list"), 130.0, "held past the end");
+        pass(&ctx, &mut nav, &frame, vec![moved(0.0, -500.0)], None);
+        assert_eq!(nav.scroll_position("list"), 0.0, "and before the start");
+        let (up, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(0.0, -500.0), false)],
+            None,
+        );
+        assert!(clicks(&up.events).is_empty());
+        assert!(!nav.thumb_state("list").1);
+
+        // Below the thumb the track pages down a viewport, then to the end.
+        let track = egui::pos2(170.0, 140.0);
+        for expected in [100.0, 130.0] {
+            pass(&ctx, &mut nav, &frame, vec![mouse(track, true)], None);
+            let (up, _) = pass(&ctx, &mut nav, &frame, vec![mouse(track, false)], None);
+            assert!(clicks(&up.events).is_empty());
+            assert_eq!(nav.scroll_position("list"), expected);
+        }
+        // Holding the track does not drag. Above the thumb it pages up.
+        let above = egui::pos2(170.0, 60.0);
+        pass(&ctx, &mut nav, &frame, vec![mouse(above, true)], None);
+        pass(&ctx, &mut nav, &frame, vec![moved(170.0, 140.0)], None);
+        assert_eq!(nav.scroll_position("list"), 30.0);
+        pass(&ctx, &mut nav, &frame, vec![mouse(above, false)], None);
+    }
+
+    #[test]
+    fn the_thumb_is_lighter_under_the_pointer_and_lighter_again_held() {
+        use crate::game_ui::{scroll_thumb_color, GameUiPainter};
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = list_frame(true);
+        let mut painter = GameUiPainter::default();
+        let textures = crate::TextureMap::new();
+        // The thumb's fill as painted.
+        let mut thumb = |nav: &mut GameUiNavigation, events| {
+            pass(&ctx, nav, &frame, events, None);
+            let screen = Rect::from_min_size(Pos2::ZERO, Vec2::splat(200.0));
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    let layer = ui.ctx().layer_painter(egui::LayerId::background());
+                    painter.paint_with_navigation(&layer, screen, &frame, &textures, Some(&*nav));
+                },
+            );
+            output.textures_delta.clear();
+            output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect) if rect.rect.left() == 176.0 => Some(rect.fill),
+                    _ => None,
+                })
+                .expect("a painted thumb")
+        };
+        let normal = thumb(&mut nav, vec![moved(100.0, 100.0)]);
+        let hovered = thumb(&mut nav, vec![moved(178.0, 60.0)]);
+        let below = thumb(&mut nav, vec![moved(178.0, 140.0)]);
+        let held = thumb(
+            &mut nav,
+            vec![moved(178.0, 60.0), mouse(egui::pos2(178.0, 60.0), true)],
+        );
+        assert_eq!(normal, scroll_thumb_color(false, false));
+        assert_eq!(hovered, scroll_thumb_color(true, false));
+        assert_eq!(below, normal, "the track below it is not the thumb");
+        assert_eq!(held, scroll_thumb_color(true, true));
+        let light = |color: egui::Color32| i32::from(color.a());
+        assert!(light(normal) < light(hovered) && light(hovered) < light(held));
+    }
+
+    #[test]
+    fn a_scripts_position_moves_the_list_and_the_runtimes_echo_does_not() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let mut frame = list_frame(true);
+        let show = |frame: &mut UiFrame, position: f32| {
+            Arc::make_mut(&mut frame.overrides).insert(
+                "list-layout".into(),
+                rot_scene::game_ui::UiOverride {
+                    value: Some(position),
+                    ..Default::default()
+                },
+            );
+        };
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 100.0)], None);
+        let (first, _) = pass(&ctx, &mut nav, &frame, vec![wheel(-1.0)], None);
+        let sent = 40.0 / 130.0;
+        assert_eq!(first.events, [UiInput::Scrolled("list".into(), sent)]);
+        // The runtime shows the first position after the player has moved on.
+        let (second, _) = pass(&ctx, &mut nav, &frame, vec![wheel(-1.0)], None);
+        assert_eq!(
+            second.events,
+            [UiInput::Scrolled("list".into(), 80.0 / 130.0)]
+        );
+        show(&mut frame, sent);
+        let (echo, _) = pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        assert!(echo.events.is_empty());
+        assert_eq!(
+            nav.scroll_position("list"),
+            80.0,
+            "an echo does not pull it back"
+        );
+        // A script's position moves it, and is not reported back.
+        show(&mut frame, 0.0);
+        let (set, _) = pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        assert!(set.events.is_empty(), "{:?}", set.events);
+        assert_eq!(nav.scroll_position("list"), 0.0);
+        show(&mut frame, 0.5);
+        pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        assert_eq!(nav.scroll_position("list"), 65.0);
+        pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        assert_eq!(top_of(&nav, "item-0"), 50.0 - 65.0, "the items follow");
     }
 }
