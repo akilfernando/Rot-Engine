@@ -25,7 +25,7 @@ Anyone may add a line. The user or planner orders them.
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
 - Audio effects next: reverb size and decay, echo time and feedback, EQ, effects on Master, a mixer panel, snapshots. Bus effects are measured in rendered audio by tests but nobody has listened to them, and no build with one was captured.
 - Material shaders next: graph texture nodes, Animate Materials in the Game view's edit preview and remembering it, emission on Unlit, Legacy SDR, more graph outputs. `normal_texture` was not probed on the GPU; the parameter and texture rows sit below the dialog's first screen; the help line names only `base_texture`. Materials draw plain until a worker compiles the shader; a new mesh kind compiles on first draw. Unchecked: idle repaint. Thumbnails (`asset_thumbnails/render.rs`) show no functions. The shader box: injected keys only.
-- Build next: profiles, a development build, a size report in the Build card, an installer. `rot-editor --build` (P5B-89) was run as a debug binary on Linux only; the dialog does not refuse a destination inside `Assets`; it adds the `ctrlc` crate (helper's choice).
+- Build next: profiles, a development build, a size report in the Build card, an installer. `rot-editor --build`: debug binary, Linux only; the dialog does not refuse a destination inside `Assets`; it adds the `ctrlc` crate (helper's choice).
 - Toggle next: dropdowns; `set_on` ignores the group.
 - Packages next: an MCP tool, picking single assets, dependencies outside the folder, Windows. Native dialogs not driven.
 - Editor scripts next: rebinding script shortcuts (no native key press was sent, P5B-86), one pane per script, a file watcher, MCP access. Script Panels: keyboard reach, scale 1.5 and the palette entry were not checked natively. Tooltips and scale 1.5: egui tests only. `refresh_prefab` in a rollback: untested.
@@ -68,7 +68,7 @@ Anyone may add a line. The user or planner orders them.
 - Build card next (P5B-59 left out): it shares the AI toast's corner and the two can overlap; Open Build Folder was not clicked natively; no tabwalk, Light or Plain check.
 - AI Play: a real client did not find that `behavior_runtime_reset` must come before play (P5B-60); say so in the tool descriptions.
 - Visual Script next: general loops, math, a node canvas, drag to reorder, breakpoints on actions. Typing in the editor and the Create menu item were tested in-process only; a combo opened by an injected click swallowed the first Escape.
-- Networking next: UDP, encryption, Dynamic bodies, prediction, status UI. Editor Play was not run with a live peer (P5B-63, 72, 82); Controlled By was not seen on screen. `join` can stall a tick up to 1 s. A pose arriving in its Spawn's tick is dropped. A large join greeting can pass the 1 MiB peer queue. Discovery (P5B-90): loopback tests only, never a real broadcast or second machine; one announcing game per computer.
+- Networking next: UDP, encryption, prediction, status UI. Editor Play was not run with a live peer (P5B-63, 72, 82); Controlled By was not seen on screen. `join` can stall a tick up to 1 s. A pose arriving in its Spawn's tick is dropped. A large join greeting can pass the 1 MiB peer queue. Discovery (P5B-90): loopback tests only; one announcing game per computer.
 - The Game Stats panel covers Canopy’s top-left hearts and coin counter. Keep diagnostics clear of authored HUD content in P5A-15.
 
 ## Now
@@ -95,6 +95,7 @@ All former Codex lanes are open to Claude.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-88](briefs/P5B-88.md) | Water: depth and shore | in progress — Opus helper, 2026-12-03 |
+| [P5B-91](briefs/P5B-91.md) | Sync Dynamic bodies | in progress — Opus helper, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
