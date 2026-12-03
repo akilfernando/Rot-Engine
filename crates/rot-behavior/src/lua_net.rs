@@ -9,8 +9,9 @@ use crate::lua_component::{
 };
 use crate::lua_json::{to_json, to_lua, JsonLimits};
 use crate::net::{
-    check_name, check_net_value, check_payload, check_value_key, NetCommand, NetEvent, NetStatus,
-    HOST_PEER, MAX_PAYLOAD_BYTES, MAX_PAYLOAD_DEPTH, MAX_PAYLOAD_KEYS, MAX_STRING_BYTES,
+    check_announce_name, check_name, check_net_value, check_payload, check_value_key, NetCommand,
+    NetEvent, NetStatus, DEFAULT_SEARCH, HOST_PEER, MAX_ANNOUNCE_NAME_BYTES, MAX_PAYLOAD_BYTES,
+    MAX_PAYLOAD_DEPTH, MAX_PAYLOAD_KEYS, MAX_SEARCH, MAX_STRING_BYTES, MIN_SEARCH,
 };
 
 const DEFAULT_ADDRESS: &str = "127.0.0.1";
@@ -24,7 +25,7 @@ const PAYLOAD_LIMITS: JsonLimits = JsonLimits {
 };
 
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
-    let table = lua.create_table_with_capacity(0, 13)?;
+    let table = lua.create_table_with_capacity(0, 15)?;
     table.raw_set("spawn", lua.create_function(crate::net_spawn::spawn)?)?;
     table.raw_set(
         "set_value",
@@ -48,6 +49,46 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
             let address = address_text(address)?;
             let port = port_number(port)?;
             stage(lua, NetCommand::Join { address, port })
+        })?,
+    )?;
+    table.raw_set(
+        "announce",
+        lua.create_function(|lua, name: Value| {
+            let name = match name {
+                Value::Nil => None,
+                Value::String(text) => {
+                    let text = String::from_utf8(text.as_bytes().to_vec())
+                        .map_err(|_| mlua::Error::runtime(announce_name_error()))?;
+                    check_announce_name(&text).map_err(mlua::Error::runtime)?;
+                    Some(text)
+                }
+                _ => return Err(mlua::Error::runtime(announce_name_error())),
+            };
+            let status = current_callback(lua)?.scene.net().state.status;
+            if matches!(status, NetStatus::Joining | NetStatus::Connected) {
+                return Err(mlua::Error::runtime(
+                    "only the host can call host.net.announce",
+                ));
+            }
+            stage(lua, NetCommand::Announce(name))
+        })?,
+    )?;
+    table.raw_set(
+        "search",
+        lua.create_function(|lua, seconds: Value| {
+            let seconds = match seconds {
+                Value::Nil => DEFAULT_SEARCH.as_secs_f64(),
+                Value::Integer(seconds) => seconds as f64,
+                Value::Number(seconds) => seconds,
+                _ => f64::NAN,
+            };
+            if !(MIN_SEARCH.as_secs_f64()..=MAX_SEARCH.as_secs_f64()).contains(&seconds) {
+                return Err(mlua::Error::runtime(
+                    "host.net.search takes 0.5 to 10 seconds",
+                ));
+            }
+            let duration = std::time::Duration::from_secs_f64(seconds);
+            stage(lua, NetCommand::Search { duration })
         })?,
     )?;
     table.raw_set(
@@ -168,6 +209,10 @@ fn port_number(value: Value) -> mlua::Result<u16> {
     .ok_or_else(|| mlua::Error::runtime("network ports are integers from 1 to 65535"))
 }
 
+fn announce_name_error() -> String {
+    format!("host.net.announce takes nil or a name of 1 to {MAX_ANNOUNCE_NAME_BYTES} bytes of text")
+}
+
 fn address_text(value: Value) -> mlua::Result<String> {
     match value {
         Value::String(text) if !text.as_bytes().is_empty() => {
@@ -247,11 +292,28 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
                 table.raw_set("from", *from)?;
                 "net_value".to_owned()
             }
-            // Net Sync and spawning handle these; they never reach Lua.
+            NetEvent::Found {
+                address,
+                port,
+                name,
+                peers,
+                max_peers,
+            } => {
+                table.raw_set("address", address.as_str())?;
+                table.raw_set("port", *port)?;
+                table.raw_set("name", name.as_str())?;
+                table.raw_set("peers", *peers)?;
+                table.raw_set("max_peers", *max_peers)?;
+                "net_found".to_owned()
+            }
+            NetEvent::SearchDone => "net_search_done".to_owned(),
+            // Net Sync and spawning handle these, and warnings go to the
+            // Console; they never reach Lua.
             NetEvent::Sync { .. }
             | NetEvent::Owner { .. }
             | NetEvent::Spawn { .. }
-            | NetEvent::Despawn { .. } => continue,
+            | NetEvent::Despawn { .. }
+            | NetEvent::Warning(_) => continue,
         };
         attempt(&name);
         emit_event_lua(lua, (lua.create_string(&name)?, Value::Table(table)))?;

@@ -174,6 +174,82 @@ fn without_a_driver_the_game_stays_offline_and_the_outbox_is_bounded() {
 }
 
 #[test]
+fn announce_and_search_stage_commands_and_results_reach_listeners() {
+    use std::time::Duration;
+    let (mut engine, mut runtime) = start(
+        r#"return {
+          on_start = function(_, _, h)
+            h.net.host(7777, "0.0.0.0")
+            h.net.announce("Ada's room")
+            h.net.announce(nil)
+            h.net.search()
+            h.net.search(0.5)
+            h.net.search(10)
+            h.on("net_found", function(e)
+              h.log("found " .. e.name .. " at " .. e.address .. ":" .. e.port
+                .. " " .. e.peers .. "/" .. e.max_peers)
+            end)
+            h.on("net_search_done", function() h.log("done") end)
+          end,
+        }"#,
+    );
+    let search = |millis| NetCommand::Search {
+        duration: Duration::from_millis(millis),
+    };
+    assert_eq!(
+        runtime.take_net_outbox(),
+        [
+            NetCommand::Host {
+                address: "0.0.0.0".into(),
+                port: 7777
+            },
+            NetCommand::Announce(Some("Ada's room".into())),
+            NetCommand::Announce(None),
+            search(2000),
+            search(500),
+            search(10_000),
+        ]
+    );
+    let found = |address: &str, port, name: &str| NetEvent::Found {
+        address: address.into(),
+        port,
+        name: name.into(),
+        peers: 2,
+        max_peers: 32,
+    };
+    runtime.set_net_inbox(vec![
+        found("192.168.1.4", 7777, "Ada's room"),
+        found("192.168.1.5", 7000, "Lab"),
+        // Warnings go to the Console, never to listeners.
+        NetEvent::Warning("Ignored network search answers".into()),
+        NetEvent::SearchDone,
+    ]);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(
+        logs(&runtime),
+        [
+            "found Ada's room at 192.168.1.4:7777 2/32",
+            "found Lab at 192.168.1.5:7000 2/32",
+            "done",
+            "Ignored network search answers",
+        ]
+    );
+    // A connected game cannot announce.
+    let (mut client, mut joined) = start(
+        r#"return { on_update = function(_, _, _, h)
+          if h.net.status() == "connected" then h.net.search(1) h.net.announce("Mine") end
+        end }"#,
+    );
+    joined.set_net_inbox(vec![NetEvent::Status {
+        status: NetStatus::Connected,
+        id: Some(2),
+        error: None,
+    }]);
+    let error = format!("{:?}", client.step(&mut joined).unwrap_err());
+    assert!(error.contains("only the host"), "{error}");
+}
+
+#[test]
 fn calls_past_the_limits_fail_the_tick() {
     let cases = [
         (r#"h.net.send(string.rep("n", 65), 1)"#, "1 to 64 bytes"),
@@ -207,6 +283,15 @@ fn calls_past_the_limits_fail_the_tick() {
         (r#"h.net.host(70000)"#, "1 to 65535"),
         (r#"h.net.join("", 7777)"#, "addresses"),
         (r#"h.net.join("127.0.0.1")"#, "1 to 65535"),
+        (r#"h.net.announce("")"#, "1 to 48 bytes"),
+        (r#"h.net.announce(string.rep("n", 49))"#, "1 to 48 bytes"),
+        (r#"h.net.announce("a\nb")"#, "1 to 48 bytes"),
+        (r#"h.net.announce("\255")"#, "1 to 48 bytes"),
+        (r#"h.net.announce(5)"#, "nil or a name"),
+        (r#"h.net.search(0.4)"#, "0.5 to 10 seconds"),
+        (r#"h.net.search(10.5)"#, "0.5 to 10 seconds"),
+        (r#"h.net.search(0/0)"#, "0.5 to 10 seconds"),
+        (r#"h.net.search("2")"#, "0.5 to 10 seconds"),
     ];
     for (call, expected) in cases {
         let (mut engine, mut runtime) = start(&format!(

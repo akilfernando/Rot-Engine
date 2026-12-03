@@ -426,7 +426,7 @@
             "id": "status-text",
             "enabled": true,
             "type": "ui_text",
-            "text": "Offline. Press H to host or J to join on port 7777.",
+            "text": "Offline. Press H to host, F to find a game or J to join on port 7777.",
             "key": "",
             "font_size": 34.0,
             "color": [
@@ -512,6 +512,15 @@
           "type": "button",
           "keys": [
             "b"
+          ]
+        }
+      },
+      "find": {
+        "label": "Find Game",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "f"
           ]
         }
       },

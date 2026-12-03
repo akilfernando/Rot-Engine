@@ -1044,3 +1044,375 @@ fn a_sync_from_a_peer_that_does_not_control_the_object_is_not_relayed() {
     assert_eq!(hs, std::slice::from_ref(&expected));
     assert_eq!(bs, [expected]);
 }
+
+// Discovery. Every test announces on a port the system hands out and
+// searches only 127.0.0.1, so no datagram leaves this computer.
+
+use discovery::{
+    decode_answer, decode_request, encode_answer, encode_request, Announcer, Answer, Reply,
+    Request, MAX_ANSWERS_PER_SECOND, MAX_ANSWER_BYTES, REQUEST_BYTES,
+};
+use std::net::UdpSocket;
+
+fn loopback(port: u16) -> SocketAddr {
+    SocketAddr::from(([127, 0, 0, 1], port))
+}
+
+fn request(protocol: u32, key: u64) -> Vec<u8> {
+    encode_request(&Request {
+        protocol,
+        key,
+        search: 7,
+    })
+}
+
+fn answer(name: &str) -> Answer {
+    Answer {
+        protocol: PROTOCOL,
+        key: game_key("Game"),
+        search: 7,
+        host: 9,
+        port: 7777,
+        peers: 2,
+        max_peers: 32,
+        name: name.into(),
+    }
+}
+
+/// A host of `game` on loopback that announces as `name`, its TCP port and
+/// the UDP port it answers on.
+fn announcing(game: &str, name: &str) -> (NetDriver, u16, u16) {
+    let mut driver = NetDriver::new(Discovery::with_targets(game, 0, Vec::new()));
+    driver.apply(vec![
+        NetCommand::Host {
+            address: "127.0.0.1".into(),
+            port: 0,
+        },
+        NetCommand::Announce(Some(name.into())),
+    ]);
+    assert_eq!(driver.poll(), [status(NetStatus::Hosting, Some(1))]);
+    let tcp = driver.local_port().unwrap();
+    let udp = driver.announce_port().unwrap();
+    (driver, tcp, udp)
+}
+
+fn searcher(game: &str, targets: &[u16]) -> NetDriver {
+    let targets = targets.iter().map(|&port| loopback(port)).collect();
+    NetDriver::new(Discovery::with_targets(game, 0, targets))
+}
+
+fn search(driver: &mut NetDriver, seconds: f32) {
+    driver.apply(vec![NetCommand::Search {
+        duration: Duration::from_secs_f32(seconds),
+    }]);
+}
+
+fn found(events: &[NetEvent]) -> Vec<&NetEvent> {
+    events
+        .iter()
+        .filter(|event| matches!(event, NetEvent::Found { .. }))
+        .collect()
+}
+
+#[test]
+fn discovery_datagrams_round_trip_and_reject_every_malformed_case() {
+    let key = game_key("Game");
+    let wanted = Request {
+        protocol: PROTOCOL,
+        key,
+        search: 7,
+    };
+    let bytes = encode_request(&wanted);
+    assert_eq!(bytes.len(), REQUEST_BYTES);
+    assert_eq!(decode_request(&bytes), Some(wanted));
+    // Wrong length, magic or kind; an answer is not a request.
+    let mut longer = bytes.clone();
+    longer.push(0);
+    let mut magic = bytes.clone();
+    magic[0] ^= 1;
+    let mut kind = bytes.clone();
+    kind[4] = 2;
+    for bad in [
+        &bytes[..0],
+        &bytes[..20],
+        &bytes[..31],
+        &longer,
+        &magic,
+        &kind,
+    ] {
+        assert_eq!(decode_request(bad), None, "{bad:?}");
+    }
+    assert_eq!(
+        decode_request(&encode_answer(&answer("Room")).unwrap()),
+        None
+    );
+
+    let longest = answer(&"n".repeat(48));
+    let bytes = encode_answer(&longest).unwrap();
+    assert_eq!(bytes.len(), MAX_ANSWER_BYTES);
+    assert!(bytes.len() <= 3 * REQUEST_BYTES && bytes.len() <= 256);
+    assert_eq!(decode_answer(&bytes), Some(longest));
+    assert_eq!(
+        decode_answer(&encode_answer(&answer("é")).unwrap()),
+        Some(answer("é"))
+    );
+    // Answers outside the limits are never built.
+    for bad in [
+        answer(""),
+        answer(&"n".repeat(49)),
+        answer("a\nb"),
+        Answer {
+            port: 0,
+            ..answer("Room")
+        },
+        Answer {
+            peers: 0,
+            ..answer("Room")
+        },
+        Answer {
+            peers: 33,
+            ..answer("Room")
+        },
+    ] {
+        assert_eq!(encode_answer(&bad), None, "{bad:?}");
+    }
+    // Every field of a received answer is checked.
+    let good = encode_answer(&answer("Room")).unwrap();
+    let name_at = good.len() - 4;
+    let edit = |at: usize, value: u8| {
+        let mut bytes = good.clone();
+        bytes[at] = value;
+        bytes
+    };
+    let mut longer = good.clone();
+    longer.push(b'x');
+    let mut oversized = encode_answer(&answer(&"n".repeat(48))).unwrap();
+    oversized.push(b'x');
+    oversized[name_at - 1] = 49;
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        ("empty", Vec::new()),
+        ("header only", good[..21].to_vec()),
+        ("no name", good[..name_at].to_vec()),
+        ("truncated name", good[..good.len() - 1].to_vec()),
+        ("trailing byte", longer),
+        ("past the size bound", oversized),
+        ("magic", edit(1, b'x')),
+        ("kind", edit(4, 1)),
+        ("port zero", {
+            let mut bytes = edit(25, 0);
+            bytes[26] = 0;
+            bytes
+        }),
+        ("no peers", edit(27, 0)),
+        ("more peers than room", edit(27, 33)),
+        ("name length zero", edit(name_at - 1, 0)),
+        ("name length too long", edit(name_at - 1, 5)),
+        ("name not UTF-8", edit(name_at, 0xff)),
+        ("control character", edit(name_at, b'\n')),
+        ("a request", request(PROTOCOL, key)),
+    ];
+    for (case, bytes) in cases {
+        assert_eq!(decode_answer(&bytes), None, "{case}");
+    }
+}
+
+#[test]
+fn a_search_finds_an_announcing_host_with_its_port_name_and_counts() {
+    let (mut h, tcp, udp) = announcing("Game", "Ada's room");
+    let mut a = join(tcp);
+    pump([&mut h, &mut a], |[h, _]| has(h, &NetEvent::PeerJoined(2)));
+    let mut s = searcher("Game", &[udp]);
+    search(&mut s, 1.0);
+    let [_, _, seen] = pump([&mut h, &mut a, &mut s], |[_, _, s]| {
+        has(s, &NetEvent::SearchDone)
+    });
+    // Three requests went out; the host is reported once, then the end.
+    assert_eq!(
+        seen,
+        [
+            NetEvent::Found {
+                address: "127.0.0.1".into(),
+                port: tcp,
+                name: "Ada's room".into(),
+                peers: 2,
+                max_peers: MAX_PEERS as u32,
+            },
+            NetEvent::SearchDone,
+        ]
+    );
+    // A second search reports it again, under its new name.
+    h.apply(vec![NetCommand::Announce(Some("Renamed".into()))]);
+    search(&mut s, 0.5);
+    let [_, _, seen] = pump([&mut h, &mut a, &mut s], |[_, _, s]| {
+        has(s, &NetEvent::SearchDone)
+    });
+    assert!(
+        matches!(&found(&seen)[..], [NetEvent::Found { name, .. }] if name == "Renamed"),
+        "{seen:?}"
+    );
+
+    // Announcing stops on request and when the session ends.
+    h.apply(vec![NetCommand::Announce(None)]);
+    assert_eq!(h.announce_port(), None);
+    h.apply(vec![NetCommand::Announce(Some("Again".into()))]);
+    assert!(h.announce_port().is_some());
+    h.apply(vec![NetCommand::Leave]);
+    assert_eq!(h.announce_port(), None);
+    // Only a host announces.
+    a.apply(vec![NetCommand::Announce(Some("Client".into()))]);
+    assert_eq!(a.announce_port(), None);
+}
+
+#[test]
+fn a_search_skips_other_games_other_protocols_and_bad_answers() {
+    let (mut other, _, udp) = announcing("Other Game", "Elsewhere");
+    let mut s = searcher("Game", &[udp]);
+    search(&mut s, 0.5);
+    let [_, seen] = pump([&mut other, &mut s], |[_, s]| has(s, &NetEvent::SearchDone));
+    assert_eq!(seen, [NetEvent::SearchDone]);
+
+    // A fake host answers each request with another protocol, another
+    // search's number, another game's key and two bad datagrams.
+    let fake = UdpSocket::bind("127.0.0.1:0").unwrap();
+    fake.set_nonblocking(true).unwrap();
+    let mut s = searcher("Game", &[fake.local_addr().unwrap().port()]);
+    search(&mut s, 0.5);
+    let mut seen = Vec::new();
+    let mut asked_count = 0;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !has(&seen, &NetEvent::SearchDone) {
+        assert!(Instant::now() < deadline);
+        let mut buffer = [0; 64];
+        if let Ok((length, from)) = fake.recv_from(&mut buffer) {
+            asked_count += 1;
+            let asked = decode_request(&buffer[..length]).unwrap();
+            assert_eq!((asked.protocol, asked.key), (PROTOCOL, game_key("Game")));
+            let reply = |answer: Answer| encode_answer(&answer).unwrap();
+            for bytes in [
+                reply(Answer {
+                    protocol: PROTOCOL + 1,
+                    search: asked.search,
+                    ..answer("Future")
+                }),
+                reply(Answer {
+                    search: asked.search.wrapping_add(1),
+                    ..answer("Stale")
+                }),
+                reply(Answer {
+                    key: game_key("Other Game"),
+                    search: asked.search,
+                    ..answer("Elsewhere")
+                }),
+                b"hello".to_vec(),
+                vec![0; MAX_ANSWER_BYTES + 1],
+            ] {
+                fake.send_to(&bytes, from).unwrap();
+            }
+        }
+        seen.extend(s.poll());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // The request went out three times, 300 ms apart; one warning covers
+    // the whole search, however many bad datagrams came back.
+    assert!(asked_count >= 2, "{asked_count}");
+    assert_eq!(
+        seen,
+        [
+            NetEvent::Warning(
+                "Ignored network search answers this game does not understand".into()
+            ),
+            NetEvent::SearchDone,
+        ]
+    );
+}
+
+#[test]
+fn a_loopback_host_answers_only_loopback_and_at_most_20_a_second() {
+    let mut announcer = Announcer::bind(true, 0, "Room".into()).unwrap();
+    let key = game_key("Game");
+    let now = Instant::now();
+    let ask = |announcer: &mut Announcer, bytes: &[u8], from: SocketAddr, at: Instant| {
+        announcer.answer(bytes, from, key, 7777, 3, at)
+    };
+    let stranger = SocketAddr::from(([192, 168, 1, 9], 5000));
+    let good = request(PROTOCOL, key);
+    assert_eq!(ask(&mut announcer, &good, stranger, now), Reply::Ignore);
+    assert_eq!(
+        ask(
+            &mut announcer,
+            &request(PROTOCOL + 1, key),
+            loopback(5000),
+            now
+        ),
+        Reply::Ignore
+    );
+    assert_eq!(
+        ask(
+            &mut announcer,
+            &request(PROTOCOL, game_key("Other")),
+            loopback(5000),
+            now
+        ),
+        Reply::Ignore
+    );
+    assert_eq!(
+        ask(&mut announcer, b"junk", loopback(5000), now),
+        Reply::Bad
+    );
+    let Reply::Send(bytes) = ask(&mut announcer, &good, loopback(5000), now) else {
+        panic!("a loopback request is answered");
+    };
+    assert!(bytes.len() <= 3 * good.len());
+    let reply = decode_answer(&bytes).unwrap();
+    assert_eq!((reply.port, reply.peers, reply.search), (7777, 3, 7));
+    // A flood within one second gets 20 answers in all, then none.
+    let sent = (0..100)
+        .filter(|_| {
+            matches!(
+                ask(&mut announcer, &good, loopback(5000), now),
+                Reply::Send(_)
+            )
+        })
+        .count();
+    assert_eq!(sent + 1, MAX_ANSWERS_PER_SECOND as usize);
+    let later = now + Duration::from_millis(999);
+    assert_eq!(
+        ask(&mut announcer, &good, loopback(5000), later),
+        Reply::Ignore
+    );
+    let next = now + Duration::from_secs(1);
+    assert!(matches!(
+        ask(&mut announcer, &good, loopback(5000), next),
+        Reply::Send(_)
+    ));
+}
+
+#[test]
+fn a_second_announcer_on_a_taken_port_warns_and_keeps_its_session() {
+    let (_first, _, udp) = announcing("Game", "First");
+    let mut second = NetDriver::new(Discovery::with_targets("Game", udp, Vec::new()));
+    second.apply(vec![
+        NetCommand::Host {
+            address: "127.0.0.1".into(),
+            port: 0,
+        },
+        NetCommand::Announce(Some("Second".into())),
+    ]);
+    let events = second.poll();
+    assert_eq!(events[0], status(NetStatus::Hosting, Some(1)));
+    assert!(
+        matches!(&events[1..], [NetEvent::Warning(text)] if text.contains("Only one game")),
+        "{events:?}"
+    );
+    assert!(second.local_port().is_some());
+    assert_eq!(second.announce_port(), None);
+}
+
+#[test]
+fn a_driver_without_targets_sends_nothing_and_still_ends_its_search() {
+    let mut driver = NetDriver::default();
+    assert!(driver.poll().is_empty());
+    search(&mut driver, 0.5);
+    let [seen] = pump([&mut driver], |[seen]| has(seen, &NetEvent::SearchDone));
+    assert_eq!(seen, [NetEvent::SearchDone]);
+}

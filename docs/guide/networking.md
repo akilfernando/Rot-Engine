@@ -25,6 +25,38 @@ host.net.leave()
 `connected`. `host.net.id()` is this game's peer number and
 `host.net.peers()` lists the others.
 
+## Find games on the local network
+
+A host can announce itself, and players find it without typing an
+address, like Unity's Network Discovery or Unreal's LAN sessions:
+
+```lua
+host.net.host(7777, "0.0.0.0")
+host.net.announce("Ada's game")      -- nil stops announcing
+
+host.on("net_found", function(event, h)
+    -- event.address, event.port, event.name, event.peers, event.max_peers
+    h.log(event.name .. " at " .. event.address)
+end)
+host.on("net_search_done", function(event, h) h.log("search finished") end)
+host.net.search()                    -- listens for 2 seconds; up to 10
+```
+
+Each host is reported once per search, so a script can build a **Join a
+game** list from `net_found` and call `host.net.join(event.address,
+event.port)` for the one the player picks. Only copies of the same game,
+built from the same project, find each other; editor Play finds a built
+copy of its project too.
+
+Searching uses UDP port 47,777 on the local network. On the host, a
+firewall must let the game receive UDP on port 47,777 and TCP on the port
+it hosts on. On the searching computer it must let the game send UDP
+broadcasts and receive UDP answers from port 47,777; some firewalls do not
+treat an answer to a broadcast as a reply. Only one game on a computer
+can announce at a time; a second one gets a Console warning and keeps
+its session. A host on `127.0.0.1` answers only searches from the same
+computer. Searching does not cross the internet or reach other subnets.
+
 ## Send and receive
 
 ```lua
@@ -155,7 +187,9 @@ tick. For larger or one-off data, send a message.
 1. Build the sample, or any game that uses `host.net`, from
    [Play and build](play-and-build.md).
 2. Start the built game twice. Press **H** in one window to host and
-   **J** in the other to join.
+   **F** in the other to find that game and join it. **J** joins this
+   computer's host directly. To play across computers, set the sample
+   script's **Address** property to `0.0.0.0`.
 3. Move with **WASD** or the arrow keys. The host moves the teal
    capsule and the game that joined the orange one; each window shows
    both, kept in step by Net Sync.
@@ -164,8 +198,8 @@ tick. For larger or one-off data, send a message.
 5. Chase your ball and touch it to catch it. Your capsule's score goes
    up in both windows, and a third window that joins later shows it too.
 
-Set the sample script's **Start** property to `host` or `join` to begin
-without a key press, for example in a build that only hosts. You can
+Set the sample script's **Start** property to `host`, `find` or `join` to
+begin without a key press, for example in a build that only hosts. You can
 also press **Play** in the editor and join it from a built game.
 Stopping Play, loading another scene or closing the game ends that game's
 session. Play Checks always run offline.

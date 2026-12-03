@@ -1,4 +1,6 @@
-//! Two players of the net-session sample on one thread, over loopback.
+//! Two players of the net-session sample on one thread, over loopback. The
+//! games search only 127.0.0.1, on a port the OS handed out, so no
+//! datagram leaves this computer.
 use std::{fs, net::TcpStream, path::Path, time::Instant};
 
 use rot_scene::component_scene::{
@@ -64,10 +66,17 @@ fn sample_scene(port: u16) -> (ComponentScene, rot_assets::AssetStore, tempfile:
     (scene, assets, temp)
 }
 
+/// Searches go only to this computer, on a discovery port no other test
+/// uses.
+fn discovery(port: u16) -> rot_app::Discovery {
+    let target = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    rot_app::Discovery::with_targets("Net Session", port, vec![target])
+}
+
 fn player(
     scene: &ComponentScene,
     assets: &rot_assets::AssetStore,
-    network: bool,
+    network: Option<u16>,
 ) -> rot_app::Runtime<PlayerApp> {
     let dt = rot_behavior::DEFAULT_FIXED_TICK;
     let mut app = PlayerApp::from_component_scene(
@@ -78,8 +87,8 @@ fn player(
         dt,
     )
     .unwrap();
-    if network {
-        app.enable_network();
+    if let Some(port) = network {
+        app.enable_network(discovery(port));
     }
     let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
     runtime.reset().unwrap();
@@ -194,9 +203,14 @@ fn two_players_host_join_and_see_each_others_capsule_follow() {
         .local_addr()
         .unwrap()
         .port();
+    let udp = std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let (scene, assets, _temp) = sample_scene(port);
     // A headless player has no driver: pressing H changes nothing.
-    let mut offline = player(&scene, &assets, false);
+    let mut offline = player(&scene, &assets, None);
     for tick in 0..5 {
         step(&mut offline, frame((tick == 0).then_some("host"), 0.0));
     }
@@ -208,15 +222,16 @@ fn two_players_host_join_and_see_each_others_capsule_follow() {
     assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
     drop(offline);
 
-    let mut a = player(&scene, &assets, true);
-    let mut b = player(&scene, &assets, true);
+    let mut a = player(&scene, &assets, Some(udp));
+    let mut b = player(&scene, &assets, Some(udp));
 
     run(
         &mut a,
         &mut b,
         |tick| match tick {
+            // B finds A's announced game and joins the first result.
             0 => (frame(Some("host"), 0.0), frame(None, 0.0)),
-            2 => (frame(None, 0.0), frame(Some("join"), 0.0)),
+            2 => (frame(None, 0.0), frame(Some("find"), 0.0)),
             _ => (frame(None, 0.0), frame(None, 0.0)),
         },
         |a, b| capsules(a).1.len() == 1 && capsules(b).1.len() == 1,
@@ -328,8 +343,8 @@ fn two_players_host_join_and_see_each_others_capsule_follow() {
     );
     assert!(z(&b).is_none(), "the caught ball is gone");
 
-    // C joins later and sees the same score.
-    let mut c = player(&scene, &assets, true);
+    // C finds the game later and sees the same score.
+    let mut c = player(&scene, &assets, Some(udp));
     let both = "Capsule 1: 0    Capsule 2: 1    Capsule 3: 0";
     let deadline = Instant::now() + std::time::Duration::from_secs(20);
     let mut tick = 0;
@@ -343,7 +358,7 @@ fn two_players_host_join_and_see_each_others_capsule_follow() {
         );
         step(&mut a, frame(None, 0.0));
         step(&mut b, frame(None, 0.0));
-        step(&mut c, frame((tick == 0).then_some("join"), 0.0));
+        step(&mut c, frame((tick == 0).then_some("find"), 0.0));
         tick += 1;
         std::thread::sleep(std::time::Duration::from_millis(1));
     }

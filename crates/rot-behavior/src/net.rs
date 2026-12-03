@@ -10,6 +10,7 @@ use rot_scene::Transform;
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Message names are 1 to 64 bytes.
 pub const MAX_NAME_BYTES: usize = 64;
@@ -65,6 +66,15 @@ pub const MAX_VALUE_NUMBERS: usize = 4;
 pub const MAX_VALUES_PER_OBJECT: usize = 16;
 /// `host.net.set_value` calls that stage a change in one tick.
 pub const MAX_VALUE_SETS_PER_TICK: usize = 256;
+/// `host.net.announce` names are 1 to 48 bytes of text.
+pub const MAX_ANNOUNCE_NAME_BYTES: usize = 48;
+/// Hosts one `host.net.search` reports.
+pub const MAX_SEARCH_RESULTS: usize = 32;
+/// How long `host.net.search` listens without an argument.
+pub const DEFAULT_SEARCH: Duration = Duration::from_secs(2);
+/// The shortest and longest search.
+pub const MIN_SEARCH: Duration = Duration::from_millis(500);
+pub const MAX_SEARCH: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NetStatus {
@@ -135,6 +145,14 @@ pub enum NetCommand {
     /// The prefab assets this scene can spawn. The engine stages it before a
     /// `Host`, so the host can check what clients spawn.
     Prefabs(Arc<BTreeSet<String>>),
+    /// While hosting, answer searches on the local network with this name;
+    /// `None` stops answering.
+    Announce(Option<String>),
+    /// Search the local network for announcing hosts for this long,
+    /// restarting any search under way.
+    Search {
+        duration: Duration,
+    },
 }
 
 /// One Net Sync object's local position and rotation (a unit quaternion,
@@ -193,6 +211,20 @@ pub enum NetEvent {
         key: String,
         value: Json,
     },
+    /// A search heard from an announcing host. `address` is where its
+    /// answer came from, never text from the packet. Scripts hear it as
+    /// `net_found`.
+    Found {
+        address: String,
+        port: u16,
+        name: String,
+        peers: u32,
+        max_peers: u32,
+    },
+    /// The search ended. Scripts hear it as `net_search_done`.
+    SearchDone,
+    /// Something the driver could not do or ignored, for the Console.
+    Warning(String),
 }
 
 impl NetEvent {
@@ -420,7 +452,11 @@ impl NetState {
                 }
                 self.set_value(object, key, value);
             }
-            NetEvent::Message { .. } | NetEvent::Sync { .. } => {}
+            NetEvent::Warning(warning) => warnings.push(warning.clone()),
+            NetEvent::Message { .. }
+            | NetEvent::Sync { .. }
+            | NetEvent::Found { .. }
+            | NetEvent::SearchDone => {}
         }
     }
 
@@ -894,6 +930,18 @@ pub fn check_name(name: &str) -> Result<(), String> {
     if name.is_empty() || name.len() > MAX_NAME_BYTES {
         return Err(format!(
             "network message names must be 1 to {MAX_NAME_BYTES} bytes"
+        ));
+    }
+    Ok(())
+}
+
+/// Checks a name a host announces, from a script or a peer: 1 to 48 bytes
+/// of text without control characters.
+pub fn check_announce_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.len() > MAX_ANNOUNCE_NAME_BYTES || name.chars().any(char::is_control)
+    {
+        return Err(format!(
+            "announced names are 1 to {MAX_ANNOUNCE_NAME_BYTES} bytes of text"
         ));
     }
     Ok(())

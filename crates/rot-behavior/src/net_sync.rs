@@ -290,7 +290,10 @@ impl NetSyncRuntime {
                 | NetEvent::Owner { .. }
                 | NetEvent::Spawn { .. }
                 | NetEvent::Despawn { .. }
-                | NetEvent::Value { .. } => {}
+                | NetEvent::Value { .. }
+                | NetEvent::Found { .. }
+                | NetEvent::SearchDone
+                | NetEvent::Warning(_) => {}
             }
         }
         if state.live() {

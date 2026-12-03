@@ -254,6 +254,8 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.host(port [, address])` | Stages hosting on a port from 1 to 65535. The address defaults to `"127.0.0.1"`, this machine only. Pass `"0.0.0.0"` to accept games on the local network. |
 | `host.net.join(address, port)` | Stages joining a host, for example `host.net.join("127.0.0.1", 7777)`. |
 | `host.net.leave()` | Stages leaving the session, or closing it on the host. |
+| `host.net.announce(name)` | While hosting, answers searches from copies of the same game on the local network with `name`, 1 to 48 bytes of text. `nil` stops. Call it after `host.net.host`, in the same tick or later; leaving or losing the session stops it. An error on a game that is joining or connected. |
+| `host.net.search([seconds])` | Stages a search of the local network for announcing hosts of the same game, for 0.5 to 10 seconds (default 2). Each host found raises `net_found` once, then `net_search_done` follows. A second call restarts the search. |
 | `host.net.send(name [, payload [, peer]])` | Stages a message to every other peer, or to one peer ID. Names are 1 to 64 bytes. |
 | `host.net.status()` | Returns `"offline"`, `"hosting"`, `"joining"` or `"connected"`. |
 | `host.net.id()` | Returns this game's peer ID while hosting or connected, else `nil`. |
@@ -274,6 +276,8 @@ Listen with `host.on`:
 | `net_peer_left` | `{peer}`. |
 | `"net:" .. name` | `{from, data}`, where `data` is the sent payload. |
 | `net_value` | `{object, key, value, from}`. Another game set a shared value; `value` is `nil` when it was removed. A game that joins hears one for every value already set. |
+| `net_found` | `{address, port, name, peers, max_peers}`. A search heard from a host: pass `address` and `port` to `host.net.join`. `peers` counts the host. |
+| `net_search_done` | `{}`. The search ended. |
 
 Calls are staged and go out after the tick commits. A tick that fails sends
 nothing. Network events arrive before `on_update` on the next tick, up to
@@ -297,6 +301,16 @@ leaves, its objects return to the host. Net Sync traffic does not count
 against the 256 events or calls a tick. Events a failed tick never handled
 wait for the next tick; past 1,024 of them the oldest are dropped, keeping
 the session state they describe.
+
+Searching uses UDP port 47,777. A search sends a small request three times,
+300 ms apart, to the IPv4 broadcast address and to `127.0.0.1`. Only hosts
+of the same game, built from the same project, and the same network
+protocol answer. The address in `net_found` is where the answer came from.
+A search reports at most 32 hosts. A host on `127.0.0.1` answers only this
+computer, and every host answers at most 20 searches a second. Only one game
+on a computer can announce at a time; another one that tries gets a Console
+warning, and its session carries on. Nothing is sent until a script calls
+`announce` or `search`. IPv6 is not searched.
 
 An object from `host.net.spawn` appears in the other games when its tick
 commits; a tick that fails spawns and sends nothing. A game that joins
