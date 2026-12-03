@@ -303,7 +303,7 @@ fn phase3b_interior_exit_gate_probe() {
             )
         };
         let within = |t: &((f64, f64), (f64, f64), (f64, f64))| {
-            t.2.0 < BUDGET_MS && t.0.1 + t.1.1 < BUDGET_MS
+            t.2 .0 < BUDGET_MS && t.0 .1 + t.1 .1 < BUDGET_MS
         };
         let mut best = timings(&m, &elapsed);
         let mut batches = 1;
@@ -312,7 +312,7 @@ fn phase3b_interior_exit_gate_probe() {
             let (_, elapsed) = render_gallery(width, height, ShadingMode::Lit, 10, 60);
             m = metrics.lock().unwrap();
             let next = timings(&m, &elapsed);
-            if next.2.0 < best.2.0 {
+            if next.2 .0 < best.2 .0 {
                 best = next;
             }
             batches += 1;
