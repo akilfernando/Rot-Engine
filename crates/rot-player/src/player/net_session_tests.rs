@@ -196,6 +196,135 @@ fn run(
     }
 }
 
+/// Looks nothing up: each join waits until the test sends it a port, then
+/// reaches that port on this computer.
+#[derive(Default)]
+struct StalledLookup {
+    ports: std::sync::Mutex<Option<std::sync::mpsc::Receiver<u16>>>,
+    resolved: std::sync::atomic::AtomicUsize,
+}
+
+impl rot_app::Dialer for StalledLookup {
+    fn resolve(&self, _: &str, _: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
+        let port = self.ports.lock().unwrap().as_ref().unwrap().recv();
+        self.resolved
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let port = port.map_err(|_| std::io::Error::other("the test ended"))?;
+        Ok(vec![std::net::SocketAddr::from(([127, 0, 0, 1], port))])
+    }
+
+    fn connect(
+        &self,
+        addr: std::net::SocketAddr,
+        timeout: std::time::Duration,
+    ) -> std::io::Result<TcpStream> {
+        assert!(addr.ip().is_loopback(), "tests connect only to loopback");
+        TcpStream::connect_timeout(&addr, timeout)
+    }
+}
+
+fn stalled_player(
+    scene: &ComponentScene,
+    assets: &rot_assets::AssetStore,
+    udp: u16,
+    dialer: &std::sync::Arc<StalledLookup>,
+) -> Player {
+    let mut runtime = player(scene, assets, Some(udp));
+    let app = runtime.app_mut();
+    app.net = app.net.take().map(|net| net.with_dialer(dialer.clone()));
+    runtime
+}
+
+#[test]
+fn a_stalled_join_keeps_the_game_ticking_and_a_new_scene_abandons_it() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let udp = std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let (scene, assets, _temp) = sample_scene(port);
+    let (release, ports) = std::sync::mpsc::channel();
+    let dialer = std::sync::Arc::new(StalledLookup {
+        ports: std::sync::Mutex::new(Some(ports)),
+        ..StalledLookup::default()
+    });
+    let mut a = player(&scene, &assets, Some(udp));
+    let mut b = stalled_player(&scene, &assets, udp, &dialer);
+    run(
+        &mut a,
+        &mut b,
+        |tick| (frame((tick == 0).then_some("host"), 0.0), frame(None, 0.0)),
+        |a, _| status(a).starts_with("Hosting as peer 1."),
+    );
+
+    // B presses J and its lookup hangs for two seconds of ticks: every
+    // tick still runs, as quickly as the host's.
+    let first = b.tick();
+    let (mut slowest_a, mut slowest_b) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
+    for tick in 0..120 {
+        let started = Instant::now();
+        step(&mut a, frame(None, 0.0));
+        slowest_a = slowest_a.max(started.elapsed());
+        let started = Instant::now();
+        step(&mut b, frame((tick == 0).then_some("join"), 1.0));
+        slowest_b = slowest_b.max(started.elapsed());
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    eprintln!("slowest of 120 steps: host {slowest_a:?}, stalled joiner {slowest_b:?}");
+    assert_eq!(b.tick() - first, 120);
+    assert_eq!(status(&b), "Joining...");
+    assert!(
+        slowest_b < std::time::Duration::from_millis(500),
+        "{slowest_b:?}"
+    );
+    assert!(status(&a).ends_with("Others here: 0."), "{}", status(&a));
+
+    // The lookup answers and B joins A's session.
+    release.send(port).unwrap();
+    run(
+        &mut a,
+        &mut b,
+        |_| (frame(None, 0.0), frame(None, 0.0)),
+        |a, b| capsules(a).1.len() == 1 && capsules(b).1.len() == 1,
+    );
+    assert!(
+        status(&b).starts_with("Connected as peer 2."),
+        "{}",
+        status(&b)
+    );
+
+    // C presses J and, while its lookup hangs, starts its scene again. The
+    // lookup answering later joins nobody to A's session.
+    let mut c = stalled_player(&scene, &assets, udp, &dialer);
+    for tick in 0..5 {
+        step(&mut c, frame((tick == 0).then_some("join"), 0.0));
+    }
+    assert_eq!(status(&c), "Joining...");
+    c.reset().unwrap();
+    step(&mut c, frame(None, 0.0));
+    assert!(status(&c).starts_with("Offline."), "{}", status(&c));
+    release.send(port).unwrap();
+    let deadline = Instant::now() + std::time::Duration::from_secs(10);
+    while dialer.resolved.load(std::sync::atomic::Ordering::SeqCst) < 2 {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    for _ in 0..30 {
+        step(&mut a, frame(None, 0.0));
+        step(&mut b, frame(None, 0.0));
+        step(&mut c, frame(None, 0.0));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(status(&a).ends_with("Others here: 1."), "{}", status(&a));
+    assert!(status(&c).starts_with("Offline."), "{}", status(&c));
+    assert_eq!(capsules(&a).1.len(), 1);
+}
+
 #[test]
 fn two_players_host_join_and_see_each_others_capsule_follow() {
     let port = std::net::TcpListener::bind("127.0.0.1:0")

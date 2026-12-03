@@ -4,7 +4,7 @@ use super::*;
 use serde_json::json;
 use std::time::Instant;
 
-fn status(status: NetStatus, id: Option<u32>) -> NetEvent {
+pub(super) fn status(status: NetStatus, id: Option<u32>) -> NetEvent {
     NetEvent::Status {
         status,
         id,
@@ -28,7 +28,7 @@ fn send(to: Option<u32>, name: &str, payload: Json) -> NetCommand {
     }
 }
 
-fn host() -> (NetDriver, u16) {
+pub(super) fn host() -> (NetDriver, u16) {
     let mut driver = NetDriver::default();
     driver.apply(vec![NetCommand::Host {
         address: "127.0.0.1".into(),
@@ -49,7 +49,7 @@ fn join(port: u16) -> NetDriver {
 }
 
 /// Polls every driver until `done` holds for what each has seen.
-fn pump<const N: usize>(
+pub(super) fn pump<const N: usize>(
     drivers: [&mut NetDriver; N],
     done: impl Fn(&[Vec<NetEvent>; N]) -> bool,
 ) -> [Vec<NetEvent>; N] {
@@ -68,7 +68,7 @@ fn pump<const N: usize>(
     seen
 }
 
-fn has(events: &[NetEvent], event: &NetEvent) -> bool {
+pub(super) fn has(events: &[NetEvent], event: &NetEvent) -> bool {
     events.contains(event)
 }
 
@@ -261,7 +261,8 @@ fn joining_nobody_reports_why() {
         .unwrap()
         .port();
     let mut a = join(port);
-    let events = a.poll();
+    // The refusal arrives on a later poll, from the joining thread.
+    let [events] = pump([&mut a], |[a]| a.len() == 2);
     assert_eq!(events[0], status(NetStatus::Joining, None));
     assert!(matches!(
         &events[1],
@@ -305,7 +306,9 @@ fn a_full_session_turns_newcomers_away() {
 fn a_flood_arrives_a_tick_at_a_time() {
     let (mut h, port) = host();
     let mut a = join(port);
-    pump([&mut h, &mut a], |[h, _]| !h.is_empty());
+    pump([&mut h, &mut a], |[h, a]| {
+        !h.is_empty() && has(a, &status(NetStatus::Connected, Some(2)))
+    });
     a.apply((0..300).map(|i| send(None, "n", json!(i))).collect());
     let [hs] = pump([&mut h], |[h]| h.len() == 300);
     let order: Vec<_> = hs
