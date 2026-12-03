@@ -20,10 +20,10 @@ What finished packages left out and what nobody has verified. Read the entry for
 - Joint motors next (P5B-20 left out): position and spring drives, Ball joints, breakable joints. Scripts that set a motor velocity reversed in P5B-61; only files are converted. The joint's Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard.
 - Timeline next: curves, multi-select, Animator state previews and clips without states, event parameters and reusable sequence assets.
 - Water next: foam, sun glint, vertex waves, buoyancy. Looks quilted from above. Not run as a built game. Water in a second camera or render texture: unprobed (R-CAM-TIME). P5B-88: frame about 3% slower without water (noisy run).
-- Terrain next: stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66 standalone untested. Drags (P5B-83): injected events only; the Paint bar overlaps the Inspector at 1280 wide; preview cost at 257 × 257 unmeasured; `ui_drive.py` copies miss `.rotmeta` assets.
+- Terrain next: stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66 standalone untested. Drags (P5B-83): injected events only. Preview cost at 257 × 257 is unmeasured. The default `ui_drive.py` copy omits `.rotmeta` assets.
 - Navigation next: ground under roofs and bridges, moving obstacles, crowd avoidance, MCP path queries. Height awaits stacked ground.
 - Unmet checks that need a focused window: first-frame time of a new shadowed Basic 3D project (`P5B-11`); open time and idle frames of the new-scene look (`P5B-08`); Slider drag and keys (`P5B-13`), Input Field typing (`P5B-36`) and Toggle clicks (`P5B-46`) in the Game view and a built game.
-- Build card next (P5B-59 left out): it shares the AI toast's corner and the two can overlap; Open Build Folder was not clicked natively; no tabwalk, Light or Plain check.
+- Build card: Open Build Folder still needs a native file-manager check.
 - Visual Script next: general loops, math, a node canvas, drag to reorder, breakpoints on actions. Typing in the editor and the Create menu item were tested in-process only; a combo opened by an injected click swallowed the first Escape.
 - Networking next: UDP, encryption, prediction, status UI. Editor Play was not run with a live peer (P5B-63, 72, 82); Controlled By was not seen on screen. R-JOIN: editor Play and a built player were not run; hosting still binds synchronously; accept has no per-poll limit. A pose arriving in its Spawn's tick is dropped. A large join greeting can pass the 1 MiB peer queue. Discovery (P5B-90): loopback tests only; one announcing game per computer. Dynamic sync (P5B-91): sample not run by hand; `bench_1k_active_rigid_bodies` hit a slow band more often than trunk in noisy runs.
 
@@ -33,7 +33,7 @@ What finished packages left out and what nobody has verified. Read the entry for
 - MCP refusals name wrong or missing keys only (P5B-42), not wrong values.
 - Shortcuts do nothing while an Inspector control has focus.
 - R-DOCK: only the Profiler path is tested; no native run.
-- R-RECOVER: the Recovery window's Accept button and typing box are untested and unseen; no real crash; typing is captured in Inspector fields only; an older installed editor cannot read draft records.
+- R-RECOVER: unfinished Inspector typing and recovery from a real crash still need verification. Older installed editors cannot read draft records.
 - R-BULK: timings from a busy machine. R-MESH: optional colour storage was only [sketched](decisions/2026-12-03-optional-mesh-colour-storage.md); the Profiler hover breakdown is unseen.
 - AI Play: a real client did not find that `behavior_runtime_reset` must come before play (P5B-60); say so in the tool descriptions.
 - R-CLIPS: editor Play still decodes the catalog's clips on every Play start; decoded clips take about 1.8 times their file size; no total clip cap exists (a proposal, not applied); the measurements used synthetic 16-clip packages on a busy machine.
@@ -41,3 +41,4 @@ What finished packages left out and what nobody has verified. Read the entry for
 - Development builds (P5B-94): Stats showed dashes on Canopy's title menu and was not checked on a gameplay scene; Build and Run with the tick and the archive format with `--development` were not tried; a player older than P5B-94 refuses a development build; script messages still reach only a terminal (no log file or in-game console).
 - Terrain layer tiling (P5B-93): the editor field was drawn but never typed into or dragged by injected input; a layer's pattern shifts when the material's UV offset is not zero; not seen in a built game; no real AI client.
 - Material editor: the per-layer terrain Tiling number has no label of its own (seen in the P5B-93 screenshot).
+- Editor UI sweep: native file choosers, live AI approval, and interactions that require OS focus still need a hands-on review. Compact Inspector rows can truncate longer labels such as Camera Mode, with the full label available on hover.

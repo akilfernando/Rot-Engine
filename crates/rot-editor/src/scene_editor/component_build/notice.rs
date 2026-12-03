@@ -6,7 +6,7 @@ use super::{BuildOutcome, BuildUi};
 use crate::build_size::size;
 use crate::{
     editor_theme,
-    strings::{tr, Text},
+    strings::{Text, tr},
     ui_kit::{
         self,
         tokens::{ICON, SPACE_S, TEXT_SMALL},
@@ -308,7 +308,7 @@ fn middle_truncate(text: &str, max_chars: usize) -> String {
 mod tests {
     use super::super::{BuildArtifact, BuildEnd, BuildWorker, FolderArtifact, PublishError};
     use super::*;
-    use std::sync::{atomic::AtomicBool, mpsc, Arc};
+    use std::sync::{Arc, atomic::AtomicBool, mpsc};
     use std::time::Instant;
 
     fn running(ui: &mut BuildUi) -> mpsc::SyncSender<Result<BuildArtifact, PublishError>> {
@@ -488,24 +488,30 @@ mod tests {
             ..Default::default()
         };
         for _ in 0..3 {
-            let _ = ctx.run_ui(input.clone(), |ui| {
+            ctx.run_ui(input.clone(), |ui| {
                 assert!(build.show_notice(ui.ctx()).is_none());
                 crate::scene_editor::ai_indicator::paint_toast(ui.ctx(), "Codex connected");
-            });
+            })
+            .textures_delta
+            .clear();
         }
         let mut stacked_bottom = None;
-        let _ = ctx.run_ui(input.clone(), |ui| {
+        ctx.run_ui(input.clone(), |ui| {
             assert!(build.show_notice(ui.ctx()).is_none());
             let card = notice_rect(ui.ctx()).unwrap();
             let toast = crate::scene_editor::ai_indicator::paint_toast(ui.ctx(), "Codex connected");
             assert!(toast.bottom() + SPACE_S <= card.top() + 0.5);
             stacked_bottom = Some(toast.bottom());
-        });
-        let _ = ctx.run_ui(input, |ui| {
+        })
+        .textures_delta
+        .clear();
+        ctx.run_ui(input, |ui| {
             assert!(notice_rect(ui.ctx()).is_none());
             let toast = crate::scene_editor::ai_indicator::paint_toast(ui.ctx(), "Codex connected");
             assert!(toast.bottom() > stacked_bottom.unwrap());
-        });
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]
