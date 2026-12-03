@@ -1896,13 +1896,12 @@ fn finish_reset(
             execution.native_hud_action_epoch = None;
             execution.engine = Some(engine);
             execution.runtime = Some(runtime);
-            // Play finds and is found by built copies of the same project.
             let game = execution
                 .play_scenes
                 .as_ref()
                 .map(|scenes| scenes.project.game_name())
                 .unwrap_or_default();
-            execution.net = rot_app::NetDriver::new(rot_app::Discovery::for_game(&game));
+            execution.net = play_net(&game);
             execution.saves_cancelled = false;
             execution.key = Some(key);
             execution.physics_revision = physics_revision;
@@ -3002,6 +3001,7 @@ fn run(
         net: Default::default(),
     };
     let mut pending: Option<Event> = None;
+    let mut net_serviced = Instant::now();
     loop {
         if shared.shutdown.load(Ordering::SeqCst) {
             let _ = execution.finish_play();
@@ -3119,7 +3119,7 @@ fn run(
         if pending.is_some() || !execution.playing || execution.due.is_none() {
             #[cfg(test)]
             test_gate(&shared.park_gate);
-            if wake.recv().is_err() {
+            if !park(&wake, &mut execution.net, &mut net_serviced) {
                 break;
             }
         } else {
@@ -3135,6 +3135,35 @@ fn run(
     }
     execution.stop(&shared);
     // Engine and all Lua handles drop here, on this owning thread.
+}
+
+/// Waits for a wake while the game does not tick. A game in a network
+/// session is serviced at least every `SERVICE_INTERVAL` meanwhile, so a
+/// paused game keeps its peers; with no session this blocks until woken.
+/// False once the wake channel has closed.
+fn park(wake: &Receiver<()>, net: &mut rot_app::NetDriver, serviced: &mut Instant) -> bool {
+    if !net.in_session() {
+        return wake.recv().is_ok();
+    }
+    let wait = rot_app::SERVICE_INTERVAL.saturating_sub(serviced.elapsed());
+    if let Err(mpsc::RecvTimeoutError::Disconnected) = wake.recv_timeout(wait) {
+        return false;
+    }
+    if serviced.elapsed() >= rot_app::SERVICE_INTERVAL {
+        net.service();
+        *serviced = Instant::now();
+    }
+    true
+}
+
+/// Play finds and is found by built copies of the same project. Tests
+/// never search or announce beyond this process.
+fn play_net(game: &str) -> rot_app::NetDriver {
+    if cfg!(test) {
+        rot_app::NetDriver::default()
+    } else {
+        rot_app::NetDriver::new(rot_app::Discovery::for_game(game))
+    }
 }
 
 #[cfg(test)]
@@ -3672,6 +3701,105 @@ mod tests {
             spawned.component_world_matrices.as_ref().unwrap(),
             quiet.component_world_matrices.as_ref().unwrap()
         ));
+        close(&mut worker);
+    }
+
+    // A paused Play that hosts a session still accepts and answers games;
+    // with no session the worker parks until woken, as before.
+    #[test]
+    fn paused_play_services_its_session_and_parks_when_offline() {
+        use rot_scene::component_scene::{Component, ComponentInstance, ScriptFile};
+
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let (mut worker, pulses) = worker(Limits::default());
+        let mut base = Scene::empty("worker-net");
+        base.objects = vec![Object::cube("session", None)];
+        let mut scene =
+            ComponentScene::from_legacy(&rot_scene::Session::new(base).unwrap()).unwrap();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "session-script".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: rot_scene::BindingTarget::Object("session".into()),
+                    commands: Default::default(),
+                    state_defaults: Default::default(),
+                    source_id: "net-script".into(),
+                    enabled: true,
+                    properties: Default::default(),
+                },
+                source_kind: None,
+                movement: Default::default(),
+            },
+        });
+        scene.script_files.insert("net-script".into(), ScriptFile {
+            asset_id: "net-script".into(),
+            path: "Assets/Net.lua".into(),
+            text: format!("return {{on_update=function(_, _, _, host) if host.net.status() == 'offline' then host.net.host({port}) end end}}"),
+        });
+        let key = worker.advance(1, 0).unwrap();
+        worker
+            .try_request(Command::ResetComponent {
+                physics: Default::default(),
+                meshes: Default::default(),
+                key,
+                scene: Arc::new(scene),
+                sounds: Sounds::new(),
+                clips: Default::default(),
+            })
+            .unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Reset { .. }));
+
+        // Offline and paused: once parked, nothing wakes the worker.
+        let (parked, release) = gate(&worker.shared.park_gate);
+        worker.wake();
+        parked.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (parked_again, release_again) = gate(&worker.shared.park_gate);
+        release.send(()).unwrap();
+        assert!(
+            parked_again
+                .recv_timeout(3 * rot_app::SERVICE_INTERVAL)
+                .is_err(),
+            "an offline worker woke on its own"
+        );
+
+        // One Step hosts; the worker parks again, paused at tick 1.
+        worker.try_request(Command::Step { key }).unwrap();
+        parked_again.recv_timeout(Duration::from_secs(5)).unwrap();
+        release_again.send(()).unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Step { .. }));
+        // In a session it wakes on its own to service it.
+        let (serviced, release) = gate(&worker.shared.park_gate);
+        serviced.recv_timeout(Duration::from_secs(5)).unwrap();
+        release.send(()).unwrap();
+
+        // A game joins the paused host and is welcomed: only servicing
+        // accepts it and answers.
+        let mut client = rot_app::NetDriver::default();
+        client.apply(vec![rot_behavior::net::NetCommand::Join {
+            address: "127.0.0.1".into(),
+            port,
+        }]);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut seen = Vec::new();
+        while !seen.iter().any(|event| {
+            matches!(
+                event,
+                rot_behavior::net::NetEvent::Status {
+                    status: rot_behavior::net::NetStatus::Connected,
+                    ..
+                }
+            )
+        }) {
+            assert!(Instant::now() < deadline, "{seen:?}");
+            seen.extend(client.poll());
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(worker.last_good_frame().unwrap().tick, 1);
         close(&mut worker);
     }
 

@@ -978,6 +978,10 @@ impl<A: Application> eframe::App for Host<A> {
             self.report(advanced);
         }
         self.scene_ui_with_input_time(root, (authored_input || buffered).then_some(elapsed));
+        // A paused game stays in its session; see `Application::service_network`.
+        if self.runtime.app_mut().service_network() {
+            ctx.request_repaint_after(crate::SERVICE_INTERVAL);
+        }
         if self.runtime.is_running() {
             ctx.request_repaint_after(
                 self.options

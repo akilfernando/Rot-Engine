@@ -150,6 +150,8 @@ pub struct PlayerApp {
     /// Only windowed games network; headless runs stay offline. A
     /// destination scene gets a fresh driver, so a scene change closes it.
     net: Option<rot_app::NetDriver>,
+    /// A tick polled the driver since the host last asked for servicing.
+    net_polled: bool,
 }
 
 impl PlayerApp {
@@ -223,6 +225,7 @@ impl PlayerApp {
             scene_switched: false,
             scene_switch_pending_presentation: false,
             net: None,
+            net_polled: false,
         })
     }
 
@@ -902,6 +905,16 @@ impl Application for PlayerApp {
         self.runtime.as_ref()?.net_stats().row()
     }
 
+    fn service_network(&mut self) -> bool {
+        let Some(net) = self.net.as_mut().filter(|net| net.in_session()) else {
+            return false;
+        };
+        if !std::mem::take(&mut self.net_polled) {
+            net.service();
+        }
+        true
+    }
+
     fn reset(&mut self) -> Result<(), String> {
         self.finish_play();
         self.net = self.net.as_ref().map(rot_app::NetDriver::restarted);
@@ -1330,6 +1343,7 @@ impl Application for PlayerApp {
         let runtime = self.runtime.as_mut().ok_or("Reset before running")?;
         if let Some(net) = &mut self.net {
             runtime.set_net_inbox(net.poll());
+            self.net_polled = true;
         }
         let result = self
             .engine

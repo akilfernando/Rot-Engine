@@ -521,3 +521,89 @@ fn two_players_host_join_and_see_each_others_capsule_follow() {
     }
     assert!(status(&a).ends_with("Others here: 0."), "{}", status(&a));
 }
+
+/// A game whose network driver reads `time` instead of the system clock.
+fn clocked(mut runtime: Player, time: &std::sync::Arc<std::sync::Mutex<Instant>>) -> Player {
+    let app = runtime.app_mut();
+    let time = time.clone();
+    app.net = app
+        .net
+        .take()
+        .map(|net| net.with_clock(move || *time.lock().unwrap()));
+    runtime
+}
+
+#[test]
+fn a_paused_host_stays_in_its_session() {
+    use rot_app::Application;
+
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let udp = std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let (scene, assets, _temp) = sample_scene(port);
+    let time = std::sync::Arc::new(std::sync::Mutex::new(Instant::now()));
+    let mut a = clocked(player(&scene, &assets, Some(udp)), &time);
+    let mut b = clocked(player(&scene, &assets, Some(udp)), &time);
+    // Offline, the native host has nothing to service.
+    assert!(!a.app_mut().service_network());
+    run(
+        &mut a,
+        &mut b,
+        |tick| match tick {
+            0 => (frame(Some("host"), 0.0), frame(None, 0.0)),
+            2 => (frame(None, 0.0), frame(Some("join"), 0.0)),
+            _ => (frame(None, 0.0), frame(None, 0.0)),
+        },
+        |a, b| capsules(a).1.len() == 1 && capsules(b).1.len() == 1,
+    );
+
+    // A pauses for 30 seconds of the drivers' time, six times the idle
+    // timeout: it does not tick, and the native host services it each
+    // frame, while B plays on.
+    let pause = |a: &mut Player, b: &mut Player, seconds: u32, serviced: bool| {
+        let paused = a.tick();
+        for _ in 0..seconds {
+            *time.lock().unwrap() += std::time::Duration::from_secs(1);
+            for _ in 0..20 {
+                if serviced {
+                    assert!(a.app_mut().service_network());
+                }
+                step(b, frame(None, 0.0));
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        assert_eq!(a.tick(), paused);
+    };
+    pause(&mut a, &mut b, 30, true);
+    assert!(
+        status(&b).starts_with("Connected as peer 2."),
+        "{}",
+        status(&b)
+    );
+    assert!(status(&a).ends_with("Others here: 1."), "{}", status(&a));
+
+    // A plays again and still sees B, and B still sees A.
+    for _ in 0..10 {
+        step(&mut a, frame(None, 0.0));
+        step(&mut b, frame(None, 0.0));
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(status(&a).ends_with("Others here: 1."), "{}", status(&a));
+    assert_eq!((capsules(&a).1.len(), capsules(&b).1.len()), (1, 1));
+    assert!(
+        status(&b).starts_with("Connected as peer 2."),
+        "{}",
+        status(&b)
+    );
+
+    // Paused without servicing, A is lost to B at the timeout.
+    pause(&mut a, &mut b, 6, false);
+    assert!(status(&b).starts_with("Offline."), "{}", status(&b));
+}

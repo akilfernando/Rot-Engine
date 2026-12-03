@@ -1,4 +1,5 @@
-//! A game's network driver: TCP through `std::net`, polled once per tick.
+//! A game's network driver: TCP through `std::net`, polled once per tick
+//! and serviced while the game does not tick.
 //!
 //! The host is peer 1. It numbers each game that joins, tells everyone who
 //! joined and left, and passes a client's message on to the others or to
@@ -58,6 +59,14 @@ const PING_INTERVAL: Duration = Duration::from_secs(1);
 /// A connection that sends nothing for this long is closed as if its socket
 /// had closed. Pings keep a quiet session above it.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How often a game that is not ticking, because it is paused or loading,
+/// still services its session; see [`NetDriver::service`].
+pub const SERVICE_INTERVAL: Duration = Duration::from_millis(200);
+/// The most a serviced game holds for its scripts before they next run:
+/// the bytes of the frames behind the waiting events, and a little for
+/// each event. One poll reads at most a few ticks' worth of the largest
+/// frames, well below this. Past it the session closes.
+const MAX_BACKLOG_BYTES: usize = 64 * 1024 * 1024;
 /// Round-trip times kept per connection; their median is reported.
 const PING_SAMPLES: usize = 8;
 /// How often the driver reports round-trip times and data rates.
@@ -67,6 +76,8 @@ const QUALITY_INTERVAL: Duration = Duration::from_secs(1);
 /// further join fails at once rather than start another thread.
 const MAX_JOINS_IN_FLIGHT: usize = 4;
 const HOST_ID: u32 = 1;
+/// Why a serviced game's session closed when its backlog overflowed.
+const PAUSED_OVERFLOW: &str = "more arrived than this game can hold while it is paused";
 
 #[path = "net_discovery.rs"]
 mod discovery;
@@ -393,8 +404,8 @@ impl Conn {
         Ok(())
     }
 
-    /// The next whole frame, if one has arrived.
-    fn next(&mut self) -> Result<Option<Wire>, Closed> {
+    /// The next whole frame, if one has arrived, and its size on the wire.
+    fn next(&mut self) -> Result<Option<(Wire, usize)>, Closed> {
         let Some(header) = self.read.first_chunk::<4>() else {
             return Ok(None);
         };
@@ -407,7 +418,7 @@ impl Conn {
         }
         let wire = serde_json::from_slice(&self.read[4..4 + length]).map_err(|_| Closed::Bad)?;
         self.read.drain(..4 + length);
-        Ok(Some(wire))
+        Ok(Some((wire, 4 + length)))
     }
 }
 
@@ -652,33 +663,71 @@ fn dial(
     Err(last)
 }
 
-/// Events waiting for a poll, with a count of each kind that has its own
-/// per-tick limit.
-#[derive(Default)]
+/// Events waiting for a poll, each with what it costs to hold, and a count
+/// of each kind that has its own per-tick limit.
 struct Events {
-    queue: VecDeque<NetEvent>,
+    queue: VecDeque<(NetEvent, usize)>,
     /// `Sync` and `Owner` events.
     replication: usize,
     /// `Spawn` and `Despawn` events.
     spawning: usize,
+    /// What the queued events cost together.
+    bytes: usize,
+    /// Set while [`NetDriver::service`] reads: it reads everything that has
+    /// arrived, up to `limit`, rather than a tick's worth.
+    servicing: bool,
+    limit: usize,
+}
+
+impl Default for Events {
+    fn default() -> Self {
+        Self {
+            queue: VecDeque::new(),
+            replication: 0,
+            spawning: 0,
+            bytes: 0,
+            servicing: false,
+            limit: MAX_BACKLOG_BYTES,
+        }
+    }
 }
 
 impl Events {
     fn push(&mut self, event: NetEvent) {
+        self.push_frame(event, 0);
+    }
+
+    /// An event that a frame of `size` bytes brought.
+    fn push_frame(&mut self, event: NetEvent, size: usize) {
         if event.is_replication() {
             self.replication += 1;
         } else if event.is_spawning() {
             self.spawning += 1;
         }
-        self.queue.push_back(event);
+        let cost = size_of::<NetEvent>() + size;
+        self.bytes += cost;
+        self.queue.push_back((event, cost));
     }
 
-    /// Whether a tick's worth of any kind waits; further frames wait in
-    /// the socket.
+    /// Whether to stop reading: a tick's worth of any kind waits, or while
+    /// servicing, the limit is reached. Further frames wait in the socket.
     fn full(&self) -> bool {
+        if self.servicing {
+            return self.overflowing();
+        }
         self.queue.len() - self.replication - self.spawning >= MAX_EVENTS_PER_TICK
             || self.replication >= MAX_SYNC_EVENTS_PER_TICK
             || self.spawning >= MAX_SPAWN_EVENTS_PER_TICK
+    }
+
+    fn overflowing(&self) -> bool {
+        self.bytes >= self.limit
+    }
+
+    /// Drops every waiting event.
+    fn clear(&mut self) {
+        self.queue.clear();
+        (self.replication, self.spawning, self.bytes) = (0, 0, 0);
     }
 
     /// At most a tick's worth of each kind, oldest first.
@@ -687,7 +736,7 @@ impl Events {
         let count = self
             .queue
             .iter()
-            .position(|event| {
+            .position(|(event, _)| {
                 let count = if event.is_replication() {
                     &mut replication
                 } else if event.is_spawning() {
@@ -701,13 +750,15 @@ impl Events {
                     || spawning > MAX_SPAWN_EVENTS_PER_TICK
             })
             .unwrap_or(self.queue.len());
-        let drained: Vec<NetEvent> = self.queue.drain(..count).collect();
-        for event in &drained {
+        let mut drained = Vec::with_capacity(count);
+        for (event, cost) in self.queue.drain(..count) {
             if event.is_replication() {
                 self.replication -= 1;
             } else if event.is_spawning() {
                 self.spawning -= 1;
             }
+            self.bytes -= cost;
+            drained.push(event);
         }
         drained
     }
@@ -742,6 +793,14 @@ impl NetDriver {
     /// Joins through `dialer` instead of the system's resolver and TCP.
     pub fn with_dialer(mut self, dialer: Arc<dyn Dialer>) -> Self {
         self.dialing.dialer = dialer;
+        self
+    }
+
+    /// Reads the time for pings, timeouts and rates from `now`, so that a
+    /// test of a game can move time on rather than wait.
+    #[doc(hidden)]
+    pub fn with_clock(mut self, now: impl Fn() -> Instant + Send + Sync + 'static) -> Self {
+        self.clock = Clock(Arc::new(now));
         self
     }
 
@@ -795,6 +854,35 @@ impl NetDriver {
     /// What happened since the last poll, at most a tick's worth; the rest
     /// waits for the next poll.
     pub fn poll(&mut self) -> Vec<NetEvent> {
+        self.tend();
+        self.events.take_tick()
+    }
+
+    /// Whether the game is in a session or joining one, and so should be
+    /// serviced while it does not tick.
+    pub fn in_session(&self) -> bool {
+        !matches!(self.role, Role::Offline)
+    }
+
+    /// Keeps the session alive without handing anything to scripts, for a
+    /// game that is paused or loading: reads, answers and sends pings,
+    /// relays, accepts and drops peers, and sends what is queued, as a poll
+    /// does. What it receives waits, in order, for the next poll. Call it at
+    /// least every [`SERVICE_INTERVAL`] while the game does not tick. If
+    /// more arrives than a game can hold, the session closes with an error.
+    pub fn service(&mut self) {
+        self.events.servicing = true;
+        self.tend();
+        self.events.servicing = false;
+        if self.events.overflowing() && self.in_session() {
+            self.events.clear();
+            self.close(Some(PAUSED_OVERFLOW));
+        }
+    }
+
+    /// One pass over the session: reads, pings, timeouts, rates, searches
+    /// and writes.
+    fn tend(&mut self) {
         let now = self.clock.now();
         let role = match std::mem::take(&mut self.role) {
             Role::Joining(pending) => self.joined(pending, now),
@@ -824,7 +912,6 @@ impl NetDriver {
         self.measure(now);
         self.poll_discovery();
         self.flush();
-        self.events.take_tick()
     }
 
     /// Drops each peer silent too long and pings the others when due.
@@ -1220,7 +1307,7 @@ impl NetDriver {
             let Some(conn) = host.conn(from) else {
                 return Ok(());
             };
-            let Some(wire) = conn.next()? else {
+            let Some((wire, size)) = conn.next()? else {
                 break;
             };
             let (to, name, data) = match wire {
@@ -1247,11 +1334,12 @@ impl NetDriver {
                         continue;
                     }
                     let wire = sync_wire(Some(from), tick, &objects);
-                    self.events.push(NetEvent::Sync {
+                    let event = NetEvent::Sync {
                         from,
                         tick,
                         objects,
-                    });
+                    };
+                    self.events.push_frame(event, size);
                     broadcast(host, &mut self.events, &wire, Some((from, None)));
                     continue;
                 }
@@ -1281,12 +1369,13 @@ impl NetDriver {
                             controller: from,
                         },
                     );
-                    self.events.push(NetEvent::Spawn {
+                    let event = NetEvent::Spawn {
                         from,
                         object,
                         asset,
                         pose,
-                    });
+                    };
+                    self.events.push_frame(event, size);
                     broadcast(host, &mut self.events, &wire, Some((from, None)));
                     continue;
                 }
@@ -1305,7 +1394,8 @@ impl NetDriver {
                             from: Some(from),
                             object: object.clone(),
                         };
-                        self.events.push(NetEvent::Despawn { from, object });
+                        self.events
+                            .push_frame(NetEvent::Despawn { from, object }, size);
                         broadcast(host, &mut self.events, &wire, Some((from, None)));
                     }
                     continue;
@@ -1328,12 +1418,13 @@ impl NetDriver {
                         key: key.clone(),
                         data: data.clone(),
                     };
-                    self.events.push(NetEvent::Value {
+                    let event = NetEvent::Value {
                         from,
                         object: id,
                         key,
                         value: data,
-                    });
+                    };
+                    self.events.push_frame(event, size);
                     broadcast(host, &mut self.events, &wire, Some((from, None)));
                     continue;
                 }
@@ -1342,11 +1433,12 @@ impl NetDriver {
             };
             checked(&name, &data)?;
             if to.is_none_or(|to| to == HOST_ID) {
-                self.events.push(NetEvent::Message {
+                let event = NetEvent::Message {
                     from,
                     name: name.clone(),
                     payload: data.clone(),
-                });
+                };
+                self.events.push_frame(event, size);
             }
             if to != Some(HOST_ID) {
                 let wire = Wire::Msg {
@@ -1365,7 +1457,7 @@ impl NetDriver {
     fn read_host(&mut self, client: &mut Joined, now: Instant) -> Result<(), Closed> {
         let filled = client.conn.fill(now);
         while !self.events.full() {
-            let Some(wire) = client.conn.next()? else {
+            let Some((wire, size)) = client.conn.next()? else {
                 break;
             };
             let event = match (client.id, wire) {
@@ -1468,7 +1560,7 @@ impl NetDriver {
                 }
                 _ => return Err(Closed::Bad),
             };
-            self.events.push(event);
+            self.events.push_frame(event, size);
         }
         filled
     }
