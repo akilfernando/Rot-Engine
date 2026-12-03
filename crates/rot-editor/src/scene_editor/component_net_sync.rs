@@ -2,7 +2,7 @@
 use super::component_field;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
-use rot_scene::component_scene::{Component, ObjectNode, RigidBodyType};
+use rot_scene::component_scene::{Component, ObjectNode};
 use rot_scene::net_sync::NetSync;
 
 pub(in crate::scene_editor) fn fields(ui: &mut egui::Ui, value: &mut NetSync) {
@@ -39,18 +39,12 @@ pub(in crate::scene_editor) fn owner_row(ui: &mut egui::Ui, owner: Option<(u32, 
     });
 }
 
-/// One Net Sync per object, and not beside a Dynamic Rigid Body.
+/// One Net Sync per object.
 pub(in crate::scene_editor) fn can_add(owner: &ObjectNode) -> bool {
-    !owner.components.iter().any(|component| {
-        matches!(
-            component.kind,
-            Component::NetSync(_)
-                | Component::RigidBody {
-                    body_type: RigidBodyType::Dynamic,
-                    ..
-                }
-        )
-    })
+    !owner
+        .components
+        .iter()
+        .any(|component| matches!(component.kind, Component::NetSync(_)))
 }
 
 #[cfg(test)]
@@ -148,6 +142,7 @@ mod tests {
         }
         let second = edit(&mut editor, sync("add", "runner-sync-2", json!({})));
         assert_eq!(second["ok"], false, "one Net Sync per object: {second}");
+        assert_eq!(editor.session.revision(), revision);
         let dynamic = editor.ai_command(
             "session",
             "scene_components_edit",
@@ -159,8 +154,7 @@ mod tests {
                     "body_type":"dynamic", "mass":1.0}}],
             }),
         );
-        assert_eq!(dynamic["ok"], false, "not beside a Dynamic body: {dynamic}");
-        assert_eq!(editor.session.revision(), revision);
+        assert_eq!(dynamic["ok"], true, "beside a Dynamic body: {dynamic}");
         // Add Component hides a second Net Sync.
         let runner = |editor: &ComponentWorkspace| {
             editor
