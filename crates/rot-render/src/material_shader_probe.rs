@@ -1032,6 +1032,9 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     *extra.borrow_mut() = Extra::default();
     eprintln!("GPU probe: graph Sample Texture matched WGSL pixel for pixel {graph_reads:?}");
     eprintln!(
+        "GPU probe: graph Output inputs matched WGSL pixel for pixel; emission {lit_plain:?} -> {unlit_half:?} {glow_half:?}, metallic 0 then 1 at roughness 0.9 {dielectric_half:?} {metal_half:?} (authored {metal_authored_09:?}), Blend opacity 0 then 0.5 {clear_half:?} {fade_half:?}, Opaque ignores it {opaque_fade:?}"
+    );
+    eprintln!(
         "GPU probe: shader textures passed; texture_a/texture_b halves {texture_reads:?}, mid grey linear {linear_grey:?} vs sRGB {srgb_grey:?}, {data_built:?} pipeline variant(s) across the swap, terrain layer plane {layered_left:?}"
     );
     eprintln!(
