@@ -2169,6 +2169,7 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
 
 #[path = "physics_net.rs"]
 mod net;
+pub(crate) use net::BodyVelocity;
 
 #[cfg(test)]
 #[path = "physics_mesh_tests.rs"]

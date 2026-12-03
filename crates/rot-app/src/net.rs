@@ -34,8 +34,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// 2 added Net Sync's `Sync` and `Owner` frames; 3 added `Spawn` and
-/// `Despawn`; 4 added `Value`.
-const PROTOCOL: u32 = 4;
+/// `Despawn`; 4 added `Value`; 5 added `Sync` velocities.
+const PROTOCOL: u32 = 5;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 /// Bytes read from one connection in one poll.
 const MAX_READ_PER_POLL: usize = 4 * (MAX_FRAME_BYTES + 4);
@@ -70,13 +70,16 @@ enum Wire {
         #[serde(default)]
         data: Json,
     },
-    /// Net Sync poses: object ID, translation, quaternion x y z w. A client
-    /// leaves `from` out; the host fills it in when it relays.
+    /// Net Sync poses: object ID, translation, quaternion x y z w; then
+    /// for Dynamic bodies only, object ID, linear and angular velocity. A
+    /// client leaves `from` out; the host fills it in when it relays.
     Sync {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<u32>,
         tick: u64,
         objects: Vec<(String, [f32; 3], [f32; 4])>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        velocities: SyncVelocities,
     },
     /// The host hands a Net Sync object to a peer. Only the host sends it.
     Owner {
@@ -144,19 +147,43 @@ fn sync_wire(from: Option<u32>, tick: u64, objects: &[SyncPose]) -> Wire {
             .iter()
             .map(|pose| (pose.object.clone(), pose.translation, pose.rotation))
             .collect(),
+        velocities: objects
+            .iter()
+            .filter_map(|pose| {
+                let (linear, angular) = pose.velocity?;
+                Some((pose.object.clone(), linear, angular))
+            })
+            .collect(),
     }
 }
 
-/// A peer's poses, checked and normalised, or the peer is dropped.
-fn sync_poses(objects: Vec<(String, [f32; 3], [f32; 4])>) -> Result<Vec<SyncPose>, Closed> {
+/// The velocities a `Sync` carries: object ID, linear, angular.
+type SyncVelocities = Vec<(String, [f32; 3], [f32; 3])>;
+
+/// A peer's poses, checked and normalised, or the peer is dropped. A
+/// velocity joins its object's pose; one for an object without a pose is
+/// ignored, and of two for one object the later counts.
+fn sync_poses(
+    objects: Vec<(String, [f32; 3], [f32; 4])>,
+    velocities: SyncVelocities,
+) -> Result<Vec<SyncPose>, Closed> {
+    if velocities.len() > objects.len() {
+        return Err(Closed::Bad);
+    }
     let mut poses: Vec<SyncPose> = objects
         .into_iter()
         .map(|(object, translation, rotation)| SyncPose {
             object,
             translation,
             rotation,
+            velocity: None,
         })
         .collect();
+    for (object, linear, angular) in velocities {
+        for pose in poses.iter_mut().filter(|pose| pose.object == object) {
+            pose.velocity = Some((linear, angular));
+        }
+    }
     check_sync(&mut poses).map_err(|_| Closed::Bad)?;
     Ok(poses)
 }
@@ -849,8 +876,13 @@ impl NetDriver {
                 Wire::Msg { to, name, data, .. } => (to, name, data),
                 // A client's poses of objects it controls reach the host and
                 // every other peer; the rest are ignored.
-                Wire::Sync { tick, objects, .. } => {
-                    let mut objects = sync_poses(objects)?;
+                Wire::Sync {
+                    tick,
+                    objects,
+                    velocities,
+                    ..
+                } => {
+                    let mut objects = sync_poses(objects, velocities)?;
                     objects.retain(|pose| host.claim(from, &pose.object) == Claim::Controls);
                     if objects.is_empty() {
                         continue;
@@ -1011,9 +1043,10 @@ impl NetDriver {
                         from: Some(from),
                         tick,
                         objects,
+                        velocities,
                     },
                 ) if from != own && from > 0 => {
-                    let objects = sync_poses(objects)?;
+                    let objects = sync_poses(objects, velocities)?;
                     NetEvent::Sync {
                         from,
                         tick,

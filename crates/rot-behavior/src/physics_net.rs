@@ -280,7 +280,9 @@ mod tests {
         // Released with a velocity, it is simulated again and moves with it.
         game.place("ball", [-5.0, 3.0, 0.0]);
         game.step();
-        assert!(game.physics.set_driven(ball, false, Some(([4.0, 0.0, 0.0], [0.0; 3]))));
+        assert!(game
+            .physics
+            .set_driven(ball, false, Some(([4.0, 0.0, 0.0], [0.0; 3]))));
         assert!(!game.physics.has_driven());
         assert_eq!(
             game.physics.simulated_velocity(ball),

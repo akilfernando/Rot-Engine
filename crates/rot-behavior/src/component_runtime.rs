@@ -3639,10 +3639,10 @@ impl Engine {
             return Ok(());
         }
         if simulate
-            && world
-                .physics
-                .as_ref()
-                .is_some_and(|p| p.borrow().has_simulation())
+            && world.physics.as_ref().is_some_and(|p| {
+                let physics = p.borrow();
+                physics.has_simulation() && !physics.has_driven()
+            })
             && world.scripts.is_empty()
             && world.animations.is_empty()
             && world.timeline.is_empty()
@@ -4973,11 +4973,29 @@ impl Engine {
                 if simulate {
                     physics.clear_pending_events();
                 }
+                // Dynamic bodies another game controls follow its poses.
+                if let Some(view) = net_view
+                    .as_ref()
+                    .filter(|_| net_active || physics.has_driven())
+                {
+                    world_mut.net_sync.drive_bodies(
+                        &view.state,
+                        staged_net_sync.as_ref(),
+                        &world_mut.object_indices,
+                        &mut physics,
+                    );
+                }
                 if let Some(writes) = writes.as_ref() {
                     if !writes.character_moves.is_empty() {
                         physics.commit_character_moves(&writes.character_moves, dt);
                     }
-                    physics.apply_lua_writes(&writes.rigid_bodies);
+                    for owner in physics.apply_lua_writes(&writes.rigid_bodies) {
+                        net_warnings.push(format!(
+                            "{}: RigidBody velocity, force and impulse writes are ignored \
+                             while another game controls it; check host.net.is_owner first",
+                            world_mut.scene.objects[owner].id
+                        ));
+                    }
                     physics.apply_joint_motor_writes(&writes.joint_motors);
                 }
                 if simulate && physics.has_simulation() {
@@ -5093,6 +5111,7 @@ impl Engine {
             if let Some(writes) = staged_net_sync {
                 world_mut.net_sync.commit(writes);
             }
+            let physics = world_mut.physics.as_ref().map(|physics| physics.borrow());
             let sends = world_mut.net_sync.sends(
                 runtime.scene_flow.net.state(),
                 next,
@@ -5102,7 +5121,13 @@ impl Engine {
                 &world_mut.object_indices,
                 &world_mut.local_transforms,
                 |owner| world_mut.hierarchy.effectively_enabled[owner],
+                |owner| {
+                    physics
+                        .as_ref()
+                        .and_then(|physics| physics.simulated_velocity(owner))
+                },
             );
+            drop(physics);
             runtime.scene_flow.net.push(sends);
         }
         // A language set in this pass shows in the frame it produced.
