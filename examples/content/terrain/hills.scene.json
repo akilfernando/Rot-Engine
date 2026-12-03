@@ -304,7 +304,7 @@
             "wave_speed": 1.0,
             "direction": 30.0,
             "buoyancy": 1.0,
-            "foam": 0.15
+            "foam": 0.25
           }
         ]
       },
