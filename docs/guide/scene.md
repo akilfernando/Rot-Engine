@@ -188,6 +188,27 @@ Save keeps the draft open and reports the conflict. Build resolves the
 latest prefab assets for every included saved scene without changing the
 scene files.
 
+### Put a prefab inside a prefab
+
+In Prefab Mode, drag another prefab from **Assets** into the Hierarchy or
+Scene view, or choose **Place in Scene**. It goes under the prefab's root
+and stays linked, like a door inside a house. When you save the door,
+every house in every scene, in builds and in Lua `host.spawn` shows the
+new door in the same Undo step. Position, rotation, scale, tint and
+material changes you make to the door inside the house are kept.
+
+Inside the open house, the door's **Prefab** section offers **Revert** and
+**Unpack Prefab Instance…**. **Apply** is not available there: open the
+door prefab to change the door. A prefab cannot contain itself, directly
+or through another prefab, and prefabs nest at most eight deep. If an
+inner prefab file is deleted, the outer prefab keeps the door's saved
+objects and the Console says which prefab is missing.
+
+**Save as Prefab** on a selection that contains whole prefab instances
+keeps their links inside the new prefab. A selection whose root belongs
+to an instance is refused: unpack it first (Prefab Variants are not
+available). See `examples/content/nested-prefabs`.
+
 In an approved AI connection, `scene_prefab` with `action: open` accepts a
 prefab `asset_id` or a linked `object_id`. Inspect the active `document`
 with `scene_inspect` and use its current session token and revision for

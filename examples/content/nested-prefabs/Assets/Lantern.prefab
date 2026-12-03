@@ -1,0 +1,111 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "lantern",
+    "objects": [
+      {
+        "id": "lantern",
+        "name": "Lantern",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "post",
+        "name": "Post",
+        "enabled": true,
+        "parent": "lantern",
+        "transform": {
+          "translation": [
+            0.0,
+            0.8,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.12,
+            1.6,
+            0.12
+          ]
+        },
+        "components": [
+          {
+            "id": "post-renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.22,
+              0.2,
+              0.19,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "flame",
+        "name": "Flame",
+        "enabled": true,
+        "parent": "lantern",
+        "transform": {
+          "translation": [
+            0.0,
+            1.7,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.3,
+            0.25,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "flame-renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              0.78,
+              0.3,
+              1.0
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -703,6 +703,7 @@ editor_text! {
     PrefabApply => "Couldn't apply the prefab override.",
     PrefabRevert => "Couldn't revert the prefab override.",
     PrefabRefresh => "Couldn't update linked prefabs.",
+    PrefabApplyInStage => "Apply isn't available in Prefab Mode. Open {name} to change it.",
     PrefabUnavailable => "Prefab source unavailable",
     PrefabSelectRoot => "Select Prefab Root",
     PrefabSelectRootBlocked => "Finish the current edit or transition before selecting the prefab root.",

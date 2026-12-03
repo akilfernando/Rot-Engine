@@ -32,6 +32,7 @@ had none before.
 | `content/joint-motor` | `joint_motor_sample_spins_its_wheel_and_shuttles_its_piston` | |
 | `content/localization` | `localization_sample_switches_its_menu_between_two_languages` | |
 | `content/navigation` | `navigation_sample_patrols_between_its_goals_around_the_walls`; `the_navigation_sample_outlines_as_play_does_after_its_first_path` (`rot-behavior`) | |
+| `content/nested-prefabs` | `nested_prefabs_sample_lantern_edit_reaches_both_stalls` (`rot-editor`) | Play has no scripts; the prefabs resolve in builds through `a_built_scene_contains_the_current_inner_prefab` (`rot-editor`) |
 | `content/net-session` | `two_players_host_join_and_see_each_others_capsule_follow` (127.0.0.1) | Two machines on a LAN: manual |
 | `content/particle-collision` | `collision_sample_keeps_its_sparks_above_the_floor` | |
 | `content/platformer-2d` | `platformer_2d_sample_lands_runs_jumps_onto_a_platform_and_takes_a_coin` | |
