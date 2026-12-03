@@ -86,6 +86,10 @@ struct LocalLight {
 // Instances contain two probe row indices and two weights. A probe row is
 // (cube index, cos(yaw), sin(yaw), intensity).
 @group(2) @binding(10) var<storage, read> reflection_rows: array<vec4<f32>>;
+// The opaque scene's depth, for the blended draws of a frame that read it;
+// elsewhere a one-texel far depth. Multisampled targets declare
+// texture_depth_multisampled_2d here (scene_pipeline.rs) and read sample 0.
+@group(2) @binding(11) var scene_depth_texture: texture_depth_2d;
 struct CsmShadowUniform {
     matrices: array<mat4x4<f32>, 4>,
     split_depths: vec4<f32>,
@@ -476,6 +480,31 @@ fn rot_texture_a(uv: vec2<f32>) -> vec4<f32> {
 fn rot_texture_b(uv: vec2<f32>) -> vec4<f32> {
     return textureSampleGrad(terrain_layer2, base_color_sampler, uv, material_uv_dx, material_uv_dy);
 }
+// Metres from `world` to the opaque surface behind it along the view ray,
+// at least 0; 1,000 when nothing is behind or the depth is not bound.
+fn rot_scene_depth(world: vec3<f32>) -> f32 {
+    let far = 1000.0;
+    let clip = camera.view_projection * vec4<f32>(world, 1.0);
+    if clip.w <= 0.0 {
+        return far;
+    }
+    let ndc = clip.xyz / clip.w;
+    let size = textureDimensions(scene_depth_texture);
+    let pixel = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * vec2<f32>(size);
+    let texel = min(vec2<u32>(max(pixel, vec2<f32>(0.0))), size - vec2<u32>(1u));
+    let depth = textureLoad(scene_depth_texture, texel, 0);
+    if depth >= 1.0 {
+        return far;
+    }
+    let behind_h = cluster_params.inv_projection * vec4<f32>(ndc.xy, depth, 1.0);
+    let behind = behind_h.xyz / behind_h.w;
+    let here = (cluster_params.view * vec4<f32>(world, 1.0)).xyz;
+    // The view looks down -Z: the opaque point is behind when further.
+    if behind.z >= here.z {
+        return 0.0;
+    }
+    return min(distance(behind, here), far);
+}
 // The tangent-space normal, decoded as the built-in Normal map path does.
 fn rot_normal_texture(uv: vec2<f32>) -> vec3<f32> {
     if material_normal_map < 0.5 {
@@ -544,7 +573,10 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     if v.pbr_maps.w >= 0.0 && alpha < v.pbr_maps.w {
         discard;
     }
-    let out_alpha = select(1.0, alpha, v.pbr_maps.w < -1.5);
+    var out_alpha = select(1.0, alpha, v.pbr_maps.w < -1.5);
+    if v.pbr_maps.w < -1.5 {
+        // Material alpha hook
+    }
     var albedo = sampled * v.base_color.rgb;
     if v.terrain_weights.w > 0.5 {
         albedo = terrain_ground(sampled, clamp(v.terrain_weights.xyz, vec3<f32>(0.0), vec3<f32>(1.0)), v.uv, uv_dx, uv_dy) * v.base_color.rgb;

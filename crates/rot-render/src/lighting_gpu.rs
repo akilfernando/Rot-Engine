@@ -339,9 +339,69 @@ pub(crate) fn incoming_direction([x, y, z]: [f32; 3]) -> Vec3 {
     (Quat::from_euler(EulerRot::ZYX, z, y, x) * Vec3::Z).normalize()
 }
 
+/// The lighting group's two layouts, for single-sample and multisampled
+/// targets (they differ only in the scene depth binding), and a one-texel
+/// far depth of each kind for draws that do not see the scene's depth.
+#[derive(Clone)]
+pub(super) struct LightingLayouts {
+    pub layouts: [wgpu::BindGroupLayout; 2],
+    far: [wgpu::TextureView; 2],
+}
+
+impl LightingLayouts {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let far = [1, 4].map(|samples| {
+            let view = device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("far scene depth"),
+                    size: wgpu::Extent3d {
+                        width: 1,
+                        height: 1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: samples,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: super::DEPTH,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default());
+            let mut encoder = device.create_command_encoder(&Default::default());
+            drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("far scene depth clear"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            }));
+            queue.submit([encoder.finish()]);
+            view
+        });
+        Self {
+            layouts: [false, true]
+                .map(|multisampled| LightingGpu::group_layout(device, multisampled)),
+            far,
+        }
+    }
+}
+
 pub(super) struct LightingGpu {
-    pub layout: wgpu::BindGroupLayout,
+    layouts: LightingLayouts,
+    /// Whether `bind` is for a multisampled target.
+    multisampled: bool,
+    /// The group with the far depth, for every draw that does not see the
+    /// scene's depth.
     pub bind: wgpu::BindGroup,
+    /// The group with the scene depth of a split frame, and that depth.
+    scene_depth: Option<(wgpu::TextureView, wgpu::BindGroup)>,
     buffer: wgpu::Buffer,
     current: LightingPacket,
 }
@@ -353,6 +413,7 @@ impl LightingGpu {
         buffer: &wgpu::Buffer,
         ibl: &super::ibl_gpu::IblGpu,
         cluster: &super::cluster_gpu::ClusterGpu,
+        depth: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene lighting, ibl, and clusters"),
@@ -402,11 +463,18 @@ impl LightingGpu {
                     binding: 10,
                     resource: ibl.local.buffer().as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 11,
+                    resource: wgpu::BindingResource::TextureView(depth),
+                },
             ],
         })
     }
 
-    pub fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    /// The group's layout. Binding 11, the scene depth, is the sixteenth
+    /// sampled texture of the scene pipeline's fragment stage: wgpu's
+    /// default limit, which the editor requests, is 16.
+    pub fn group_layout(device: &wgpu::Device, multisampled: bool) -> wgpu::BindGroupLayout {
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("authored lighting, IBL, and clustered lights ABI"),
             entries: &[
@@ -520,6 +588,16 @@ impl LightingGpu {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 11,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled,
+                    },
+                    count: None,
+                },
             ],
         })
     }
@@ -528,22 +606,39 @@ impl LightingGpu {
         device: &wgpu::Device,
         ibl: &super::ibl_gpu::IblGpu,
         cluster: &super::cluster_gpu::ClusterGpu,
-        layout: &wgpu::BindGroupLayout,
+        layouts: &LightingLayouts,
+        samples: u32,
     ) -> Self {
-        let layout = layout.clone();
+        let layouts = layouts.clone();
+        let multisampled = samples > 1;
         let current = LightingPacket::legacy();
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("scene light packet"),
             contents: bytemuck::bytes_of(&current),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let bind = Self::create_bind_group(device, &layout, &buffer, ibl, cluster);
+        let index = usize::from(multisampled);
+        let bind = Self::create_bind_group(
+            device,
+            &layouts.layouts[index],
+            &buffer,
+            ibl,
+            cluster,
+            &layouts.far[index],
+        );
         Self {
-            layout,
+            layouts,
+            multisampled,
             bind,
+            scene_depth: None,
             buffer,
             current,
         }
+    }
+
+    /// The layout `bind` was made with.
+    pub fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layouts.layouts[usize::from(self.multisampled)]
     }
 
     pub fn rebuild_bind(
@@ -552,7 +647,63 @@ impl LightingGpu {
         ibl: &super::ibl_gpu::IblGpu,
         cluster: &super::cluster_gpu::ClusterGpu,
     ) {
-        self.bind = Self::create_bind_group(device, &self.layout, &self.buffer, ibl, cluster);
+        let index = usize::from(self.multisampled);
+        self.bind = Self::create_bind_group(
+            device,
+            &self.layouts.layouts[index],
+            &self.buffer,
+            ibl,
+            cluster,
+            &self.layouts.far[index],
+        );
+        self.scene_depth = None;
+    }
+
+    /// Match the groups to a target of `samples`.
+    pub fn ensure_samples(
+        &mut self,
+        device: &wgpu::Device,
+        ibl: &super::ibl_gpu::IblGpu,
+        cluster: &super::cluster_gpu::ClusterGpu,
+        samples: u32,
+    ) {
+        if self.multisampled != (samples > 1) {
+            self.multisampled = samples > 1;
+            self.rebuild_bind(device, ibl, cluster);
+        }
+    }
+
+    /// The group that shows blended draws `depth`, the scene's depth of
+    /// this frame, made once per depth texture. `depth` must have the
+    /// sample kind of the last `ensure_samples`.
+    pub fn scene_depth_bind(
+        &mut self,
+        device: &wgpu::Device,
+        ibl: &super::ibl_gpu::IblGpu,
+        cluster: &super::cluster_gpu::ClusterGpu,
+        depth: &wgpu::TextureView,
+    ) -> &wgpu::BindGroup {
+        if self
+            .scene_depth
+            .as_ref()
+            .is_none_or(|(known, _)| known != depth)
+        {
+            let bind = Self::create_bind_group(
+                device,
+                &self.layouts.layouts[usize::from(self.multisampled)],
+                &self.buffer,
+                ibl,
+                cluster,
+                depth,
+            );
+            self.scene_depth = Some((depth.clone(), bind));
+        }
+        &self.scene_depth.as_ref().expect("just made").1
+    }
+
+    /// The group made by the last `scene_depth_bind`.
+    pub fn scene_depth_group(&self) -> Option<&wgpu::BindGroup> {
+        self.scene_depth.as_ref().map(|(_, bind)| bind)
     }
 
     /// Includes only an actual queue write; initial legacy payload creation is

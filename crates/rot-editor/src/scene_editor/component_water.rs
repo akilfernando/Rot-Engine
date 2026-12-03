@@ -17,6 +17,20 @@ pub(in crate::scene_editor) fn fields(ui: &mut egui::Ui, value: &mut Water, lega
     }
     color(ui, Text::Color, &mut value.color);
     color(ui, Text::WaterDeepColor, &mut value.deep_color);
+    number(
+        ui,
+        Text::WaterClarity,
+        &mut value.clarity,
+        0.05,
+        Water::MIN_CLARITY..=Water::MAX_CLARITY,
+    );
+    number(
+        ui,
+        Text::WaterShoreFade,
+        &mut value.shore_fade,
+        0.01,
+        0.0..=Water::MAX_SHORE_FADE,
+    );
     number(ui, Text::WaterOpacity, &mut value.opacity, 0.01, 0.0..=1.0);
     number(
         ui,
@@ -219,7 +233,8 @@ mod tests {
             &mut editor,
             "replace",
             "pond-water",
-            json!({"wave_height":0.4, "direction":90.0, "opacity":0.5}),
+            json!({"wave_height":0.4, "direction":90.0, "opacity":0.5,
+                   "clarity":5.0, "shore_fade":0.0}),
         );
         assert_eq!(changed["ok"], true, "{changed}");
         let inspected = editor.ai_command(
@@ -230,8 +245,15 @@ mod tests {
         let component = &inspected["result"]["component"];
         assert_eq!(component["type"], "water", "{inspected}");
         assert_eq!(component["wave_height"].as_f64().unwrap() as f32, 0.4);
+        assert_eq!(component["clarity"].as_f64().unwrap() as f32, 5.0);
+        assert_eq!(component["shore_fade"].as_f64().unwrap() as f32, 0.0);
         let revision = editor.session.revision();
-        for invalid in [json!({"opacity":2.0}), json!({"wave_length":0.0})] {
+        for invalid in [
+            json!({"opacity":2.0}),
+            json!({"wave_length":0.0}),
+            json!({"clarity":0.0}),
+            json!({"shore_fade":20.0}),
+        ] {
             let refused = edit(&mut editor, "replace", "pond-water", invalid);
             assert_eq!(refused["ok"], false, "{refused}");
         }
