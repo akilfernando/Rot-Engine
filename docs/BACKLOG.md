@@ -67,6 +67,7 @@ All former Codex lanes are open to Claude.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-103](briefs/P5B-103.md) | A blank terrain from the Create menu; sculpting on Edit → Undo | in progress — Opus helper, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
