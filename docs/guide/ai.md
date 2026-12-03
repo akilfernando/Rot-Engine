@@ -151,6 +151,15 @@ samples. The `output` node requires `color` and takes optional
 an omitted one keeps the material's own value, and `opacity` applies to
 `alpha_mode` `"blend"` only.
 
+The maths nodes `add`, `subtract`, `multiply`, `divide`, `one_minus` and
+`clamp` take two Floats or two Colors and output the same type; `divide`
+by 0 gives 0. `sine` counts in turns, so `{"type":"sine","value":"time"}`
+makes one full pulse per second from −1 to 1. `power` needs an
+`exponent` above 0, `clamp` needs `min` and `max`, and `smoothstep`
+needs `edge0` and `edge1`, which must differ; reversed edges fade out.
+`world_x`, `world_y` and `world_z` output the surface's world position in
+metres. A refused graph names the node and input to fix.
+
 ## Debug a script with an AI app
 
 Ask the connected app to set a breakpoint in a project Lua asset, start

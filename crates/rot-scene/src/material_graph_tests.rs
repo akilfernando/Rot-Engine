@@ -354,14 +354,13 @@ fn material_graph_sample_texture_checks_channel_types_and_cycles_through_uv_inpu
     let mut graph = scrolling_arrows("color", false);
     graph.nodes.push(node(
         "scaled",
-        MaterialNodeKind::Multiply {
-            a: Some("arrow".into()),
-            b: Some("time".into()),
+        MaterialNodeKind::Fract {
+            value: Some("arrow".into()),
         },
     ));
     let error = graph.emit_wgsl().unwrap_err();
     assert_eq!(error.node.as_deref(), Some("scaled"));
-    assert_eq!(error.port, Some(MaterialPort::A));
+    assert_eq!(error.port, Some(MaterialPort::Value));
     assert!(error.message.contains("needs a Float"), "{error}");
     // A single channel cannot feed the Color output.
     let error = scrolling_arrows("a", false).emit_wgsl().unwrap_err();
@@ -745,4 +744,413 @@ fn material_graph_outputs_round_trip_and_old_graphs_resave_unchanged() {
     let reopened = MaterialSource::read_json(&bytes).unwrap();
     assert_eq!(reopened.material(), &material);
     assert_eq!(reopened.write_json().unwrap(), bytes);
+}
+
+/// A graph whose Output Roughness is the Float node `node`, or with
+/// `colour` whose Output Color is the Color node `node`. The sources are
+/// `u`, `half` (0.5), `tint` and `white`.
+fn maths(nodes: serde_json::Value, colour: bool) -> MaterialGraph {
+    let mut list = vec![
+        json!({"id":"u","position":[0,0],"kind":{"type":"uv_u"}}),
+        json!({"id":"half","position":[0,80],"kind":{"type":"float","value":0.5}}),
+        json!({"id":"tint","position":[0,160],"kind":{"type":"color","value":[0.2,0.6,1.0]}}),
+        json!({"id":"white","position":[0,320],"kind":{"type":"color","value":[1.0,1.0,1.0]}}),
+    ];
+    list.extend(nodes.as_array().unwrap().iter().cloned());
+    list.push(if colour {
+        json!({"id":"out","position":[600,0],"kind":{"type":"output","color":"node"}})
+    } else {
+        json!({"id":"out","position":[600,0],"kind":{"type":"output","color":"white","roughness":"node"}})
+    });
+    serde_json::from_value(json!({ "nodes": list })).unwrap()
+}
+
+/// The `let` lines of the function `graph` emits for `node`, without `let `.
+fn lets(graph: &MaterialGraph, colour: bool) -> Vec<String> {
+    let source = graph.emit_wgsl().unwrap_or_else(|error| panic!("{error}"));
+    function(&source, if colour { "surface" } else { "roughness" })
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("let "))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn one(kind: serde_json::Value) -> serde_json::Value {
+    json!([{"id":"node","position":[200,0],"kind":kind}])
+}
+
+#[test]
+fn material_graph_maths_nodes_emit_their_wgsl() {
+    // (node, colour output, its `let` lines)
+    let cases = [
+        (
+            json!({"type":"subtract","a":"u","b":"half"}),
+            false,
+            vec!["graph_node_2: f32 = graph_node_0 - graph_node_1;"],
+        ),
+        (
+            json!({"type":"subtract","a":"tint","b":"white"}),
+            true,
+            vec!["graph_node_2: vec3<f32> = graph_node_0 - graph_node_1;"],
+        ),
+        (
+            json!({"type":"divide","a":"u","b":"half"}),
+            false,
+            vec!["graph_node_2: f32 = select(graph_node_0 / select(graph_node_1, 1.0, graph_node_1 == 0.0), 0.0, graph_node_1 == 0.0);"],
+        ),
+        (
+            json!({"type":"divide","a":"tint","b":"white"}),
+            true,
+            vec!["graph_node_2: vec3<f32> = select(graph_node_0 / select(graph_node_1, vec3<f32>(1.0), graph_node_1 == vec3<f32>(0.0)), vec3<f32>(0.0), graph_node_1 == vec3<f32>(0.0));"],
+        ),
+        (
+            json!({"type":"one_minus","value":"u"}),
+            false,
+            vec!["graph_node_1: f32 = 1.0 - graph_node_0;"],
+        ),
+        (
+            json!({"type":"one_minus","value":"tint"}),
+            true,
+            vec!["graph_node_1: vec3<f32> = vec3<f32>(1.0) - graph_node_0;"],
+        ),
+        (
+            json!({"type":"sine","value":"u"}),
+            false,
+            vec!["graph_node_1: f32 = sin(graph_node_0 * 6.2831855);"],
+        ),
+        (
+            json!({"type":"power","value":"u","exponent":2.5}),
+            false,
+            vec!["graph_node_1: f32 = pow(max(graph_node_0, 0.0), 2.5);"],
+        ),
+        (
+            json!({"type":"clamp","value":"u","min":-0.25,"max":0.75}),
+            false,
+            vec!["graph_node_1: f32 = clamp(graph_node_0, -0.25, 0.75);"],
+        ),
+        (
+            json!({"type":"clamp","value":"tint","min":0.3,"max":0.7}),
+            true,
+            vec!["graph_node_1: vec3<f32> = clamp(graph_node_0, vec3<f32>(0.3), vec3<f32>(0.7));"],
+        ),
+        (
+            json!({"type":"smoothstep","value":"u","edge0":-0.5,"edge1":1.5}),
+            false,
+            vec![
+                "graph_node_1_t: f32 = clamp((graph_node_0 - (-0.5)) / (2.0), 0.0, 1.0);",
+                "graph_node_1: f32 = graph_node_1_t * graph_node_1_t * (3.0 - 2.0 * graph_node_1_t);",
+            ],
+        ),
+        (
+            json!({"type":"world_x"}),
+            false,
+            vec!["graph_node_0: f32 = world.x;"],
+        ),
+        (
+            json!({"type":"world_y"}),
+            false,
+            vec!["graph_node_0: f32 = world.y;"],
+        ),
+        (
+            json!({"type":"world_z"}),
+            false,
+            vec!["graph_node_0: f32 = world.z;"],
+        ),
+    ];
+    for (kind, colour, expected) in cases {
+        let graph = maths(one(kind.clone()), colour);
+        let lines = lets(&graph, colour);
+        for line in &expected {
+            assert!(
+                lines.iter().any(|known| known == line),
+                "{kind}: {line}\n{lines:#?}"
+            );
+        }
+        OpaqueMaterial::default().set_material_graph(graph).unwrap();
+    }
+}
+
+#[test]
+fn material_graph_generic_maths_takes_one_type_and_refuses_a_mix() {
+    // A generic node takes the type of its first connected input.
+    let graph = maths(one(json!({"type":"subtract","a":"tint","b":"white"})), true);
+    let types = graph.output_types();
+    let node = graph
+        .nodes
+        .iter()
+        .position(|node| node.id == "node")
+        .unwrap();
+    assert_eq!(types[node], Some(MaterialValueType::Color));
+    assert_eq!(
+        graph.port_type(&types, node, MaterialPort::B),
+        MaterialValueType::Color
+    );
+    // Its other input then takes only that type.
+    assert!(graph.accepts(&types, node, MaterialPort::B, MaterialValueType::Color));
+    assert!(!graph.accepts(&types, node, MaterialPort::B, MaterialValueType::Float));
+    // With one input connected, either input takes either type.
+    let alone = maths(one(json!({"type":"subtract","a":"tint"})), true);
+    let types = alone.output_types();
+    assert!(alone.accepts(&types, node, MaterialPort::A, MaterialValueType::Float));
+    assert!(alone.accepts(&types, node, MaterialPort::B, MaterialValueType::Color));
+    assert!(!alone.accepts(&types, node, MaterialPort::B, MaterialValueType::Float));
+    // Unconnected, it is a Float and asks for either type.
+    let open = maths(one(json!({"type":"one_minus"})), false);
+    assert_eq!(open.output_types()[node], Some(MaterialValueType::Float));
+    let error = open.emit_wgsl().unwrap_err();
+    assert_eq!(error.node.as_deref(), Some("node"));
+    assert!(error.message.contains("Float or Color"), "{error}");
+
+    // (node, colour output, refused node, port, message)
+    let refusals = [
+        // A Float and a Color into one generic node.
+        (
+            json!({"type":"divide","a":"u","b":"tint"}),
+            false,
+            "node",
+            MaterialPort::B,
+            "needs a Float; \"tint\" has Color",
+        ),
+        (
+            json!({"type":"add","a":"tint","b":"u"}),
+            true,
+            "node",
+            MaterialPort::B,
+            "needs a Color; \"u\" has Float",
+        ),
+        // A Color result where a Float is wanted.
+        (
+            json!({"type":"clamp","value":"tint","min":0.0,"max":1.0}),
+            false,
+            "out",
+            MaterialPort::Roughness,
+            "needs a Float; \"node\" has Color",
+        ),
+        // Sine, Power and Smoothstep take Floats only.
+        (
+            json!({"type":"sine","value":"tint"}),
+            false,
+            "node",
+            MaterialPort::Value,
+            "needs a Float",
+        ),
+        (
+            json!({"type":"power","value":"tint","exponent":2.0}),
+            false,
+            "node",
+            MaterialPort::Value,
+            "needs a Float",
+        ),
+        (
+            json!({"type":"smoothstep","value":"tint","edge0":0.0,"edge1":1.0}),
+            false,
+            "node",
+            MaterialPort::Value,
+            "needs a Float",
+        ),
+        // World positions are Floats.
+        (
+            json!({"type":"world_y"}),
+            true,
+            "out",
+            MaterialPort::Color,
+            "needs a Color; \"node\" has Float",
+        ),
+        (
+            json!({"type":"sine"}),
+            false,
+            "node",
+            MaterialPort::Value,
+            "Connect a Float input",
+        ),
+    ];
+    for (kind, colour, at, port, message) in refusals {
+        let error = maths(one(kind.clone()), colour).emit_wgsl().unwrap_err();
+        assert_eq!(error.node.as_deref(), Some(at), "{kind}: {error}");
+        assert_eq!(error.port, Some(port), "{kind}: {error}");
+        assert!(error.message.contains(message), "{kind}: {error}");
+    }
+    // Generic nodes in a cycle are refused, not resolved forever.
+    let cycle = maths(
+        json!([
+            {"id":"node","position":[200,0],"kind":{"type":"add","a":"loop","b":"u"}},
+            {"id":"loop","position":[200,80],"kind":{"type":"subtract","a":"node","b":"u"}}
+        ]),
+        false,
+    );
+    assert!(cycle.emit_wgsl().unwrap_err().message.contains("cycle"));
+}
+
+#[test]
+fn material_graph_maths_fields_are_checked_on_load_and_name_the_node() {
+    let refusals = [
+        (
+            json!({"type":"power","value":"u","exponent":0.0}),
+            "Exponent",
+        ),
+        (
+            json!({"type":"power","value":"u","exponent":-1.0}),
+            "Exponent",
+        ),
+        (
+            json!({"type":"clamp","value":"u","min":0.8,"max":0.2}),
+            "Min must not be above Max",
+        ),
+        (
+            json!({"type":"smoothstep","value":"u","edge0":0.5,"edge1":0.5}),
+            "must differ",
+        ),
+        (
+            json!({"type":"smoothstep","value":"u","edge0":-3.0e38,"edge1":3.0e38}),
+            "finite",
+        ),
+    ];
+    for (kind, message) in refusals {
+        let graph = maths(one(kind.clone()), false);
+        let error = graph.emit_wgsl().unwrap_err();
+        assert_eq!(error.node.as_deref(), Some("node"), "{kind}");
+        assert!(error.message.contains(message), "{kind}: {error}");
+        // Loading a material that holds it fails with the node's name.
+        let error = OpaqueMaterial::default()
+            .set_material_graph(graph)
+            .unwrap_err();
+        assert!(error.to_string().starts_with("Node \"node\""), "{error}");
+    }
+    // A saved scene with such a node does not load, and says which node.
+    let mut material = OpaqueMaterial::default();
+    material
+        .set_material_graph(maths(
+            one(json!({"type":"smoothstep","value":"u","edge0":0.0,"edge1":0.5})),
+            false,
+        ))
+        .unwrap();
+    let mut scene =
+        ComponentScene::from_legacy(&Session::new(Scene::empty("graph")).unwrap()).unwrap();
+    scene.materials.insert("m".into(), material);
+    let mut bytes = Vec::new();
+    scene.write_json(&mut bytes).unwrap();
+    let mut scene_json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let edge = scene_json
+        .pointer_mut("/scene/materials/m/material_graph/nodes/4/kind/edge1")
+        .unwrap();
+    *edge = json!(0.0);
+    let Err(error) = ComponentScene::read_json(&serde_json::to_vec(&scene_json).unwrap()[..])
+    else {
+        panic!("a Smoothstep with equal edges loaded");
+    };
+    assert!(
+        error.to_string().contains("Node \"node\"") && error.to_string().contains("must differ"),
+        "{error}"
+    );
+    // Non-finite values are refused too.
+    for kind in [
+        MaterialNodeKind::Power {
+            value: Some("u".into()),
+            exponent: f32::INFINITY,
+        },
+        MaterialNodeKind::Clamp {
+            value: Some("u".into()),
+            min: f32::NAN,
+            max: 1.0,
+        },
+        MaterialNodeKind::Smoothstep {
+            value: Some("u".into()),
+            edge0: 0.0,
+            edge1: f32::NAN,
+        },
+    ] {
+        let mut graph = maths(one(json!({"type":"sine","value":"u"})), false);
+        graph
+            .nodes
+            .iter_mut()
+            .find(|node| node.id == "node")
+            .unwrap()
+            .kind = kind.clone();
+        let error = graph.emit_wgsl().unwrap_err();
+        assert_eq!(error.node.as_deref(), Some("node"), "{kind:?}");
+        assert!(error.message.contains("finite"), "{kind:?}: {error}");
+    }
+    // Reversed edges and equal Clamp bounds are allowed.
+    for kind in [
+        json!({"type":"smoothstep","value":"u","edge0":1.0,"edge1":0.0}),
+        json!({"type":"clamp","value":"u","min":0.5,"max":0.5}),
+    ] {
+        maths(one(kind), false).emit_wgsl().unwrap();
+    }
+    // A parameter cannot shadow a builtin the new nodes call.
+    for name in ["sin", "pow", "max", "clamp", "select"] {
+        let graph = maths(
+            one(json!({"type":"float","value":1.0,"parameter":name})),
+            false,
+        );
+        assert!(
+            graph
+                .emit_wgsl()
+                .unwrap_err()
+                .message
+                .contains("WGSL identifier"),
+            "{name}"
+        );
+    }
+    // The fields are required in a saved file.
+    let missing: Result<MaterialNodeKind, _> =
+        serde_json::from_value(json!({"type":"clamp","value":"u","min":0.0}));
+    assert!(missing.is_err());
+}
+
+#[test]
+fn material_graph_maths_nodes_round_trip_and_old_graphs_resave_unchanged() {
+    // An old graph reads and writes the same bytes.
+    let old = serde_json::to_vec(&stripes()).unwrap();
+    let reread: MaterialGraph = serde_json::from_slice(&old).unwrap();
+    assert_eq!(serde_json::to_vec(&reread).unwrap(), old);
+    let all = maths(
+        json!([
+            {"id":"sub","position":[200,0],"kind":{"type":"subtract","a":"u","b":"half"}},
+            {"id":"div","position":[200,0],"kind":{"type":"divide","a":"sub","b":"half"}},
+            {"id":"inv","position":[200,0],"kind":{"type":"one_minus","value":"div"}},
+            {"id":"wave","position":[200,0],"kind":{"type":"sine","value":"inv"}},
+            {"id":"pow","position":[200,0],"kind":{"type":"power","value":"wave","exponent":2.0}},
+            {"id":"y","position":[200,0],"kind":{"type":"world_y"}},
+            {"id":"x","position":[200,0],"kind":{"type":"world_x"}},
+            {"id":"z","position":[200,0],"kind":{"type":"world_z"}},
+            {"id":"xy","position":[200,0],"kind":{"type":"add","a":"x","b":"y"}},
+            {"id":"xyz","position":[200,0],"kind":{"type":"multiply","a":"xy","b":"z"}},
+            {"id":"band","position":[200,0],"kind":{"type":"smoothstep","value":"xyz","edge0":0.0,"edge1":2.0}},
+            {"id":"mixed","position":[200,0],"kind":{"type":"multiply","a":"band","b":"pow"}},
+            {"id":"node","position":[200,0],"kind":{"type":"clamp","value":"mixed","min":0.0,"max":1.0}}
+        ]),
+        false,
+    );
+    let mut material = OpaqueMaterial::default();
+    material.set_material_graph(all.clone()).unwrap();
+    let bytes = MaterialSource::new(material.clone())
+        .unwrap()
+        .write_json()
+        .unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let nodes = &saved["material"]["material_graph"]["nodes"];
+    assert_eq!(nodes[10]["kind"], json!({"type":"world_x"}));
+    assert_eq!(
+        nodes[14]["kind"],
+        json!({"type":"smoothstep","value":"xyz","edge0":0.0,"edge1":2.0})
+    );
+    let reopened = MaterialSource::read_json(&bytes).unwrap();
+    assert_eq!(reopened.material(), &material);
+    assert_eq!(reopened.write_json().unwrap(), bytes);
+}
+
+#[test]
+fn material_graph_maths_chain_still_reports_the_code_budget_by_name() {
+    let mut nodes = Vec::new();
+    let mut previous = "u".to_owned();
+    for i in 0..(MAX_MATERIAL_GRAPH_NODES - 8) {
+        let id = format!("s{i}");
+        nodes.push(json!({"id":id,"position":[200,0],"kind":{"type":"smoothstep","value":previous,"edge0":0.0,"edge1":1.0}}));
+        previous = id;
+    }
+    nodes.push(json!({"id":"node","position":[200,0],"kind":{"type":"sine","value":previous}}));
+    let error = maths(json!(nodes), false).emit_wgsl().unwrap_err();
+    assert_eq!(error.node, None);
+    assert!(error.message.contains("8 KiB of WGSL"), "{error}");
 }

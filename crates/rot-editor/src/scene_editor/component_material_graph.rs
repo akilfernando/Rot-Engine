@@ -152,26 +152,42 @@ impl Draft {
                 let accept = (search.has_focus() || search.lost_focus())
                     && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 let query = self.search.trim().to_lowercase();
+                let has_output = self
+                    .graph
+                    .nodes
+                    .iter()
+                    .any(|node| matches!(node.kind, MaterialNodeKind::Output { .. }));
                 let mut first = None;
-                for kind in all_kinds() {
-                    let title = kind_name(&kind);
-                    if !title.to_lowercase().contains(&query) {
+                for (group, kinds) in kind_groups() {
+                    let shown: Vec<_> = kinds
+                        .into_iter()
+                        .filter(|kind| {
+                            kind_name(kind).to_lowercase().contains(&query)
+                                && !(has_output && matches!(kind, MaterialNodeKind::Output { .. }))
+                        })
+                        .collect();
+                    if shown.is_empty() {
                         continue;
                     }
-                    if matches!(kind, MaterialNodeKind::Output { .. })
-                        && self
-                            .graph
-                            .nodes
-                            .iter()
-                            .any(|node| matches!(node.kind, MaterialNodeKind::Output { .. }))
-                    {
-                        continue;
+                    if let Some(group) = group {
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(group.plain()).weak())
+                                .selectable(false),
+                        );
+                    } else {
+                        ui.separator();
                     }
-                    if ui_kit::button(ui, title).clicked() {
-                        ui.close();
-                        return Some(kind);
+                    for kind in shown {
+                        let mut button = ui_kit::button(ui, kind_name(&kind));
+                        if matches!(kind, MaterialNodeKind::Sine { .. }) {
+                            button = button.on_hover_text(Text::MaterialGraphSineTip.plain());
+                        }
+                        if button.clicked() {
+                            ui.close();
+                            return Some(kind);
+                        }
+                        first.get_or_insert(kind);
                     }
-                    first.get_or_insert(kind);
                 }
                 if accept && first.is_some() {
                     ui.close();
@@ -233,12 +249,23 @@ impl Draft {
         };
         let mut changed = false;
         ui.push_id(index, |ui| {
-            for &(port, ty) in self.graph.nodes[index].kind.ports() {
-                changed |= self.input_picker(ui, index, port, ty);
+            for &(port, _) in self.graph.nodes[index].kind.ports() {
+                changed |= self.input_picker(ui, index, port);
             }
             let node = &mut self.graph.nodes[index];
             changed |= match &mut node.kind {
                 MaterialNodeKind::Float { value, parameter } => float_fields(ui, value, parameter),
+                MaterialNodeKind::Power { exponent, .. } => {
+                    number_row(ui, Text::MaterialGraphExponent, exponent)
+                }
+                MaterialNodeKind::Clamp { min, max, .. } => {
+                    number_row(ui, Text::MaterialGraphMin, min)
+                        | number_row(ui, Text::MaterialGraphMax, max)
+                }
+                MaterialNodeKind::Smoothstep { edge0, edge1, .. } => {
+                    number_row(ui, Text::MaterialGraphEdge0, edge0)
+                        | number_row(ui, Text::MaterialGraphEdge1, edge1)
+                }
                 MaterialNodeKind::Color { value } => ui_kit::property_row_with_label(
                     ui,
                     Text::MaterialGraphColor.plain(),
@@ -282,13 +309,8 @@ impl Draft {
         }
     }
 
-    fn input_picker(
-        &mut self,
-        ui: &mut egui::Ui,
-        target: usize,
-        port: MaterialPort,
-        ty: MaterialValueType,
-    ) -> bool {
+    fn input_picker(&mut self, ui: &mut egui::Ui, target: usize, port: MaterialPort) -> bool {
+        let types = self.graph.output_types();
         let current = self.graph.nodes[target].kind.input(port);
         let kind = &self.graph.nodes[target].kind;
         let disconnected = match kind {
@@ -301,7 +323,7 @@ impl Draft {
             .and_then(|id| self.graph.nodes.iter().find(|node| node.id == id))
             .map(node_name);
         let mut selection = current;
-        let label = port_label(port, ty, self.blend);
+        let label = self.port_label(&types, target, port);
         picker(
             ui,
             port_name(port),
@@ -314,7 +336,8 @@ impl Draft {
                 }
                 for (index, node) in self.graph.nodes.iter().enumerate() {
                     if index != target
-                        && node.kind.output_type() == Some(ty)
+                        && types[index]
+                            .is_some_and(|ty| self.graph.accepts(&types, target, port, ty))
                         && option(ui, current == Some(node.id.as_str()), node_name(node))
                     {
                         selection = Some(&node.id);
@@ -369,14 +392,15 @@ impl Draft {
             MaterialValueType::Float => colors.axis[2],
             MaterialValueType::Color => colors.success,
         };
-        for node in &self.graph.nodes {
-            for (row, &(port, ty)) in node.kind.ports().iter().enumerate() {
+        let types = self.graph.output_types();
+        for (index, node) in self.graph.nodes.iter().enumerate() {
+            for (row, &(port, _)) in node.kind.ports().iter().enumerate() {
                 if let Some(&source) = node.kind.input(port).and_then(|id| indexes.get(id)) {
                     wire(
                         &painter,
                         view.output(&self.graph.nodes[source]),
                         view.input(node, row),
-                        port_color(ty),
+                        port_color(self.graph.port_type(&types, index, port)),
                     );
                 }
             }
@@ -408,24 +432,25 @@ impl Draft {
                 font(13.0),
                 colors.text,
             );
-            for (row, &(port, ty)) in node.kind.ports().iter().enumerate() {
+            for (row, &(port, _)) in node.kind.ports().iter().enumerate() {
                 let pos = view.input(node, row);
+                let ty = self.graph.port_type(&types, index, port);
                 painter.circle_filled(pos, (SPACE_XS * self.zoom).max(2.0), port_color(ty));
                 painter.text(
                     pos + view.scaled(SPACE_S, 0.0),
                     egui::Align2::LEFT_CENTER,
-                    port_label(port, ty, self.blend),
+                    self.port_label(&types, index, port),
                     font(12.0),
                     colors.secondary,
                 );
             }
-            if let Some(ty) = node.kind.output_type() {
+            if let Some(ty) = types[index] {
                 let pos = view.output(node);
                 painter.circle_filled(pos, (SPACE_XS * self.zoom).max(2.0), port_color(ty));
                 painter.text(
                     pos - view.scaled(SPACE_S, 0.0),
                     egui::Align2::RIGHT_CENTER,
-                    type_name(ty),
+                    self.type_detail(index, ty),
                     font(12.0),
                     colors.secondary,
                 );
@@ -436,7 +461,7 @@ impl Draft {
             ui.input(|input| input.pointer.interact_pos()),
         ) {
             let node = &self.graph.nodes[*source];
-            if let Some(ty) = node.kind.output_type() {
+            if let Some(ty) = types[*source] {
                 wire(&painter, view.output(node), pointer, port_color(ty));
             }
         }
@@ -524,15 +549,18 @@ impl Draft {
     fn drop_wire(&mut self, rect: Rect, pointer: Pos2, source: usize) {
         let view = self.view(rect);
         let nodes = &self.graph.nodes;
-        let ty = nodes[source].kind.output_type();
+        let types = self.graph.output_types();
+        let Some(ty) = types[source] else {
+            return;
+        };
         let destination = nodes.iter().enumerate().rev().find_map(|(index, node)| {
             node.kind
                 .ports()
                 .iter()
                 .enumerate()
-                .find(|(row, (_, input))| {
+                .find(|(row, (port, _))| {
                     index != source
-                        && Some(*input) == ty
+                        && self.graph.accepts(&types, index, *port, ty)
                         && view.near(pointer, view.input(node, *row))
                 })
                 .map(|(_, (port, _))| (index, *port))
@@ -720,43 +748,82 @@ fn sample_fields(
     changed
 }
 
-fn all_kinds() -> [MaterialNodeKind; 13] {
+/// The Add Node menu: each group's heading and new nodes, Output last
+/// under a separator.
+fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 4] {
     use MaterialNodeKind::*;
     [
-        UvU,
-        UvV,
-        Time,
-        Float {
-            value: 0.5,
-            parameter: None,
-        },
-        Color { value: [1.0; 3] },
-        BaseColor,
-        Add { a: None, b: None },
-        Multiply { a: None, b: None },
-        Fract { value: None },
-        Step {
-            edge: None,
-            value: None,
-        },
-        Mix {
-            a: None,
-            b: None,
-            weight: None,
-        },
-        SampleTexture {
-            slot: MaterialTextureSlot::A,
-            channel: MaterialTextureChannel::Color,
-            u: None,
-            v: None,
-        },
-        Output {
-            color: None,
-            emission: None,
-            roughness: None,
-            metallic: None,
-            opacity: None,
-        },
+        (
+            Some(Text::MaterialGraphSources),
+            vec![
+                UvU,
+                UvV,
+                WorldX,
+                WorldY,
+                WorldZ,
+                Time,
+                Float {
+                    value: 0.5,
+                    parameter: None,
+                },
+                Color { value: [1.0; 3] },
+                BaseColor,
+            ],
+        ),
+        (
+            Some(Text::MaterialGraphMaths),
+            vec![
+                Add { a: None, b: None },
+                Subtract { a: None, b: None },
+                Multiply { a: None, b: None },
+                Divide { a: None, b: None },
+                OneMinus { value: None },
+                Fract { value: None },
+                Sine { value: None },
+                Power {
+                    value: None,
+                    exponent: 2.0,
+                },
+                Clamp {
+                    value: None,
+                    min: 0.0,
+                    max: 1.0,
+                },
+                Step {
+                    edge: None,
+                    value: None,
+                },
+                Smoothstep {
+                    value: None,
+                    edge0: 0.0,
+                    edge1: 1.0,
+                },
+                Mix {
+                    a: None,
+                    b: None,
+                    weight: None,
+                },
+            ],
+        ),
+        (
+            Some(Text::MaterialGraphTexture),
+            vec![SampleTexture {
+                slot: MaterialTextureSlot::A,
+                channel: MaterialTextureChannel::Color,
+                u: None,
+                v: None,
+            }],
+        ),
+        (
+            None,
+            vec![Output {
+                color: None,
+                emission: None,
+                roughness: None,
+                metallic: None,
+                opacity: None,
+            }],
+        ),
     ]
 }
 
@@ -779,6 +846,16 @@ fn kind_name(kind: &MaterialNodeKind) -> &'static str {
         Fract { .. } => Text::MaterialGraphFract,
         Step { .. } => Text::MaterialGraphStep,
         Mix { .. } => Text::MaterialGraphMix,
+        Subtract { .. } => Text::MaterialGraphSubtract,
+        Divide { .. } => Text::MaterialGraphDivide,
+        OneMinus { .. } => Text::MaterialGraphOneMinus,
+        Sine { .. } => Text::MaterialGraphSine,
+        Power { .. } => Text::MaterialGraphPower,
+        Clamp { .. } => Text::MaterialGraphClamp,
+        Smoothstep { .. } => Text::MaterialGraphSmoothstep,
+        WorldX => Text::MaterialGraphWorldX,
+        WorldY => Text::MaterialGraphWorldY,
+        WorldZ => Text::MaterialGraphWorldZ,
         Output { .. } => Text::MaterialGraphOutput,
     }
     .plain()
@@ -810,15 +887,46 @@ fn port_name(port: MaterialPort) -> &'static str {
     .plain()
 }
 
-/// A port's name and type, or for Opacity on a material that is not Blend,
-/// that it has no effect there.
-fn port_label(port: MaterialPort, ty: MaterialValueType, blend: bool) -> String {
-    let detail = if port == MaterialPort::Opacity && !blend {
-        Text::MaterialGraphBlendOnly.plain()
-    } else {
-        type_name(ty)
-    };
-    format!("{} · {detail}", port_name(port))
+impl Draft {
+    /// The name of type `ty` on node `index`, or for a generic node with
+    /// nothing connected, that it takes either type.
+    fn type_detail(&self, index: usize, ty: MaterialValueType) -> &'static str {
+        let kind = &self.graph.nodes[index].kind;
+        let open = kind
+            .ports()
+            .iter()
+            .all(|&(port, _)| kind.input(port).is_none());
+        if kind.is_generic() && open {
+            Text::MaterialGraphAnyType.plain()
+        } else {
+            type_name(ty)
+        }
+    }
+
+    /// A port's name and type, or for Opacity on a material that is not
+    /// Blend, that it has no effect there.
+    fn port_label(
+        &self,
+        types: &[Option<MaterialValueType>],
+        index: usize,
+        port: MaterialPort,
+    ) -> String {
+        let detail = if port == MaterialPort::Opacity && !self.blend {
+            Text::MaterialGraphBlendOnly.plain()
+        } else {
+            self.type_detail(index, self.graph.port_type(types, index, port))
+        };
+        format!("{} · {detail}", port_name(port))
+    }
+}
+
+/// One number row of a node's settings.
+fn number_row(ui: &mut egui::Ui, text: Text, value: &mut f32) -> bool {
+    ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+        component_field::number(ui, value, text, 0.05, -f32::MAX..=f32::MAX)
+            .labelled_by(label)
+            .changed()
+    })
 }
 
 #[cfg(test)]
@@ -851,5 +959,41 @@ mod tests {
         );
         assert_eq!(draft.selected, Some(1));
         assert!(draft.graph.emit_wgsl().is_ok());
+    }
+
+    #[test]
+    fn material_graph_generic_node_takes_the_type_of_its_first_wire() {
+        let mut draft = Draft::new(MaterialGraph::default());
+        draft.add_node(MaterialNodeKind::Subtract { a: None, b: None });
+        draft.add_node(MaterialNodeKind::Color {
+            value: [1.0, 0.3, 0.0],
+        });
+        draft.add_node(MaterialNodeKind::Float {
+            value: 0.5,
+            parameter: None,
+        });
+        let label = |draft: &Draft, port| draft.port_label(&draft.graph.output_types(), 2, port);
+        assert_eq!(label(&draft, MaterialPort::A), "A · Float or Color");
+        let rect = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 600.0));
+        let view = draft.view(rect);
+        let [a, b] = [0, 1].map(|row| view.input(&draft.graph.nodes[2], row));
+        // A Color on A makes the node a Color; a Float then cannot join it.
+        draft.drop_wire(rect, a, 3);
+        assert_eq!(
+            draft.graph.nodes[2].kind.input(MaterialPort::A),
+            Some("node-2")
+        );
+        assert_eq!(label(&draft, MaterialPort::B), "B · Color");
+        draft.drop_wire(rect, b, 4);
+        assert_eq!(draft.graph.nodes[2].kind.input(MaterialPort::B), None);
+        draft.drop_wire(rect, b, 3);
+        assert_eq!(
+            draft.graph.nodes[2].kind.input(MaterialPort::B),
+            Some("node-2")
+        );
+        assert_eq!(
+            draft.graph.output_types()[2],
+            Some(MaterialValueType::Color)
+        );
     }
 }
