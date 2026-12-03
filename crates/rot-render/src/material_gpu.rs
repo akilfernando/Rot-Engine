@@ -31,9 +31,10 @@ pub(super) struct BindingKey<Id = String> {
     /// functions use different pipelines, so they never share a group.
     pub surface: Option<Id>,
     /// The surface function's parameter values by bit pattern, four lanes
-    /// per parameter; all zero without parameters. A new value is a new
-    /// binding, never a new pipeline.
-    pub parameters: [u32; 16],
+    /// per parameter, then terrain layers 1 to 3's tiling multipliers with
+    /// zero for 1; all zero by default. A new value is a new binding, never
+    /// a new pipeline.
+    pub parameters: [u32; PARAMETER_WORDS],
 }
 
 impl BindingKey<&str> {
@@ -261,14 +262,25 @@ impl GpuTexture {
     }
 }
 
-/// A surface function's parameter block: four `vec4<f32>` lanes.
-const PARAMETER_BYTES: u64 = 64;
+/// Binding 10: a surface function's four `vec4<f32>` parameters, then one
+/// `vec4<f32>` of terrain layer tiling multipliers.
+const PARAMETER_BYTES: u64 = 80;
+pub(super) const PARAMETER_WORDS: usize = PARAMETER_BYTES as usize / 4;
+/// Where the terrain layer tiling multipliers start in the block.
+pub(super) const LAYER_TILING_WORD: usize = 16;
 
-fn parameter_buffer(device: &wgpu::Device, bits: &[u32; 16]) -> wgpu::Buffer {
+fn parameter_buffer(device: &wgpu::Device, bits: &[u32; PARAMETER_WORDS]) -> wgpu::Buffer {
     use wgpu::util::DeviceExt;
+    // A key stores zero for a multiplier of 1, so default keys stay zero.
+    let mut contents = *bits;
+    for word in &mut contents[LAYER_TILING_WORD..] {
+        if *word == 0 {
+            *word = 1.0_f32.to_bits();
+        }
+    }
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("material shader parameters"),
-        contents: bytemuck::cast_slice(bits),
+        contents: bytemuck::cast_slice(&contents),
         usage: wgpu::BufferUsages::UNIFORM,
     })
 }
@@ -441,7 +453,7 @@ impl MaterialGpu {
         );
         let occlusion_white =
             GpuTexture::solid(device, queue, rot_assets::TextureRole::Occlusion, vec![255]);
-        let no_parameters = parameter_buffer(device, &[0; 16]);
+        let no_parameters = parameter_buffer(device, &[0; PARAMETER_WORDS]);
         let missing_bind = Self::binding(
             device,
             &layout,
@@ -762,7 +774,7 @@ impl MaterialGpu {
             &self.occlusion_white,
         );
         // The group holds the buffer; a material without parameters shares one.
-        let parameters = if key.parameters == [0; 16] {
+        let parameters = if key.parameters == [0; PARAMETER_WORDS] {
             self.no_parameters.clone()
         } else {
             parameter_buffer(device, &key.parameters)
