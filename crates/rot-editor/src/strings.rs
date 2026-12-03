@@ -1424,7 +1424,7 @@ editor_text! {
     MaterialShaderTextureA => "Texture A",
     MaterialShaderTextureB => "Texture B",
     MaterialLinearData => "Linear data",
-    MaterialLinearDataTip => "For data such as noise, masks or flow maps: read as stored, without the sRGB curve. Lists textures imported as Linear Data.",
+    MaterialLinearDataTip => "Noise, masks, flow maps: read without the sRGB curve.",
     MaterialTerrainLayer1 => "Layer 1",
     MaterialTerrainLayer2 => "Layer 2",
     MaterialTerrainLayer3 => "Layer 3",
