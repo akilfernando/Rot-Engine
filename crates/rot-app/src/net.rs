@@ -10,10 +10,16 @@
 //! it relays a client's spawn only when the ID carries that client's peer
 //! number and the prefab is one the scene can spawn, sends the table to a
 //! game that joins, and removes a leaving peer's objects.
+//!
+//! It knows who controls each object, so it relays a client's poses and
+//! shared values only for objects that client controls. It keeps the
+//! session's shared values and sends them to a game that joins after the
+//! spawned objects.
 use rot_behavior::net::{
-    check_name, check_object_id, check_payload, check_spawn, check_sync, NetCommand, NetEvent,
-    NetStatus, SyncPose, MAX_EVENTS_PER_TICK, MAX_PEERS, MAX_SPAWNED, MAX_SPAWN_EVENTS_PER_TICK,
-    MAX_SYNC_EVENTS_PER_TICK, MAX_TRACKED_SPAWNED,
+    check_name, check_net_value, check_object_id, check_payload, check_spawn, check_sync,
+    check_value_key, parse_net_object_id, NetCommand, NetEvent, NetStatus, SyncPose,
+    MAX_EVENTS_PER_TICK, MAX_PEERS, MAX_SPAWNED, MAX_SPAWN_EVENTS_PER_TICK,
+    MAX_SYNC_EVENTS_PER_TICK, MAX_TRACKED_SPAWNED, MAX_VALUES_PER_OBJECT,
 };
 use rot_scene::Transform;
 use serde::{Deserialize, Serialize};
@@ -25,8 +31,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// 2 added Net Sync's `Sync` and `Owner` frames; 3 added `Spawn` and
-/// `Despawn`.
-const PROTOCOL: u32 = 3;
+/// `Despawn`; 4 added `Value`.
+const PROTOCOL: u32 = 4;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 /// Bytes read from one connection in one poll.
 const MAX_READ_PER_POLL: usize = 4 * (MAX_FRAME_BYTES + 4);
@@ -84,6 +90,16 @@ enum Wire {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<u32>,
         object: String,
+    },
+    /// A shared value on object `id`, set by its controller or the host;
+    /// `null` data removes it. A client leaves `from` out.
+    Value {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        id: String,
+        key: String,
+        #[serde(default)]
+        data: Json,
     },
 }
 
@@ -251,15 +267,113 @@ struct Hosting {
     next_id: u32,
     /// Live spawned objects by ID, at most [`MAX_TRACKED_SPAWNED`].
     spawned: BTreeMap<String, Spawned>,
+    /// Scene objects the host handed to another peer; the host controls
+    /// every other object that is not spawned.
+    owners: BTreeMap<String, u32>,
+    /// The controller before an object's last handoff. Its frames already
+    /// on the wire are ignored rather than taken as forged.
+    handed_from: BTreeMap<String, u32>,
+    /// Shared values by object and key, with the peer that set each.
+    values: BTreeMap<String, BTreeMap<String, (Json, u32)>>,
+}
+
+/// What a peer's frame about an object amounts to.
+#[derive(PartialEq)]
+enum Claim {
+    /// The peer controls the object.
+    Controls,
+    /// Sent before control moved on or the object went: ignored.
+    Stale,
+    /// The peer never controlled it: dropped.
+    Forged,
 }
 
 impl Hosting {
+    fn new(listener: TcpListener) -> Self {
+        Self {
+            listener,
+            peers: Vec::new(),
+            next_id: HOST_ID + 1,
+            spawned: BTreeMap::new(),
+            owners: BTreeMap::new(),
+            handed_from: BTreeMap::new(),
+            values: BTreeMap::new(),
+        }
+    }
+
     fn conn(&mut self, id: u32) -> Option<&mut Conn> {
         self.peers
             .iter_mut()
             .find(|peer| peer.id == id)
             .map(|peer| &mut peer.conn)
     }
+
+    /// The peer that moves `object` and may set its values.
+    fn controller(&self, object: &str) -> u32 {
+        match self.spawned.get(object) {
+            Some(spawned) => spawned.controller,
+            None => self.owners.get(object).copied().unwrap_or(HOST_ID),
+        }
+    }
+
+    fn claim(&self, from: u32, object: &str) -> Claim {
+        if self.controller(object) == from {
+            Claim::Controls
+        } else if self.handed_from.get(object) == Some(&from)
+            || (parse_net_object_id(object).is_some() && !self.spawned.contains_key(object))
+        {
+            Claim::Stale
+        } else {
+            Claim::Forged
+        }
+    }
+
+    /// Hands `object` to `peer`, remembering who had it.
+    fn hand(&mut self, object: &str, peer: u32) {
+        let before = match self.spawned.get_mut(object) {
+            Some(spawned) => std::mem::replace(&mut spawned.controller, peer),
+            None if peer == HOST_ID => self.owners.remove(object).unwrap_or(HOST_ID),
+            None => self
+                .owners
+                .insert(object.to_owned(), peer)
+                .unwrap_or(HOST_ID),
+        };
+        if before != peer {
+            self.handed_from.insert(object.to_owned(), before);
+        }
+    }
+
+    /// Sets or removes a value; false past the keys an object may hold.
+    fn store_value(&mut self, object: &str, key: &str, data: &Json, from: u32) -> bool {
+        if data.is_null() {
+            if let Some(keys) = self.values.get_mut(object) {
+                keys.remove(key);
+                if keys.is_empty() {
+                    self.values.remove(object);
+                }
+            }
+            return true;
+        }
+        let keys = self.values.entry(object.to_owned()).or_default();
+        if keys.len() >= MAX_VALUES_PER_OBJECT && !keys.contains_key(key) {
+            return false;
+        }
+        keys.insert(key.to_owned(), (data.clone(), from));
+        true
+    }
+
+    /// A removed spawned object takes its values with it.
+    fn forget(&mut self, object: &str) {
+        self.values.remove(object);
+        self.handed_from.remove(object);
+    }
+}
+
+/// A shared value from a peer, checked as a script's would be.
+fn checked_value(id: &str, key: &str, data: &Json) -> Result<(), Closed> {
+    check_object_id(id).map_err(|_| Closed::Bad)?;
+    check_value_key(key).map_err(|_| Closed::Bad)?;
+    check_net_value(data).map_err(|_| Closed::Bad)
 }
 
 struct Joined {
@@ -375,6 +489,7 @@ impl NetDriver {
                     pose,
                 } => self.spawn(object, asset, pose),
                 NetCommand::Despawn { object } => self.despawn(object),
+                NetCommand::Value { object, key, value } => self.value(object, key, value),
                 NetCommand::Prefabs(assets) => self.prefabs = assets,
             }
         }
@@ -429,12 +544,7 @@ impl NetDriver {
         });
         match listener {
             Ok(listener) => {
-                self.role = Role::Host(Hosting {
-                    listener,
-                    peers: Vec::new(),
-                    next_id: HOST_ID + 1,
-                    spawned: BTreeMap::new(),
-                });
+                self.role = Role::Host(Hosting::new(listener));
                 self.status(NetStatus::Hosting, Some(HOST_ID), None);
             }
             Err(error) => {
@@ -530,10 +640,32 @@ impl NetDriver {
     /// Only a host hands out objects.
     fn owner(&mut self, object: String, peer: u32) {
         if let Role::Host(host) = &mut self.role {
-            if let Some(spawned) = host.spawned.get_mut(&object) {
-                spawned.controller = peer;
-            }
+            host.hand(&object, peer);
             broadcast(host, &mut self.events, &Wire::Owner { object, peer }, None);
+        }
+    }
+
+    /// This game's value, which the engine has already checked.
+    fn value(&mut self, id: String, key: String, data: Json) {
+        match &mut self.role {
+            Role::Offline => {}
+            Role::Client(_) => self.send_to_host(&Wire::Value {
+                from: None,
+                id,
+                key,
+                data,
+            }),
+            Role::Host(host) => {
+                if host.store_value(&id, &key, &data, HOST_ID) {
+                    let wire = Wire::Value {
+                        from: Some(HOST_ID),
+                        id,
+                        key,
+                        data,
+                    };
+                    broadcast(host, &mut self.events, &wire, None);
+                }
+            }
         }
     }
 
@@ -569,6 +701,7 @@ impl NetDriver {
             Role::Client(_) => self.send_to_host(&Wire::Despawn { from: None, object }),
             Role::Host(host) => {
                 if host.spawned.remove(&object).is_some() {
+                    host.forget(&object);
                     let wire = Wire::Despawn {
                         from: Some(HOST_ID),
                         object,
@@ -616,9 +749,9 @@ impl NetDriver {
             };
             let id = host.next_id;
             host.next_id += 1;
-            // Welcome, the peers, every spawned object, then the spawned
-            // objects whose controller changed; the engine sends the
-            // scene's owners and poses on its next tick.
+            // Welcome, the peers, every spawned object, the spawned objects
+            // whose controller changed, then every shared value; the engine
+            // sends the scene's owners and poses on its next tick.
             let mut greeting = Vec::new();
             let spawns = host.spawned.iter().map(|(object, spawned)| {
                 spawn_wire(
@@ -636,11 +769,20 @@ impl NetDriver {
                     object: object.clone(),
                     peer: spawned.controller,
                 });
+            let values = host.values.iter().flat_map(|(object, keys)| {
+                keys.iter().map(|(key, (data, from))| Wire::Value {
+                    from: Some(*from),
+                    id: object.clone(),
+                    key: key.clone(),
+                    data: data.clone(),
+                })
+            });
             for wire in std::iter::once(Wire::Welcome { v: PROTOCOL, id })
                 .chain(std::iter::once(Wire::Joined { peer: HOST_ID }))
                 .chain(host.peers.iter().map(|peer| Wire::Joined { peer: peer.id }))
                 .chain(spawns)
                 .chain(handed)
+                .chain(values)
             {
                 greeting.extend(frame(&wire).expect("small frame"));
             }
@@ -676,10 +818,14 @@ impl NetDriver {
             };
             let (to, name, data) = match wire {
                 Wire::Msg { to, name, data, .. } => (to, name, data),
-                // A client's poses reach the host and every other peer; the
-                // receivers keep only those from the owner they know.
+                // A client's poses of objects it controls reach the host and
+                // every other peer; the rest are ignored.
                 Wire::Sync { tick, objects, .. } => {
-                    let objects = sync_poses(objects)?;
+                    let mut objects = sync_poses(objects)?;
+                    objects.retain(|pose| host.claim(from, &pose.object) == Claim::Controls);
+                    if objects.is_empty() {
+                        continue;
+                    }
                     let wire = sync_wire(Some(from), tick, &objects);
                     self.events.push(NetEvent::Sync {
                         from,
@@ -734,6 +880,7 @@ impl NetDriver {
                         .is_some_and(|spawned| spawned.controller == from)
                     {
                         host.spawned.remove(&object);
+                        host.forget(&object);
                         let wire = Wire::Despawn {
                             from: Some(from),
                             object: object.clone(),
@@ -741,6 +888,33 @@ impl NetDriver {
                         self.events.push(NetEvent::Despawn { from, object });
                         broadcast(host, &mut self.events, &wire, Some((from, None)));
                     }
+                    continue;
+                }
+                // Only the controller sets values. A value sent before its
+                // object moved on or went is ignored; any other is forged.
+                Wire::Value { id, key, data, .. } => {
+                    checked_value(&id, &key, &data)?;
+                    match host.claim(from, &id) {
+                        Claim::Controls => {}
+                        Claim::Stale => continue,
+                        Claim::Forged => return Err(Closed::Bad),
+                    }
+                    if !host.store_value(&id, &key, &data, from) {
+                        return Err(Closed::Bad);
+                    }
+                    let wire = Wire::Value {
+                        from: Some(from),
+                        id: id.clone(),
+                        key: key.clone(),
+                        data: data.clone(),
+                    };
+                    self.events.push(NetEvent::Value {
+                        from,
+                        object: id,
+                        key,
+                        value: data,
+                    });
+                    broadcast(host, &mut self.events, &wire, Some((from, None)));
                     continue;
                 }
                 // Clients never change ownership.
@@ -844,6 +1018,23 @@ impl NetDriver {
                         object,
                     },
                 ) if from > 0 => NetEvent::Despawn { from, object },
+                (
+                    Some(own),
+                    Wire::Value {
+                        from: Some(from),
+                        id,
+                        key,
+                        data,
+                    },
+                ) if from != own && from > 0 => {
+                    checked_value(&id, &key, &data)?;
+                    NetEvent::Value {
+                        from,
+                        object: id,
+                        key,
+                        value: data,
+                    }
+                }
                 _ => return Err(Closed::Bad),
             };
             self.events.push(event);
@@ -893,6 +1084,9 @@ fn drop_peer(host: &mut Hosting, events: &mut Events, id: u32) {
     host.peers.remove(index);
     events.push(NetEvent::PeerLeft(id));
     broadcast(host, events, &Wire::Left { peer: id }, None);
+    // Its scene objects return to the host, keeping their values.
+    host.owners.retain(|_, peer| *peer != id);
+    host.handed_from.retain(|_, peer| *peer != id);
     let objects: Vec<String> = host
         .spawned
         .iter()
@@ -901,6 +1095,7 @@ fn drop_peer(host: &mut Hosting, events: &mut Events, id: u32) {
         .collect();
     for object in objects {
         host.spawned.remove(&object);
+        host.forget(&object);
         let wire = Wire::Despawn {
             from: Some(HOST_ID),
             object: object.clone(),

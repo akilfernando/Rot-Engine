@@ -139,13 +139,26 @@ fn capsules(runtime: &rot_app::Runtime<PlayerApp>) -> (f32, Vec<f32>) {
     (own.unwrap_or(f32::NAN), remote)
 }
 
-fn status(runtime: &rot_app::Runtime<PlayerApp>) -> String {
+fn ui_text(runtime: &rot_app::Runtime<PlayerApp>, id: &str) -> String {
     let ui = game(runtime).draw_frame().ui().unwrap();
-    let text = ui
-        .overrides
-        .get("status-text")
-        .and_then(|e| e.text.as_deref());
+    let text = ui.overrides.get(id).and_then(|e| e.text.as_deref());
     text.unwrap_or_default().to_owned()
+}
+
+fn status(runtime: &rot_app::Runtime<PlayerApp>) -> String {
+    ui_text(runtime, "status-text")
+}
+
+fn scores(runtime: &rot_app::Runtime<PlayerApp>) -> String {
+    ui_text(runtime, "scores-text")
+}
+
+fn walk_z(move_z: f64) -> ActionFrame {
+    let mut frame = frame(None, 0.0);
+    frame
+        .0
+        .insert("move_z".into(), ActionValue::Axis1d { value: move_z });
+    frame
 }
 
 type Player = rot_app::Runtime<PlayerApp>;
@@ -293,6 +306,48 @@ fn two_players_host_join_and_see_each_others_capsule_follow() {
         |_| (frame(None, 0.0), frame(None, 0.0)),
         |a, b| z(a).is_none() && z(b).is_none(),
     );
+    assert_eq!(scores(&a), "Capsule 1: 0    Capsule 2: 0");
+
+    // B rolls another and chases it: catching it raises the score on B's
+    // capsule, a shared value both games show.
+    let scored = "Capsule 1: 0    Capsule 2: 1";
+    run(
+        &mut a,
+        &mut b,
+        |tick| {
+            let mut chase = walk_z(-1.0);
+            if tick == 0 {
+                chase = frame(Some("ball"), 0.0);
+                chase
+                    .0
+                    .insert("move_z".into(), ActionValue::Axis1d { value: -1.0 });
+            }
+            (frame(None, 0.0), chase)
+        },
+        |a, b| scores(a) == scored && scores(b) == scored,
+    );
+    assert!(z(&b).is_none(), "the caught ball is gone");
+
+    // C joins later and sees the same score.
+    let mut c = player(&scene, &assets, true);
+    let both = "Capsule 1: 0    Capsule 2: 1    Capsule 3: 0";
+    let deadline = Instant::now() + std::time::Duration::from_secs(20);
+    let mut tick = 0;
+    while !(scores(&a) == both && scores(&b) == both && scores(&c) == both) {
+        assert!(
+            Instant::now() < deadline,
+            "{} / {} / {}",
+            scores(&a),
+            scores(&b),
+            scores(&c)
+        );
+        step(&mut a, frame(None, 0.0));
+        step(&mut b, frame(None, 0.0));
+        step(&mut c, frame((tick == 0).then_some("join"), 0.0));
+        tick += 1;
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    drop(c);
 
     // When B's game ends, its capsule returns to A, which hides it.
     drop(b);

@@ -5081,6 +5081,13 @@ impl Engine {
             runtime.scene_flow.net.consume(view);
         }
         runtime.scene_flow.commit(scene_writes);
+        if topology_changed {
+            let net_sync = &world_mut.net_sync;
+            runtime
+                .scene_flow
+                .net
+                .retain_values(|object| net_sync.contains(object));
+        }
         if net_active && advance {
             let joined = staged_net_sync.as_ref().is_some_and(|writes| writes.joined);
             if let Some(writes) = staged_net_sync {

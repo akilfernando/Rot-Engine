@@ -10,9 +10,15 @@
 -- every game with the same ID; this game controls it, so it rolls it and
 -- its Net Sync sends where it is. After a few seconds this game destroys
 -- it, and it goes from every game.
+--
+-- Catch your own ball before it is gone to score. The score is a shared
+-- value on your capsule: the game that controls the capsule sets it, and
+-- every game, including one that joins later, shows the same scores.
 local CAPSULES = 4
 local BALL_SPEED = 3.0
 local BALL_SECONDS = 3.0
+-- How close, across the floor, a capsule must come to catch a ball.
+local CATCH = 0.8
 local capsules = {} -- capsule number -> object
 local shown = {} -- capsule number -> whether its mesh is on
 local given = {} -- capsule number -> the peer the host gave it to
@@ -53,15 +59,29 @@ local function mine(host)
     end
 end
 
+local function caught(capsule, ball)
+    if not capsule then
+        return false
+    end
+    local a = capsule.transform.translation
+    local dx, dz = a[1] - ball[1], a[3] - ball[3]
+    return dx * dx + dz * dz < CATCH * CATCH
+end
+
 -- Rolls this game's balls away from the camera and destroys each one when
--- its time is up. A ball the session took away has no pose left.
-local function roll(host, dt)
+-- its time is up, or when its capsule catches it and scores. A ball the
+-- session took away has no pose left.
+local function roll(host, dt, capsule)
     local kept = {}
     for _, ball in ipairs(balls) do
         local pose = ball.object.transform
         if pose then
             ball.age = ball.age + dt
-            if ball.age >= BALL_SECONDS then
+            if caught(capsule, pose.translation) then
+                local score = host.net.value(capsule, "score") or 0
+                host.net.set_value(capsule, "score", score + 1)
+                host.destroy(ball.object)
+            elseif ball.age >= BALL_SECONDS then
                 host.destroy(ball.object)
             else
                 pose.translation[3] = pose.translation[3] - BALL_SPEED * dt
@@ -146,16 +166,22 @@ return {
                 balls[#balls + 1] = {object = host.net.spawn(props.ball, start), age = 0}
             end
         end
-        roll(host, dt)
+        roll(host, dt, capsule)
 
+        local scores = {}
         for number = 1, CAPSULES do
             local show = in_play(host, number)
             if show ~= shown[number] then
                 shown[number] = show
                 capsules[number]:component("MeshRenderer"):set_enabled(show)
             end
+            if show then
+                local score = host.net.value(capsules[number], "score") or 0
+                scores[#scores + 1] = "Capsule " .. number .. ": " .. score
+            end
         end
 
         host.find("status"):component("UiText"):set_text(status_line(host, port))
+        host.find("scores"):component("UiText"):set_text(table.concat(scores, "    "))
     end,
 }

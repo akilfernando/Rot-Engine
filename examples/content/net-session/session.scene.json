@@ -440,6 +440,69 @@
             "wrap": true
           }
         ]
+      },
+      {
+        "id": "scores",
+        "name": "Scores",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "scores-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              1.0
+            ],
+            "anchor_max": [
+              1.0,
+              1.0
+            ],
+            "offset_min": [
+              32.0,
+              -136.0
+            ],
+            "offset_max": [
+              -32.0,
+              -88.0
+            ]
+          },
+          {
+            "id": "scores-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "",
+            "key": "",
+            "font_size": 30.0,
+            "color": [
+              0.95,
+              0.85,
+              0.3,
+              1.0
+            ],
+            "align_x": "left",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
       }
     ],
     "actions": {

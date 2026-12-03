@@ -346,9 +346,23 @@ fn session() -> (NetDriver, NetDriver, NetDriver, u16) {
     (h, a, b, port)
 }
 
+/// The host hands `object` to `peer`; both clients hear it.
+fn hand(h: &mut NetDriver, a: &mut NetDriver, b: &mut NetDriver, object: &str, peer: u32) {
+    let owner = NetEvent::Owner {
+        object: object.into(),
+        peer,
+    };
+    h.apply(vec![NetCommand::Owner {
+        object: object.into(),
+        peer,
+    }]);
+    pump([h, a, b], |[_, a, b]| has(a, &owner) && has(b, &owner));
+}
+
 #[test]
 fn net_sync_frames_relay_and_only_the_host_hands_out_objects() {
     let (mut h, mut a, mut b, _) = session();
+    hand(&mut h, &mut a, &mut b, "cube", 2);
     // A client's poses reach the host and are relayed to the others.
     a.apply(vec![NetCommand::Sync {
         tick: 7,
@@ -393,6 +407,7 @@ fn net_sync_frames_relay_and_only_the_host_hands_out_objects() {
 #[test]
 fn net_sync_frames_have_their_own_tick_limit() {
     let (mut h, mut a, mut b, _) = session();
+    hand(&mut h, &mut a, &mut b, "cube", 2);
     a.apply((0..300).map(|i| send(None, "n", json!(i))).collect());
     a.apply(
         (0..300)
@@ -826,4 +841,206 @@ fn a_client_hands_a_hosts_spawns_to_the_engine_to_check() {
             ..
         }
     ));
+}
+
+fn set(object: &str, key: &str, value: Json) -> NetCommand {
+    NetCommand::Value {
+        object: object.into(),
+        key: key.into(),
+        value,
+    }
+}
+
+fn valued(from: u32, object: &str, key: &str, value: Json) -> NetEvent {
+    NetEvent::Value {
+        from,
+        object: object.into(),
+        key: key.into(),
+        value,
+    }
+}
+
+fn values(events: &[NetEvent]) -> Vec<NetEvent> {
+    events
+        .iter()
+        .filter(|e| matches!(e, NetEvent::Value { .. }))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn values_reach_everyone_and_a_late_joiner_after_the_spawns() {
+    let (mut h, mut a, mut b, port) = session();
+    h.apply(vec![prefabs()]);
+    // A sets a value on the ball it spawned; the host on a scene object.
+    a.apply(vec![
+        spawn("rot-net-2-1", 1.0),
+        set("rot-net-2-1", "score", json!(3)),
+    ]);
+    h.apply(vec![set("capsule-1", "colour", json!([1, 0, 0.5]))]);
+    let from_a = valued(2, "rot-net-2-1", "score", json!(3));
+    let from_h = valued(1, "capsule-1", "colour", json!([1, 0, 0.5]));
+    let [hs, as_, bs] = pump([&mut h, &mut a, &mut b], |[h, a, b]| {
+        has(h, &from_a) && has(a, &from_h) && has(b, &from_a) && has(b, &from_h)
+    });
+    assert_eq!(hs, [spawned(2, "rot-net-2-1", 1.0), from_a.clone()]);
+    assert_eq!(as_, std::slice::from_ref(&from_h));
+    // Each sender's frames keep their order: the spawn before its value.
+    let spawn_at = bs.iter().position(|e| matches!(e, NetEvent::Spawn { .. }));
+    let value_at = bs.iter().position(|e| *e == from_a);
+    assert!(spawn_at < value_at, "{bs:?}");
+
+    // Handed to B, the scene object keeps its value and B may add one.
+    hand(&mut h, &mut a, &mut b, "capsule-1", 3);
+    b.apply(vec![set("capsule-1", "name", json!("Blue"))]);
+    let from_b = valued(3, "capsule-1", "name", json!("Blue"));
+    pump([&mut h, &mut a, &mut b], |[h, a, _]| {
+        has(h, &from_b) && has(a, &from_b)
+    });
+
+    // A late joiner hears every value after every spawn and handoff.
+    let mut c = join(port);
+    let [_, cs] = pump([&mut h, &mut c], |[_, c]| c.len() == 9);
+    assert_eq!(
+        cs[5..],
+        [
+            spawned(2, "rot-net-2-1", 1.0),
+            from_h,
+            from_b,
+            from_a.clone(),
+        ]
+    );
+
+    // Removing a value reaches everyone; a despawned object's values go.
+    a.apply(vec![set("rot-net-2-1", "score", Json::Null)]);
+    let removed = valued(2, "rot-net-2-1", "score", Json::Null);
+    pump([&mut h, &mut b, &mut c], |[h, b, c]| {
+        has(h, &removed) && has(b, &removed) && has(c, &removed)
+    });
+    a.apply(vec![
+        set("rot-net-2-1", "lives", json!(2)),
+        despawn("rot-net-2-1"),
+    ]);
+    pump([&mut h, &mut c], |[h, c]| {
+        has(h, &despawned(2, "rot-net-2-1")) && has(c, &despawned(2, "rot-net-2-1"))
+    });
+    let mut d = join(port);
+    let [_, ds] = pump([&mut h, &mut d], |[_, d]| d.len() == 8);
+    assert_eq!(
+        values(&ds),
+        [
+            valued(1, "capsule-1", "colour", json!([1, 0, 0.5])),
+            valued(3, "capsule-1", "name", json!("Blue")),
+        ]
+    );
+}
+
+#[test]
+fn a_peer_setting_a_value_it_does_not_control_is_dropped() {
+    let (mut h, mut a, mut b, _) = session();
+    // Sent after control moved back to the host: ignored, not forged.
+    h.apply(vec![
+        NetCommand::Owner {
+            object: "capsule-2".into(),
+            peer: 2,
+        },
+        NetCommand::Owner {
+            object: "capsule-2".into(),
+            peer: 1,
+        },
+    ]);
+    a.apply(vec![
+        set("capsule-2", "score", json!(1)),
+        send(None, "end", Json::Null),
+    ]);
+    let [hs, _, bs] = pump([&mut h, &mut a, &mut b], |[h, _, b]| {
+        has(h, &message(2, "end", Json::Null)) && has(b, &message(2, "end", Json::Null))
+    });
+    assert!(values(&hs).is_empty() && values(&bs).is_empty());
+    // An object it never controlled: A is dropped and nothing is relayed.
+    a.apply(vec![set("capsule-1", "score", json!(1))]);
+    let [hs, bs] = pump([&mut h, &mut b], |[h, b]| {
+        has(h, &NetEvent::PeerLeft(2)) && has(b, &NetEvent::PeerLeft(2))
+    });
+    assert_eq!(hs, [NetEvent::PeerLeft(2)]);
+    assert_eq!(bs, [NetEvent::PeerLeft(2)]);
+}
+
+#[test]
+fn a_peer_with_bad_values_is_dropped() {
+    let (mut h, port) = host();
+    h.apply(vec![prefabs()]);
+    let raw_value = |id: &str, key: &str, data: Json| {
+        let body =
+            serde_json::to_vec(&json!({"t": "value", "id": id, "key": key, "data": data})).unwrap();
+        let mut bytes = (body.len() as u32).to_be_bytes().to_vec();
+        bytes.extend(body);
+        bytes
+    };
+    let long_key = "k".repeat(33);
+    // Peer n spawns its own ball, then sends a bad value for it.
+    let cases: Vec<(u32, &str, Json)> = vec![
+        (2, "", json!(1)),
+        (3, &long_key, json!(1)),
+        (4, "k", json!("x".repeat(257))),
+        (5, "k", json!([1, 2, 3, 4, 5])),
+        (6, "k", json!([])),
+        (7, "k", json!(["a"])),
+        (8, "k", json!({"a": 1})),
+        (9, "k", json!([[1]])),
+    ];
+    for (id, key, data) in cases {
+        let mut raw = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        pump([&mut h], |[h]| has(h, &NetEvent::PeerJoined(id)));
+        let object = format!("rot-net-{id}-1");
+        let wire = spawn_wire(None, object.clone(), "ball".into(), &at(0.0));
+        let mut bytes = frame(&wire).unwrap();
+        bytes.extend(raw_value(&object, key, data));
+        raw.write_all(&bytes).unwrap();
+        let [hs] = pump([&mut h], |[h]| has(h, &NetEvent::PeerLeft(id)));
+        assert!(values(&hs).is_empty(), "peer {id}: {hs:?}");
+    }
+    // A malformed object ID, and a 17th key on one object.
+    let mut raw = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    pump([&mut h], |[h]| has(h, &NetEvent::PeerJoined(10)));
+    raw.write_all(&raw_value("bad id", "k", json!(1))).unwrap();
+    pump([&mut h], |[h]| has(h, &NetEvent::PeerLeft(10)));
+    let mut raw = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    pump([&mut h], |[h]| has(h, &NetEvent::PeerJoined(11)));
+    let wire = spawn_wire(None, "rot-net-11-1".into(), "ball".into(), &at(0.0));
+    let mut bytes = frame(&wire).unwrap();
+    for key in 0..=MAX_VALUES_PER_OBJECT {
+        bytes.extend(raw_value("rot-net-11-1", &key.to_string(), json!(key)));
+    }
+    raw.write_all(&bytes).unwrap();
+    let [hs] = pump([&mut h], |[h]| has(h, &NetEvent::PeerLeft(11)));
+    assert_eq!(values(&hs).len(), MAX_VALUES_PER_OBJECT);
+}
+
+#[test]
+fn a_sync_from_a_peer_that_does_not_control_the_object_is_not_relayed() {
+    let (mut h, mut a, mut b, _) = session();
+    a.apply(vec![
+        NetCommand::Sync {
+            tick: 1,
+            objects: vec![pose("cube", 1.0), pose("ball", 2.0)],
+        },
+        send(None, "end", Json::Null),
+    ]);
+    let [hs, _, bs] = pump([&mut h, &mut a, &mut b], |[h, _, b]| {
+        has(h, &message(2, "end", Json::Null)) && has(b, &message(2, "end", Json::Null))
+    });
+    // Ignored, not dropped: the message after it still arrived.
+    assert_eq!(hs, [message(2, "end", Json::Null)]);
+    assert_eq!(bs, [message(2, "end", Json::Null)]);
+    // Handed the cube, A's poses of it pass and the ball's still do not.
+    hand(&mut h, &mut a, &mut b, "cube", 2);
+    a.apply(vec![NetCommand::Sync {
+        tick: 2,
+        objects: vec![pose("cube", 1.0), pose("ball", 2.0)],
+    }]);
+    let expected = synced(2, 2, vec![pose("cube", 1.0)]);
+    let [hs, bs] = pump([&mut h, &mut b], |[h, b]| !h.is_empty() && !b.is_empty());
+    assert_eq!(hs, std::slice::from_ref(&expected));
+    assert_eq!(bs, [expected]);
 }

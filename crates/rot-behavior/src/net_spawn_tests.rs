@@ -107,15 +107,15 @@ fn scene(synced: bool) -> ComponentScene {
     ComponentScene::read_json(bytes.as_slice()).unwrap()
 }
 
-struct Game {
-    engine: Engine,
-    runtime: Runtime,
-    id: u32,
-    inbox: Vec<NetEvent>,
+pub(crate) struct Game {
+    pub(crate) engine: Engine,
+    pub(crate) runtime: Runtime,
+    pub(crate) id: u32,
+    pub(crate) inbox: Vec<NetEvent>,
 }
 
 impl Game {
-    fn new(scene: &ComponentScene, id: u32) -> Self {
+    pub(crate) fn new(scene: &ComponentScene, id: u32) -> Self {
         let mut engine = Engine::new(Limits::default()).unwrap();
         let runtime = engine.reset_component(scene, 0).unwrap();
         Self {
@@ -126,7 +126,7 @@ impl Game {
         }
     }
 
-    fn connect(&mut self, peers: &[u32]) {
+    pub(crate) fn connect(&mut self, peers: &[u32]) {
         self.inbox.push(NetEvent::Status {
             status: if self.id == 1 {
                 NetStatus::Hosting
@@ -141,7 +141,7 @@ impl Game {
     }
 
     /// Queues an instruction for GAME.
-    fn order(&mut self, data: serde_json::Value) {
+    pub(crate) fn order(&mut self, data: serde_json::Value) {
         self.inbox.push(NetEvent::Message {
             from: 1,
             name: "do".into(),
@@ -149,13 +149,13 @@ impl Game {
         });
     }
 
-    fn try_step(&mut self) -> Result<Vec<NetCommand>, crate::Diagnostic> {
+    pub(crate) fn try_step(&mut self) -> Result<Vec<NetCommand>, crate::Diagnostic> {
         self.runtime.set_net_inbox(std::mem::take(&mut self.inbox));
         self.engine.step(&mut self.runtime)?;
         Ok(self.runtime.take_net_outbox())
     }
 
-    fn step(&mut self) -> Vec<NetCommand> {
+    pub(crate) fn step(&mut self) -> Vec<NetCommand> {
         self.try_step().unwrap()
     }
 
@@ -174,7 +174,7 @@ impl Game {
         ids
     }
 
-    fn has(&self, id: &str) -> bool {
+    pub(crate) fn has(&self, id: &str) -> bool {
         self.runtime.object_translation(id).is_some()
     }
 
@@ -182,7 +182,7 @@ impl Game {
         self.runtime.object_translation(id).unwrap()[0]
     }
 
-    fn logs(&self) -> Vec<String> {
+    pub(crate) fn logs(&self) -> Vec<String> {
         self.runtime
             .script_logs()
             .iter()
@@ -192,7 +192,7 @@ impl Game {
 }
 
 /// What `from`'s committed commands become at a peer.
-fn deliver(from: u32, commands: &[NetCommand]) -> Vec<NetEvent> {
+pub(crate) fn deliver(from: u32, commands: &[NetCommand]) -> Vec<NetEvent> {
     commands
         .iter()
         .filter_map(|command| match command {
@@ -218,6 +218,12 @@ fn deliver(from: u32, commands: &[NetCommand]) -> Vec<NetEvent> {
             NetCommand::Despawn { object } => Some(NetEvent::Despawn {
                 from,
                 object: object.clone(),
+            }),
+            NetCommand::Value { object, key, value } => Some(NetEvent::Value {
+                from,
+                object: object.clone(),
+                key: key.clone(),
+                value: value.clone(),
             }),
             _ => None,
         })
