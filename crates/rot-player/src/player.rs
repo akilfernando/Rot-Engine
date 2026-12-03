@@ -3626,6 +3626,7 @@ return {
                                 }],
                             }],
                         }),
+                        root_motion: None,
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {

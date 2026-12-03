@@ -88,6 +88,7 @@ mod physics;
 pub mod physics_debug;
 mod physics_lock;
 mod physics_mesh;
+mod root_motion;
 mod timeline;
 pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
 
@@ -2333,6 +2334,8 @@ mod net_sync_tests;
 mod net_value_tests;
 #[cfg(test)]
 mod physics_lock_tests;
+#[cfg(test)]
+mod root_motion_tests;
 #[cfg(test)]
 mod spatial_tests;
 #[cfg(test)]

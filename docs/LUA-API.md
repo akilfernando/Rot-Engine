@@ -849,6 +849,7 @@ State and parameter methods require an active Animator with an authored state ma
 | `Animator.is_transitioning` | Whether a crossfade is active. |
 | `Animator:state_weight(name)` | Current contribution of a named state. A crossfade gives the outgoing and incoming states complementary weights between `0` and `1`. An inactive state or Animator returns `0`. An unknown name on an active state machine raises an error. |
 | `Animator.speed` | Active playback speed. Assign a finite positive `f32` value to change it. |
+| `Animator.root_motion` | Whether [Root Motion](guide/animation.md#walk-with-root-motion) is on: the root bone's travel and turn move its target, through the target's Character Controller when it has one. Assign `false` to leave the travel on the bone and stop moving the target for this Play session, `true` to resume. Assigning `true` on an Animator without a Root Bone raises an error. Without Root Motion it reads `false`. Root motion moves the target before scripts run, so a `CharacterController:move` in the same tick starts from the moved position. |
 | `Animator.enabled` | Authored component enabled flag. |
 | `Animator:get_bool(name)` | Reads a Bool parameter. |
 | `Animator:set_bool(name, value)` | Sets a Bool parameter. |

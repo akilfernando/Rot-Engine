@@ -1,0 +1,948 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "root-motion-route",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            7.2,
+            8.5
+          ],
+          "rotation": [
+            -0.62,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 50
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            -0.95,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.96,
+              0.88
+            ],
+            "intensity": 1.6,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "standard",
+                "depth_bias_texels": 0.8,
+                "normal_bias_texels": 0.7
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.1,
+            -1.5
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            10.0,
+            0.2,
+            14.0
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "floor"
+          },
+          {
+            "id": "floor-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "route-0",
+        "name": "Route Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.8,
+            0.006,
+            -2.6
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.08,
+            0.01,
+            4.88
+          ]
+        },
+        "components": [
+          {
+            "id": "route-0-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "route"
+          }
+        ]
+      },
+      {
+        "id": "route-1",
+        "name": "Route Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.006,
+            -0.20000000000000018
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            3.68,
+            0.01,
+            0.08
+          ]
+        },
+        "components": [
+          {
+            "id": "route-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "route"
+          }
+        ]
+      },
+      {
+        "id": "route-2",
+        "name": "Route Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.8,
+            0.006,
+            2.8000000000000003
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.08,
+            0.01,
+            6.080000000000001
+          ]
+        },
+        "components": [
+          {
+            "id": "route-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "route"
+          }
+        ]
+      },
+      {
+        "id": "wall",
+        "name": "Wall",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.6,
+            0.6,
+            2.5
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            4.0,
+            1.2,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "wall-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "wall"
+          },
+          {
+            "id": "wall-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "walker",
+        "name": "Walker Body",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.8,
+            0.0,
+            -5.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-controller",
+            "enabled": true,
+            "type": "character_controller",
+            "radius": 0.3,
+            "height": 1.8,
+            "offset": [
+              0.0,
+              0.9,
+              0.0
+            ],
+            "step_height": 0.2,
+            "skin_width": 0.02,
+            "snap_to_ground": 0.1
+          }
+        ]
+      },
+      {
+        "id": "walker-rig",
+        "name": "Walker Figure",
+        "enabled": true,
+        "parent": "walker",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-animator",
+            "enabled": true,
+            "type": "animator",
+            "binding": {
+              "clip": "glb-clip-d07b5528a2ee87d8a9db5597b30617b2cfd0d379b7f6083e128d5681c6933e00",
+              "looping": false,
+              "targets": {
+                "Walker": "walker-rig-walker",
+                "Walker/Root": "walker-rig-root",
+                "Walker/Root/Hips": "walker-rig-hips",
+                "Walker/Root/Hips/Torso": "walker-rig-torso",
+                "Walker/Root/Hips/Torso/Head": "walker-rig-head",
+                "Walker/Root/Hips/Torso/LeftArm": "walker-rig-leftarm",
+                "Walker/Root/Hips/Torso/RightArm": "walker-rig-rightarm",
+                "Walker/Root/Hips/LeftThigh": "walker-rig-leftthigh",
+                "Walker/Root/Hips/LeftThigh/LeftShin": "walker-rig-leftshin",
+                "Walker/Root/Hips/RightThigh": "walker-rig-rightthigh",
+                "Walker/Root/Hips/RightThigh/RightShin": "walker-rig-rightshin"
+              }
+            },
+            "root_motion": {
+              "node": "Walker/Root",
+              "target": "walker"
+            }
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-walker",
+        "name": "Walker",
+        "enabled": true,
+        "parent": "walker-rig",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "walker-rig-root",
+        "name": "Root",
+        "enabled": true,
+        "parent": "walker-rig-walker",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "walker-rig-hips",
+        "name": "Hips",
+        "enabled": true,
+        "parent": "walker-rig-root",
+        "transform": {
+          "translation": [
+            0,
+            0.95,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-hips-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-f17cfcad2230349934cf7ecd27b56deaccd894e61cfa2267baadc22be4e255ed"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-cloth"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-torso",
+        "name": "Torso",
+        "enabled": true,
+        "parent": "walker-rig-hips",
+        "transform": {
+          "translation": [
+            0,
+            0.1,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-torso-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-cac3598df3e156bb622ea2a054e65756fe154ad97e5823c2877a260cbac58b61"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-coat"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-head",
+        "name": "Head",
+        "enabled": true,
+        "parent": "walker-rig-torso",
+        "transform": {
+          "translation": [
+            0,
+            0.55,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-head-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-05381cdb411749a973f5c4158273fac9a252e544b9577c3c881e7464e4ed4a27"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-skin"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-leftarm",
+        "name": "LeftArm",
+        "enabled": true,
+        "parent": "walker-rig-torso",
+        "transform": {
+          "translation": [
+            0.24,
+            0.47,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-leftarm-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-abe00012409dd45c01f430b2f29c598197f3e82c6f2d96e2a8479ab2c8864a01"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-coat"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-rightarm",
+        "name": "RightArm",
+        "enabled": true,
+        "parent": "walker-rig-torso",
+        "transform": {
+          "translation": [
+            -0.24,
+            0.47,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-rightarm-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-57030b2bd21b1ba2e367bd7c93abdefb2dcf6cbe18bbed83edbedfcc2f40587c"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-coat"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-leftthigh",
+        "name": "LeftThigh",
+        "enabled": true,
+        "parent": "walker-rig-hips",
+        "transform": {
+          "translation": [
+            0.1,
+            -0.02,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-leftthigh-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-fda9ef747466c0988626984da5edb84fa61732aed45abb2621033dbe8bceec00"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-cloth"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-leftshin",
+        "name": "LeftShin",
+        "enabled": true,
+        "parent": "walker-rig-leftthigh",
+        "transform": {
+          "translation": [
+            0,
+            -0.48,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-leftshin-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-5bd4678ef03ffbda1bcfad23a39eb9617d5b8a8b8dad07450286d1f93a8f98b8"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-boot"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-rightthigh",
+        "name": "RightThigh",
+        "enabled": true,
+        "parent": "walker-rig-hips",
+        "transform": {
+          "translation": [
+            -0.1,
+            -0.02,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-rightthigh-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-0e4c9ec2582801b7d69930b76e30b538dd00b9dc67ee77e313a0556866ee6b60"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-cloth"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-rightshin",
+        "name": "RightShin",
+        "enabled": true,
+        "parent": "walker-rig-rightthigh",
+        "transform": {
+          "translation": [
+            0,
+            -0.48,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-rightshin-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-f45da15d337ce301f4d81bcd0dfef288318d9a0577ec5dbb901c3cfda520b993"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-boot"
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "floor": {
+        "name": "Floor",
+        "tint": [
+          0.42,
+          0.45,
+          0.4
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.9
+        }
+      },
+      "route": {
+        "name": "Route Line",
+        "tint": [
+          0.95,
+          0.78,
+          0.25
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.7
+        }
+      },
+      "wall": {
+        "name": "Wall",
+        "tint": [
+          0.62,
+          0.34,
+          0.27
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.85
+        }
+      },
+      "walker-rig-coat": {
+        "name": "Coat",
+        "tint": [
+          0.16,
+          0.42,
+          0.62
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.8
+        }
+      },
+      "walker-rig-cloth": {
+        "name": "Cloth",
+        "tint": [
+          0.2,
+          0.22,
+          0.27
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.8
+        }
+      },
+      "walker-rig-skin": {
+        "name": "Skin",
+        "tint": [
+          0.86,
+          0.66,
+          0.5
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.8
+        }
+      },
+      "walker-rig-boot": {
+        "name": "Boot",
+        "tint": [
+          0.35,
+          0.22,
+          0.14
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.8
+        }
+      }
+    },
+    "background": [
+      0.53,
+      0.66,
+      0.78
+    ],
+    "ambient": {
+      "color": [
+        0.7,
+        0.76,
+        0.85
+      ],
+      "intensity": 0.45
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

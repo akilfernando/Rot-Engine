@@ -953,6 +953,7 @@ pub(super) fn components(
                 start_playback,
                 playback_speed,
                 state_machine,
+                root_motion,
             } => {
                 animator_start_fields(ui, start_playback, actions);
                 if let Some(revision) = animator_fields(ui, binding, assets) {
@@ -973,6 +974,13 @@ pub(super) fn components(
                         .labelled_by(label)
                         .on_hover_text(Text::AnimatorPlaybackSpeedHint.plain());
                     },
+                );
+                super::component_root_motion::fields(
+                    ui,
+                    root_motion,
+                    binding,
+                    &draft_id,
+                    scene_objects,
                 );
                 if let Some(revision) =
                     animator_state_machine_fields(ui, &component.id, binding, state_machine, assets)
