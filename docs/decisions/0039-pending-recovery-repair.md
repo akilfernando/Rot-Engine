@@ -1,5 +1,7 @@
 # 0039 — Pending recovery repair and preserved source checkpoints
 
+*Status 2026-12-03 (agent note): history. The user's [audit decision](2026-12-03-audit-follow-up.md) sets the crash recovery direction, which `R-RECOVER` implements: guarantee committed edits, publish recovery to a sibling and keep the original slot until it is accepted or discarded.*
+
 Accepted engineering choice2026-11-08 within the user's approved [first phase](../plans/ENGINEERING-IMPROVEMENT-SEQUENCE.md). Root adopts Astra's bounded design after source review. Implemented and qualified within the bounded first-phase recovery outcome on 2026-11-08. Root execution and independent Astra review accept the evidence described below.
 
 ## Context

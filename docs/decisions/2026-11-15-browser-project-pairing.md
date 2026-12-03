@@ -1,5 +1,7 @@
 # Browser/project pairing for prompt-driven connection
 
+*Status 2026-12-03 (agent note): deferred by the user's [audit decision](2026-12-03-audit-follow-up.md). Native MCP is the supported desktop route. Reopening needs this consent boundary and a real browser-to-editor journey.*
+
 Date: 2026-11-15.
 Status: user-approved interaction/authority model; root-selected normal Host attachment first slice implemented and automated-qualified; human/default/client acceptance pending.
 
