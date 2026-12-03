@@ -1,0 +1,236 @@
+//! Crash recovery through the editor's own restore path. Each "crash" stops
+//! the window's recovery worker without retiring its slot, as a process exit
+//! would. Everything lives in a temporary project and recovery store.
+use super::*;
+use crate::recovery::Store;
+use crate::recovery_ui::RecoveryUi;
+use crate::scene_editor::{Host, SceneEditor};
+use rot_scene::component_scene::ComponentScene;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+struct Fixture {
+    folder: tempfile::TempDir,
+    project: PathBuf,
+    scene: PathBuf,
+    store: Store,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let temporary_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        fs::create_dir_all(&temporary_root).unwrap();
+        let folder = tempfile::Builder::new()
+            .prefix("recovery-flow-")
+            .tempdir_in(temporary_root.canonicalize().unwrap())
+            .unwrap();
+        let project = folder.path().join("Project");
+        fs::create_dir(&project).unwrap();
+        let scene = project.join("Workshop.scene.json");
+        ComponentScene::from_legacy(&rot_scene::Session::new(rot_scene::Scene::demo()).unwrap())
+            .unwrap()
+            .save_new(&scene)
+            .unwrap();
+        let store = Store::open(folder.path().join("recovery")).unwrap();
+        Self {
+            folder,
+            project,
+            scene,
+            store,
+        }
+    }
+
+    fn window(&self, path: &Path) -> Host {
+        let mut editor = SceneEditor::with_component_for_test(
+            path.into(),
+            ComponentSession::open(path).unwrap(),
+        );
+        editor.recovery = RecoveryUi::at(self.store.clone());
+        Host {
+            editor,
+            input: Default::default(),
+            #[cfg(any(unix, windows))]
+            bridge: None,
+        }
+    }
+}
+
+/// Slots on disk, including ones an open window holds (Recovery lists only
+/// slots no window holds).
+fn slots(fixture: &Fixture) -> usize {
+    fs::read_dir(fixture.folder.path().join("recovery"))
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("window-")
+        })
+        .count()
+}
+
+fn workspace(host: &mut Host) -> &mut ComponentWorkspace {
+    host.editor.component.as_mut().unwrap()
+}
+
+/// Commit one rename, then write the window's checkpoint as maintenance would.
+fn commit_and_checkpoint(host: &mut Host, ctx: &egui::Context, name: &str) {
+    let component = workspace(host);
+    let mut object = component.session.scene().objects[0].clone();
+    object.name = name.into();
+    let revision = component.session.revision();
+    component.session.put_object(revision, object).unwrap();
+    let (revision, saved, dirty, drafts) = component.recovery_status(ctx);
+    let capture = component.recovery_capture(ctx).unwrap();
+    let recovery = &mut host.editor.recovery;
+    recovery.observe_component(revision, saved, dirty, drafts, Instant::now());
+    recovery.dispatch(capture).unwrap();
+    recovery.wait_idle();
+    assert!(recovery.warning.is_empty(), "{}", recovery.warning);
+}
+
+fn crash(mut host: Host) {
+    host.editor.recovery.disconnect_wait();
+    drop(host);
+}
+
+fn restore(host: &mut Host, ctx: &egui::Context, id: &str) {
+    host.editor
+        .recover_component_checkpoint(id.into(), false, ctx)
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while host.editor.component_recovery_worker.is_some()
+        || host.editor.recovery_transition.is_some()
+    {
+        host.editor.finish_recovered_component();
+        host.input.observe(&egui::RawInput::default(), ctx);
+        host.logic_tick(ctx);
+        assert!(Instant::now() < deadline, "restore did not finish");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        host.editor.recovery.warning.is_empty(),
+        "{}",
+        host.editor.recovery.warning
+    );
+}
+
+// Unique risk: a crash after a committed edit must come back as a separate
+// scene without touching the original file; the slot stays through a second
+// crash until the creator accepts it; a failed publication keeps it too.
+#[test]
+fn committed_edit_recovers_as_a_sibling_and_the_slot_waits_for_accept() {
+    let fixture = Fixture::new();
+    let ctx = egui::Context::default();
+    let original = fs::read(&fixture.scene).unwrap();
+    let mut first = fixture.window(&fixture.scene);
+    commit_and_checkpoint(&mut first, &ctx, "Committed before the crash");
+    crash(first);
+    assert_eq!(fs::read(&fixture.scene).unwrap(), original);
+    let candidates = fixture.store.scan().unwrap();
+    assert_eq!(candidates.len(), 1);
+    let slot = candidates[0].id.clone();
+    assert!(candidates[0].published.is_none() && candidates[0].field.is_none());
+
+    // Failed publication: the project folder refuses the new file.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let writable = fs::metadata(&fixture.project).unwrap().permissions();
+        fs::set_permissions(&fixture.project, fs::Permissions::from_mode(0o555)).unwrap();
+        let refused = SceneEditor::prepare_recovered_component(&fixture.store, &slot);
+        fs::set_permissions(&fixture.project, writable).unwrap();
+        assert!(refused.is_err(), "a read-only project refuses the sibling");
+        let candidates = fixture.store.scan().unwrap();
+        assert_eq!(
+            candidates.len(),
+            1,
+            "the slot survives a failed publication"
+        );
+        assert!(candidates[0].published.is_none());
+        assert_eq!(fs::read(&fixture.scene).unwrap(), original);
+    }
+
+    let mut second = fixture.window(&fixture.scene);
+    restore(&mut second, &ctx, &slot);
+    let sibling = fixture.project.join("Workshop Recovered.scene.json");
+    {
+        let component = workspace(&mut second);
+        assert_eq!(component.path, sibling);
+        assert_eq!(
+            component.session.scene().objects[0].name,
+            "Committed before the crash"
+        );
+        assert!(!component.session.is_dirty());
+    }
+    let recovered = ComponentSession::open(&sibling).unwrap();
+    assert_ne!(
+        recovered.scene().id,
+        ComponentSession::open(&fixture.scene).unwrap().scene().id,
+        "the sibling is a separate scene"
+    );
+    assert_eq!(fs::read(&fixture.scene).unwrap(), original);
+    assert!(
+        second.editor.recovery.open,
+        "Recovery reopens to offer Accept"
+    );
+    let listed = fixture.store.scan().unwrap();
+    assert_eq!(listed.len(), 1, "publication does not retire the slot");
+    assert_eq!(
+        listed[0].published.as_ref().unwrap().scene.as_ref(),
+        Some(&sibling)
+    );
+
+    // Edit the recovered scene, then crash again.
+    second.editor.recovery.open = false;
+    commit_and_checkpoint(&mut second, &ctx, "Edited after recovery");
+    crash(second);
+    let listed = fixture.store.scan().unwrap();
+    assert_eq!(listed.len(), 2, "the original slot survives a second crash");
+    let later = listed
+        .iter()
+        .find(|candidate| candidate.id != slot)
+        .unwrap();
+    assert_eq!(later.origin.as_ref(), Some(&sibling));
+    assert!(later.published.is_none());
+
+    // Reopening in a fresh window lists both until the creator acts.
+    let third = fixture.window(&fixture.scene);
+    assert_eq!(third.editor.recovery.candidates.len(), 2);
+    fixture.store.discard(&slot).unwrap(); // Accept.
+    let listed = fixture.store.scan().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_ne!(listed[0].id, slot);
+    fixture.store.discard(&listed[0].id).unwrap(); // Discard.
+    assert!(fixture.store.scan().unwrap().is_empty());
+    assert_eq!(fs::read(&fixture.scene).unwrap(), original);
+    assert!(sibling.is_file(), "accepting keeps the recovered scene");
+    drop(third);
+    drop(fixture.folder);
+}
+
+// Unique risk: once typing stops and the scene is still clean, the window's
+// slot must retire so a stale draft is not offered after a later crash.
+#[test]
+fn a_clean_scene_without_drafts_retires_the_window_slot() {
+    let fixture = Fixture::new();
+    let ctx = egui::Context::default();
+    let mut host = fixture.window(&fixture.scene);
+    commit_and_checkpoint(&mut host, &ctx, "Briefly changed");
+    assert_eq!(slots(&fixture), 1);
+    let component = workspace(&mut host);
+    let revision = component.session.revision();
+    component.session.undo(revision).unwrap();
+    let (revision, saved, dirty, drafts) = component.recovery_status(&ctx);
+    assert!(!dirty && drafts == 0);
+    host.editor
+        .recovery
+        .observe_component(revision, saved, dirty, drafts, Instant::now());
+    host.editor.recovery.wait_idle();
+    assert_eq!(slots(&fixture), 0);
+}

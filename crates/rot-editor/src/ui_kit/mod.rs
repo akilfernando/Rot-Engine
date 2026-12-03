@@ -157,18 +157,71 @@ pub fn property_row_with_label<R>(
     let column = label_column(ui);
     ui.horizontal(|ui| {
         ui.set_min_height(ROW_HEIGHT);
+        let text = label;
         let label = ui.allocate_ui_with_layout(
             egui::vec2(column, ROW_HEIGHT),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.set_min_width(column);
-                ui.add(egui::Label::new(label).truncate())
-                    .on_hover_text(label)
+                ui.add(egui::Label::new(text).truncate())
+                    .on_hover_text(text)
             },
         );
-        add_contents(ui, label.inner.id)
+        let row = RowLabel::enter(ui, || text.to_owned());
+        let inner = add_contents(ui, label.inner.id);
+        drop(row);
+        inner
     })
     .inner
+}
+
+fn row_label_id() -> egui::Id {
+    egui::Id::unique("property-row-label")
+}
+
+/// The label of the property row being drawn, while a field has focus.
+/// Recovery names unfinished typing with it.
+pub fn row_label(ctx: &egui::Context) -> Option<String> {
+    ctx.data(|data| data.get_temp::<String>(row_label_id()))
+}
+
+struct RowLabel {
+    ctx: Option<egui::Context>,
+    previous: Option<String>,
+}
+
+impl RowLabel {
+    fn enter(ui: &egui::Ui, label: impl FnOnce() -> String) -> Self {
+        // Only a focused field reads the label; skip the copy otherwise.
+        if ui.memory(|memory| memory.focused().is_none()) {
+            return Self {
+                ctx: None,
+                previous: None,
+            };
+        }
+        let previous = ui.data_mut(|data| {
+            let previous = data.get_temp::<String>(row_label_id());
+            data.insert_temp(row_label_id(), label());
+            previous
+        });
+        Self {
+            ctx: Some(ui.ctx().clone()),
+            previous,
+        }
+    }
+}
+
+impl Drop for RowLabel {
+    fn drop(&mut self) {
+        if let Some(ctx) = &self.ctx {
+            ctx.data_mut(|data| match self.previous.take() {
+                Some(previous) => {
+                    data.insert_temp(row_label_id(), previous);
+                }
+                None => data.remove::<String>(row_label_id()),
+            });
+        }
+    }
 }
 
 /// What the creator did with a scrub handle this frame.
@@ -245,6 +298,7 @@ pub fn vector_row(ui: &mut egui::Ui, label: &str, mut cell: impl FnMut(&mut egui
             for axis in 0..3 {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_XS;
+                    let _row = RowLabel::enter(ui, || format!("{label} {}", ["X", "Y", "Z"][axis]));
                     cell(ui, axis, width);
                 });
             }

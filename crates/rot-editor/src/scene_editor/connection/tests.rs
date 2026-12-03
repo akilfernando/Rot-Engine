@@ -278,7 +278,7 @@ fn real_hosts_never_disclose_or_adopt_across_canceled_transitions_and_restart() 
     );
     assert!(a
         .editor
-        .recover_component_checkpoint("missing".to_owned(), &ctx)
+        .recover_component_checkpoint("missing".to_owned(), false, &ctx)
         .is_err());
     retire(&mut a, &ctx);
     drop(owner_a);

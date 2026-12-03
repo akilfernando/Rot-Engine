@@ -87,9 +87,214 @@ fn edit_text(
     if (submit || response.lost_focus()) && !escape {
         *value = input.value;
     } else if response.has_focus() {
+        observe(
+            ui.ctx(),
+            response.id,
+            Observed::Text {
+                original: input.original.clone(),
+                text: input.value.clone(),
+            },
+        );
         ui.data_mut(|data| data.insert_temp(state_id, input));
     }
     response
+}
+
+/// The Inspector object (and component card) whose fields are being drawn.
+/// Unfinished typing is recoverable only inside this scope.
+#[derive(Clone, Default)]
+struct DraftScope {
+    target_id: String,
+    target_name: String,
+    component: String,
+}
+
+fn scope_id() -> egui::Id {
+    egui::Id::unique("recoverable-draft-scope")
+}
+
+fn observed_id() -> egui::Id {
+    egui::Id::unique("recoverable-draft-field")
+}
+
+/// Restores the enclosing scope when the Inspector section ends.
+pub(in crate::scene_editor) struct ScopeGuard {
+    ctx: Option<egui::Context>,
+    previous: Option<DraftScope>,
+}
+
+impl Drop for ScopeGuard {
+    fn drop(&mut self) {
+        if let Some(ctx) = &self.ctx {
+            ctx.data_mut(|data| match self.previous.take() {
+                Some(previous) => {
+                    data.insert_temp(scope_id(), previous);
+                }
+                None => data.remove::<DraftScope>(scope_id()),
+            });
+        }
+    }
+}
+
+fn enter_scope(
+    ui: &egui::Ui,
+    next: impl FnOnce(Option<DraftScope>) -> Option<DraftScope>,
+) -> ScopeGuard {
+    // Only a focused field can hold unfinished typing.
+    if ui.memory(|memory| memory.focused().is_none()) {
+        return ScopeGuard {
+            ctx: None,
+            previous: None,
+        };
+    }
+    let previous = ui.data(|data| data.get_temp::<DraftScope>(scope_id()));
+    if let Some(scope) = next(previous.clone()) {
+        ui.data_mut(|data| data.insert_temp(scope_id(), scope));
+    }
+    ScopeGuard {
+        ctx: Some(ui.ctx().clone()),
+        previous,
+    }
+}
+
+/// Mark the Inspector fields of one object until the guard drops.
+pub(in crate::scene_editor) fn draft_object(ui: &egui::Ui, id: &str, name: &str) -> ScopeGuard {
+    draft_object_part(ui, id, name, "")
+}
+
+/// An object scope for a field drawn outside any component card.
+pub(in crate::scene_editor) fn draft_object_part(
+    ui: &egui::Ui,
+    id: &str,
+    name: &str,
+    part: &str,
+) -> ScopeGuard {
+    enter_scope(ui, |_| {
+        Some(DraftScope {
+            target_id: id.to_owned(),
+            target_name: name.to_owned(),
+            component: part.to_owned(),
+        })
+    })
+}
+
+/// Name the component card inside an object scope until the guard drops.
+pub(in crate::scene_editor) fn draft_component(ui: &egui::Ui, heading: &str) -> ScopeGuard {
+    enter_scope(ui, |scope| {
+        scope.map(|scope| DraftScope {
+            component: heading.to_owned(),
+            ..scope
+        })
+    })
+}
+
+#[derive(Clone)]
+enum Observed {
+    Text {
+        original: String,
+        text: String,
+    },
+    Number {
+        original: String,
+        current: f64,
+        start: f64,
+        end: f64,
+        integral: bool,
+    },
+}
+
+#[derive(Clone)]
+struct ObservedField {
+    widget: egui::Id,
+    scope: DraftScope,
+    field: String,
+    kind: Observed,
+}
+
+fn observe(ctx: &egui::Context, widget: egui::Id, kind: Observed) {
+    let Some(scope) = ctx.data(|data| data.get_temp::<DraftScope>(scope_id())) else {
+        return;
+    };
+    let field = ui_kit::row_label(ctx).unwrap_or_default();
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            observed_id(),
+            ObservedField {
+                widget,
+                scope,
+                field,
+                kind,
+            },
+        )
+    });
+}
+
+/// Unfinished typing in the focused Inspector field, if its text differs
+/// from the value it would replace. Recovery records it but never applies it.
+pub(in crate::scene_editor) struct UnfinishedField {
+    pub target_id: String,
+    pub target_name: String,
+    pub component: String,
+    pub field: String,
+    pub text: String,
+    pub original: String,
+    /// `None` when the command that commits it does the checking.
+    pub valid: Option<bool>,
+}
+
+pub(in crate::scene_editor) fn unfinished(ctx: &egui::Context) -> Option<UnfinishedField> {
+    let observed = ctx.data(|data| data.get_temp::<ObservedField>(observed_id()))?;
+    if !ctx.memory(|memory| memory.has_focus(observed.widget)) {
+        return None;
+    }
+    let (text, original, valid) = match observed.kind {
+        Observed::Text { original, text } => (text, original, None),
+        Observed::Number {
+            original,
+            current,
+            start,
+            end,
+            integral,
+        } => {
+            let text = number_text(ctx, observed.widget)?;
+            let valid = parse_number(&text, current, start, end, integral).is_some();
+            (text, original, Some(valid))
+        }
+    };
+    (text != original).then(|| UnfinishedField {
+        target_id: observed.scope.target_id,
+        target_name: observed.scope.target_name,
+        component: observed.scope.component,
+        field: observed.field,
+        text,
+        original,
+        valid,
+    })
+}
+
+/// egui keeps a number field's typed text private. Its text editor records
+/// the text as an undo point once typing pauses for a second, so recovery
+/// sees the text as of the last pause.
+fn number_text(ctx: &egui::Context, widget: egui::Id) -> Option<String> {
+    let mut undoer = egui::text_edit::TextEditState::load(ctx, widget)?.undoer();
+    if undoer.is_in_flux() {
+        ctx.request_repaint_after(std::time::Duration::from_millis(1100));
+    }
+    // Undo against a state no editor can hold returns the latest undo point.
+    let probe = (egui::text::CCursorRange::default(), "\u{0}".to_owned());
+    undoer.undo(&probe).map(|(_, text)| text.clone())
+}
+
+fn parse_number(text: &str, current: f64, start: f64, end: f64, integral: bool) -> Option<f64> {
+    text.trim()
+        .parse::<f64>()
+        .ok()
+        .or_else(|| ui_kit::eval_number(text, Some(current)))
+        .filter(|value| {
+            value.is_finite()
+                && (start..=end).contains(value)
+                && (!integral || value.fract() == 0.0)
+        })
 }
 
 fn input_owner_id() -> egui::Id {
@@ -101,7 +306,35 @@ pub(super) fn remember_input(response: &egui::Response) {
         response
             .ctx
             .data_mut(|data| data.insert_temp(input_owner_id(), response.id));
+        let spec = response
+            .ctx
+            .data(|data| data.get_temp::<NumberSpec>(response.id.with(NUMBER_SPEC)));
+        if let Some(spec) = spec {
+            observe(
+                &response.ctx,
+                response.id,
+                Observed::Number {
+                    original: spec.original,
+                    current: spec.current,
+                    start: spec.start,
+                    end: spec.end,
+                    integral: spec.integral,
+                },
+            );
+        }
     }
+}
+
+const NUMBER_SPEC: &str = "recoverable-number";
+
+/// What a focused number field accepts, for checking recovered text.
+#[derive(Clone)]
+struct NumberSpec {
+    original: String,
+    current: f64,
+    start: f64,
+    end: f64,
+    integral: bool,
 }
 
 pub(super) fn owns_input(ctx: &egui::Context) -> bool {
@@ -246,6 +479,16 @@ pub(super) fn drag_value<'a, N: FieldNumber>(
     let current = value.to_f64();
     let cancelled = id.with("cancelled-number-input");
     let frame = ctx.cumulative_frame_nr();
+    if ctx.memory(|memory| memory.has_focus(id)) {
+        let spec = NumberSpec {
+            original: N::from_f64(current).to_string(),
+            current,
+            start: range.start().to_f64(),
+            end: range.end().to_f64(),
+            integral: N::INTEGRAL,
+        };
+        ctx.data_mut(|data| data.insert_temp(id.with(NUMBER_SPEC), spec));
+    }
     if ctx.memory(|memory| memory.has_focus(id) || memory.had_focus_last_frame(id))
         && ui.input(|input| input.key_pressed(egui::Key::Escape))
     {

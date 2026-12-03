@@ -1803,6 +1803,12 @@ impl ComponentWorkspace {
                                 - ui.spacing().item_spacing.x)
                                 .max(0.0);
                             let before = draft.name.clone();
+                            let _recoverable = component_field::draft_object_part(
+                                ui,
+                                &draft.id,
+                                &before,
+                                Text::ComponentName.plain(),
+                            );
                             #[cfg(test)]
                             component_field::remember_test_field(
                                 ui,

@@ -687,6 +687,12 @@ impl ComponentSession {
         Some((saved.path.clone(), saved.digest, Arc::clone(&self.scene)))
     }
 
+    /// Cheap pin of the current document, including one with no file such as
+    /// a prefab draft.
+    pub fn shared_scene(&self) -> Arc<ComponentScene> {
+        Arc::clone(&self.scene)
+    }
+
     /// Advances only after successfully publishing the current state.
     pub fn save_generation(&self) -> u64 {
         self.save_generation
