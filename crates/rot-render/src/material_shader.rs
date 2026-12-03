@@ -1387,6 +1387,60 @@ fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, speed: f32, glow: 
     }
 
     #[test]
+    fn a_graph_driving_every_output_calls_each_hook_with_the_same_lanes() {
+        let [mut material, _] = crate::material_shader_probe::belt_materials();
+        let mut graph = material.material_graph.as_ref().unwrap().authored().clone();
+        let id = |id: &str| Some(id.to_owned());
+        graph.nodes.push(rot_scene::MaterialNode {
+            id: "fade".into(),
+            position: [0.0; 2],
+            kind: rot_scene::MaterialNodeKind::Float {
+                value: 0.5,
+                parameter: Some("fade".into()),
+            },
+        });
+        let output = graph
+            .nodes
+            .iter_mut()
+            .find(|node| matches!(node.kind, rot_scene::MaterialNodeKind::Output { .. }))
+            .unwrap();
+        let color = output
+            .kind
+            .input(rot_scene::MaterialPort::Color)
+            .map(str::to_owned);
+        output.kind = rot_scene::MaterialNodeKind::Output {
+            emission: color.clone(),
+            color,
+            roughness: id("fade"),
+            metallic: id("fade"),
+            opacity: id("fade"),
+        };
+        material.set_material_graph(graph).unwrap();
+        let source = material.surface_shader.clone().unwrap();
+        let shader = composed(&source).unwrap();
+        wgpu::naga::front::wgsl::parse_str(&shader).unwrap();
+        // `fade` sorts before `speed`, so it takes lane 0 in every call.
+        let lanes = "lighting.ambient.w, material_parameters[0].x, material_parameters[1].x)";
+        for call in [
+            "albedo = clamp(rot_material_surface(albedo, v.uv, v.world_position, ",
+            "emission = clamp(rot_material_emission(emission, v.uv, v.world_position, ",
+            "response.y = clamp(rot_material_roughness(response.y, v.uv, v.world_position, ",
+            "metallic = clamp(rot_material_metallic(metallic, v.uv, v.world_position, ",
+            "out_alpha = clamp(rot_material_alpha(out_alpha, v.uv, v.world_position, ",
+        ] {
+            assert!(
+                shader.contains(&format!("{call}{lanes}")),
+                "{call}\n{shader}"
+            );
+        }
+        assert!(!shader.contains("rot_material_normal("));
+        let mut expected = [0; 16];
+        expected[0] = 0.5_f32.to_bits();
+        expected[4] = 1.0_f32.to_bits();
+        assert_eq!(parameter_bits(&material), expected);
+    }
+
+    #[test]
     fn scene_depth_is_reported_and_called_by_its_engine_name() {
         let deep = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { let d = scene_depth(world); return base * clamp(d, 0.0, 1.0); }";
         validate_surface_shader(deep).unwrap();

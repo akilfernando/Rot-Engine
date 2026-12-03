@@ -106,7 +106,7 @@ fn graph_schema() -> Value {
                 }),vec!["type","value"]),
                 kind("add", &["a","b"]),kind("multiply", &["a","b"]),kind("fract", &["value"]),
                 kind("step", &["edge","value"]),kind("mix", &["a","b","weight"]),
-                kind("output", &["color"]),
+                kind("output", &["color","emission","roughness","metallic","opacity"]),
                 super::object_schema(json!({
                     "type":{"const":"sample_texture"},"slot":{"enum":["a","b"]},
                     "channel":{"enum":["color","r","g","b","a"]},"u":input.clone(),"v":input.clone()
@@ -122,7 +122,7 @@ fn graph_schema() -> Value {
         vec!["nodes"],
     );
     graph["type"] = json!(["object", "null"]);
-    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Multiply, Fract, Step and Mix weight take Float. Mix A/B and Output Color take Color. sample_texture reads shader_textures slot a (texture_a) or b; channel color is a Color, r/g/b/a a Float; unconnected u/v use the mesh UV. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
+    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Multiply, Fract, Step and Mix weight take Float. Mix A/B and Output color and emission take Color; Output roughness, metallic and opacity take Float. Output color is required; an omitted emission, roughness, metallic or opacity keeps the material's own value, and opacity applies to alpha_mode blend only. sample_texture reads shader_textures slot a (texture_a) or b; channel color is a Color, r/g/b/a a Float; unconnected u/v use the mesh UV. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
     graph
 }
 
@@ -522,6 +522,25 @@ mod tests {
             fields["material_graph"] = malformed;
             assert!(!valid_material(&fields), "{pointer}");
         }
+        let output = kinds
+            .iter()
+            .find(|kind| kind["properties"]["type"]["const"] == "output")
+            .unwrap();
+        for port in ["color", "emission", "roughness", "metallic", "opacity"] {
+            assert_eq!(
+                output["properties"][port]["type"],
+                json!(["string", "null"]),
+                "{port}"
+            );
+        }
+        let mut outputs = graph.clone();
+        outputs["nodes"][1]["kind"] = json!({"type":"output","color":"base",
+            "emission":"base","roughness":"r","metallic":"r","opacity":"r"});
+        fields["material_graph"] = outputs.clone();
+        assert!(valid_material(&fields));
+        outputs["nodes"][1]["kind"]["shine"] = json!("r");
+        fields["material_graph"] = outputs;
+        assert!(!valid_material(&fields));
         assert!(valid(
             "material_inspect",
             &json!({"graph_material_id":"belt","offset":"16","limit":"8"})

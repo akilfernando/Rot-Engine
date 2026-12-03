@@ -67,6 +67,7 @@ struct Extra {
     shader_textures: Vec<Option<Arc<rot_assets::Texture>>>,
     /// Terrain layers instead.
     terrain_layers: Vec<Arc<rot_assets::Texture>>,
+    alpha_mode: rot_scene::AlphaMode,
 }
 
 /// A two-texel row and its one-texel mip, as an imported texture has.
@@ -130,6 +131,7 @@ fn draws_extra(
                 material.filter = rot_scene::TextureFilter::Nearest;
             }
             material.shader_parameters = extra.parameters.clone();
+            material.alpha_mode = extra.alpha_mode;
             material.shader_textures = extra
                 .shader_textures
                 .iter()
@@ -279,6 +281,10 @@ fn graph_sample_cases(
     };
     let output = |color: &str| K::Output {
         color: Some(color.into()),
+        emission: None,
+        roughness: None,
+        metallic: None,
+        opacity: None,
     };
     // Green is light on the left and dark on the right, red the other way,
     // so reading the wrong channel fails.
@@ -323,6 +329,100 @@ fn graph_sample_cases(
             "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return mix(vec3<f32>(0.0), vec3<f32>(1.0), texture_a(uv).g); }",
             vec![Some(crossed)],
             [high, low],
+        ),
+    ]
+}
+
+/// Graphs that drive the Output's Emission, Roughness and Metallic, and
+/// Opacity inputs, each with the hand-written WGSL it must draw like. Each
+/// changes at U 0.5, so the left and right readings differ.
+fn graph_output_cases() -> [(
+    Vec<(&'static str, rot_scene::MaterialNodeKind)>,
+    &'static str,
+); 3] {
+    use rot_scene::MaterialNodeKind as K;
+    let id = |id: &str| Some(id.to_owned());
+    let band = || {
+        vec![
+            ("u", K::UvU),
+            (
+                "half",
+                K::Float {
+                    value: 0.5,
+                    parameter: None,
+                },
+            ),
+            (
+                "band",
+                K::Step {
+                    edge: id("half"),
+                    value: id("u"),
+                },
+            ),
+            ("base", K::BaseColor),
+        ]
+    };
+    let output = |emission, roughness, metallic, opacity| K::Output {
+        color: id("base"),
+        emission,
+        roughness,
+        metallic,
+        opacity,
+    };
+    let mut glow = band();
+    glow.extend([
+        ("black", K::Color { value: [0.0; 3] }),
+        (
+            "green",
+            K::Color {
+                value: [0.0, 0.5, 0.0],
+            },
+        ),
+        (
+            "glow",
+            K::Mix {
+                a: id("black"),
+                b: id("green"),
+                weight: id("band"),
+            },
+        ),
+        ("out", output(id("glow"), None, None, None)),
+    ]);
+    let mut metal = band();
+    metal.extend([
+        (
+            "rough",
+            K::Float {
+                value: 0.9,
+                parameter: None,
+            },
+        ),
+        ("out", output(None, id("rough"), id("band"), None)),
+    ]);
+    let mut fade = band();
+    fade.extend([
+        (
+            "fade",
+            K::Multiply {
+                a: id("band"),
+                b: id("half"),
+            },
+        ),
+        ("out", output(None, None, None, id("fade"))),
+    ]);
+    [
+        (
+            glow,
+            "fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return mix(vec3(0.0), vec3(0.0, 0.5, 0.0), step(0.5, uv.x)); }",
+        ),
+        (
+            metal,
+            "fn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 { return 0.9; }
+fn metallic(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 { return step(0.5, uv.x); }",
+        ),
+        (
+            fade,
+            "fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 { return step(0.5, uv.x) * 0.5; }",
         ),
     ]
 }
@@ -840,6 +940,54 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
             pixels[0]
         },
     );
+    // The Output's other inputs draw what the same hand-written functions
+    // draw, pixel for pixel: the plain plane, then U 0.25 and 0.75.
+    *extra.borrow_mut() = Extra::default();
+    let mut matched = |nodes, wgsl: &str| {
+        let source = graph_source(nodes);
+        let pixels = [&source as &str, wgsl].map(|source| {
+            render(hdr, Some(source));
+            let (plain, left, right, _, _, _) = render(hdr, Some(source));
+            [plain, left, right]
+        });
+        assert_eq!(pixels[0], pixels[1], "graph {source} differs from {wgsl}");
+        pixels[0]
+    };
+    let [glow_case, metal_case, fade_case] = graph_output_cases();
+    lit.set(true);
+    let [lit_plain, unlit_half, glow_half] = matched(glow_case.0, glow_case.1);
+    let glow_expected = {
+        let base = linear(lit_plain);
+        [base[0], base[1] + 0.5, base[2]].map(|value| gamma(value.min(1.0)))
+    };
+    assert!(
+        close(unlit_half, lit_plain) && close(glow_half, glow_expected),
+        "graph emission glows right of U 0.5 only: {lit_plain:?} -> {unlit_half:?} {glow_half:?}, expected {glow_expected:?}"
+    );
+    lit.set(false);
+    // The left plane is authored with roughness 0.9 and metallic 1.
+    pbr.set(Some([0.9, 1.0]));
+    let [metal_authored_09, dielectric_half, metal_half] = matched(metal_case.0, metal_case.1);
+    pbr.set(None);
+    assert!(
+        near(metal_half, metal_authored_09) && far(dielectric_half, metal_half),
+        "graph roughness 0.9 and metallic 0 then 1: {dielectric_half:?} {metal_half:?}, authored {metal_authored_09:?}"
+    );
+    extra.borrow_mut().alpha_mode = rot_scene::AlphaMode::Blend;
+    let [_, clear_half, fade_half] = matched(fade_case.0.clone(), fade_case.1);
+    let fade_expected = TINT.map(|channel| gamma(channel * 0.5));
+    assert!(
+        close(clear_half, [0; 3]) && close(fade_half, fade_expected),
+        "graph opacity 0 then 0.5 over black: {clear_half:?} {fade_half:?}, expected {fade_expected:?}"
+    );
+    // Other alpha modes ignore it.
+    extra.borrow_mut().alpha_mode = rot_scene::AlphaMode::Opaque;
+    let opaque_fade = matched(fade_case.0, fade_case.1);
+    assert!(
+        opaque_fade.iter().all(|&pixel| close(pixel, tint)),
+        "Opacity has no effect on an Opaque material: {opaque_fade:?}"
+    );
+    *extra.borrow_mut() = Extra::default();
     // One mid-grey image as Linear data reads 0.5; as colour it is decoded
     // from sRGB and reads about 0.22. A test only if they differ.
     let grey = [128, 128, 128, 255];
