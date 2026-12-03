@@ -68,6 +68,10 @@ All former Codex lanes are open to Claude.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-103](briefs/P5B-103.md) | A blank terrain from the Create menu; sculpting on Edit → Undo | in progress — Opus helper, 2026-12-03 |
+| [P5B-104](briefs/P5B-104.md) | A prefab placed inside another prefab stays linked | in progress — Opus helper, 2026-12-03 |
+| [P5B-105](briefs/P5B-105.md) | A Decal component projects a texture onto surfaces | in progress — Opus helper, 2026-12-03 |
+| [P5B-106](briefs/P5B-106.md) | Root motion moves a character from its clip | in progress — Opus helper, 2026-12-03 |
+| [P5B-107](briefs/P5B-107.md) | Depth of field and auto exposure | ready — after P5B-105 (both change the renderer) |
 
 - **Phase 6 — High end and reach.**
 
