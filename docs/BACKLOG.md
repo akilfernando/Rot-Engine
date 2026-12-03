@@ -28,7 +28,7 @@ Anyone may add a line. The user or planner orders them.
 - Build next: profiles, a development build, a size report in the Build card, an installer. `rot-editor --build`: debug binary, Linux only; the dialog does not refuse a destination inside `Assets`; it adds the `ctrlc` crate (helper's choice).
 - Toggle next: dropdowns; `set_on` ignores the group.
 - Packages next: an MCP tool, picking single assets, dependencies outside the folder, Windows. Native dialogs not driven.
-- Editor scripts next: rebinding script shortcuts (no native key press was sent, P5B-86), one pane per script, a file watcher, MCP access. Script Panels: keyboard reach, scale 1.5 and the palette entry were not checked natively. Tooltips and scale 1.5: egui tests only. `refresh_prefab` in a rollback: untested.
+- Editor scripts next: rebinding script shortcuts (no native key press was sent, P5B-86), one pane per script, a file watcher, MCP access. Script Panels: keyboard reach, scale 1.5 and the palette entry were not checked natively. Tooltips and scale 1.5: egui tests only. `refresh_prefab` in a rollback: untested. R-REDO: a rollback whose own Undo fails and runs in Prefab Mode are untested.
 - 2D next: tiles set from Lua, rule and animated tiles, tilemap layers, fill tools, sorting layers, named clips, an edit-mode animation preview, a Character Controller plane lock. `paint_tiles` arguments are in `rot_tools describe` only; strokes: tests only. Play Values shows the authored Frame. P5B-71's Constrain to 2D and Create items were not clicked natively.
 - Localization later: a separate default-language setting, edit-mode preview, plurals and non-Latin font coverage. The user considers the existing foundation sufficient for now.
 - Input Field next (P5B-36 left out): a movable caret, selection, copy and paste, IME, multi-line, masking. Gamepad buttons reach gameplay during focus. The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own.
@@ -85,10 +85,9 @@ Take these in order as lanes free up. [Approved scope](decisions/2026-12-03-audi
 
 | Package | Status |
 | --- | --- |
-| [Script Redo](briefs/R-REDO.md) | in progress — Opus helper, 2026-12-03 |
 | [Motion Lab export](briefs/R-EXPORT.md) | in progress — Opus helper, 2026-12-03 |
 | [Bulk hierarchy edits](briefs/R-BULK.md) | in progress — Opus helper, 2026-12-03 |
-| [Parity scorecard](briefs/R-RECORDS.md) | open |
+| [Parity scorecard](briefs/R-RECORDS.md) | in progress — Opus helper, 2026-12-03 |
 | [Nonblocking join](briefs/R-JOIN.md) | open |
 | [Crash recovery](briefs/R-RECOVER.md) | open |
 | [Memory baseline](briefs/R-MEM.md) | open |
@@ -120,6 +119,7 @@ All former Codex lanes are open to Claude.
 ## Done
 
 - **Phase 5B.** Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization runtime and table authoring: 52, 64, 73. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Tagged-object loops and shared source editing: P5B-VSCRIPT-TAGS. Timeline activation, audio, camera cuts: 67. Terrain texture layers: 66. Instanced foliage: 74. Prefab Mode: 75. AI Controller: 76. Editor scripts: 68. Walkable ground while editing: 69. 2D physics workflow: 71. Shader maps and parameters: 70. Net Sync: 72. Canvas editing: P5B-CANVAS. Timeline dope sheet: 78. Timeline animations: 77. Water: 80. Tilemap: 79. Editor script arguments: 81. Synced spawns: 82. Terrain drag sculpting: 83. Script Panels: 85. Shared net values: 84. Script shortcuts: 86. Command-line build: 89. Shader textures: 87. Local game discovery: 90. Water depth and shore: 88. Synced Dynamic bodies: 91.
+- **Audit repairs.** Redo survives a failed editor script (R-REDO).
 - **Correctness repairs (2026-12-03).** Terrain picking (`Terrain::ray_hit`), HDR mip downsampling (`downsample_hdr`), MSAA selection (`HdrSampleCounts`), standalone collider offsets (`StaticColliderSlot`).
 
 Details are in `git log` and the archives:
