@@ -785,8 +785,16 @@ impl PrefabSource {
                             }
                         }
                     }
-                    Component::Animator { binding, .. } => {
+                    Component::Animator {
+                        binding,
+                        root_motion,
+                        ..
+                    } => {
                         for id in binding.targets.values_mut() {
+                            *id = scene_id(id)?;
+                        }
+                        if let Some(id) = root_motion.as_mut().and_then(|root| root.target.as_mut())
+                        {
                             *id = scene_id(id)?;
                         }
                     }
@@ -1101,6 +1109,15 @@ impl PrefabSource {
                 {
                     return Err(SceneError::Invalid(format!(
                         "Camera {} follows an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::Animator {
+                    root_motion: Some(crate::RootMotion { target: Some(target), .. }),
+                    ..
+                } if !ids.contains(target.as_str()) => {
+                    return Err(invalid(format!(
+                        "Animator {} moves an object outside the prefab with Root Motion.",
                         component.id
                     )));
                 }

@@ -1380,8 +1380,17 @@ impl ComponentSession {
                                 }
                             }
                         }
-                        Component::Animator { binding, .. } => {
-                            binding.targets.values_mut().for_each(remap)
+                        Component::Animator {
+                            binding,
+                            root_motion,
+                            ..
+                        } => {
+                            binding.targets.values_mut().for_each(remap);
+                            if let Some(id) =
+                                root_motion.as_mut().and_then(|root| root.target.as_mut())
+                            {
+                                remap(id);
+                            }
                         }
                         Component::Skin { joints, .. } => {
                             joints.iter_mut().for_each(remap);

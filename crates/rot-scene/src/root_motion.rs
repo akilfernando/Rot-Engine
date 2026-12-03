@@ -398,6 +398,74 @@ mod tests {
     }
 
     #[test]
+    fn root_motion_target_follows_prefab_placement_and_duplication() {
+        use crate::component_scene::{ComponentSession, PrefabSource};
+        let (_, mut scene) = runner_wave();
+        let mut carrier = scene.objects[0].clone();
+        carrier.id = "carrier".into();
+        carrier.name = "Carrier".into();
+        carrier.parent = None;
+        carrier.transform = Transform::default();
+        carrier.components.clear();
+        scene.objects.push(carrier);
+        let rig = scene
+            .objects
+            .iter_mut()
+            .find(|object| object.id == "runner-rig")
+            .unwrap();
+        rig.parent = Some("carrier".into());
+        *root_motion(&mut scene) = Some(RootMotion {
+            node: "Runner/Root".into(),
+            target: Some("carrier".into()),
+        });
+        scene.validate().unwrap();
+
+        // A prefab of the rig alone would move an object it does not hold.
+        let error = PrefabSource::from_selection(&scene, "runner-rig")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("outside the prefab"), "{error}");
+
+        let prefab = PrefabSource::from_selection(&scene, "carrier").unwrap();
+        let mut session = ComponentSession::new(scene).unwrap();
+        session
+            .place_prefab(
+                0,
+                "carrier-prefab".into(),
+                "ab".repeat(32),
+                &prefab,
+                "placed",
+                Transform::default(),
+                None,
+            )
+            .unwrap();
+        let instance = &session.scene().prefabs["placed"];
+        let placed_carrier = instance.parts["carrier"].object.clone();
+        let placed_rig = instance.parts["runner-rig"].object.clone();
+        let target_of = |scene: &crate::component_scene::ComponentScene, rig: &str| {
+            let rig = scene
+                .objects
+                .iter()
+                .find(|object| object.id == rig)
+                .unwrap();
+            let crate::component_scene::Component::Animator { root_motion, .. } =
+                &rig.components[0].kind
+            else {
+                unreachable!("the rig's first component is its Animator");
+            };
+            root_motion.as_ref().unwrap().target.clone().unwrap()
+        };
+        assert_eq!(target_of(session.scene(), &placed_rig), placed_carrier);
+
+        let revision = session.revision();
+        let duplicated = session.duplicate_selection(revision, &["carrier"]).unwrap();
+        assert_eq!(
+            target_of(session.scene(), &duplicated.object_ids["runner-rig"]),
+            duplicated.object_ids["carrier"]
+        );
+    }
+
+    #[test]
     fn holding_keeps_height_and_tilt_and_removes_travel_and_turn() {
         let mut pose = Transform {
             translation: [3.0, 1.1, -4.0],
