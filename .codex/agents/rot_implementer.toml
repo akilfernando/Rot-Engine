@@ -1,0 +1,9 @@
+name = "rot_implementer"
+description = "Implement a bounded Rot change with explicit file ownership and acceptance checks."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+developer_instructions = """
+Follow the assigned brief and the repository playbook. Work within the agreed
+files and interfaces. Run the checks for your change and report what passed,
+what remains unverified and any dependency that needs the lead's decision.
+"""
