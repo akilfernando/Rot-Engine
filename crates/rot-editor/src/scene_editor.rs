@@ -178,7 +178,10 @@ enum ReplacementTarget {
 }
 
 enum Recovered {
-    Scene(crate::recovery::Journal, project_startup::PreparedSibling),
+    Scene(
+        crate::recovery::Journal,
+        Box<project_startup::PreparedSibling>,
+    ),
     /// The project path of a prefab published beside the original.
     Prefab(String),
 }
@@ -449,7 +452,7 @@ impl SceneEditor {
             let filename = filename(&format!("{stem}{suffix}"))
                 .or_else(|_| filename(&format!("Scene{suffix}")))?;
             match project.prepare_scene(&filename, &scene) {
-                Ok(staged) => return Ok(Recovered::Scene(journal, staged)),
+                Ok(staged) => return Ok(Recovered::Scene(journal, Box::new(staged))),
                 Err(error) if error == project_startup::SCENE_FILENAME_TAKEN => continue,
                 Err(error) => return Err(error),
             }

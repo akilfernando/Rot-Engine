@@ -261,7 +261,7 @@ pub(in crate::scene_editor) fn unfinished(ctx: &egui::Context) -> Option<Unfinis
             (text, original, Some(valid))
         }
     };
-    (text != original).then(|| UnfinishedField {
+    (text != original).then_some(UnfinishedField {
         target_id: observed.scope.target_id,
         target_name: observed.scope.target_name,
         component: observed.scope.component,

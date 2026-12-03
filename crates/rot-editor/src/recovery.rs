@@ -352,9 +352,9 @@ impl Snapshot {
     }
 
     /// The scene ID and file this checkpoint belongs to.
-    fn identity(&self) -> Option<(PathBuf, String)> {
+    fn identity(&self) -> Option<Box<(PathBuf, String)>> {
         let stamp = self.component.as_ref()?;
-        Some((self.origin.clone()?, stamp.scene_id.clone()))
+        Some(Box::new((self.origin.clone()?, stamp.scene_id.clone())))
     }
 
     pub fn restore_component(&self) -> Result<rot_scene::component_scene::ComponentScene, String> {
@@ -719,7 +719,7 @@ pub struct Journal {
     expected: Option<String>,
     sequence: u64,
     /// The scene file and ID this slot records. A slot never changes document.
-    identity: Option<(PathBuf, String)>,
+    identity: Option<Box<(PathBuf, String)>>,
 }
 impl Journal {
     #[cfg(test)]

@@ -340,7 +340,7 @@ impl RecoveryUi {
             self.pending_control = Some(Command::Boundary {
                 id,
                 epoch: self.epoch,
-                adopt,
+                adopt: adopt.map(Box::new),
                 retire,
             });
             self.flush_control();
@@ -368,7 +368,7 @@ impl RecoveryUi {
                 self.broken = true;
                 match command {
                     Command::Boundary { id, adopt, .. } => {
-                        self.failed_adopt = adopt;
+                        self.failed_adopt = adopt.map(|journal| *journal);
                         self.boundary = None;
                         self.ack = Some((id, Err(Text::RecoveryRestart.plain().into())));
                     }
