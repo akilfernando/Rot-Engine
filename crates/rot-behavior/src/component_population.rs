@@ -30,6 +30,7 @@ impl Engine {
                     start_playback,
                     playback_speed,
                     state_machine,
+                    root_motion,
                 } = &component.kind
                 else {
                     continue;
@@ -37,6 +38,20 @@ impl Engine {
                 if !component.enabled {
                     continue;
                 }
+                let root = root_motion
+                    .as_ref()
+                    .map(|root| {
+                        resolve_root_motion(
+                            scene,
+                            hierarchy,
+                            object_indices,
+                            owner_index,
+                            binding,
+                            root,
+                        )
+                        .map(|resolved| (root.node.as_str(), resolved))
+                    })
+                    .transpose()?;
                 start_playback
                     .validate_action(&scene.actions, &object.id)
                     .map_err(|error| {
@@ -58,6 +73,9 @@ impl Engine {
                         &self.clips,
                         object_indices,
                         &hierarchy.parents,
+                        root.as_ref().map(|(node, resolved)| {
+                            (*node, &scene.objects[resolved.node].transform)
+                        }),
                     )
                     .map_err(|message| {
                         diag(DiagnosticCode::InvalidAuthoring, Phase::Setup, &message)
@@ -95,11 +113,22 @@ impl Engine {
                         looping: binding.looping,
                     }
                 };
+                let root_motion = root.map(|(node, mut resolved)| {
+                    if let ResolvedAnimatorMode::SingleClip { clip, .. } = &mode {
+                        resolved.single = Some(rot_scene::RootClip::resolve(
+                            clip,
+                            node,
+                            &scene.objects[resolved.node].transform,
+                        ));
+                    }
+                    resolved
+                });
                 let resolved = ResolvedComponentAnimation {
                     object_id: object.id.clone(),
                     component_id: component.id.clone(),
                     button,
                     mode,
+                    root_motion,
                 };
                 let state =
                     RuntimeAnimatorState::from_resolved(&resolved, f64::from(*playback_speed));
@@ -109,6 +138,69 @@ impl Engine {
         }
         Ok((animations, animator_states, animated_objects))
     }
+}
+
+/// Find the bone and the object Root Motion moves, and refuse a target that
+/// physics moves on its own.
+fn resolve_root_motion(
+    scene: &ComponentScene,
+    hierarchy: &ObjectHierarchy,
+    object_indices: &HashMap<String, usize>,
+    owner: usize,
+    binding: &rot_scene::AnimationBinding,
+    root: &rot_scene::RootMotion,
+) -> Result<super::root_motion::ResolvedRootMotion, Diagnostic> {
+    let refuse = |message: String| diag(DiagnosticCode::InvalidAuthoring, Phase::Setup, &message);
+    let animator = &scene.objects[owner].id;
+    let node = binding
+        .targets
+        .get(&root.node)
+        .and_then(|id| object_indices.get(id))
+        .copied()
+        .ok_or_else(|| {
+            refuse(format!(
+                "Animator on {animator} uses Root Motion node {:?}, which is not placed; Place the model again or choose another node",
+                root.node
+            ))
+        })?;
+    let target = match &root.target {
+        None => owner,
+        Some(id) => object_indices
+            .get(id)
+            .copied()
+            .filter(|&index| {
+                std::iter::successors(Some(owner), |&row| hierarchy.parents[row])
+                    .any(|row| row == index)
+            })
+            .ok_or_else(|| {
+                refuse(format!(
+                    "Animator on {animator} moves Root Motion target {id:?}, which is not its object or one of its parents"
+                ))
+            })?,
+    };
+    let target_object = &scene.objects[target];
+    let mut controller = None;
+    for component in target_object.components.iter().filter(|c| c.enabled) {
+        match &component.kind {
+            Component::RigidBody {
+                body_type: rot_scene::component_scene::RigidBodyType::Dynamic,
+                ..
+            } => {
+                return Err(refuse(format!(
+                    "Animator on {animator} moves {} by Root Motion, but {} has a Dynamic Rigid Body that physics moves. Make the body Kinematic, use a Character Controller, or choose another target.",
+                    target_object.id, target_object.id
+                )));
+            }
+            Component::CharacterController { .. } => controller = Some(component.id.clone()),
+            _ => {}
+        }
+    }
+    Ok(super::root_motion::ResolvedRootMotion {
+        node,
+        target,
+        controller,
+        single: None,
+    })
 }
 
 pub(super) struct SpawnedScripts {
@@ -426,7 +518,9 @@ pub(super) fn sample_initial_animations(
                 clip,
                 resolved_tracks,
                 looping,
-            } => clip.apply_indexed(resolved_tracks, *looping, 0.0, local),
+            } => clip
+                .apply_indexed(resolved_tracks, *looping, 0.0, local)
+                .map(|()| animator::hold_single_clip_root(animation, state, local)),
             ResolvedAnimatorMode::StateMachine(machine) => {
                 animator::sample_state_machine(machine, state, authored, &mut scratch, local)
             }

@@ -30,6 +30,7 @@ mod component_material_graph;
 mod component_menu;
 mod component_multi;
 mod component_reflection_probe;
+mod component_root_motion;
 mod component_view;
 mod component_workspace;
 mod connection;

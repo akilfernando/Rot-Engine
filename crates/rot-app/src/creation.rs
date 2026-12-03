@@ -1577,6 +1577,7 @@ mod tests {
                             "events": [{ "name": "Footstep", "time": 0.5, "clip": child_clip }]
                         }]
                     })).unwrap()),
+                    root_motion: None,
                 },
             });
                 scene

@@ -2779,6 +2779,7 @@ mod tests {
                         looping: true,
                         targets: BTreeMap::from([("Rig/Wheel".into(), "wheel".into())]),
                     },
+                    root_motion: None,
                 },
             ),
             component(

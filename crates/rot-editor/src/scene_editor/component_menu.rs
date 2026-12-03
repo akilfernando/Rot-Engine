@@ -155,12 +155,14 @@ fn reset(item: &mut ComponentInstance) {
             start_playback,
             playback_speed,
             state_machine,
+            root_motion,
         } => {
             // Imported targets and the clip are required for a usable Animator.
             binding.looping = false;
             *start_playback = AnimatorStart::default();
             *playback_speed = 1.0;
             *state_machine = None;
+            *root_motion = None;
             return;
         }
         Component::Script {

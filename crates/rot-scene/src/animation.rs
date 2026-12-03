@@ -137,7 +137,7 @@ impl ClipTrack {
         Ok(())
     }
 
-    fn sample(&self, time: f32) -> [f64; 4] {
+    pub(crate) fn sample(&self, time: f32) -> [f64; 4] {
         let value = |index: usize| {
             let mut out = [0.0; 4];
             for (out, value) in out.iter_mut().zip(&self.values[index]) {
