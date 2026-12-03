@@ -34,7 +34,6 @@ Anyone may add a line. The user or planner orders them.
 - Particles next (P5B-42, 43 left out): a sphere cast, collision in the Scene preview, hit callbacks, sub-emitters, trails.
 - MCP refusals name wrong or missing keys only (P5B-42), not wrong values.
 - Script list properties next (P5B-41 left out): lists of numbers (three numbers are a vector), vectors and references (which need remapping).
-- The Inspector's text fields keep a typed draft only while the editor window is focused (`Response::has_focus`), so the hidden test window cannot type into them; test typing with a focused `egui` context, as `component_declared_properties.rs` does.
 - Scrolling next: drag to scroll, a draggable bar, inertia, scroll position from Lua. Under 6 units of trailing padding the bar overlays the children's edge. The wheel was tested with injected events only.
 - UI layout next: a fixed row count and fill direction for grids, wrapping, flexible sizes, a group that fits its content, scroll views, per-child alignment.
 - Joint motors next (P5B-20 left out): position and spring drives, Ball joints, breakable joints. Scripts that set a motor velocity reversed in P5B-61; only files are converted. The joint's Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard.
@@ -42,7 +41,7 @@ Anyone may add a line. The user or planner orders them.
 - Water next: a scene depth copy for shore fade, foam and depth colour; a sun glint; vertex waves; buoyancy. From above it looks quilted. Not run as a built game.
 - Terrain next: stamps on Edit → Undo, per-layer tiling and normal maps, layers on Legacy SDR, new empty terrains, level of detail, a height field collider. Unverified: Shift-click and the menu-bar Terrain from Selected Image in a focused window. P5B-66 standalone untested. Drags (P5B-83): injected events only; the Paint bar overlaps the Inspector at 1280 wide; preview cost at 257 × 257 unmeasured; `ui_drive.py` copies miss `.rotmeta` assets.
 - Navigation next: ground under roofs and bridges, moving obstacles, crowd avoidance, MCP path queries. Height awaits stacked ground.
-- Shortcuts are ignored while the editor window is unfocused (`workspace_shortcuts`), so injected Ctrl+Z and Delete on the hidden test window do nothing; use the rig in `component_dock.rs` tests or the menus. Shortcuts still do nothing while an Inspector control has focus.
+- Shortcuts do nothing while an Inspector control has focus.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
   a scene, an idle adapter kept its socket for 35 s. A second client could
@@ -95,6 +94,7 @@ All former Codex lanes are open to Claude.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-87](briefs/P5B-87.md) | Shaders: two own textures | in progress — Opus helper, 2026-12-03 |
+| [P5B-89](briefs/P5B-89.md) | Build from the command line | in progress — Opus helper, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
