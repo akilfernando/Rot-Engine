@@ -132,10 +132,11 @@ pub(super) fn asset_mutation(
                     Some("normal_linear") => TextureRole::Normal,
                     Some("emissive_srgb") => TextureRole::Emissive,
                     Some("occlusion_linear") => TextureRole::Occlusion,
+                    Some("data_linear") => TextureRole::Data,
                     _ => {
                         return Err(error(
                             "invalid_arguments",
-                            "texture_role must be base_color_srgb, roughness_linear, metallic_linear, normal_linear, emissive_srgb, or occlusion_linear",
+                            "texture_role must be base_color_srgb, roughness_linear, metallic_linear, normal_linear, emissive_srgb, occlusion_linear, or data_linear",
                         ));
                     }
                 };

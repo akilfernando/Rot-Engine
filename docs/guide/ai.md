@@ -108,8 +108,8 @@ and return an `f32`. `fn normal` has the arguments of `fn surface`; its
 light with. Any function may call `base_texture(uv)`, which returns the
 material's Base Color texture at that UV as a `vec4<f32>`, and the
 matching `roughness_texture`, `metallic_texture`, `emissive_texture`,
-`occlusion_texture` and `normal_texture` (a decoded `vec3<f32>`); no other
-call is allowed. A source that fails is
+`occlusion_texture` and `normal_texture` (a decoded `vec3<f32>`), and the
+shader's own `texture_a(uv)` and `texture_b(uv)`; no other call is allowed. A source that fails is
 refused with `invalid_shader` and the compiler's message, and nothing
 changes.
 
@@ -119,6 +119,15 @@ Arguments after `world` and `time` are named parameters (`f32` to
 `shader_parameters` in `scene_material_set`, for example
 `{"stripe": [0.8, 0.05, 0.03], "bands": 4}`; omitted keeps them, null
 clears them. Changing a value never recompiles the shader.
+
+`texture_a` and `texture_b` read the material's `shader_textures`, for
+example `[{"texture": "asset-…", "linear": true}]`: the first entry is
+`texture_a`, the second `texture_b`, and a null texture reads white. Use
+`"linear": true` for data such as noise and masks, with a texture imported
+by `asset_import` with `texture_role` `data_linear`; leave it false for a
+colour image imported as `base_color_srgb`. `material_inspect` lists the
+ones the shader calls in `shader_textures_used`. A material cannot have
+both `shader_textures` and `terrain_layers`.
 
 ## Debug a script with an AI app
 

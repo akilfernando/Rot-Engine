@@ -236,6 +236,46 @@
             "material": "blue-stripes-paint"
           }
         ]
+      },
+      {
+        "id": "dissolving",
+        "name": "Dissolving Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.4,
+            2.2
+          ],
+          "rotation": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "dissolving-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "dissolve-paint"
+          }
+        ]
       }
     ],
     "materials": {
@@ -322,6 +362,35 @@
             0.05,
             0.2,
             0.9,
+            0.0
+          ]
+        }
+      },
+      "dissolve-paint": {
+        "name": "Dissolve Paint",
+        "tint": [
+          0.2,
+          0.45,
+          0.85
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.6
+        },
+        "shader_textures": [
+          {
+            "texture": "asset-87d15501e0a5e4c0ffee0001",
+            "linear": true
+          }
+        ],
+        "surface_shader": "// Burns away by a noise texture. Set Texture A to a grey noise map with\n// Linear data ticked, then raise amount from 0 to 1 under Shader Parameters.\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, amount: f32) -> vec3<f32> {\n    let burnt = step(texture_a(uv).r, amount);\n    return mix(base, vec3<f32>(0.03, 0.02, 0.02), burnt);\n}\n\n// A glowing rim just ahead of the burn.\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, amount: f32) -> vec3<f32> {\n    let noise = texture_a(uv).r;\n    let rim = step(noise, amount + 0.06) - step(noise, amount);\n    return base + vec3<f32>(6.0, 1.8, 0.3) * rim;\n}\n",
+        "shader_parameters": {
+          "amount": [
+            0.45,
+            0.0,
+            0.0,
             0.0
           ]
         }

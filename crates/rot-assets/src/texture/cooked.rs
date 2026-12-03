@@ -59,6 +59,8 @@ pub(crate) fn select_format(texture: &Texture) -> Option<TextureFormat> {
             })
         }
         TextureFormat::R8Unorm => Some(TextureFormat::Bc4Unorm),
+        // Data keeps its four channels exactly as authored.
+        TextureFormat::Rgba8Unorm if texture.role != TextureRole::Normal => None,
         TextureFormat::Rgba8Unorm => texture
             .mips
             .iter()
@@ -441,6 +443,55 @@ mod tests {
             assert!(decode(&invalid, role).is_err());
             assert!(pin(&invalid, role).is_err());
         }
+    }
+
+    #[test]
+    fn a_data_texture_imports_linear_and_builds_without_compression() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = AssetStore::open(root.path()).unwrap();
+        // A mid grey that would also pass as a unit normal if it were one.
+        let source = super::super::tests::png(
+            4,
+            4,
+            png::ColorType::Rgba,
+            png::BitDepth::Eight,
+            &[218, 128, 218, 255].repeat(16),
+        );
+        fs::write(root.path().join("noise.png"), &source).unwrap();
+        store
+            .import_texture("noise", "noise.png", TextureRole::Data)
+            .unwrap();
+        assert_eq!(
+            store.asset_info("noise").and_then(|info| info.texture_role),
+            Some(TextureRole::Data)
+        );
+        let texture = store.texture("noise").unwrap();
+        assert_eq!(texture.role, TextureRole::Data);
+        assert_eq!(texture.format, TextureFormat::Rgba8Unorm);
+        assert_eq!(&texture.mips[0].bytes[..4], &[218, 128, 218, 255]);
+        assert_eq!(select_format(texture), None, "data is never BC5");
+        // Reopening reads the same role back from the catalog.
+        drop(store);
+        let store = AssetStore::open(root.path()).unwrap();
+        assert_eq!(
+            store.asset_info("noise").and_then(|info| info.texture_role),
+            Some(TextureRole::Data)
+        );
+        let snapshot = store
+            .export_snapshot(&BTreeSet::from(["noise".into()]))
+            .unwrap();
+        let mut packaged = Vec::new();
+        let mut visit = |_: &str, payload| {
+            let ExportPayload::Bytes(bytes) = payload else {
+                unreachable!()
+            };
+            packaged.push(bytes);
+            Ok(())
+        };
+        snapshot
+            .read_verified_build_payloads(&CookCache(root.path()), &mut visit)
+            .unwrap();
+        assert_eq!(packaged, [source], "the source travels as authored");
     }
 
     #[test]

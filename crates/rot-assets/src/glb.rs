@@ -309,6 +309,7 @@ impl ModelMaterial {
             TextureRole::Normal => self.normal_texture.as_deref(),
             TextureRole::Emissive => self.emissive_texture.as_deref(),
             TextureRole::Occlusion => self.occlusion_texture.as_deref(),
+            TextureRole::Data => None,
         }
     }
 }

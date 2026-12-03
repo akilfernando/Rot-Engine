@@ -97,6 +97,8 @@ struct AssetJob {
 pub(super) enum FileAction {
     Reimport(PathBuf),
     InterpretRoughness(PathBuf),
+    /// Import the image again as Linear Data, for a shader texture.
+    InterpretData(PathBuf),
     /// Write a `.terrain` beside an image, with heights from its pixels.
     CreateTerrain {
         image: PathBuf,
@@ -956,6 +958,16 @@ fn file_action(
                 .interpret_project_texture(
                     source.to_str().unwrap_or_default(),
                     rot_assets::TextureRole::Roughness,
+                    active,
+                )
+                .map_err(|error| error.to_string())?;
+            Ok(source)
+        }
+        FileAction::InterpretData(source) => {
+            store
+                .interpret_project_texture(
+                    source.to_str().unwrap_or_default(),
+                    rot_assets::TextureRole::Data,
                     active,
                 )
                 .map_err(|error| error.to_string())?;

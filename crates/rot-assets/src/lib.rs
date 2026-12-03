@@ -771,6 +771,7 @@ impl ResourcePin {
             TextureRole::Normal => 8,
             TextureRole::Emissive => 9,
             TextureRole::Occlusion => 10,
+            TextureRole::Data => 11,
         };
         Self {
             source_sha256,

@@ -329,6 +329,9 @@ pub(super) struct Checked {
     pub(super) slots: Vec<Vec<usize>>,
     /// The named parameters, in the order they are first declared.
     pub(super) parameters: Vec<(String, Argument)>,
+    /// The engine functions the source calls, by authored name, each once,
+    /// in the order of `Extras::builtins`.
+    pub(super) called: Vec<&'static str>,
 }
 
 /// The name a contract's optional seconds-of-Play argument must have when
@@ -460,6 +463,7 @@ pub(super) fn validated_set_with(
     let mut slots = vec![Vec::new(); contracts.len()];
     let mut parameters: Vec<(String, Argument)> = Vec::new();
     let mut matched = Vec::new();
+    let mut called = Vec::new();
     for handle in authored {
         let function = &module.functions[handle];
         let span = module.functions.get_span(handle);
@@ -590,7 +594,7 @@ pub(super) fn validated_set_with(
                     function,
                     result: Some(_),
                     ..
-                } if !has_return && is_builtin(*function) => {}
+                } if !has_return && is_builtin(*function) => called.push(*function),
                 Statement::Return { value: Some(_) } if !has_return => has_return = true,
                 _ => {
                     return Err(diagnostic(
@@ -678,11 +682,22 @@ pub(super) fn validated_set_with(
         .fold(functions, |text, (_, builtin)| {
             without_definition(text, builtin.emitted)
         });
+    let called = extras
+        .builtins
+        .iter()
+        .filter(|builtin| {
+            builtin_handles.iter().any(|&(handle, supplied)| {
+                std::ptr::eq(supplied, *builtin) && called.contains(&handle)
+            })
+        })
+        .map(|builtin| builtin.name)
+        .collect();
     Ok(Checked {
         functions,
         forms,
         slots,
         parameters,
+        called,
     })
 }
 
@@ -1039,8 +1054,11 @@ mod tests {
             "normal_texture",
             "emissive_texture",
             "occlusion_texture",
+            "texture_a",
+            "texture_b",
             "rot_roughness_texture",
             "rot_normal_texture",
+            "rot_texture_a",
         ] {
             let source = format!("{SIGNATURE} {{ return {map}(uv).rgb; }}");
             let error = validate(&source).expect_err(&source);
