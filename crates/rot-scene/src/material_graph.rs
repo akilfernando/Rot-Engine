@@ -64,6 +64,22 @@ pub enum MaterialNodeKind {
         deserialize_with = "crate::surface::deserialize_empty_variant"
     )]
     UvV,
+    /// The fragment's world position along one axis, in metres.
+    #[serde(
+        rename = "world_x",
+        deserialize_with = "crate::surface::deserialize_empty_variant"
+    )]
+    WorldX,
+    #[serde(
+        rename = "world_y",
+        deserialize_with = "crate::surface::deserialize_empty_variant"
+    )]
+    WorldY,
+    #[serde(
+        rename = "world_z",
+        deserialize_with = "crate::surface::deserialize_empty_variant"
+    )]
+    WorldZ,
     #[serde(deserialize_with = "crate::surface::deserialize_empty_variant")]
     Time,
     Float {
@@ -88,15 +104,58 @@ pub enum MaterialNodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         b: Option<String>,
     },
+    Subtract {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        a: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        b: Option<String>,
+    },
+    /// A divided by B; where B is 0 the result is 0.
+    Divide {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        a: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        b: Option<String>,
+    },
+    /// 1 minus the value.
+    OneMinus {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
     Fract {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value: Option<String>,
+    },
+    /// The sine of the value in turns: 1 is a full cycle, the result -1 to 1.
+    Sine {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
+    /// The value raised to `exponent`, with a negative value read as 0.
+    Power {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        exponent: f32,
+    },
+    /// The value limited to `min`..=`max`.
+    Clamp {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        min: f32,
+        max: f32,
     },
     Step {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         edge: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value: Option<String>,
+    },
+    /// 0 at `edge0`, 1 at `edge1`, smooth between; reversed edges fade out.
+    Smoothstep {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        edge0: f32,
+        edge1: f32,
     },
     Mix {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -251,6 +310,51 @@ impl MaterialValueType {
     }
 }
 
+/// The field holding `$port`'s source, by shared or mutable reference as
+/// `$kind` is; returns `$missing` for a port the kind does not have.
+macro_rules! input_slot {
+    ($kind:expr, $port:expr, $missing:expr) => {
+        match ($kind, $port) {
+            (
+                Self::Add { a, .. }
+                | Self::Subtract { a, .. }
+                | Self::Multiply { a, .. }
+                | Self::Divide { a, .. }
+                | Self::Mix { a, .. },
+                MaterialPort::A,
+            ) => a,
+            (
+                Self::Add { b, .. }
+                | Self::Subtract { b, .. }
+                | Self::Multiply { b, .. }
+                | Self::Divide { b, .. }
+                | Self::Mix { b, .. },
+                MaterialPort::B,
+            ) => b,
+            (
+                Self::Fract { value }
+                | Self::OneMinus { value }
+                | Self::Sine { value }
+                | Self::Power { value, .. }
+                | Self::Clamp { value, .. }
+                | Self::Smoothstep { value, .. }
+                | Self::Step { value, .. },
+                MaterialPort::Value,
+            ) => value,
+            (Self::Step { edge, .. }, MaterialPort::Edge) => edge,
+            (Self::Mix { weight, .. }, MaterialPort::Weight) => weight,
+            (Self::Output { color, .. }, MaterialPort::Color) => color,
+            (Self::Output { emission, .. }, MaterialPort::Emission) => emission,
+            (Self::Output { roughness, .. }, MaterialPort::Roughness) => roughness,
+            (Self::Output { metallic, .. }, MaterialPort::Metallic) => metallic,
+            (Self::Output { opacity, .. }, MaterialPort::Opacity) => opacity,
+            (Self::SampleTexture { u, .. }, MaterialPort::U) => u,
+            (Self::SampleTexture { v, .. }, MaterialPort::V) => v,
+            _ => return $missing,
+        }
+    };
+}
+
 impl MaterialNodeKind {
     pub fn ports(&self) -> &'static [(MaterialPort, MaterialValueType)] {
         use MaterialPort::{
@@ -258,8 +362,16 @@ impl MaterialNodeKind {
         };
         use MaterialValueType::{Color as Rgb, Float};
         match self {
-            Self::Add { .. } | Self::Multiply { .. } => &[(A, Float), (B, Float)],
-            Self::Fract { .. } => &[(Value, Float)],
+            Self::Add { .. }
+            | Self::Subtract { .. }
+            | Self::Multiply { .. }
+            | Self::Divide { .. } => &[(A, Float), (B, Float)],
+            Self::Fract { .. }
+            | Self::OneMinus { .. }
+            | Self::Sine { .. }
+            | Self::Power { .. }
+            | Self::Clamp { .. }
+            | Self::Smoothstep { .. } => &[(Value, Float)],
             Self::Step { .. } => &[(Edge, Float), (Value, Float)],
             Self::Mix { .. } => &[(A, Rgb), (B, Rgb), (Weight, Float)],
             Self::Output { .. } => &[
@@ -272,6 +384,9 @@ impl MaterialNodeKind {
             Self::SampleTexture { .. } => &[(U, Float), (V, Float)],
             Self::UvU
             | Self::UvV
+            | Self::WorldX
+            | Self::WorldY
+            | Self::WorldZ
             | Self::Time
             | Self::Float { .. }
             | Self::Color { .. }
@@ -279,6 +394,9 @@ impl MaterialNodeKind {
         }
     }
 
+    /// The output's type; for a [generic](Self::is_generic) node, its type
+    /// with no input connected. [`MaterialGraph::output_types`] resolves
+    /// generic nodes.
     pub fn output_type(&self) -> Option<MaterialValueType> {
         match self {
             Self::Color { .. }
@@ -294,54 +412,26 @@ impl MaterialNodeKind {
     }
 
     pub fn input(&self, port: MaterialPort) -> Option<&str> {
-        match (self, port) {
-            (
-                Self::Add { a, .. } | Self::Multiply { a, .. } | Self::Mix { a, .. },
-                MaterialPort::A,
-            ) => a,
-            (
-                Self::Add { b, .. } | Self::Multiply { b, .. } | Self::Mix { b, .. },
-                MaterialPort::B,
-            ) => b,
-            (Self::Fract { value } | Self::Step { value, .. }, MaterialPort::Value) => value,
-            (Self::Step { edge, .. }, MaterialPort::Edge) => edge,
-            (Self::Mix { weight, .. }, MaterialPort::Weight) => weight,
-            (Self::Output { color, .. }, MaterialPort::Color) => color,
-            (Self::Output { emission, .. }, MaterialPort::Emission) => emission,
-            (Self::Output { roughness, .. }, MaterialPort::Roughness) => roughness,
-            (Self::Output { metallic, .. }, MaterialPort::Metallic) => metallic,
-            (Self::Output { opacity, .. }, MaterialPort::Opacity) => opacity,
-            (Self::SampleTexture { u, .. }, MaterialPort::U) => u,
-            (Self::SampleTexture { v, .. }, MaterialPort::V) => v,
-            _ => return None,
-        }
-        .as_deref()
+        input_slot!(self, port, None).as_deref()
     }
 
     pub fn set_input(&mut self, port: MaterialPort, source: Option<String>) -> bool {
-        let input = match (self, port) {
-            (
-                Self::Add { a, .. } | Self::Multiply { a, .. } | Self::Mix { a, .. },
-                MaterialPort::A,
-            ) => a,
-            (
-                Self::Add { b, .. } | Self::Multiply { b, .. } | Self::Mix { b, .. },
-                MaterialPort::B,
-            ) => b,
-            (Self::Fract { value } | Self::Step { value, .. }, MaterialPort::Value) => value,
-            (Self::Step { edge, .. }, MaterialPort::Edge) => edge,
-            (Self::Mix { weight, .. }, MaterialPort::Weight) => weight,
-            (Self::Output { color, .. }, MaterialPort::Color) => color,
-            (Self::Output { emission, .. }, MaterialPort::Emission) => emission,
-            (Self::Output { roughness, .. }, MaterialPort::Roughness) => roughness,
-            (Self::Output { metallic, .. }, MaterialPort::Metallic) => metallic,
-            (Self::Output { opacity, .. }, MaterialPort::Opacity) => opacity,
-            (Self::SampleTexture { u, .. }, MaterialPort::U) => u,
-            (Self::SampleTexture { v, .. }, MaterialPort::V) => v,
-            _ => return false,
-        };
-        *input = source;
+        *input_slot!(self, port, false) = source;
         true
+    }
+
+    /// Whether the node works on a Float or a Color: its inputs and output
+    /// all take the type of its first connected input, Float when none is.
+    pub fn is_generic(&self) -> bool {
+        matches!(
+            self,
+            Self::Add { .. }
+                | Self::Subtract { .. }
+                | Self::Multiply { .. }
+                | Self::Divide { .. }
+                | Self::OneMinus { .. }
+                | Self::Clamp { .. }
+        )
     }
 
     /// The type `port` takes. Panics for a port this kind does not have.
@@ -512,6 +602,27 @@ impl MaterialGraph {
                 {
                     return Err(error("Color channels must be finite."));
                 }
+                MaterialNodeKind::Power { exponent, .. }
+                    if !(exponent.is_finite() && *exponent > 0.0) =>
+                {
+                    return Err(error("Exponent must be a finite number above 0."));
+                }
+                MaterialNodeKind::Clamp { min, max, .. }
+                    if !(min.is_finite() && max.is_finite()) =>
+                {
+                    return Err(error("Min and Max must be finite."));
+                }
+                MaterialNodeKind::Clamp { min, max, .. } if min > max => {
+                    return Err(error("Min must not be above Max."));
+                }
+                MaterialNodeKind::Smoothstep { edge0, edge1, .. }
+                    if !(edge1 - edge0).is_finite() =>
+                {
+                    return Err(error("Edge 0 and Edge 1 must be finite."));
+                }
+                MaterialNodeKind::Smoothstep { edge0, edge1, .. } if edge0 == edge1 => {
+                    return Err(error("Edge 0 and Edge 1 must differ."));
+                }
                 MaterialNodeKind::Output { .. } if output.is_some() => {
                     return Err(error("Keep just one Output."));
                 }
@@ -520,6 +631,11 @@ impl MaterialGraph {
             }
         }
         let output = output.ok_or_else(|| MaterialGraphError::new(None, None, "Add an Output."))?;
+        let types = self.resolve_types(&by_id);
+        let links = &Links {
+            by_id: &by_id,
+            types: &types,
+        };
 
         // One chain per connected Output input, each in its own dependency
         // order, so a node two inputs share is emitted in both functions.
@@ -533,7 +649,7 @@ impl MaterialGraph {
             let mut chain_marks = vec![Visit::New; self.nodes.len()];
             let mut order = Vec::with_capacity(self.nodes.len());
             chain_marks[output] = Visit::Visiting;
-            self.visit_input(output, port, &by_id, &mut chain_marks, Some(&mut order))?;
+            self.visit_input(output, port, links, &mut chain_marks, Some(&mut order))?;
             order.push(output);
             for &index in &order {
                 marks[index] = Visit::Finished;
@@ -546,22 +662,109 @@ impl MaterialGraph {
         }
         for index in 0..self.nodes.len() {
             if marks[index] == Visit::New {
-                self.visit(index, &by_id, &mut marks, None)?;
+                self.visit(index, links, &mut marks, None)?;
             }
         }
-        self.emit(&by_id, &chains)
+        self.emit(links, &chains)
+    }
+
+    /// Each node's output type, with every generic node resolved.
+    pub fn output_types(&self) -> Vec<Option<MaterialValueType>> {
+        let by_id = self
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| (node.id.as_str(), index))
+            .collect();
+        self.resolve_types(&by_id)
+    }
+
+    /// The type node `index`'s `port` takes, given [`Self::output_types`].
+    pub fn port_type(
+        &self,
+        types: &[Option<MaterialValueType>],
+        index: usize,
+        port: MaterialPort,
+    ) -> MaterialValueType {
+        let kind = &self.nodes[index].kind;
+        if kind.is_generic() {
+            types[index].unwrap_or(MaterialValueType::Float)
+        } else {
+            kind.input_type(port)
+        }
+    }
+
+    /// Whether node `index`'s `port` may take a source of type `ty`, given
+    /// [`Self::output_types`]. A generic node takes either type until another
+    /// of its inputs is connected.
+    pub fn accepts(
+        &self,
+        types: &[Option<MaterialValueType>],
+        index: usize,
+        port: MaterialPort,
+        ty: MaterialValueType,
+    ) -> bool {
+        let kind = &self.nodes[index].kind;
+        if !kind.is_generic() {
+            return kind.input_type(port) == ty;
+        }
+        kind.ports()
+            .iter()
+            .filter(|&&(other, _)| other != port)
+            .filter_map(|&(other, _)| kind.input(other))
+            .filter_map(|id| self.nodes.iter().position(|node| node.id == id))
+            .all(|source| types[source].is_none_or(|other| other == ty))
+    }
+
+    /// A generic node takes the type of its first connected input whose
+    /// source exists and is not part of a cycle through it; Float otherwise.
+    fn resolve_types(&self, by_id: &BTreeMap<&str, usize>) -> Vec<Option<MaterialValueType>> {
+        fn resolve(
+            graph: &MaterialGraph,
+            by_id: &BTreeMap<&str, usize>,
+            index: usize,
+            marks: &mut [Visit],
+            types: &mut [Option<MaterialValueType>],
+        ) -> Option<MaterialValueType> {
+            let kind = &graph.nodes[index].kind;
+            match marks[index] {
+                Visit::Finished => return types[index],
+                Visit::Visiting => return None,
+                Visit::New if !kind.is_generic() => {
+                    marks[index] = Visit::Finished;
+                    types[index] = kind.output_type();
+                    return types[index];
+                }
+                Visit::New => marks[index] = Visit::Visiting,
+            }
+            let resolved = kind
+                .ports()
+                .iter()
+                .filter_map(|&(port, _)| by_id.get(kind.input(port)?))
+                .find_map(|&source| resolve(graph, by_id, source, marks, types))
+                .unwrap_or(MaterialValueType::Float);
+            marks[index] = Visit::Finished;
+            types[index] = Some(resolved);
+            types[index]
+        }
+        let mut marks = vec![Visit::New; self.nodes.len()];
+        let mut types = vec![None; self.nodes.len()];
+        for index in 0..self.nodes.len() {
+            resolve(self, by_id, index, &mut marks, &mut types);
+        }
+        types
     }
 
     fn visit(
         &self,
         index: usize,
-        by_id: &BTreeMap<&str, usize>,
+        links: &Links,
         marks: &mut [Visit],
         mut order: Option<&mut Vec<usize>>,
     ) -> Result<(), MaterialGraphError> {
         marks[index] = Visit::Visiting;
         for &(port, _) in self.nodes[index].kind.ports() {
-            self.visit_input(index, port, by_id, marks, order.as_deref_mut())?;
+            self.visit_input(index, port, links, marks, order.as_deref_mut())?;
         }
         marks[index] = Visit::Finished;
         if let Some(order) = order {
@@ -575,23 +778,29 @@ impl MaterialGraph {
         &self,
         index: usize,
         port: MaterialPort,
-        by_id: &BTreeMap<&str, usize>,
+        links: &Links,
         marks: &mut [Visit],
         order: Option<&mut Vec<usize>>,
     ) -> Result<(), MaterialGraphError> {
         let node = &self.nodes[index];
-        let required = node.kind.input_type(port);
+        let required = self.port_type(links.types, index, port);
         let error = |message| MaterialGraphError::new(Some(&node.id), Some(port), message);
         let Some(input) = node.kind.input(port) else {
             if order.is_some() && !node.kind.input_is_optional(port) {
-                return Err(error(format!("Connect a {} input.", required.label())));
+                let wanted = if node.kind.is_generic() {
+                    "Float or Color"
+                } else {
+                    required.label()
+                };
+                return Err(error(format!("Connect a {wanted} input.")));
             }
             return Ok(());
         };
-        let &source = by_id
+        let &source = links
+            .by_id
             .get(input)
             .ok_or_else(|| error(format!("Source node {input:?} is missing.")))?;
-        let actual = self.nodes[source].kind.output_type();
+        let actual = links.types[source];
         if actual != Some(required) {
             return Err(error(format!(
                 "This input needs a {}; {input:?} has {}.",
@@ -600,7 +809,7 @@ impl MaterialGraph {
             )));
         }
         match marks[source] {
-            Visit::New => self.visit(source, by_id, marks, order),
+            Visit::New => self.visit(source, links, marks, order),
             Visit::Visiting => Err(error(format!(
                 "This connection to {input:?} makes a cycle."
             ))),
@@ -608,11 +817,7 @@ impl MaterialGraph {
         }
     }
 
-    fn emit(
-        &self,
-        by_id: &BTreeMap<&str, usize>,
-        chains: &[Chain],
-    ) -> Result<CompiledGraph, MaterialGraphError> {
+    fn emit(&self, links: &Links, chains: &[Chain]) -> Result<CompiledGraph, MaterialGraphError> {
         let mut defaults = BTreeMap::new();
         let mut textures = [false; crate::MAX_SHADER_TEXTURES];
         let mut seen = vec![false; self.nodes.len()];
@@ -662,7 +867,7 @@ impl MaterialGraph {
                 ordinal[index] = number;
             }
             for (number, &index) in chain.order.iter().enumerate() {
-                self.emit_node(&mut source, by_id, &ordinal, number, index, chain.port);
+                self.emit_node(&mut source, links, &ordinal, number, index, chain.port);
             }
             writeln!(
                 source,
@@ -686,13 +891,14 @@ impl MaterialGraph {
     fn emit_node(
         &self,
         source: &mut String,
-        by_id: &BTreeMap<&str, usize>,
+        links: &Links,
         ordinal: &[usize],
         number: usize,
         index: usize,
         output: MaterialPort,
     ) {
         let node = &self.nodes[index];
+        let by_id = links.by_id;
         let input = |port| ordinal[by_id[node.kind.input(port).expect("validated required input")]];
         let coordinate = |port, mesh: &str| {
             node.kind.input(port).map_or_else(
@@ -700,15 +906,75 @@ impl MaterialGraph {
                 |source| format!("graph_node_{}", ordinal[by_id[source]]),
             )
         };
-        let kind = node
-            .kind
-            .output_type()
-            .unwrap_or_else(|| node.kind.input_type(output));
+        let kind = links.types[index].unwrap_or_else(|| node.kind.input_type(output));
+        // A Float literal, or for a Color node every channel set to it.
+        let splat = |value: f32| match kind {
+            MaterialValueType::Float => format!("{value:?}"),
+            MaterialValueType::Color => format!("vec3<f32>({value:?})"),
+        };
+        if let MaterialNodeKind::Smoothstep { edge0, edge1, .. } = &node.kind {
+            // Written out rather than the builtin, which is undefined for
+            // reversed edges on some drivers.
+            writeln!(
+                source,
+                "    let graph_node_{number}_t: f32 = clamp((graph_node_{} - ({edge0:?})) / ({:?}), 0.0, 1.0);",
+                input(Value),
+                edge1 - edge0
+            )
+            .unwrap();
+        }
         write!(source, "    let graph_node_{number}: {} = ", kind.wgsl()).unwrap();
         use MaterialPort::{Edge, Value, Weight, A, B, U, V};
         match &node.kind {
             MaterialNodeKind::UvU => source.push_str("uv.x"),
             MaterialNodeKind::UvV => source.push_str("uv.y"),
+            MaterialNodeKind::WorldX => source.push_str("world.x"),
+            MaterialNodeKind::WorldY => source.push_str("world.y"),
+            MaterialNodeKind::WorldZ => source.push_str("world.z"),
+            MaterialNodeKind::Subtract { .. } => {
+                write!(source, "graph_node_{} - graph_node_{}", input(A), input(B)).unwrap();
+            }
+            MaterialNodeKind::Divide { .. } => {
+                // Never divides by 0, even when a compiler folds a constant B.
+                let (zero, one) = (splat(0.0), splat(1.0));
+                let (a, b) = (input(A), input(B));
+                write!(
+                    source,
+                    "select(graph_node_{a} / select(graph_node_{b}, {one}, graph_node_{b} == {zero}), {zero}, graph_node_{b} == {zero})"
+                )
+                .unwrap();
+            }
+            MaterialNodeKind::OneMinus { .. } => {
+                write!(source, "{} - graph_node_{}", splat(1.0), input(Value)).unwrap();
+            }
+            MaterialNodeKind::Sine { .. } => {
+                write!(source, "sin(graph_node_{} * 6.2831855)", input(Value)).unwrap();
+            }
+            MaterialNodeKind::Power { exponent, .. } => {
+                write!(
+                    source,
+                    "pow(max(graph_node_{}, 0.0), {exponent:?})",
+                    input(Value)
+                )
+                .unwrap();
+            }
+            MaterialNodeKind::Clamp { min, max, .. } => {
+                write!(
+                    source,
+                    "clamp(graph_node_{}, {}, {})",
+                    input(Value),
+                    splat(*min),
+                    splat(*max)
+                )
+                .unwrap();
+            }
+            MaterialNodeKind::Smoothstep { .. } => {
+                write!(
+                    source,
+                    "graph_node_{number}_t * graph_node_{number}_t * (3.0 - 2.0 * graph_node_{number}_t)"
+                )
+                .unwrap();
+            }
             MaterialNodeKind::SampleTexture {
                 slot,
                 channel,
@@ -785,6 +1051,13 @@ const OUTPUT_FUNCTIONS: [(MaterialPort, &str); 5] = [
     (MaterialPort::Metallic, "metallic"),
     (MaterialPort::Opacity, "alpha"),
 ];
+
+/// How a validated graph's inputs connect: node indexes by ID and each
+/// node's output type with generic nodes resolved.
+struct Links<'a> {
+    by_id: &'a BTreeMap<&'a str, usize>,
+    types: &'a [Option<MaterialValueType>],
+}
 
 /// The nodes one connected Output input depends on, in emission order,
 /// ending with the Output node.
@@ -914,6 +1187,11 @@ fn valid_parameter(name: &str) -> bool {
                 | "fract"
                 | "step"
                 | "mix"
+                | "sin"
+                | "pow"
+                | "max"
+                | "clamp"
+                | "select"
                 | "base_texture"
                 | "roughness_texture"
                 | "metallic_texture"
