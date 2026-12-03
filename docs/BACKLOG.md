@@ -69,6 +69,7 @@ All former Codex lanes are open to Claude.
 | --- | --- | --- |
 | [P5B-105](briefs/P5B-105.md) | A Decal component projects a texture onto surfaces | in progress — Opus helper, 2026-12-03 |
 | [P5B-106](briefs/P5B-106.md) | Root motion moves a character from its clip | in progress — Opus helper, 2026-12-03 |
+| [P5B-108](briefs/P5B-108.md) | A running game adds and removes another scene's objects | in progress — Opus helper, 2026-12-04 |
 | [P5B-107](briefs/P5B-107.md) | Depth of field and auto exposure | ready — after P5B-105 (both change the renderer) |
 
 - **Phase 6 — High end and reach.**
