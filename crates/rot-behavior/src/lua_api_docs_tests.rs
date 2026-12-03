@@ -166,6 +166,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         "UiSlider",
         "UiToggle",
         "UiInputField",
+        "UiLayout",
     ] {
         check_userdata(super::game_ui::documentation_handle(&lua, kind)?, kind)?;
     }

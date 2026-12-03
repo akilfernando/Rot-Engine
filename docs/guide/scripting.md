@@ -211,9 +211,17 @@ an inventory or a keypad. Children fill equal cells of **Cell Width** by
 **Columns** across and then down, and each takes the cell's size. Tick
 **Scroll** when the children do not fit: the group keeps its size, clips
 them to its padded box and scrolls with the mouse wheel, or as focus moves
-to a control that is out of view. Open the
-[scroll sample](../../examples/content/ui-scroll/save-list.scene.json) for
-a list of twelve saves in a box that shows five. Open the
+to a control that is out of view. A player can also drag the list itself:
+a press that moves more than a few pixels along the list scrolls it instead
+of clicking what was under it. The bar on the trailing edge appears when
+there is more to see; drag its thumb, or press above or below it to move a
+whole page. A script reads and sets the position as
+`object:component("UiLayout").scroll`, from 0 at the top to 1 at the end,
+and hears `ui_scrolled` when a player moves it, as the
+[Lua API](../LUA-API.md#scrolling-layout-groups) describes. Open the
+[scroll sample](../../examples/content/ui-scroll/save-list.scene.json) as a
+project for a list of twelve saves in a box that shows five, with a **Top**
+button that jumps back to the first. Open the
 [layout sample](../../examples/content/ui-layout/menu.scene.json) for a
 pause menu, a row of icons and a grid of slots built this way.
 

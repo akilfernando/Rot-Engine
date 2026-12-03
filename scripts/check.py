@@ -2,6 +2,7 @@
 """Risk-based local checks. Use --full when the automatic scope is insufficient."""
 
 import argparse
+import csv
 from dataclasses import dataclass
 import json
 import os
@@ -117,7 +118,8 @@ def metadata(root):
 
 
 def docs_path(path):
-    return Path(path).suffix.lower() == ".md"
+    # The follow-up list is a document too: a new row must not cost a full build.
+    return Path(path).suffix.lower() == ".md" or Path(path).as_posix() == "docs/follow-ups.csv"
 
 
 def ci_setup(paths, full_reason):
@@ -136,7 +138,7 @@ def choose_plan(root, paths, full_reason=None, workspace=None):
     if not paths:
         return Plan("none", "no changes relative to base or in the working tree")
     if all(docs_path(p) for p in paths):
-        return Plan("docs", "only Markdown changed")
+        return Plan("docs", "only documents changed")
     # Policy, build inputs and unrecognized files can affect the whole workspace.
     if any(not (p.startswith("crates/") and Path(p).suffix == ".rs" and Path(p).name != "build.rs") for p in paths if not docs_path(p)):
         return Plan("full", "shared build inputs, check policy, or unrecognized files changed")
@@ -177,7 +179,6 @@ LINK = re.compile(r"!?\[[^\]\n]*\]\(\s*(<[^>]+>|[^\s)]+)(?:\s+[^)]*)?\)|^\s*\[[^
 DOC_BYTE_LIMITS = {
     "docs/STATUS.md": 6_000,
     "docs/BACKLOG.md": 14_000,
-    "docs/FOLLOW-UPS.md": 12_000,
 }
 BRIEF_BYTE_LIMIT = 6_000
 
@@ -237,6 +238,54 @@ def validate_markdown(root, paths):
                 errors.append(f"{relative}: missing relative link target: {target}")
     if errors:
         raise RuntimeError("\n".join(errors))
+
+
+FOLLOW_UPS = "docs/follow-ups.csv"
+FOLLOW_UP_COLUMNS = ["area", "kind", "item", "from", "size", "status"]
+FOLLOW_UP_KINDS = {"left out", "not verified", "flaw"}
+FOLLOW_UP_SIZES = {"small", "package", "hardware", "user"}
+FOLLOW_UP_STATUSES = {"open", "planned", "done", "dropped"}
+FOLLOW_UP_ITEM_LIMIT = 200
+SCORECARD_ROW = re.compile(r"^\| ([^|]+?) \| [0-4] \|", re.MULTILINE)
+
+
+def scorecard_areas(root):
+    plan = root / "docs/PARITY-PLAN.md"
+    return set(SCORECARD_ROW.findall(plan.read_text(encoding="utf-8"))) if plan.is_file() else set()
+
+
+def validate_follow_ups(root):
+    """One leftover per row, so the list can grow without anyone reading all of it."""
+    path = root / FOLLOW_UPS
+    if not path.is_file():
+        return {}
+    areas = scorecard_areas(root)
+    errors, open_by_area = [], {}
+    with path.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.reader(handle))
+    if not rows or rows[0] != FOLLOW_UP_COLUMNS:
+        raise RuntimeError(f"{FOLLOW_UPS}: the first row must be {','.join(FOLLOW_UP_COLUMNS)}")
+    for number, row in enumerate(rows[1:], 2):
+        where = f"{FOLLOW_UPS}:{number}"
+        if len(row) != len(FOLLOW_UP_COLUMNS):
+            errors.append(f"{where}: expected {len(FOLLOW_UP_COLUMNS)} columns, found {len(row)}")
+            continue
+        area, kind, item, _source, size, status = row
+        if areas and area not in areas:
+            errors.append(f"{where}: area {area!r} is not a scorecard row in docs/PARITY-PLAN.md")
+        if kind not in FOLLOW_UP_KINDS:
+            errors.append(f"{where}: kind {kind!r} is not one of {sorted(FOLLOW_UP_KINDS)}")
+        if size not in FOLLOW_UP_SIZES:
+            errors.append(f"{where}: size {size!r} is not one of {sorted(FOLLOW_UP_SIZES)}")
+        if status not in FOLLOW_UP_STATUSES:
+            errors.append(f"{where}: status {status!r} is not one of {sorted(FOLLOW_UP_STATUSES)}")
+        if not item.strip() or item != item.strip() or len(item) > FOLLOW_UP_ITEM_LIMIT or "\n" in item:
+            errors.append(f"{where}: item must be one trimmed line of 1 to {FOLLOW_UP_ITEM_LIMIT} characters")
+        if status in ("open", "planned"):
+            open_by_area[area] = open_by_area.get(area, 0) + 1
+    if errors:
+        raise RuntimeError("\n".join(errors))
+    return open_by_area
 
 
 def commits_without_body(root, base):
@@ -307,6 +356,12 @@ def main(argv=None):
             print("Check: Markdown whitespace, relative links and page sizes", flush=True)
             if not args.dry_run:
                 validate_markdown(root, markdown_files(root))
+                open_follow_ups = validate_follow_ups(root)
+                if open_follow_ups:
+                    print(
+                        f"Check: {sum(open_follow_ups.values())} open follow-ups in {len(open_follow_ups)} areas",
+                        flush=True,
+                    )
         # Hosted runs see commits that are already on the trunk and cannot be amended.
         if args.base and not os.environ.get("CI"):
             print("Check: commits that change crates/ have a message body", flush=True)

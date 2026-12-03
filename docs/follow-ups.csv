@@ -1,0 +1,132 @@
+area,kind,item,from,size,status
+Audio,left out,"Reverb size and decay, echo time and feedback controls",,package,open
+Audio,left out,A parametric EQ and effects on the Master bus,,package,open
+Audio,left out,A mixer panel and mixer snapshots,,package,open
+Audio,not verified,"Nobody has listened to bus effects; tests measure rendered audio only, and no build with one was captured",,user,open
+Shaders,left out,"Animate Materials in the Game view's edit preview, and remembering the setting",,small,open
+Shaders,left out,Emission on Unlit materials,,small,open
+Shaders,left out,Material shaders and terrain layers on Legacy SDR,,package,open
+Shaders,not verified,`normal_texture` was not probed on the GPU,,small,open
+Shaders,flaw,Parameter and texture rows sit below the shader dialog's first screen,,small,open
+Shaders,flaw,The shader help line names only `base_texture`,,small,open
+Shaders,flaw,Materials draw plain until a worker compiles the shader; a new mesh kind compiles on first draw,,package,open
+Shaders,not verified,Idle repaint with an animated material shader,,small,open
+Shaders,flaw,Asset thumbnails show no shader functions (`asset_thumbnails/render.rs`),,small,open
+Shaders,not verified,The shader text box was driven with injected keys only,,user,open
+Shaders,left out,Material Graph: a normal output,P5B-95,package,open
+Shaders,left out,Material Graph: noise nodes and subgraphs,P5B-99,package,open
+Shaders,left out,Per-camera shader settings,,package,open
+Shaders,flaw,The graph's Add Node menu is about 700 px tall with no scrolling,P5B-99,small,open
+Shaders,flaw,"Port labels are cut short in the graph Inspector (""Emission · C…"")",P5B-95,small,open
+Shaders,flaw,"Graph parameters named sin, pow, max, clamp or select no longer load",P5B-99,small,open
+Shaders,not verified,P5B-99's helper did not see its graph drawn in the Scene view; probes and earlier Play captures do draw,P5B-99,small,open
+Shaders,not verified,No release benchmark for graph outputs; the colour-only WGSL is byte-identical to before,P5B-95,small,open
+Shaders,flaw,The material editor offers Terrain Layers on a material that has shader textures; choosing one is refused,P5B-92,small,open
+Shaders,not verified,Material Graph with a real AI client and in a built game,"P5B-92, 95, 99",user,open
+Shaders,flaw,A Sample Texture card does not show its slot or channel until selected,P5B-92,small,open
+Build and platforms,left out,Build profiles with several saved configurations,,package,open
+Build and platforms,left out,An installer,,package,open
+Build and platforms,flaw,`rot-editor --build` uses a debug binary and is Linux only,P5B-89,package,open
+Build and platforms,flaw,The Build dialog does not refuse a destination inside `Assets`,P5B-89,small,open
+Build and platforms,not verified,Open Build Folder against a native file manager,,user,open
+Build and platforms,not verified,Stats showed dashes on Canopy's title menu in a development build; not checked on a gameplay scene,P5B-94,small,open
+Build and platforms,not verified,"Build and Run with the Development tick, and the archive format with `--development`",P5B-94,small,open
+Build and platforms,flaw,A player older than P5B-94 refuses a development build,P5B-94,small,dropped
+Build and platforms,left out,A log file or in-game console; script messages reach only a terminal,P5B-94,package,open
+Build and platforms,not verified,Physical Windows export and editor (P5A-04),,hardware,open
+Game UI,left out,Dropdown,,package,open
+Game UI,flaw,Toggle `set_on` ignores the toggle group,,small,open
+Game UI,left out,"Input Field: a movable caret, selection, copy and paste, IME, multi-line, masking",P5B-36,package,open
+Game UI,flaw,Gamepad buttons reach gameplay while an Input Field has focus,P5B-36,small,open
+Game UI,not verified,The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own,P5B-36,small,open
+Game UI,left out,"Drag to scroll, a draggable bar and scroll position from Lua",P5B-101,package,done
+Game UI,left out,Scroll inertia and overscroll,,small,open
+Game UI,flaw,Under 6 units of trailing padding the scroll bar overlays the children's edge,,small,open
+Game UI,not verified,The scroll wheel was tested with injected events only,,user,open
+Game UI,left out,"Layout: fixed row count and fill direction for grids, wrapping, flexible sizes, fit to content, per-child alignment",,package,open
+Game UI,not verified,"Slider drag and keys, Input Field typing and Toggle clicks in the Game view and a built game (focused window)","P5B-13, 36, 46",user,open
+Extensibility,left out,"Packages: an MCP tool, picking single assets, dependencies outside the folder, Windows",,package,open
+Extensibility,not verified,Package dialogs were not driven natively,,user,open
+Extensibility,left out,"Editor scripts: rebinding shortcuts, one pane per script, a file watcher, MCP access",,package,open
+Extensibility,not verified,No native key press was sent to an editor-script shortcut,P5B-86,user,open
+Extensibility,not verified,"Script Panels: keyboard reach, scale 1.5 and the palette entry not checked natively; tooltips in egui tests only",,user,open
+Extensibility,not verified,`refresh_prefab` inside a rollback is untested,,small,open
+Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Prefab Mode",R-REDO,small,open
+2D,left out,"Tiles set from Lua, rule tiles and animated tiles",,package,open
+2D,left out,Tilemap layers and fill tools,,package,open
+2D,left out,Sorting layers,,package,open
+2D,left out,Named sprite clips and an edit-mode animation preview,,package,open
+2D,left out,A Character Controller plane lock,,small,open
+2D,flaw,`paint_tiles` arguments appear only in `rot_tools describe`,,small,open
+2D,not verified,Tilemap strokes were exercised by tests only,,user,open
+2D,flaw,"Play Values shows the authored sprite Frame, not the live one",,small,open
+2D,not verified,Constrain to 2D and the Create items were not clicked natively,P5B-71,user,open
+Localization,left out,"A separate default-language setting, edit-mode preview, plurals, non-Latin font coverage (user: foundation is sufficient for now)",,package,open
+Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,open
+Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,open
+Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,open
+Particles and effects,left out,Sub-emitters and trails,"P5B-42, 43",package,open
+Scripting,left out,"Script list properties: lists of numbers, vectors and references (references need remapping)",P5B-41,package,open
+Physics,left out,"Joint position and spring drives, Ball joints, breakable joints",P5B-20,package,open
+Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,open
+Physics,flaw,Scripts that set a motor velocity reversed in P5B-61; only files were converted,P5B-61,small,open
+Timeline and cinematics,left out,"Curves, multi-select, Animator state previews, clips without states, event parameters, reusable sequence assets",,package,open
+"Terrain, foliage, water",left out,Water sun glint and vertex waves,,package,open
+"Terrain, foliage, water",flaw,Water looks quilted from above,,small,open
+"Terrain, foliage, water",not verified,Water was never run in a built game (also buoyancy and foam),"P5B-80, 97, 100",small,open
+"Terrain, foliage, water",not verified,Water in a second camera or render texture is unprobed,R-CAM-TIME,small,open
+"Terrain, foliage, water",not verified,P5B-88 measured the frame about 3% slower without water in a noisy run,P5B-88,small,open
+"Terrain, foliage, water",flaw,"Foam reads as a thin stylised band with a regular scalloped edge, not lacy foam",P5B-100,small,open
+"Terrain, foliage, water",not verified,Foam's cost per water pixel was not timed in release,P5B-100,small,open
+"Terrain, foliage, water",flaw,"Lift acts at the centre of mass, so a floating body tumbles and never rights itself",P5B-97,package,open
+"Terrain, foliage, water",flaw,Raising Buoyancy from 0 during Play needs a physics rebuild,P5B-97,small,open
+"Terrain, foliage, water",left out,"Large worlds: a grid above 257 × 257 with chunks and level of detail (LOD alone buys little at 131,072 triangles)",,package,open
+"Terrain, foliage, water",left out,"Sculpt stamps on Edit → Undo, per-layer normal maps, new empty terrains, a height field collider",,package,open
+"Terrain, foliage, water",not verified,Shift-click and the menu-bar Terrain from Selected Image in a focused window,,user,open
+"Terrain, foliage, water",not verified,Painted layers in a standalone build,P5B-66,small,open
+"Terrain, foliage, water",not verified,Sculpt and paint drags were injected events only,P5B-83,user,open
+"Terrain, foliage, water",not verified,Sculpt preview cost at 257 × 257 is unmeasured,,small,open
+"Terrain, foliage, water",flaw,"The default `ui_drive.py` copy omits `.rotmeta` assets, so terrain samples need `--in-place`",,small,open
+"Terrain, foliage, water",not verified,The per-layer Tiling field was drawn but never typed into or dragged,P5B-93,user,open
+"Terrain, foliage, water",flaw,A terrain layer's pattern shifts when the material's UV offset is not zero,P5B-93,small,open
+"Terrain, foliage, water",flaw,The per-layer Tiling number has no label of its own,P5B-93,small,open
+Navigation and AI,left out,Ground under roofs and bridges (needs stacked ground; agent height waits on it),,package,open
+Navigation and AI,left out,Moving obstacles and crowd avoidance,,package,open
+Navigation and AI,left out,MCP path queries,,small,open
+Navigation and AI,left out,Behavior trees,,package,open
+Lighting and shadows,not verified,First-frame time of a new shadowed Basic 3D project in a focused window,P5B-11,user,open
+Scene view,not verified,Open time and idle frames of the new-scene look in a focused window,P5B-08,user,open
+Visual scripting,left out,"General loops, math, a node canvas, drag to reorder, breakpoints on actions",,package,open
+Visual scripting,not verified,Typing in the editor and the Create menu item were tested in-process only,,user,open
+Visual scripting,flaw,A combo opened by an injected click swallowed the first Escape,,small,open
+Networking,left out,"UDP gameplay traffic, encryption, client prediction",,package,open
+Networking,not verified,A session between two machines; discovery beyond loopback,"P5B-63, 90",hardware,open
+Networking,not verified,Editor Play with a live peer; Controlled By seen on screen,"P5B-63, 72, 82",user,open
+Networking,flaw,Hosting still binds synchronously; accept has no per-poll limit,R-JOIN,small,open
+Networking,flaw,A pose arriving in its Spawn's tick is dropped,,small,open
+Networking,flaw,A large join greeting can pass the 1 MiB peer queue,,small,open
+Networking,flaw,Only one announcing game per computer,P5B-90,small,open
+Networking,not verified,The Dynamic sync sample was not run by hand; the 1k rigid body benchmark hit a slow band more often in noisy runs,P5B-91,small,open
+Networking,not verified,The Network row in Stats was tested as text and never seen on screen,P5B-96,small,open
+Networking,not verified,Servicing while paused in a real window; a long editor scene load and time scale 0 against the 5 s timeout,P5B-98,small,open
+AI workflow,flaw,"MCP refusals name wrong or missing keys only, not wrong values",P5B-42,small,open
+AI workflow,flaw,A real client did not find that `behavior_runtime_reset` must come before play; say so in the tool descriptions,P5B-60,small,open
+AI workflow,not verified,Live AI approval prompts need a hands-on review,,user,open
+Inspector,flaw,Shortcuts do nothing while an Inspector control has focus,,small,open
+Inspector,flaw,Compact Inspector rows can truncate longer labels such as Camera Mode (full label on hover),,small,open
+Editor shell,not verified,Dock pane requests: only the Profiler path is tested; no native run,R-DOCK,small,open
+Editor shell,not verified,"Recovery of unfinished Inspector typing, and recovery from a real crash",R-RECOVER,user,open
+Editor shell,flaw,Older installed editors cannot read recovery draft records,R-RECOVER,small,open
+Editor shell,not verified,Native file choosers and interactions that require OS focus need a hands-on review,,user,open
+Rendering at scale,not verified,The mixed 50k scene and the frame observer are not in the repository,R-RECORDS,small,open
+Rendering at scale,not verified,R-BULK timings came from a busy machine,R-BULK,small,open
+Assets and import,left out,Optional mesh colour storage was only sketched (docs/decisions/2026-12-03-optional-mesh-colour-storage.md),R-MESH,package,open
+Profiling and debugging,not verified,The Profiler's mesh memory hover breakdown is unseen,R-MESH,small,open
+Animation,flaw,Editor Play decodes the catalog's clips on every Play start,R-CLIPS,small,open
+Animation,flaw,Decoded clips take about 1.8 times their file size; no total clip cap exists,R-CLIPS,package,open
+Animation,not verified,Clip memory was measured with synthetic 16-clip packages on a busy machine,R-CLIPS,small,open
+Game UI,not verified,A list drag and thumb hover have never been seen on screen: the editor routes Game UI pointer input only to a focused window,P5B-101,user,open
+Game UI,not verified,The editor path for a player's scroll (`UiInput::Scrolled`) has no test of its own,P5B-101,small,open
+Game UI,flaw,A Layout edit during Play does not clear a stale scroll position,P5B-101,small,open
+Game UI,flaw,"A list with only text and no controls gets no Game UI input, so it cannot be dragged",P5B-101,small,open
+Game UI,left out,An `on_scrolled` script callback (only the `ui_scrolled` event exists),P5B-101,small,open

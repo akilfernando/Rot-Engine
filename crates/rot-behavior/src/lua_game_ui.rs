@@ -79,6 +79,7 @@ pub(super) fn component(
                     | (b"UiSlider", Component::UiSlider(_))
                     | (b"UiToggle", Component::UiToggle(_))
                     | (b"UiInputField", Component::UiInputField(_))
+                    | (b"UiLayout", Component::UiLayout(_))
             )
     });
     component
@@ -94,6 +95,7 @@ pub(super) fn component(
                 b"UiSlider" => lua.create_userdata(UiSliderHandle(handle)),
                 b"UiToggle" => lua.create_userdata(UiToggleHandle(handle)),
                 b"UiInputField" => lua.create_userdata(UiInputFieldHandle(handle)),
+                b"UiLayout" => lua.create_userdata(UiLayoutHandle(handle)),
                 _ => lua.create_userdata(UiButtonHandle(handle)),
             }
         })
@@ -362,6 +364,59 @@ impl UserData for UiInputFieldHandle {
     }
 }
 
+pub(super) struct UiLayoutHandle(UiHandle);
+
+impl UiLayoutHandle {
+    fn check(&self, snapshot: &CallbackSnapshot) -> mlua::Result<()> {
+        match self.0.kind(snapshot) {
+            Some(Component::UiLayout(_)) => Ok(()),
+            _ => Err(mlua::Error::runtime("Layout Group is unavailable")),
+        }
+    }
+}
+
+impl UserData for UiLayoutHandle {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        // From 0 at the start to 1 at the end: staged, else the Play
+        // position, else the start.
+        fields.add_field_method_get("scroll", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            handle.check(&snapshot)?;
+            let staged = snapshot
+                .writes
+                .borrow()
+                .ui
+                .get(&handle.0.id)
+                .and_then(|entry| entry.value);
+            Ok(f64::from(
+                staged
+                    .or_else(|| {
+                        snapshot
+                            .visual_overrides
+                            .ui
+                            .get(&handle.0.id)
+                            .and_then(|entry| entry.value)
+                    })
+                    .unwrap_or(0.0),
+            ))
+        });
+        fields.add_field_method_set("scroll", |lua, handle, position: f64| {
+            let snapshot = current_callback(lua)?;
+            handle.check(&snapshot)?;
+            if !position.is_finite() {
+                return Err(mlua::Error::runtime(
+                    "Layout Group scroll must be a finite number",
+                ));
+            }
+            let position = position.clamp(0.0, 1.0) as f32;
+            handle
+                .0
+                .change(&snapshot, |entry| entry.value = Some(position));
+            Ok(())
+        });
+    }
+}
+
 pub(super) struct UiTextHandle(UiHandle);
 
 impl UserData for UiTextHandle {
@@ -464,6 +519,7 @@ pub(super) fn documentation_handle(lua: &Lua, kind: &str) -> mlua::Result<AnyUse
         "UiSlider" => lua.create_userdata(UiSliderHandle(handle)),
         "UiToggle" => lua.create_userdata(UiToggleHandle(handle)),
         "UiInputField" => lua.create_userdata(UiInputFieldHandle(handle)),
+        "UiLayout" => lua.create_userdata(UiLayoutHandle(handle)),
         _ => unreachable!("unsupported UI documentation kind"),
     }
 }

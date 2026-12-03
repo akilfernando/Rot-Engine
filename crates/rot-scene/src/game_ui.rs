@@ -597,6 +597,9 @@ pub enum UiInput {
     TextChanged(String, String),
     /// Enter in an input field: its owner object.
     Submit(String),
+    /// A player moved a scrolling Layout Group: its owner object and its
+    /// position from 0 at the start to 1 at the end.
+    Scrolled(String, f32),
     Menu,
     BindingChange,
     CancelCapture,
@@ -715,7 +718,8 @@ pub struct UiOverride {
     pub color: Option<[f32; 4]>,
     pub fill: Option<f32>,
     pub interactable: Option<bool>,
-    /// A slider's value during Play, or a toggle's: 1 for on, 0 for off.
+    /// A slider's value during Play, or a toggle's: 1 for on, 0 for off;
+    /// a scrolling Layout Group's position from 0 to 1.
     pub value: Option<f32>,
 }
 
@@ -744,6 +748,8 @@ pub struct ButtonEntry {
 pub struct UiScroll {
     /// The group's object ID: the key of its scroll position.
     pub id: String,
+    /// The Layout Group component's ID: the key of its Play scroll position.
+    pub component: String,
     /// Sideways for a row; down for a column or a grid.
     pub horizontal: bool,
     /// Left, top, right, bottom: the viewport is the rect inside these.
@@ -824,7 +830,7 @@ impl UiDrawPlan {
         for (index, canvas) in roots {
             let mut rows = Vec::new();
             // Per row: its Layout Group and how far its next child starts.
-            let mut layouts: Vec<Option<(UiLayout, f32)>> = Vec::new();
+            let mut layouts: Vec<Option<(UiLayout, f32, String)>> = Vec::new();
             let mut pending: Vec<_> = children[index]
                 .iter()
                 .rev()
@@ -837,6 +843,7 @@ impl UiDrawPlan {
                 }
                 let mut rect = None;
                 let mut layout = None;
+                let mut layout_id = String::new();
                 let mut elements = Vec::new();
                 let mut button = None;
                 for component in object
@@ -846,7 +853,10 @@ impl UiDrawPlan {
                 {
                     match &component.kind {
                         Component::UiRect(value) => rect = Some(value.clone()),
-                        Component::UiLayout(value) => layout = Some(value.clone()),
+                        Component::UiLayout(value) => {
+                            layout = Some(value.clone());
+                            layout_id.clone_from(&component.id);
+                        }
                         Component::UiText(value) => elements.push(UiElement::Text {
                             id: component.id.clone(),
                             value: value.clone(),
@@ -901,13 +911,13 @@ impl UiDrawPlan {
                 let next_parent = if let Some(mut rect) = rect {
                     // A Layout Group on the parent row decides where this goes.
                     let mut layout_controlled = false;
-                    if let Some((group, offset)) =
+                    if let Some((group, offset, _)) =
                         parent.and_then(|row: usize| layouts[row].as_mut())
                     {
                         (rect, *offset) = group.place(*offset, &rect);
                         layout_controlled = true;
                     }
-                    layouts.push(layout.map(|group| (group, 0.0)));
+                    layouts.push(layout.map(|group| (group, 0.0, layout_id)));
                     has_buttons |= button.is_some();
                     let row = rows.len();
                     rows.push(UiRow {
@@ -934,11 +944,12 @@ impl UiDrawPlan {
             // Every child is placed: a scrolling group knows its content, and
             // each row the nearest group that clips it. Parents come first.
             for row in 0..rows.len() {
-                if let Some((group, offset)) =
-                    layouts[row].as_ref().filter(|(group, _)| group.scroll)
+                if let Some((group, offset, component)) =
+                    layouts[row].as_ref().filter(|(group, ..)| group.scroll)
                 {
                     rows[row].scroll = Some(UiScroll {
                         id: scene.objects[rows[row].owner_index].id.clone(),
+                        component: component.clone(),
                         horizontal: group.horizontal(),
                         padding: group.padding,
                         content: group.content_length(*offset),
@@ -1067,6 +1078,24 @@ impl UiFrame {
                     .unwrap_or(slider.value),
             ),
         )
+    }
+
+    /// The scrolling Layout Group on this object.
+    pub fn scroll(&self, owner: &str) -> Option<&UiScroll> {
+        self.plan
+            .layers
+            .iter()
+            .flat_map(|layer| &layer.rows)
+            .filter_map(|row| row.scroll.as_ref())
+            .find(|scroll| scroll.id == owner)
+    }
+
+    /// Where a scrolling group is during Play, from 0 to 1, when a player
+    /// or a script has moved it.
+    pub fn scroll_value(&self, scroll: &UiScroll) -> Option<f32> {
+        self.overrides
+            .get(&scroll.component)
+            .and_then(|change| change.value)
     }
 
     fn interactive(&self, owner: &str) -> Option<&ButtonEntry> {
