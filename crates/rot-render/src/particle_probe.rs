@@ -9,7 +9,7 @@ use std::time::Duration;
 
 pub(super) struct Harness {
     pub render: egui_wgpu::RenderState,
-    metrics: MetricsHandle,
+    pub metrics: MetricsHandle,
     pub context: egui::Context,
     pub size: [u32; 2],
     target: wgpu::Texture,

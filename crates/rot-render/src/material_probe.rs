@@ -182,7 +182,13 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, r: &mut Resourc
 fn verify_uv_stream_switch(device: &wgpu::Device, queue: &wgpu::Queue, r: &mut Resources) {
     let source = "struct Output { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> }; @vertex fn vs(@location(0) position: vec3<f32>, @location(2) uv: vec2<f32>) -> Output { return Output(vec4<f32>(position, 1.), uv); } @fragment fn fs(input: Output) -> @location(0) vec4<f32> { return vec4<f32>(input.uv, 1., 1.); }";
     let original = r.pipeline.clone();
-    r.pipeline = validated_pipeline(device, &r.pipeline_layout, source, r.sample_count).unwrap();
+    r.pipeline = validated_pipeline(
+        device,
+        r.pipeline_layout(r.sample_count),
+        source,
+        r.sample_count,
+    )
+    .unwrap();
     let mut mesh = rot_assets::parse_obj(
         b"v -1 -1 0.5\nv 1 -1 0.5\nv 1 1 0.5\nv -1 1 0.5\nf 1 2 3\nf 1 3 4\n",
     )
@@ -853,7 +859,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
             let r = resources.get_mut::<Resources>().unwrap();
             r.pipeline = validated_pipeline(
                 device,
-                &r.pipeline_layout,
+                r.pipeline_layout(r.sample_count),
                 if name == "legacy-custom-own-appearance" {
                     include_str!("../../../examples/content/scene.wgsl")
                 } else {
@@ -1304,7 +1310,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
                 r.pipeline = if name == "custom" {
                     validated_pipeline(
                         device,
-                        &r.pipeline_layout,
+                        r.pipeline_layout(1),
                         include_str!("../../../examples/content/scene.wgsl"),
                         1,
                     )

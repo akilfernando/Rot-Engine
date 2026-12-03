@@ -327,7 +327,8 @@ struct BakePipelines {
 struct SkyPipelines {
     camera_layout: wgpu::BindGroupLayout,
     shader: wgpu::ShaderModule,
-    pipeline_layout: wgpu::PipelineLayout,
+    /// By whether the target is multisampled.
+    pipeline_layouts: std::collections::HashMap<bool, wgpu::PipelineLayout>,
     pipelines: std::collections::HashMap<(wgpu::TextureFormat, u32), wgpu::RenderPipeline>,
 }
 
@@ -1115,22 +1116,30 @@ impl IblGpu {
                     },
                 ],
             });
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("sky backdrop pipeline layout"),
-                bind_group_layouts: &[Some(&camera_layout), Some(lighting_layout)],
-                immediate_size: 0,
-            });
             SkyPipelines {
                 camera_layout,
                 shader,
-                pipeline_layout,
+                pipeline_layouts: Default::default(),
                 pipelines: Default::default(),
             }
         });
+        // The lighting group's layout differs between single-sample and
+        // multisampled targets (its scene depth binding).
+        let pipeline_layout = sky
+            .pipeline_layouts
+            .entry(samples > 1)
+            .or_insert_with(|| {
+                device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("sky backdrop pipeline layout"),
+                    bind_group_layouts: &[Some(&sky.camera_layout), Some(lighting_layout)],
+                    immediate_size: 0,
+                })
+            })
+            .clone();
         let create_sky_pipeline = |target_format: wgpu::TextureFormat, sample_count: u32| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("Rot Engine procedural sky backdrop"),
-                layout: Some(&sky.pipeline_layout),
+                layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &sky.shader,
                     entry_point: Some("vs"),
