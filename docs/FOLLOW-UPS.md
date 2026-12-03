@@ -36,3 +36,4 @@ What finished packages left out and what nobody has verified. Read the entry for
 - R-RECOVER: the Recovery window's Accept button and typing box are untested and unseen; no real crash; typing is captured in Inspector fields only; an older installed editor cannot read draft records.
 - R-BULK: timings from a busy machine. R-MESH: optional colour storage was only [sketched](decisions/2026-12-03-optional-mesh-colour-storage.md); the Profiler hover breakdown is unseen.
 - AI Play: a real client did not find that `behavior_runtime_reset` must come before play (P5B-60); say so in the tool descriptions.
+- R-CLIPS: editor Play still decodes the catalog's clips on every Play start; decoded clips take about 1.8 times their file size; no total clip cap exists (a proposal, not applied); the measurements used synthetic 16-clip packages on a busy machine.
