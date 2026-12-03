@@ -454,6 +454,22 @@ pub(crate) fn view_time(view: Option<f32>, frame: f32) -> f32 {
     view.unwrap_or(frame)
 }
 
+/// Give one view's packet its material shader clock. Every camera path
+/// calls this: the main viewport, each Game camera region and each camera
+/// render texture, so they all show the same moment.
+pub(crate) fn set_view_time(
+    lighting: &mut crate::lighting_gpu::PackedLighting,
+    groups: &[crate::DrawGroup],
+    navigation: &crate::NavigationOptions,
+    draw: &crate::DrawScene<'_>,
+) {
+    set_time(
+        lighting,
+        groups,
+        view_time(navigation.shader_time, draw.shader_time),
+    );
+}
+
 /// Give the frame's surface functions the seconds of Play, in the ambient
 /// colour's spare lane. A frame without one is left alone, so its lighting
 /// is not uploaded again as time passes.

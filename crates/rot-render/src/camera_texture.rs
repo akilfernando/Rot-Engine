@@ -47,9 +47,12 @@ impl TexturePackets {
                 // The producer is a gameplay camera, even when a Scene shading
                 // mode displays the monitor. Editor particle previews are transient.
                 // Screen color is applied by the consuming view at final display.
+                // Material shaders keep the consuming view's clock, so a
+                // monitor shows the same moment as the view around it.
                 let navigation = NavigationOptions {
                     view_key: navigation.view_key,
                     view_content_epoch: navigation.view_content_epoch,
+                    shader_time: navigation.shader_time,
                     ..Default::default()
                 };
                 let scene = camera_presentation::scene_packet(
@@ -448,6 +451,197 @@ mod tests {
                 tint: [1.; 4],
             },
         )
+    }
+
+    /// Red follows the fraction of the seconds of Play.
+    const BY_TIME: &str =
+        "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32) -> vec3<f32> {
+    return vec3(fract(time), 0.25, 0.0);
+}";
+
+    /// A time-driven panel at x -1 and, at x 1, a monitor showing what a
+    /// texture camera above the panel sees. Two screen cameras at x 0 split
+    /// the Game view and each see both.
+    fn timed_scene() -> ComponentScene {
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("timed")).unwrap()).unwrap();
+        let screen = |x, primary| CameraOutput::Viewport {
+            rect: [x, 0., 0.5, 1.],
+            primary,
+            order: 0,
+        };
+        scene.objects.extend([
+            camera("game", 0., screen(0., true)),
+            camera("secondary", 0., screen(0.5, false)),
+            camera("feed-camera", -1., texture_output("feed", &["monitor"])),
+            panel("timed", -1.),
+            panel("monitor", 1.),
+        ]);
+        // Material surface functions run on the HDR path.
+        scene.display = rot_scene::DisplayProfile::SurfaceHdr { exposure_stops: 0. };
+        scene.materials.insert(
+            "timed".into(),
+            OpaqueMaterial {
+                response: rot_scene::MaterialResponse::Unlit,
+                surface_shader: Some(BY_TIME.into()),
+                ..Default::default()
+            },
+        );
+        scene.materials.insert(
+            "monitor".into(),
+            OpaqueMaterial {
+                response: rot_scene::MaterialResponse::Unlit,
+                base_color_render_texture: Some(RenderTextureName("feed".into())),
+                ..Default::default()
+            },
+        );
+        scene
+    }
+
+    #[test]
+    fn secondary_and_texture_cameras_share_the_material_shader_clock() {
+        let scene = timed_scene();
+        let mut frame = ComponentDrawPlan::build_initial_frame(&scene, 1).unwrap();
+        let context = egui::Context::default();
+        let (meshes, textures) = (BTreeMap::new(), BTreeMap::new());
+        let view = Mat4::look_at_rh(Vec3::new(0., 0., 5.), Vec3::ZERO, Vec3::Y);
+        let projection = Mat4::orthographic_rh(-2., 2., -2., 2., 0.1, 100.);
+        for (play, editor) in [(0.2, None), (0.7, None), (0.7, Some(3.5_f32))] {
+            frame.set_shader_time(play);
+            let expected = editor.unwrap_or(play);
+            let draw = DrawScene::from_frame(&frame);
+            let navigation = NavigationOptions {
+                view_key: ViewKey::Game,
+                shader_time: editor,
+                ..Default::default()
+            };
+            // Secondary Game cameras (and the split primary) draw this packet.
+            let packet = camera_presentation::scene_packet(
+                draw,
+                &meshes,
+                &textures,
+                &navigation,
+                &context,
+                egui::vec2(96., 97.),
+                (view, projection, projection),
+                [0., 0., 5., 1.],
+                Instant::now(),
+            );
+            assert!(packet.groups.iter().any(|g| g.binding.surface.is_some()));
+            assert_eq!(
+                packet.lighting.uniform.ambient[3], expected,
+                "a Game camera packet at {play} s, editor clock {editor:?}"
+            );
+            let producers =
+                TexturePackets::build(draw, &meshes, &textures, &navigation, &context, true)
+                    .unwrap();
+            assert_eq!(producers.scenes().count(), 1);
+            for scene in producers.scenes() {
+                assert_eq!(
+                    scene.lighting.uniform.ambient[3], expected,
+                    "a render texture at {play} s, editor clock {editor:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter for camera texture readback"]
+    fn camera_paths_advance_material_time_gpu_probe() {
+        let harness = crate::particle_probe::Harness::new([193, 97], 1);
+        let scene = timed_scene();
+        let (meshes, textures) = (BTreeMap::new(), BTreeMap::new());
+        // Game draws the split presentation; CameraPreview draws the primary
+        // camera alone through the single-view path.
+        let draw_once = |seconds: f32, key: ViewKey| {
+            let mut frame = ComponentDrawPlan::build_initial_frame(&scene, 1).unwrap();
+            frame.set_shader_time(seconds);
+            let mut receipt = FrameReceipt::default();
+            let pixels = harness.composite(true, |ui| {
+                egui::CentralPanel::no_frame().show(ui, |ui| {
+                    let mut navigation = NavigationOptions {
+                        view_key: key,
+                        player_view: true,
+                        show_controls: false,
+                        ..Default::default()
+                    };
+                    let surface = allocate_viewport(ui, frame.scene(), &[], &mut navigation);
+                    let render = if key == ViewKey::Game {
+                        render_game_draw_frame
+                    } else {
+                        render_viewport_draw_frame
+                    };
+                    receipt = render(
+                        ui,
+                        &frame,
+                        &[],
+                        &meshes,
+                        &textures,
+                        &mut navigation,
+                        surface,
+                    )
+                    .receipt;
+                });
+            });
+            assert!(receipt.is_fresh_painted());
+            pixels
+        };
+        // A new material shader compiles on a worker; wait for it. The next
+        // prepare promotes it, so the frame after that shows it.
+        let draw = |seconds: f32, key: ViewKey| {
+            draw_once(seconds, key);
+            harness
+                .render
+                .renderer
+                .write()
+                .callback_resources
+                .get_mut::<Resources>()
+                .unwrap()
+                .surface_banks
+                .finish_pending();
+            draw_once(seconds, key);
+            draw_once(seconds, key)
+        };
+        let red = |pixels: &[u8], x: usize| i32::from(pixels[4 * (48 * 193 + x)]);
+        // About 44 pixels a unit: the full view centres x 0 at pixel 96 and
+        // each half of the split at 48 and 144. Panel at x -1, monitor at 1.
+        let samples = [
+            ("main viewport, panel", ViewKey::CameraPreview, 48),
+            ("main viewport, render texture", ViewKey::CameraPreview, 144),
+            ("primary Game camera, panel", ViewKey::Game, 20),
+            ("primary Game camera, render texture", ViewKey::Game, 84),
+            ("secondary Game camera, panel", ViewKey::Game, 116),
+            ("secondary Game camera, render texture", ViewKey::Game, 180),
+        ];
+        let early = [ViewKey::CameraPreview, ViewKey::Game].map(|key| draw(0.2, key));
+        let late = [ViewKey::CameraPreview, ViewKey::Game].map(|key| draw(0.7, key));
+        fn image(images: &[Vec<u8>; 2], key: ViewKey) -> &[u8] {
+            &images[usize::from(key == ViewKey::Game)]
+        }
+        // fract(time) in red: about 124 at 0.2 s and 218 at 0.7 s in sRGB.
+        let frozen: Vec<_> = samples
+            .iter()
+            .filter_map(|&(label, key, x)| {
+                let (before, after) = (red(image(&early, key), x), red(image(&late, key), x));
+                eprintln!("{label}: red {before} -> {after}");
+                (after <= before + 40).then(|| format!("{label}: red {before} -> {after}"))
+            })
+            .collect();
+        assert!(
+            frozen.is_empty(),
+            "the material advances from 0.2 s to 0.7 s on every camera path: {frozen:#?}"
+        );
+        // Every camera path shows the same clock.
+        for images in [&early, &late] {
+            let main = red(image(images, ViewKey::CameraPreview), 48);
+            for (label, key, x) in samples {
+                let other = red(image(images, key), x);
+                assert!(
+                    (main - other).abs() <= 3,
+                    "{label}: red {other}, main viewport {main}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -3080,11 +3080,7 @@ fn render_draw_scene(
         // Material surface functions read the seconds of Play from the
         // ambient colour's spare lane. Scenes without one upload nothing new.
         let mut lighting = lighting;
-        material_shader::set_time(
-            &mut lighting,
-            &groups,
-            material_shader::view_time(navigation.shader_time, draw.shader_time),
-        );
+        material_shader::set_view_time(&mut lighting, &groups, navigation, &draw);
         let callback = Arc::new(SceneCallback {
             receipt: receipt.clone(),
             groups,
