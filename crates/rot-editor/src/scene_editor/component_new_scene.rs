@@ -1,6 +1,6 @@
 //! Create a saved v23 sibling while the active document owns its drafts.
 use super::{ComponentWorkspace, OpenedScene};
-use crate::{editor_theme, strings::Text};
+use crate::{editor_theme, strings::Text, ui_kit as kit};
 use eframe::egui;
 use rot_scene::component_scene::ComponentScene;
 use rot_scene::{Scene, Session};
@@ -83,13 +83,13 @@ impl ComponentWorkspace {
 
     pub(super) fn show_new_scene(&mut self, ctx: &egui::Context) -> Option<OpenedScene> {
         let mut draft = self.new_scene.take()?;
-        let dirty = !draft.save_as && (self.session.is_dirty());
-        let enter = ctx.input(|input| input.key_pressed(egui::Key::Enter));
+        let dirty = !draft.save_as && self.session.is_dirty();
         let response = egui::Modal::new(egui::Id::unique("component_new_scene"))
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width(ui.available_width().min(440.0));
-                ui.heading(
+                kit::dialog_heading(
+                    ui,
                     if draft.save_as {
                         Text::SaveSceneAs
                     } else {
@@ -124,40 +124,6 @@ impl ComponentWorkspace {
                 if let Some(error) = draft.error.as_ref() {
                     ui.colored_label(editor_theme::colors(ui).error, error);
                 }
-                let (cancel, create) = ui
-                    .horizontal_wrapped(|ui| {
-                        let mut create = None;
-                        let ready = path.is_ok();
-                        let action = if draft.save_as {
-                            Text::SaveSceneAs
-                        } else if dirty {
-                            Text::NewSceneSaveCreate
-                        } else {
-                            Text::NewSceneCreate
-                        };
-                        if ui
-                            .add_enabled_ui(ready, |ui| {
-                                editor_theme::primary_button(ui, action.plain())
-                            })
-                            .inner
-                            .clicked()
-                            || ready && enter && (edit.has_focus() || edit.lost_focus())
-                        {
-                            create = Some(dirty);
-                        }
-                        if dirty
-                            && ui
-                                .add_enabled(
-                                    ready,
-                                    egui::Button::new(Text::NewSceneDiscardCreate.plain()),
-                                )
-                                .clicked()
-                        {
-                            create = Some(false);
-                        }
-                        (ui.button(Text::ComponentCancel.plain()).clicked(), create)
-                    })
-                    .inner;
                 let name_error = path
                     .as_ref()
                     .err()
@@ -165,6 +131,43 @@ impl ComponentWorkspace {
                 if let Some(error) = name_error {
                     ui.colored_label(editor_theme::colors(ui).error, *error);
                 }
+                let ready = path.is_ok();
+                let enter = (edit.has_focus() || edit.lost_focus())
+                    && ui.input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                    });
+                let primary = if draft.save_as {
+                    Text::SaveSceneAs
+                } else if dirty {
+                    Text::NewSceneSaveCreate
+                } else {
+                    Text::NewSceneCreate
+                }
+                .plain();
+                let discard = Text::NewSceneDiscardCreate.plain();
+                let cancel = Text::ComponentCancel.plain();
+                let actions = [discard, cancel, primary];
+                let (cancel, create) =
+                    kit::dialog_footer(ui, &actions[usize::from(!dirty)..], |ui| {
+                        let discard = dirty
+                            && ui
+                                .add_enabled_ui(ready, |ui| kit::button(ui, discard))
+                                .inner
+                                .clicked();
+                        let cancel = kit::button(ui, cancel).clicked();
+                        let submit = ui
+                            .add_enabled_ui(ready, |ui| kit::primary_button(ui, primary))
+                            .inner
+                            .clicked();
+                        let create = if submit || ready && enter {
+                            Some(dirty)
+                        } else if discard {
+                            Some(false)
+                        } else {
+                            None
+                        };
+                        (cancel, create)
+                    });
                 (
                     cancel,
                     create.and_then(|save| path.ok().map(|path| (path, save))),
@@ -291,6 +294,7 @@ mod tests {
         assert_eq!(filename(&full).unwrap(), full);
 
         let ctx = egui::Context::default();
+        editor_theme::configure(&ctx);
         let mut opened = None;
         let mut frame = |editor: &mut ComponentWorkspace, events| {
             ctx.run_ui(

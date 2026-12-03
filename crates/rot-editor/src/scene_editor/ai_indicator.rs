@@ -238,26 +238,40 @@ pub(super) fn toast_id() -> egui::Id {
     egui::Id::unique("ai_toast")
 }
 
-impl SceneEditor {
+#[cfg(any(unix, windows))]
+impl AiStatus {
     /// One line at the bottom right for four seconds.
-    pub(super) fn ai_toast_ui(&mut self, ctx: &egui::Context) {
-        let Some((text, since)) = &self.ai_status.toast else {
+    pub(super) fn toast_ui(&mut self, ctx: &egui::Context) {
+        let Some((text, since)) = &self.toast else {
             return;
         };
         if since.elapsed() >= TOAST || text.is_empty() {
-            self.ai_status.toast = None;
+            self.toast = None;
             return;
         }
         ctx.request_repaint_after(TOAST.saturating_sub(since.elapsed()));
-        egui::Area::new(toast_id())
-            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -40.0))
-            .interactable(false)
-            .show(ctx, |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.add(egui::Label::new(text.as_str()).extend());
-                });
-            });
+        paint_toast(ctx, text);
     }
+}
+
+#[cfg(any(unix, windows))]
+pub(super) fn paint_toast(ctx: &egui::Context, text: &str) -> egui::Rect {
+    use crate::ui_kit::tokens::SPACE_L;
+    let inset = 40.0;
+    #[cfg(any(target_os = "linux", windows))]
+    let inset = super::component_build::notice_rect(ctx).map_or(inset, |card| {
+        ctx.content_rect().bottom() - card.top() + crate::ui_kit::tokens::SPACE_S
+    });
+    egui::Area::new(toast_id())
+        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-SPACE_L, -inset))
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.add(egui::Label::new(text).extend());
+            });
+        })
+        .response
+        .rect
 }
 
 #[cfg(any(unix, windows))]

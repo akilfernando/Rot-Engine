@@ -138,6 +138,16 @@ fn cp2_local_status_keeps_disconnected_listening_and_revoked_distinct() {
     drop(owner);
     retire(&mut host, &ctx);
     assert!(paint(&mut host).contains("Not listening"));
+    host.editor
+        .component
+        .as_mut()
+        .unwrap()
+        .ai_workspace()
+        .prefs
+        .allow_ai_connections = false;
+    let text = paint(&mut host);
+    assert!(text.contains(Text::AiConnectionsDisabled.plain()));
+    assert!(!text.contains(Text::AiStartListening.plain()));
     assert!(!locator.exists());
     assert_eq!(disk_bytes(&host), authored);
 }
