@@ -91,7 +91,7 @@ updates and about two updates behind.
 
 The host owns every synced object until a script hands one to another
 game. The game that owns an object moves it however it likes, by script,
-animation or a Kinematic Rigid Body; the others follow:
+animation, physics or a Kinematic Rigid Body; the others follow:
 
 ```lua
 host.on("net_peer_joined", function(event, h)
@@ -111,10 +111,34 @@ shows which game each synced object is **Controlled By**.
 Net Sync replicates objects placed in the scene and objects spawned
 with `host.net.spawn`, which have the same ID in every game. Objects
 from `host.spawn` exist only in the game that spawned them. Net Sync
-moves position and rotation only, not scale or other components, and it can't
-be used beside a Dynamic Rigid Body, whose physics would fight the
-received position. Use a Kinematic Rigid Body or a Character Controller
-instead.
+moves position and rotation only, not scale or other components.
+
+### Physics objects
+
+Net Sync works beside a **Dynamic** Rigid Body, like Unity's Network
+Rigidbody: a thrown ball or a pushed crate looks the same to every
+player. The game that controls the object simulates it and sends its
+velocity with its position. Every other game moves it to the received
+position instead of simulating it, so gravity and forces there do not
+move it, yet things in that game still collide with it and are pushed
+by it. When control moves to another game, the object carries on from
+where that game shows it, at the velocity it last received.
+
+The Rigid Body stays Dynamic in the scene and `body_type` still reads
+`"dynamic"`; `RigidBody.simulated` is `false` while another game
+controls it. `set_velocity`, `add_force` and `add_impulse` on such a body
+do nothing and write one warning to the Console, so check
+`host.net.is_owner` first:
+
+```lua
+if host.net.is_owner(ball) then
+    ball:component("RigidBody"):add_impulse({0, 5, 0})
+end
+```
+
+Games do not predict or extrapolate a body they do not control: it shows
+about two updates behind, like any synced object, and a game cannot
+push another game's body with its own physics.
 
 ## Spawn objects in every game
 
@@ -193,8 +217,10 @@ tick. For larger or one-off data, send a message.
 3. Move with **WASD** or the arrow keys. The host moves the teal
    capsule and the game that joined the orange one; each window shows
    both, kept in step by Net Sync.
-4. Press **B** to roll a ball from your capsule. Both windows show it
-   rolling, and after three seconds it disappears from both.
+4. Press **B** to throw a ball from your capsule. It is a Dynamic Rigid
+   Body: your game's physics bounces and rolls it to a stop, the other
+   window shows it in the same place, and after six seconds it
+   disappears from both.
 5. Chase your ball and touch it to catch it. Your capsule's score goes
    up in both windows, and a third window that joins later shows it too.
 
