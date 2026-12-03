@@ -4612,8 +4612,10 @@ impl ComponentWorkspace {
             let (run, keep_open) = palette.show(
                 &ctx,
                 &self.workspace,
-                &tools,
-                &tool_shortcuts,
+                palette::Tools {
+                    names: &tools,
+                    shortcuts: &tool_shortcuts,
+                },
                 tools_enabled,
                 |action| {
                     matches!(

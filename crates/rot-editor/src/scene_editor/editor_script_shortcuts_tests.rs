@@ -415,8 +415,10 @@ fn the_tools_menu_and_the_palette_show_the_keys() {
                 palette.show(
                     ui.ctx(),
                     &editor.workspace,
-                    &names,
-                    &shortcuts,
+                    crate::scene_editor::palette::Tools {
+                        names: &names,
+                        shortcuts: &shortcuts,
+                    },
                     true,
                     |_| false,
                     |_| true,
