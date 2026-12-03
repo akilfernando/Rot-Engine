@@ -68,6 +68,8 @@ All former Codex lanes are open to Claude.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-92](briefs/P5B-92.md) | Graph texture nodes | in progress — Opus helper, 2026-12-03 |
+| [P5B-93](briefs/P5B-93.md) | Tiling per terrain texture layer | in progress — Opus helper, 2026-12-03 |
+| [P5B-94](briefs/P5B-94.md) | Development builds and a size report in the editor | in progress — Opus helper, 2026-12-03 |
 
 - **Phase 6 — High end and reach.**
 
