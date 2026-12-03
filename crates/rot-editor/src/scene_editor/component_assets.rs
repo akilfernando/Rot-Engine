@@ -1009,8 +1009,6 @@ impl Browser {
         let mut filter_changed = false;
         let mut preserve_selection = false;
         ui.horizontal_wrapped(|ui| {
-            ui.strong(Text::ComponentAssets.plain());
-            ui.separator();
             for folder in self
                 .folder
                 .ancestors()
@@ -1031,7 +1029,7 @@ impl Browser {
                     egui::TextEdit::singleline(&mut self.query)
                         .id_salt(SEARCH)
                         .hint_text(Text::AssetSearch.plain())
-                        .desired_width(150.0),
+                        .desired_width(128.0),
                 );
                 if std::mem::take(&mut self.focus_search) {
                     search.request_focus();
@@ -1103,7 +1101,7 @@ impl Browser {
                 }
             });
             // In a narrow dock the slider starts a new row instead of clipping.
-            if ui.available_size_before_wrap().x < 240.0 {
+            if ui.available_size_before_wrap().x < 205.0 {
                 ui.end_row();
             }
             ui.add(

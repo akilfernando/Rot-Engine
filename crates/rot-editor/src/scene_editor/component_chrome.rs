@@ -16,7 +16,10 @@ const TOOL_ACTIONS: [(Icon, Action); 4] = [
 
 impl ComponentWorkspace {
     pub(super) fn menu_bar(&mut self, ui: &mut egui::Ui, blocked: bool, transform_active: bool) {
-        egui::Panel::top("component_menu").show(ui, |ui| {
+        let palette = editor_theme::colors(ui);
+        let panel = egui::Panel::top("component_menu")
+            .frame(egui::Frame::side_top_panel(ui.style()).fill(palette.background));
+        panel.show(ui, |ui| {
             if transform_active {
                 ui.disable();
             }
@@ -265,9 +268,7 @@ impl ComponentWorkspace {
                     .unwrap_or(Text::Project.plain());
                 let back = ui
                     .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (title, back) = if let Some(stage) = &self.prefab_stage {
-                            let title =
-                                format!("{} · {}{marker}", Text::PrefabMode.plain(), stage.name());
+                        let (context, name, back) = if let Some(stage) = &self.prefab_stage {
                             let back = ui
                                 .add_enabled(
                                     !blocked && !self.authored_edit_pending(),
@@ -275,12 +276,25 @@ impl ComponentWorkspace {
                                 )
                                 .on_hover_text(Text::PrefabBack.plain());
                             editor_theme::paint_focus_ring(ui, &back);
-                            (title, back.clicked())
+                            (Text::PrefabMode.plain(), stage.name(), back.clicked())
                         } else {
-                            (format!("{project} · {label}{marker}"), false)
+                            (project, label, false)
                         };
-                        ui.add(egui::Label::new(&title).truncate())
-                            .on_hover_text(title);
+                        let mut text = egui::text::LayoutJob::default();
+                        let project_format = egui::TextFormat::simple(
+                            egui::FontId::proportional(TEXT_SMALL),
+                            palette.secondary,
+                        );
+                        let scene_format = egui::TextFormat::simple(
+                            crate::ui_kit::semibold(TEXT_SMALL),
+                            palette.text,
+                        );
+                        text.append(context, 0.0, project_format.clone());
+                        text.append(" / ", 0.0, project_format);
+                        text.append(name, 0.0, scene_format.clone());
+                        text.append(marker, 0.0, scene_format);
+                        ui.add(egui::Label::new(text).truncate())
+                            .on_hover_text(format!("{context} / {name}{marker}"));
                         back
                     })
                     .inner;
@@ -330,8 +344,9 @@ impl ComponentWorkspace {
         ai: Option<&crate::scene_editor::ai_indicator::AiStatus>,
     ) {
         let assets_loading = self.assets_loading();
+        let palette = editor_theme::colors(ui);
         egui::Panel::top("component_play")
-            .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
+            .frame(egui::Frame::new().fill(palette.chrome))
             .exact_size(TOOLBAR_HEIGHT)
             .show(ui, |ui| {
                 if transform_active {
@@ -353,6 +368,17 @@ impl ComponentWorkspace {
                 let playback_width = 4.0 * CONTROL_HEIGHT + 3.0 * SPACE_XS;
                 let playback_left = rect.center().x - playback_width / 2.0;
                 let playback_right = rect.center().x + playback_width / 2.0;
+                let playback_well = egui::Rect::from_center_size(
+                    rect.center(),
+                    egui::vec2(playback_width + SPACE_S, CONTROL_HEIGHT + SPACE_XS),
+                );
+                ui.painter().rect(
+                    playback_well,
+                    RADIUS_MENU,
+                    palette.background,
+                    egui::Stroke::new(1.0, palette.divider),
+                    egui::StrokeKind::Inside,
+                );
                 ui.scope_builder(part(rect.left() + SPACE_S, playback_left, "tools"), |ui| {
                     ui.add_enabled_ui(!blocked && !self.runtime.in_play_mode(), |ui| {
                         if rect.width() < COMPACT_WIDTH {
@@ -381,6 +407,7 @@ impl ComponentWorkspace {
                                     self.command(action);
                                 }
                             }
+                            ui.separator();
                             self.transform_options(ui);
                         }
                     });
@@ -452,7 +479,7 @@ impl ComponentWorkspace {
     /// dock, so forward tab traversal reaches them after the editor panes.
     pub(super) fn reserve_status_bar(ui: &mut egui::Ui) -> egui::Rect {
         egui::Panel::bottom("component_status")
-            .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
+            .frame(egui::Frame::new().fill(editor_theme::colors(ui).background))
             .exact_size(CONTROL_HEIGHT + SPACE_XS)
             .show(ui, |ui| ui.max_rect())
             .inner
