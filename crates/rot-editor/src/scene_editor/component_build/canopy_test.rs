@@ -22,6 +22,60 @@ fn play(executable: &Path, cwd: &Path, profile: &Path, args: &[&OsStr]) -> Value
     serde_json::from_slice(&output.stdout).expect("read headless player report")
 }
 
+/// The real `rot-editor --build` binary builds the sample without a display,
+/// and the built player runs it.
+#[test]
+#[ignore = "set ROT_BUILD_EDITOR to a rot-editor executable with rot-player beside it"]
+fn command_line_build_runs_headless() {
+    let editor = PathBuf::from(std::env::var_os("ROT_BUILD_EDITOR").expect("ROT_BUILD_EDITOR"))
+        .canonicalize()
+        .unwrap();
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rot-platformer");
+    let scratch = tempfile::tempdir().unwrap();
+    let project = scratch.path().join("Canopy Crossing");
+    crate::scene_editor::copy_canopy_sample(&sample, &project).unwrap();
+    let output = scratch.path().join("Canopy Build");
+    let built = Command::new(&editor)
+        .args(["--build".as_ref(), project.as_os_str()])
+        .args(["--out".as_ref(), output.as_os_str()])
+        .arg("--json")
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("DISPLAY")
+        .output()
+        .expect("run rot-editor --build");
+    assert!(
+        built.status.success(),
+        "{}: {}",
+        built.status,
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let report: Value = serde_json::from_slice(&built.stdout).expect("one JSON report");
+    assert_eq!(report["destination"], output.display().to_string());
+    assert_eq!(report["format"], "folder");
+    assert_eq!(report["scenes"], 4);
+    assert!(report["files"].as_u64().unwrap() > 4);
+    assert!(report["largest"].as_array().unwrap().len() == 5);
+
+    let cwd = scratch.path().join("Working Folder");
+    let profile = cwd.join("Profile Data");
+    fs::create_dir_all(&profile).unwrap();
+    let title = play(
+        &output.join(APPLICATION),
+        &cwd,
+        &profile,
+        &["--ticks".as_ref(), "10".as_ref()],
+    );
+    assert_eq!(title["scene_id"], "canopy-title");
+
+    let again = Command::new(&editor)
+        .args(["--build".as_ref(), project.as_os_str()])
+        .args(["--out".as_ref(), output.as_os_str()])
+        .output()
+        .unwrap();
+    assert_eq!(again.status.code(), Some(4));
+    assert!(again.stdout.is_empty());
+}
+
 #[test]
 #[ignore = "set ROT_CANOPY_PLAYER to the native rot-player executable"]
 fn relocated_canopy_build_persists_unlock() {

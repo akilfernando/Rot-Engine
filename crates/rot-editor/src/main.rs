@@ -7,6 +7,8 @@ mod behavior_worker;
 mod branding;
 #[cfg(any(unix, windows))]
 mod bridge;
+#[cfg(any(target_os = "linux", windows))]
+mod cli_build;
 // Shared wire primitives; each binary uses only its own side.
 #[cfg(any(unix, windows))]
 #[allow(unused_imports)]
@@ -56,11 +58,18 @@ impl log::Log for Diagnostics {
 
 static DIAGNOSTICS: Diagnostics = Diagnostics;
 
-const HELP: &str = "Rot Engine Editor — scene authoring\n\nUsage: rot-editor\n       rot-editor --scene PATH\n       rot-editor --help\n\nDefault: project hub with recent projects, Open Project and New Project.\nRequires a desktop session and Vulkan adapter. Edit → Preferences… (Ctrl+,)\n→ Shortcuts lists and remaps shortcuts.\n";
+const HELP: &str = "Rot Engine Editor — scene authoring\n\nUsage: rot-editor\n       rot-editor --scene PATH\n       rot-editor --build PROJECT --out DESTINATION [--format folder|archive] [--json]\n       rot-editor --help\n\nDefault: project hub with recent projects, Open Project and New Project.\nRequires a desktop session and Vulkan adapter. Edit → Preferences… (Ctrl+,)\n→ Shortcuts lists and remaps shortcuts.\n";
 
 fn main() -> std::process::ExitCode {
     log::set_logger(&DIAGNOSTICS).expect("binary installs one logger");
     log::set_max_level(log::LevelFilter::Warn);
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if cli_build::requested(&args) {
+            return cli_build::run(&args);
+        }
+    }
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {

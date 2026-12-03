@@ -30,6 +30,8 @@ base64 = "0.22.1"
 png = "0.18.1"
 tempfile = "3"
 egui_tiles = { path = "../../third_party/egui_tiles" }
+# `rot-editor --build` cancels cleanly on Ctrl+C.
+ctrlc = "3.5"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "0.38.44", features = ["event", "fs", "net", "process"] }
