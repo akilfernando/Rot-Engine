@@ -322,7 +322,7 @@ fn screen_color_sample_switch_asks_for_the_stock_view() {
         entry("stock-preview", "stock.scene.json", "scenes/1/app.json"),
     ])
     .unwrap();
-    let root = rot_app::ResourceRoot::new(&example.canonicalize().unwrap()).unwrap();
+    let root = rot_app::ResourceRoot::new(example.canonicalize().unwrap()).unwrap();
     let mut run = play_with("screen-color", "tinted.scene.json", |app| {
         app.set_catalog(root, catalog)
     });
