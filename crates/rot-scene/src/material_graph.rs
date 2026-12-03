@@ -55,6 +55,11 @@ pub enum MaterialNodeKind {
         deserialize_with = "crate::surface::deserialize_empty_variant"
     )]
     UvU,
+    #[serde(
+        rename = "uv_v",
+        deserialize_with = "crate::surface::deserialize_empty_variant"
+    )]
+    UvV,
     #[serde(deserialize_with = "crate::surface::deserialize_empty_variant")]
     Time,
     Float {
@@ -97,10 +102,80 @@ pub enum MaterialNodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         weight: Option<String>,
     },
+    /// Reads one of the material's two shader textures. An unconnected
+    /// `u` or `v` reads the mesh UV.
+    SampleTexture {
+        slot: MaterialTextureSlot,
+        channel: MaterialTextureChannel,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        u: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        v: Option<String>,
+    },
     Output {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         color: Option<String>,
     },
+}
+
+/// Which of the material's `shader_textures` a Sample Texture node reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaterialTextureSlot {
+    #[default]
+    A,
+    B,
+}
+
+impl MaterialTextureSlot {
+    pub const ALL: [Self; 2] = [Self::A, Self::B];
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::A => "Texture A",
+            Self::B => "Texture B",
+        }
+    }
+}
+
+/// What a Sample Texture node outputs: RGB as a Color, or one channel as a Float.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaterialTextureChannel {
+    #[default]
+    Color,
+    R,
+    G,
+    B,
+    A,
+}
+
+impl MaterialTextureChannel {
+    pub const ALL: [Self; 5] = [Self::Color, Self::R, Self::G, Self::B, Self::A];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Color => "RGB",
+            Self::R => "R",
+            Self::G => "G",
+            Self::B => "B",
+            Self::A => "A",
+        }
+    }
+
+    fn swizzle(self) -> &'static str {
+        match self {
+            Self::Color => "rgb",
+            Self::R => "r",
+            Self::G => "g",
+            Self::B => "b",
+            Self::A => "a",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +187,8 @@ pub enum MaterialPort {
     Edge,
     Weight,
     Color,
+    U,
+    V,
 }
 
 impl MaterialPort {
@@ -123,6 +200,8 @@ impl MaterialPort {
             Self::Edge => "Edge",
             Self::Weight => "Weight",
             Self::Color => "Color",
+            Self::U => "U",
+            Self::V => "V",
         }
     }
 }
@@ -151,7 +230,7 @@ impl MaterialValueType {
 
 impl MaterialNodeKind {
     pub fn ports(&self) -> &'static [(MaterialPort, MaterialValueType)] {
-        use MaterialPort::{Color, Edge, Value, Weight, A, B};
+        use MaterialPort::{Color, Edge, Value, Weight, A, B, U, V};
         use MaterialValueType::{Color as Rgb, Float};
         match self {
             Self::Add { .. } | Self::Multiply { .. } => &[(A, Float), (B, Float)],
@@ -159,17 +238,25 @@ impl MaterialNodeKind {
             Self::Step { .. } => &[(Edge, Float), (Value, Float)],
             Self::Mix { .. } => &[(A, Rgb), (B, Rgb), (Weight, Float)],
             Self::Output { .. } => &[(Color, Rgb)],
-            Self::UvU | Self::Time | Self::Float { .. } | Self::Color { .. } | Self::BaseColor => {
-                &[]
-            }
+            Self::SampleTexture { .. } => &[(U, Float), (V, Float)],
+            Self::UvU
+            | Self::UvV
+            | Self::Time
+            | Self::Float { .. }
+            | Self::Color { .. }
+            | Self::BaseColor => &[],
         }
     }
 
     pub fn output_type(&self) -> Option<MaterialValueType> {
         match self {
-            Self::Color { .. } | Self::BaseColor | Self::Mix { .. } => {
-                Some(MaterialValueType::Color)
-            }
+            Self::Color { .. }
+            | Self::BaseColor
+            | Self::Mix { .. }
+            | Self::SampleTexture {
+                channel: MaterialTextureChannel::Color,
+                ..
+            } => Some(MaterialValueType::Color),
             Self::Output { .. } => None,
             _ => Some(MaterialValueType::Float),
         }
@@ -189,6 +276,8 @@ impl MaterialNodeKind {
             (Self::Step { edge, .. }, MaterialPort::Edge) => edge,
             (Self::Mix { weight, .. }, MaterialPort::Weight) => weight,
             (Self::Output { color }, MaterialPort::Color) => color,
+            (Self::SampleTexture { u, .. }, MaterialPort::U) => u,
+            (Self::SampleTexture { v, .. }, MaterialPort::V) => v,
             _ => return None,
         }
         .as_deref()
@@ -208,10 +297,23 @@ impl MaterialNodeKind {
             (Self::Step { edge, .. }, MaterialPort::Edge) => edge,
             (Self::Mix { weight, .. }, MaterialPort::Weight) => weight,
             (Self::Output { color }, MaterialPort::Color) => color,
+            (Self::SampleTexture { u, .. }, MaterialPort::U) => u,
+            (Self::SampleTexture { v, .. }, MaterialPort::V) => v,
             _ => return false,
         };
         *input = source;
         true
+    }
+
+    /// Whether an unconnected `port` has a default instead of being an error.
+    pub fn input_is_optional(&self, port: MaterialPort) -> bool {
+        matches!(
+            (self, port),
+            (
+                Self::SampleTexture { .. },
+                MaterialPort::U | MaterialPort::V
+            )
+        )
     }
 }
 
@@ -261,9 +363,16 @@ pub struct PublishedMaterialGraph {
     source: Arc<str>,
     #[serde(skip)]
     defaults: BTreeMap<String, f32>,
+    #[serde(skip)]
+    textures: [bool; crate::MAX_SHADER_TEXTURES],
 }
 
 impl PublishedMaterialGraph {
+    /// Which of `texture_a` and `texture_b` the connected graph samples.
+    pub fn texture_uses(&self) -> [bool; crate::MAX_SHADER_TEXTURES] {
+        self.textures
+    }
+
     pub fn authored(&self) -> &MaterialGraph {
         &self.graph
     }
@@ -291,6 +400,7 @@ impl Deref for PublishedMaterialGraph {
 struct CompiledGraph {
     source: String,
     defaults: BTreeMap<String, f32>,
+    textures: [bool; crate::MAX_SHADER_TEXTURES],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -381,7 +491,7 @@ impl MaterialGraph {
         for &(port, required) in node.kind.ports() {
             let error = |message| MaterialGraphError::new(Some(&node.id), Some(port), message);
             let Some(input) = node.kind.input(port) else {
-                if order.is_some() {
+                if order.is_some() && !node.kind.input_is_optional(port) {
                     return Err(error(format!("Connect a {} input.", required.label())));
                 }
                 continue;
@@ -420,8 +530,12 @@ impl MaterialGraph {
         order: &[usize],
     ) -> Result<CompiledGraph, MaterialGraphError> {
         let mut defaults = BTreeMap::new();
+        let mut textures = [false; crate::MAX_SHADER_TEXTURES];
         for &index in order {
             let node = &self.nodes[index];
+            if let MaterialNodeKind::SampleTexture { slot, .. } = &node.kind {
+                textures[slot.index()] = true;
+            }
             if let MaterialNodeKind::Float {
                 value,
                 parameter: Some(name),
@@ -453,11 +567,36 @@ impl MaterialGraph {
             let node = &self.nodes[index];
             let input =
                 |port| ordinal[by_id[node.kind.input(port).expect("validated required input")]];
+            let coordinate = |port, mesh: &str| {
+                node.kind.input(port).map_or_else(
+                    || mesh.to_owned(),
+                    |source| format!("graph_node_{}", ordinal[by_id[source]]),
+                )
+            };
             let kind = node.kind.output_type().unwrap_or(MaterialValueType::Color);
             write!(source, "    let graph_node_{number}: {} = ", kind.wgsl()).unwrap();
-            use MaterialPort::{Color, Edge, Value, Weight, A, B};
+            use MaterialPort::{Color, Edge, Value, Weight, A, B, U, V};
             match &node.kind {
                 MaterialNodeKind::UvU => source.push_str("uv.x"),
+                MaterialNodeKind::UvV => source.push_str("uv.y"),
+                MaterialNodeKind::SampleTexture {
+                    slot,
+                    channel,
+                    u,
+                    v,
+                } => {
+                    let function = crate::SHADER_TEXTURE_NAMES[slot.index()];
+                    let at = if u.is_none() && v.is_none() {
+                        "uv".to_owned()
+                    } else {
+                        format!(
+                            "vec2<f32>({}, {})",
+                            coordinate(U, "uv.x"),
+                            coordinate(V, "uv.y")
+                        )
+                    };
+                    write!(source, "{function}({at}).{}", channel.swizzle()).unwrap();
+                }
                 MaterialNodeKind::Time => source.push_str("time"),
                 MaterialNodeKind::BaseColor => source.push_str("base"),
                 MaterialNodeKind::Float { value, parameter } => {
@@ -508,14 +647,25 @@ impl MaterialGraph {
         if source.len() > MAX_SURFACE_SHADER_BYTES {
             return Err(MaterialGraphError::new(None, None, "The connected graph produces more than 8 KiB of WGSL. Simplify the connections feeding the Output."));
         }
-        Ok(CompiledGraph { source, defaults })
+        Ok(CompiledGraph {
+            source,
+            defaults,
+            textures,
+        })
     }
 }
 
 impl OpaqueMaterial {
     /// Publish a validated authored graph, keeping matching pipeline source shared.
     pub fn set_material_graph(&mut self, graph: MaterialGraph) -> Result<(), MaterialGraphError> {
-        let CompiledGraph { source, defaults } = graph.compile()?;
+        let CompiledGraph {
+            source,
+            defaults,
+            textures,
+        } = graph.compile()?;
+        if !self.terrain_layers.is_empty() && textures.contains(&true) {
+            return Err(MaterialGraphError::new(None, None, TEXTURE_BINDINGS_SHARED));
+        }
         let values = with_parameter_defaults(&self.shader_parameters, &defaults)
             .map_err(|error| MaterialGraphError::new(None, None, error.to_string()))?;
         let source = if let Some(current) = self
@@ -531,6 +681,7 @@ impl OpaqueMaterial {
             graph,
             source: Arc::clone(&source),
             defaults,
+            textures,
         }));
         self.surface_shader = Some(source);
         self.shader_parameters = values;
@@ -572,10 +723,16 @@ impl OpaqueMaterial {
                     "A material graph is missing an exposed Float value.".into(),
                 ));
             }
+            if !self.terrain_layers.is_empty() && graph.textures.contains(&true) {
+                return Err(SceneError::Invalid(TEXTURE_BINDINGS_SHARED.into()));
+            }
         }
         Ok(())
     }
 }
+
+pub(crate) const TEXTURE_BINDINGS_SHARED: &str =
+    "a material cannot have both terrain_layers and shader_textures; they share texture bindings";
 
 fn with_parameter_defaults(
     values: &BTreeMap<String, [f32; 4]>,
@@ -622,6 +779,7 @@ fn valid_parameter(name: &str) -> bool {
                 | "texture_a"
                 | "texture_b"
                 | "f32"
+                | "vec2"
                 | "vec3"
         )
         && !WGSL_RESERVED

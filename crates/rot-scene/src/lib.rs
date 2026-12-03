@@ -96,8 +96,8 @@ pub use material_asset::{
 };
 pub use material_graph::{
     MaterialGraph, MaterialGraphError, MaterialNode, MaterialNodeKind, MaterialPort,
-    MaterialValueType, PublishedMaterialGraph, MAX_MATERIAL_GRAPH_NODES,
-    MAX_MATERIAL_GRAPH_PARAMETERS,
+    MaterialTextureChannel, MaterialTextureSlot, MaterialValueType, PublishedMaterialGraph,
+    MAX_MATERIAL_GRAPH_NODES, MAX_MATERIAL_GRAPH_PARAMETERS,
 };
 mod player_view;
 pub use player_view::{PlayerAnchor, PlayerView, ResolvedPlayerView};
@@ -447,7 +447,7 @@ impl OpaqueMaterial {
         }
         if !self.terrain_layers.is_empty() && !self.shader_textures.is_empty() {
             return Err(SceneError::Invalid(
-                "a material cannot have both terrain_layers and shader_textures; they share texture bindings".into(),
+                material_graph::TEXTURE_BINDINGS_SHARED.into(),
             ));
         }
         self.response.validate()?;
