@@ -19,7 +19,7 @@ Anyone may add a line. The user or planner orders them.
 
 - Portable component Play Checks need per-scene packaging and an independently verified cooked-content identity. The standalone `--play-check` command uses legacy sessions. Current component checks run in the editor and through MCP.
 
-- Motion Lab source packaging still needs readable redistribution texts for gilrs-core 0.6.8, profiling-procmacros 1.0.18 and rapier3d-f64 0.36.1.
+- Motion Lab binary packaging still refuses: no redistribution texts for gilrs-core 0.6.8 and rapier3d-f64 0.36.1 (they need fetching from upstream). In the exported kit (R-EXPORT) 14 tests fail at run time because they read example projects that are not exported; the kit run was by hand, on a warm registry cache.
 - Music Composer follow-up requested by the user: import external MIDI and turn a hummed or played melody into editable notes, with pitch and rhythm correction.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
@@ -87,11 +87,10 @@ Take these in order as lanes free up. [Approved scope](decisions/2026-12-03-audi
 
 | Package | Status |
 | --- | --- |
-| [Motion Lab export](briefs/R-EXPORT.md) | in progress — Opus helper, 2026-12-03 |
 | [Bulk hierarchy edits](briefs/R-BULK.md) | in progress — Opus helper, 2026-12-03 |
 | [Nonblocking join](briefs/R-JOIN.md) | in progress — Opus helper, 2026-12-03 |
 | [Crash recovery](briefs/R-RECOVER.md) | in progress — Opus helper, 2026-12-03 |
-| [Memory baseline](briefs/R-MEM.md) | open |
+| [Memory baseline](briefs/R-MEM.md) | in progress — Opus helper, 2026-12-03 |
 | [Clip loading](briefs/R-CLIPS.md) | open |
 | [Mesh accounting](briefs/R-MESH.md) | open |
 | [Sample coverage](briefs/R-SAMPLES.md) | in progress — Opus helper, 2026-12-03 |
@@ -118,7 +117,7 @@ All former Codex lanes are open to Claude.
 ## Done
 
 - **Phase 5B.** Lighting and look: P5B-01, 08 to 12. Screen colour shader: 02, 03. Materials: 04 to 07. Material shaders (base colour, emission, roughness, metallic, normal, Play time, background compile, Animate Materials, texture reads): 29 to 32, 34, 35, 45, 55. Game UI (Slider, Layout Group with grid and scroll, Input Field, Toggle): 13, 14, 21, 36 to 40, 46 to 48. Navigation: 15, 25. Terrain: 16, 17. Timeline (tracks, scrub, events, delete): 19, 24, 26, 27. Joint motors: 20. Audio bus effects: 22, 23. Hierarchy keys from a focused row: 28, 33. A list of text as a script property: 41. Particle collision, drag and force: 42, 43, 50, 51. Bus echo and high-pass: 44, 49. Localization runtime and table authoring: 52, 64, 73. Sprites: 53. Asset packages: 54. Walkable ground overlay: 56. Terrain sculpting: 57. Gray PNG as Base Color: 58. Build card with progress, path and Open Build Folder: 59. Visual Script files: 60. Joint direction follows the owner: 61. Networking, host.net: 63. Sprite sheets, animation, sorting order: 65. Visual Script editor: 62. Tagged-object loops and shared source editing: P5B-VSCRIPT-TAGS. Timeline activation, audio, camera cuts: 67. Terrain texture layers: 66. Instanced foliage: 74. Prefab Mode: 75. AI Controller: 76. Editor scripts: 68. Walkable ground while editing: 69. 2D physics workflow: 71. Shader maps and parameters: 70. Net Sync: 72. Canvas editing: P5B-CANVAS. Timeline dope sheet: 78. Timeline animations: 77. Water: 80. Tilemap: 79. Editor script arguments: 81. Synced spawns: 82. Terrain drag sculpting: 83. Script Panels: 85. Shared net values: 84. Script shortcuts: 86. Command-line build: 89. Shader textures: 87. Local game discovery: 90. Water depth and shore: 88. Synced Dynamic bodies: 91.
-- **Audit repairs.** Redo survives a failed editor script (R-REDO). Scorecard re-rated and split to 34 areas (R-RECORDS). A built player keeps its strings across a scene load and Reset (R-LOCALE). Pane requests made while the dock draws are queued (R-DOCK).
+- **Audit repairs.** Redo survives a failed editor script (R-REDO). Scorecard re-rated and split to 34 areas (R-RECORDS). A built player keeps its strings across a scene load and Reset (R-LOCALE). Pane requests made while the dock draws are queued (R-DOCK). The exported Motion Lab kit checks, compiles its tests and runs its demo offline (R-EXPORT).
 - **Correctness repairs (2026-12-03).** Terrain picking (`Terrain::ray_hit`), HDR mip downsampling (`downsample_hdr`), MSAA selection (`HdrSampleCounts`), standalone collider offsets (`StaticColliderSlot`).
 
 Details are in `git log` and the archives:
