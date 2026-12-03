@@ -183,13 +183,12 @@ pub fn show_about(ctx: &egui::Context) {
     let response = egui::Modal::new(egui::Id::unique(ABOUT)).show(ctx, |ui| {
         let width = (ctx.content_rect().width() - 48.0).clamp(170.0, 400.0);
         ui.set_width(width);
-        crate::ui_kit::motif::background(ui, ui.max_rect().expand(16.0));
         ui.horizontal(|ui| {
-            padded_mark(
-                ui,
-                if width < 300.0 { 66.0 } else { 122.0 },
-                egui::Margin::symmetric(10, 8),
-            );
+            let mark_size = if width < 300.0 { 66.0 } else { 122.0 };
+            ui.vertical(|ui| {
+                padded_mark(ui, mark_size, egui::Margin::symmetric(10, 8));
+                crate::ui_kit::motif::about_threads(ui, mark_size + 20.0);
+            });
             ui.add_space(8.0);
             ui.vertical(|ui| {
                 ui.heading(Text::RotEngine.plain());

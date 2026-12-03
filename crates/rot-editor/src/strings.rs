@@ -2245,6 +2245,7 @@ editor_text! {
     PlayChecksRemoveFrame => "Remove Frame {frame}",
     PlayChecksRemoveAssertion => "Remove Assertion",
     PlayChecksIsolatedPreview => "Checks run in an isolated preview.",
+    PlayChecksRefreshSaved => "Reopen the check in Edit Check, then capture the saved scene and save the check.",
     PlayChecksPass => "Pass",
     PlayChecksFail => "Fail",
     PlayChecksMissingValue => "Missing Value",

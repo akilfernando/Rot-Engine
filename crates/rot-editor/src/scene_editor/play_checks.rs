@@ -1160,7 +1160,10 @@ impl Host {
                         .replace("{total}", &rows.len().to_string());
                     ui.label(egui::RichText::new(counts).small().weak());
                 }
-                if let Some(text) = report["diagnostic"].as_str() {
+                if report["status"] == "stale" {
+                    ui.label(Text::PlayChecksRefreshSaved.plain())
+                        .on_hover_text(report["diagnostic"].as_str().unwrap_or_default());
+                } else if let Some(text) = report["diagnostic"].as_str() {
                     ui.label(text);
                 }
                 if let Some(rows) = rows.filter(|rows| !rows.is_empty()) {
