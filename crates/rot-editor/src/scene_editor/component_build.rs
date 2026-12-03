@@ -806,8 +806,10 @@ impl BuildRequest {
         let meshes = manifest.load_meshes(&resources).map_err(asset_error)?;
         let textures = manifest.load_textures(&resources).map_err(asset_error)?;
         manifest.load_sounds(&resources).map_err(asset_error)?;
-        let animations = manifest.load_animations(&resources).map_err(asset_error)?;
-        let clips = rot_behavior::decode_clips(&animations).map_err(asset_error)?;
+        let clips = manifest
+            .load_clips(&resources, &Default::default())
+            .map_err(asset_error)?
+            .clips();
         let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default())
             .map_err(|error| asset_error(error.to_string()))?;
         engine.set_clips(clips);

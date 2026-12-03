@@ -19,7 +19,9 @@ use std::{
 };
 
 mod catalog;
+mod clips;
 pub use catalog::{BuildScene, SceneCatalog, SCENE_CATALOG_NAME};
+pub use clips::{ClipCost, LoadedClips};
 
 pub const DESCRIPTOR_NAME: &str = "app.json";
 pub const FORMAT: &str = "rot-application";
@@ -1424,23 +1426,6 @@ impl CreationManifest {
         Ok(sounds)
     }
 
-    /// Read and strictly validate each accepted `rot-clip` payload. The exact
-    /// bytes are returned so callers can both decode and pin them.
-    pub fn load_animations(
-        &self,
-        root: &ResourceRoot,
-    ) -> Result<BTreeMap<String, Arc<Vec<u8>>>, String> {
-        self.validate()?;
-        let mut clips = BTreeMap::new();
-        for (id, path) in self.animations.iter().flatten() {
-            let bytes = root.read(path, rot_scene::MAX_CLIP_BYTES)?;
-            rot_scene::Clip::decode(&bytes)
-                .map_err(|error| format!("animation clip {id}: {error}"))?;
-            clips.insert(id.clone(), Arc::new(bytes));
-        }
-        Ok(clips)
-    }
-
     pub fn load_textures(&self, root: &ResourceRoot) -> Result<TextureMap, String> {
         self.validate()?;
         let mut textures = TextureMap::new();
@@ -2413,10 +2398,12 @@ mod tests {
             serde_json::from_slice(&serde_json::to_vec(&manifest).unwrap()).unwrap();
         assert_eq!(reloaded.animations, manifest.animations);
         manifest.load_session(&root).unwrap();
+        let loaded = manifest.load_clips(&root, &LoadedClips::default()).unwrap();
         assert_eq!(
-            manifest.load_animations(&root).unwrap()["glb-clip-swing"].as_slice(),
-            clip
+            loaded.get("glb-clip-swing").map(|clip| clip.as_ref()),
+            Some(&rot_scene::Clip::decode(clip).unwrap())
         );
+        assert_eq!(loaded.cost().encoded_bytes, clip.len() as u64);
 
         raw["version"] = NO_ANIMATION_VERSION.into();
         raw["sounds"] = serde_json::json!({});
@@ -2449,7 +2436,7 @@ mod tests {
         .unwrap();
         let error = CreationManifest::load(&root)
             .unwrap()
-            .load_animations(&root)
+            .load_clips(&root, &LoadedClips::default())
             .unwrap_err();
         assert!(error.contains("animation clip glb-clip-swing"), "{error}");
     }

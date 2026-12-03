@@ -435,9 +435,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             Err(error) => eprintln!("[Localization] {error}"),
         }
     }
-    app.set_clips(rot_behavior::decode_clips(
-        &manifest.load_animations(&root)?,
-    )?);
+    app.set_clips(manifest.load_clips(&root, &Default::default())?);
     let routed = transition.is_some() || catalog.scenes.len() > 1;
     app.set_catalog(root.clone(), catalog);
     if let Some(route) = transition {
@@ -593,7 +591,7 @@ fn player_view_report(content: &Content) -> Result<Option<serde_json::Value>, St
 }
 
 fn execute_play_check(options: &Options) -> Result<bool, String> {
-    use rot_assets::{resource_identity, MeshNormalPolicy, ResourcePin, TextureRole};
+    use rot_assets::{resource_identity, MeshNormalPolicy, TextureRole};
     use rot_behavior::play_check::{self, PlayCheck, Status};
     use std::{
         collections::BTreeMap,
@@ -644,11 +642,11 @@ fn execute_play_check(options: &Options) -> Result<bool, String> {
             pins.insert(id.clone(), manifest.sound_pin(&root, id, path)?);
         }
     }
-    let clip_payloads = manifest.load_animations(&root)?;
-    for (id, bytes) in &clip_payloads {
-        pins.insert(id.clone(), ResourcePin::clip(bytes));
+    let loaded = manifest.load_clips(&root, &Default::default())?;
+    for (id, pin) in loaded.pins() {
+        pins.insert(id.clone(), pin);
     }
-    let clips = rot_behavior::decode_clips(&clip_payloads)?;
+    let clips = loaded.clips();
     let tick_nanos =
         u64::try_from(manifest.tick_duration().as_nanos()).map_err(|error| error.to_string())?;
     let report = play_check::run(
