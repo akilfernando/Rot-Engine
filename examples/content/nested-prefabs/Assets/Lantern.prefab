@@ -26,9 +26,33 @@
             1.0
           ]
         },
+        "components": []
+      },
+      {
+        "id": "post",
+        "name": "Post",
+        "enabled": true,
+        "parent": "lantern",
+        "transform": {
+          "translation": [
+            0.0,
+            0.8,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.12,
+            1.6,
+            0.12
+          ]
+        },
         "components": [
           {
-            "id": "lantern-renderer",
+            "id": "post-renderer",
             "enabled": true,
             "type": "mesh_renderer",
             "geometry": {
@@ -51,7 +75,7 @@
         "transform": {
           "translation": [
             0.0,
-            0.6,
+            1.7,
             0.0
           ],
           "rotation": [
@@ -60,9 +84,9 @@
             0.0
           ],
           "scale": [
-            2.2,
-            0.15,
-            2.2
+            0.3,
+            0.25,
+            0.3
           ]
         },
         "components": [

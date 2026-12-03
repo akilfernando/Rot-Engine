@@ -40,9 +40,17 @@ fn invalid(message: impl Into<String>) -> SceneError {
 
 impl ComponentWorkspace {
     pub(super) fn asset_browser_actions(&self, blocked: bool) -> asset_panel::BrowserActions {
+        let place = !blocked && !self.runtime.in_play_mode();
         asset_panel::BrowserActions {
-            place: !blocked && !self.runtime.in_play_mode(),
+            place,
             prefabs: !blocked && self.can_open_prefab_stage(),
+            // In Prefab Mode a prefab goes inside the open one.
+            place_prefabs: place
+                && if self.prefab_stage.is_some() {
+                    !self.authored_edit_pending() && !self.ai_transition_pending()
+                } else {
+                    self.can_open_prefab_stage()
+                },
         }
     }
 
@@ -866,7 +874,7 @@ mod tests {
                 scene.prefabs[root].source_hash, stall.hash,
                 "{root} is current"
             );
-            assert_eq!(scene.prefabs[root].parts.len(), 5);
+            assert_eq!(scene.prefabs[root].parts.len(), 6);
         }
         #[cfg(any(target_os = "linux", windows))]
         {

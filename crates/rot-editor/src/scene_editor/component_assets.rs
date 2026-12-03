@@ -1264,7 +1264,7 @@ impl Browser {
                                 let openable =
                                     prefab && row.status == AssetStatus::Ready && actions.prefabs;
                                 let placeable = actions.place
-                                    && (!prefab || actions.prefabs)
+                                    && (!prefab || actions.place_prefabs)
                                     && row.can_place(meshes);
                                 let editable_material =
                                     row.kind == "Material" && row.status == AssetStatus::Ready;
@@ -1481,7 +1481,7 @@ impl Browser {
         if (row.kind == "Mesh" || row.model || prefab)
             && ui
                 .add_enabled(
-                    actions.place && (!prefab || actions.prefabs) && row.can_place(meshes),
+                    actions.place && (!prefab || actions.place_prefabs) && row.can_place(meshes),
                     egui::Button::new(Text::AssetPlaceInScene.plain()),
                 )
                 .clicked()
@@ -1518,6 +1518,8 @@ impl Browser {
 pub(super) struct BrowserActions {
     pub(super) place: bool,
     pub(super) prefabs: bool,
+    /// Placing a prefab, also inside an open prefab.
+    pub(super) place_prefabs: bool,
 }
 
 #[cfg(target_os = "linux")]
@@ -2405,6 +2407,7 @@ mod tests {
                         BrowserActions {
                             place: false,
                             prefabs: false,
+                            place_prefabs: false,
                         },
                     );
                 },
@@ -2555,6 +2558,7 @@ mod tests {
                             BrowserActions {
                                 place: false,
                                 prefabs: false,
+                                place_prefabs: false,
                             },
                         )
                         .0;

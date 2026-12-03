@@ -26,22 +26,7 @@
             1.0
           ]
         },
-        "components": [
-          {
-            "id": "stall-renderer",
-            "enabled": true,
-            "type": "mesh_renderer",
-            "geometry": {
-              "type": "cube"
-            },
-            "tint": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ]
-          }
-        ]
+        "components": []
       },
       {
         "id": "counter",
@@ -90,7 +75,7 @@
         "transform": {
           "translation": [
             0.0,
-            2.1,
+            2.4,
             0.0
           ],
           "rotation": [
@@ -128,9 +113,9 @@
         "parent": "stall",
         "transform": {
           "translation": [
-            1.0,
-            1.8,
-            0.0
+            1.5,
+            0.0,
+            0.6
           ],
           "rotation": [
             0.0,
@@ -143,9 +128,33 @@
             1.0
           ]
         },
+        "components": []
+      },
+      {
+        "id": "prefab-a51cda0a148d9a06a46b6b3e8cc5eb5a9d42dffe4e67c1785d8d492cb4d00497",
+        "name": "Post",
+        "enabled": true,
+        "parent": "stall-lantern",
+        "transform": {
+          "translation": [
+            0.0,
+            0.8,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.12,
+            1.6,
+            0.12
+          ]
+        },
         "components": [
           {
-            "id": "prefab-4b16ddb5ab514f6e7cfa404d05253f40b778dea4c3639d109cdc2badfa209e99",
+            "id": "prefab-df3d512beff0748e0aafd17dd19e5baa85a7bfe14f8af1d387adcceb1d5f1f39",
             "enabled": true,
             "type": "mesh_renderer",
             "geometry": {
@@ -168,7 +177,7 @@
         "transform": {
           "translation": [
             0.0,
-            0.6,
+            1.7,
             0.0
           ],
           "rotation": [
@@ -177,9 +186,9 @@
             0.0
           ],
           "scale": [
-            2.2,
-            0.15,
-            2.2
+            0.3,
+            0.25,
+            0.3
           ]
         },
         "components": [
@@ -203,7 +212,7 @@
     "prefabs": {
       "stall-lantern": {
         "asset": "prefab-nested-lantern",
-        "source_hash": "78d507d3bb599a2b96d88903686160e2cc05e73e646b67f85458fed5da5375ca",
+        "source_hash": "1aff32078b6c2ec6801671e93133300c3d7d87531672f792dbc928d422cedab6",
         "source_root": "lantern",
         "parts": {
           "flame": {
@@ -214,8 +223,12 @@
           },
           "lantern": {
             "object": "stall-lantern",
+            "components": {}
+          },
+          "post": {
+            "object": "prefab-a51cda0a148d9a06a46b6b3e8cc5eb5a9d42dffe4e67c1785d8d492cb4d00497",
             "components": {
-              "lantern-renderer": "prefab-4b16ddb5ab514f6e7cfa404d05253f40b778dea4c3639d109cdc2badfa209e99"
+              "post-renderer": "prefab-df3d512beff0748e0aafd17dd19e5baa85a7bfe14f8af1d387adcceb1d5f1f39"
             }
           }
         }
