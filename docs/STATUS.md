@@ -45,7 +45,7 @@ Set export name, version, icon, window and anti-aliasing. Games open into the au
 
 ## Checked through 2026-12-01
 
-- 50,000 objects ran at 90–99 fps, 15.1 ms editor work p95.
+- 50,000 objects: stock scene 90–99 fps, 15.1 ms editor work p95; mixed scene 60–65 fps, 20.4 ms p95, over the 16.67 ms target.
 - 1,052 Rust and 28 Python checks. Split cameras passed in the Linux editor,
   relocated builds and hosted Windows. Vulkan passed 21 probes.
 - Linux and hosted Windows passed multi-app MCP and relocated saves.
