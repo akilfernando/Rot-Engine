@@ -170,7 +170,9 @@ impl StartTarget {
         let meshes = manifest.load_meshes(&resources)?;
         let textures = manifest.load_textures(&resources)?;
         let sounds = manifest.load_sounds(&resources)?;
-        let clips = rot_behavior::decode_clips(&manifest.load_animations(&resources)?)?;
+        let clips = manifest
+            .load_clips(&resources, &Default::default())?
+            .clips();
         let scene = runtime_scene.into_scene();
         let frame = ComponentDrawPlan::build_initial_frame(&scene, 0).map_err(|e| e.to_string())?;
         let content = Content::from_component_frame(frame, meshes, textures)?;

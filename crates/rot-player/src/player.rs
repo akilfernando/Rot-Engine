@@ -51,12 +51,20 @@ struct StartTarget {
     prepared: PreparedComponentScene,
     content: Content,
     sounds: rot_app::audio::Sounds,
-    clips: rot_behavior::Clips,
+    clips: rot_app::creation::LoadedClips,
     title: String,
 }
 
 impl StartTarget {
-    fn load(root: &ResourceRoot, route: &Destination, dt: Duration) -> Result<Self, String> {
+    /// `previous` is the running scene's clips. A clip with the same ID and
+    /// payload is shared rather than decoded again; `previous` is not changed,
+    /// so a failed destination leaves the running scene intact.
+    fn load(
+        root: &ResourceRoot,
+        route: &Destination,
+        dt: Duration,
+        previous: &rot_app::creation::LoadedClips,
+    ) -> Result<Self, String> {
         let (resources, manifest, runtime_scene) = match route {
             Destination::Startup(route) => route.load_destination(root)?,
             Destination::Listed(entry) => entry.load_destination(root)?,
@@ -67,7 +75,7 @@ impl StartTarget {
         let meshes = manifest.load_meshes(&resources)?;
         let textures = manifest.load_textures(&resources)?;
         let sounds = manifest.load_sounds(&resources)?;
-        let clips = rot_behavior::decode_clips(&manifest.load_animations(&resources)?)?;
+        let clips = manifest.load_clips(&resources, previous)?;
         let prepared = PreparedComponentScene::new(Arc::from(runtime_scene.into_scene()), 0)
             .map_err(|error| error.to_string())?;
         let content =
@@ -124,7 +132,7 @@ pub struct PlayerApp {
     hud_controls: HudControls,
     sounds: rot_app::audio::Sounds,
     audio: AudioOutput,
-    clips: rot_behavior::Clips,
+    clips: rot_app::creation::LoadedClips,
     start_transition: Option<(ResourceRoot, StartupTransition)>,
     catalog: Option<(ResourceRoot, Arc<SceneCatalog>)>,
     initial_session: Option<SceneSession>,
@@ -199,7 +207,7 @@ impl PlayerApp {
             hud_controls: HudControls::default(),
             sounds: BTreeMap::new(),
             audio: AudioOutput::default(),
-            clips: rot_behavior::Clips::new(),
+            clips: Default::default(),
             start_transition: None,
             catalog: None,
             initial_session: None,
@@ -262,6 +270,11 @@ impl PlayerApp {
 
     pub fn switched_scene(&self) -> bool {
         self.scene_switched
+    }
+
+    /// The running scene's decoded clips and their cumulative cost.
+    pub fn loaded_clips(&self) -> &rot_app::creation::LoadedClips {
+        &self.clips
     }
 
     pub fn is_static_component(&self) -> bool {
@@ -351,18 +364,20 @@ impl PlayerApp {
         host_tick: u64,
     ) -> Result<(), String> {
         if !self.asynchronous_start {
-            let target =
-                StartTarget::load(&root, &route, self.fixed_dt).map_err(Self::start_error)?;
+            let target = StartTarget::load(&root, &route, self.fixed_dt, &self.clips)
+                .map_err(Self::start_error)?;
             return self
                 .commit_start_transition(target, host_tick)
                 .map_err(Self::start_error);
         }
         let (send, receive) = mpsc::sync_channel(1);
         let dt = self.fixed_dt;
+        // Shares the running scene's decoded clips; no clip data is copied.
+        let previous = self.clips.clone();
         std::thread::Builder::new()
             .name("rot-start-transition".into())
             .spawn(move || {
-                let _ = send.send(StartTarget::load(&root, &route, dt));
+                let _ = send.send(StartTarget::load(&root, &route, dt, &previous));
             })
             .map_err(|error| Self::start_error(error.to_string()))?;
         self.pending_start = Some(receive);
@@ -730,8 +745,9 @@ impl PlayerApp {
         self.save_store = Some(store);
     }
 
-    pub fn set_clips(&mut self, clips: rot_behavior::Clips) {
-        self.clips = clips;
+    /// Decoded clips for the scene: a package load, or clips decoded elsewhere.
+    pub fn set_clips(&mut self, clips: impl Into<rot_app::creation::LoadedClips>) {
+        self.clips = clips.into();
         self.needs_reset = true;
     }
 
@@ -931,7 +947,7 @@ impl Application for PlayerApp {
             }
         });
         let engine = self.engine.as_mut().expect("initialized engine");
-        engine.set_clips(self.clips.clone());
+        engine.set_clips(self.clips.clips());
         engine.set_sound_durations(rot_app::audio::sound_durations(&self.sounds));
         engine.set_collision_meshes(Arc::new(self.content.meshes().clone()));
         let result =
