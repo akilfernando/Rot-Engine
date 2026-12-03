@@ -43,6 +43,30 @@
             ]
           },
           {
+            "id": "ball-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.5
+            }
+          },
+          {
+            "id": "ball-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic",
+            "mass": 1.0,
+            "linear_damping": 1.5,
+            "angular_damping": 1.5
+          },
+          {
             "id": "ball-sync",
             "enabled": true,
             "type": "net_sync",

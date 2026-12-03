@@ -150,7 +150,7 @@ pub fn catalog() -> Value {
         },
         "net_sync": {
             "send_rate": optional("integer", 20, "Pose updates per second while the object moves. 1..60."),
-            "interpolate": optional("boolean", true, "Blend between received poses instead of jumping to each one. The game that owns the object sends its position and rotation; the host owns every synced scene object until a script calls host.net.set_owner, and the game that calls host.net.spawn owns what it spawns. One per object, not with a Dynamic Rigid Body; objects from host.spawn are not synced.")
+            "interpolate": optional("boolean", true, "Blend between received poses instead of jumping to each one. The game that owns the object sends its position and rotation; the host owns every synced scene object until a script calls host.net.set_owner, and the game that calls host.net.spawn owns what it spawns. One per object. Beside a Dynamic Rigid Body, the controlling game simulates it and the others move it to the received pose; things there still collide with it. Objects from host.spawn are not synced.")
         },
         "timeline": {
             "duration": optional("number", 5, "Length in seconds. 0.01..3600."),

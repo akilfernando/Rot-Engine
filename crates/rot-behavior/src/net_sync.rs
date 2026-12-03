@@ -6,6 +6,10 @@
 //! either side. Once the tick commits, the owner stages one `Sync` of its
 //! objects whose pose changed, and of every one once a second. Memory is
 //! bounded by the population's Net Sync objects: eight poses each.
+//!
+//! A Dynamic body is simulated only by the game that controls it; every
+//! other game drives it to the received pose (`physics_net.rs`). Its
+//! `Sync` carries its velocity too, which it keeps when control moves here.
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -15,11 +19,14 @@ use rot_scene::net_sync::NetSync;
 use rot_scene::Transform;
 
 use crate::net::{NetCommand, NetEvent, NetState, NetView, SyncPose, HOST_PEER, MAX_SYNC_OBJECTS};
+use crate::physics::{BodyVelocity, PhysicsState};
 
 /// Received poses kept per object.
 const RING: usize = 8;
 /// JSON bytes one pose takes besides its ID, generously.
 const POSE_JSON_BYTES: usize = 128;
+/// JSON bytes one velocity takes besides its ID, generously.
+const VELOCITY_JSON_BYTES: usize = 128;
 /// JSON bytes of poses in one `Sync`, well inside the 64 KiB frame.
 const SYNC_JSON_BUDGET: usize = 48 * 1024;
 
@@ -31,6 +38,7 @@ struct Snapshot {
     sent: u64,
     translation: DVec3,
     rotation: DQuat,
+    velocity: Option<BodyVelocity>,
 }
 
 /// Poses from one peer, oldest first.
@@ -97,6 +105,11 @@ impl Ring {
             a.translation.lerp(b.translation, alpha),
             a.rotation.slerp(b.rotation, alpha).normalize(),
         ))
+    }
+
+    /// The velocity of the newest pose, when it carried one.
+    fn velocity(&self) -> Option<BodyVelocity> {
+        self.snapshots.back()?.velocity
     }
 }
 
@@ -281,6 +294,7 @@ impl NetSyncRuntime {
                                 sent: *sent,
                                 translation: DVec3::from_array(pose.translation.map(f64::from)),
                                 rotation: DQuat::from_xyzw(x, y, z, w).normalize(),
+                                velocity: pose.velocity,
                             },
                         );
                     }
@@ -347,6 +361,45 @@ impl NetSyncRuntime {
             .then_some(writes)
     }
 
+    /// Before the physics step: each Dynamic body another game controls is
+    /// driven, and the rest are simulated. A body whose control arrives
+    /// here keeps the last velocity its controller sent. `staged` is this
+    /// tick's `step`, not yet committed.
+    pub(crate) fn drive_bodies(
+        &self,
+        state: &NetState,
+        staged: Option<&NetSyncWrites>,
+        indices: &HashMap<String, usize>,
+        physics: &mut PhysicsState,
+    ) {
+        if !state.live() {
+            physics.release_driven();
+            return;
+        }
+        for (slot_index, slot) in self.slots.iter().enumerate() {
+            let Some(&index) = indices.get(&slot.id) else {
+                continue;
+            };
+            let driven = state
+                .owner(&slot.id)
+                .is_some_and(|owner| Some(owner) != state.id);
+            let velocity = (!driven)
+                .then(|| {
+                    staged
+                        .and_then(|writes| {
+                            writes
+                                .rings
+                                .iter()
+                                .find(|(staged, _)| *staged == slot_index)
+                        })
+                        .map_or(&slot.ring, |(_, ring)| ring)
+                        .velocity()
+                })
+                .flatten();
+            physics.set_driven(index, driven, velocity);
+        }
+    }
+
     pub(crate) fn commit(&mut self, writes: NetSyncWrites) {
         if writes.reset {
             for slot in &mut self.slots {
@@ -372,6 +425,7 @@ impl NetSyncRuntime {
         indices: &HashMap<String, usize>,
         committed: &[Transform],
         object_enabled: impl Fn(usize) -> bool,
+        velocity: impl Fn(usize) -> Option<BodyVelocity>,
     ) -> Vec<NetCommand> {
         if self.slots.is_empty() || !state.live() || state.peers.is_empty() {
             return Vec::new();
@@ -424,12 +478,17 @@ impl NetSyncRuntime {
                 object: slot.id.clone(),
                 translation: transform.translation,
                 rotation,
+                velocity: velocity(index),
             });
         }
         let mut chunk = Vec::new();
         let mut bytes = 0;
         for pose in poses {
-            let size = pose.object.len() + POSE_JSON_BYTES;
+            let size = pose.object.len()
+                + POSE_JSON_BYTES
+                + pose
+                    .velocity
+                    .map_or(0, |_| pose.object.len() + VELOCITY_JSON_BYTES);
             if chunk.len() == MAX_SYNC_OBJECTS || bytes + size > SYNC_JSON_BUDGET {
                 commands.push(NetCommand::Sync {
                     tick: now,

@@ -4108,6 +4108,16 @@ impl UserData for RigidBodyHandle {
                 }
             }))
         });
+        fields.add_field_method_get("simulated", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            if handle.index_in(&snapshot).is_none() {
+                return Ok(None);
+            }
+            // False while another game controls this Net Sync Dynamic body.
+            Ok(Some(!snapshot.physics.as_ref().is_some_and(|physics| {
+                physics.borrow().is_driven(&handle.id)
+            })))
+        });
         fields.add_field_method_get("mass", |lua, handle| {
             let snapshot = current_callback(lua)?;
             Ok(handle

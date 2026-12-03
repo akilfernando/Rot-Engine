@@ -220,6 +220,7 @@ fn poses_from_a_peer_that_does_not_own_the_object_are_ignored() {
             object: "mover".into(),
             translation: [50.0, 0.0, 0.0],
             rotation: [0.0, 0.0, 0.0, 1.0],
+            velocity: None,
         }],
     };
     // Unknown objects are ignored without error.
@@ -230,6 +231,7 @@ fn poses_from_a_peer_that_does_not_own_the_object_are_ignored() {
             object: "nobody".into(),
             translation: [5.0, 0.0, 0.0],
             rotation: [0.0, 0.0, 0.0, 1.0],
+            velocity: None,
         }],
     };
     client.inbox.extend([forged.clone(), stranger]);
@@ -491,6 +493,260 @@ fn a_failed_tick_keeps_its_net_events_for_the_next() {
     assert_eq!(view.state.status, NetStatus::Connected);
     assert_eq!(view.state.peers, [1, 3]);
     assert!(game.runtime.take_net_outbox().is_empty());
+}
+
+/// A Dynamic ball with Net Sync over a floor, and with `crate` a local
+/// Dynamic box in its path.
+fn ball_scene(rate: u32, interpolate: bool, with_crate: bool) -> ComponentScene {
+    let collider = |id: &str, shape: ColliderShape| {
+        part(
+            id,
+            Component::Collider {
+                role: ColliderRole::Blocker,
+                offset: [0.0; 3],
+                shape,
+                friction: 0.0,
+                bounciness: 0.0,
+            },
+        )
+    };
+    let body = |id: &str| {
+        part(
+            id,
+            Component::RigidBody {
+                body_type: RigidBodyType::Dynamic,
+                mass: 1.0,
+                linear_damping: 0.0,
+                angular_damping: 0.0,
+                gravity_scale: 1.0,
+                lock_translation: [false; 3],
+                lock_rotation: [false; 3],
+                ccd: false,
+            },
+        )
+    };
+    let mut scene = empty_component_scene("ball");
+    let mut floor = simple_object("floor", None);
+    floor.transform.translation = [0.0, -0.5, 0.0];
+    floor.components.push(collider(
+        "floor-collider",
+        ColliderShape::Box {
+            half_extents: [50.0, 0.5, 50.0],
+        },
+    ));
+    let mut ball = synced("ball", rate, interpolate);
+    ball.transform.translation = [0.0, 4.0, 0.0];
+    ball.components.extend([
+        collider("ball-collider", ColliderShape::Sphere { radius: 0.5 }),
+        body("ball-rb"),
+    ]);
+    scene.objects.extend([floor, ball]);
+    if with_crate {
+        let mut crate_box = simple_object("crate", None);
+        crate_box.transform.translation = [3.0, 0.5, 0.0];
+        crate_box.components.extend([
+            collider(
+                "crate-collider",
+                ColliderShape::Box {
+                    half_extents: [0.5; 3],
+                },
+            ),
+            body("crate-rb"),
+        ]);
+        scene.objects.push(crate_box);
+    }
+    scene
+}
+
+/// The ball rolls along the floor without gravity, from the origin.
+fn rolling(mut scene: ComponentScene) -> ComponentScene {
+    scene.gravity = Some([0.0; 3]);
+    scene.objects[1].transform.translation = [0.0, 0.5, 0.0];
+    scene
+}
+
+fn with_script(mut scene: ComponentScene, object: &str, code: &str) -> ComponentScene {
+    attach_file_script(
+        &mut scene,
+        object,
+        &format!("{object}-script"),
+        object,
+        &format!("Assets/{object}.lua"),
+        code,
+        BTreeMap::new(),
+    );
+    scene
+}
+
+/// Throws the ball along +X at 6 units a second on the second frame, and
+/// with `HAND` replaced by `true` gives it to peer 2 on frame 30.
+const THROWER: &str = r#"return {
+  on_update = function(_, _, _, h)
+    if h.frame() == 2 then h.self:component("RigidBody"):set_velocity({6, 0, 0}) end
+    if HAND and h.frame() == 30 then h.net.set_owner(h.self, 2) end
+  end,
+}"#;
+
+impl Game {
+    fn driven(&self, component: &str) -> bool {
+        let world = self.runtime.component_world.as_ref().unwrap();
+        world
+            .physics
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .is_driven(component)
+    }
+
+    fn velocity(&self, component: &str) -> [f32; 3] {
+        let world = self.runtime.component_world.as_ref().unwrap();
+        let physics = world.physics.as_ref().unwrap().borrow();
+        physics.component_velocities(component).unwrap().0
+    }
+
+    fn y(&self, id: &str) -> f32 {
+        self.pose(id).translation[1]
+    }
+}
+
+#[test]
+fn a_dynamic_ball_lands_at_the_same_height_in_every_game() {
+    // The client's script reports whether its copy is simulated and tries
+    // to push it, which is ignored with one warning.
+    let client_code = r#"return {
+      on_update = function(_, _, _, h)
+        local rb = h.self:component("RigidBody")
+        h.log("simulated " .. tostring(rb.simulated))
+        if h.net.status() ~= "offline" then rb:add_impulse({0, 20, 0}) end
+      end,
+    }"#;
+    let mut host = Game::new(&ball_scene(20, false, false), 1);
+    let mut client = Game::new(
+        &with_script(ball_scene(20, false, false), "ball", client_code),
+        2,
+    );
+    host.connect(&[2]);
+    client.connect(&[1]);
+    let mut ignored = 0;
+    let mut sent_velocity = false;
+    for _ in 0..150 {
+        let before = client.y("ball");
+        let arrived = client
+            .inbox
+            .iter()
+            .any(|event| matches!(event, NetEvent::Sync { .. }));
+        let (sent, _) = tick(&mut host, &mut client);
+        sent_velocity |= syncs(&sent)
+            .iter()
+            .flat_map(|poses| poses.iter())
+            .any(|pose| pose.velocity.is_some_and(|(linear, _)| linear[1] < -1.0));
+        // Between poses gravity does not move the client's copy.
+        if !arrived {
+            assert_eq!(client.y("ball"), before, "tick {}", client.runtime.tick());
+        }
+        ignored += client
+            .runtime
+            .script_logs()
+            .iter()
+            .filter(|log| log.message.contains("another game controls it"))
+            .count();
+    }
+    let logs = client.runtime.script_logs();
+    assert!(
+        logs.iter().any(|log| log.message == "simulated false"),
+        "{logs:?}"
+    );
+    assert!(sent_velocity, "the host sends the falling ball's velocity");
+    assert_eq!(ignored, 1, "one warning for the ignored writes");
+    assert!(client.driven("ball-rb") && !host.driven("ball-rb"));
+    let (landed, shown) = (host.y("ball"), client.y("ball"));
+    assert!(
+        (landed - 0.5).abs() < 0.02,
+        "the host's ball rests: {landed}"
+    );
+    assert!((shown - landed).abs() < 1e-3, "{shown} {landed}");
+
+    // A late joiner gets every pose and shows the ball where it rests.
+    host.inbox.push(NetEvent::PeerJoined(3));
+    let sent = host.step();
+    let mut late = Game::new(&ball_scene(20, false, false), 3);
+    late.connect(&[1, 2]);
+    late.inbox.extend(deliver(1, &sent));
+    for _ in 0..30 {
+        late.step();
+    }
+    assert!(late.driven("ball-rb"));
+    assert!((late.y("ball") - landed).abs() < 1e-3, "{}", late.y("ball"));
+}
+
+#[test]
+fn a_remote_ball_pushes_a_local_box() {
+    let host_scene = with_script(
+        rolling(ball_scene(30, true, false)),
+        "ball",
+        &THROWER.replace("HAND and", "false and"),
+    );
+    // Only the client has the crate; it is not synced.
+    let mut host = Game::new(&host_scene, 1);
+    let mut client = Game::new(&rolling(ball_scene(30, true, true)), 2);
+    host.connect(&[2]);
+    client.connect(&[1]);
+    for _ in 0..60 {
+        tick(&mut host, &mut client);
+    }
+    assert!(host.x("ball") > 5.0, "{}", host.x("ball"));
+    assert!(client.driven("ball-rb") && !client.driven("crate-rb"));
+    let pushed = client.x("crate");
+    assert!(
+        pushed > 3.5,
+        "the remote ball pushed the local crate: {pushed}"
+    );
+}
+
+#[test]
+fn a_handed_over_ball_keeps_moving_at_the_received_velocity() {
+    let host_scene = with_script(
+        rolling(ball_scene(30, true, false)),
+        "ball",
+        &THROWER.replace("HAND and", "true and"),
+    );
+    let mut host = Game::new(&host_scene, 1);
+    let mut client = Game::new(&rolling(ball_scene(30, true, false)), 2);
+    host.connect(&[2]);
+    client.connect(&[1]);
+    let mut handed_at = None;
+    for _ in 0..90 {
+        let (_, back) = tick(&mut host, &mut client);
+        if handed_at.is_none() && !client.driven("ball-rb") {
+            handed_at = Some((client.runtime.tick(), client.x("ball")));
+            let velocity = client.velocity("ball-rb");
+            assert!(
+                (velocity[0] - 6.0).abs() < 0.05 && velocity[1].abs() < 0.05,
+                "the ball keeps the received velocity: {velocity:?}"
+            );
+        }
+        if handed_at.is_some() {
+            // The client sends the velocity of the ball it now simulates.
+            for pose in syncs(&back).iter().flat_map(|poses| poses.iter()) {
+                let (linear, _) = pose.velocity.expect("a Dynamic body's velocity");
+                assert!((linear[0] - 6.0).abs() < 0.05, "{linear:?}");
+            }
+        }
+    }
+    let (at, x) = handed_at.expect("the client controls the ball");
+    assert!(host.driven("ball-rb"), "the host's copy is driven now");
+    let elapsed = (client.runtime.tick() - at) as f32 / 60.0;
+    let moved = client.x("ball") - x;
+    assert!(
+        (moved - 6.0 * elapsed).abs() < 0.05,
+        "{moved} in {elapsed}s"
+    );
+    // The host shows the client's ball, trailing it.
+    let (shown, simulated) = (host.x("ball"), client.x("ball"));
+    assert!(
+        shown < simulated && simulated - shown < 1.0,
+        "{shown} {simulated}"
+    );
 }
 
 #[test]

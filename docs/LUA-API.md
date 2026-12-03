@@ -728,6 +728,7 @@ restores the saved priorities.
 | Signature | Behavior and limits |
 | --- | --- |
 | `RigidBody.body_type` | `dynamic`, `kinematic` or `static`. |
+| `RigidBody.simulated` | `false` while another game in a network session controls this Dynamic body with Net Sync and this game only shows it; `true` otherwise. |
 | `RigidBody.mass` | Authored mass in `[0.001, 1000000]`. |
 | `RigidBody.linear_damping` | Authored linear damping in `[0, 1000]`. |
 | `RigidBody.angular_damping` | Authored angular damping in `[0, 1000]`. |
@@ -735,7 +736,7 @@ restores the saved priorities.
 | `RigidBody.enabled` | Authored component enabled flag. |
 | `RigidBody.velocity` | Current world linear velocity, including any staged setter. |
 | `RigidBody.angular_velocity` | Current world angular velocity in radians per second, including any staged setter. |
-| `RigidBody:set_velocity(vec3)` | Stages a world linear velocity. Use three finite numbers representable as `f32`. |
+| `RigidBody:set_velocity(vec3)` | Stages a world linear velocity. Use three finite numbers representable as `f32`. This and the force, impulse and angular velocity writes are ignored, with one Console warning, while `simulated` is `false`. |
 | `RigidBody:set_angular_velocity(vec3)` | Stages a world angular velocity. Use three finite numbers representable as `f32`. |
 | `RigidBody:add_force(vec3)` | Adds a finite world force for this tick. Calls accumulate. |
 | `RigidBody:add_impulse(vec3)` | Adds a finite world impulse for this tick. Calls accumulate. |
