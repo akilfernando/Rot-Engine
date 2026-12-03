@@ -72,7 +72,7 @@ small projects need. **4** parity for the common jobs.
 | Assets and import | 2 | Files-first assets, stable IDs, Linux reimport, OBJ, glTF and GLB with hierarchy, lights, cameras, clips, skins, vertex colors and Unlit materials, standalone PNG, WAV, OGG, MP3 and FLAC. Sidecars store sound load type, texture role and mesh normal policy | FBX, morph targets, a second UV set, and import controls for texture size and mipmaps | 5A, 5B |
 | Prefabs | 2 | Prefab Mode edits assemblies in isolation. Linked instances, apply and revert for transform, tint and material, per-instance tags and script values, unpack, spawning a prefab subtree from Lua | Nested prefabs, variants, overrides for every property | 5B |
 | Materials | 2 | Metallic-roughness PBR with six maps, emission above white, Unlit shading, alpha modes, double-sided, tiling, material files | Material instances, a preview in the material editor, and the remaining glTF material extensions | 5B |
-| Shaders | 1 | Author moving base colors in a typed Material Graph that can sample two textures by channel with scrolled coordinates and drive emission, roughness, metallic and opacity, with maths nodes (sine, smoothstep, clamp, power) and world position, or use WGSL for screen color, base color, emission, roughness, metallic and shading normals. Material functions can read every material map, animate with Play time expose four named parameters and read two textures of their own. Native and MCP edits share Undo and ship in standalone builds | A normal output, noise and subgraphs in the graph, and per-camera shader settings | 5B |
+| Shaders | 2 | *Job: give a surface a custom moving or textured look without leaving the editor.* Author moving base colors in a typed Material Graph that can sample two textures by channel with scrolled coordinates and drive emission, roughness, metallic and opacity, with maths nodes (sine, smoothstep, clamp, power) and world position, or use WGSL for screen color, base color, emission, roughness, metallic and shading normals. Material functions can read every material map, animate with Play time expose four named parameters and read two textures of their own. Native and MCP edits share Undo and ship in standalone builds. Samples: Belt Crossing, `examples/content/material-shader`. Rated 2 by the user on 2026-12-03 on the agent's recommendation, from tests and GPU probes | A normal output, noise and subgraphs in the graph, and per-camera shader settings. **Not verified:** a graph wired by hand, a real AI client on the graph tools, a graph material in a built game | 5B |
 | Lighting and shadows | 2 | One sun with four shadow cascades, up to 1,024 point and spot lights, a 16-tile local shadow atlas, procedural or HDRI sky with image-based lighting and local specular probes baked from scene geometry | Diffuse light probes and baked lightmaps, area lights, soft shadow options | 5B |
 | Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog | Per-camera or volume settings; depth of field, motion blur, TAA, auto exposure | 5B |
 | Rendering at scale | 2 | Instancing, frustum culling, mesh LOD, occlusion by opaque cube walls. In the native editor the stock 50,000-object scene met 16.67 ms whole-frame work at p95 and the mixed one did not ([section 5](#5-performance-budgets)) | Occlusion by meshes other than large cubes, streaming, an attributed mixed-scene tail | 5A |
@@ -99,7 +99,7 @@ small projects need. **4** parity for the common jobs.
 | Visual scripting | 2 | *Job: give objects behaviour without writing Lua.* A `.vscript` file of events and actions (move, rotate, set and add variables, if, wait, spawn, destroy, emit, play sound, load scene, for each tagged object) compiles to Lua and runs as a Script. The Visual Script editor edits its event and action lists; MCP reads and replaces its source under scene and asset guards. Samples: `examples/content/visual-script`, [Shutter Puzzle](../examples/content/shutter-puzzle/README.md). Tests: `visual_script_sample_opens_the_gate_and_turns_the_fan`, `shutter_puzzle_sensor_lifts_the_three_shutters_in_order`. Shutter Puzzle matched in Play and a relocated build after an MCP edit; a real `claude -p` client authored a script (`P5B-60`) | A node canvas, general loops, math, drag to reorder, breakpoints. **Not verified:** typing in the editor by hand (in-process tests only) | 5B, 6 |
 | Localization | 2 | *Job: translate a game's UI text and let the player choose a language.* The project string table `strings.csv` is edited in Project Settings or through `project_localization_inspect` and `project_localization_edit`, with shared Undo. Canvas Text resolves its key at runtime and the built player remembers the chosen language. Sample: `examples/content/localization`. Tests: `localization_sample_switches_its_menu_between_two_languages`, `localization_mcp_shares_history_and_checks_exact_strings_bytes`. A real Codex client edited a cell, and a relocated Linux player kept French across a relaunch in a private compositor (`P5B-73`) | Plurals, fonts for non-Latin scripts, edit-mode preview, a separate default-language setting. **Not verified:** a physical walkthrough; the Game view language toggle ignored injected clicks | 5B |
 
-Of 34 areas, 0 are at level 4, 1 at level 3, 29 at level 2, 4 at level 1
+Of 34 areas, 0 are at level 4, 1 at level 3, 30 at level 2, 3 at level 1
 and 0 at level 0. Before the 2026-12-03 re-rating, 32 areas counted 1, 25,
 3 and 3 at levels 3, 2, 1 and 0.
 
@@ -134,8 +134,8 @@ Refinements of usable areas wait in the Inbox for a later pass.
 
 Every item above has its foundation, delivered in Phase 5B. On the
 2026-12-03 scorecard Networking stays at level 1 until a session is shown
-between two machines. Terrain and Shaders keep the reviewer's level 1 and
-are due a review against this queue. The other items are at level 2. Their remaining
+between two machines. The user rated Shaders 2 on 2026-12-03. Terrain keeps level 1 until
+`P5B-103` (a blank terrain, sculpting on Edit → Undo) lands; the user agreed to rate it 2 then. The other items are at level 2. Their remaining
 depth, such as a node canvas, a full 2D toolset and production networking,
 stays in the Phase 6 list and the Inbox. The user's phase order is
 unchanged.
@@ -155,6 +155,30 @@ coins; the native MCP replay reached its results screen at tick 268.
 The independent review of the six menu states and the editor captures found
 two presentation issues: exported games show developer controls, and Game
 Stats covers Canopy's HUD. Both are in [BACKLOG](BACKLOG.md#inbox).
+
+### Second queue (2026-12-03)
+
+Proposed by the agent from features Unity and Unreal have and Rot has no
+code for; the user approved this order on 2026-12-03. One first step
+each, two to four at a time, one per area. An area gets no second
+package until the queue has been through once. `P5B-103` runs ahead of it.
+
+1. Root motion.
+2. Nested prefabs and prefab variants.
+3. Decals.
+4. Depth of field and auto exposure.
+5. Two-bone IK for feet and hands.
+6. Additive scene loading.
+7. Material instances.
+8. Ragdolls.
+9. Diffuse light probes.
+10. Version control status in the editor.
+11. Vehicles.
+12. An in-editor test runner.
+
+Left out by the agent: FBX import (needs the user's choice of a parser
+and its licence), volumetric fog, motion blur, area lights, morph
+targets, retargeting and a Game UI Dropdown.
 
 ## 3. Phases
 
