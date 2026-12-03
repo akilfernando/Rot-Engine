@@ -38,8 +38,10 @@ pub(super) use host_build::PLAYER;
 pub(super) use notice::notice_id;
 use notice::BuildStage;
 #[cfg(test)]
+pub(crate) use project_request::build_project;
+#[cfg(test)]
 use project_request::ProjectBuildError;
-pub(crate) use project_request::{build_project, installed_player, ProjectBuild};
+pub(crate) use project_request::{build_project_with, installed_player, ProjectBuild};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum OutputFormat {
@@ -74,6 +76,24 @@ impl OutputFormat {
             Self::LinuxArchive => "linux_archive",
         }
     }
+    fn remembered(saved: super::project_startup::BuildFormat) -> Self {
+        use super::project_startup::BuildFormat;
+        match saved {
+            #[cfg(target_os = "linux")]
+            BuildFormat::LinuxArchive => Self::LinuxArchive,
+            _ => Self::Folder,
+        }
+    }
+
+    fn to_remember(self) -> super::project_startup::BuildFormat {
+        use super::project_startup::BuildFormat;
+        match self {
+            Self::Folder => BuildFormat::Folder,
+            #[cfg(target_os = "linux")]
+            Self::LinuxArchive => BuildFormat::LinuxArchive,
+        }
+    }
+
     fn update_path(self, path: &mut String) {
         match self {
             Self::Folder => {
@@ -114,6 +134,8 @@ impl FolderArtifact {
 struct ArchiveArtifact {
     path: PathBuf,
     bytes: u64,
+    /// The archive's entries, read on the build thread after publishing.
+    report: Option<crate::build_size::SizeReport>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -245,6 +267,9 @@ struct BuildRequest {
     transition: Option<(StartupTransition, Box<BuildRequest>)>,
     catalog: Option<(SceneCatalog, Vec<(String, BuildRequest)>)>,
     run_lifecycle: bool,
+    /// A Development Build. Only the root descriptor carries it; the cook
+    /// identity does not, so both kinds share cooked scenes.
+    development: bool,
     /// The project's `strings.csv`: the bytes to copy and their parse.
     strings: Option<(Arc<[u8]>, Arc<rot_scene::localization::StringTable>)>,
 }
@@ -352,6 +377,7 @@ impl BuildRequest {
             transition: None,
             catalog: None,
             run_lifecycle: true,
+            development: false,
         })
     }
 
@@ -567,6 +593,7 @@ impl BuildRequest {
             return Ok(BuildArtifact::Archive(ArchiveArtifact {
                 path: destination,
                 bytes,
+                report: None,
             }));
         }
         cancelled()?;
@@ -650,6 +677,7 @@ impl BuildRequest {
             tick_millis: None,
             tick_nanos: Some(rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64),
             initial_camera: None,
+            development: self.development,
         };
         if let Some(bytes) = icon {
             let name = rot_app::creation::PACKAGED_PLAYER_ICON;
@@ -868,6 +896,12 @@ pub(super) struct BuildUi {
     browse_result: Option<mpsc::Receiver<BrowseResult>>,
     browse_error: Option<Text>,
     format: OutputFormat,
+    /// The Development Build tick.
+    development: bool,
+    /// Whether the build running or last finished is a Development Build.
+    built_development: bool,
+    /// Files, total size and largest files of the last published build.
+    size_report: Option<crate::build_size::SizeReport>,
     #[cfg(target_os = "linux")]
     archive: Option<ArchiveArtifact>,
     folder: Option<FolderArtifact>,
@@ -955,6 +989,11 @@ impl BuildUi {
             .map_or(id, |(_, id)| id)
             .to_owned();
         self.player_window = None;
+        let remembered = startup
+            .as_ref()
+            .ok()
+            .and_then(|observed| observed.build_preferences().ok())
+            .unwrap_or_default();
         let startup = startup.and_then(|observed| {
             self.player_window = observed.choice().ok().and_then(|_| {
                 observed
@@ -971,8 +1010,11 @@ impl BuildUi {
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .join(format!("{id}-build"));
-        self.path = Some(self.default_path.to_string_lossy().into_owned());
-        self.format = OutputFormat::Folder;
+        self.format = OutputFormat::remembered(remembered.format);
+        self.development = remembered.development;
+        let mut path = self.default_path.to_string_lossy().into_owned();
+        self.format.update_path(&mut path);
+        self.path = Some(path);
         self.reset_browse();
         self.focus = true;
         self.show_failure = false;
@@ -1156,6 +1198,17 @@ impl BuildUi {
                 result["destination"] = destination.display().to_string().into();
                 result["elapsed_ms"] = (ended.elapsed.as_millis() as u64).into();
             }
+            result["development"] = self.built_development.into();
+            if let Some(report) = &self.size_report {
+                // Byte counts are decimal strings, as archive_bytes is.
+                result["files"] = report.files.into();
+                result["bytes"] = report.bytes.to_string().into();
+                result["largest"] = report
+                    .largest
+                    .iter()
+                    .map(|(path, bytes)| json!({"path": path, "bytes": bytes.to_string()}))
+                    .collect();
+            }
         }
         result
     }
@@ -1188,8 +1241,11 @@ impl BuildUi {
         });
         self.worker = None;
         self.folder = None;
+        self.size_report = None;
         let outcome = match result {
             Ok(BuildArtifact::Folder(folder)) => {
+                // A folder is listed here: stat calls only, once per build.
+                self.size_report = crate::build_size::SizeReport::read(&folder.path, false).ok();
                 let outcome = if run {
                     match folder.path_to_open() {
                         Ok(path) => Self::launch(&path.join(APPLICATION)),
@@ -1204,7 +1260,8 @@ impl BuildUi {
                 outcome
             }
             #[cfg(target_os = "linux")]
-            Ok(BuildArtifact::Archive(artifact)) => {
+            Ok(BuildArtifact::Archive(mut artifact)) => {
+                self.size_report = artifact.report.take();
                 self.archive = Some(artifact);
                 BuildOutcome::Built
             }
@@ -1425,6 +1482,16 @@ impl BuildUi {
                 if let Some(error) = self.browse_error {
                     ui.colored_label(editor_theme::colors(ui).error, error.plain());
                 }
+                ui.checkbox(&mut self.development, Text::BuildDevelopment.plain())
+                    .on_hover_text(Text::BuildDevelopmentHint.plain());
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(Text::BuildDevelopmentHint.plain())
+                            .size(ui_kit::tokens::TEXT_SMALL)
+                            .color(editor_theme::colors(ui).secondary),
+                    )
+                    .wrap(),
+                );
                 if assets_loading {
                     ui.weak(Text::ImportingAssets.plain());
                 }
@@ -1595,6 +1662,9 @@ impl BuildUi {
                 Ok(worker) => {
                     self.worker = Some(worker);
                     self.focus = true;
+                    self.built_development = self.development;
+                    self.size_report = None;
+                    self.remember();
                 }
                 Err(failure) => {
                     self.outcome = Some(BuildOutcome::Failed(failure));
@@ -1632,6 +1702,26 @@ impl BuildUi {
         }
     }
 
+    /// Remember the format and the Development Build tick for the project,
+    /// as Unity's Build Settings do. The destination is not remembered. A
+    /// project that changed meanwhile keeps its file; the build goes on.
+    fn remember(&self) {
+        let Some(StartupSelection::Ready(Ok(startup))) = &self.startup else {
+            return;
+        };
+        let preferences = super::project_startup::BuildPreferences {
+            format: self.format.to_remember(),
+            development: self.development,
+        };
+        let remembered =
+            super::project_startup::ProjectDirectory::capture(startup.observed.project_root())
+                .and_then(|project| project.observe())
+                .and_then(|observed| observed.set_build_preferences(preferences));
+        if let Err(error) = remembered {
+            log::warn!("Build settings were not remembered: {error}");
+        }
+    }
+
     fn capture_project_request(
         &self,
         session: &ComponentSession,
@@ -1654,7 +1744,8 @@ impl BuildUi {
         destination: PathBuf,
         run: bool,
     ) -> Result<BuildWorker, BuildFailure> {
-        let request = self.capture_project_request(session, assets)?;
+        let mut request = self.capture_project_request(session, assets)?;
+        request.development = self.development;
         let player = project_request::player_beside_editor()?;
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
@@ -1671,6 +1762,15 @@ impl BuildUi {
                         worker_stage.store(at as u8, Ordering::Relaxed);
                         ctx.request_repaint();
                     });
+                #[cfg(target_os = "linux")]
+                let outcome = outcome.map(|artifact| match artifact {
+                    BuildArtifact::Archive(mut archive) => {
+                        archive.report =
+                            crate::build_size::SizeReport::read(&archive.path, true).ok();
+                        BuildArtifact::Archive(archive)
+                    }
+                    folder => folder,
+                });
                 let _ = sender.send(outcome);
                 ctx.request_repaint();
             })
@@ -2138,6 +2238,7 @@ mod tests {
             .send(Ok(BuildArtifact::Archive(ArchiveArtifact {
                 path: "/tmp/Build.tar.gz".into(),
                 bytes: 241,
+                report: None,
             })))
             .is_ok());
         ui.poll();
@@ -3540,6 +3641,8 @@ f 1 2 3
         assert_eq!(
             inspected,
             json!({"state":"launch_failed", "published":true, "output_format":"folder", "archive_bytes":null,
+                "development":false, "files":1, "bytes":"33",
+                "largest":[{"path":APPLICATION, "bytes":"33"}],
                 "player_window": super::super::project_startup::player_context(&PlayerWindow::default(), "scene"),
                 "failure":{
                 "code":"launch_failed",
@@ -3738,3 +3841,7 @@ mod visual_script_test;
 #[cfg(test)]
 #[path = "component_build/cli_build_test.rs"]
 mod cli_build_test;
+
+#[cfg(test)]
+#[path = "component_build/development_test.rs"]
+mod development_test;
