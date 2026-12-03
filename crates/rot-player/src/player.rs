@@ -2344,6 +2344,15 @@ mod tests {
         let mut scene =
             ComponentScene::read_json(fs::File::open(example.join("hills.scene.json")).unwrap())
                 .unwrap();
+        // Rock (layer 2) repeats at a quarter of the ground's Tiling.
+        let ground_material = &scene.materials["ground"];
+        assert_eq!(
+            (
+                ground_material.terrain_layer_scale(1),
+                ground_material.terrain_layer_scale(2)
+            ),
+            (1.0, 0.25)
+        );
         let sources = scene
             .script_asset_ids()
             .into_iter()
