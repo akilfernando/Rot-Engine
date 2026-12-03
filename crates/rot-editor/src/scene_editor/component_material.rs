@@ -16,6 +16,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[path = "material_parameters.rs"]
 mod material_parameters;
+#[path = "material_shader_textures.rs"]
+mod material_shader_textures;
 #[path = "material_terrain_layers.rs"]
 mod material_terrain_layers;
 
@@ -98,14 +100,32 @@ pub(super) struct Draft {
     normal_maps: BTreeMap<String, String>,
     emissive_maps: BTreeMap<String, String>,
     occlusion_maps: BTreeMap<String, String>,
+    /// Linear data textures, for the shader's own texture slots.
+    data_maps: BTreeMap<String, String>,
+    /// The source file of each Base Color and Linear Data texture.
+    texture_sources: BTreeMap<String, String>,
     opened_frame: Option<u64>,
     error: Option<String>,
     graph: Option<graph_editor::Draft>,
     replace_graph_with_wgsl: bool,
 }
 
-fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); 9] {
+/// A material's texture slots: its maps, terrain layers, then shader textures.
+const TEXTURE_SLOTS: usize = 6 + rot_scene::MAX_TERRAIN_LAYERS + rot_scene::MAX_SHADER_TEXTURES;
+
+fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); TEXTURE_SLOTS] {
     let layer = |index: usize| material.terrain_layers.get(index).map(String::as_str);
+    let shader = |index: usize| {
+        material
+            .shader_textures
+            .get(index)
+            .map_or((None, TextureRole::BaseColor), |slot| {
+                (
+                    slot.texture.as_deref(),
+                    rot_app::creation::shader_texture_role(slot),
+                )
+            })
+    };
     [
         (
             material.base_color_texture.as_deref(),
@@ -125,6 +145,8 @@ fn textures(material: &OpaqueMaterial) -> [(Option<&str>, TextureRole); 9] {
         (layer(0), TextureRole::BaseColor),
         (layer(1), TextureRole::BaseColor),
         (layer(2), TextureRole::BaseColor),
+        shader(0),
+        shader(1),
     ]
 }
 
@@ -164,6 +186,8 @@ fn ready_texture_choices(
         TextureRole::Normal => Text::ComponentEmbeddedNormal,
         TextureRole::Emissive => Text::ComponentEmbeddedEmissive,
         TextureRole::Occlusion => Text::ComponentEmbeddedOcclusion,
+        // A model's materials have no data maps.
+        TextureRole::Data => return textures,
     };
     for model in assets.models() {
         for id in model
@@ -447,9 +471,9 @@ impl ComponentWorkspace {
         for ((texture, role), old) in textures(&value).into_iter().zip(
             previous
                 .as_ref()
-                .map_or([None; 9], |m| textures(m).map(|(id, _)| id)),
+                .map_or([None; TEXTURE_SLOTS], |m| textures(m).map(Some)),
         ) {
-            if let Some(texture) = texture.filter(|_| texture != old) {
+            if let Some(texture) = texture.filter(|_| Some((texture, role)) != old) {
                 validate_texture(self.assets.as_ref(), texture, role)?;
                 introduced = true;
             }
@@ -561,6 +585,8 @@ impl ComponentWorkspace {
             normal_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Normal),
             emissive_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Emissive),
             occlusion_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Occlusion),
+            data_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Data),
+            texture_sources: material_shader_textures::sources(self.assets.as_ref()),
             opened_frame: None,
             error: None,
             graph: None,
@@ -591,9 +617,9 @@ impl ComponentWorkspace {
         let previous = scene.materials.get(old_id);
         for ((texture, role), old) in textures(&value)
             .into_iter()
-            .zip(previous.map_or([None; 9], |m| textures(m).map(|(id, _)| id)))
+            .zip(previous.map_or([None; TEXTURE_SLOTS], |m| textures(m).map(Some)))
         {
-            if let Some(texture) = texture.filter(|_| texture != old) {
+            if let Some(texture) = texture.filter(|_| Some((texture, role)) != old) {
                 validate_texture(self.assets.as_ref(), texture, role)?;
             }
         }
@@ -807,6 +833,8 @@ impl ComponentWorkspace {
             normal_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Normal),
             emissive_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Emissive),
             occlusion_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Occlusion),
+            data_maps: ready_texture_choices(self.assets.as_ref(), TextureRole::Data),
+            texture_sources: material_shader_textures::sources(self.assets.as_ref()),
             opened_frame: None,
             error: None,
             graph: None,
@@ -1284,6 +1312,8 @@ struct SurfaceDraft {
     loaded: bool,
     /// The parameters the stored function declares.
     declared: Vec<rot_render::ShaderParameter>,
+    /// Which of its own textures it reads.
+    textures: [bool; rot_scene::MAX_SHADER_TEXTURES],
 }
 
 fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
@@ -1331,7 +1361,17 @@ fn surface_shader_editor(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
         }
 
         let mut raw_source = effective.surface_shader.clone().filter(|_| graph.is_none());
-        let changed = surface_wgsl_fields(ui, &mut raw_source, &mut effective.shader_parameters);
+        let textures = material_shader_textures::Choices {
+            colour: &draft.base_colors,
+            data: &draft.data_maps,
+            sources: &draft.texture_sources,
+        };
+        let changed = surface_wgsl_fields(
+            ui,
+            &mut raw_source,
+            &mut effective.shader_parameters,
+            (&mut effective.shader_textures, &textures),
+        );
         if changed && (graph.is_none() || raw_source.is_some()) {
             if let Err(error) = effective.set_surface_shader(raw_source) {
                 draft.error = Some(error.to_string());
@@ -1360,6 +1400,7 @@ fn surface_draft(ui: &egui::Ui, source: &Option<std::sync::Arc<str>>) -> (egui::
                 .as_deref()
                 .and_then(|source| rot_render::surface_shader_parameters(source).ok())
                 .unwrap_or_default(),
+            textures: rot_render::surface_shader_texture_uses(source.as_deref()),
         };
     }
     (id, state)
@@ -1370,6 +1411,10 @@ fn surface_wgsl_fields(
     ui: &mut egui::Ui,
     value: &mut Option<std::sync::Arc<str>>,
     parameters: &mut BTreeMap<String, [f32; 4]>,
+    (textures, choices): (
+        &mut Vec<rot_scene::ShaderTexture>,
+        &material_shader_textures::Choices,
+    ),
 ) -> bool {
     let mut changed = false;
     {
@@ -1404,6 +1449,7 @@ fn surface_wgsl_fields(
                 match rot_render::surface_shader_parameters(&state.text) {
                     Ok(declared) => {
                         state.declared = declared;
+                        state.textures = rot_render::surface_shader_texture_uses(Some(&state.text));
                         if value.as_deref() != Some(state.text.as_str()) {
                             *value = Some(state.text.as_str().into());
                             changed = true;
@@ -1432,6 +1478,7 @@ fn surface_wgsl_fields(
         if value.is_some() {
             // Rows label their own Undo step.
             material_parameters::rows(ui, &state.declared, parameters);
+            material_shader_textures::show(ui, state.textures, textures, choices);
         }
         ui.weak(Text::MaterialSurfaceHdrOnly.plain());
         ui.data_mut(|data| data.insert_temp(state_id, state));
@@ -2015,6 +2062,7 @@ impl ComponentWorkspace {
                 }
             }
             material_parameters::inspect(value, &mut row);
+            material_shader_textures::inspect(value, &mut row);
             row
         }).scan(0, |bytes, row| {
             // Keep the complete response within one native transport frame.

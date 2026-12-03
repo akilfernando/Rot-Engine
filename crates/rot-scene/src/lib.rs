@@ -239,6 +239,11 @@ pub struct OpaqueMaterial {
     /// map, which is layer 0. They share the material's tiling.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub terrain_layers: Vec<String>,
+    /// The surface shader's own textures: the first is `texture_a`, the
+    /// second `texture_b`. They use the terrain layers' bindings, so a
+    /// material has one or the other.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shader_textures: Vec<ShaderTexture>,
     #[serde(skip_serializing_if = "is_identity_uv_tiling")]
     pub uv_tiling: [f32; 2],
     #[serde(skip_serializing_if = "is_zero_uv_offset")]
@@ -264,6 +269,22 @@ pub struct OpaqueMaterial {
 pub const MAX_EMISSION_INTENSITY: f32 = 1000.0;
 /// Ground textures a terrain paints besides its Base Color map.
 pub const MAX_TERRAIN_LAYERS: usize = 3;
+/// Textures a surface shader reads by its own names.
+pub const MAX_SHADER_TEXTURES: usize = 2;
+/// The functions a surface shader calls to read them, in slot order.
+pub const SHADER_TEXTURE_NAMES: [&str; MAX_SHADER_TEXTURES] = ["texture_a", "texture_b"];
+
+/// One texture a material's surface shader reads. `linear` textures hold
+/// data, not colour, and import without the sRGB curve.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShaderTexture {
+    /// Empty reads white.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texture: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub linear: bool,
+}
 
 impl Default for OpaqueMaterial {
     fn default() -> Self {
@@ -287,6 +308,7 @@ impl Default for OpaqueMaterial {
             emissive_texture: None,
             occlusion_texture: None,
             terrain_layers: Vec::new(),
+            shader_textures: Vec::new(),
             uv_tiling: identity_uv_tiling(),
             uv_offset: [0.0; 2],
             filter: TextureFilter::Linear,
@@ -409,6 +431,7 @@ impl OpaqueMaterial {
         .into_iter()
         .flatten()
         .chain(&self.terrain_layers)
+        .chain(self.shader_texture_ids())
         {
             validate_id(id)?;
         }
@@ -416,6 +439,16 @@ impl OpaqueMaterial {
             return Err(SceneError::Invalid(format!(
                 "a material has at most {MAX_TERRAIN_LAYERS} terrain layers"
             )));
+        }
+        if self.shader_textures.len() > MAX_SHADER_TEXTURES {
+            return Err(SceneError::Invalid(format!(
+                "a material has at most {MAX_SHADER_TEXTURES} shader textures"
+            )));
+        }
+        if !self.terrain_layers.is_empty() && !self.shader_textures.is_empty() {
+            return Err(SceneError::Invalid(
+                "a material cannot have both terrain_layers and shader_textures; they share texture bindings".into(),
+            ));
         }
         self.response.validate()?;
         Ok(())
@@ -429,6 +462,13 @@ impl OpaqueMaterial {
             || self.emissive_texture.is_some()
             || self.occlusion_texture.is_some()
             || !self.terrain_layers.is_empty()
+            || self.shader_texture_ids().next().is_some()
+    }
+    /// The texture assets of the shader's own slots that are set.
+    pub fn shader_texture_ids(&self) -> impl Iterator<Item = &String> {
+        self.shader_textures
+            .iter()
+            .filter_map(|slot| slot.texture.as_ref())
     }
     pub fn display_name<'a>(&'a self, id: &'a str) -> &'a str {
         self.name.as_deref().unwrap_or(id)

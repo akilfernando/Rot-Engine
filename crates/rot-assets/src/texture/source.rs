@@ -69,7 +69,7 @@ fn decode_tga(bytes: &[u8], role: TextureRole) -> Result<Texture, AssetError> {
     decoder
         .read_image(&mut raw)
         .map_err(|e| error(format!("TGA pixels: {e}")))?;
-    let with_alpha = stores_alpha && role == TextureRole::BaseColor;
+    let with_alpha = stores_alpha && role.keeps_alpha();
     let pixels = if channels == 4 && with_alpha || channels == 1 && role.is_scalar_linear() {
         raw
     } else if channels == 4 && !role.is_scalar_linear() {

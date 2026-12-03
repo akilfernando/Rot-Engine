@@ -145,6 +145,7 @@ pub(super) fn material(
                     "emissive_texture",
                     "occlusion_texture",
                     "terrain_layers",
+                    "shader_textures",
                     "emission_color",
                     "emission_intensity",
                     "metallic",
@@ -310,6 +311,20 @@ pub(super) fn material(
                 ))
             }
         },
+        // The same: omitted keeps them, null or [] clears them.
+        shader_textures: match map.get("shader_textures") {
+            None => prior.map_or_else(Vec::new, |prior| prior.shader_textures.clone()),
+            Some(Value::Null) => Vec::new(),
+            Some(Value::Array(slots)) if slots.len() <= rot_scene::MAX_SHADER_TEXTURES => {
+                slots.iter().map(shader_texture).collect::<Result<_, _>>()?
+            }
+            Some(_) => {
+                return Err(error(
+                    "invalid_arguments",
+                    "shader_textures must be up to two {texture, linear} entries or null",
+                ))
+            }
+        },
         filter: serde_json::from_value(map["filter"].clone())
             .map_err(|_| error("invalid_arguments", "Filter must be nearest or linear"))?,
         address: serde_json::from_value(map["address"].clone())
@@ -323,6 +338,30 @@ pub(super) fn material(
         .validate()
         .map_err(|failure| error("invalid_arguments", failure.to_string()))?;
     Ok(candidate)
+}
+
+/// One `shader_textures` entry: a texture ID or null, and `linear`.
+fn shader_texture(value: &Value) -> Result<rot_scene::ShaderTexture, CommandError> {
+    let invalid = || {
+        error(
+            "invalid_arguments",
+            "Each shader_textures entry is {texture: ID or null, linear: true or false}",
+        )
+    };
+    let entry = value.as_object().ok_or_else(invalid)?;
+    if entry.keys().any(|key| key != "texture" && key != "linear") {
+        return Err(invalid());
+    }
+    Ok(rot_scene::ShaderTexture {
+        texture: match entry.get("texture") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(id(value)?.to_owned()),
+        },
+        linear: match entry.get("linear") {
+            None => false,
+            Some(value) => value.as_bool().ok_or_else(invalid)?,
+        },
+    })
 }
 
 fn apply_shader_fields(

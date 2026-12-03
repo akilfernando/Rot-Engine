@@ -872,6 +872,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                                     | "normal_linear"
                                     | "emissive_srgb"
                                     | "occlusion_linear"
+                                    | "data_linear"
                             )
                         }) && args["source"].as_str().is_some_and(|source| {
                             let extension = std::path::Path::new(source)
@@ -1139,7 +1140,7 @@ fn tools() -> Value {
             }));
         }
         if name=="asset_import" {properties.insert("normal_policy".into(),json!({"type":"string","enum":["flat","authored_when_complete"],"description":"OBJ mesh import interpretation: flat geometric normals, or complete valid authored corner normals with flat fallback when incomplete. Omitted uses the existing flat route; Texture and GLB imports reject this field. Import another asset identity to change an accepted interpretation."}));}
-        if name=="asset_import" {properties.insert("texture_role".into(),json!({"type":"string","enum":["base_color_srgb","roughness_linear","metallic_linear","normal_linear","emissive_srgb","occlusion_linear"],"description":"Immutable PNG, JPEG, TGA or HDR role. Omission uses base_color_srgb. HDR supports only the base color and emissive role IDs, both interpreted as linear HDR. Cannot combine with normal_policy."}));}
+        if name=="asset_import" {properties.insert("texture_role".into(),json!({"type":"string","enum":["base_color_srgb","roughness_linear","metallic_linear","normal_linear","emissive_srgb","occlusion_linear","data_linear"],"description":"Immutable PNG, JPEG, TGA or HDR role. Omission uses base_color_srgb. data_linear: four linear channels, for shader_textures. HDR supports only the base color and emissive role IDs, both interpreted as linear HDR. Cannot combine with normal_policy."}));}
         if matches!(name, "scene_create" | "scene_rename" | "scene_delete") {
             properties.insert("object_id".into(), json!({"type":"string","minLength":1,"maxLength":128,"description":"Immutable object identity, distinct from its display name."}));
             required.push("object_id");
@@ -1340,6 +1341,8 @@ fn listed() -> Value {
         if name == "asset_import" {
             // Exact extension and option combinations are in the full schema.
             schema.as_object_mut().expect("tool schema").remove("allOf");
+            // The role names grow with the engine; describe lists them.
+            schema["properties"]["texture_role"] = json!({"type":"string"});
         }
         if name == "asset_refresh" {
             schema.as_object_mut().expect("tool schema").remove("not");
@@ -3463,7 +3466,8 @@ mod tests {
                 "metallic_linear",
                 "normal_linear",
                 "emissive_srgb",
-                "occlusion_linear"
+                "occlusion_linear",
+                "data_linear"
             ])
         );
         for operation in ["asset_import", "asset_refresh"] {

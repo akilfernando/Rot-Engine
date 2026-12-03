@@ -189,10 +189,21 @@ stripes, checks, gradients or a grid in world space.
    row for each: a colour picker for `vec3<f32>`, numbers for the others.
    Changing a value does not recompile. A parameter without a value is 0,
    and a value the shader no longer declares is kept.
+10. To read a texture of the shader's own, such as a noise map, a mask or
+    a flow map, call `texture_a(uv)` or `texture_b(uv)`. Each returns a
+    `vec4<f32>`. After **Compile and Apply**, **Shader Textures** shows a
+    **Texture A** or **Texture B** row for each one the shader calls,
+    with a texture picker and a **Linear data** tick. Tick it for data:
+    the picker then lists textures imported as Linear Data, which are read
+    as stored, without the sRGB curve. To import an image that way, select
+    it in the Project panel and choose **Import as Linear Data**. Leave the
+    tick off for colour images. An empty slot reads white. A material with
+    **Terrain Layers** cannot also have shader textures; they share the
+    same slots.
 
 The rules are those of the screen color shader: one straight-line
 `surface` function of `let` statements and a `return`, at most 8 KiB.
-It may call the map functions above and nothing else. It cannot change transparency or shape, so shadows and cutouts
+It may call the texture functions above and nothing else. It cannot change transparency or shape, so shadows and cutouts
 stay correct. It shows with the **Surface HDR** display; Legacy SDR draws
 the plain material. A new function compiles in the background: for a
 moment the material shows without it, then switches.
@@ -202,7 +213,10 @@ for a crate whose stripes scroll and glow in Play beside a plain one. Its source
 [stripes.wgsl](../../examples/content/material-shader/stripes.wgsl).
 Behind them, two crates share
 [painted-stripes.wgsl](../../examples/content/material-shader/painted-stripes.wgsl)
-with red and blue stripe colours and different band counts.
+with red and blue stripe colours and different band counts. The crate in
+front burns away by a noise texture with
+[dissolve.wgsl](../../examples/content/material-shader/dissolve.wgsl):
+change its `amount` from 0 to 1.
 
 ## Add water
 

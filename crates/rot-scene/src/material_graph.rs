@@ -619,6 +619,8 @@ fn valid_parameter(name: &str) -> bool {
                 | "normal_texture"
                 | "emissive_texture"
                 | "occlusion_texture"
+                | "texture_a"
+                | "texture_b"
                 | "f32"
                 | "vec3"
         )

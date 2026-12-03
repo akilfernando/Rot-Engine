@@ -521,34 +521,69 @@ impl DrawDependencies {
     }
 }
 
+/// Every texture asset a material names, with the role it is read in.
+/// Inactive asset slots are still launch dependencies. Named render
+/// textures are produced by the scene and have no packaged payload.
+pub fn material_textures(
+    material: &OpaqueMaterial,
+) -> impl Iterator<Item = (&String, TextureRole)> {
+    [
+        (&material.base_color_texture, TextureRole::BaseColor),
+        (&material.roughness_texture, TextureRole::Roughness),
+        (&material.metallic_texture, TextureRole::Metallic),
+        (&material.normal_texture, TextureRole::Normal),
+        (&material.emissive_texture, TextureRole::Emissive),
+        (&material.occlusion_texture, TextureRole::Occlusion),
+    ]
+    .into_iter()
+    .filter_map(|(id, role)| id.as_ref().map(|id| (id, role)))
+    .chain(
+        material
+            .terrain_layers
+            .iter()
+            .map(|id| (id, TextureRole::BaseColor)),
+    )
+    .chain(material.shader_textures.iter().filter_map(|slot| {
+        slot.texture
+            .as_ref()
+            .map(|id| (id, shader_texture_role(slot)))
+    }))
+}
+
+/// A shader texture imports as Linear data or as Base Color.
+pub fn shader_texture_role(slot: &rot_scene::ShaderTexture) -> TextureRole {
+    if slot.linear {
+        TextureRole::Data
+    } else {
+        TextureRole::BaseColor
+    }
+}
+
+/// How a message names a texture role.
+pub fn texture_role_name(role: TextureRole) -> &'static str {
+    match role {
+        TextureRole::BaseColor => "Base Color",
+        TextureRole::Roughness => "Roughness",
+        TextureRole::Metallic => "Metallic",
+        TextureRole::Normal => "Normal",
+        TextureRole::Emissive => "Emissive",
+        TextureRole::Occlusion => "Occlusion",
+        TextureRole::Data => "Linear data",
+    }
+}
+
 pub fn texture_roles<'a>(
     materials: impl Iterator<Item = &'a OpaqueMaterial>,
 ) -> Result<BTreeMap<String, TextureRole>, String> {
     let mut roles = BTreeMap::new();
     for material in materials {
-        // Inactive asset slots are still launch dependencies. Named render
-        // textures are produced by the scene and have no packaged payload.
-        for (id, role) in [
-            (&material.base_color_texture, TextureRole::BaseColor),
-            (&material.roughness_texture, TextureRole::Roughness),
-            (&material.metallic_texture, TextureRole::Metallic),
-            (&material.normal_texture, TextureRole::Normal),
-            (&material.emissive_texture, TextureRole::Emissive),
-            (&material.occlusion_texture, TextureRole::Occlusion),
-        ]
-        .into_iter()
-        .filter_map(|(id, role)| id.as_ref().map(|id| (id, role)))
-        .chain(
-            material
-                .terrain_layers
-                .iter()
-                .map(|id| (id, TextureRole::BaseColor)),
-        ) {
-            if roles
-                .insert(id.clone(), role)
-                .is_some_and(|old| old != role)
-            {
-                return Err("One texture identity cannot serve conflicting material roles.".into());
+        for (id, role) in material_textures(material) {
+            if let Some(old) = roles.insert(id.clone(), role).filter(|&old| old != role) {
+                return Err(format!(
+                    "Texture {id} is used as {} and as {}; one texture cannot serve two roles. Import a second copy for the other use.",
+                    texture_role_name(old),
+                    texture_role_name(role)
+                ));
             }
         }
     }
@@ -1590,6 +1625,47 @@ mod tests {
                 .active_animation_clip_ids()
                 .unwrap(),
             BTreeSet::from(["idle".into(), "model_clip".into(), "run".into()])
+        );
+    }
+
+    #[test]
+    fn shader_textures_are_base_color_or_data_dependencies() {
+        let shaded = OpaqueMaterial {
+            shader_textures: vec![
+                rot_scene::ShaderTexture {
+                    texture: Some("noise".into()),
+                    linear: true,
+                },
+                rot_scene::ShaderTexture {
+                    texture: Some("decal".into()),
+                    linear: false,
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            texture_roles([&shaded].into_iter()).unwrap(),
+            [
+                ("decal".into(), TextureRole::BaseColor),
+                ("noise".into(), TextureRole::Data)
+            ]
+            .into()
+        );
+        // An empty slot is no dependency.
+        let empty = OpaqueMaterial {
+            shader_textures: vec![rot_scene::ShaderTexture::default()],
+            ..Default::default()
+        };
+        assert!(texture_roles([&empty].into_iter()).unwrap().is_empty());
+        // One texture cannot be both colour and data; the error names both.
+        let colour = OpaqueMaterial {
+            base_color_texture: Some("noise".into()),
+            ..Default::default()
+        };
+        let error = texture_roles([&colour, &shaded].into_iter()).unwrap_err();
+        assert!(
+            error.contains("noise is used as Base Color and as Linear data"),
+            "{error}"
         );
     }
 

@@ -171,10 +171,11 @@ fn shape(tool: &str, field: &str) -> Value {
                 "emissive_texture":id_schema(true),
                 "occlusion_texture":id_schema(true),
                 "terrain_layers":{"type":["array","null"],"maxItems":3,"items":id_schema(false),"description":"Up to three Base Color texture IDs a terrain paints over this material's Base Color map (layer 0) with terrain_sculpt mode paint; they share uv_tiling. Omitted keeps them, null or [] clears."},
+                "shader_textures":{"type":["array","null"],"maxItems":2,"items":{"type":"object","additionalProperties":false,"properties":{"texture":id_schema(true),"linear":{"type":"boolean","description":"true for data (noise, masks, flow): the texture must be imported with texture_role data_linear. false (default) for colour: base_color_srgb."}}},"description":"The surface shader's own textures: the first is read by texture_a(uv), the second by texture_b(uv); a null texture reads white. Not with terrain_layers, which use the same slots. material_inspect lists which ones the shader reads. Omitted keeps them, null or [] clears."},
                 "filter":{"enum":["nearest","linear"]},
                 "address":{"enum":["repeat","clamp"]},
                 "response":response_schema(),
-                "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with. Any of the five; time is seconds of Play. A function may read this material's maps at any UV with base_texture, roughness_texture, metallic_texture, emissive_texture, occlusion_texture (uv: vec2<f32>) -> vec4<f32> (white when empty) and normal_texture(uv) -> vec3<f32> (decoded tangent-space, flat when empty), and call nothing else. After world and time a function may declare up to four named parameters of f32, vec2<f32>, vec3<f32> or vec4<f32>, set per material in shader_parameters. Only lets and one return, f32 math. Omitted keeps it, null clears. Surface HDR only."},
+                "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with. Any of the five; time is seconds of Play. A function may read this material's maps at any UV with base_texture, roughness_texture, metallic_texture, emissive_texture, occlusion_texture, and its own shader_textures with texture_a and texture_b (uv: vec2<f32>) -> vec4<f32> (white when empty) and normal_texture(uv) -> vec3<f32> (decoded tangent-space, flat when empty), and call nothing else. After world and time a function may declare up to four named parameters of f32, vec2<f32>, vec3<f32> or vec4<f32>, set per material in shader_parameters. Only lets and one return, f32 math. Omitted keeps it, null clears. Surface HDR only."},
                 "material_graph":graph_schema(),
                 "shader_parameters":{"type":["object","null"],"maxProperties":64,"additionalProperties":{"oneOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"number"}}]},"description":"Values for the surface shader's named parameters, e.g. {\"stripe\":[1,0.2,0.1],\"speed\":2}; a vec3 is a linear colour. material_inspect lists the declared names and types. A declared name without a value is 0; a value with no declaration is kept and ignored. Omitted keeps them, null or {} clears."}
             }),
@@ -226,6 +227,16 @@ fn valid_name(value: &Value) -> bool {
         })
 }
 
+fn valid_shader_texture(value: &Value) -> bool {
+    value.as_object().is_some_and(|slot| {
+        slot.keys().all(|key| key == "texture" || key == "linear")
+            && slot
+                .get("texture")
+                .is_none_or(|texture| texture.is_null() || valid_id(texture))
+            && slot.get("linear").is_none_or(Value::is_boolean)
+    })
+}
+
 fn valid_shader_parameters(value: &Value) -> bool {
     let finite = |value: &Value| value.as_f64().is_some_and(f64::is_finite);
     value.is_null()
@@ -257,6 +268,7 @@ fn valid_material(value: &Value) -> bool {
             "emissive_texture",
             "occlusion_texture",
             "terrain_layers",
+            "shader_textures",
             "emission_color",
             "emission_intensity",
             "metallic",
@@ -318,6 +330,13 @@ fn valid_material(value: &Value) -> bool {
             v.is_null()
                 || v.as_array()
                     .is_some_and(|layers| layers.len() <= 3 && layers.iter().all(valid_id))
+        })
+        && material.get("shader_textures").is_none_or(|v| {
+            v.is_null()
+                || v.as_array().is_some_and(|slots| {
+                    slots.len() <= rot_scene::MAX_SHADER_TEXTURES
+                        && slots.iter().all(valid_shader_texture)
+                })
         })
         && material.get("emission_intensity").is_none_or(|v| {
             v.as_f64()
@@ -493,6 +512,41 @@ mod tests {
         assert!(valid_material(&material(Value::Null)));
         assert!(!valid_material(&material(json!(7))));
         assert!(!valid_material(&material(json!("x".repeat(8193)))));
+    }
+
+    #[test]
+    fn material_shape_accepts_up_to_two_shader_textures() {
+        let material = |slots: Value| {
+            json!({"tint":[1.0, 1.0, 1.0], "base_color_texture":null, "filter":"linear",
+                "address":"repeat", "shader_textures":slots})
+        };
+        assert!(valid_material(&material(json!([
+            {"texture":"noise", "linear":true},
+            {"texture":"mask"}
+        ]))));
+        assert!(valid_material(&material(
+            json!([{"texture":null}, {"texture":"b"}])
+        )));
+        assert!(valid_material(&material(json!([]))));
+        assert!(valid_material(&material(Value::Null)));
+        assert!(!valid_material(&material(json!([{}, {}, {}]))));
+        assert!(!valid_material(&material(json!([{"texture":"bad id"}]))));
+        assert!(!valid_material(&material(
+            json!([{"texture":"a", "linear":"yes"}])
+        )));
+        assert!(!valid_material(&material(
+            json!([{"texture":"a", "srgb":true}])
+        )));
+        assert!(!valid_material(&material(json!(["noise"]))));
+        let schema = shape("scene_material_set", "material");
+        assert_eq!(
+            schema["properties"]["shader_textures"]["maxItems"],
+            json!(2)
+        );
+        assert!(schema["properties"]["surface_shader"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("texture_a and texture_b"));
     }
 
     #[test]
