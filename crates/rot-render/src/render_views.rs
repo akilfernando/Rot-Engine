@@ -145,7 +145,13 @@ impl ViewResources {
     ) -> Self {
         let ibl = ibl_gpu::IblGpu::new_view(device, &shared.ibl_shared);
         let cluster = ClusterGpu::new_view(device, &shared.cluster_shared);
-        let lighting = LightingGpu::new_view(device, &ibl, &cluster, &shared.lighting_layout);
+        let lighting = LightingGpu::new_view(
+            device,
+            &ibl,
+            &cluster,
+            &shared.lighting_layouts,
+            shared.sample_count,
+        );
         let shadows = shadow_gpu::ShadowGpu::new_view(device, queue, &shared.shadows_shared);
         let post = post_gpu::PostGpu::new_view(device, &shared.post_shared);
         let camera = device.create_buffer(&wgpu::BufferDescriptor {

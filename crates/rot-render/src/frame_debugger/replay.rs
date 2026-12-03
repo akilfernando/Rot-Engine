@@ -235,9 +235,21 @@ impl ColorReplay<'_> {
     }
 }
 
+/// The scene's groups, with the far depth for material functions that read
+/// it. The replay draws into a depth it is writing, so it cannot read it.
 pub(crate) fn bind_scene(pass: &mut wgpu::RenderPass<'_>, view: &ViewResources) {
+    bind_scene_lit(pass, view, &view.lighting.bind);
+}
+
+/// The scene's groups with a lighting group of the caller's choice: the
+/// one with the scene's depth in the blended pass of a split frame.
+pub(crate) fn bind_scene_lit(
+    pass: &mut wgpu::RenderPass<'_>,
+    view: &ViewResources,
+    lighting: &wgpu::BindGroup,
+) {
     pass.set_bind_group(0, &view.camera_bind, &[]);
-    pass.set_bind_group(2, &view.lighting.bind, &[]);
+    pass.set_bind_group(2, lighting, &[]);
     pass.set_bind_group(3, view.shadows.bind(), &[]);
 }
 

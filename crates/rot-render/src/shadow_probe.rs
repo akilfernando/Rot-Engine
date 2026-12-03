@@ -112,7 +112,7 @@ impl Probe {
             bind_group_layouts: &[
                 Some(&camera_layout),
                 Some(&resources.materials.layout),
-                Some(&resources.primary().lighting.layout),
+                Some(resources.primary().lighting.layout()),
                 Some(&shadow_layout),
             ],
             immediate_size: 0,

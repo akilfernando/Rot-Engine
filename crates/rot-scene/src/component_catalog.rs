@@ -342,8 +342,10 @@ pub fn catalog() -> Value {
     let water = crate::water::Water::default();
     catalog["water"] = json!({
         "size": optional("number[2]", water.size, "Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A flat, lit, see-through surface over the object's XZ plane; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only."),
-        "color": optional("RGB", water.color, "Colour of the wave crests, linear 0..1."),
-        "deep_color": optional("RGB", water.deep_color, "Colour the troughs mix toward, linear 0..1."),
+        "color": optional("RGB", water.color, "Colour of shallow water, linear 0..1."),
+        "deep_color": optional("RGB", water.deep_color, "Colour where the ground is far below; troughs lean toward it. Linear 0..1."),
+        "clarity": optional("number", water.clarity, "0.05..100 metres of depth at which the colour reaches deep_color."),
+        "shore_fade": optional("number", water.shore_fade, "0..10 metres of depth over which the edge fades in where it meets the ground; 0 is a hard edge."),
         "opacity": optional("number", water.opacity, "0..1; 1 hides what is below."),
         "smoothness": optional("number", water.smoothness, "0..1; higher gives a sharper sun glint and a clearer sky reflection."),
         "wave_height": optional("number", water.wave_height, "0..100 scene units the waves rise and fall; 0 is calm. Scripts read the same waves with Water:height_at(x, z)."),
@@ -522,6 +524,8 @@ mod tests {
                 size: [8.0, 30.0],
                 color: [0.1, 0.4, 0.5],
                 deep_color: [0.0, 0.1, 0.2],
+                clarity: 3.0,
+                shore_fade: 0.5,
                 opacity: 0.6,
                 smoothness: 0.7,
                 wave_height: 0.3,

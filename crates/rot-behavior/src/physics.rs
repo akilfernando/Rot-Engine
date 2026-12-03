@@ -274,13 +274,20 @@ fn motor_axis(kind: JointKind) -> Option<rapier3d_f64::dynamics::JointAxis> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct StaticColliderSlot {
+    owner_index: usize,
+    collider_index: usize,
+    handle: ColliderHandle,
+}
+
 pub(crate) struct PhysicsState {
     world: PhysicsWorld,
     initial_queries: Option<DefaultBroadPhase>,
     body_slots: Vec<PhysicsBodySlot>,
     owner_to_body: Vec<Option<usize>>,
     component_to_body: HashMap<String, usize>,
-    static_colliders: Vec<(usize, ColliderHandle)>,
+    static_colliders: Vec<StaticColliderSlot>,
     mesh_colliders: Vec<MeshColliderSlot>,
     collider_to_owner: HashMap<ColliderHandle, usize>,
     component_to_collider: HashMap<String, ColliderHandle>,
@@ -790,7 +797,11 @@ impl PhysicsState {
                 cb = cb.position(collider_pose);
                 let handle = physics_world.colliders.insert(cb.build());
                 if mesh.is_none() {
-                    static_colliders.push((slot.owner_index, handle));
+                    static_colliders.push(StaticColliderSlot {
+                        owner_index: slot.owner_index,
+                        collider_index: index,
+                        handle,
+                    });
                 }
                 handle
             };
@@ -1504,9 +1515,12 @@ impl PhysicsState {
                     }
                 }
             }
-            for &(static_owner, handle) in &self.static_colliders {
-                if static_owner == owner_index {
-                    if let Some(slot) = colliders.iter().find(|c| c.owner_index == owner_index) {
+            for static_slot in &self.static_colliders {
+                if static_slot.owner_index == owner_index {
+                    if let Some(slot) = colliders
+                        .get(static_slot.collider_index)
+                        .filter(|c| c.owner_index == owner_index)
+                    {
                         let collider_transform = world_collider_transform(
                             &local[owner_index],
                             world_matrices[owner_index],
@@ -1517,7 +1531,8 @@ impl PhysicsState {
                             Diagnostic::plain(DiagnosticCode::InvalidOutput, Phase::Commit, &msg)
                         })?;
                         if let Ok(Some(resolved)) = slot.collider.resolve(&collider_transform) {
-                            if let Some(collider) = self.world.colliders.get_mut(handle) {
+                            if let Some(collider) = self.world.colliders.get_mut(static_slot.handle)
+                            {
                                 collider.set_position(Pose::from_parts(
                                     Vector::from_array(resolved.center),
                                     Rotation::from_array(resolved.rotation),
@@ -3734,5 +3749,117 @@ return {
             engine.step(&mut runtime).unwrap();
         }
         assert!(runtime.object_translation("pendulum").unwrap()[1] < 4.95);
+    }
+
+    #[test]
+    fn moving_standalone_owner_with_two_offset_colliders_preserves_both_offsets() {
+        let mut scene = base_scene();
+        scene.gravity = Some([0.0, -20.0, 0.0]);
+        scene.script_files.insert(
+            "move-pair-src".into(),
+            ScriptFile {
+                asset_id: "move-pair-src".into(),
+                path: "Scripts/move_pair.lua".into(),
+                text: r#"local ticks = 0
+return {
+    on_update = function(o, props, dt, host)
+        ticks = ticks + 1
+        if ticks == 1 then
+            o.translation = {10.0, 0.0, 0.0}
+        elseif ticks == 2 then
+            local left = host.raycast({8.0, -2.0, 0.0}, {0.0, 1.0, 0.0}, 3.0, {exclude_self = false})
+            local right = host.raycast({13.0, -2.0, 0.0}, {0.0, 1.0, 0.0}, 3.0, {exclude_self = false})
+            local gap = host.raycast({10.0, -2.0, 0.0}, {0.0, 1.0, 0.0}, 3.0, {exclude_self = false})
+            host.log("left:" .. (left and left.object_id or "none"))
+            host.log("right:" .. (right and right.object_id or "none"))
+            host.log("gap:" .. (gap and gap.object_id or "none"))
+        end
+    end,
+}"#
+                .into(),
+            },
+        );
+        let mut pair = box_object("pair", [0.0, 0.0, 0.0], [0.5, 0.5, 0.5], None);
+        pair.components
+            .retain(|c| !matches!(c.kind, Component::Collider { .. }));
+        pair.components.push(ComponentInstance {
+            id: "pair-left".into(),
+            enabled: true,
+            kind: Component::Collider {
+                role: ColliderRole::Blocker,
+                offset: [-2.0, 0.0, 0.0],
+                shape: ColliderShape::Box {
+                    half_extents: [0.5, 0.5, 0.5],
+                },
+                friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                bounciness: 0.0,
+            },
+        });
+        pair.components.push(ComponentInstance {
+            id: "pair-right".into(),
+            enabled: true,
+            kind: Component::Collider {
+                role: ColliderRole::Blocker,
+                offset: [3.0, 0.0, 0.0],
+                shape: ColliderShape::Box {
+                    half_extents: [0.5, 0.5, 0.5],
+                },
+                friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
+                bounciness: 0.0,
+            },
+        });
+        pair.components.push(ComponentInstance {
+            id: "pair-script".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object("pair".into()),
+                    source_id: "move-pair-src".into(),
+                    enabled: true,
+                    properties: BTreeMap::new(),
+                    state_defaults: BTreeMap::new(),
+                    commands: BTreeMap::new(),
+                },
+                source_kind: None,
+                movement: ScriptMovement::Ordinary,
+            },
+        });
+        scene.objects.push(pair);
+        // Drop a dynamic box above each moved offset (x = 8 and x = 13).
+        scene.objects.push(box_object(
+            "left_probe",
+            [8.0, 2.0, 0.0],
+            [0.3, 0.3, 0.3],
+            Some(rb_component("left-rb", RigidBodyType::Dynamic)),
+        ));
+        scene.objects.push(box_object(
+            "right_probe",
+            [13.0, 2.0, 0.0],
+            [0.3, 0.3, 0.3],
+            Some(rb_component("right-rb", RigidBodyType::Dynamic)),
+        ));
+
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let mut logs = Vec::new();
+        for _ in 0..40 {
+            engine.step(&mut runtime).unwrap();
+            for log in &runtime.script_logs {
+                logs.push(log.message.clone());
+            }
+        }
+        assert!(logs.iter().any(|m| m == "left:pair"), "logs={logs:?}");
+        assert!(logs.iter().any(|m| m == "right:pair"), "logs={logs:?}");
+        assert!(logs.iter().any(|m| m == "gap:none"), "logs={logs:?}");
+        let left_y = runtime.object_translation("left_probe").unwrap()[1];
+        let right_y = runtime.object_translation("right_probe").unwrap()[1];
+        assert!(
+            left_y > 0.7 && left_y < 1.1,
+            "left probe should rest on left collider at y~0.8, got {left_y}"
+        );
+        assert!(
+            right_y > 0.7 && right_y < 1.1,
+            "right probe should rest on right collider at y~0.8, got {right_y}"
+        );
     }
 }

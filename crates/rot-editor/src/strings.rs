@@ -1222,6 +1222,8 @@ editor_text! {
     WaterSizeX => "Size X",
     WaterSizeZ => "Size Z",
     WaterDeepColor => "Deep Color",
+    WaterClarity => "Clarity",
+    WaterShoreFade => "Shore Fade",
     WaterOpacity => "Opacity",
     WaterSmoothness => "Smoothness",
     WaterWaveHeight => "Wave Height",

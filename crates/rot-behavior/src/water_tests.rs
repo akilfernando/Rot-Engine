@@ -12,6 +12,7 @@ return {
         water = assert(host.find("pond"):component("Water"))
         assert(water.wave_height == 0.25 and water.direction == 30)
         assert(water.size[1] == 12 and water.size[2] == 8)
+        assert(water.clarity == 2 and math.abs(water.shore_fade - 0.3) < 1e-6)
         assert(host.find("pond"):component("Water", "missing") == nil)
         assert(host.self:component("Water") == nil)
     end,

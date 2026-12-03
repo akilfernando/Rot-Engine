@@ -15,10 +15,16 @@ use std::sync::{Arc, LazyLock};
 pub struct Water {
     /// Width along X and depth along Z in scene units, before the object's scale.
     pub size: [f32; 2],
-    /// The colour of the wave crests, linear RGB.
+    /// The colour of shallow water, linear RGB.
     pub color: [f32; 3],
-    /// The colour the troughs mix toward, linear RGB.
+    /// The colour where the ground is far below, which troughs lean
+    /// toward, linear RGB.
     pub deep_color: [f32; 3],
+    /// Metres of depth at which the colour reaches Deep Color.
+    pub clarity: f32,
+    /// Metres of depth over which the edge fades in at the shore; 0 is a
+    /// hard edge.
+    pub shore_fade: f32,
     /// 0 is invisible, 1 hides what is below.
     pub opacity: f32,
     /// 1 is a mirror-like surface with a small, sharp sun glint.
@@ -39,6 +45,8 @@ impl Default for Water {
             size: [20.0, 20.0],
             color: [0.06, 0.30, 0.36],
             deep_color: [0.01, 0.06, 0.12],
+            clarity: 2.0,
+            shore_fade: 0.3,
             opacity: 0.8,
             smoothness: 0.9,
             wave_height: 0.15,
@@ -94,12 +102,15 @@ const WAVES: [Wave; 3] = [
 const MIN_WAVE_LENGTH: f32 = 0.001;
 
 /// The engine's own material shader for every water surface. Values come
-/// from two parameters: `deep`, the trough colour, and `waves`: height,
-/// length, speed and direction in radians. It is checked by the same
-/// rules as a creator's shader, in `rot-render`'s water tests.
+/// from three parameters: `deep`, the deep colour; `waves`: height,
+/// length, speed and direction in radians; and `shore`: clarity and shore
+/// fade in metres. It is checked by the same rules as a creator's shader,
+/// in `rot-render`'s water tests.
 pub const WATER_SHADER: &str = "// Rot Engine water: three directional sine waves from one length, speed and direction.
 // waves: x height, y length, z speed, w direction in radians.
-fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, deep: vec3<f32>, waves: vec4<f32>) -> vec3<f32> {
+// shore: x metres of depth to reach the deep colour, y metres the edge takes to fade in.
+// The colour goes from the base to the deep colour with the depth below; troughs lean deeper.
+fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, deep: vec3<f32>, waves: vec4<f32>, shore: vec2<f32>) -> vec3<f32> {
     let k = 6.2831855 / max(waves.y * vec3<f32>(1.0, 0.61, 0.37), vec3<f32>(0.001));
     let d0 = vec2<f32>(cos(waves.w), sin(waves.w));
     let d1 = vec2<f32>(cos(waves.w + 0.6), sin(waves.w + 0.6));
@@ -108,7 +119,12 @@ fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, deep: ve
     let phase = k * (along - waves.z * vec3<f32>(1.0, 0.78, 0.61) * time) + vec3<f32>(0.0, 1.3, 4.1);
     let height = dot(waves.x * vec3<f32>(0.5, 0.3, 0.2), sin(phase));
     let trough = clamp(0.5 - 0.5 * height / max(waves.x, 0.0001), 0.0, 1.0);
-    return mix(base, deep, trough);
+    let depth = clamp(scene_depth(world) / max(shore.x, 0.05), 0.0, 1.0);
+    return mix(base, deep, depth * mix(0.7, 1.0, trough));
+}
+fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>, shore: vec2<f32>) -> f32 {
+    let edge = clamp(scene_depth(world) / max(shore.y, 0.0001), 0.0, 1.0);
+    return base * edge * edge * (3.0 - 2.0 * edge);
 }
 fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, waves: vec4<f32>) -> vec3<f32> {
     let k = 6.2831855 / max(waves.y * vec3<f32>(1.0, 0.61, 0.37), vec3<f32>(0.001));
@@ -134,6 +150,9 @@ impl Water {
     pub const MAX_WAVE_LENGTH: f32 = 10_000.0;
     pub const MAX_WAVE_SPEED: f32 = 1_000.0;
     pub const MAX_DIRECTION: f32 = 360.0;
+    pub const MIN_CLARITY: f32 = 0.05;
+    pub const MAX_CLARITY: f32 = 100.0;
+    pub const MAX_SHORE_FADE: f32 = 10.0;
 
     pub fn validate(&self, id: &str) -> Result<(), SceneError> {
         let invalid = |field| SceneError::Invalid(format!("Water {id} has invalid {field}."));
@@ -150,6 +169,12 @@ impl Water {
         }
         if !self.deep_color.iter().all(unit) {
             return Err(invalid("deep_color"));
+        }
+        if !(Self::MIN_CLARITY..=Self::MAX_CLARITY).contains(&self.clarity) {
+            return Err(invalid("clarity"));
+        }
+        if !(0.0..=Self::MAX_SHORE_FADE).contains(&self.shore_fade) {
+            return Err(invalid("shore_fade"));
         }
         if !unit(&self.opacity) {
             return Err(invalid("opacity"));
@@ -203,6 +228,10 @@ impl Water {
             shader_parameters: BTreeMap::from([
                 ("deep".to_owned(), [r, g, b, 0.0]),
                 ("waves".to_owned(), self.wave_parameter()),
+                (
+                    "shore".to_owned(),
+                    [self.clarity, self.shore_fade, 0.0, 0.0],
+                ),
             ]),
             ..OpaqueMaterial::default()
         }
@@ -275,6 +304,8 @@ mod tests {
             size: [8.0, 30.0],
             color: [0.1, 0.4, 0.5],
             deep_color: [0.0, 0.1, 0.2],
+            clarity: 4.5,
+            shore_fade: 0.0,
             opacity: 0.6,
             smoothness: 0.7,
             wave_height: 0.3,
@@ -284,10 +315,17 @@ mod tests {
         };
         water.validate("w").unwrap();
         let wire = serde_json::to_value(&water).unwrap();
+        assert_eq!(wire["clarity"], 4.5);
+        assert_eq!(wire["shore_fade"], 0.0);
         assert_eq!(serde_json::from_value::<Water>(wire).unwrap(), water);
         let empty: Water = serde_json::from_str("{}").unwrap();
         assert_eq!(empty, Water::default());
+        assert_eq!((empty.clarity, empty.shore_fade), (2.0, 0.3));
         empty.validate("w").unwrap();
+        // A water saved before depth and shore loads with their defaults.
+        let older: Water =
+            serde_json::from_str(r#"{"size":[6,6],"color":[0.1,0.2,0.3],"opacity":0.5}"#).unwrap();
+        assert_eq!((older.clarity, older.shore_fade), (2.0, 0.3));
         assert!(serde_json::from_str::<Water>(r#"{"foam":1}"#).is_err());
         let reject = |field: &str, change: fn(&mut Water)| {
             let mut water = Water::default();
@@ -303,6 +341,11 @@ mod tests {
         reject("size", |w| w.size = [f32::NAN, 1.0]);
         reject("color", |w| w.color[1] = 1.5);
         reject("deep_color", |w| w.deep_color[2] = -0.1);
+        reject("clarity", |w| w.clarity = 0.01);
+        reject("clarity", |w| w.clarity = 101.0);
+        reject("shore_fade", |w| w.shore_fade = -0.1);
+        reject("shore_fade", |w| w.shore_fade = f32::NAN);
+        reject("shore_fade", |w| w.shore_fade = 11.0);
         reject("opacity", |w| w.opacity = f32::NAN);
         reject("smoothness", |w| w.smoothness = 2.0);
         reject("wave_height", |w| w.wave_height = -0.1);
@@ -340,6 +383,7 @@ mod tests {
         assert_eq!(waves[..3], [0.15, 4.0, 1.0]);
         assert!((waves[3] - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         assert_eq!(material.shader_parameters["deep"], [0.01, 0.06, 0.12, 0.0]);
+        assert_eq!(material.shader_parameters["shore"], [2.0, 0.3, 0.0, 0.0]);
         let other = Water::default().material();
         assert!(
             Arc::ptr_eq(

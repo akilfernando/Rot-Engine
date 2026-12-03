@@ -200,11 +200,21 @@ stripes, checks, gradients or a grid in world space.
     tick off for colour images. An empty slot reads white. A material with
     **Terrain Layers** cannot also have shader textures; they share the
     same slots.
+11. To fade a see-through material, add a function named `alpha`. It takes
+    `base: f32`, the material's Opacity times the Base Color texture's
+    alpha, with `uv` and `world`, and returns the coverage, 0 to 1. Only
+    materials whose **Alpha Mode** is **Blend** use it.
+12. To shade by what lies behind the surface, call `scene_depth(world)`.
+    It returns the metres from that point to the opaque surface behind it
+    along the view ray, and 1,000 where there is none, such as over the
+    sky. Only Blend materials see the scene; others read 1,000. Water uses
+    it to darken with depth and to fade its edge at the shore.
 
 The rules are those of the screen color shader: one straight-line
 `surface` function of `let` statements and a `return`, at most 8 KiB.
-It may call the texture functions above and nothing else. It cannot change transparency or shape, so shadows and cutouts
-stay correct. It shows with the **Surface HDR** display; Legacy SDR draws
+It may call the texture functions and `scene_depth` and nothing else. It
+cannot change shape, and only Blend materials change transparency, so
+shadows and cutouts stay correct. It shows with the **Surface HDR** display; Legacy SDR draws
 the plain material. A new function compiles in the background: for a
 moment the material shows without it, then switches.
 
@@ -227,9 +237,13 @@ sheet with moving ripples, lit by the sun, reflecting the sky and see-through.
    terrain. The surface lies in the object's XZ plane; ground above it
    hides it, so the shore is wherever the ground rises through it.
 2. In the **Water** component, **Size X** and **Size Z** set the extent.
-   **Color** is the crests' colour and **Deep Color** the troughs'.
-   **Opacity** sets how much of the ground below shows; **Smoothness** how
-   sharp the sun's glint and the sky's reflection are.
+   **Color** is the colour of shallow water and **Deep Color** the colour
+   where the ground is far below. **Clarity** is how many metres deep the
+   water must be to reach Deep Color; troughs lean toward it. **Shore
+   Fade** is how many metres of depth the edge takes to fade in where it
+   meets the ground; 0 gives a hard edge. **Opacity** sets how much of the
+   ground below shows; **Smoothness** how sharp the sun's glint and the
+   sky's reflection are.
 3. **Wave Height**, **Wave Length**, **Wave Speed** and **Direction** shape
    three waves that cross at angles. Wave Height 0 is calm water.
 4. The waves move with the seconds of Play. To see them move in the Scene
