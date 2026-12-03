@@ -427,6 +427,200 @@ fn metallic(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 { return step(0.5
     ]
 }
 
+/// One maths graph on the right plane: its nodes, the hand-written WGSL it
+/// must draw like, the seconds of Play, the V of the two samples (U 0.25
+/// and 0.75, or 0.5 for both when the V differ) and the expected linear
+/// colours there.
+struct MathsCase {
+    name: &'static str,
+    nodes: Vec<(&'static str, rot_scene::MaterialNodeKind)>,
+    wgsl: &'static str,
+    time: f32,
+    uvs: [[f32; 2]; 2],
+    expected: [[f32; 3]; 2],
+}
+
+/// Sine of time at two times, Smoothstep and Clamp across U, Divide by 0,
+/// One Minus of a colour and World Y. Each Float result weights a black to
+/// white Mix.
+fn graph_maths_cases() -> Vec<MathsCase> {
+    use rot_scene::MaterialNodeKind as K;
+    let id = |id: &str| Some(id.to_owned());
+    let float = |value| K::Float {
+        value,
+        parameter: None,
+    };
+    let output = |color: &str| K::Output {
+        color: id(color),
+        emission: None,
+        roughness: None,
+        metallic: None,
+        opacity: None,
+    };
+    // `nodes` ending in Float node "w", mixing black to white by it.
+    let grey = |mut nodes: Vec<(&'static str, K)>| {
+        nodes.extend([
+            ("black", K::Color { value: [0.0; 3] }),
+            ("white", K::Color { value: [1.0; 3] }),
+            (
+                "grey",
+                K::Mix {
+                    a: id("black"),
+                    b: id("white"),
+                    weight: id("w"),
+                },
+            ),
+            ("out", output("grey")),
+        ]);
+        nodes
+    };
+    let pulse = || {
+        grey(vec![
+            ("time", K::Time),
+            ("half", float(0.5)),
+            ("wave", K::Sine { value: id("time") }),
+            (
+                "scaled",
+                K::Multiply {
+                    a: id("wave"),
+                    b: id("half"),
+                },
+            ),
+            (
+                "w",
+                K::Add {
+                    a: id("scaled"),
+                    b: id("half"),
+                },
+            ),
+        ])
+    };
+    const PULSE: &str = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32) -> vec3<f32> { return mix(vec3(0.0), vec3(1.0), sin(time * 6.2831855) * 0.5 + 0.5); }";
+    let across_u = [[0.25, 0.5], [0.75, 0.5]];
+    let grey_at = |values: [f32; 2]| values.map(|value| [value; 3]);
+    let wave = |time: f32| (time * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+    let smooth = |u: f32| {
+        let t = ((u - 0.2) / 0.6).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    vec![
+        MathsCase {
+            name: "Sine of time 0.0625 s",
+            nodes: pulse(),
+            wgsl: PULSE,
+            time: 0.0625,
+            uvs: across_u,
+            expected: grey_at([wave(0.0625); 2]),
+        },
+        MathsCase {
+            name: "Sine of time 0.75 s",
+            nodes: pulse(),
+            wgsl: PULSE,
+            time: 0.75,
+            uvs: across_u,
+            expected: grey_at([wave(0.75); 2]),
+        },
+        MathsCase {
+            name: "Smoothstep 0.2 to 0.8 across U",
+            nodes: grey(vec![
+                ("u", K::UvU),
+                (
+                    "w",
+                    K::Smoothstep {
+                        value: id("u"),
+                        edge0: 0.2,
+                        edge1: 0.8,
+                    },
+                ),
+            ]),
+            wgsl: "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return mix(vec3(0.0), vec3(1.0), smoothstep(0.2, 0.8, uv.x)); }",
+            time: 0.0,
+            uvs: across_u,
+            expected: grey_at([smooth(0.25), smooth(0.75)]),
+        },
+        MathsCase {
+            name: "Clamp 0.3 to 0.6 across U",
+            nodes: grey(vec![
+                ("u", K::UvU),
+                (
+                    "w",
+                    K::Clamp {
+                        value: id("u"),
+                        min: 0.3,
+                        max: 0.6,
+                    },
+                ),
+            ]),
+            wgsl: "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return mix(vec3(0.0), vec3(1.0), min(max(uv.x, 0.3), 0.6)); }",
+            time: 0.0,
+            uvs: across_u,
+            expected: grey_at([0.3, 0.6]),
+        },
+        // Left of U 0.5 the divisor is 0 and the result reads 0.
+        MathsCase {
+            name: "Divide U by 0 then 1",
+            nodes: grey(vec![
+                ("u", K::UvU),
+                ("half", float(0.5)),
+                (
+                    "right",
+                    K::Step {
+                        edge: id("half"),
+                        value: id("u"),
+                    },
+                ),
+                (
+                    "w",
+                    K::Divide {
+                        a: id("u"),
+                        b: id("right"),
+                    },
+                ),
+            ]),
+            wgsl: "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return mix(vec3(0.0), vec3(1.0), uv.x * step(0.5, uv.x)); }",
+            time: 0.0,
+            uvs: across_u,
+            expected: grey_at([0.0, 0.75]),
+        },
+        MathsCase {
+            name: "One Minus of a colour",
+            nodes: vec![
+                (
+                    "tint",
+                    K::Color {
+                        value: [0.2, 0.6, 1.0],
+                    },
+                ),
+                ("rest", K::OneMinus { value: id("tint") }),
+                ("out", output("rest")),
+            ],
+            wgsl: "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return vec3(0.8, 0.4, 0.0); }",
+            time: 0.0,
+            uvs: across_u,
+            expected: [[0.8, 0.4, 0.0]; 2],
+        },
+        // Half a metre up the plane's height, below and above its middle.
+        MathsCase {
+            name: "World Y up the plane",
+            nodes: grey(vec![
+                ("y", K::WorldY),
+                ("half", float(0.5)),
+                (
+                    "w",
+                    K::Add {
+                        a: id("y"),
+                        b: id("half"),
+                    },
+                ),
+            ]),
+            wgsl: "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return mix(vec3(0.0), vec3(1.0), world.y + 0.5); }",
+            time: 0.0,
+            uvs: [[0.5, 0.25], [0.5, 0.75]],
+            expected: grey_at([0.5 - HALF_WIDTH / 2.0, 0.5 + HALF_WIDTH / 2.0]),
+        },
+    ]
+}
+
 pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u32) {
     let mut r = Resources::new(device, queue, COLOR, 1);
     r.enable_hdr(device, hdr_samples);
@@ -445,6 +639,8 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     // Maps and parameter values on the right plane.
     let extra = std::cell::RefCell::new(Extra::default());
     let sample_uvs = std::cell::Cell::new([0.25_f32, 0.75]);
+    // The V of each right-plane sample; 0.5 is world height 0.
+    let sample_vs = std::cell::Cell::new([0.5_f32, 0.5]);
     let mut render_at = |display, source: Option<&str>, seconds: f32| {
         let (groups, camera, view, projection) = if let Some([roughness, metallic]) = pbr.get() {
             draws_pair(
@@ -526,14 +722,20 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
             (pixels, started.elapsed())
         };
         let (mut pixels, took) = frame(&mut resources);
-        let at = |pixels: &[u8], center: f32, u: f32| {
-            let world = Vec3::new(center + (2. * u - 1.) * HALF_WIDTH, 0., 0.5);
+        let at_uv = |pixels: &[u8], center: f32, u: f32, v: f32| {
+            let world = Vec3::new(
+                center + (2. * u - 1.) * HALF_WIDTH,
+                (2. * v - 1.) * HALF_WIDTH,
+                0.5,
+            );
             let ndc = (projection * view).project_point3(world);
             let x = ((ndc.x * 0.5 + 0.5) * SIZE[0] as f32) as usize;
             let y = ((0.5 - ndc.y * 0.5) * SIZE[1] as f32) as usize;
             let offset = (y * SIZE[0] as usize + x) * 4;
             <[u8; 3]>::try_from(&pixels[offset..offset + 3]).unwrap()
         };
+        let at = |pixels: &[u8], center: f32, u: f32| at_uv(pixels, center, u, 0.5);
+        let [v0, v1] = sample_vs.get();
         // A new function compiles on a worker: that frame draws the plain
         // material. Wait for the worker, then draw the frame that shows it.
         let early = at(&pixels, CENTER, 0.25);
@@ -556,8 +758,8 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         });
         (
             at(&pixels, -CENTER, 0.5),
-            at(&pixels, CENTER, sample_uvs.get()[0]),
-            at(&pixels, CENTER, sample_uvs.get()[1]),
+            at_uv(&pixels, CENTER, sample_uvs.get()[0], v0),
+            at_uv(&pixels, CENTER, sample_uvs.get()[1], v1),
             took,
             built,
             waited.then_some(early),
@@ -1030,6 +1232,40 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         "a terrain-layer plane without colours is all base: {layered_left:?} {layered_right:?}"
     );
     *extra.borrow_mut() = Extra::default();
+    // Maths nodes and World Y draw what the same hand-written WGSL draws,
+    // pixel for pixel, and near the values worked out here.
+    let mut maths_reads = Vec::new();
+    for case in graph_maths_cases() {
+        let source = graph_source(case.nodes);
+        sample_uvs.set(case.uvs.map(|[u, _]| u));
+        sample_vs.set(case.uvs.map(|[_, v]| v));
+        let pixels = [&source as &str, case.wgsl].map(|source| {
+            render_at(hdr, Some(source), case.time);
+            let (plain, left, right, _, _, _) = render_at(hdr, Some(source), case.time);
+            assert!(
+                close(plain, tint),
+                "{}: the plain plane {plain:?}",
+                case.name
+            );
+            [left, right]
+        });
+        let expected = case.expected.map(|colour| colour.map(gamma));
+        assert_eq!(
+            pixels[0], pixels[1],
+            "{}: graph {source} differs from {}",
+            case.name, case.wgsl
+        );
+        assert!(
+            close(pixels[0][0], expected[0]) && close(pixels[0][1], expected[1]),
+            "{}: expected {expected:?}, got {:?}",
+            case.name,
+            pixels[0]
+        );
+        maths_reads.push((case.name, pixels[0]));
+    }
+    sample_uvs.set([0.25, 0.75]);
+    sample_vs.set([0.5, 0.5]);
+    eprintln!("GPU probe: graph maths nodes matched WGSL pixel for pixel {maths_reads:?}");
     eprintln!("GPU probe: graph Sample Texture matched WGSL pixel for pixel {graph_reads:?}");
     eprintln!(
         "GPU probe: graph Output inputs matched WGSL pixel for pixel; emission {lit_plain:?} -> {unlit_half:?} {glow_half:?}, metallic 0 then 1 at roughness 0.9 {dielectric_half:?} {metal_half:?} (authored {metal_authored_09:?}), Blend opacity 0 then 0.5 {clear_half:?} {fade_half:?}, Opaque ignores it {opaque_fade:?}"
