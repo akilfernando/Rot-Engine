@@ -39,7 +39,9 @@ pub(super) struct TerrainReply {
     token: String,
     commit: CommitLease,
     /// The asset and file a `terrain_sculpt` changed.
-    sculpted: Option<(String, std::path::PathBuf)>,
+    pub(super) sculpted: Option<(String, std::path::PathBuf)>,
+    /// The AI app that asked, named on its history step.
+    pub(super) app: Option<String>,
 }
 
 /// The asset and stroke of a `terrain_sculpt` request: one brush at
@@ -139,25 +141,24 @@ fn sculpt_request(
     Ok((asset.to_owned(), brushes))
 }
 
-/// The image and settings of a `terrain_create` request.
+/// The image, if any, and settings of a `terrain_create` request.
 #[cfg(target_os = "linux")]
 fn terrain_request(
     args: &Value,
 ) -> Result<
     (
-        std::path::PathBuf,
+        Option<std::path::PathBuf>,
         crate::scene_editor::project_assets::TerrainSettings,
     ),
     (String, String),
 > {
     let invalid = |message: &str| ("invalid_arguments".to_owned(), message.to_owned());
-    const REQUIRED: [&str; 4] = [
+    const REQUIRED: [&str; 3] = [
         "expected_session_token",
         "expected_revision",
         "expected_asset_revision",
-        "image",
     ];
-    const OPTIONAL: [&str; 4] = ["size", "height", "columns", "rows"];
+    const OPTIONAL: [&str; 5] = ["image", "size", "height", "columns", "rows"];
     let map = args
         .as_object()
         .ok_or_else(|| invalid("Expected object arguments"))?;
@@ -168,21 +169,27 @@ fn terrain_request(
     {
         return Err(invalid("Unknown or missing argument"));
     }
-    let image = map["image"]
-        .as_str()
-        .filter(|image| {
-            image.starts_with("Assets/")
-                && rot_assets::AssetStore::project_source_limit(image).is_ok()
-                && matches!(
-                    rot_assets::TextureSourceFormat::from_path(std::path::Path::new(image)),
-                    Some(
-                        rot_assets::TextureSourceFormat::Png
-                            | rot_assets::TextureSourceFormat::Jpeg
-                            | rot_assets::TextureSourceFormat::Tga
-                    )
-                )
+    let image = map
+        .get("image")
+        .map(|image| {
+            image
+                .as_str()
+                .filter(|image| {
+                    image.starts_with("Assets/")
+                        && rot_assets::AssetStore::project_source_limit(image).is_ok()
+                        && matches!(
+                            rot_assets::TextureSourceFormat::from_path(std::path::Path::new(image)),
+                            Some(
+                                rot_assets::TextureSourceFormat::Png
+                                    | rot_assets::TextureSourceFormat::Jpeg
+                                    | rot_assets::TextureSourceFormat::Tga
+                            )
+                        )
+                })
+                .map(std::path::PathBuf::from)
+                .ok_or_else(|| invalid("image must be a PNG, JPEG or TGA path under Assets/"))
         })
-        .ok_or_else(|| invalid("image must be a PNG, JPEG or TGA path under Assets/"))?;
+        .transpose()?;
     let extent = |value: &Value| {
         value
             .as_f64()
@@ -215,7 +222,7 @@ fn terrain_request(
         }
     };
     Ok((
-        image.into(),
+        image,
         crate::scene_editor::project_assets::TerrainSettings {
             size,
             height,
@@ -386,6 +393,7 @@ impl ComponentWorkspace {
                 return;
             }
         };
+        let app = lease.client_display_name();
         // Writing the file is the publication; nothing is queued without it.
         let Ok(commit) = lease.try_commit() else {
             return;
@@ -403,6 +411,7 @@ impl ComponentWorkspace {
                     token: token.into(),
                     commit,
                     sculpted,
+                    app,
                 });
             }
             Err(error) => {
@@ -422,6 +431,7 @@ impl ComponentWorkspace {
             token,
             commit,
             sculpted,
+            ..
         }) = self.terrain_reply.take()
         else {
             return;

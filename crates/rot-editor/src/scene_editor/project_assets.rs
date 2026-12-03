@@ -52,6 +52,19 @@ pub(super) struct ImportResult {
     pub(super) created_material: Option<(String, PathBuf)>,
     /// The new terrain's mesh asset ID and file, once it has imported.
     pub(super) created_terrain: Option<(String, PathBuf)>,
+    /// The stroke a `SculptTerrain` wrote, for the shared Undo history.
+    pub(super) terrain_stroke: Option<TerrainStroke>,
+}
+
+/// A `.terrain` file's bytes before and after one written stroke.
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+pub(super) struct TerrainStroke {
+    pub(super) source: PathBuf,
+    pub(super) before: std::sync::Arc<[u8]>,
+    pub(super) after: std::sync::Arc<[u8]>,
+    /// Every stamp painted a layer; none moved the ground.
+    pub(super) paint: bool,
 }
 
 /// What Create Terrain may be told. Anything left out takes its default:
@@ -99,20 +112,19 @@ pub(super) enum FileAction {
     InterpretRoughness(PathBuf),
     /// Import the image again as Linear Data, for a shader texture.
     InterpretData(PathBuf),
-    /// Write a `.terrain` beside an image, with heights from its pixels.
+    /// Write a `.terrain` beside an image, with heights from its pixels, or
+    /// without one a flat `Assets/Terrain.terrain` (then `Terrain 2`, ...).
     CreateTerrain {
-        image: PathBuf,
+        image: Option<PathBuf>,
         settings: TerrainSettings,
     },
     /// Apply a stroke of 1 to 256 brush stamps, in order, to a `.terrain`
-    /// file with one write, and import the result. The stroke is one Undo
-    /// Stamp step.
+    /// file with one write, and import the result. The result carries the
+    /// bytes before and after, for one step on Edit > Undo.
     SculptTerrain {
         source: PathBuf,
         brushes: Vec<rot_assets::TerrainBrush>,
     },
-    /// Put back what the newest stroke on this file replaced.
-    UndoTerrain(PathBuf),
     /// Replace a `.vscript` with text that compiles, then reimport it.
     WriteVisualScript {
         source: PathBuf,
@@ -388,8 +400,6 @@ fn run(
     let mut store = AssetStore::open(&root).map_err(|err| err.to_string())?;
     let mut paths = BTreeSet::new();
     let mut delivered = None;
-    #[cfg(target_os = "linux")]
-    let mut terrain_undo = Vec::new();
     let mut watcher = match watcher {
         Ok(watcher) => watcher,
         Err(error) => {
@@ -445,6 +455,8 @@ fn run(
         #[cfg(target_os = "linux")]
         let mut created_terrain = None;
         #[cfg(target_os = "linux")]
+        let mut terrain_stroke = None;
+        #[cfg(target_os = "linux")]
         let mut import_cancelled = false;
         match queued.try_recv() {
             Ok(Job::Refresh) => {
@@ -481,7 +493,6 @@ fn run(
                     &job.action,
                     FileAction::Reimport(_)
                         | FileAction::SculptTerrain { .. }
-                        | FileAction::UndoTerrain(_)
                         | FileAction::WriteVisualScript { .. }
                 );
                 let move_source = match &job.action {
@@ -502,7 +513,7 @@ fn run(
                         &mut store,
                         &held_root,
                         &mut watcher,
-                        &mut terrain_undo,
+                        &mut terrain_stroke,
                         job.action,
                         active,
                     )
@@ -733,6 +744,7 @@ fn run(
                 created_script,
                 created_material,
                 created_terrain,
+                terrain_stroke,
             });
             _context.request_repaint();
         }
@@ -888,7 +900,7 @@ fn file_action(
     store: &mut AssetStore,
     held_root: &fs::File,
     watcher: &mut AssetWatcher,
-    terrain_undo: &mut Vec<(PathBuf, Vec<u8>)>,
+    terrain_stroke: &mut Option<TerrainStroke>,
     action: FileAction,
     active: impl Fn() -> bool,
 ) -> Result<PathBuf, String> {
@@ -898,6 +910,7 @@ fn file_action(
             let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
             let (mut terrain, before) = rot_assets::read_project_terrain(root, relative)
                 .map_err(|error| error.to_string())?;
+            let paint = brushes.iter().all(|brush| brush.mode.paints());
             if !terrain
                 .sculpt_stroke(&brushes)
                 .map_err(|error| error.to_string())?
@@ -910,26 +923,12 @@ fn file_action(
             }
             rot_assets::publish_project_terrain(root, relative, &before, &after)
                 .map_err(|error| error.to_string())?;
-            if terrain_undo.len() == TERRAIN_UNDO_LIMIT {
-                terrain_undo.remove(0);
-            }
-            terrain_undo.push((source.clone(), before));
-            Ok(source)
-        }
-        FileAction::UndoTerrain(source) => {
-            let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
-            let newest = terrain_undo
-                .iter()
-                .rposition(|(path, _)| path == &source)
-                .ok_or(crate::strings::Text::TerrainSculptNoUndo.plain())?;
-            let (_, now) = rot_assets::read_project_terrain(root, relative)
-                .map_err(|error| error.to_string())?;
-            if !active() {
-                return Err("Project closed before the terrain was changed.".into());
-            }
-            rot_assets::publish_project_terrain(root, relative, &now, &terrain_undo[newest].1)
-                .map_err(|error| error.to_string())?;
-            terrain_undo.remove(newest);
+            *terrain_stroke = Some(TerrainStroke {
+                source: source.clone(),
+                before: before.into(),
+                after: after.into(),
+                paint,
+            });
             Ok(source)
         }
         FileAction::WriteVisualScript {
@@ -1149,9 +1148,14 @@ fn file_action(
         FileAction::CreateMaterial { parent, name } => {
             create_material(store, held_root, &parent, &name, active)
         }
-        FileAction::CreateTerrain { image, settings } => {
-            create_terrain(store, held_root, &image, settings, active)
-        }
+        FileAction::CreateTerrain {
+            image: Some(image),
+            settings,
+        } => create_terrain(store, held_root, &image, settings, active),
+        FileAction::CreateTerrain {
+            image: None,
+            settings,
+        } => create_flat_terrain(store, held_root, settings, active),
         FileAction::RestoreMissingSource { id } => {
             restore_missing_source(store, held_root, &id, active)
         }
@@ -1280,11 +1284,51 @@ fn create_material(
 
 /// Footprint and height a new terrain starts with. Edit the file, or scale
 /// the object, to change them.
-/// Stamps the asset worker can put back, across all terrains.
-#[cfg(target_os = "linux")]
-const TERRAIN_UNDO_LIMIT: usize = 32;
 pub(super) const NEW_TERRAIN_SIZE: [f32; 2] = [64.0, 64.0];
 pub(super) const NEW_TERRAIN_HEIGHT: f32 = 8.0;
+/// Samples along each side of a terrain made without an image: half a unit
+/// apart over the default 64 units.
+pub(super) const NEW_TERRAIN_SAMPLES: usize = 129;
+
+/// The flat terrain Create Terrain makes when it is given no image.
+pub(super) fn flat_terrain(settings: TerrainSettings) -> Result<rot_assets::Terrain, String> {
+    rot_assets::Terrain::flat(
+        settings.size.unwrap_or(NEW_TERRAIN_SIZE),
+        settings.height.unwrap_or(NEW_TERRAIN_HEIGHT),
+        settings.columns.unwrap_or(NEW_TERRAIN_SAMPLES),
+        settings.rows.unwrap_or(NEW_TERRAIN_SAMPLES),
+    )
+    .map_err(|error| error.to_string())
+}
+
+/// Write a flat terrain to `Assets/Terrain.terrain`, or the first free
+/// `Assets/Terrain N.terrain`.
+#[cfg(target_os = "linux")]
+fn create_flat_terrain(
+    store: &AssetStore,
+    root: &fs::File,
+    settings: TerrainSettings,
+    active: impl Fn() -> bool,
+) -> Result<PathBuf, String> {
+    let bytes = flat_terrain(settings)?
+        .to_bytes()
+        .map_err(|error| error.to_string())?;
+    let folder = Path::new("Assets");
+    for attempt in 1..=10_000 {
+        let name = if attempt == 1 {
+            "Terrain.terrain".to_owned()
+        } else {
+            format!("Terrain {attempt}.terrain")
+        };
+        let taken =
+            |leaf: &str| at::statat(root, folder.join(leaf), at::AtFlags::SYMLINK_NOFOLLOW).is_ok();
+        if taken(&name) || taken(&format!("{name}.rotmeta")) {
+            continue;
+        }
+        return create_project_text_asset(store, root, folder, &name, &bytes, active);
+    }
+    Err("Assets already holds too many terrains named Terrain.".into())
+}
 
 /// Heights for a new terrain from an image's bytes: one sample per pixel, up
 /// to the largest grid.
@@ -2655,7 +2699,7 @@ mod tests {
     }
 
     #[test]
-    fn sculpting_a_terrain_changes_its_file_and_mesh_and_undo_puts_them_back() {
+    fn sculpting_a_terrain_changes_its_file_and_mesh_and_reports_both_bytes() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
         fs::create_dir(root.join("Assets")).unwrap();
@@ -2711,7 +2755,6 @@ mod tests {
             source: "Assets/Field.terrain".into(),
             brushes: vec![brush(center)],
         };
-        let undo = || FileAction::UndoTerrain("Assets/Field.terrain".into());
 
         let sculpted = run(&snapshot, stamp([0.0, 0.0]));
         assert!(sculpted.errors.is_empty(), "{:?}", sculpted.errors);
@@ -2719,6 +2762,11 @@ mod tests {
         let second = fs::read(&file).unwrap();
         assert_ne!(second, first);
         assert!((top(&snapshot) - 4.0).abs() < 1e-3, "{}", top(&snapshot));
+        // The editor gets both versions of the file for its Undo history.
+        let stroke = sculpted.terrain_stroke.expect("the stroke is reported");
+        assert_eq!(stroke.source, Path::new("Assets/Field.terrain"));
+        assert_eq!((&*stroke.before, &*stroke.after), (&*first, &*second));
+        assert!(!stroke.paint);
 
         // A stamp that reaches nothing says so and changes nothing.
         let missed = run(&snapshot, stamp([100.0, 0.0]));
@@ -2729,32 +2777,34 @@ mod tests {
             missed.errors
         );
         assert_eq!(fs::read(&file).unwrap(), second);
+        assert!(missed.terrain_stroke.is_none());
 
         let again = run(&snapshot, stamp([0.0, 0.0]));
         assert!(again.errors.is_empty(), "{:?}", again.errors);
         snapshot = next();
         assert!((top(&snapshot) - 8.0).abs() < 1e-3, "{}", top(&snapshot));
+        let stroke = again.terrain_stroke.expect("the stroke is reported");
+        assert_eq!(&*stroke.before, &*second);
+        assert_eq!(&*stroke.after, &*fs::read(&file).unwrap());
 
-        // Undo steps back one stamp at a time, then has nothing left.
-        let back = run(&snapshot, undo());
-        assert!(back.errors.is_empty(), "{:?}", back.errors);
-        snapshot = next();
-        assert_eq!(fs::read(&file).unwrap(), second);
-        assert!((top(&snapshot) - 4.0).abs() < 1e-3, "{}", top(&snapshot));
-        let back = run(&snapshot, undo());
-        assert!(back.errors.is_empty(), "{:?}", back.errors);
-        snapshot = next();
-        assert_eq!(fs::read(&file).unwrap(), first);
-        assert_eq!(top(&snapshot), 0.0);
-        let empty = run(&snapshot, undo());
-        assert_eq!(
-            empty.errors,
-            [crate::strings::Text::TerrainSculptNoUndo.plain()]
+        // A stroke that only paints says so, for its history name.
+        let painted = run(
+            &snapshot,
+            FileAction::SculptTerrain {
+                source: "Assets/Field.terrain".into(),
+                brushes: vec![rot_assets::TerrainBrush {
+                    mode: rot_assets::TerrainBrushMode::Paint { layer: 1 },
+                    strength: 1.0,
+                    ..brush([0.0, 0.0])
+                }],
+            },
         );
+        assert!(painted.errors.is_empty(), "{:?}", painted.errors);
+        assert!(painted.terrain_stroke.expect("reported").paint);
     }
 
     #[test]
-    fn a_stroke_of_stamps_publishes_once_and_one_undo_stamp_restores_it() {
+    fn a_stroke_of_stamps_publishes_once_and_reports_one_stroke() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
         fs::create_dir(root.join("Assets")).unwrap();
@@ -2781,7 +2831,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
         };
-        let mut snapshot = next();
+        let snapshot = next();
         let run = |snapshot: &Snapshot, action: FileAction| {
             worker
                 .file_action(action, snapshot.store.state_identity())
@@ -2820,7 +2870,7 @@ mod tests {
         let brushes = vec![brush(-4.0), brush(0.0), brush(4.0)];
         let sculpted = run(&snapshot, stroke(brushes.clone()));
         assert!(sculpted.errors.is_empty(), "{:?}", sculpted.errors);
-        snapshot = next();
+        next();
         let mut expected = flat.clone();
         for brush in &brushes {
             expected.sculpt(brush).unwrap();
@@ -2829,16 +2879,10 @@ mod tests {
         assert_eq!(written, expected);
         assert!(written.height_at(2, 4) > 0.0 && written.height_at(6, 4) > 0.0);
 
-        // One Undo Stamp puts the whole stroke back, and nothing is left.
-        let undo = || FileAction::UndoTerrain("Assets/Field.terrain".into());
-        let back = run(&snapshot, undo());
-        assert!(back.errors.is_empty(), "{:?}", back.errors);
-        snapshot = next();
-        assert_eq!(fs::read(&file).unwrap(), first);
-        assert_eq!(
-            run(&snapshot, undo()).errors,
-            [crate::strings::Text::TerrainSculptNoUndo.plain()]
-        );
+        // The whole stroke is one before and one after, for one Undo step.
+        let stroke = sculpted.terrain_stroke.expect("the stroke is reported");
+        assert_eq!(&*stroke.before, &*first);
+        assert_eq!(&*stroke.after, &*fs::read(&file).unwrap());
     }
 
     #[test]
@@ -2875,7 +2919,7 @@ mod tests {
             worker
                 .file_action(
                     FileAction::CreateTerrain {
-                        image: "Assets/Hills.png".into(),
+                        image: Some("Assets/Hills.png".into()),
                         settings: TerrainSettings::default(),
                     },
                     snapshot.store.state_identity(),
@@ -2916,6 +2960,92 @@ mod tests {
         assert_eq!(
             rot_assets::Terrain::parse(&fs::read(&file).unwrap()).unwrap(),
             terrain
+        );
+    }
+
+    #[test]
+    fn create_terrain_without_an_image_writes_a_flat_terrain_and_numbers_the_next() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let ctx = Context::default();
+        let worker = ProjectAssets::start(root.to_owned(), &ctx).unwrap();
+        let next = || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(update) = worker.take_update() {
+                    break update.unwrap();
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let mut snapshot = next();
+        let run = |snapshot: &Snapshot, settings| {
+            worker
+                .file_action(
+                    FileAction::CreateTerrain {
+                        image: None,
+                        settings,
+                    },
+                    snapshot.store.state_identity(),
+                )
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+        };
+        // No Assets folder yet: the first terrain makes it.
+        let created = run(&snapshot, TerrainSettings::default());
+        assert!(created.errors.is_empty(), "{:?}", created.errors);
+        snapshot = next();
+        let (id, source) = created.created_terrain.expect("the mesh imported");
+        assert_eq!(source, Path::new("Assets/Terrain.terrain"));
+        let terrain = rot_assets::Terrain::parse(&fs::read(root.join(&source)).unwrap()).unwrap();
+        assert_eq!(
+            terrain,
+            rot_assets::Terrain::flat(
+                NEW_TERRAIN_SIZE,
+                NEW_TERRAIN_HEIGHT,
+                NEW_TERRAIN_SAMPLES,
+                NEW_TERRAIN_SAMPLES
+            )
+            .unwrap()
+        );
+        assert_eq!((terrain.columns, terrain.rows), (129, 129));
+        let mesh = &snapshot.store.mesh_snapshots()[&id];
+        assert_eq!(mesh.vertices.len(), 129 * 129);
+        assert!(mesh
+            .vertices
+            .iter()
+            .all(|vertex| (vertex.position[1] - 2.0).abs() < 1e-3));
+
+        // The next one takes the next free name, and honours its settings.
+        let small = TerrainSettings {
+            size: Some([8.0, 4.0]),
+            height: Some(2.0),
+            columns: Some(3),
+            rows: Some(5),
+        };
+        let second = run(&snapshot, small);
+        assert!(second.errors.is_empty(), "{:?}", second.errors);
+        let (_, source) = second.created_terrain.unwrap();
+        assert_eq!(source, Path::new("Assets/Terrain 2.terrain"));
+        let terrain = rot_assets::Terrain::parse(&fs::read(root.join(&source)).unwrap()).unwrap();
+        assert_eq!(
+            (terrain.size, terrain.height, terrain.columns, terrain.rows),
+            ([8.0, 4.0], 2.0, 3, 5)
+        );
+        assert_eq!(
+            fs::read(root.join("Assets/Terrain.terrain")).unwrap(),
+            rot_assets::Terrain::flat(
+                NEW_TERRAIN_SIZE,
+                NEW_TERRAIN_HEIGHT,
+                NEW_TERRAIN_SAMPLES,
+                NEW_TERRAIN_SAMPLES
+            )
+            .unwrap()
+            .to_bytes()
+            .unwrap(),
+            "the first file is untouched"
         );
     }
 

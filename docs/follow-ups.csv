@@ -81,7 +81,7 @@ Timeline and cinematics,left out,"Curves, multi-select, Animator state previews,
 "Terrain, foliage, water",flaw,"Lift acts at the centre of mass, so a floating body tumbles and never rights itself",P5B-97,package,open
 "Terrain, foliage, water",flaw,Raising Buoyancy from 0 during Play needs a physics rebuild,P5B-97,small,open
 "Terrain, foliage, water",left out,"Large worlds: a grid above 257 × 257 with chunks and level of detail (LOD alone buys little at 131,072 triangles)",,package,open
-"Terrain, foliage, water",left out,"Sculpt stamps on Edit → Undo, per-layer normal maps, new empty terrains, a height field collider",,package,open
+"Terrain, foliage, water",left out,Per-layer normal maps and a height field collider,,package,open
 "Terrain, foliage, water",not verified,Shift-click and the menu-bar Terrain from Selected Image in a focused window,,user,open
 "Terrain, foliage, water",not verified,Painted layers in a standalone build,P5B-66,small,open
 "Terrain, foliage, water",not verified,Sculpt and paint drags were injected events only,P5B-83,user,open
@@ -135,3 +135,6 @@ Cameras,flaw,"`bench_chase_camera_1000_static_colliders` is about 8% slower (154
 Cameras,flaw,Mouse look speed depends on the fixed tick rate (axis value × Look Speed × tick),P5B-102,small,open
 Cameras,flaw,"A missing or Button look action is caught at Play start, not by scene validation or MCP edits",P5B-102,small,open
 Cameras,not verified,The Yaw Action picker's list was not opened; follow camera look not run in a built player or by a real AI client,P5B-102,small,open
+"Terrain, foliage, water",flaw,"Undo history has no cap and a terrain stroke entry holds the file twice (about 0.9 MB at 257 × 257 with layers, computed not measured)",P5B-103,small,open
+"Terrain, foliage, water",not verified,"A scene with a created terrain saved, closed and reopened; terrain undo with a real AI client",P5B-103,small,open
+"Terrain, foliage, water",left out,"Resizing or resampling a terrain, and terrain settings in the Inspector",P5B-103,package,open
