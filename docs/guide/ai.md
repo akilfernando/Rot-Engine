@@ -129,6 +129,17 @@ colour image imported as `base_color_srgb`. `material_inspect` lists the
 ones the shader calls in `shader_textures_used`. A material cannot have
 both `shader_textures` and `terrain_layers`.
 
+To build the same effect without WGSL, send a `material_graph` instead of
+`surface_shader`; `rot_tools` **describe** of `scene_material_set` lists
+every node kind. A `sample_texture` node reads `shader_textures` slot
+`"a"` or `"b"`. Its `channel` `"color"` outputs a Color and `"r"`, `"g"`,
+`"b"` or `"a"` a Float. Connect Float nodes to its optional `u` and `v`
+inputs, for example `uv_v` or a scrolled `uv_u`; an unconnected one uses
+the mesh UV. Set the slot's texture with `shader_textures` in the same
+call. `material_inspect` returns the graph with each node's slot and
+channel, and `shader_textures_used` lists the slots the connected graph
+samples.
+
 ## Debug a script with an AI app
 
 Ask the connected app to set a breakpoint in a project Lua asset, start
