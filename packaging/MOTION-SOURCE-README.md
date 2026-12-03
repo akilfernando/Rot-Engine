@@ -19,8 +19,15 @@ their tests after fetching the locked dependencies.
 
 ```sh
 cargo check --locked --offline --workspace --all-targets
-cargo test --locked --offline --workspace
+cargo test --locked --offline --workspace --no-run
+cargo test --locked --offline --workspace --no-fail-fast
 ```
+
+Every test target compiles. Fourteen tests read whole example projects or
+generated documentation from the Rot Engine checkout at run time (visual
+script samples, Harbor Bell, navigation and platformer content, Rot Yard and
+Belt Crossing scenes); those projects are not part of this kit, so those
+tests fail here with "No such file or directory".
 
 Edit the example's owned scene/source or application presentation, then rebuild.
 The generic mode consumes Scene5/Lua through the shared kit. Sources/properties
@@ -35,6 +42,6 @@ CFLAGS="-ffile-prefix-map=$PWD=/rot-source -ffile-prefix-map=$HOME=/rot-build" R
 python3 scripts/package_app.py --app motion-lab --output /tmp/my-motion-lab.tar.gz
 ```
 
-Choose a fresh output. The binary package includes the owned scene and Rhai
-resource, active dependency notices and ELF requirements. It is a local Linux
+Choose a fresh output. The binary package includes the owned scene
+`generic.scene.json`, active dependency notices and ELF requirements. It is a local Linux
 x86_64 development artifact; no broad platform/ABI support is promised. Use `rot-motion-lab --help` for options and review the included licenses.

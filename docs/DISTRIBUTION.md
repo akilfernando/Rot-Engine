@@ -29,7 +29,7 @@ cargo test --locked --offline --workspace --no-run
 cargo run --locked --offline -p rot-motion-lab -- --generic-demo
 ```
 
-The headless demo prints JSON for ten 100 ms ticks and opens no window; the
+The headless demo prints JSON for ten fixed ticks and opens no window; the
 last command opens the native viewer. Choose a new directory outside the
 checkout (the checkout's ignored `target/` directory is also accepted, for
 checks); an existing destination is never overwritten. Edit
@@ -53,11 +53,16 @@ Tony McMapface LUT with its MIT licence, Kenney CC0 platformer assets with
 their credits README, and `docs/LUA-API.md`). `scripts/new_app.py` lists each
 one in `TEST_INPUTS` and copies them at their original relative paths. The
 export refuses to publish a kit in which any compile-time include or
-`#[path]` module does not resolve inside the kit. Some tests also read
-example projects at run time (for example the Rot Yard gallery, the
-platformer project and Harbor Bell); those are not exported, so
-`cargo test` in a kit can report failures for them even though every test
-target compiles.
+`#[path]` module does not resolve inside the kit. Fourteen tests read
+whole example projects or generated docs at run time and are not
+self-contained in a kit: three `rot-assets` visual-script tests
+(`examples/content/visual-script`, `docs/VISUAL-SCRIPT.md`), five
+`rot-assets` `music_composer` tests (Harbor Bell), two `rot-behavior`
+`nav_preview` tests and `canopy_animation` (content and platformer
+projects), and three `rot-render` tests (Rot Yard gallery, Belt Crossing,
+SDR fixtures). Those projects are not exported, so `cargo test` in a kit
+reports those 14 failures while every test target compiles and the rest
+pass (checked 2026-12-03).
 
 The export uses explicit file lists and source extensions; it does not copy
 repository history, editor/MCP/player crates, `.env`, build output, authored
@@ -171,8 +176,14 @@ and checked-in supplements; this does not resolve all other-platform gaps.
 
 [`packaging/license-sources.json`](../packaging/license-sources.json) records
 upstream URLs, versions, access date2026-11-04 and SHA-256 for preserved files
-under `packaging/licenses/`. Supplemental coverage: AccessKit0.25.2 and its
-Linux common/consumer/unix/winit versions, egui family0.37.0, profiling1.0.18,
+under `packaging/licenses/`. On 2026-12-03 the Motion Lab binary packager
+still refuses two selected dependencies with no readable licence text in
+the published crate or a checked supplement: gilrs-core 0.6.8 and
+rapier3d-f64 0.36.1. Their texts must be retrieved from the recorded
+upstream commits before Motion Lab can be packaged.
+Supplemental coverage: AccessKit0.25.2 and its
+Linux common/consumer/unix/winit versions, egui family0.37.0, profiling and
+profiling-procmacros1.0.18 (same upstream commit),
 and spirv0.4.0+sdk-1.4.341.0. Sources use the package's published VCS commit
 when available. The egui-family published commit7c0b404 could not be retrieved;
 those texts use the exact upstream0.37.0 release tag, peeled commit841a328.
