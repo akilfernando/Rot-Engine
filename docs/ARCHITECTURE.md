@@ -112,7 +112,13 @@ The editor's Play and the shipped player run the same runtime.
   objects. `rot-behavior/src/net_value.rs` is `host.net.set_value` and
   `value`; values live in `NetState` and the host driver keeps the
   session's table, who controls each object, and replays the values
-  after the spawns. The driver's `PROTOCOL` (4) changes with any frame.
+  after the spawns. The driver's `PROTOCOL` (5) changes with any frame.
+  A Dynamic body with Net Sync that another game controls is driven:
+  `NetSyncRuntime::drive_bodies` switches its Rapier body to kinematic
+  position-based in place before the physics step
+  (`rot-behavior/src/physics_net.rs`), it follows the staged pose and is
+  not written back; `Sync` carries the controller's velocities, which a
+  body keeps when control arrives.
   `rot-app/src/net_discovery.rs` finds games on the local network: UDP on
   port 47,777, a 32-byte request to the IPv4 broadcast address and
   `127.0.0.1`, and an answer of at most 78 bytes from an announcing host.
