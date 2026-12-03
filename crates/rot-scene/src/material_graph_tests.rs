@@ -477,3 +477,272 @@ fn material_graph_sampling_material_round_trips_and_refuses_terrain_layers() {
     saved["material"]["terrain_layers"] = json!(["grass"]);
     assert!(MaterialSource::read_json(&serde_json::to_vec(&saved).unwrap()).is_err());
 }
+
+/// `stripes()` with the band also driving emission, roughness, metallic
+/// and opacity through their own nodes.
+fn all_outputs() -> MaterialGraph {
+    let mut graph = stripes();
+    graph.nodes.extend([
+        node(
+            "glow",
+            MaterialNodeKind::Color {
+                value: [2.0, 1.0, 0.0],
+            },
+        ),
+        node(
+            "glow-band",
+            MaterialNodeKind::Mix {
+                a: Some("dark".into()),
+                b: Some("glow".into()),
+                weight: Some("band".into()),
+            },
+        ),
+        node(
+            "wet",
+            MaterialNodeKind::Multiply {
+                a: Some("band".into()),
+                b: Some("threshold".into()),
+            },
+        ),
+        node(
+            "fade",
+            MaterialNodeKind::Float {
+                value: 0.25,
+                parameter: Some("fade".into()),
+            },
+        ),
+    ]);
+    let out = graph
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == "out")
+        .unwrap();
+    out.kind = MaterialNodeKind::Output {
+        color: Some("paint".into()),
+        emission: Some("glow-band".into()),
+        roughness: Some("wet".into()),
+        metallic: Some("band".into()),
+        opacity: Some("fade".into()),
+    };
+    graph
+}
+
+fn function<'a>(source: &'a str, name: &str) -> &'a str {
+    let start = source
+        .find(&format!("fn {name}("))
+        .unwrap_or_else(|| panic!("no {name} in {source}"));
+    let end = source[start..].find("\n}\n").unwrap() + start + 3;
+    &source[start..end]
+}
+
+const OPTIONAL_OUTPUTS: [MaterialPort; 4] = [
+    MaterialPort::Emission,
+    MaterialPort::Roughness,
+    MaterialPort::Metallic,
+    MaterialPort::Opacity,
+];
+
+#[test]
+fn material_graph_outputs_emit_one_function_each_with_their_own_nodes() {
+    let colour_only = stripes().emit_wgsl().unwrap();
+    assert_eq!(colour_only.matches("fn ").count(), 1);
+    let source = all_outputs().emit_wgsl().unwrap();
+    // Base Color comes first, unchanged, so its parameter lanes stay put.
+    assert!(source.starts_with(
+        "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, fade: f32, speed: f32) -> vec3<f32> {\n"
+    ));
+    for (name, kind) in [
+        ("emission", "vec3<f32>"),
+        ("roughness", "f32"),
+        ("metallic", "f32"),
+        ("alpha", "f32"),
+    ] {
+        let body = function(&source, name);
+        assert!(
+            body.starts_with(&format!(
+                "fn {name}(base: {kind}, uv: vec2<f32>, world: vec3<f32>, time: f32, fade: f32, speed: f32) -> {kind} {{\n"
+            )),
+            "{body}"
+        );
+    }
+    // The band's nodes are shared: each function that needs them has them.
+    for name in ["surface", "emission", "roughness", "metallic"] {
+        assert!(function(&source, name).contains("= fract("), "{name}");
+        assert!(function(&source, name).contains("= step("), "{name}");
+    }
+    // Opacity reads only its parameter; Metallic does not mix colours.
+    assert_eq!(
+        function(&source, "alpha"),
+        "fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>, time: f32, fade: f32, speed: f32) -> f32 {\n    let graph_node_0: f32 = fade;\n    let graph_node_1: f32 = graph_node_0;\n    return graph_node_1;\n}\n"
+    );
+    assert!(!function(&source, "metallic").contains("mix("));
+    assert!(function(&source, "emission").contains("vec3<f32>(2.0, 1.0, 0.0)"));
+    assert!(!function(&source, "emission").contains("1.0, 0.55, 0.02"));
+
+    // Each output alone emits Base Color and that one function.
+    for port in OPTIONAL_OUTPUTS {
+        let mut graph = all_outputs();
+        let out = graph
+            .nodes
+            .iter_mut()
+            .find(|node| node.id == "out")
+            .unwrap();
+        let keep = out.kind.input(port).map(str::to_owned);
+        for other in OPTIONAL_OUTPUTS {
+            assert!(out.kind.set_input(other, None));
+        }
+        assert!(out.kind.set_input(port, keep));
+        let alone = graph.emit_wgsl().unwrap();
+        assert_eq!(alone.matches("\nfn ").count(), 1, "{alone}");
+        assert!(alone.starts_with("fn surface("));
+        let name = OUTPUT_FUNCTIONS
+            .iter()
+            .find(|(known, _)| *known == port)
+            .unwrap()
+            .1;
+        assert!(alone.contains(&format!("fn {name}(")), "{alone}");
+        OpaqueMaterial::default().set_material_graph(graph).unwrap();
+    }
+    let mut material = OpaqueMaterial::default();
+    material.set_material_graph(all_outputs()).unwrap();
+    assert_eq!(material.shader_parameters["fade"], [0.25, 0.0, 0.0, 0.0]);
+    assert_eq!(
+        material
+            .material_graph
+            .as_ref()
+            .unwrap()
+            .scalar_parameters()
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>(),
+        ["fade", "speed"]
+    );
+}
+
+#[test]
+fn material_graph_outputs_check_types_names_and_the_code_budget() {
+    // A colour cannot drive a Float output, and the error names the input.
+    let mut graph = stripes();
+    let out = graph.nodes.last_mut().unwrap();
+    assert!(out
+        .kind
+        .set_input(MaterialPort::Roughness, Some("dark".into())));
+    let error = graph.emit_wgsl().unwrap_err();
+    assert_eq!(error.node.as_deref(), Some("out"));
+    assert_eq!(error.port, Some(MaterialPort::Roughness));
+    assert!(error.message.contains("needs a Float"), "{error}");
+    assert!(error.to_string().contains("Roughness"), "{error}");
+    let mut graph = stripes();
+    let out = graph.nodes.last_mut().unwrap();
+    assert!(out
+        .kind
+        .set_input(MaterialPort::Emission, Some("band".into())));
+    assert_eq!(
+        graph.emit_wgsl().unwrap_err().port,
+        Some(MaterialPort::Emission)
+    );
+    // Base Color stays required.
+    let mut graph = all_outputs();
+    let out = graph
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == "out")
+        .unwrap();
+    assert!(out.kind.set_input(MaterialPort::Color, None));
+    let error = graph.emit_wgsl().unwrap_err();
+    assert_eq!(error.port, Some(MaterialPort::Color));
+    assert!(error.message.contains("Connect a Color"), "{error}");
+    let mut graph = stripes();
+    graph.nodes.push(node(
+        "second",
+        MaterialNodeKind::Output {
+            color: None,
+            emission: None,
+            roughness: None,
+            metallic: None,
+            opacity: None,
+        },
+    ));
+    assert!(graph
+        .emit_wgsl()
+        .unwrap_err()
+        .message
+        .contains("just one Output"));
+
+    // The material function names cannot name a parameter.
+    for reserved in [
+        "surface",
+        "emission",
+        "roughness",
+        "metallic",
+        "alpha",
+        "normal",
+    ] {
+        let mut graph = stripes();
+        graph.nodes[3].kind = MaterialNodeKind::Float {
+            value: 1.0,
+            parameter: Some(reserved.into()),
+        };
+        assert!(graph.emit_wgsl().is_err(), "{reserved}");
+    }
+
+    // A chain that fits once exceeds the budget when two outputs share it.
+    let mut graph = MaterialGraph::default();
+    graph.nodes.push(node(
+        "weight",
+        MaterialNodeKind::Float {
+            value: 0.5,
+            parameter: None,
+        },
+    ));
+    let mut previous = "base".to_owned();
+    for i in 0..60 {
+        let id = format!("mix-{i}");
+        graph.nodes.push(node(
+            &id,
+            MaterialNodeKind::Mix {
+                a: Some("base".into()),
+                b: Some(previous),
+                weight: Some("weight".into()),
+            },
+        ));
+        previous = id;
+    }
+    assert!(graph.nodes[1]
+        .kind
+        .set_input(MaterialPort::Color, Some(previous.clone())));
+    assert!(graph.emit_wgsl().unwrap().len() < MAX_SURFACE_SHADER_BYTES);
+    assert!(graph.nodes[1]
+        .kind
+        .set_input(MaterialPort::Emission, Some(previous)));
+    assert!(graph.emit_wgsl().unwrap_err().message.contains("8 KiB"));
+}
+
+#[test]
+fn material_graph_outputs_round_trip_and_old_graphs_resave_unchanged() {
+    // A graph saved before the new inputs existed writes the same bytes.
+    let bytes = br#"{"nodes":[{"id":"base","position":[0.0,0.0],"kind":{"type":"base_color"}},{"id":"output","position":[250.0,0.0],"kind":{"type":"output","color":"base"}}]}"#;
+    let graph: MaterialGraph = serde_json::from_slice(bytes).unwrap();
+    assert_eq!(graph, MaterialGraph::default());
+    assert_eq!(serde_json::to_vec(&graph).unwrap(), bytes);
+    let saved = serde_json::to_vec(&stripes()).unwrap();
+    assert!(!String::from_utf8_lossy(&saved).contains("emission"));
+
+    let mut material = OpaqueMaterial::default();
+    material.set_material_graph(all_outputs()).unwrap();
+    let asset = MaterialSource::new(material.clone()).unwrap();
+    let bytes = asset.write_json().unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let out = saved["material"]["material_graph"]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["id"] == "out")
+        .unwrap();
+    assert_eq!(
+        out["kind"],
+        json!({"type":"output","color":"paint","emission":"glow-band","roughness":"wet","metallic":"band","opacity":"fade"})
+    );
+    let reopened = MaterialSource::read_json(&bytes).unwrap();
+    assert_eq!(reopened.material(), &material);
+    assert_eq!(reopened.write_json().unwrap(), bytes);
+}

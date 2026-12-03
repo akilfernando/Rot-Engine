@@ -1246,7 +1246,9 @@ impl ComponentWorkspace {
     ) {
         let modal = egui::Modal::new(egui::Id::unique("component_material_graph"))
             .frame(editor_theme::dialog_frame(ctx))
-            .show(ctx, |ui| graph.show(ui));
+            .show(ctx, |ui| {
+                graph.show(ui, draft.value.alpha_mode == rot_scene::AlphaMode::Blend)
+            });
         let escape = modal.is_top_modal
             && !modal.any_popup_open
             && !egui::Popup::is_any_open(ctx)
