@@ -58,6 +58,8 @@ struct MaterialFields {
     #[serde(default)]
     terrain_layers: Vec<String>,
     #[serde(default)]
+    terrain_layer_tiling: Vec<f32>,
+    #[serde(default)]
     shader_textures: Vec<crate::ShaderTexture>,
     #[serde(default = "identity_uv_tiling")]
     uv_tiling: [f32; 2],
@@ -118,6 +120,7 @@ impl MaterialFields {
             emissive_texture: fields.emissive_texture,
             occlusion_texture: fields.occlusion_texture,
             terrain_layers: fields.terrain_layers,
+            terrain_layer_tiling: fields.terrain_layer_tiling,
             shader_textures: fields.shader_textures,
             uv_tiling: fields.uv_tiling,
             uv_offset: fields.uv_offset,
@@ -276,6 +279,7 @@ mod tests {
             emissive_texture: Some("bronze-emissive".into()),
             occlusion_texture: Some("bronze-ao".into()),
             terrain_layers: vec!["grass".into(), "rock".into()],
+            terrain_layer_tiling: vec![1.0, 4.0],
             shader_textures: Vec::new(),
             uv_tiling: [2.0, 3.0],
             uv_offset: [0.25, -0.5],
@@ -349,6 +353,95 @@ mod tests {
         assert!(MaterialSource::read_json(four).is_err());
         let bad_id = br#"{"format":"rot-material","format_version":1,"material":{"tint":[1,1,1],"terrain_layers":[""]}}"#;
         assert!(MaterialSource::read_json(bad_id).is_err());
+    }
+
+    #[test]
+    fn terrain_layer_tiling_round_trips_and_an_old_file_resaves_unchanged() {
+        // A layered file written before per-layer tiling existed.
+        let old = r#"{
+  "format": "rot-material",
+  "format_version": 1,
+  "material": {
+    "name": "Ground",
+    "tint": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "base_color_texture": "grass",
+    "terrain_layers": [
+      "rock",
+      "sand"
+    ],
+    "uv_tiling": [
+      12.0,
+      12.0
+    ],
+    "filter": "linear",
+    "address": "repeat"
+  }
+}
+"#;
+        let read = MaterialSource::read_json(old.as_bytes()).unwrap();
+        assert!(read.material().terrain_layer_tiling.is_empty());
+        assert_eq!(
+            String::from_utf8(read.write_json().unwrap()).unwrap(),
+            old,
+            "the same bytes"
+        );
+        assert_eq!(read.material().terrain_layer_scale(0), 1.0);
+        assert_eq!(read.material().terrain_layer_scale(2), 1.0);
+        // All ones are omitted; any other value round-trips in the file
+        // and in a scene, and a shorter list means 1 for the rest.
+        let ones = OpaqueMaterial {
+            terrain_layer_tiling: vec![1.0, 1.0],
+            ..read.material().clone()
+        };
+        let text =
+            String::from_utf8(MaterialSource::new(ones).unwrap().write_json().unwrap()).unwrap();
+        assert!(!text.contains("terrain_layer_tiling"), "{text}");
+        let coarse = OpaqueMaterial {
+            terrain_layer_tiling: vec![0.25],
+            ..read.material().clone()
+        };
+        assert_eq!(coarse.terrain_layer_scale(0), 1.0);
+        assert_eq!(coarse.terrain_layer_scale(1), 0.25);
+        assert_eq!(coarse.terrain_layer_scale(2), 1.0);
+        let bytes = MaterialSource::new(coarse.clone())
+            .unwrap()
+            .write_json()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("\"terrain_layer_tiling\""));
+        assert_eq!(
+            MaterialSource::read_json(&bytes).unwrap().material(),
+            &coarse
+        );
+        let scene_json = serde_json::to_vec(&coarse).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<OpaqueMaterial>(&scene_json).unwrap(),
+            coarse
+        );
+        // Out of range, non-finite, or more values than layers is refused by name.
+        for (tiling, expected) in [
+            (vec![0.01], "terrain_layer_tiling value"),
+            (vec![65.0], "terrain_layer_tiling value"),
+            (vec![f32::NAN], "terrain_layer_tiling value"),
+            (vec![1.0, 2.0, 3.0], "terrain_layer_tiling has 3 values"),
+        ] {
+            let material = OpaqueMaterial {
+                terrain_layer_tiling: tiling.clone(),
+                ..read.material().clone()
+            };
+            let error = material.validate().unwrap_err().to_string();
+            assert!(error.contains(expected), "{tiling:?}: {error}");
+        }
+        for edge in [0.05, 64.0] {
+            let material = OpaqueMaterial {
+                terrain_layer_tiling: vec![edge, edge],
+                ..read.material().clone()
+            };
+            assert!(material.validate().is_ok(), "{edge}");
+        }
     }
 
     #[test]
