@@ -1512,7 +1512,7 @@ editor_text! {
     TerrainSculptRadius => "Radius",
     TerrainSculptStrength => "Strength",
     TerrainSculptHeight => "Height",
-    TerrainSculptHint => "Drag over the terrain to sculpt. Shift swaps Raise and Lower. Escape cancels. Edit → Undo takes back a stroke.",
+    TerrainSculptHint => "Drag to sculpt. Shift swaps Raise/Lower. Escape cancels. Edit → Undo reverts.",
     TerrainSculptNeedsTerrain => "Select an object that shows a terrain mesh first.",
     SurfaceSnapArmed => "Drag to a surface · Esc to cancel",
     SceneIcons => "Scene Icons",
