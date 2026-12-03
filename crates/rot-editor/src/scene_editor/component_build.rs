@@ -35,8 +35,8 @@ mod project_request;
 use cook::{SceneDependencies, COOKED_SCENE_NAME};
 use host_build::APPLICATION;
 pub(super) use host_build::PLAYER;
-pub(super) use notice::notice_id;
 use notice::BuildStage;
+pub(super) use notice::{notice_id, notice_rect};
 #[cfg(test)]
 pub(crate) use project_request::build_project;
 #[cfg(test)]
@@ -1362,7 +1362,7 @@ impl BuildUi {
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width(ctx.content_rect().width().min(480.0) - 2.0 * SPACE_L);
-                ui.heading(Text::ComponentBuildApplication.plain());
+                ui_kit::dialog_heading(ui, Text::ComponentBuildApplication.plain());
                 let escape = !egui::Popup::is_any_open(ctx)
                     && ui.input_mut(|input| {
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
@@ -1377,12 +1377,11 @@ impl BuildUi {
                     if let Some(error) = self.folder_open_error {
                         ui.colored_label(editor_theme::colors(ui).error, error.plain());
                     }
-                    let button = ui
-                        .with_layout(egui::Layout::top_down(egui::Align::RIGHT), |ui| {
+                    let button =
+                        ui_kit::dialog_footer(ui, &[Text::CloseErrorDetails.plain()], |ui| {
                             editor_theme::primary_button(ui, Text::CloseErrorDetails.plain())
                                 .on_hover_text(Text::BuildCloseShortcut.plain())
-                        })
-                        .inner;
+                        });
                     if std::mem::take(&mut self.focus) {
                         button.request_focus();
                     }
@@ -1575,36 +1574,16 @@ impl BuildUi {
                 {
                     Self::show_failure(ui, failure, &mut self.details_open);
                 }
-                let labels: &[Text] = if archive {
-                    &[Text::ComponentCancel, Text::ComponentBuild]
+                let labels: &[&str] = if archive {
+                    &[Text::ComponentCancel.plain(), Text::ComponentBuild.plain()]
                 } else {
                     &[
-                        Text::ComponentCancel,
-                        Text::ComponentBuildRun,
-                        Text::ComponentBuild,
+                        Text::ComponentCancel.plain(),
+                        Text::ComponentBuildRun.plain(),
+                        Text::ComponentBuild.plain(),
                     ]
                 };
-                let pad = 2.0 * ui.spacing().button_padding.x;
-                let font = egui::TextStyle::Body.resolve(ui.style());
-                let gap = ui.spacing().item_spacing.x;
-                let actions_width = labels
-                    .iter()
-                    .map(|label| {
-                        (ui.painter()
-                            .layout_no_wrap(
-                                label.plain().into(),
-                                font.clone(),
-                                egui::Color32::PLACEHOLDER,
-                            )
-                            .size()
-                            .x
-                            + pad)
-                            .max(MIN_HIT)
-                            + gap
-                    })
-                    .sum::<f32>();
-                ui.horizontal_wrapped(|ui| {
-                    ui.add_space((ui.available_width() - actions_width).max(0.0));
+                ui_kit::dialog_footer(ui, labels, |ui| {
                     close = ui_kit::button(ui, Text::ComponentCancel.plain())
                         .on_hover_text(Text::BuildCancelShortcut.plain())
                         .clicked()

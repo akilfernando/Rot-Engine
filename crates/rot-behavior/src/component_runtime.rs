@@ -3667,6 +3667,8 @@ impl Engine {
                     .as_ref()
                     .expect("physics checked above")
                     .borrow_mut();
+                let water_time = runtime.scene_flow.time() as f32;
+                physics.apply_water(&world_mut.scene, &world_mut.world_matrices, water_time);
                 physics.step(dt);
                 let mut staged_local: Option<Vec<Transform>> = None;
                 let moved = physics.write_back_transforms(
@@ -4999,6 +5001,8 @@ impl Engine {
                     physics.apply_joint_motor_writes(&writes.joint_motors);
                 }
                 if simulate && physics.has_simulation() {
+                    let water_time = runtime.scene_flow.time() as f32;
+                    physics.apply_water(&world_mut.scene, &world_mut.world_matrices, water_time);
                     physics.step(dt);
                     physics.write_back_transforms(
                         &world_mut.hierarchy,
