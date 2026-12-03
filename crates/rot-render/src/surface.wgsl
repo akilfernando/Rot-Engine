@@ -32,8 +32,9 @@ struct Instance {
 @group(1) @binding(7) var terrain_layer1: texture_2d<f32>;
 @group(1) @binding(8) var terrain_layer2: texture_2d<f32>;
 @group(1) @binding(9) var terrain_layer3: texture_2d<f32>;
-// A material shader's named parameters, one per lane in declaration order.
-@group(1) @binding(10) var<uniform> material_parameters: array<vec4<f32>, 4>;
+// A material shader's named parameters, one per lane in declaration order;
+// the fifth vec4 holds terrain layers 1 to 3's tiling multipliers in xyz.
+@group(1) @binding(10) var<uniform> material_parameters: array<vec4<f32>, 5>;
 struct PointLight {
     position_inverse_range_squared: vec4<f32>,
     color_intensity: vec4<f32>,
@@ -516,17 +517,19 @@ fn rot_normal_texture(uv: vec2<f32>) -> vec3<f32> {
     );
 }
 // Blend the base texel with layers 1 to 3 by their painted shares,
-// sampling only the layers this fragment uses.
+// sampling only the layers this fragment uses. Each layer repeats at its
+// own multiple of the material's tiling; scaled gradients keep its mips.
 fn terrain_ground(base: vec3<f32>, w: vec3<f32>, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
+    let s = material_parameters[4].xyz;
     var ground = base * max(1.0 - (w.x + w.y + w.z), 0.0);
     if w.x > 0.0 {
-        ground += textureSampleGrad(terrain_layer1, base_color_sampler, uv, dx, dy).rgb * w.x;
+        ground += textureSampleGrad(terrain_layer1, base_color_sampler, uv * s.x, dx * s.x, dy * s.x).rgb * w.x;
     }
     if w.y > 0.0 {
-        ground += textureSampleGrad(terrain_layer2, base_color_sampler, uv, dx, dy).rgb * w.y;
+        ground += textureSampleGrad(terrain_layer2, base_color_sampler, uv * s.y, dx * s.y, dy * s.y).rgb * w.y;
     }
     if w.z > 0.0 {
-        ground += textureSampleGrad(terrain_layer3, base_color_sampler, uv, dx, dy).rgb * w.z;
+        ground += textureSampleGrad(terrain_layer3, base_color_sampler, uv * s.z, dx * s.z, dy * s.z).rgb * w.z;
     }
     return ground;
 }

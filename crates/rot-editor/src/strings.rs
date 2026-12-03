@@ -1454,6 +1454,7 @@ editor_text! {
     MaterialTerrainLayer1 => "Layer 1",
     MaterialTerrainLayer2 => "Layer 2",
     MaterialTerrainLayer3 => "Layer 3",
+    MaterialTerrainLayerTilingTip => "Multiplies the material's Tiling for this layer. Below 1 it reads larger.",
     TerrainSculptRadius => "Radius",
     TerrainSculptStrength => "Strength",
     TerrainSculptHeight => "Height",

@@ -1,6 +1,7 @@
 //! GPU probe: painted terrain layers blend by vertex colour in Surface HDR,
 //! show their base in Legacy SDR, and draws without the flag still multiply
-//! by vertex colour.
+//! by vertex colour. Each layer repeats at its own tiling multiplier.
+use super::super::material_gpu::LAYER_TILING_WORD;
 use super::super::*;
 
 /// Vertex colour of each strip, left to right: all base, each layer in
@@ -26,6 +27,56 @@ fn solid(rgb: [u8; 3]) -> Arc<rot_assets::Texture> {
             bytes: vec![rgb[0], rgb[1], rgb[2], 255],
         }],
     })
+}
+
+/// A two-texel black and white checker and its one-texel mip, as an
+/// imported texture has.
+fn checker() -> Arc<rot_assets::Texture> {
+    Arc::new(rot_assets::Texture {
+        role: rot_assets::TextureRole::BaseColor,
+        format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
+        width: 2,
+        height: 1,
+        mips: vec![
+            rot_assets::TextureMip {
+                width: 2,
+                height: 1,
+                bytes: vec![0, 0, 0, 255, 255, 255, 255, 255],
+            },
+            rot_assets::TextureMip {
+                width: 1,
+                height: 1,
+                bytes: vec![0, 0, 0, 255],
+            },
+        ],
+    })
+}
+
+/// One quad covering the view, U running 0 to 1 left to right, painted
+/// `rgb` (the shares of layers 1 to 3).
+fn row(rgb: [f32; 3]) -> Arc<rot_assets::Mesh> {
+    let [r, g, b] = rgb.map(|value| (value * f32::from(u16::MAX)).round() as u16);
+    Arc::new(rot_assets::Mesh {
+        vertices: [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
+            .map(|[x, y]| rot_assets::Vertex {
+                position: [x, y, 0.5],
+                normal: [0.0, 0.0, 1.0],
+            })
+            .to_vec(),
+        texcoords: Some(vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]),
+        indices: vec![0, 1, 2, 0, 2, 3],
+        tangents: None,
+        skin_joints: None,
+        skin_weights: None,
+        colors: Some(vec![[r, g, b, u16::MAX]; 4]),
+    })
+}
+
+/// Where the middle row turns from dark to light or back.
+fn colour_changes(row: &[[f32; 3]]) -> usize {
+    row.windows(2)
+        .filter(|pair| (pair[0][0] > 0.5) != (pair[1][0] > 0.5))
+        .count()
 }
 
 /// Five side-by-side quads covering the view, each with one vertex colour.
@@ -62,8 +113,12 @@ fn strips() -> Arc<rot_assets::Mesh> {
 }
 
 fn instance(layered: bool) -> Instance {
+    tiled_instance(layered, [1.0, 1.0, 0.0, 0.0])
+}
+
+fn tiled_instance(layered: bool, uv_transform: [f32; 4]) -> Instance {
     Instance {
-        uv_transform: [1.0, 1.0, 0.0, 0.0],
+        uv_transform,
         emission_color: [0.0; 4],
         pbr_params: [0.0, 1.0, 1.0, 1.0],
         pbr_maps: [0.0, 0.0, 0.0, -1.0],
@@ -99,7 +154,31 @@ fn render_surface(
     r: &Resources,
     key: &BindingKey,
 ) -> Vec<[f32; 3]> {
-    let gpu = &r.meshes["diagnostic"];
+    let row = render_row(device, queue, r, "diagnostic", None, key);
+    let strip = SIDE as usize / STRIPS.len();
+    (0..STRIPS.len())
+        .map(|index| row[index * strip + strip / 2])
+        .collect()
+}
+
+/// Draw a prepared mesh with the Surface HDR pipeline, or with a surface
+/// function's bank, and read linear RGB back along the middle row.
+fn render_row(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    r: &Resources,
+    mesh: &str,
+    surface: Option<&str>,
+    key: &BindingKey,
+) -> Vec<[f32; 3]> {
+    let gpu = &r.meshes[mesh];
+    let bank = match surface {
+        Some(source) => r
+            .surface_banks
+            .get(1, source)
+            .expect("the function compiled"),
+        None => &r.hdr_pipelines[&1],
+    };
     let image = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("terrain layer readback"),
         size: wgpu::Extent3d {
@@ -156,7 +235,7 @@ fn render_surface(
             }),
             ..Default::default()
         });
-        pass.set_pipeline(r.hdr_pipelines[&1].for_mesh(gpu, false, rot_scene::AlphaMode::Opaque));
+        pass.set_pipeline(bank.for_mesh(gpu, false, rot_scene::AlphaMode::Opaque));
         pass.set_bind_group(0, &r.primary().camera_bind, &[]);
         pass.set_bind_group(1, r.materials.bind(key), &[]);
         pass.set_bind_group(2, &r.primary().lighting.bind, &[]);
@@ -196,11 +275,9 @@ fn render_surface(
     recv.recv().unwrap().unwrap();
     let bytes = read.slice(..).get_mapped_range().unwrap().to_vec();
     read.unmap();
-    let strip = SIDE as usize / STRIPS.len();
-    (0..STRIPS.len())
-        .map(|index| {
-            let (x, y) = (index * strip + strip / 2, SIDE as usize / 2);
-            let at = y * row as usize + x * 8;
+    (0..SIDE as usize)
+        .map(|x| {
+            let at = SIDE as usize / 2 * row as usize + x * 8;
             std::array::from_fn(|channel| {
                 half_to_f32(u16::from_le_bytes([
                     bytes[at + channel * 2],
@@ -362,8 +439,108 @@ fn terrain_layers_gpu_probe() {
             && multiplied[3][0] <= 2,
         "legacy unflagged draws multiply by vertex colour: {multiplied:?}"
     );
+    let tiling = per_layer_tiling(&device, &queue, &mut r);
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     let errors = errors.lock().unwrap();
     assert!(errors.is_empty(), "validation errors: {errors:?}");
-    eprintln!("GPU probe: terrain layers blend by vertex colour in Surface HDR, show the base in Legacy SDR, and unflagged draws still multiply by vertex colour");
+    eprintln!("GPU probe: terrain layers blend by vertex colour in Surface HDR, show the base in Legacy SDR, and unflagged draws still multiply by vertex colour; {tiling}");
+}
+
+/// Per-layer tiling: a checker on the base and on layer 1, drawn across the
+/// view at a material Tiling of 4 with an offset that keeps texel edges off
+/// pixel centres. Returns the probe's summary line.
+fn per_layer_tiling(device: &wgpu::Device, queue: &wgpu::Queue, r: &mut Resources) -> String {
+    let checker = checker();
+    let mut material = rot_scene::OpaqueMaterial {
+        base_color_texture: Some("checker".into()),
+        terrain_layers: vec!["checker".into()],
+        ..Default::default()
+    };
+    let key = |material: &rot_scene::OpaqueMaterial| BindingKey {
+        texture: Some("checker".into()),
+        layers: [Some("checker".into()), None, None],
+        surface: material.surface_shader.as_deref().map(str::to_owned),
+        parameters: super::parameters(material),
+        ..Default::default()
+    };
+    let trunk = key(&material);
+    material.terrain_layer_tiling = vec![1.0];
+    let one = key(&material);
+    assert_eq!(one, trunk, "a multiplier of 1 is the trunk's binding");
+    material.terrain_layer_tiling = vec![2.0];
+    let double = key(&material);
+    // Four f32 parameters beside the multiplier, on the same layered material.
+    let source = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, a: f32, b: f32, c: f32, d: f32) -> vec3<f32> { return vec3(a, b, c + d); }";
+    material.surface_shader = Some(source.into());
+    material.shader_parameters = [("a", 0.2), ("b", 0.4), ("c", 0.3), ("d", 0.5)]
+        .map(|(name, value)| (name.to_owned(), [value, 0.0, 0.0, 0.0]))
+        .into();
+    let shaded = key(&material);
+    assert_eq!(
+        shaded.parameters[LAYER_TILING_WORD],
+        2.0_f32.to_bits(),
+        "the multiplier sits after the parameters"
+    );
+    let inputs = MaterialTextureInputs {
+        texture: Some(&checker),
+        layers: [Some(&checker), None, None],
+        ..Default::default()
+    };
+    r.materials.prepare(
+        device,
+        queue,
+        [&trunk, &double, &shaded]
+            .into_iter()
+            .map(|key| (key, inputs)),
+    );
+    for (name, rgb) in [("base", [0.0; 3]), ("layer1", [1.0, 0.0, 0.0])] {
+        assert!(prepare_mesh(device, &mut r.meshes, name, &row(rgb)).is_some());
+    }
+    queue.write_buffer(
+        &r.primary().instances,
+        0,
+        bytemuck::bytes_of(&tiled_instance(true, [4.0, 1.0, 0.1, 0.0])),
+    );
+    let built = |r: &Resources| {
+        let bank = &r.hdr_pipelines[&1];
+        bank.built_variant_count() + bank.painted_variant_count()
+    };
+    let base = render_row(device, queue, r, "base", None, &trunk);
+    let at_one = render_row(device, queue, r, "layer1", None, &trunk);
+    let pipelines = built(r);
+    let at_two = render_row(device, queue, r, "layer1", None, &double);
+    let base_at_two = render_row(device, queue, r, "base", None, &double);
+    assert_eq!(built(r), pipelines, "a new multiplier builds no pipeline");
+    let changes = [&base, &at_one, &at_two, &base_at_two].map(|row| colour_changes(row));
+    // Texel edges at 0.5 steps of U from 0.1 to 4.1: eight changes.
+    assert_eq!(changes[0], 8, "the base at the material's Tiling: {base:?}");
+    assert_eq!(at_one, base, "a multiplier of 1 reads the trunk's pixels");
+    assert_eq!(changes[2], 16, "a multiplier of 2 doubles the changes");
+    assert_eq!(base_at_two, base, "the base keeps the material's Tiling");
+    // The surface function still reads its four parameters.
+    let layout = r.pipeline_layouts[0].clone();
+    r.surface_banks.ensure(
+        device,
+        &layout,
+        (1, false),
+        source,
+        Vec::new(),
+        &eframe::egui::Context::default(),
+    );
+    r.surface_banks.finish_pending();
+    let read = render_row(device, queue, r, "layer1", Some(source), &shaded);
+    assert!(
+        read.iter().all(|rgb| rgb
+            .iter()
+            .zip([0.2, 0.4, 0.8])
+            .all(|(a, e)| (a - e).abs() <= 0.01)),
+        "parameters a, b, c + d beside a multiplier: {:?}",
+        read[SIDE as usize / 2]
+    );
+    format!(
+        "layer tiling 1 and 2 give {} and {} colour changes, {pipelines} pipeline variant(s) throughout, four parameters read {:?}",
+        changes[1],
+        changes[2],
+        read[SIDE as usize / 2]
+    )
 }

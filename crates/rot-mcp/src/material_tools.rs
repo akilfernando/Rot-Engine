@@ -174,7 +174,8 @@ fn shape(tool: &str, field: &str) -> Value {
                 "normal_texture":id_schema(true),
                 "emissive_texture":id_schema(true),
                 "occlusion_texture":id_schema(true),
-                "terrain_layers":{"type":["array","null"],"maxItems":3,"items":id_schema(false),"description":"Up to three Base Color texture IDs a terrain paints over this material's Base Color map (layer 0) with terrain_sculpt mode paint; they share uv_tiling. Omitted keeps them, null or [] clears."},
+                "terrain_layers":{"type":["array","null"],"maxItems":3,"items":id_schema(false),"description":"Up to three Base Color texture IDs a terrain paints over this material's Base Color map (layer 0) with terrain_sculpt mode paint. Omitted keeps them, null or [] clears."},
+                "terrain_layer_tiling":{"type":["array","null"],"maxItems":3,"items":{"type":"number","minimum":0.05,"maximum":64},"description":"Per terrain layer, how many times its texture repeats for each repeat of uv_tiling: entry i is layer i + 1, missing entries are 1; below 1 the texture reads larger. No more entries than terrain_layers. The Base Color layer keeps uv_tiling. Omitted keeps them, null or [] resets to 1."},
                 "shader_textures":{"type":["array","null"],"maxItems":2,"items":{"type":"object","additionalProperties":false,"properties":{"texture":id_schema(true),"linear":{"type":"boolean","description":"true for data (noise, masks, flow): the texture must be imported with texture_role data_linear. false (default) for colour: base_color_srgb."}}},"description":"The surface shader's own textures: the first is read by texture_a(uv), the second by texture_b(uv); a null texture reads white. Not with terrain_layers, which use the same slots. material_inspect lists which ones the shader reads. Omitted keeps them, null or [] clears."},
                 "filter":{"enum":["nearest","linear"]},
                 "address":{"enum":["repeat","clamp"]},
@@ -272,6 +273,7 @@ fn valid_material(value: &Value) -> bool {
             "emissive_texture",
             "occlusion_texture",
             "terrain_layers",
+            "terrain_layer_tiling",
             "shader_textures",
             "emission_color",
             "emission_intensity",
@@ -334,6 +336,17 @@ fn valid_material(value: &Value) -> bool {
             v.is_null()
                 || v.as_array()
                     .is_some_and(|layers| layers.len() <= 3 && layers.iter().all(valid_id))
+        })
+        && material.get("terrain_layer_tiling").is_none_or(|v| {
+            v.is_null()
+                || v.as_array().is_some_and(|scales| {
+                    scales.len() <= rot_scene::MAX_TERRAIN_LAYERS
+                        && scales.iter().all(|scale| {
+                            scale.as_f64().is_some_and(|scale| {
+                                rot_scene::TERRAIN_LAYER_TILING_RANGE.contains(&(scale as f32))
+                            })
+                        })
+                })
         })
         && material.get("shader_textures").is_none_or(|v| {
             v.is_null()
@@ -591,6 +604,28 @@ mod tests {
         assert!(!valid_material(&material(json!("grass"))));
         let schema = shape("scene_material_set", "material");
         assert_eq!(schema["properties"]["terrain_layers"]["maxItems"], json!(3));
+    }
+
+    #[test]
+    fn material_shape_accepts_a_tiling_per_terrain_layer() {
+        let material = |tiling: Value| {
+            json!({"tint":[1.0, 1.0, 1.0], "base_color_texture":"dirt", "filter":"linear",
+                "address":"repeat", "terrain_layers":["grass", "rock"], "terrain_layer_tiling":tiling})
+        };
+        assert!(valid_material(&material(json!([1, 0.25]))));
+        assert!(valid_material(&material(json!([0.05, 64]))));
+        assert!(valid_material(&material(json!([]))));
+        assert!(valid_material(&material(Value::Null)));
+        assert!(!valid_material(&material(json!([0.01]))));
+        assert!(!valid_material(&material(json!([65]))));
+        assert!(!valid_material(&material(json!(["2"]))));
+        assert!(!valid_material(&material(json!([1, 1, 1, 1]))));
+        assert!(!valid_material(&material(json!(2))));
+        let schema = shape("scene_material_set", "material");
+        let field = &schema["properties"]["terrain_layer_tiling"];
+        assert_eq!(field["maxItems"], json!(3));
+        assert_eq!(field["items"]["minimum"], json!(0.05));
+        assert_eq!(field["items"]["maximum"], json!(64));
     }
 
     #[test]
