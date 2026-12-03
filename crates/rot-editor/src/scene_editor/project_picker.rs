@@ -7,10 +7,7 @@ mod templates;
 use templates::Template;
 pub(super) use templates::{add_game_camera, enable_sun_shadow};
 
-/// The project hub, shown at launch and by File → Open Project…. Laid out like
-/// Unity Hub's Projects page: New Project and Open Project at the top right,
-/// a search field, then every known project with its path and when its scene
-/// last changed.
+/// The project hub, shown at launch and by File → Open Project….
 #[derive(Default)]
 pub(super) struct ProjectPicker {
     pub(super) switching: bool,
@@ -69,8 +66,6 @@ impl ProjectPicker {
                     .inner_margin(SPACE_XL),
             )
             .show(ui, |ui| {
-                // Faint mycelium in the corner (Rot style only).
-                crate::ui_kit::motif::background(ui, ui.max_rect().expand(SPACE_XL));
                 let width = ui.available_width().clamp(1.0, HUB_WIDTH);
                 ui.vertical_centered(|ui| {
                     ui.allocate_ui_with_layout(
@@ -78,28 +73,8 @@ impl ProjectPicker {
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
                             ui.set_width(width);
-                            ui.horizontal(|ui| {
-                                ui.set_min_height(CONTROL_HEIGHT);
-                                crate::branding::mark(ui, 28.0);
-                                ui.label(
-                                    egui::RichText::new(Text::RotEngine.plain())
-                                        .font(kit::semibold(TEXT_DIALOG_TITLE)),
-                                );
-                                if self.switching {
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if kit::button(ui, Text::BackToEditor.plain())
-                                                .on_hover_text(Text::BackToEditorEscape.plain())
-                                                .clicked()
-                                            {
-                                                back = true;
-                                            }
-                                        },
-                                    );
-                                }
-                            });
-                            ui.add_space(SPACE_L);
+                            back |= self.header(ui);
+                            ui.add_space(SPACE_XL);
                             if ai_step {
                                 self.ai_step_ui(ui);
                                 ui.add_space(SPACE_L);
@@ -110,7 +85,13 @@ impl ProjectPicker {
                                     egui::RichText::new(Text::Projects.plain())
                                         .font(kit::semibold(TEXT_DIALOG_TITLE)),
                                 );
-                                push_right(ui, &["Open Project…", "New Project…"]);
+                                kit::align_actions_right(
+                                    ui,
+                                    &[
+                                        Text::LabelOpenProject.plain(),
+                                        Text::LabelNewProject.plain(),
+                                    ],
+                                );
                                 if kit::button(ui, Text::LabelOpenProject.plain())
                                     .on_hover_text(Text::OpenProject.plain())
                                     .clicked()
@@ -151,14 +132,7 @@ impl ProjectPicker {
                                 }
                             }
                             if projects.is_empty() {
-                                kit::empty_state(
-                                    ui,
-                                    crate::strings::tr(
-                                        ui.ctx(),
-                                        crate::strings::Text::NoRecentProjects,
-                                    ),
-                                    None,
-                                );
+                                empty_projects(ui, Text::NoRecentProjects);
                                 return;
                             }
                             let needle = self.search.trim().to_lowercase();
@@ -169,15 +143,11 @@ impl ProjectPicker {
                                         || path.to_string_lossy().to_lowercase().contains(&needle)
                                 })
                                 .collect();
-                            column_header(ui);
                             if visible.is_empty() {
-                                kit::empty_state(
-                                    ui,
-                                    crate::strings::tr(ui.ctx(), crate::strings::Text::NoResults),
-                                    None,
-                                );
+                                empty_projects(ui, Text::NoResults);
                                 return;
                             }
+                            column_header(ui);
                             let now = std::time::SystemTime::now();
                             egui::ScrollArea::vertical()
                                 .auto_shrink([false, false])
@@ -241,6 +211,65 @@ impl ProjectPicker {
         }
     }
 
+    fn header(&self, ui: &mut egui::Ui) -> bool {
+        use crate::ui_kit::{self as kit, tokens::*};
+        let palette = kit::colors(ui);
+        egui::Frame::new()
+            .fill(palette.chrome)
+            .stroke(egui::Stroke::new(1.0, palette.divider))
+            .corner_radius(RADIUS_WINDOW)
+            .inner_margin(SPACE_L)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let (rect, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), SPACE_XL * 3.0),
+                    egui::Sense::hover(),
+                );
+                let art_end = if self.switching {
+                    rect.right() - 144.0
+                } else {
+                    rect.right()
+                };
+                // Keep the illustration clear of the title and Back to Editor.
+                let art = egui::Rect::from_min_max(
+                    egui::pos2(
+                        rect.left().max(art_end - 320.0).max(rect.left() + 290.0),
+                        rect.top(),
+                    ),
+                    egui::pos2(art_end, rect.bottom()),
+                );
+                if art.width() >= 80.0 {
+                    kit::motif::hub_threads(ui, art);
+                }
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(rect)
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    |ui| {
+                        if crate::editor_theme::style(ui.ctx()) == crate::editor_theme::Style::Rot {
+                            crate::branding::mark(ui, 56.0);
+                        }
+                        ui.label(
+                            egui::RichText::new(Text::RotEngine.plain()).font(kit::semibold(32.0)),
+                        );
+                        self.switching
+                            && ui
+                                .with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        kit::button(ui, Text::BackToEditor.plain())
+                                            .on_hover_text(Text::BackToEditorEscape.plain())
+                                            .clicked()
+                                    },
+                                )
+                                .inner
+                    },
+                )
+                .inner
+            })
+            .inner
+    }
+
     /// The optional first-launch step after the style chooser.
     fn ai_step_ui(&mut self, ui: &mut egui::Ui) {
         use crate::ui_kit::{self as kit, tokens::*};
@@ -258,7 +287,10 @@ impl ProjectPicker {
                         egui::RichText::new(Text::AiConnection.plain())
                             .font(kit::semibold(TEXT_TITLE)),
                     );
-                    push_right(ui, &["Not Now", "Connect an AI App…"]);
+                    kit::align_actions_right(
+                        ui,
+                        &[Text::NotNow.plain(), Text::ConnectAnAiApp.plain()],
+                    );
                     if kit::button(ui, Text::NotNow.plain())
                         .on_hover_text(Text::ProjectPickerConnectLaterFromThe.plain())
                         .clicked()
@@ -294,31 +326,20 @@ impl SceneEditor {
     }
 }
 
-/// In a horizontal row, skip to where these buttons end flush right, so they
-/// can be added left to right and Tab visits them in reading order.
-fn push_right(ui: &mut egui::Ui, labels: &[&str]) {
-    let padding = 2.0 * ui.spacing().button_padding.x;
-    let gap = ui.spacing().item_spacing.x;
-    let width: f32 = labels
-        .iter()
-        .map(|label| {
-            let text = egui::WidgetText::from(*label)
-                .into_galley(
-                    ui,
-                    Some(egui::TextWrapMode::Extend),
-                    f32::INFINITY,
-                    egui::TextStyle::Button,
-                )
-                .size()
-                .x;
-            (text + padding).max(crate::ui_kit::tokens::MIN_HIT) + gap
-        })
-        .sum::<f32>()
-        - gap;
-    ui.add_space((ui.available_width() - width).max(0.0));
+fn empty_projects(ui: &mut egui::Ui, message: Text) {
+    use crate::ui_kit::{self as kit, tokens::*};
+    let palette = kit::colors(ui);
+    egui::Frame::new()
+        .fill(palette.surface)
+        .stroke(egui::Stroke::new(1.0, palette.divider))
+        .corner_radius(RADIUS_MENU)
+        .inner_margin(SPACE_M)
+        .show(ui, |ui| {
+            ui.set_min_size(egui::vec2(ui.available_width(), SPACE_XL * 5.0));
+            kit::empty_state(ui, crate::strings::tr(ui.ctx(), message), None);
+        });
 }
 
-/// `Name` and `Modified` above the project list, like Unity Hub's columns.
 fn column_header(ui: &mut egui::Ui) {
     use crate::ui_kit::{self as kit, tokens::*};
     let palette = kit::colors(ui);
@@ -328,6 +349,7 @@ fn column_header(ui: &mut egui::Ui) {
     );
     let font = egui::FontId::proportional(TEXT_SMALL);
     let painter = ui.painter();
+    painter.rect_filled(rect, RADIUS_CONTROL, palette.chrome);
     painter.text(
         egui::pos2(rect.left() + SPACE_M, rect.center().y),
         egui::Align2::LEFT_CENTER,
@@ -368,9 +390,15 @@ fn project_row(ui: &mut egui::Ui, scene: &Path, now: std::time::SystemTime) -> e
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.hovered() || response.has_focus() {
-            painter.rect_filled(rect, RADIUS_CONTROL, palette.hover);
-        }
+        painter.rect_filled(
+            rect.shrink2(egui::vec2(0.0, 1.0)),
+            RADIUS_CONTROL,
+            if response.hovered() || response.has_focus() {
+                palette.hover
+            } else {
+                palette.surface
+            },
+        );
         if response.has_focus() {
             painter.rect_stroke(
                 rect.shrink(1.0),
@@ -482,20 +510,20 @@ impl ProjectForm {
                 let screen = ctx.content_rect();
                 let width = (screen.width() - 44.0).clamp(115.0, 480.0);
                 ui.set_width(width);
-                ui.label(
-                    egui::RichText::new(if creating {
+                kit::dialog_heading(
+                    ui,
+                    if creating {
                         Text::NewProject.plain()
                     } else {
                         Text::OpenProject.plain()
-                    })
-                    .font(kit::semibold(TEXT_DIALOG_TITLE)),
+                    },
                 );
-                ui.add_space(SPACE_M);
                 let footer_height = CONTROL_HEIGHT + 2.0 * SPACE_M;
-                let editing = egui::ScrollArea::vertical()
-                    .id_salt("project_form_body")
-                    .max_height((screen.height() - footer_height - 120.0).max(48.0))
-                    .show(ui, |ui| {
+                let editing = kit::dialog_body(
+                    ui,
+                    "project_form_body",
+                    (screen.height() - footer_height - 120.0).max(48.0),
+                    |ui| {
                         let mut editing = false;
                         if creating {
                             self.templates_ui(ui);
@@ -571,13 +599,10 @@ impl ProjectForm {
                             );
                         }
                         editing
-                    })
-                    .inner;
-                ui.add_space(SPACE_M);
-                ui.horizontal(|ui| {
-                    // Bottom right, Cancel then the primary action, in Tab order too.
-                    let primary = if creating { "Create Project" } else { "Open" };
-                    push_right(ui, &["Cancel", primary]);
+                    },
+                );
+                let primary = if creating { "Create Project" } else { "Open" };
+                kit::dialog_footer(ui, &[Text::ComponentCancel.plain(), primary], |ui| {
                     let cancel = kit::button(ui, Text::ComponentCancel.plain()).clicked()
                         || ui
                             .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));

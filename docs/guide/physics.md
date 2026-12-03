@@ -116,8 +116,11 @@ uses `terrain_sculpt` with a `center` in the terrain's own X and Z, or
 
 1. Give the terrain a material. Its **Base Color** map is the ground
    everywhere at first. Under **Terrain Layers** in the material editor,
-   choose up to three more textures, for example dirt and rock. They share
-   the material's **Tiling**.
+   choose up to three more textures, for example dirt and rock. The
+   **Tiling** field beside each one multiplies the material's **Tiling**
+   for that layer: at 0.25 rock repeats a quarter as often, so it reads
+   four times larger than the grass. The Base Color layer keeps the
+   material's Tiling.
 2. In **Tools → Sculpt Terrain**, choose **Paint** and pick a **Layer**,
    named after its texture file. The Base Color texture is the first.
 3. Drag to paint. **Strength** from 0 to 1 is how far one stamp moves the
@@ -128,9 +131,11 @@ The layers blend smoothly in the Scene view, the Game view, Play and a
 built game when the scene uses **Surface HDR**; Legacy SDR shows the Base
 Color map only. The paint is stored in the `.terrain` file, and **Undo
 Stamp** takes back a paint stroke like any other. A connected AI app sets
-layers with `terrain_layers` in `scene_material_set` and paints with
-`terrain_sculpt` mode `paint` and `layer` 0 to 3. The terrain sample has a
-dirt path painted between its two patrol goals.
+layers with `terrain_layers` and their tiling with `terrain_layer_tiling`
+in `scene_material_set`, and paints with `terrain_sculpt` mode `paint`
+and `layer` 0 to 3. The terrain sample has a dirt path painted between its
+two patrol goals, and its rock repeats at a quarter of the ground's
+Tiling.
 
 ## Paint foliage on terrain
 

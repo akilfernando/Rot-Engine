@@ -950,6 +950,12 @@ pub struct CreationManifest {
     pub tick_nanos: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_camera: Option<InitialCamera>,
+    /// A Development Build: the player opens with its pause, step and reset
+    /// controls and the Stats overlay. Omitted when false, so a normal
+    /// build's descriptor is unchanged; a player older than this field
+    /// refuses a development descriptor as an unknown field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub development: bool,
 }
 
 // A present null is invalid, rather than becoming an omitted time unit.
@@ -1874,6 +1880,28 @@ mod tests {
     }
 
     #[test]
+    fn development_flag_is_absent_from_a_normal_descriptor_and_round_trips() {
+        // The exact bytes a normal build wrote before the flag existed.
+        let normal = concat!(
+            r#"{"format":"rot-application","version":5,"title":"Game","scene":"scene.rotscene","#,
+            r#""meshes":{},"texture_roles":{},"tick_nanos":16666667}"#
+        );
+        let manifest: CreationManifest = serde_json::from_str(normal).unwrap();
+        assert!(!manifest.development);
+        assert_eq!(serde_json::to_string(&manifest).unwrap(), normal);
+        let mut development = manifest.clone();
+        development.development = true;
+        let text = serde_json::to_string(&development).unwrap();
+        assert_eq!(
+            text,
+            normal.replace("16666667}", "16666667,\"development\":true}")
+        );
+        let reopened: CreationManifest = serde_json::from_str(&text).unwrap();
+        assert!(reopened.development);
+        reopened.validate().unwrap();
+    }
+
+    #[test]
     fn old_descriptor_defaults_gamepad_settings_and_new_values_are_validated() {
         let legacy = serde_json::json!({
             "format":"rot-application","version":5,"title":"Existing Game",
@@ -2577,6 +2605,7 @@ mod tests {
             tick_millis: None,
             tick_nanos: Some(16_666_667),
             initial_camera: None,
+            development: false,
         };
         std::fs::write(
             directory.path().join(DESCRIPTOR_NAME),

@@ -11,6 +11,7 @@ pub(super) enum Icon {
     Mesh,
     Light,
     Camera,
+    Remove,
 }
 
 impl Icon {
@@ -24,7 +25,7 @@ impl Icon {
     ) -> egui::Response {
         let button = match selected {
             Some(selected) => egui::Button::selectable(selected, "").frame_when_inactive(true),
-            None => egui::Button::new(""),
+            None => egui::Button::new("").frame_when_inactive(!matches!(self, Self::Remove)),
         };
         let response = ui.add_enabled(
             enabled,
@@ -161,6 +162,19 @@ impl Icon {
                 rect(point(-7., -4.), point(2., 4.));
                 painter.add(egui::Shape::line(
                     vec![point(2., -1.), point(7., -4.), point(7., 4.), point(2., 1.)],
+                    stroke,
+                ));
+            }
+            Self::Remove => {
+                line(point(-7., -4.), point(7., -4.));
+                line(point(-2., -7.), point(2., -7.));
+                painter.add(egui::Shape::line(
+                    vec![
+                        point(-5., -4.),
+                        point(-4., 6.),
+                        point(4., 6.),
+                        point(5., -4.),
+                    ],
                     stroke,
                 ));
             }

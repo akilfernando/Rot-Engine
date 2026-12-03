@@ -11,25 +11,28 @@ use std::sync::{
 };
 use std::time::Instant;
 
+use crate::build_size::{size, SizeReport};
+
 const USAGE: &str =
-    "Usage: rot-editor --build PROJECT --out DESTINATION [--format folder|archive] [--json]
+    "Usage: rot-editor --build PROJECT --out DESTINATION [--format folder|archive] [--development] [--json]
 
   --build PROJECT     the project folder to build (its saved scenes and settings)
   --out DESTINATION   the new build folder, or the .tar.gz file for --format archive
   --format FORMAT     folder (default) or archive (Linux only)
+  --development       a Development Build: the game opens with its development controls
   --json              print one JSON object on stdout instead of the text report
 
 Exit codes: 0 built, 1 build failed, 2 bad arguments, 3 project or scene unreadable,
 4 destination exists or cannot be written, 5 player missing, 130 interrupted.
 ";
 const EXIT_USAGE: u8 = 2;
-const LARGEST: usize = 5;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Arguments {
     project: PathBuf,
     out: PathBuf,
     archive: bool,
+    development: bool,
     json: bool,
 }
 
@@ -43,6 +46,7 @@ fn parse(args: &[String]) -> Result<Arguments, String> {
     let mut out = None;
     let mut format = None;
     let mut json = false;
+    let mut development = false;
     let mut args = args.iter();
     while let Some(flag) = args.next() {
         let slot = match flag.as_str() {
@@ -54,6 +58,11 @@ fn parse(args: &[String]) -> Result<Arguments, String> {
                 continue;
             }
             "--json" => return Err("--json is repeated".into()),
+            "--development" if !development => {
+                development = true;
+                continue;
+            }
+            "--development" => return Err("--development is repeated".into()),
             other => return Err(format!("unknown argument: {other}")),
         };
         if slot.is_some() {
@@ -85,6 +94,7 @@ fn parse(args: &[String]) -> Result<Arguments, String> {
         project: PathBuf::from(project),
         out: PathBuf::from(out),
         archive,
+        development,
         json,
     })
 }
@@ -109,10 +119,11 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     }
     let started = Instant::now();
     let built = crate::scene_editor::installed_player().and_then(|player| {
-        crate::scene_editor::build_project(
+        crate::scene_editor::build_project_with(
             &absolute(&arguments.project),
             &absolute(&arguments.out),
             arguments.archive,
+            arguments.development,
             &player,
             &cancel,
             |line| eprintln!("{line}"),
@@ -150,20 +161,19 @@ fn report(
     build: &crate::scene_editor::ProjectBuild,
     seconds: f64,
 ) -> std::io::Result<serde_json::Value> {
-    let mut files = contents(build)?;
-    files.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let bytes: u64 = files.iter().map(|(_, size)| size).sum();
-    let largest = files
+    let sizes = SizeReport::read(&build.path, build.archive)?;
+    let largest = sizes
+        .largest
         .iter()
-        .take(LARGEST)
         .map(|(path, bytes)| json!({"path": path, "bytes": bytes}))
         .collect::<Vec<_>>();
     let mut report = json!({
         "destination": build.path.display().to_string(),
         "format": if build.archive { "archive" } else { "folder" },
+        "development": build.development,
         "scenes": build.scenes,
-        "files": files.len(),
-        "bytes": bytes,
+        "files": sizes.files,
+        "bytes": sizes.bytes,
         "largest": largest,
         "seconds": (seconds * 100.0).round() / 100.0,
     });
@@ -173,62 +183,15 @@ fn report(
     Ok(report)
 }
 
-/// The regular files the build contains, by path inside it.
-fn contents(build: &crate::scene_editor::ProjectBuild) -> std::io::Result<Vec<(String, u64)>> {
-    #[cfg(target_os = "linux")]
-    if build.archive {
-        let file = std::fs::File::open(&build.path)?;
-        let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
-        let mut files = Vec::new();
-        for entry in archive.entries()? {
-            let entry = entry?;
-            if entry.header().entry_type().is_file() {
-                files.push((entry.path()?.display().to_string(), entry.size()));
-            }
-        }
-        return Ok(files);
-    }
-    let mut files = Vec::new();
-    let mut pending = vec![build.path.clone()];
-    while let Some(directory) = pending.pop() {
-        for entry in std::fs::read_dir(&directory)? {
-            let entry = entry?;
-            let metadata = entry.metadata()?;
-            if metadata.is_dir() {
-                pending.push(entry.path());
-            } else if metadata.is_file() {
-                let path = entry.path();
-                let relative = path.strip_prefix(&build.path).unwrap_or(&path);
-                let name = relative
-                    .components()
-                    .map(|part| part.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                files.push((name, metadata.len()));
-            }
-        }
-    }
-    Ok(files)
-}
-
-fn size(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
-    if bytes < 1000 {
-        return format!("{bytes} B");
-    }
-    let mut value = bytes as f64 / 1000.0;
-    let mut unit = 0;
-    while value >= 1000.0 && unit + 1 < UNITS.len() {
-        value /= 1000.0;
-        unit += 1;
-    }
-    format!("{value:.1} {}", UNITS[unit])
-}
-
 fn text(report: &serde_json::Value) -> String {
     let number = |key: &str| report[key].as_u64().unwrap_or_default();
+    let development = if report["development"] == true {
+        " (development)"
+    } else {
+        ""
+    };
     let mut text = format!(
-        "Built {}\n  Format   {}\n  Scenes   {}\n  Files    {} ({})\n",
+        "Built {}\n  Format   {}{development}\n  Scenes   {}\n  Files    {} ({})\n",
         report["destination"].as_str().unwrap_or_default(),
         report["format"].as_str().unwrap_or_default(),
         number("scenes"),
@@ -276,6 +239,7 @@ mod tests {
                 project: "game".into(),
                 out: "dist/game".into(),
                 archive: false,
+                development: false,
                 json: false,
             }
         );
@@ -289,6 +253,30 @@ mod tests {
             let named = parse(&args("--build game --out g.tar.gz --format archive")).unwrap();
             assert_eq!(named.out, PathBuf::from("g.tar.gz"));
         }
+    }
+
+    #[test]
+    fn development_builds_are_asked_for_by_flag_only() {
+        assert!(
+            parse(&args("--build game --out dist/game --development"))
+                .unwrap()
+                .development
+        );
+        assert!(
+            !parse(&args("--build game --out dist/game"))
+                .unwrap()
+                .development
+        );
+        assert_eq!(
+            parse(&args("--build p --out x --development --development")).unwrap_err(),
+            "--development is repeated"
+        );
+        let report = json!({
+            "destination": "/out/game", "format": "folder", "development": true, "scenes": 1,
+            "files": 1, "bytes": 900, "seconds": 0.5,
+            "largest": [{"path": "application", "bytes": 900}],
+        });
+        assert!(text(&report).contains("  Format   folder (development)\n"));
     }
 
     #[test]

@@ -7,6 +7,7 @@ mod behavior_worker;
 mod branding;
 #[cfg(any(unix, windows))]
 mod bridge;
+mod build_size;
 #[cfg(any(target_os = "linux", windows))]
 mod cli_build;
 // Shared wire primitives; each binary uses only its own side.

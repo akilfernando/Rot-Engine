@@ -152,6 +152,7 @@ impl BuildStartup {
 pub(crate) struct ProjectBuild {
     pub(crate) path: PathBuf,
     pub(crate) archive: bool,
+    pub(crate) development: bool,
     pub(crate) scenes: usize,
 }
 
@@ -198,14 +199,37 @@ impl From<BuildFailure> for ProjectBuildError {
     }
 }
 
-/// Build the project folder's saved game to `destination` without a window,
-/// through the same capture, staging and publication as the Build dialog.
-/// When the project names no Startup Scene, the scene built is
-/// `scene.json`, the scene Open Project opens.
+/// A normal (not development) command-line build.
+#[cfg(test)]
 pub(crate) fn build_project(
     project: &Path,
     destination: &Path,
     archive: bool,
+    player: &Path,
+    cancel: &AtomicBool,
+    progress: impl FnMut(&str),
+) -> Result<ProjectBuild, ProjectBuildError> {
+    build_project_with(
+        project,
+        destination,
+        archive,
+        false,
+        player,
+        cancel,
+        progress,
+    )
+}
+
+/// Build the project folder's saved game to `destination` without a window,
+/// through the same capture, staging and publication as the Build dialog.
+/// When the project names no Startup Scene, the scene built is
+/// `scene.json`, the scene Open Project opens. `development` comes from the
+/// command line only: what the Build dialog remembers does not apply here.
+pub(crate) fn build_project_with(
+    project: &Path,
+    destination: &Path,
+    archive: bool,
+    development: bool,
     player: &Path,
     cancel: &AtomicBool,
     mut progress: impl FnMut(&str),
@@ -237,7 +261,8 @@ pub(crate) fn build_project(
     for issue in issues {
         progress(&format!("warning: {issue}"));
     }
-    let request = startup.capture_request(session, Some(&assets))?;
+    let mut request = startup.capture_request(session, Some(&assets))?;
+    request.development = development;
     let scenes = match &request.catalog {
         Some((catalog, _)) => catalog.scenes.len(),
         None => 1 + usize::from(request.transition.is_some()),
@@ -273,6 +298,7 @@ pub(crate) fn build_project(
     Ok(ProjectBuild {
         path,
         archive: format.is_archive(),
+        development,
         scenes,
     })
 }

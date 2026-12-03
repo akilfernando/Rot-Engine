@@ -194,14 +194,17 @@ losing progress. See the [Lua save API](../LUA-API.md#save-data).
    **Save and Continue** or **Cancel**. **Build and Run** uses the same prompt.
 3. In **Build Application**, choose **Folder** if the **Output Format**
    control is shown. Use a new **Build Folder** path in a folder you can
-   write to.
+   write to. Tick **Development Build** to look into a problem that only
+   shows in the built game (see below).
 4. Click **Build** to package the game. A card in the bottom-right corner
    shows the current step and the seconds so far; **Cancel Build** stops
    it. When it ends the card says **Build finished in N s**, shows where
-   the build went and offers **Open Build Folder** (**Show Archive** for an
-   archive). The Console keeps the same line with the path. Close the card
-   with its **×** button. Keep the whole folder together. Start it with
-   `application.exe` on Windows or `application` on Linux.
+   the build went, how many files it has and their total size, lists the
+   five largest files and offers **Open Build Folder** (**Show Archive**
+   for an archive). A development build is marked **Development Build**
+   on the card. The Console keeps the same line with the path. Close the
+   card with its **×** button. Keep the whole folder together. Start it
+   with `application.exe` on Windows or `application` on Linux.
 5. To package and immediately launch it, use **File → Build and Run** and
    a new output folder. It has no default shortcut; assign one under
    **Help → Keyboard Shortcuts**. Windows builds use the Windows editor
@@ -213,10 +216,24 @@ the native window. On Wayland, the desktop shell chooses the window icon
 from its application launcher. The game's display name and product version
 can change without affecting its save folder.
 
-The exported game opens with its authored view across the window. Run
-`./application --development` on Linux or `application.exe --development`
-on Windows to show the development toolbar, Step, Reset and input
-diagnostics. **F11** toggles borderless fullscreen in either mode. If
+Build remembers the **Output Format** and **Development Build** for the
+project in `.rot-project.json` when you click **Build**; **Cancel** keeps
+the previous choice. The destination is not remembered.
+
+The exported game opens with its authored view across the window.
+
+A **Development Build** opens with the development toolbar instead: **Run**
+or **Pause** (Space), **Step**, **Reset**, the tick count, **Stats** for
+frame time, draw calls and triangles over the game view (on at start),
+input diagnostics, and " (Development)" after the window title. Start it
+from a terminal to read its script messages: `host.log` lines go to
+standard output and `host.warn` lines to standard error. The files are the same as
+a normal build's except `app.json`, so you can switch an existing normal
+build into development mode with `./application --development` on Linux
+or `application.exe --development` on Windows. A player from an older Rot
+release refuses a development build's `app.json` with "unknown field
+`development`"; build it again with the current editor. **F11** toggles
+borderless fullscreen in either mode. If
 Escape releases gameplay controls, click the game to resume input.
 Your game's authored Escape menu can also manage focus and cursor capture.
 **Quality** sets the ceiling for scene anti-aliasing. Low uses one sample,
@@ -247,6 +264,7 @@ with `--build`. It opens no window and needs no display or graphics device:
 rot-editor --build ~/Games/Canopy --out ~/Releases/canopy-1.2
 rot-editor --build ~/Games/Canopy --out ~/Releases/canopy-1.2 --format archive
 rot-editor --build ~/Games/Canopy --out ~/Releases/canopy-1.2 --json
+rot-editor --build ~/Games/Canopy --out ~/Releases/canopy-dev --development
 ```
 
 It builds the project's saved scenes with its saved **Scenes in Build**,
@@ -257,10 +275,12 @@ the editor first: unsaved changes are not included.
 
 - `--format` is `folder` (the default) or `archive`, a `.tar.gz` on Linux.
   An archive path gets `.tar.gz` added when it lacks it.
+- `--development` makes a Development Build. Without it the command builds
+  a normal game, whatever the Build dialog remembers for the project.
 - The destination must be new and outside the project's `Assets` folder.
 - When the build ends, it prints the destination, the format, the number of
   scenes and files, their total size, the five largest files and the time
-  taken. `--json` prints the same as one JSON object and nothing else on
+  taken; a development build says `(development)` after the format. `--json` prints the same as one JSON object and nothing else on
   standard output. Progress and warnings go to standard error.
 - Ctrl+C stops the build. Like **Cancel Build**, it leaves no destination.
 - The player is the `rot-player` beside `rot-editor`, as for **Build**.

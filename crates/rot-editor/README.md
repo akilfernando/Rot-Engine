@@ -29,8 +29,10 @@ To animate a hinge, select the Group in Objects, then choose **Behavior → Add 
 
 Panels are docked tabs. **Window ▸ Layouts** (and the toolbar's Layout menu)
 offers **Default** and **Side by Side**; each keeps its own arrangement, and
-both are saved to `layout.json` beside the editor preferences. Narrowing the
-window below about 1100 px switches to Side by Side, widening switches back;
+both are saved to `layout.json` beside the editor preferences. In **Default**,
+Assets and Console sit beneath the views, with Hierarchy and Inspector
+alongside. **Reset Layout** restores the current layout's factory arrangement.
+Narrowing the window below about 1100 px switches to Side by Side, widening switches back;
 a manual choice holds until the next crossing. `ROT_WORKSPACE=ai` starts in
 Side by Side and skips the project picker. Close a panel with its ×; bring
 it back from Window. F6 and Shift+F6 move between panels.
@@ -788,8 +790,8 @@ tolerance; numeric state also supports a range. Checks are capped at 120 frames,
 eight assertions and 64 KiB. They exercise production fixed-step playback, not
 rendering quality or general gameplay correctness.
 
-Choose **Capture current identity**, review the expected values, then **Save
-check**. Capturing changes scene/source/resource/input-map identity only; it never
+Choose **Capture Saved Scene**, review the expected values, then **Save
+Check**. Capturing changes scene/source/resource/input-map identity only; it never
 accepts current runtime output as an expectation. **Reopen check** loads the saved
 `.play-check.json` beside the scene (for example `beacon.play-check.json` for
 `beacon.json`). Existing files must be reopened before replacement; external
@@ -810,12 +812,11 @@ expected/actual values and the completed tick. Preparation/file errors remain
 visible separately. A check does not automatically retarget after source edits:
 repair, save the scene, explicitly capture its identity and review/save the check.
 
-Tab traverses the form and buttons, Enter activates a focused button or commits a
-numeric field, and Escape closes the dialog while retaining its form. Input frames
-and expectations are typed controls; no expressions or Lua evaluation are entered
-in this dialog. Closing does not cancel an already running check; use its explicit
-Cancel control. The worker requests a repaint at completion, with no UI-thread
-file reads, resource hashing or runtime execution.
+Expand a frame to edit its inputs. Each frame header can add an action or remove
+the frame. Tab traverses the form and buttons, Enter activates a focused button
+or commits a numeric field, and Escape closes the dialog while retaining its
+form. Use **Cancel Operation** to stop an active check. The worker requests a
+repaint at completion.
 
 Native bridge operations share that host: `play_check_start` requires
 `expected_session_token`, `expected_revision` and `expected_asset_revision`
