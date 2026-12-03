@@ -64,6 +64,7 @@ pub(super) fn imported_material(name: &str, source: &rot_assets::ModelMaterial) 
         emissive_texture: source.emissive_texture.clone(),
         occlusion_texture: source.occlusion_texture.clone(),
         terrain_layers: Vec::new(),
+        terrain_layer_tiling: Vec::new(),
         shader_textures: Vec::new(),
         filter,
         address,

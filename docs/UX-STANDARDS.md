@@ -13,9 +13,9 @@ part of the appeal and can be switched off.
 
 ## 1. Principles
 
-1. **Familiar first.** Use the name, place, shortcut and behavior that Unity
-   and Unreal share. Where they differ, follow Unity and offer Unreal's as an
-   option only if it is cheap. Never invent a new pattern for a solved problem.
+1. **Familiar workflows.** Use established editor names, shortcuts and
+   behaviors. Give Rot its own visual hierarchy through surface, spacing,
+   typography and clear action states.
 2. **Content over chrome.** The viewport and the creator's data get the
    pixels. Every permanent control must earn its place.
 3. **One obvious place.** Each action lives where the reference engines put
@@ -56,7 +56,8 @@ binding, owner, lease, locator, enrollment.
 
 ## 3. Window anatomy
 
-One default layout, modeled on Unity's default and Unreal's level editor.
+The default workspace keeps the Scene and Game views in the center, with
+Assets and Console beneath them and full-height panels to either side.
 
 ```
 ┌─ File  Edit  Assets  Object  Component  Window  Help ──────── project · scene* ─┐
@@ -64,8 +65,8 @@ One default layout, modeled on Unity's default and Unreal's level editor.
 ├────────────┬──────────────────────────────────────────────┬────────────────────┤
 │ Hierarchy  │ Scene │ Game                                 │ Inspector          │
 │            │  (viewport; view options overlaid inside it) │                    │
-├────────────┴──────────────────────────────────────────────┴────────────────────┤
-│ Assets │ Console                                                               │
+│            ├──────────────────────────────────────────────┤                    │
+│            │ Assets │ Console                             │                    │
 ├─ status message                                   progress · warnings · errors ─┤
 ```
 
@@ -86,10 +87,6 @@ One default layout, modeled on Unity's default and Unreal's level editor.
   Hierarchy and Inspector share one tabbed dock and the toolbar overflows into
   a `»` menu. Minimum window size is 960×600.
 
-Today's main violations, for orientation: three toolbar rows; Hierarchy and
-Inspector painted over the viewport instead of docked; no Console; preferences
-under File; Reset required before Play; paragraphs of helper text in panels.
-
 ## 4. Sizes and spacing
 
 Use tokens from the UI kit, never raw numbers in panel code.
@@ -108,6 +105,7 @@ Use tokens from the UI kit, never raw numbers in panel code.
 | Body text | 13 px | Labels, values |
 | Small text | 12 px | Secondary detail, status bar |
 | Panel title | 13 px semibold | Tab labels, section headers |
+| Modal title | 20 px semibold | Dialogs with a dedicated heading |
 | Tree indent | 14 px per level | Hierarchy, folder tree |
 | Focus ring | 2 px accent, 1 px offset | Keyboard focus |
 
@@ -117,9 +115,6 @@ text and source editors start at the top of their content area.
 
 Ship one UI font (Inter, SIL OFL) and one monospace font for the Console and
 code. The UI scale preference multiplies everything.
-
-Today the editor uses 30–32 px controls and 14 px text with egui's default
-font, which is why it shows so little and feels heavy.
 
 ## 5. Components
 
@@ -149,9 +144,12 @@ calls `ui.button` or `ui.label` directly for one of these is a defect.
   Ctrl+F focuses it, Escape clears then leaves.
 - **Context menu.** Every object, asset, component header and property has
   one, containing what the reference engines put there.
-- **Dialog.** Title, content, button row at the bottom right with Cancel left
-  of the primary action. Enter activates the primary action, Escape cancels.
-  Focus starts in the first field. File choosing uses the native OS dialog.
+- **Dialog.** Use the shared frame with 16 px padding. Keep the heading and
+  footer outside long, scrollable content. Use surface changes and spacing to
+  group related settings or results. Place secondary actions before the
+  primary action in reading order. Enter activates the primary action,
+  Escape cancels, and focus starts in the first field when there is one.
+  File choosing uses the native OS dialog.
 - **Toast.** Bottom-right, one line, disappears after four seconds, may carry
   one action such as Undo. For results of things the creator just did.
 - **Empty state.** Centered small illustration, one line of text, one action.
@@ -283,6 +281,7 @@ boundaries (checked 2026-11-17).
 | Role | Rot dark | Rot light | Plain dark | Plain light |
 | --- | --- | --- | --- | --- |
 | background | `#151314` | `#EEE6E1` | `#1B1B1C` | `#ECECEE` |
+| chrome | `#2C2327` | `#E9DAD7` | `#2D2D2F` | `#E8E8EB` |
 | surface | `#201D1E` | `#F7EFEB` | `#242425` | `#F6F6F7` |
 | raised | `#292527` | `#FFFFFF` | `#2D2D2F` | `#FFFFFF` |
 | field | `#191617` | `#FFFFFF` | `#161617` | `#FFFFFF` |
@@ -292,6 +291,7 @@ boundaries (checked 2026-11-17).
 | text secondary | `#B9ADAA` | `#5C504D` | `#A9A9AE` | `#55555C` |
 | accent | `#EF9AA2` | `#96373E` | `#5AA2EA` | `#1A62B6` |
 | text on accent | `#1B1012` | `#FFFFFF` | `#0B1622` | `#FFFFFF` |
+| primary action | `#A35346` | `#A35346` | `#5AA2EA` | `#1A62B6` |
 | selection | `#583439` | `#F0D9DC` | `#1F3B57` | `#CFE3FA` |
 | success | `#9BDDAB` | `#2F6B3F` | `#6CC38A` | `#1E7A3E` |
 | warning | `#FFC078` | `#8A5A00` | `#E8B454` | `#8A5A00` |
@@ -299,6 +299,9 @@ boundaries (checked 2026-11-17).
 
 In Rot dark the error color is close to the accent. Never rely on color
 alone: errors and warnings always carry an icon and text.
+
+Use the primary action fill for the main action in a dialog. Use raised
+controls for secondary commands and quiet icon buttons for contextual actions.
 
 **Rot red** `#FA2934` is the "alive" color. Use it only for things that are
 live: the AI indicator while connected, the selection outline in the
@@ -356,8 +359,8 @@ Review the applicable checks on screenshots of the affected UI. Use both
 to one control, use a representative size. Check another appearance only
 when a specific difference could affect the changed controls or layout.
 
-1. Would this surface look at home in Unity or Unreal? Is each control where
-   a user of those engines would look first?
+1. Can a creator from Unity or Unreal find the controls they expect?
+   Do Rot's surfaces, typography and spacing make the work easy to scan?
 2. Count the permanent controls. Can any move into a menu, a context menu or
    a section that starts collapsed?
 3. Is there any sentence explaining how the software works? Remove it.

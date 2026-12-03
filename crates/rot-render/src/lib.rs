@@ -3918,7 +3918,7 @@ fn draw_material_binding<'a>(
         occlusion: material.occlusion_texture.as_deref(),
         layers: terrain_layers::ids(material, has_uvs),
         surface: material.surface_shader.as_deref(),
-        parameters: material_shader::parameter_bits(material),
+        parameters: terrain_layers::parameters(material),
         missing_roughness: material.roughness_texture.is_some() && !has_uvs,
         missing_metallic: material.metallic_texture.is_some() && !has_uvs,
         missing_normal: material.normal_texture.is_some() && (!has_uvs || !has_tangents),

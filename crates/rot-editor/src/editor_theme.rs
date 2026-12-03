@@ -289,28 +289,33 @@ pub fn paint_focus_ring(ui: &egui::Ui, response: &egui::Response) {
 }
 
 pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
-    egui::Frame::popup(&ctx.style_of(ctx.theme())).inner_margin(egui::Margin::same(16))
+    egui::Frame::popup(&ctx.style_of(ctx.theme()))
+        .fill(palette(ctx).surface)
+        .inner_margin(crate::ui_kit::tokens::SPACE_L)
 }
 
 /// A local primary action with explicit hover, pressed and keyboard-focus states.
 pub fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let p = colors(ui);
-    ui.scope(|ui| {
-        if ui.is_enabled() {
-            let widgets = &mut ui.visuals_mut().widgets;
-            for (widget, fill) in [
-                (&mut widgets.inactive, p.accent),
-                (&mut widgets.hovered, p.accent_hover),
-                (&mut widgets.active, p.accent_pressed),
-            ] {
-                widget.bg_fill = fill;
-                widget.weak_bg_fill = fill;
-                widget.fg_stroke = Stroke::new(1.0, p.on_accent);
+    let response = ui
+        .scope(|ui| {
+            if ui.is_enabled() {
+                let widgets = &mut ui.visuals_mut().widgets;
+                for (widget, fill) in [
+                    (&mut widgets.inactive, p.primary),
+                    (&mut widgets.hovered, p.primary_hover),
+                    (&mut widgets.active, p.primary_pressed),
+                ] {
+                    widget.bg_fill = fill;
+                    widget.weak_bg_fill = fill;
+                    widget.fg_stroke = Stroke::new(1.0, p.on_primary);
+                }
             }
-        }
-        ui.button(label)
-    })
-    .inner
+            ui.button(label)
+        })
+        .inner;
+    paint_focus_ring(ui, &response);
+    response
 }
 
 /// Familiar transport symbols, drawn with existing egui vectors. Original
@@ -342,15 +347,19 @@ pub fn playback_button(
         enabled,
         egui::Button::new("")
             .selected(active)
+            .frame_when_inactive(false)
             .min_size(egui::Vec2::splat(crate::ui_kit::tokens::CONTROL_HEIGHT)),
     );
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), label));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, response.enabled(), active, label)
+    });
     if ui.is_rect_visible(response.rect) {
-        let color = if response.enabled() {
+        let color = if active && response.enabled() {
+            colors(ui).accent
+        } else if response.enabled() {
             ui.style().interact(&response).fg_stroke.color
         } else {
-            ui.visuals().weak_text_color()
+            ui.visuals().weak_text_color().gamma_multiply(0.6)
         };
         let c = response.rect.center();
         let p = ui.painter();
@@ -553,12 +562,13 @@ mod tests {
         ] {
             let panels = [p.surface, p.background, p.raised, p.field];
             let mut pairs = vec![];
-            for surface in panels.into_iter().chain([p.hover, p.selection]) {
+            for surface in panels.into_iter().chain([p.chrome, p.hover, p.selection]) {
                 pairs.push(("text", p.text, surface, 7.0));
             }
-            for surface in panels.into_iter().chain([p.hover]) {
+            for surface in panels.into_iter().chain([p.chrome, p.hover]) {
                 pairs.push(("secondary", p.secondary, surface, 4.5));
             }
+            pairs.push(("toolbar accent", p.accent, p.chrome, 4.5));
             for surface in panels {
                 pairs.push(("control border", p.control_border, surface, 3.0));
                 for (role, color) in [
@@ -574,8 +584,10 @@ mod tests {
                 pairs.push(("axis", axis, p.raised, 4.5));
             }
             pairs.push(("selection stroke", p.accent, p.selection, 3.0));
-            for fill in [p.accent, p.accent_hover, p.accent_pressed] {
-                pairs.push(("primary label", p.on_accent, fill, 4.5));
+            pairs.push(("accent label", p.on_accent, p.accent, 4.5));
+            pairs.push(("result status", p.success, p.background, 4.5));
+            for fill in [p.primary, p.primary_hover, p.primary_pressed] {
+                pairs.push(("primary label", p.on_primary, fill, 4.5));
             }
             for (role, foreground, background, minimum) in pairs {
                 let ratio = contrast(foreground, background);

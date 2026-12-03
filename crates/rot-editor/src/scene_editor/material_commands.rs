@@ -145,6 +145,7 @@ pub(super) fn material(
                     "emissive_texture",
                     "occlusion_texture",
                     "terrain_layers",
+                    "terrain_layer_tiling",
                     "shader_textures",
                     "emission_color",
                     "emission_intensity",
@@ -311,6 +312,29 @@ pub(super) fn material(
                 ))
             }
         },
+        // Omitted keeps them, null or [] resets every layer to 1; validation
+        // below refuses more values than layers by name.
+        terrain_layer_tiling: match map.get("terrain_layer_tiling") {
+            None => prior.map_or_else(Vec::new, |prior| prior.terrain_layer_tiling.clone()),
+            Some(Value::Null) => Vec::new(),
+            Some(Value::Array(scales)) if scales.len() <= rot_scene::MAX_TERRAIN_LAYERS => scales
+                .iter()
+                .map(|scale| {
+                    scale.as_f64().map(|scale| scale as f32).ok_or_else(|| {
+                        error(
+                            "invalid_arguments",
+                            "terrain_layer_tiling must be up to three numbers or null",
+                        )
+                    })
+                })
+                .collect::<Result<_, _>>()?,
+            Some(_) => {
+                return Err(error(
+                    "invalid_arguments",
+                    "terrain_layer_tiling must be up to three numbers or null",
+                ))
+            }
+        },
         // The same: omitted keeps them, null or [] clears them.
         shader_textures: match map.get("shader_textures") {
             None => prior.map_or_else(Vec::new, |prior| prior.shader_textures.clone()),
@@ -330,6 +354,11 @@ pub(super) fn material(
         address: serde_json::from_value(map["address"].clone())
             .map_err(|_| error("invalid_arguments", "Address must be repeat or clamp"))?,
     };
+    if !map.contains_key("terrain_layer_tiling") {
+        // Kept values follow the layers that remain.
+        let layers = candidate.terrain_layers.len();
+        candidate.terrain_layer_tiling.truncate(layers);
+    }
     apply_shader_fields(&mut candidate, map)?;
     candidate
         .restore_graph_parameter_defaults()
