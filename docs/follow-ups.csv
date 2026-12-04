@@ -37,11 +37,11 @@ Build and platforms,not verified,Physical Windows export and editor (P5A-04),,ha
 Game UI,left out,Dropdown,,package,open
 Game UI,flaw,Toggle `set_on` ignores the toggle group,,small,done
 Game UI,left out,"Input Field: a movable caret, selection, copy and paste, IME, multi-line, masking",P5B-36,package,open
-Game UI,flaw,Gamepad buttons reach gameplay while an Input Field has focus,P5B-36,small,open
+Game UI,flaw,Gamepad buttons reach gameplay while an Input Field has focus,P5B-36,small,done
 Game UI,not verified,The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own,P5B-36,small,open
 Game UI,left out,"Drag to scroll, a draggable bar and scroll position from Lua",P5B-101,package,done
 Game UI,left out,Scroll inertia and overscroll,,small,open
-Game UI,flaw,Under 6 units of trailing padding the scroll bar overlays the children's edge,,small,open
+Game UI,flaw,"Under 6 units of trailing padding the scroll bar still overlays the children; the Inspector now warns (P5B-126), MCP does not, and no width is reserved",,small,open
 Game UI,not verified,The scroll wheel was tested with injected events only,,user,open
 Game UI,left out,"Layout: fixed row count and fill direction for grids, wrapping, flexible sizes, fit to content, per-child alignment",,package,open
 Game UI,not verified,"Slider drag and keys, Input Field typing and Toggle clicks in the Game view and a built game (focused window)","P5B-13, 36, 46",user,open
@@ -62,7 +62,7 @@ Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Pref
 2D,flaw,"Play Values shows the authored sprite Frame, not the live one",,small,done
 2D,not verified,Constrain to 2D and the Create items were not clicked natively,P5B-71,user,open
 Localization,left out,"A separate default-language setting, edit-mode preview, plurals, non-Latin font coverage (user: foundation is sufficient for now)",,package,open
-Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,open
+Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,done
 Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,open
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,open
 Particles and effects,left out,Sub-emitters and trails,"P5B-42, 43",package,open
@@ -127,12 +127,12 @@ Animation,flaw,Decoded clips take about 1.8 times their file size; no total clip
 Animation,not verified,Clip memory was measured with synthetic 16-clip packages on a busy machine,R-CLIPS,small,open
 Game UI,not verified,A list drag and thumb hover have never been seen on screen: the editor routes Game UI pointer input only to a focused window,P5B-101,user,open
 Game UI,not verified,The editor path for a player's scroll (`UiInput::Scrolled`) has no test of its own,P5B-101,small,open
-Game UI,flaw,A Layout edit during Play does not clear a stale scroll position,P5B-101,small,open
-Game UI,flaw,"A list with only text and no controls gets no Game UI input, so it cannot be dragged",P5B-101,small,open
+Game UI,flaw,A Layout edit during Play does not clear a stale scroll position,P5B-101,small,done
+Game UI,flaw,"A list with only text and no controls gets no Game UI input, so it cannot be dragged",P5B-101,small,done
 Game UI,left out,An `on_scrolled` script callback (only the `ui_scrolled` event exists),P5B-101,small,open
 Cameras,not verified,"Follow camera look was never turned with a real mouse or gamepad, and cursor lock in a native window is unchecked",P5B-102,user,open
 Cameras,flaw,"`bench_chase_camera_1000_static_colliders` is about 8% slower (1549 to 1675 ns a tick); cause not found, no quiet re-run",P5B-102,small,open
-Cameras,flaw,Mouse look speed depends on the fixed tick rate (axis value × Look Speed × tick),P5B-102,small,open
+Cameras,flaw,Mouse look speed depends on the fixed tick rate (axis value × Look Speed × tick),P5B-102,small,done
 Cameras,flaw,A follow camera's look action that is deleted or retyped afterwards (behavior_action_set or remove) is caught at Play start only; scene validation does not check it,P5B-102,small,open
 Cameras,not verified,Follow camera look was not turned by input in a built game (neutral input only) or by a real AI client,P5B-102,small,open
 "Terrain, foliage, water",flaw,"Undo history has no cap and a terrain stroke entry holds the file twice (about 0.9 MB at 257 × 257 with layers, computed not measured)",P5B-103,small,open
@@ -272,3 +272,8 @@ Assets and import,flaw,In an FBX clip a step key inside a linear track becomes a
 Assets and import,left out,"FBX animation layers beyond the first, animated material values, visibility, lights and cameras are skipped with a warning; inherited-scale types 0 and 2 under animated scale are refused",P5B-123,package,open
 Assets and import,flaw,"Two error texts state old limits: glb.rs says 'at most 8 animation clips' (limit 256) and Clip::decode says '1..96 tracks, at most 8192 keys' (768 and 65,536)",P5B-123,small,open
 AI workflow,flaw,scene_animation_set is not among the advertised tools; an MCP client reaches it only through rot_tools describe and call,P5B-123,small,open
+Game UI,flaw,"A stick or trigger held before an Input Field takes focus, and not moved since, keeps its value in gameplay while typing",P5B-126,small,open
+Game UI,left out,"Pad in an Input Field: South submits, no pad cancel, left and right stay in the field. The helper chose these; the user has not",P5B-126,user,open
+Cameras,not verified,"Mouse look as a distance is tested in the built player only; the editor Play path carries it untested, and supplied input (MCP, Play Checks) still reads a mouse value as a rate",P5B-126,small,open
+Localization,flaw,A language added only by host.locale.add is not kept across Reset when there is no save store,P5B-126,small,open
+Game UI,flaw,Shrinking a list under its scroll position sends ui_scrolled once; scripts that treat it as a player action will react,P5B-126,small,open
