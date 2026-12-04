@@ -1,5 +1,6 @@
 use eframe::egui::{self, RichText};
-use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
+use std::ops::Range;
 
 use crate::ui_kit;
 
@@ -17,14 +18,45 @@ struct Style {
     code: bool,
 }
 
+fn closed_fence(source: &str, range: Range<usize>) -> Option<Range<usize>> {
+    // CommonMark supplies an end event even when a fence runs to EOF.
+    let (opening, body) = source.get(range.clone())?.split_once('\n')?;
+    let marker = *opening.as_bytes().first()?;
+    let opening_len = opening.bytes().take_while(|&byte| byte == marker).count();
+    let closing = body.rsplit('\n').next()?;
+    let markers = closing.trim_start_matches(' ');
+    if closing.len() - markers.len() > 3 {
+        return None;
+    }
+    let markers = markers.trim_end_matches(' ');
+    if markers.len() < opening_len || !markers.bytes().all(|byte| byte == marker) {
+        return None;
+    }
+    // The parser starts its range at the first delimiter, after any indent.
+    let indent = source.as_bytes()[..range.start]
+        .iter()
+        .rev()
+        .take(3)
+        .take_while(|&&byte| byte == b' ')
+        .count();
+    Some(range.start - indent..range.end)
+}
+
 impl FormattedReply {
     pub(super) fn parse(source: &str) -> Option<Self> {
         let mut runs = Vec::new();
         let mut style = Style::default();
         let mut cursor = 0;
-        // Use the parser only for matched inline syntax. Copy the gaps so line
-        // breaks, URLs, code fences and unsupported markup remain readable.
+        let mut depth = 0;
+        let mut fence = None;
+        // Copy gaps around matched syntax to retain line breaks and literal markup.
         for (event, range) in Parser::new(source).into_offset_iter() {
+            let top_level = depth == 0;
+            match &event {
+                Event::Start(_) => depth += 1,
+                Event::End(_) => depth -= 1,
+                _ => {}
+            }
             let mut next_style = style;
             let (syntax, code) = match event {
                 Event::Start(Tag::Emphasis) => {
@@ -44,6 +76,31 @@ impl FormattedReply {
                     (range.end - 2..range.end, None)
                 }
                 Event::Code(text) => (range, Some(text)),
+                Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) if top_level => {
+                    fence = closed_fence(source, range).map(|span| (span, String::new()));
+                    continue;
+                }
+                Event::Text(text) => {
+                    if let Some((_, body)) = &mut fence {
+                        body.push_str(&text);
+                    }
+                    continue;
+                }
+                Event::End(TagEnd::CodeBlock) => {
+                    let Some((mut span, body)) = fence.take() else {
+                        continue;
+                    };
+                    if body.ends_with('\n') {
+                        // The code's final newline already separates the next line.
+                        let after = source.get(span.end..)?;
+                        span.end += if after.starts_with("\r\n") {
+                            2
+                        } else {
+                            usize::from(after.starts_with('\n'))
+                        };
+                    }
+                    (span, Some(body.into()))
+                }
                 _ => continue,
             };
 
@@ -103,7 +160,7 @@ impl FormattedReply {
                 egui::Align::Center,
             );
         }
-        ui.label(job);
+        ui.add(egui::Label::new(job).wrap().selectable(true));
     }
 }
 
@@ -150,7 +207,89 @@ mod tests {
     fn leaves_literal_and_unsupported_syntax_in_place() {
         let source = r#"Keep \*literal\*, 2 * 3, and an `unfinished cap"#;
         assert!(FormattedReply::parse(source).is_none());
-        let source = "**Set**\n- [read](https://example.invalid/a_b)\n\n```lua\nlocal x = '**text**'\n```\n\n<script>alert(1)</script>";
+        let source = "**Set**\n- [read](https://example.invalid/a_b)\n\n> ```lua\n> local x = '**text**'\n> ```\n\n<script>alert(1)</script>";
         assert_eq!(displayed(source), source.replacen("**Set**", "Set", 1));
+    }
+
+    #[test]
+    fn styles_fenced_code_and_keeps_prose_boundaries_and_code_whitespace() {
+        let source = "**Avant**\n\n  ~~~~lua\n    local café = '**text**'  \n\n  \treturn café\n  ~~~~~  \n\n*Après* and `id`.";
+        let reply = FormattedReply::parse(source).unwrap();
+        let code = "  local café = '**text**'  \n\n\treturn café\n";
+        assert_eq!(displayed(source), format!("Avant\n\n{code}\nAprès and id."));
+        assert_eq!(
+            reply
+                .0
+                .iter()
+                .filter(|run| run.style.code)
+                .map(|run| run.text.as_str())
+                .collect::<Vec<_>>(),
+            [code, "id"]
+        );
+        assert!(reply.0.iter().any(|run| run.style.strong > 0));
+        assert!(reply.0.iter().any(|run| run.style.emphasis > 0));
+        assert_eq!(
+            displayed("before\n```json\n{\"rooms\": 2}\n```\nafter"),
+            "before\n{\"rooms\": 2}\nafter"
+        );
+        assert_eq!(
+            displayed("````text\r\ninner ```\r\n````\r\n\r\nnext"),
+            "inner ```\n\r\nnext"
+        );
+        let only_block = FormattedReply::parse("```\n雪\n```").unwrap();
+        assert_eq!(only_block.0.len(), 1);
+        assert!(only_block.0[0].style.code);
+        assert_eq!(only_block.0[0].text, "雪\n");
+    }
+
+    #[test]
+    fn keeps_unfinished_and_nested_code_fences_literal() {
+        for source in [
+            "```",
+            "```lua\n  **draft**\n",
+            "~~~~\n  draft\n~~~",
+            "~~~\n  draft\n```",
+            "```\n  draft\n``` trailing",
+            "```\n  draft\n    ```",
+            "- List item\n\n  ```\n  draft\n  ```",
+            "> ~~~\n> draft\n> ~~~",
+            "    indented code\n    indented code\n",
+        ] {
+            assert!(FormattedReply::parse(source).is_none(), "{source:?}");
+        }
+        assert_eq!(
+            displayed("**Before**\n\n```\n  `literal`"),
+            "Before\n\n```\n  `literal`"
+        );
+    }
+
+    #[test]
+    fn wraps_one_selectable_label_without_changing_code_text() {
+        let code = format!("  return \"{}\"\n", "unbroken".repeat(44));
+        let reply =
+            FormattedReply::parse(&format!("Before\n\n```lua\n{code}```\n\nAfter")).unwrap();
+        let expected = format!("Before\n\n{code}\nAfter");
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(240.0, 500.0),
+                )),
+                ..Default::default()
+            },
+            |ui| reply.show(ui),
+        );
+        output.textures_delta.clear();
+        let galley = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == expected => Some(&text.galley),
+                _ => None,
+            })
+            .expect("the whole reply is in one label");
+        assert!(galley.rows.len() > expected.lines().count());
+        assert!(galley.rect.width() <= 240.0);
     }
 }
