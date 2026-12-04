@@ -752,7 +752,7 @@ restores the saved priorities.
 
 | Signature | Behavior and limits |
 | --- | --- |
-| `RigidBody.body_type` | `dynamic`, `kinematic` or `static`. |
+| `RigidBody.body_type` | `dynamic`, `kinematic` or `static`, including a switch staged earlier in this tick. Assign `"dynamic"` or `"kinematic"` to switch a Dynamic or Kinematic body; the switch is applied after the tick's callbacks, with every other switch in the tick, and lasts for the Play session. The body keeps its velocity, so a Kinematic bone that followed an animation keeps moving the way it moved. A Static body cannot switch, and a tick that fails switches nothing. |
 | `RigidBody.simulated` | `false` while another game in a network session controls this Dynamic body with Net Sync and this game only shows it; `true` otherwise. |
 | `RigidBody.mass` | Authored mass in `[0.001, 1000000]`. |
 | `RigidBody.linear_damping` | Authored linear damping in `[0, 1000]`. |
@@ -853,7 +853,7 @@ State and parameter methods require an active Animator with an authored state ma
 | `Animator:state_weight(name)` | Current contribution of a named state. A crossfade gives the outgoing and incoming states complementary weights between `0` and `1`. An inactive state or Animator returns `0`. An unknown name on an active state machine raises an error. |
 | `Animator.speed` | Active playback speed. Assign a finite positive `f32` value to change it. |
 | `Animator.root_motion` | Whether [Root Motion](guide/animation.md#walk-with-root-motion) is on: the root bone's travel and turn move its target, through the target's Character Controller when it has one. Assign `false` to leave the travel on the bone and stop moving the target for this Play session, `true` to resume. Assigning `true` on an Animator without a Root Bone raises an error. Without Root Motion it reads `false`. Root motion moves the target before scripts run, so a `CharacterController:move` in the same tick starts from the moved position. |
-| `Animator.enabled` | Authored component enabled flag. |
+| `Animator.enabled` | Whether the Animator poses its bones, including a switch staged earlier in this tick. Assign `false` to stop it after this tick's callbacks: its bones keep their last pose, scripts and physics may move them, and its state methods stop working. Assign `true` to start it again from its entry state. The switch lasts for the Play session. |
 | `Animator:get_bool(name)` | Reads a Bool parameter. |
 | `Animator:set_bool(name, value)` | Sets a Bool parameter. |
 | `Animator:get_float(name)` | Reads a Float parameter. |
@@ -872,6 +872,9 @@ the bone's parent and grandparent after animation, root motion, scripts and
 Nav Agents in each tick, so a target a script moves is reached in the same
 tick. Scripts cannot set the transforms of the three bones while it is on;
 `Object:set_transform` on one raises an error. Move the target instead.
+While any of the three bones has an enabled Dynamic Rigid Body, for example
+after a [ragdoll](guide/physics.md#make-a-ragdoll) goes limp, the component
+does nothing and scripts may move the bones.
 
 | Signature | Behavior and limits |
 | --- | --- |

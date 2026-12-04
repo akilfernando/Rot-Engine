@@ -231,6 +231,8 @@ impl ComponentWorkspace {
                         )
                     }) {
                         self.add_component(kind);
+                    } else if self.component_menu_picker.take_ragdoll() {
+                        self.create_ragdoll_from_ui();
                     } else if self.draft.is_none() {
                         ui.add_enabled(
                             false,

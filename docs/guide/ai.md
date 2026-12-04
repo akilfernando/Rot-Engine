@@ -137,6 +137,20 @@ mesh renderer, sprite renderer or water. `scene_components_inspect`
 returns the fields; `viewport_screenshot` shows the result in the Surface
 HDR display.
 
+## Make a ragdoll
+
+There is no MCP command for **Component → Create Ragdoll**; ask the
+creator to choose it on the character's Animator object, or build the same
+parts with `scene_components_edit`. Give each main bone a `rigid_body` with
+`body_type` `kinematic`, a `collider` from the bone to its child, and a
+`joint` whose `connected_body` is the nearest ragdoll bone above it: `hinge`
+with `limits` for elbows and knees, `ball` with `limits` elsewhere. A Ball
+joint's limits are measured from the pose the scene places both bones in.
+A script makes the character go limp with `animator.enabled = false` and
+`body.body_type = "dynamic"` on each bone, in one tick; see
+[Make a ragdoll](physics.md#make-a-ragdoll). `behavior_runtime_step` and
+`behavior_runtime_inspect` show where the bones come to rest.
+
 ## Give a material a surface shader
 
 Discover `material_inspect` and `scene_material_set` through `rot_tools`.

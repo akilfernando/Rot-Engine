@@ -123,6 +123,8 @@ use component_project_switch::ProjectSwitch;
 mod component_commands;
 #[path = "component_hud.rs"]
 mod component_hud;
+#[path = "component_ragdoll.rs"]
+mod component_ragdoll;
 #[path = "component_two_d.rs"]
 mod component_two_d;
 use component_commands::{Handled, ObjectClipboard};
@@ -3235,6 +3237,10 @@ impl ComponentWorkspace {
                 self.ground_from_ui(None);
                 return Handled::Done;
             }
+            Action::CreateRagdoll => {
+                self.create_ragdoll_from_ui();
+                return Handled::Done;
+            }
             Action::GroupSelection => {
                 self.group_selection_from_ui(None);
                 return Handled::Done;
@@ -4769,6 +4775,7 @@ impl ComponentWorkspace {
                             | Action::CreateSpotLight
                             | Action::GroupSelection
                             | Action::PlaceSelectionOnGround
+                            | Action::CreateRagdoll
                             | Action::SnapSelectionToSurface
                             | Action::SculptTerrain
                             | Action::CreateFoliage
@@ -4840,6 +4847,7 @@ impl ComponentWorkspace {
                         && (!matches!(action, Action::PaintTiles | Action::EraseTiles)
                             || self.can_paint_tiles())
                         && (action != Action::Rename || self.selected_index.is_some())
+                        && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
                         && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())
                         && (!matches!(
                             action,

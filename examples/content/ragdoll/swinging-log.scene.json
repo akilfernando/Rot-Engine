@@ -1,0 +1,3761 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "joints_follow_owner": true,
+  "scene": {
+    "id": "ragdoll",
+    "objects": [
+      {
+        "id": "runner-rig",
+        "name": "Runner",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            -4.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-animator",
+            "enabled": true,
+            "type": "animator",
+            "binding": {
+              "clip": "glb-clip-a0989491106a6382e3933509a61cc7cf617fafc2190e11923a489b7fbc338a86",
+              "looping": true,
+              "targets": {
+                "Runner": "runner-rig-node-0",
+                "Runner/Root": "runner-rig-node-1",
+                "Runner/Root/HipsCtrl": "runner-rig-node-2",
+                "Runner/Root/HipsCtrl/Hips": "runner-rig-node-3",
+                "Runner/Root/HipsCtrl/Hips/LeftUpLeg": "runner-rig-node-4",
+                "Runner/Root/HipsCtrl/Hips/LeftUpLeg/LeftLeg": "runner-rig-node-5",
+                "Runner/Root/HipsCtrl/Hips/LeftUpLeg/LeftLeg/LeftFoot": "runner-rig-node-6",
+                "Runner/Root/HipsCtrl/Hips/LeftUpLeg/LeftLeg/LeftFoot/LeftToes": "runner-rig-node-7",
+                "Runner/Root/HipsCtrl/Hips/LeftUpLeg/LeftLeg/LeftFoot/LeftToes/LeftToes_end": "runner-rig-node-8",
+                "Runner/Root/HipsCtrl/Hips/RightUpLeg": "runner-rig-node-9",
+                "Runner/Root/HipsCtrl/Hips/RightUpLeg/RightLeg": "runner-rig-node-10",
+                "Runner/Root/HipsCtrl/Hips/RightUpLeg/RightLeg/RightFoot": "runner-rig-node-11",
+                "Runner/Root/HipsCtrl/Hips/RightUpLeg/RightLeg/RightFoot/RightToes": "runner-rig-node-12",
+                "Runner/Root/HipsCtrl/Hips/RightUpLeg/RightLeg/RightFoot/RightToes/RightToes_end": "runner-rig-node-13",
+                "Runner/Root/HipsCtrl/Hips/Spine": "runner-rig-node-14",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest": "runner-rig-node-15",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest": "runner-rig-node-16",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder": "runner-rig-node-17",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm": "runner-rig-node-18",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm": "runner-rig-node-19",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand": "runner-rig-node-20",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandIndex1": "runner-rig-node-21",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandIndex1/LeftHandIndex2": "runner-rig-node-22",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandIndex1/LeftHandIndex2/LeftHandIndex3": "runner-rig-node-23",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandIndex1/LeftHandIndex2/LeftHandIndex3/LeftHandIndex3_end": "runner-rig-node-24",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandThumb1": "runner-rig-node-25",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandThumb1/LeftHandThumb2": "runner-rig-node-26",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/LeftShoulder/LeftArm/LeftForeArm/LeftHand/LeftHandThumb1/LeftHandThumb2/LeftHandThumb2_end": "runner-rig-node-27",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/Neck": "runner-rig-node-28",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/Neck/Head": "runner-rig-node-29",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/Neck/Head/Head_end": "runner-rig-node-30",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder": "runner-rig-node-31",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm": "runner-rig-node-32",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm": "runner-rig-node-33",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand": "runner-rig-node-34",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandIndex1": "runner-rig-node-35",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandIndex1/RightHandIndex2": "runner-rig-node-36",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandIndex1/RightHandIndex2/RightHandIndex3": "runner-rig-node-37",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandIndex1/RightHandIndex2/RightHandIndex3/RightHandIndex3_end": "runner-rig-node-38",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandThumb1": "runner-rig-node-39",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandThumb1/RightHandThumb2": "runner-rig-node-40",
+                "Runner/Root/HipsCtrl/Hips/Spine/Chest/UpperChest/RightShoulder/RightArm/RightForeArm/RightHand/RightHandThumb1/RightHandThumb2/RightHandThumb2_end": "runner-rig-node-41",
+                "Runner/Root/LeftFootCtrl": "runner-rig-node-42",
+                "Runner/Root/LeftFootCtrl/LeftFootRollCtrl": "runner-rig-node-43",
+                "Runner/Root/LeftFootCtrl/LeftFootRollCtrl/LeftFootRollCtrl_end": "runner-rig-node-44",
+                "Runner/Root/LeftFootCtrl/LeftHeelRoll": "runner-rig-node-45",
+                "Runner/Root/LeftFootCtrl/LeftHeelRoll/LeftToeRoll": "runner-rig-node-46",
+                "Runner/Root/LeftFootCtrl/LeftHeelRoll/LeftToeRoll/LeftFootIK": "runner-rig-node-47",
+                "Runner/Root/LeftFootCtrl/LeftHeelRoll/LeftToeRoll/LeftFootIK/LeftFootIK_end": "runner-rig-node-48",
+                "Runner/Root/LeftFootCtrl/LeftKneeCtrl": "runner-rig-node-49",
+                "Runner/Root/LeftFootCtrl/LeftKneeCtrl/LeftKneeCtrl_end": "runner-rig-node-50",
+                "Runner/Root/RightFootCtrl": "runner-rig-node-51",
+                "Runner/Root/RightFootCtrl/RightFootRollCtrl": "runner-rig-node-52",
+                "Runner/Root/RightFootCtrl/RightFootRollCtrl/RightFootRollCtrl_end": "runner-rig-node-53",
+                "Runner/Root/RightFootCtrl/RightHeelRoll": "runner-rig-node-54",
+                "Runner/Root/RightFootCtrl/RightHeelRoll/RightToeRoll": "runner-rig-node-55",
+                "Runner/Root/RightFootCtrl/RightHeelRoll/RightToeRoll/RightFootIK": "runner-rig-node-56",
+                "Runner/Root/RightFootCtrl/RightHeelRoll/RightToeRoll/RightFootIK/RightFootIK_end": "runner-rig-node-57",
+                "Runner/Root/RightFootCtrl/RightKneeCtrl": "runner-rig-node-58",
+                "Runner/Root/RightFootCtrl/RightKneeCtrl/RightKneeCtrl_end": "runner-rig-node-59",
+                "Runner/Root/characterMedium": "runner-rig-node-60"
+              }
+            },
+            "state_machine": {
+              "entry_state": "Run",
+              "states": [
+                {
+                  "name": "Run",
+                  "clip": "glb-clip-a0989491106a6382e3933509a61cc7cf617fafc2190e11923a489b7fbc338a86",
+                  "looping": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "runner-rig-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "runner-rig",
+              "source_id": "runner-limp",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "runner-rig-node-0",
+        "name": "Runner",
+        "enabled": true,
+        "parent": "runner-rig",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            0.41,
+            0.41,
+            0.41
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-1",
+        "name": "Root",
+        "enabled": true,
+        "parent": "runner-rig-node-0",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-2",
+        "name": "HipsCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-1",
+        "transform": {
+          "translation": [
+            -0.00022340874,
+            1.5641721,
+            0.031240255
+          ],
+          "rotation": [
+            -2.8124342e-07,
+            -0.00018603037,
+            -3.1387064
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-3",
+        "name": "Hips",
+        "enabled": true,
+        "parent": "runner-rig-node-2",
+        "transform": {
+          "translation": [
+            0.0004645999,
+            0.32195124,
+            -5.128152e-08
+          ],
+          "rotation": [
+            2.6499154e-07,
+            -0.00018603075,
+            3.1387064
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-node-3-ragdoll-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.16097575,
+              0.0
+            ],
+            "shape": {
+              "type": "capsule",
+              "radius": 0.14487818,
+              "height": 0.3219515
+            }
+          },
+          {
+            "id": "runner-rig-node-3-ragdoll-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic",
+            "mass": 3.3684213,
+            "linear_damping": 0.05,
+            "angular_damping": 0.8
+          }
+        ]
+      },
+      {
+        "id": "runner-rig-node-4",
+        "name": "LeftUpLeg",
+        "enabled": true,
+        "parent": "runner-rig-node-3",
+        "transform": {
+          "translation": [
+            0.20152918,
+            0.05846333,
+            8.3280185e-08
+          ],
+          "rotation": [
+            -3.1035328,
+            0.039555818,
+            0.13972338
+          ],
+          "scale": [
+            1.0000018,
+            1.0000018,
+            1.0000018
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-node-4-ragdoll-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.26308706,
+              0.0
+            ],
+            "shape": {
+              "type": "capsule",
+              "radius": 0.105234824,
+              "height": 0.5261741
+            }
+          },
+          {
+            "id": "runner-rig-node-4-ragdoll-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic",
+            "mass": 2.1052635,
+            "linear_damping": 0.05,
+            "angular_damping": 0.8
+          },
+          {
+            "id": "runner-rig-node-4-ragdoll-joint",
+            "enabled": true,
+            "type": "joint",
+            "kind": "ball",
+            "connected_body": "runner-rig-node-3",
+            "connected_anchor": [
+              0.08262696,
+              0.023969965,
+              3.4144875e-08
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "limits": [
+              -0.9,
+              0.9
+            ]
+          }
+        ]
+      },
+      {
+        "id": "runner-rig-node-5",
+        "name": "LeftLeg",
+        "enabled": true,
+        "parent": "runner-rig-node-4",
+        "transform": {
+          "translation": [
+            -2.005254e-08,
+            0.5261741,
+            -8.1490725e-10
+          ],
+          "rotation": [
+            0.23180254,
+            0.05491845,
+            0.09231232
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-node-5-ragdoll-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.30440575,
+              0.0
+            ],
+            "shape": {
+              "type": "capsule",
+              "radius": 0.10349795,
+              "height": 0.6088115
+            }
+          },
+          {
+            "id": "runner-rig-node-5-ragdoll-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic",
+            "mass": 1.157895,
+            "linear_damping": 0.05,
+            "angular_damping": 0.8
+          },
+          {
+            "id": "runner-rig-node-5-ragdoll-joint",
+            "enabled": true,
+            "type": "joint",
+            "kind": "hinge",
+            "connected_body": "runner-rig-node-4",
+            "connected_anchor": [
+              -8.221556e-09,
+              0.21573177,
+              -3.3411268e-10
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "limits": [
+              -0.05,
+              2.4
+            ]
+          }
+        ]
+      },
+      {
+        "id": "runner-rig-node-6",
+        "name": "LeftFoot",
+        "enabled": true,
+        "parent": "runner-rig-node-5",
+        "transform": {
+          "translation": [
+            -3.259629e-09,
+            0.6088115,
+            2.750312e-08
+          ],
+          "rotation": [
+            -1.1757547,
+            -0.14467953,
+            -0.0484935
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-7",
+        "name": "LeftToes",
+        "enabled": true,
+        "parent": "runner-rig-node-6",
+        "transform": {
+          "translation": [
+            -1.3737008e-08,
+            0.30125386,
+            -1.07102096e-07
+          ],
+          "rotation": [
+            -2.5305758,
+            0.1057956,
+            -3.0665848
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-8",
+        "name": "LeftToes_end",
+        "enabled": true,
+        "parent": "runner-rig-node-7",
+        "transform": {
+          "translation": [
+            8.351861e-09,
+            0.21323624,
+            -4.773028e-09
+          ],
+          "rotation": [
+            -1.4988485e-08,
+            -1.9642687e-06,
+            1.06953895e-08
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-9",
+        "name": "RightUpLeg",
+        "enabled": true,
+        "parent": "runner-rig-node-3",
+        "transform": {
+          "translation": [
+            -0.20152915,
+            0.05846333,
+            8.349134e-08
+          ],
+          "rotation": [
+            -3.1035151,
+            0.050138686,
+            -0.13630919
+          ],
+          "scale": [
+            1.0000063,
+            1.0000063,
+            1.0000063
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-node-9-ragdoll-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.26308706,
+              0.0
+            ],
+            "shape": {
+              "type": "capsule",
+              "radius": 0.105234824,
+              "height": 0.5261741
+            }
+          },
+          {
+            "id": "runner-rig-node-9-ragdoll-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic",
+            "mass": 2.1052635,
+            "linear_damping": 0.05,
+            "angular_damping": 0.8
+          },
+          {
+            "id": "runner-rig-node-9-ragdoll-joint",
+            "enabled": true,
+            "type": "joint",
+            "kind": "ball",
+            "connected_body": "runner-rig-node-3",
+            "connected_anchor": [
+              -0.082626946,
+              0.023969965,
+              3.4231448e-08
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "limits": [
+              -0.9,
+              0.9
+            ]
+          }
+        ]
+      },
+      {
+        "id": "runner-rig-node-10",
+        "name": "RightLeg",
+        "enabled": true,
+        "parent": "runner-rig-node-9",
+        "transform": {
+          "translation": [
+            7.799827e-09,
+            0.5261741,
+            -2.7939677e-09
+          ],
+          "rotation": [
+            0.22352804,
+            0.033662394,
+            -0.09240893
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-node-10-ragdoll-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.30440563,
+              0.0
+            ],
+            "shape": {
+              "type": "capsule",
+              "radius": 0.103497915,
+              "height": 0.60881126
+            }
+          },
+          {
+            "id": "runner-rig-node-10-ragdoll-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic",
+            "mass": 1.157895,
+            "linear_damping": 0.05,
+            "angular_damping": 0.8
+          },
+          {
+            "id": "runner-rig-node-10-ragdoll-joint",
+            "enabled": true,
+            "type": "joint",
+            "kind": "hinge",
+            "connected_body": "runner-rig-node-9",
+            "connected_anchor": [
+              3.197949e-09,
+              0.21573275,
+              -1.145534e-09
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "limits": [
+              -0.05,
+              2.4
+            ]
+          }
+        ]
+      },
+      {
+        "id": "runner-rig-node-11",
+        "name": "RightFoot",
+        "enabled": true,
+        "parent": "runner-rig-node-10",
+        "transform": {
+          "translation": [
+            -1.5832484e-08,
+            0.60881126,
+            3.6729034e-08
+          ],
+          "rotation": [
+            -1.1854966,
+            0.17072783,
+            -0.01361093
+          ],
+          "scale": [
+            0.9999998,
+            0.9999998,
+            0.9999998
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-12",
+        "name": "RightToes",
+        "enabled": true,
+        "parent": "runner-rig-node-11",
+        "transform": {
+          "translation": [
+            -4.5634806e-08,
+            0.30125377,
+            -1.3038516e-08
+          ],
+          "rotation": [
+            -2.535742,
+            -0.031732354,
+            3.0724416
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-13",
+        "name": "RightToes_end",
+        "enabled": true,
+        "parent": "runner-rig-node-12",
+        "transform": {
+          "translation": [
+            -9.604264e-10,
+            0.21323551,
+            -1.9790605e-09
+          ],
+          "rotation": [
+            -1.623994e-08,
+            -9.953511e-07,
+            -1.8916682e-10
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-14",
+        "name": "Spine",
+        "enabled": true,
+        "parent": "runner-rig-node-3",
+        "transform": {
+          "translation": [
+            3.4879447e-10,
+            0.3219515,
+            7.1041355e-09
+          ],
+          "rotation": [
+            -0.122161105,
+            -2.3059375e-08,
+            -1.930412e-08
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-node-14-ragdoll-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.56430346,
+              0.0
+            ],
+            "shape": {
+              "type": "capsule",
+              "radius": 0.28363577,
+              "height": 1.1286069
+            }
+          },
+          {
+            "id": "runner-rig-node-14-ragdoll-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic",
+            "mass": 6.31579,
+            "linear_damping": 0.05,
+            "angular_damping": 0.8
+          },
+          {
+            "id": "runner-rig-node-14-ragdoll-joint",
+            "enabled": true,
+            "type": "joint",
+            "kind": "ball",
+            "connected_body": "runner-rig-node-3",
+            "connected_anchor": [
+              1.4300573e-10,
+              0.13200012,
+              2.9126956e-09
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "limits": [
+              -0.5,
+              0.5
+            ]
+          }
+        ]
+      },
+      {
+        "id": "runner-rig-node-15",
+        "name": "Chest",
+        "enabled": true,
+        "parent": "runner-rig-node-14",
+        "transform": {
+          "translation": [
+            7.1298314e-12,
+            0.2870486,
+            2.7888811e-09
+          ],
+          "rotation": [
+            0.023789791,
+            1.9906562e-08,
+            2.232871e-08
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-16",
+        "name": "UpperChest",
+        "enabled": true,
+        "parent": "runner-rig-node-15",
+        "transform": {
+          "translation": [
+            1.6704128e-11,
+            0.3052766,
+            3.7250085e-09
+          ],
+          "rotation": [
+            0.0983712,
+            5.404337e-10,
+            -9.828749e-11
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-17",
+        "name": "LeftShoulder",
+        "enabled": true,
+        "parent": "runner-rig-node-16",
+        "transform": {
+          "translation": [
+            0.08828005,
+            0.28108191,
+            0.06496108
+          ],
+          "rotation": [
+            -2.0052845,
+            -1.5086719,
+            0.14039658
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-18",
+        "name": "LeftArm",
+        "enabled": true,
+        "parent": "runner-rig-node-17",
+        "transform": {
+          "translation": [
+            1.8626451e-09,
+            0.25880164,
+            1.0046642e-07
+          ],
+          "rotation": [
+            1.6908,
+            1.3639694,
+            1.6586944
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-node-18-ragdoll-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.23538749,
+              0.0
+            ],
+            "shape": {
+              "type": "capsule",
+              "radius": 0.094155,
+              "height": 0.47077498
+            }
+          },
+          {
+            "id": "runner-rig-node-18-ragdoll-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic",
+            "mass": 0.631579,
+            "linear_damping": 0.05,
+            "angular_damping": 0.8
+          },
+          {
+            "id": "runner-rig-node-18-ragdoll-joint",
+            "enabled": true,
+            "type": "joint",
+            "kind": "ball",
+            "connected_body": "runner-rig-node-14",
+            "connected_anchor": [
+              0.13756394,
+              0.32413095,
+              0.03377386
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "limits": [
+              -1.2,
+              1.2
+            ]
+          }
+        ]
+      },
+      {
+        "id": "runner-rig-node-19",
+        "name": "LeftForeArm",
+        "enabled": true,
+        "parent": "runner-rig-node-18",
+        "transform": {
+          "translation": [
+            3.663081e-07,
+            0.47077498,
+            -1.8626451e-09
+          ],
+          "rotation": [
+            0.09371432,
+            0.024610976,
+            0.012060582
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-node-19-ragdoll-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.26361415,
+              0.0
+            ],
+            "shape": {
+              "type": "capsule",
+              "radius": 0.08962881,
+              "height": 0.5272283
+            }
+          },
+          {
+            "id": "runner-rig-node-19-ragdoll-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic",
+            "mass": 0.42105266,
+            "linear_damping": 0.05,
+            "angular_damping": 0.8
+          },
+          {
+            "id": "runner-rig-node-19-ragdoll-joint",
+            "enabled": true,
+            "type": "joint",
+            "kind": "hinge",
+            "connected_body": "runner-rig-node-18",
+            "connected_anchor": [
+              1.5018628e-07,
+              0.19301769,
+              -7.636842e-10
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "limits": [
+              -0.05,
+              2.4
+            ]
+          }
+        ]
+      },
+      {
+        "id": "runner-rig-node-20",
+        "name": "LeftHand",
+        "enabled": true,
+        "parent": "runner-rig-node-19",
+        "transform": {
+          "translation": [
+            2.3283064e-08,
+            0.5272283,
+            3.7252903e-09
+          ],
+          "rotation": [
+            -2.226858,
+            1.4856051,
+            -2.2194433
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-21",
+        "name": "LeftHandIndex1",
+        "enabled": true,
+        "parent": "runner-rig-node-20",
+        "transform": {
+          "translation": [
+            0.0,
+            0.13859968,
+            2.2468157e-07
+          ],
+          "rotation": [
+            0.11452529,
+            -0.15484944,
+            -0.008595889
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-22",
+        "name": "LeftHandIndex2",
+        "enabled": true,
+        "parent": "runner-rig-node-21",
+        "transform": {
+          "translation": [
+            -8.009374e-08,
+            0.112821124,
+            2.0791776e-07
+          ],
+          "rotation": [
+            0.16394322,
+            0.13360156,
+            0.009706988
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-23",
+        "name": "LeftHandIndex3",
+        "enabled": true,
+        "parent": "runner-rig-node-22",
+        "transform": {
+          "translation": [
+            0.0,
+            0.10213089,
+            2.2235326e-07
+          ],
+          "rotation": [
+            0.061984804,
+            -0.061083253,
+            -0.00010834918
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-24",
+        "name": "LeftHandIndex3_end",
+        "enabled": true,
+        "parent": "runner-rig-node-23",
+        "transform": {
+          "translation": [
+            1.9790605e-09,
+            0.13049906,
+            1.5155092e-07
+          ],
+          "rotation": [
+            1.7137515e-06,
+            -1.679189e-06,
+            5.332906e-08
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-25",
+        "name": "LeftHandThumb1",
+        "enabled": true,
+        "parent": "runner-rig-node-20",
+        "transform": {
+          "translation": [
+            -0.06514836,
+            0.050981157,
+            0.0024457602
+          ],
+          "rotation": [
+            1.6767017,
+            1.3661224,
+            2.8572223
+          ],
+          "scale": [
+            1.0000001,
+            1.0000001,
+            1.0000001
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-26",
+        "name": "LeftHandThumb2",
+        "enabled": true,
+        "parent": "runner-rig-node-25",
+        "transform": {
+          "translation": [
+            1.0058284e-07,
+            0.10586759,
+            -1.6763806e-08
+          ],
+          "rotation": [
+            0.40517327,
+            -0.028008379,
+            0.0022692098
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-27",
+        "name": "LeftHandThumb2_end",
+        "enabled": true,
+        "parent": "runner-rig-node-26",
+        "transform": {
+          "translation": [
+            -2.2351742e-07,
+            0.13225968,
+            7.4505806e-08
+          ],
+          "rotation": [
+            1.3951094e-06,
+            -6.5304366e-06,
+            3.6098022e-06
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-28",
+        "name": "Neck",
+        "enabled": true,
+        "parent": "runner-rig-node-16",
+        "transform": {
+          "translation": [
+            -1.403016e-11,
+            0.2708645,
+            4.9240927e-09
+          ],
+          "rotation": [
+            0.15338185,
+            1.010749e-09,
+            1.84715e-10
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-29",
+        "name": "Head",
+        "enabled": true,
+        "parent": "runner-rig-node-28",
+        "transform": {
+          "translation": [
+            -2.700976e-11,
+            0.27800944,
+            4.4703615e-08
+          ],
+          "rotation": [
+            -0.14840668,
+            -9.1920943e-10,
+            1.6894798e-11
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-node-29-ragdoll-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.502205,
+              0.0
+            ],
+            "shape": {
+              "type": "capsule",
+              "radius": 0.401764,
+              "height": 1.00441
+            }
+          },
+          {
+            "id": "runner-rig-node-29-ragdoll-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic",
+            "mass": 1.6842107,
+            "linear_damping": 0.05,
+            "angular_damping": 0.8
+          },
+          {
+            "id": "runner-rig-node-29-ragdoll-joint",
+            "enabled": true,
+            "type": "joint",
+            "kind": "ball",
+            "connected_body": "runner-rig-node-14",
+            "connected_anchor": [
+              -6.7255885e-09,
+              0.46272883,
+              0.047521666
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "limits": [
+              -0.6,
+              0.6
+            ]
+          }
+        ]
+      },
+      {
+        "id": "runner-rig-node-30",
+        "name": "Head_end",
+        "enabled": true,
+        "parent": "runner-rig-node-29",
+        "transform": {
+          "translation": [
+            -3.280812e-11,
+            1.00441,
+            -1.8627593e-09
+          ],
+          "rotation": [
+            -2.0954758e-09,
+            7.546047e-17,
+            8.925694e-17
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-31",
+        "name": "RightShoulder",
+        "enabled": true,
+        "parent": "runner-rig-node-16",
+        "transform": {
+          "translation": [
+            -0.08828007,
+            0.28108191,
+            0.06496108
+          ],
+          "rotation": [
+            -2.995323,
+            -1.1740811,
+            -1.4110199
+          ],
+          "scale": [
+            1.0000001,
+            1.0000001,
+            1.0000001
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-32",
+        "name": "RightArm",
+        "enabled": true,
+        "parent": "runner-rig-node-31",
+        "transform": {
+          "translation": [
+            1.6856939e-07,
+            0.25880167,
+            2.7986243e-07
+          ],
+          "rotation": [
+            -2.9135418,
+            -0.4845474,
+            3.0869431
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-node-32-ragdoll-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.23538749,
+              0.0
+            ],
+            "shape": {
+              "type": "capsule",
+              "radius": 0.094155,
+              "height": 0.47077498
+            }
+          },
+          {
+            "id": "runner-rig-node-32-ragdoll-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic",
+            "mass": 0.631579,
+            "linear_damping": 0.05,
+            "angular_damping": 0.8
+          },
+          {
+            "id": "runner-rig-node-32-ragdoll-joint",
+            "enabled": true,
+            "type": "joint",
+            "kind": "ball",
+            "connected_body": "runner-rig-node-14",
+            "connected_anchor": [
+              -0.13756394,
+              0.32413077,
+              0.033773866
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "limits": [
+              -1.2,
+              1.2
+            ]
+          }
+        ]
+      },
+      {
+        "id": "runner-rig-node-33",
+        "name": "RightForeArm",
+        "enabled": true,
+        "parent": "runner-rig-node-32",
+        "transform": {
+          "translation": [
+            -5.7742e-08,
+            0.47077498,
+            -1.1816155e-08
+          ],
+          "rotation": [
+            0.0010171365,
+            -0.009593478,
+            0.094174765
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-node-33-ragdoll-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.26361397,
+              0.0
+            ],
+            "shape": {
+              "type": "capsule",
+              "radius": 0.08962875,
+              "height": 0.52722794
+            }
+          },
+          {
+            "id": "runner-rig-node-33-ragdoll-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic",
+            "mass": 0.42105266,
+            "linear_damping": 0.05,
+            "angular_damping": 0.8
+          },
+          {
+            "id": "runner-rig-node-33-ragdoll-joint",
+            "enabled": true,
+            "type": "joint",
+            "kind": "hinge",
+            "connected_body": "runner-rig-node-32",
+            "connected_anchor": [
+              -2.367422e-08,
+              0.19301774,
+              -4.8446234e-09
+            ],
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "limits": [
+              -0.05,
+              2.4
+            ]
+          }
+        ]
+      },
+      {
+        "id": "runner-rig-node-34",
+        "name": "RightHand",
+        "enabled": true,
+        "parent": "runner-rig-node-33",
+        "transform": {
+          "translation": [
+            1.1175871e-08,
+            0.52722794,
+            1.8044375e-07
+          ],
+          "rotation": [
+            0.01638209,
+            0.0012033838,
+            -0.06607889
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-35",
+        "name": "RightHandIndex1",
+        "enabled": true,
+        "parent": "runner-rig-node-34",
+        "transform": {
+          "translation": [
+            1.21071935e-08,
+            0.13859993,
+            -9.4342977e-07
+          ],
+          "rotation": [
+            -0.114529245,
+            -0.15484197,
+            0.008596555
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-36",
+        "name": "RightHandIndex2",
+        "enabled": true,
+        "parent": "runner-rig-node-35",
+        "transform": {
+          "translation": [
+            -5.5879354e-09,
+            0.11282139,
+            9.336509e-08
+          ],
+          "rotation": [
+            -0.16393928,
+            0.13359654,
+            -0.0097059775
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-37",
+        "name": "RightHandIndex3",
+        "enabled": true,
+        "parent": "runner-rig-node-36",
+        "transform": {
+          "translation": [
+            7.450581e-09,
+            0.102131,
+            1.0933727e-06
+          ],
+          "rotation": [
+            -0.061992947,
+            -0.061078478,
+            0.00010831422
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-38",
+        "name": "RightHandIndex3_end",
+        "enabled": true,
+        "parent": "runner-rig-node-37",
+        "transform": {
+          "translation": [
+            -2.3283064e-10,
+            0.13049895,
+            -1.2599048e-07
+          ],
+          "rotation": [
+            -4.4636607e-08,
+            7.814378e-09,
+            9.966193e-10
+          ],
+          "scale": [
+            1.0000001,
+            1.0000001,
+            1.0000001
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-39",
+        "name": "RightHandThumb1",
+        "enabled": true,
+        "parent": "runner-rig-node-34",
+        "transform": {
+          "translation": [
+            -0.06391931,
+            0.050981283,
+            -0.01283056
+          ],
+          "rotation": [
+            -2.3221164,
+            -1.0804048,
+            -2.7380402
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-40",
+        "name": "RightHandThumb2",
+        "enabled": true,
+        "parent": "runner-rig-node-39",
+        "transform": {
+          "translation": [
+            -2.5331974e-07,
+            0.10586753,
+            3.7252903e-09
+          ],
+          "rotation": [
+            -0.38684133,
+            -0.025982738,
+            0.1349321
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-41",
+        "name": "RightHandThumb2_end",
+        "enabled": true,
+        "parent": "runner-rig-node-40",
+        "transform": {
+          "translation": [
+            2.682209e-07,
+            0.13225967,
+            5.9604645e-08
+          ],
+          "rotation": [
+            2.749278e-06,
+            9.160486e-06,
+            2.91319e-06
+          ],
+          "scale": [
+            0.9999998,
+            0.9999998,
+            0.9999998
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-42",
+        "name": "LeftFootCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-1",
+        "transform": {
+          "translation": [
+            0.302855,
+            0.19320479,
+            -0.14881
+          ],
+          "rotation": [
+            0.36301258,
+            1.5707958,
+            -2.7785802
+          ],
+          "scale": [
+            0.9999998,
+            0.9999998,
+            0.9999998
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-43",
+        "name": "LeftFootRollCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-42",
+        "transform": {
+          "translation": [
+            2.4546111e-08,
+            -1.4169571e-07,
+            1.1944139e-08
+          ],
+          "rotation": [
+            -1.3258177,
+            1.5707959,
+            -2.8966138
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-44",
+        "name": "LeftFootRollCtrl_end",
+        "enabled": true,
+        "parent": "runner-rig-node-43",
+        "transform": {
+          "translation": [
+            2.3031857e-08,
+            0.29276672,
+            -2.6817424e-09
+          ],
+          "rotation": [
+            -2.4618625e-08,
+            1.2872326e-07,
+            -5.747232e-14
+          ],
+          "scale": [
+            1.0000001,
+            1.0000001,
+            1.0000001
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-45",
+        "name": "LeftHeelRoll",
+        "enabled": true,
+        "parent": "runner-rig-node-42",
+        "transform": {
+          "translation": [
+            0.070852615,
+            0.17990138,
+            -0.022240425
+          ],
+          "rotation": [
+            -3.1256208,
+            -1.5390763,
+            -1.5876758
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-46",
+        "name": "LeftToeRoll",
+        "enabled": true,
+        "parent": "runner-rig-node-45",
+        "transform": {
+          "translation": [
+            -0.028664293,
+            0.30693287,
+            0.001042
+          ],
+          "rotation": [
+            -0.0073559787,
+            -0.030864421,
+            -2.9364514
+          ],
+          "scale": [
+            1.0000015,
+            1.0000015,
+            1.0000015
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-47",
+        "name": "LeftFootIK",
+        "enabled": true,
+        "parent": "runner-rig-node-46",
+        "transform": {
+          "translation": [
+            -0.0018213406,
+            0.24152172,
+            0.18005
+          ],
+          "rotation": [
+            -2.494694,
+            -0.12949246,
+            -0.0896867
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-48",
+        "name": "LeftFootIK_end",
+        "enabled": true,
+        "parent": "runner-rig-node-47",
+        "transform": {
+          "translation": [
+            -3.5390258e-08,
+            0.3012543,
+            1.21071935e-08
+          ],
+          "rotation": [
+            -4.4936357e-08,
+            -8.959323e-07,
+            1.0803344e-07
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-49",
+        "name": "LeftKneeCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-42",
+        "transform": {
+          "translation": [
+            -0.6179579,
+            -0.5867008,
+            0.025887137
+          ],
+          "rotation": [
+            0.48332688,
+            1.5707955,
+            -2.6582658
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-50",
+        "name": "LeftKneeCtrl_end",
+        "enabled": true,
+        "parent": "runner-rig-node-49",
+        "transform": {
+          "translation": [
+            -7.078471e-09,
+            0.33681574,
+            1.8133417e-08
+          ],
+          "rotation": [
+            1.2807445e-07,
+            6.4048464e-15,
+            -1.769651e-07
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-51",
+        "name": "RightFootCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-1",
+        "transform": {
+          "translation": [
+            -0.30237263,
+            0.19320479,
+            -0.14881
+          ],
+          "rotation": [
+            0.36297864,
+            1.5707958,
+            -2.778614
+          ],
+          "scale": [
+            0.9999998,
+            0.9999998,
+            0.9999998
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-52",
+        "name": "RightFootRollCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-51",
+        "transform": {
+          "translation": [
+            1.1773508e-08,
+            -1.535904e-07,
+            -1.7858184e-08
+          ],
+          "rotation": [
+            -1.1659046,
+            1.5707959,
+            -2.7367008
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-53",
+        "name": "RightFootRollCtrl_end",
+        "enabled": true,
+        "parent": "runner-rig-node-52",
+        "transform": {
+          "translation": [
+            -6.7704637e-09,
+            0.29276675,
+            7.0990955e-09
+          ],
+          "rotation": [
+            7.716371e-08,
+            1.2872326e-07,
+            -5.443022e-14
+          ],
+          "scale": [
+            1.0000001,
+            1.0000001,
+            1.0000001
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-54",
+        "name": "RightHeelRoll",
+        "enabled": true,
+        "parent": "runner-rig-node-51",
+        "transform": {
+          "translation": [
+            0.07085262,
+            0.17990142,
+            0.022240406
+          ],
+          "rotation": [
+            3.125442,
+            -1.5393538,
+            -1.5555692
+          ],
+          "scale": [
+            0.9999998,
+            0.9999998,
+            0.9999998
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-55",
+        "name": "RightToeRoll",
+        "enabled": true,
+        "parent": "runner-rig-node-54",
+        "transform": {
+          "translation": [
+            0.02867283,
+            0.3069329,
+            -0.0007691276
+          ],
+          "rotation": [
+            0.0055070147,
+            -0.030966617,
+            2.936451
+          ],
+          "scale": [
+            1.0000019,
+            1.0000019,
+            1.0000019
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-56",
+        "name": "RightFootIK",
+        "enabled": true,
+        "parent": "runner-rig-node-55",
+        "transform": {
+          "translation": [
+            0.0018214445,
+            0.24152179,
+            0.18005005
+          ],
+          "rotation": [
+            -2.4988158,
+            0.07648222,
+            0.049615633
+          ],
+          "scale": [
+            1.0000001,
+            1.0000001,
+            1.0000001
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-57",
+        "name": "RightFootIK_end",
+        "enabled": true,
+        "parent": "runner-rig-node-56",
+        "transform": {
+          "translation": [
+            -2.339948e-08,
+            0.3012543,
+            2.7939677e-09
+          ],
+          "rotation": [
+            -1.0384248e-07,
+            4.1164463e-07,
+            -7.450603e-09
+          ],
+          "scale": [
+            0.9999999,
+            0.9999999,
+            0.9999999
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-58",
+        "name": "RightKneeCtrl",
+        "enabled": true,
+        "parent": "runner-rig-node-51",
+        "transform": {
+          "translation": [
+            -0.6179579,
+            -0.58670086,
+            -0.029198164
+          ],
+          "rotation": [
+            0.48332685,
+            1.5707955,
+            -2.6582658
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-59",
+        "name": "RightKneeCtrl_end",
+        "enabled": true,
+        "parent": "runner-rig-node-58",
+        "transform": {
+          "translation": [
+            -7.078473e-09,
+            0.33681574,
+            6.5408194e-08
+          ],
+          "rotation": [
+            1.2806132e-07,
+            6.402099e-15,
+            -1.769651e-07
+          ],
+          "scale": [
+            0.99999994,
+            0.99999994,
+            0.99999994
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "runner-rig-node-60",
+        "name": "characterMedium",
+        "enabled": true,
+        "parent": "runner-rig-node-1",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            -0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-rig-node-60-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-7a3e0b06e857e6d9af96678d42c6904d1f211514bb4e41d31a1f98477b0ac8e4"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "runner-rig-material-0"
+          },
+          {
+            "id": "runner-rig-node-60-skin",
+            "enabled": true,
+            "type": "skin",
+            "joints": [
+              "runner-rig-node-2",
+              "runner-rig-node-3",
+              "runner-rig-node-4",
+              "runner-rig-node-5",
+              "runner-rig-node-6",
+              "runner-rig-node-7",
+              "runner-rig-node-8",
+              "runner-rig-node-9",
+              "runner-rig-node-10",
+              "runner-rig-node-11",
+              "runner-rig-node-12",
+              "runner-rig-node-13",
+              "runner-rig-node-14",
+              "runner-rig-node-15",
+              "runner-rig-node-16",
+              "runner-rig-node-17",
+              "runner-rig-node-18",
+              "runner-rig-node-19",
+              "runner-rig-node-20",
+              "runner-rig-node-21",
+              "runner-rig-node-22",
+              "runner-rig-node-23",
+              "runner-rig-node-24",
+              "runner-rig-node-25",
+              "runner-rig-node-26",
+              "runner-rig-node-27",
+              "runner-rig-node-28",
+              "runner-rig-node-29",
+              "runner-rig-node-30",
+              "runner-rig-node-31",
+              "runner-rig-node-32",
+              "runner-rig-node-33",
+              "runner-rig-node-34",
+              "runner-rig-node-35",
+              "runner-rig-node-36",
+              "runner-rig-node-37",
+              "runner-rig-node-38",
+              "runner-rig-node-39",
+              "runner-rig-node-40",
+              "runner-rig-node-41",
+              "runner-rig-node-42",
+              "runner-rig-node-43",
+              "runner-rig-node-44",
+              "runner-rig-node-45",
+              "runner-rig-node-46",
+              "runner-rig-node-47",
+              "runner-rig-node-48",
+              "runner-rig-node-49",
+              "runner-rig-node-50",
+              "runner-rig-node-51",
+              "runner-rig-node-52",
+              "runner-rig-node-53",
+              "runner-rig-node-54",
+              "runner-rig-node-55",
+              "runner-rig-node-56",
+              "runner-rig-node-57",
+              "runner-rig-node-58",
+              "runner-rig-node-59"
+            ],
+            "inverse_bind_matrices": [
+              [
+                -2.4390144,
+                0.007039368,
+                0.00045373224,
+                -0.0,
+                -0.007039366,
+                -2.4390144,
+                1.0436878e-06,
+                0.0,
+                0.00045373413,
+                -3.113375e-07,
+                2.4390244,
+                -0.0,
+                0.0042852005,
+                1.5641667,
+                -0.031240625,
+                1.0
+              ],
+              [
+                2.4390244,
+                -6.7965383e-10,
+                -1.2777293e-09,
+                -0.0,
+                -2.3917544e-09,
+                2.439025,
+                3.9736753e-07,
+                0.0,
+                4.259101e-10,
+                -3.5188336e-07,
+                2.4390244,
+                -0.0,
+                -0.0002411884,
+                -1.2422214,
+                -0.0312402,
+                1.0
+              ],
+              [
+                2.4133546,
+                0.33580148,
+                -0.1083655,
+                -0.0,
+                0.33941308,
+                -2.4140165,
+                0.07847945,
+                0.0,
+                -0.09645508,
+                -0.09273367,
+                -2.435351,
+                0.0,
+                -0.37941375,
+                1.2607565,
+                -0.0016939231,
+                1.0
+              ],
+              [
+                2.4363127,
+                0.11474873,
+                -0.0009837358,
+                -0.0,
+                0.11095901,
+                -2.3504405,
+                0.6418364,
+                0.0,
+                0.029243432,
+                -0.6411696,
+                -2.353058,
+                -0.0,
+                -0.3095232,
+                0.74163175,
+                -0.19428524,
+                1.0
+              ],
+              [
+                2.4023783,
+                0.41353858,
+                0.07970257,
+                -0.0,
+                0.31495366,
+                -1.4577297,
+                -1.9299395,
+                0.0,
+                -0.27959347,
+                1.9112425,
+                -1.4892337,
+                -0.0,
+                -0.34031153,
+                0.18073224,
+                0.052120198,
+                1.0
+              ],
+              [
+                -2.4214613,
+                0.29184678,
+                0.011667793,
+                -0.0,
+                0.00011413192,
+                -0.09652382,
+                2.437113,
+                -0.0,
+                0.29208624,
+                2.4195747,
+                0.09581445,
+                -0.0,
+                0.34093446,
+                -0.12838976,
+                -0.018265486,
+                1.0
+              ],
+              [
+                -2.4214613,
+                0.2918468,
+                0.011672555,
+                -0.0,
+                0.000118919685,
+                -0.09652386,
+                2.437113,
+                -0.0,
+                0.29208642,
+                2.419575,
+                0.09581392,
+                -0.0,
+                0.34093446,
+                -0.34162602,
+                -0.018266154,
+                1.0
+              ],
+              [
+                2.4133239,
+                -0.33580592,
+                -0.10841032,
+                -0.0,
+                -0.33100852,
+                -2.4140155,
+                0.108589284,
+                0.0,
+                -0.122224554,
+                -0.09273203,
+                -2.4341898,
+                -0.0,
+                0.3772529,
+                1.260822,
+                -0.035677306,
+                1.0
+              ],
+              [
+                2.436284,
+                -0.11475801,
+                -0.0010163569,
+                -0.0,
+                -0.11043117,
+                -2.3504388,
+                0.641927,
+                0.0,
+                -0.031156728,
+                -0.64116544,
+                -2.3530307,
+                -0.0,
+                0.30887818,
+                0.7416529,
+                -0.19453897,
+                1.0
+              ],
+              [
+                2.4023535,
+                -0.4135235,
+                0.07967002,
+                -0.0,
+                -0.18635318,
+                -1.4577328,
+                -1.9465654,
+                0.0,
+                0.37767792,
+                1.911239,
+                -1.4674276,
+                -0.0,
+                0.33562964,
+                0.18081607,
+                0.074540935,
+                1.0
+              ],
+              [
+                -2.4214358,
+                -0.29182476,
+                0.011689732,
+                -0.0,
+                0.023382654,
+                -0.096528366,
+                2.436999,
+                -0.0,
+                -0.29115018,
+                2.4195702,
+                0.09862607,
+                -0.0,
+                -0.34061158,
+                -0.12832879,
+                -0.014978036,
+                1.0
+              ],
+              [
+                -2.4214358,
+                -0.29182476,
+                0.011692139,
+                -0.0,
+                0.023385078,
+                -0.09652841,
+                2.436999,
+                -0.0,
+                -0.2911501,
+                2.4195702,
+                0.0986264,
+                -0.0,
+                -0.34061155,
+                -0.34156427,
+                -0.0149777,
+                1.0
+              ],
+              [
+                2.4390244,
+                5.3066994e-08,
+                -5.143682e-08,
+                -0.0,
+                -4.947497e-08,
+                2.420848,
+                0.29721376,
+                0.0,
+                5.666829e-08,
+                -0.29721367,
+                2.4208477,
+                -0.0,
+                -0.00024115926,
+                -1.548709,
+                -0.22161351,
+                1.0
+              ],
+              [
+                2.4390244,
+                -1.4614683e-09,
+                -2.8502756e-09,
+                -0.0,
+                -1.3370636e-09,
+                2.4272332,
+                0.2395436,
+                0.0,
+                1.8411401e-09,
+                -0.23954359,
+                2.4272325,
+                -0.0,
+                -0.00024119584,
+                -1.8405099,
+                -0.17788261,
+                1.0
+              ],
+              [
+                2.4390244,
+                -1.3663123e-09,
+                -1.4047471e-09,
+                -0.0,
+                -1.705088e-09,
+                2.4390252,
+                5.972612e-07,
+                0.0,
+                5.529261e-10,
+                -6.1543346e-07,
+                2.4390244,
+                -0.0,
+                -0.00024119555,
+                -2.1528833,
+                0.03372068,
+                1.0
+              ],
+              [
+                0.14993562,
+                2.3300812,
+                0.7050405,
+                -0.0,
+                0.02119034,
+                -0.70759904,
+                2.3340304,
+                0.0,
+                2.4343195,
+                -0.13735583,
+                -0.06374252,
+                -0.0,
+                -0.057767637,
+                0.62332314,
+                -2.3539605,
+                1.0
+              ],
+              [
+                -0.21606968,
+                2.428603,
+                0.06361813,
+                -0.0,
+                -2.429417,
+                -0.21574177,
+                -0.015290425,
+                0.0,
+                -0.009597771,
+                -0.0647222,
+                2.438147,
+                -0.0,
+                2.3794007,
+                -0.12523319,
+                -0.010629026,
+                1.0
+              ],
+              [
+                -0.18827331,
+                2.4258857,
+                -0.16874518,
+                -0.0,
+                -2.4307294,
+                -0.19263898,
+                -0.057354804,
+                0.0,
+                -0.0703736,
+                0.16374367,
+                2.4325042,
+                -0.0,
+                2.3715825,
+                -0.61745197,
+                0.10599102,
+                1.0
+              ],
+              [
+                0.013319058,
+                2.4333646,
+                -0.16554786,
+                -0.0,
+                0.19515489,
+                -0.16608298,
+                -2.4255261,
+                0.0,
+                -2.4311683,
+                -9.062097e-07,
+                -0.19560881,
+                -0.0,
+                -0.1498949,
+                -1.1708753,
+                2.3563778,
+                1.0
+              ],
+              [
+                -0.03303986,
+                2.3988898,
+                -0.43940705,
+                -0.0,
+                -0.17986892,
+                -0.44064763,
+                -2.3921375,
+                0.0,
+                -2.4321587,
+                -2.7701466e-07,
+                0.18287821,
+                -0.0,
+                0.22645262,
+                -1.0336318,
+                2.4839547,
+                1.0
+              ],
+              [
+                0.0488652,
+                2.295641,
+                -0.8224899,
+                -0.0,
+                0.13614655,
+                -0.8239406,
+                -2.2916005,
+                0.0,
+                -2.4347317,
+                -4.3916966e-08,
+                -0.14465022,
+                -0.0,
+                -0.117478944,
+                -0.7267221,
+                2.6445684,
+                1.0
+              ],
+              [
+                -0.0016833227,
+                2.2401996,
+                -0.96454567,
+                -0.0,
+                -0.0039096354,
+                -0.9645474,
+                -2.2401965,
+                0.0,
+                -2.439021,
+                -1.7313421e-07,
+                0.004256599,
+                -0.0,
+                0.044268172,
+                -0.6633174,
+                2.6930635,
+                1.0
+              ],
+              [
+                -0.0016848228,
+                2.2401977,
+                -0.96454936,
+                -0.0,
+                -0.0039134487,
+                -0.9645511,
+                -2.2401948,
+                0.0,
+                -2.439021,
+                -3.5788105e-08,
+                0.004260694,
+                -0.0,
+                0.04427265,
+                -0.79381156,
+                2.6930645,
+                1.0
+              ],
+              [
+                0.29824865,
+                0.8660762,
+                2.2604873,
+                -0.0,
+                2.3273566,
+                -0.7290311,
+                -0.027752833,
+                0.0,
+                0.66581064,
+                2.1603854,
+                -0.91557103,
+                -0.0,
+                -2.3579383,
+                0.09470482,
+                -1.2133698,
+                1.0
+              ],
+              [
+                0.3633997,
+                1.6827002,
+                1.7278031,
+                -0.0,
+                2.3240066,
+                -0.7114645,
+                0.20409606,
+                0.0,
+                0.6448079,
+                1.6159139,
+                -1.7093519,
+                -0.0,
+                -2.3910127,
+                -0.45740858,
+                -1.0517124,
+                1.0
+              ],
+              [
+                0.36341703,
+                1.6827013,
+                1.7277982,
+                -0.0,
+                2.3240054,
+                -0.71147263,
+                0.20408185,
+                0.0,
+                0.6448026,
+                1.6159092,
+                -1.7093581,
+                -0.0,
+                -2.3910213,
+                -0.58966094,
+                -1.051696,
+                1.0
+              ],
+              [
+                2.4390244,
+                -1.6334835e-09,
+                1.3256226e-09,
+                -0.0,
+                -1.254564e-09,
+                2.4103913,
+                -0.37263644,
+                0.0,
+                -1.9123156e-09,
+                0.37263632,
+                2.4103906,
+                -0.0,
+                -0.00024119603,
+                -2.390141,
+                0.40362772,
+                1.0
+              ],
+              [
+                2.4390244,
+                -1.5207878e-09,
+                -1.1539031e-09,
+                -0.0,
+                -1.5563719e-09,
+                2.438995,
+                -0.012133877,
+                0.0,
+                3.0963365e-10,
+                0.012133839,
+                2.4389944,
+                -0.0,
+                -0.00024119571,
+                -2.6985033,
+                0.0046715476,
+                1.0
+              ],
+              [
+                2.4390244,
+                -1.5207879e-09,
+                -1.1539029e-09,
+                -0.0,
+                -1.5563717e-09,
+                2.438995,
+                -0.012133871,
+                0.0,
+                3.0963349e-10,
+                0.012133834,
+                2.4389944,
+                -0.0,
+                -0.00024119574,
+                -3.7029133,
+                0.0046715396,
+                1.0
+              ],
+              [
+                0.14993623,
+                -2.330081,
+                0.7050403,
+                -0.0,
+                -0.93041265,
+                -0.7075987,
+                -2.1406727,
+                0.0,
+                2.2495978,
+                -0.13735603,
+                -0.93235266,
+                -0.0,
+                0.905081,
+                0.6237836,
+                2.1736226,
+                1.0
+              ],
+              [
+                0.083311684,
+                -2.4286017,
+                -0.20926449,
+                -0.0,
+                -0.20926371,
+                -0.21573909,
+                2.4204357,
+                0.0,
+                -2.428602,
+                -0.064722486,
+                -0.21573862,
+                -0.0,
+                0.23043397,
+                -0.12475528,
+                -2.3681962,
+                1.0
+              ],
+              [
+                -0.1474334,
+                -2.4258847,
+                -0.20539232,
+                0.0,
+                -0.20539299,
+                -0.19264072,
+                2.4227147,
+                0.0,
+                -2.4258845,
+                0.16374353,
+                -0.19264181,
+                -0.0,
+                0.150685,
+                -0.61697036,
+                -2.3691242,
+                1.0
+              ],
+              [
+                0.013318658,
+                -2.4333642,
+                -0.16553684,
+                -0.0,
+                -0.19513983,
+                -0.16607144,
+                2.4255276,
+                0.0,
+                -2.431169,
+                -1.0548509e-06,
+                -0.19559382,
+                -0.0,
+                0.22875926,
+                -1.1704047,
+                -2.3499935,
+                1.0
+              ],
+              [
+                -0.033038944,
+                -2.3988893,
+                -0.43940565,
+                0.0,
+                0.17986597,
+                -0.44064578,
+                2.3921378,
+                0.0,
+                -2.4321587,
+                -4.121435e-07,
+                0.182875,
+                -0.0,
+                -0.14752938,
+                -1.0331591,
+                -2.4898002,
+                1.0
+              ],
+              [
+                0.04886132,
+                -2.2956436,
+                -0.82247984,
+                -0.0,
+                -0.13613789,
+                -0.8239298,
+                2.2916038,
+                0.0,
+                -2.4347317,
+                -2.5674512e-07,
+                -0.14464095,
+                -0.0,
+                0.19645572,
+                -0.7262803,
+                -2.6397085,
+                1.0
+              ],
+              [
+                -0.0016825586,
+                -2.2401953,
+                -0.9645537,
+                -0.0,
+                0.0039075552,
+                -0.9645552,
+                2.2401922,
+                0.0,
+                -2.4390209,
+                -9.965767e-08,
+                0.004254197,
+                -0.0,
+                0.034870632,
+                -0.6628649,
+                -2.6930132,
+                1.0
+              ],
+              [
+                -0.0016825532,
+                -2.240195,
+                -0.9645537,
+                -0.0,
+                0.0039075366,
+                -0.9645552,
+                2.240192,
+                0.0,
+                -2.4390209,
+                -9.733513e-08,
+                0.004254177,
+                -0.0,
+                0.03487065,
+                -0.79336375,
+                -2.6930127,
+                1.0
+              ],
+              [
+                0.29824078,
+                -0.86607856,
+                2.2604866,
+                -0.0,
+                2.2549124,
+                -0.729031,
+                -0.5768252,
+                0.0,
+                0.8804914,
+                2.1603847,
+                0.7115569,
+                -0.0,
+                -1.9626067,
+                0.09487436,
+                1.7829605,
+                1.0
+              ],
+              [
+                0.23768896,
+                -1.682705,
+                1.7495277,
+                -0.0,
+                2.1206381,
+                -0.7114638,
+                -0.9723978,
+                0.0,
+                1.1812031,
+                1.6159092,
+                1.3937131,
+                -0.0,
+                -1.8992683,
+                -0.45707923,
+                1.792973,
+                1.0
+              ],
+              [
+                0.23766804,
+                -1.6827013,
+                1.7495347,
+                -0.0,
+                2.1206453,
+                -0.71147287,
+                -0.9723766,
+                0.0,
+                1.1811954,
+                1.61591,
+                1.3937198,
+                -0.0,
+                -1.8992869,
+                -0.58932847,
+                1.7929574,
+                1.0
+              ],
+              [
+                -1.2696307e-06,
+                -3.1237704e-07,
+                -2.4390247,
+                0.0,
+                -7.097445e-07,
+                -2.4390247,
+                3.694565e-13,
+                0.0,
+                -2.4390247,
+                7.0974477e-07,
+                1.2696308e-06,
+                -0.0,
+                -0.14880982,
+                0.19320488,
+                0.30285513,
+                1.0
+              ],
+              [
+                2.439025,
+                -4.2472173e-08,
+                2.1622578e-08,
+                -0.0,
+                2.9075446e-07,
+                -9.580262e-07,
+                2.4390252,
+                0.0,
+                -2.528482e-13,
+                -2.439025,
+                -9.580266e-07,
+                -0.0,
+                -0.30285507,
+                -0.14880997,
+                -0.19320501,
+                1.0
+              ],
+              [
+                2.439025,
+                -4.247204e-08,
+                3.3558177e-07,
+                -0.0,
+                -2.3204827e-08,
+                -1.0180715e-06,
+                2.4390252,
+                0.0,
+                9.685894e-15,
+                -2.439025,
+                -1.018072e-06,
+                -0.0,
+                -0.30285507,
+                -0.4415767,
+                -0.19320503,
+                1.0
+              ],
+              [
+                -2.4377975,
+                0.0012368392,
+                0.07734341,
+                -0.0,
+                0.07734196,
+                -0.0022326263,
+                2.437797,
+                -0.0,
+                0.0013069228,
+                2.439023,
+                0.0021922826,
+                -0.0,
+                0.3246277,
+                0.21950974,
+                -0.023408292,
+                1.0
+              ],
+              [
+                2.3876696,
+                -0.4978156,
+                9.732813e-07,
+                -0.0,
+                2.7368117e-08,
+                -5.3648307e-07,
+                2.439025,
+                0.0,
+                -0.49781546,
+                -2.3876805,
+                -6.0377175e-07,
+                -0.0,
+                -0.32867244,
+                0.15765841,
+                -0.0131550785,
+                1.0
+              ],
+              [
+                2.402377,
+                0.4135444,
+                0.07969114,
+                -0.0,
+                0.31495354,
+                -1.4577279,
+                -1.929943,
+                0.0,
+                -0.27959785,
+                1.9112433,
+                -1.4892327,
+                -0.0,
+                -0.34031215,
+                0.18073137,
+                0.052121997,
+                1.0
+              ],
+              [
+                2.4023771,
+                0.41354418,
+                0.07968903,
+                -0.0,
+                0.31495166,
+                -1.457728,
+                -1.9299433,
+                0.0,
+                -0.27959898,
+                1.9112431,
+                -1.4892322,
+                -0.0,
+                -0.3403121,
+                -0.12052289,
+                0.052122276,
+                1.0
+              ],
+              [
+                2.4390247,
+                -5.508675e-07,
+                -7.752813e-08,
+                -0.0,
+                8.632446e-07,
+                2.4390247,
+                7.0974426e-07,
+                -0.0,
+                7.752781e-08,
+                -7.097446e-07,
+                2.4390247,
+                -0.0,
+                -0.27696854,
+                -0.77990556,
+                -0.46914792,
+                1.0
+              ],
+              [
+                2.4390247,
+                -1.1924526e-07,
+                -7.752809e-08,
+                -0.0,
+                4.3162234e-07,
+                2.4390247,
+                3.9736756e-07,
+                -0.0,
+                7.7527915e-08,
+                -3.9736784e-07,
+                2.4390247,
+                -0.0,
+                -0.27696833,
+                -1.1167215,
+                -0.46914777,
+                1.0
+              ],
+              [
+                -1.2696307e-06,
+                -3.1234507e-07,
+                -2.4390247,
+                0.0,
+                -7.0971254e-07,
+                -2.4390247,
+                3.6943988e-13,
+                0.0,
+                -2.4390247,
+                7.097128e-07,
+                1.2696308e-06,
+                -0.0,
+                -0.14881013,
+                0.19320479,
+                -0.3023726,
+                1.0
+              ],
+              [
+                2.439025,
+                -8.4944894e-08,
+                2.1590635e-08,
+                -0.0,
+                2.9075446e-07,
+                -1.2062761e-06,
+                2.4390252,
+                0.0,
+                -2.8244185e-13,
+                -2.439025,
+                -1.2062761e-06,
+                -0.0,
+                0.30237266,
+                -0.14880995,
+                -0.19320501,
+                1.0
+              ],
+              [
+                2.439025,
+                -8.4944745e-08,
+                3.3554986e-07,
+                -0.0,
+                -2.3204827e-08,
+                -1.0180718e-06,
+                2.4390252,
+                0.0,
+                9.685931e-15,
+                -2.439025,
+                -1.018072e-06,
+                -0.0,
+                0.30237266,
+                -0.4415767,
+                -0.19320494,
+                1.0
+              ],
+              [
+                -2.4378195,
+                -0.0012370571,
+                0.07666701,
+                -0.0,
+                0.076667815,
+                -0.0022324964,
+                2.437819,
+                -0.0,
+                -0.0011659563,
+                2.4390237,
+                0.0022702776,
+                -0.0,
+                -0.3249759,
+                0.21951002,
+                -0.0028885906,
+                1.0
+              ],
+              [
+                2.3876674,
+                0.49781552,
+                6.291666e-07,
+                -0.0,
+                4.830479e-07,
+                -2.6908893e-07,
+                2.439025,
+                0.0,
+                0.4978152,
+                -2.3876812,
+                -2.7663154e-07,
+                -0.0,
+                0.32819986,
+                0.15755987,
+                -0.013154858,
+                1.0
+              ],
+              [
+                2.4023745,
+                -0.4135457,
+                0.0796931,
+                -0.0,
+                -0.18635973,
+                -1.4577268,
+                -1.9465711,
+                0.0,
+                0.37767747,
+                1.9112439,
+                -1.4674287,
+                -0.0,
+                0.33563426,
+                0.18081306,
+                0.07454457,
+                1.0
+              ],
+              [
+                2.4023745,
+                -0.4135457,
+                0.079694025,
+                -0.0,
+                -0.18635891,
+                -1.4577267,
+                -1.9465714,
+                0.0,
+                0.37767807,
+                1.911244,
+                -1.4674283,
+                -0.0,
+                0.3356342,
+                -0.12044126,
+                0.074544705,
+                1.0
+              ],
+              [
+                2.4390247,
+                -5.508995e-07,
+                -7.752813e-08,
+                -0.0,
+                8.632446e-07,
+                2.4390247,
+                7.097122e-07,
+                -0.0,
+                7.752781e-08,
+                -7.097126e-07,
+                2.4390247,
+                -0.0,
+                0.2731739,
+                -0.7799057,
+                -0.46914786,
+                1.0
+              ],
+              [
+                2.4390247,
+                -1.1927723e-07,
+                -7.752809e-08,
+                -0.0,
+                4.3162234e-07,
+                2.4390247,
+                3.9736756e-07,
+                -0.0,
+                7.7527915e-08,
+                -3.9736784e-07,
+                2.4390247,
+                -0.0,
+                0.2731741,
+                -1.1167215,
+                -0.4691477,
+                1.0
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.93,
+            -0.66,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.95,
+              0.84
+            ],
+            "intensity": 2.35,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "standard",
+                "depth_bias_texels": 0.8,
+                "normal_bias_texels": 0.7
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "camera",
+        "name": "Side Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -5.6,
+            1.4,
+            -1.0
+          ],
+          "rotation": [
+            -0.13,
+            -1.5708,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 34.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "track",
+        "name": "Running Track",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.25,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.6,
+            0.5,
+            14.0
+          ]
+        },
+        "components": [
+          {
+            "id": "track-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.19,
+              0.3,
+              0.34,
+              1.0
+            ]
+          },
+          {
+            "id": "track-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            },
+            "friction": 0.8
+          }
+        ]
+      },
+      {
+        "id": "left-line",
+        "name": "Lane Line Left",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.12,
+            0.003,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.035,
+            0.006,
+            14.0
+          ]
+        },
+        "components": [
+          {
+            "id": "left-line-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.81,
+              0.74,
+              0.51,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "right-line",
+        "name": "Lane Line Right",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.12,
+            0.003,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.035,
+            0.006,
+            14.0
+          ]
+        },
+        "components": [
+          {
+            "id": "right-line-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.81,
+              0.74,
+              0.51,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "log",
+        "name": "Swinging Log",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            2.55,
+            0.42
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "log-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic"
+          },
+          {
+            "id": "log-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "log",
+              "source_id": "log-swing",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "log-bar",
+        "name": "Log",
+        "enabled": true,
+        "parent": "log",
+        "transform": {
+          "translation": [
+            0,
+            -1.8,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.0,
+            0.24,
+            0.24
+          ]
+        },
+        "components": [
+          {
+            "id": "log-bar-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.36,
+              0.2,
+              1.0
+            ]
+          },
+          {
+            "id": "log-bar-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "log-rope-left",
+        "name": "Rope",
+        "enabled": true,
+        "parent": "log",
+        "transform": {
+          "translation": [
+            -0.75,
+            -0.9,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.03,
+            1.8,
+            0.03
+          ]
+        },
+        "components": [
+          {
+            "id": "log-rope-left-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.82,
+              0.76,
+              0.6,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "log-rope-right",
+        "name": "Rope",
+        "enabled": true,
+        "parent": "log",
+        "transform": {
+          "translation": [
+            0.75,
+            -0.9,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.03,
+            1.8,
+            0.03
+          ]
+        },
+        "components": [
+          {
+            "id": "log-rope-right-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.82,
+              0.76,
+              0.6,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "frame-left",
+        "name": "Frame Post",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.45,
+            1.275,
+            0.42
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.1,
+            2.55,
+            0.1
+          ]
+        },
+        "components": [
+          {
+            "id": "frame-left-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.45,
+              0.5,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "frame-right",
+        "name": "Frame Post",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.45,
+            1.275,
+            0.42
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.1,
+            2.55,
+            0.1
+          ]
+        },
+        "components": [
+          {
+            "id": "frame-right-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.45,
+              0.5,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "frame-top",
+        "name": "Frame Bar",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            2.5999999999999996,
+            0.42
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            3.0,
+            0.1,
+            0.1
+          ]
+        },
+        "components": [
+          {
+            "id": "frame-top-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.45,
+              0.5,
+              1.0
+            ]
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "runner-rig-material-0": {
+        "name": "skin",
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "double_sided": true,
+        "base_color_texture": "glb-base-color-4c721e9be093e711a152a894a42d46c3b57432e5f56e90ba5de050adc9c911d5",
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.85
+        }
+      }
+    },
+    "background": [
+      0.29,
+      0.48,
+      0.56
+    ],
+    "ambient": {
+      "color": [
+        0.87,
+        0.94,
+        1.0
+      ],
+      "intensity": 0.83
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

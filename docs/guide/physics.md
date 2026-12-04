@@ -60,6 +60,48 @@ direction now runs the other way and needs its sign flipped. A
 [joint motor sample](../../examples/content/joint-motor/wheel-and-piston.scene.json)
 for a spinning wheel and a piston that reverses at each end.
 
+## Make a ragdoll
+
+A ragdoll lets an animated character go limp and fall under physics.
+
+1. Select the object with the character's **Animator** and choose
+   **Component → Create Ragdoll**. It finds the hips, the spine or chest,
+   the head, and the upper and lower arms and legs by name, in the
+   spellings common rigs use (`LeftUpLeg`, `thigh_l`, `upper_arm.L`,
+   `mixamorig:LeftForeArm` and so on).
+2. Each bone it finds gets a **Kinematic** Rigid Body, so the animation
+   still moves it, and a Collider from the bone to the next one: a capsule
+   when the bone runs along its own Y axis, otherwise a box. Each bone is
+   joined to the nearest found bone above it: a **Hinge** with limits at
+   the elbows and knees, a **Ball** with limits elsewhere. The Console
+   lists the bones used and those not found. The whole command is one
+   **Undo** step. It replaces any Rigid Body, Collider or Joint a found
+   bone already has, so running it again starts over. Without the hips and
+   at least one arm or leg bone it changes nothing.
+3. In a [script](scripting.md), switch the Animator off and every bone's
+   body to Dynamic in one tick:
+
+   ```lua
+   host.self:component("Animator").enabled = false
+   for _, id in ipairs(bones) do
+       host.find(id):component("RigidBody").body_type = "dynamic"
+   end
+   ```
+
+   The bodies keep the speed the animation gave them and fall from there.
+   **Reset** brings back the animated character.
+
+A **Ball** joint's limits hold each axis within the range, measured from
+the pose the scene places both objects in. Scenes whose Ball joints had
+limits that were ignored before now keep to them. While a bone of a
+[Two Bone IK](animation.md#reach-a-target-with-two-bone-ik) chain has a
+Dynamic body, the IK lets that chain go.
+
+Open the [ragdoll sample](../../examples/content/ragdoll/README.md): the
+runner runs into a swinging log and goes limp. There is no getting up or
+blending back to the animation yet, and the colliders keep the bone's
+rotation.
+
 ## Set up a character or a sensor
 
 1. For a character, select an object without a Rigid Body and choose
