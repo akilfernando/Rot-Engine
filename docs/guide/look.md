@@ -128,7 +128,7 @@ the room around it.
    scales the baked light.
 
 **Lighting** shows *Not baked* until the first bake; an unbaked probe
-changes nothing. The bake stores nine numbers in the scene, so a built game
+changes nothing. The bake stores nine colours in the scene, so a built game
 shows the same light on every machine and never bakes. It captures the room
 with its direct lights and the sky but without other Light Probes, so the
 light has bounced once at most. Bake again after you move the probe or
