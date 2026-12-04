@@ -27,15 +27,18 @@ pub(super) struct Command {
     pub action: Action,
 }
 
-/// What a script reads at the start of a tick.
+/// A Sprite Renderer in Play: what a script reads at the start of a tick
+/// and what Play Values shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct SpriteState {
+pub struct SpriteState {
+    /// The cell shown now.
     pub frame: u32,
     pub cells: u32,
     pub playing: bool,
 }
 
-pub(super) type SpriteStates = BTreeMap<String, SpriteState>;
+/// Sprite states by Sprite Renderer component ID.
+pub type SpriteStates = BTreeMap<String, SpriteState>;
 
 #[derive(Clone, Debug)]
 struct Sprite {

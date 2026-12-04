@@ -143,7 +143,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         }
     };
     let seconds = started.elapsed().as_secs_f64();
-    if let Some(warning) = crate::scene_editor::left_out_warning(&build.left_out) {
+    for warning in build.warnings() {
         eprintln!("warning: {warning}");
     }
     match report(&build, seconds) {
@@ -183,8 +183,9 @@ fn report(
     if build.archive {
         report["archive_bytes"] = std::fs::metadata(&build.path)?.len().into();
     }
-    if let Some(warning) = crate::scene_editor::left_out_warning(&build.left_out) {
-        report["warnings"] = json!([warning]);
+    let warnings = build.warnings();
+    if !warnings.is_empty() {
+        report["warnings"] = json!(warnings);
     }
     Ok(report)
 }
@@ -296,6 +297,7 @@ mod tests {
             development: false,
             scenes: 1,
             left_out: vec!["Room 2.scene.json".into()],
+            missing_prefabs: Vec::new(),
         };
         let report = report(&build, 0.5).unwrap();
         let warnings = report["warnings"].as_array().expect("a warnings list");

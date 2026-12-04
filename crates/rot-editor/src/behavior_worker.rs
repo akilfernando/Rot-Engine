@@ -68,6 +68,8 @@ pub(super) struct Frame {
     pub component_visual_overrides: Option<Arc<rot_scene::RuntimeVisualOverrides>>,
     pub component_animators: Option<Arc<Vec<rot_behavior::AnimatorRuntimeSnapshot>>>,
     pub component_ai_controller_states: Option<Arc<std::collections::BTreeMap<String, String>>>,
+    /// Sprite Renderers' live cells, for Play Values.
+    pub component_sprite_states: Option<Arc<rot_behavior::SpriteStates>>,
     /// Net Sync objects' owners while in a session: (peer, this game).
     pub net_owners: Option<Arc<std::collections::BTreeMap<String, (u32, bool)>>>,
     /// The Stats overlay's Network row while in a session.
@@ -1663,6 +1665,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
                 let states = runtime.ai_controller_states();
                 (!states.is_empty()).then(|| Arc::new(states))
             },
+            component_sprite_states: runtime.sprite_states(),
             net_owners: runtime.net_owners().map(Arc::new),
             net_row: runtime.net_stats().row(),
             resolved_transform_camera: runtime.transform_camera(),

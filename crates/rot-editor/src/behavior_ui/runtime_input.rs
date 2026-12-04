@@ -1136,6 +1136,7 @@ mod tests {
                     component_visual_overrides: None,
                     component_animators: None,
                     component_ai_controller_states: None,
+                    component_sprite_states: None,
                     net_owners: None,
                     net_row: None,
                     resolved_transform_camera: None,

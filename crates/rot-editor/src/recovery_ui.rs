@@ -181,6 +181,12 @@ impl RecoveryUi {
     pub fn set_notice(&mut self, notice: String) {
         self.notice = notice;
     }
+    /// Close the window, as Keep for Later does.
+    pub fn close(&mut self) {
+        self.open = false;
+        self.focused = false;
+        self.notice.clear();
+    }
     pub fn show_picker(&mut self) {
         self.refresh();
         self.open = true;
@@ -557,9 +563,7 @@ impl RecoveryUi {
                     if keep.clicked()
                         || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
                     {
-                        self.open = false;
-                        self.focused = false;
-                        self.notice.clear();
+                        self.close();
                     }
                 });
             });

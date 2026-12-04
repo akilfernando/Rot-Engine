@@ -201,7 +201,7 @@ impl BuildUi {
                             )
                             .on_hover_text(&full);
                             self.show_size_report(ui);
-                            if let Some(warning) = super::left_out_warning(&self.left_out) {
+                            for warning in &self.warnings {
                                 ui.label(
                                     egui::RichText::new(warning)
                                         .size(TEXT_SMALL)
@@ -326,6 +326,7 @@ mod tests {
             stage: Arc::new(AtomicU8::new(BuildStage::CookingScenes as u8)),
             started: Instant::now() - Duration::from_millis(2_300),
             run: false,
+            warnings: Vec::new(),
         });
         sender
     }
@@ -416,6 +417,36 @@ mod tests {
         );
         build.notice_closed = true;
         assert_eq!(build.notice(), None, "closed until the next build");
+    }
+
+    /// Each warning the build carries reaches the card and Build inspect
+    /// (P5B-125).
+    #[test]
+    fn the_finished_card_lists_each_build_warning() {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().canonicalize().unwrap().join("Game Build");
+        std::fs::create_dir(&output).unwrap();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut build = BuildUi::default();
+        let sender = running(&mut build);
+        let warnings = vec![
+            "Not in this build: attic.scene.json.".to_owned(),
+            "scene.json: Assets/House.prefab contains the missing prefab door.".to_owned(),
+        ];
+        build.worker.as_mut().unwrap().warnings = warnings.clone();
+        sender
+            .send(Ok(BuildArtifact::Folder(FolderArtifact {
+                path: output.clone(),
+                directory: super::super::host_build::open_directory(&output).unwrap(),
+            })))
+            .unwrap();
+        build.poll();
+        let shown = labels(&ctx, &mut build);
+        for warning in &warnings {
+            assert!(shown.contains(warning), "{warning} in {shown:?}");
+        }
+        assert_eq!(build.inspect()["warnings"], serde_json::json!(warnings));
     }
 
     #[test]

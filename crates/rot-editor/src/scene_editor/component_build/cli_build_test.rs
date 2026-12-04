@@ -313,3 +313,98 @@ fn the_left_out_warning_names_at_most_five_scenes() {
     assert!(!warning.contains("Room 6.scene.json"), "{warning}");
     assert!(warning.contains("2 more"), "{warning}");
 }
+
+/// A copy of the Additive Scenes sample: the hub's doors load the garden
+/// and the workshop as additive parts.
+fn additive_scenes(scratch: &Path) -> PathBuf {
+    let sample =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/additive-scenes");
+    let project = scratch.join("Additive Scenes");
+    crate::scene_editor::copy_canopy_sample(&sample, &project).unwrap();
+    project
+}
+
+/// The hub's two rooms ship inside the hub as additive parts, so the build
+/// does not call them left out; a scene nothing loads still is (P5B-125).
+#[test]
+fn a_build_does_not_name_the_scenes_it_bakes_as_additive_parts() {
+    let scratch = tempfile::tempdir().unwrap();
+    let player = player_fixture(scratch.path());
+    let project = additive_scenes(scratch.path());
+    let built = headless(&project, &scratch.path().join("Out"), false, &player).unwrap();
+    assert_eq!(built.scenes, 1);
+    assert_eq!(built.left_out, Vec::<String>::new());
+
+    let mut attic = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+    attic.id = "attic".into();
+    attic.save_new(project.join("attic.scene.json")).unwrap();
+    let built = headless(&project, &scratch.path().join("Out 2"), false, &player).unwrap();
+    assert_eq!(built.left_out, ["attic.scene.json"]);
+}
+
+/// A build into the project's Assets folder is refused before anything is
+/// written, by the request the dialog and the command line share (P5B-125).
+#[test]
+fn a_build_into_the_projects_assets_folder_is_refused_before_writing() {
+    let scratch = tempfile::tempdir().unwrap();
+    let project = small_project(scratch.path());
+    let player = player_fixture(scratch.path());
+    let session = ComponentSession::open(project.join("scene.json")).unwrap();
+    let (assets, _) = AssetStore::open_project(&project).unwrap();
+    let mut ui = BuildUi::default();
+    let observed = super::super::project_startup::ProjectDirectory::capture(&project)
+        .unwrap()
+        .observe();
+    ui.open(&project.join("scene.json"), &session.scene().id, observed);
+    if let Some(StartupSelection::Preparing { result, .. }) = &ui.startup {
+        ui.startup = Some(StartupSelection::Ready(
+            result.recv_timeout(Duration::from_secs(60)).unwrap(),
+        ));
+    }
+    let listing = |path: &Path| {
+        fs::read_dir(path)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<BTreeSet<_>>()
+    };
+    let before = listing(&project.join("Assets"));
+    for inside in [
+        project.join("Assets").join("Game"),
+        // The same folder reached through `..` is still inside.
+        project
+            .join("Assets")
+            .join("..")
+            .join("Assets")
+            .join("Game"),
+    ] {
+        let refused = ui
+            .capture_project_request(&session, Some(&assets))
+            .unwrap()
+            .publish_output(
+                &inside,
+                &player,
+                &AtomicBool::new(false),
+                OutputFormat::Folder,
+                |_| {},
+            );
+        let Err(PublishError::Failed(failure)) = refused else {
+            panic!("a build into Assets went ahead: {}", inside.display());
+        };
+        let (code, message, recovery) = failure.kind.feedback();
+        assert_eq!(code, "destination_in_assets", "{failure:?}");
+        assert!(message.plain().contains("Assets"), "{}", message.plain());
+        assert!(recovery.plain().contains("outside"), "{}", recovery.plain());
+        assert_eq!(listing(&project.join("Assets")), before, "nothing written");
+    }
+    // Beside the project is fine.
+    ui.capture_project_request(&session, Some(&assets))
+        .unwrap()
+        .publish_output(
+            &scratch.path().join("Beside"),
+            &player,
+            &AtomicBool::new(false),
+            OutputFormat::Folder,
+            |_| {},
+        )
+        .unwrap();
+}

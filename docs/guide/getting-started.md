@@ -79,7 +79,8 @@ Each recovery copy can hold three things, kept apart:
 
 A recovery copy stays after you recover it. Once you have checked the
 recovered scene or prefab, choose **Accept Recovery** to remove the copy;
-use **Discard Recovery Copy** to remove one you do not need. If the
+use **Discard Recovery Copy** to remove one you do not need. The window
+closes when no copy is left. If the
 editor crashes again in the meantime, both the original copy and one for
 the recovered scene are listed.
 

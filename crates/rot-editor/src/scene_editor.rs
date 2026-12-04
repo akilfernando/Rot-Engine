@@ -21,9 +21,7 @@ mod component_animator_motion;
 #[cfg(any(target_os = "linux", windows))]
 mod component_build;
 #[cfg(any(target_os = "linux", windows))]
-pub(crate) use component_build::{
-    build_project_with, installed_player, left_out_warning, ProjectBuild,
-};
+pub(crate) use component_build::{build_project_with, installed_player, ProjectBuild};
 mod component_chase_camera;
 mod component_field;
 mod component_history_label;
@@ -600,6 +598,7 @@ impl SceneEditor {
 
     fn recovery_frame(&mut self, ctx: &egui::Context) {
         if let Some(intent) = self.recovery.ui(ctx) {
+            let discard = matches!(intent, crate::recovery_ui::Intent::Discard(_));
             let result = match intent {
                 crate::recovery_ui::Intent::Restore(id)
                     if self
@@ -624,7 +623,13 @@ impl SceneEditor {
                     .and_then(|store| store.discard(&id)),
             };
             match result {
-                Ok(()) if self.component_recovery_worker.is_none() => self.recovery.refresh(),
+                Ok(()) if self.component_recovery_worker.is_none() => {
+                    self.recovery.refresh();
+                    // Nothing left to decide: hand input back to the editor.
+                    if discard && self.recovery.candidates.is_empty() {
+                        self.recovery.close();
+                    }
+                }
                 Ok(()) => {}
                 Err(error) => self.recovery.set_warning(error),
             }
