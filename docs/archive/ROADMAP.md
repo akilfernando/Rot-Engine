@@ -1,15 +1,15 @@
 # Milestone roadmap
 
-> **Superseded 2026-11-17.** The active plan is now the parity plan and backlog. Kept as history; do not use it to choose or plan work. See [PARITY-PLAN](PARITY-PLAN.md) and [BACKLOG](BACKLOG.md).
+> **Superseded 2026-11-17.** The active plan is now the parity plan and backlog. Kept as history; do not use it to choose or plan work. See [PARITY-PLAN](../PARITY-PLAN.md) and [BACKLOG](../BACKLOG.md).
 
 ## Current delivery roadmap — 2026-11-16
 
-**Latest engine milestone:** [imported transform animation](plans/IMPORTED-TRANSFORM-ANIMATION.md)
+**Latest engine milestone:** [imported transform animation](../plans/IMPORTED-TRANSFORM-ANIMATION.md)
 is implemented on `claude/rot-next-20261117` (2026-11-17) after packaged
 one-shot audio, kinematic move-and-slide, repeatable play
 checks, static GLB import, articulated assembly and authored player view.
 It is not yet merged into the cumulative branch.
-The [status](STATUS.md) records qualification of source and artifacts.
+The [status](../STATUS.md) records qualification of source and artifacts.
 The [post-GLB plan](#post-glb-priority-and-next-capabilities--2026-11-16)
 retains the recommended sequence. Follow-on slices are provisional.
 
@@ -21,10 +21,10 @@ point query. Image/camera/projection/selection pairing and read-only capture-bou
 engine geometry IDs are accepted for authored scenes, not composited-overlay
 ownership. Runtime grounding explicitly remains unsupported; projected bounds,
 annotations and runtime grounding are follow-ons. No further human checks are
-required for this slice. [Dated acceptance/evidence](verification/2026-11-16-human-qualified-visual-grounding-integration.md).
+required for this slice. [Dated acceptance/evidence](../verification/2026-11-16-human-qualified-visual-grounding-integration.md).
 Normal matched editor/MCP promotion is locally INSTALLED with rollback and scoped
 post-install checks; this is not a public release or real-project enrollment.
-[Local promotion evidence](verification/2026-11-16-local-native-mcp-promotion.md).
+[Local promotion evidence](../verification/2026-11-16-local-native-mcp-promotion.md).
 The frozen open human trial/configuration is preserved. Broader engine/runtime
 work retains the existing plan.
 
@@ -44,8 +44,8 @@ near-term plan. The older capability sequence below remains the longer-term
 inventory, not a competing active schedule.
 
 - **Where we have been and why:** [development decision record](ROADMAP-REVIEW.md#development-decision-record--2026-11-15), including a clearly labeled retrospective and the convergence decision.
-- **What is actually implemented/tested/blocked:** [STATUS](STATUS.md) and its linked evidence.
-- **Architecture contracts:** [decision records](decisions/); the roadmap links them rather than duplicating their specifications.
+- **What is actually implemented/tested/blocked:** [STATUS](../STATUS.md) and its linked evidence.
+- **Architecture contracts:** [decision records](../decisions/); the roadmap links them rather than duplicating their specifications.
 - **Working convergence home:** `feat/cumulative-editor-20261115`. Protected feedback candidates remain frozen references, not alternative permanent products. The matched native AI workspace/editor and MCP binaries are now installed locally with verified rollback. The actual ChatGPT trial retains its frozen registration; installing a binary does not enroll arbitrary real projects. This is not a canonical merge, full browser promotion or public release.
 
 ### Starting point before cumulative client trial: source progress is not delivered parity
@@ -109,46 +109,46 @@ capabilities, but clearly clunky controls must not be labeled accepted.
 
 ### Research before implementation
 
-The [feature parity study](research/MATURE-ENGINE-PARITY.md) proposes a mature
+The [feature parity study](../research/MATURE-ENGINE-PARITY.md) proposes a mature
 3D baseline, project-dependent workflows and advanced capabilities. The
-[editor study](research/EDITOR-WORKFLOW-COMPARISON.md) proposes a baseline
+[editor study](../research/EDITOR-WORKFLOW-COMPARISON.md) proposes a baseline
 walkthrough for current Rot Engine. These are planning inputs for the bounded
 assembly contract below.
 
 ### Accepted assembly runtime and delivery contract
 
-The [assembly runtime/delivery plan](plans/ASSEMBLY-RUNTIME-DELIVERY.md) scopes
+The [assembly runtime/delivery plan](../plans/ASSEMBLY-RUNTIME-DELIVERY.md) scopes
 the accepted goal: author a nested mechanism, express a Group-local hinge
 behavior, run it, and ship the same result standalone. Static hierarchy and
-articulated delivery passed through matched kits. See the [acceptance record](archive/STATUS-2026-11-17.md#articulated-assembly-delivery-accepted-for-the-bounded-goal--2026-11-16). This bounded follow-up leaves the
+articulated delivery passed through matched kits. See the [acceptance record](STATUS-2026-11-17.md#articulated-assembly-delivery-accepted-for-the-bounded-goal--2026-11-16). This bounded follow-up leaves the
 larger F4a package, prefabs and scene transitions separate. The evening
 editor familiarity walkthrough is independent of implementation.
 
 ### Authored player view
 
-[Authored player view](plans/AUTHORED-PLAYER-VIEW.md) follows the completed
+[Authored player view](../plans/AUTHORED-PLAYER-VIEW.md) follows the completed
 assembly goal. The selected slice persists and verifies a camera that follows
 a keyboard-controlled subject in preview and relocated Linux playback.
-The [implementation decision](decisions/2026-11-16-authored-player-view.md)
+The [implementation decision](../decisions/2026-11-16-authored-player-view.md)
 records the contracts.
 
 ### Static GLB import and safe reimport
 
-[Static glTF import and safe reimport](plans/STATIC-GLTF-REIMPORT.md) covers
+[Static glTF import and safe reimport](../plans/STATIC-GLTF-REIMPORT.md) covers
 one textured model through placement, source revision, save/reopen and
-standalone delivery. The [verification record](archive/STATUS-2026-11-17.md#static-glb-import-and-safe-reimport-integrated-locally--2026-11-16)
+standalone delivery. The [verification record](STATUS-2026-11-17.md#static-glb-import-and-safe-reimport-integrated-locally--2026-11-16)
 records the production identity and failure recovery checks.
 
 ### Post-GLB priority and next capabilities — 2026-11-16
 
 The user requested assimilation of the supplied competitive research and a plan
-forward. [Research assimilation](research/AGENT-WORKFLOW-STRATEGY.md) retains the
+forward. [Research assimilation](../research/AGENT-WORKFLOW-STRATEGY.md) retains the
 report, corrects consequential claims against primary sources and maps its ideas
 to actual `b012e50` owners. The following is Astra's recommended sequence under
 that planning request, not user approval of a new product identity or all future
 subsystem contracts. It supersedes the generic “select next” paragraph here.
 
-**Completed bounded slice:** [repeatable play checks](plans/REPEATABLE-PLAY-CHECKS.md).
+**Completed bounded slice:** [repeatable play checks](../plans/REPEATABLE-PLAY-CHECKS.md).
 Turn already working fixed-input playback into one saved creator expectation →
 pass/fail → repair workflow across ordinary editor, MCP and relocated runtime.
 A cheap complete-path probe precedes UI/schema work. Stop/reselect if it requires
@@ -159,16 +159,16 @@ capability remain primary, and checks do not certify a whole game.
 
 | Order | Bounded creator outcome to scope next | Selection criterion / dependency |
 | --- | --- | --- |
-| 1 | Repeatable play checks | Locally verified through ordinary editor, guarded MCP and relocated runtime. [Acceptance](archive/STATUS-2026-11-17.md#repeatable-play-checks-integrated-locally--2026-11-16). |
-| 2 | Collision-aware movement | [Bounded kinematic slide](plans/KINEMATIC-MOVE-AND-SLIDE.md) covers one sphere against stationary primitive blockers. Existing overlap and typed state cover the selected occupancy workflow. Cross-binding event delivery remains a separate candidate when a creator workflow needs it. |
-| 3 | Packaged audio feedback | [One-shot WAV feedback](plans/PACKAGED-AUDIO-FEEDBACK.md) passed ordinary authoring, guarded MCP and relocated playback. The bounded output owner supports pause, resume, Stop and Reset. |
-| 4 | Imported transform animation | [Bounded node-transform clips](plans/IMPORTED-TRANSFORM-ANIMATION.md) passed real Blender import and Refresh, the ordinary native editor journey and relocated playback on 2026-11-17. [Evidence](evidence/IMPORTED-TRANSFORM-ANIMATION-2026-11-17.md). Keyboard reach of the Inspector, an actual MCP client run and cost measurement remain open. Skeletal data/blending is separate; move it earlier only for a concrete required actor workflow. |
+| 1 | Repeatable play checks | Locally verified through ordinary editor, guarded MCP and relocated runtime. [Acceptance](STATUS-2026-11-17.md#repeatable-play-checks-integrated-locally--2026-11-16). |
+| 2 | Collision-aware movement | [Bounded kinematic slide](../plans/KINEMATIC-MOVE-AND-SLIDE.md) covers one sphere against stationary primitive blockers. Existing overlap and typed state cover the selected occupancy workflow. Cross-binding event delivery remains a separate candidate when a creator workflow needs it. |
+| 3 | Packaged audio feedback | [One-shot WAV feedback](../plans/PACKAGED-AUDIO-FEEDBACK.md) passed ordinary authoring, guarded MCP and relocated playback. The bounded output owner supports pause, resume, Stop and Reset. |
+| 4 | Imported transform animation | [Bounded node-transform clips](../plans/IMPORTED-TRANSFORM-ANIMATION.md) passed real Blender import and Refresh, the ordinary native editor journey and relocated playback on 2026-11-17. [Evidence](../evidence/IMPORTED-TRANSFORM-ANIMATION-2026-11-17.md). Keyboard reach of the Inspector, an actual MCP client run and cost measurement remain open. Skeletal data/blending is separate; move it earlier only for a concrete required actor workflow. |
 | 5 | Reusable composition and application continuity | Select prefab/override, scene transition, player save/settings, broader UI or gamepad slices from the actual missing workflow. Static placed GLB copies do not establish live prefabs, and editor Save is not player persistence. |
 | Alongside subsequent slices | Visual baseline and usability | Normal maps/tangents, metallic/environment lighting and transparency remain required candidate slices; evaluate the next asset's actual fidelity blocker. Preserve keyboard, focus, recovery, ordinary human and MCP parity in every slice. |
 | After representative content | Measured scale/LOD, then later ray tracing | Profile a named useful scene; choose culling/LOD/resource changes against equal-quality evidence. No unsupported Rust performance advantage. |
 
 Row 5 remains provisional. After each slice,
-compare the next blocker with the remaining [foundation packages](plans/CREATOR-FOUNDATIONS.md)
+compare the next blocker with the remaining [foundation packages](../plans/CREATOR-FOUNDATIONS.md)
 and record any reorder and rationale. A short acceptance fixture is not the
 substantial integrated test project: retain the user's foundation-first direction
 and revisit that project's coverage before starting it. Broader target/first-run
@@ -189,13 +189,13 @@ dated decisions above and in ROADMAP-REVIEW supersede their scheduling where sta
 
 Updated 2026-11-10. This is the working delivery plan requested by the user. Milestone scope is an implementation plan, not a promise of dates or already delivered capabilities. Developer experience is the primary pillar; the product is an interactive simulation and visualization engine with games as one application.
 
-The user requested a quality-first realignment with Astra on2026-11-05 after identifying missing core capabilities. The sequence below supersedes finish-M9-first scheduling and generic long-horizon session goals. Historical M0–M8 evidence remains valid within its original scope. [Capability inventory](ENGINE-CAPABILITIES.md) records the gaps; [reassessment](ROADMAP-REVIEW.md#quality-first-roadmap-realignment--2026-11-05) records the rationale.
+The user requested a quality-first realignment with Astra on2026-11-05 after identifying missing core capabilities. The sequence below supersedes finish-M9-first scheduling and generic long-horizon session goals. Historical M0–M8 evidence remains valid within its original scope. [Capability inventory](../ENGINE-CAPABILITIES.md) records the gaps; [reassessment](ROADMAP-REVIEW.md#quality-first-roadmap-realignment--2026-11-05) records the rationale.
 
 ## Delivery contract
 
-Every milestone ends with something runnable or directly inspectable, a short repeatable demonstration, relevant verification, updated documentation, and explicit limitations. Completing code alone does not complete a milestone. Apply the user-confirmed [creator ethos](DIRECTION.md#project-ethos-serve-the-creator): explain what someone can create or change with the delivered systems, and where the workflow still limits them. This clarifies the existing user-outcome gates; it does not expand milestone scope. Use [TESTING.md](TESTING.md) to select evidence; do not add an expanding universal suite for each phase.
+Every milestone ends with something runnable or directly inspectable, a short repeatable demonstration, relevant verification, updated documentation, and explicit limitations. Completing code alone does not complete a milestone. Apply the user-confirmed [creator ethos](../DIRECTION.md#project-ethos-serve-the-creator): explain what someone can create or change with the delivered systems, and where the workflow still limits them. This clarifies the existing user-outcome gates; it does not expand milestone scope. Use [TESTING.md](../TESTING.md) to select evidence; do not add an expanding universal suite for each phase.
 
-M0 through M8 are complete within their documented local scope; see [M1/M2 evidence](evidence/M1-M2.md), [M3 evidence](evidence/M3.md) and [M8 evaluation](ROADMAP-REVIEW.md#m8-completion-evaluation--2026-11-04). M9 remains incomplete as a prototype qualification track. Its human/platform/resource/compatibility gates stay in the [candidate matrix](ALPHA-CANDIDATE.md); passing them alone would not establish the expanded creator-product baseline. The former linear M0→M9 sequence is historical, not the current capability plan. Collect UX/performance evidence with each slice, not only during release hardening.
+M0 through M8 are complete within their documented local scope; see [M1/M2 evidence](../evidence/M1-M2.md), [M3 evidence](../evidence/M3.md) and [M8 evaluation](ROADMAP-REVIEW.md#m8-completion-evaluation--2026-11-04). M9 remains incomplete as a prototype qualification track. Its human/platform/resource/compatibility gates stay in the [candidate matrix](../ALPHA-CANDIDATE.md); passing them alone would not establish the expanded creator-product baseline. The former linear M0→M9 sequence is historical, not the current capability plan. Collect UX/performance evidence with each slice, not only during release hardening.
 
 ## Quality-first capability sequence
 
@@ -203,12 +203,12 @@ This is the root/Astra working plan under the user's realignment authorization. 
 
 | Stage | Creator outcome and deliberately separate slices | Dependencies and quality evidence |
 | --- | --- | --- |
-| V1 Textured materials | Import UV-mapped geometry and a base-color image; create/assign an opaque material and tint; edit, reopen and export the same appearance | Accepted complete within [V1 evidence](evidence/V1-readiness.md); explicit asset/material identity, color-space/sampling policy, compatibility, last-good refresh, dependency packaging, UI/MCP and actual rendered evidence |
-| V2 Authored lighting | Accepted [V2a diffuse-light authoring](plans/V2A-AUTHORED-LIGHTING.md) and [V2b bounded Sun shadows](plans/V2B-SUN-SHADOWS.md): directional, bounded point lights, ambient and optional Sun-shadow map | V2a/V2b accepted2026-11-06 after both creator paths, recovery/runtime, exact four-output delivery and named quality/cost audits. Broader shadows, PBR/specular/environment/HDR remain separate; no new goal starts automatically |
-| V3 Material and shader depth | [V3a Surface Study](plans/V3A-SURFACE-STUDY.md) accepted: direct-lit nonmetallic/authored-normal/manual-exposure workflows and verified handoff. [V3b Finish Patterns](plans/V3B-FINISH-PATTERNS.md) accepted2026-11-07: explicit linear roughness images, both creator paths and exact handoff. Metallic/environment/reflections, normal maps, transparency and custom-shader authoring remain separate | Preserve verified normal/color/material/runtime boundaries; select tangents/maps/environment from a concrete next creator contract. Node graphs remain unselected |
-| C1 Reusable composition | User-approved bounded native/MCP hierarchy, transforms/history and Save/reopen technically qualify in the November 15 cumulative candidate. The bounded native capability is installed locally. The larger [F4a Assembly Groups](plans/F4A-ASSEMBLY-GROUPS.md) scripting/duplication/recovery/runtime/export scope is not approved wholesale. Prefabs/overrides and scene lifecycle remain separate | Explicit transform/reference/lifecycle semantics, atomic history and migration, authoring/runtime separation and reusable content outside the sample |
-| P1 Complete interaction | Accepted [I1a Creator Input Actions](plans/I1A-CREATOR-INPUT.md), completed2026-11-07: keyboard actions/Lua/operable standalone through both creator paths. Accepted [F3b controls](plans/F3B-INTERACTIVE-CONTROLS.md) adds authored HUD buttons and typed command activation during Play/Pause. General UI composition, pointer/gamepad gameplay actions and audio require separate slices | Separate sessions for each workflow, shared code/script access, focus/accessibility, packaged resources and usable controls in the exported creation |
-| P2 Physical and animated worlds | Accepted [P2a Spatial Queries / Clearance Bench](plans/P2A-SPATIAL-QUERIES.md), completed2026-11-08: explicit primitives, sphere sweeps and sensor occupancy through both creator paths. Then separately select rigid-body/character interaction; animation clips/playback; then skeletal/blended animation and navigation/pathfinding as required | Exercise a small playable creation; choose maintained libraries against concrete needs, verify fixed-step interaction and diagnostics; scripted translation is not animation/physics acceptance |
+| V1 Textured materials | Import UV-mapped geometry and a base-color image; create/assign an opaque material and tint; edit, reopen and export the same appearance | Accepted complete within [V1 evidence](../evidence/V1-readiness.md); explicit asset/material identity, color-space/sampling policy, compatibility, last-good refresh, dependency packaging, UI/MCP and actual rendered evidence |
+| V2 Authored lighting | Accepted [V2a diffuse-light authoring](../plans/V2A-AUTHORED-LIGHTING.md) and [V2b bounded Sun shadows](../plans/V2B-SUN-SHADOWS.md): directional, bounded point lights, ambient and optional Sun-shadow map | V2a/V2b accepted2026-11-06 after both creator paths, recovery/runtime, exact four-output delivery and named quality/cost audits. Broader shadows, PBR/specular/environment/HDR remain separate; no new goal starts automatically |
+| V3 Material and shader depth | [V3a Surface Study](../plans/V3A-SURFACE-STUDY.md) accepted: direct-lit nonmetallic/authored-normal/manual-exposure workflows and verified handoff. [V3b Finish Patterns](../plans/V3B-FINISH-PATTERNS.md) accepted2026-11-07: explicit linear roughness images, both creator paths and exact handoff. Metallic/environment/reflections, normal maps, transparency and custom-shader authoring remain separate | Preserve verified normal/color/material/runtime boundaries; select tangents/maps/environment from a concrete next creator contract. Node graphs remain unselected |
+| C1 Reusable composition | User-approved bounded native/MCP hierarchy, transforms/history and Save/reopen technically qualify in the November 15 cumulative candidate. The bounded native capability is installed locally. The larger [F4a Assembly Groups](../plans/F4A-ASSEMBLY-GROUPS.md) scripting/duplication/recovery/runtime/export scope is not approved wholesale. Prefabs/overrides and scene lifecycle remain separate | Explicit transform/reference/lifecycle semantics, atomic history and migration, authoring/runtime separation and reusable content outside the sample |
+| P1 Complete interaction | Accepted [I1a Creator Input Actions](../plans/I1A-CREATOR-INPUT.md), completed2026-11-07: keyboard actions/Lua/operable standalone through both creator paths. Accepted [F3b controls](../plans/F3B-INTERACTIVE-CONTROLS.md) adds authored HUD buttons and typed command activation during Play/Pause. General UI composition, pointer/gamepad gameplay actions and audio require separate slices | Separate sessions for each workflow, shared code/script access, focus/accessibility, packaged resources and usable controls in the exported creation |
+| P2 Physical and animated worlds | Accepted [P2a Spatial Queries / Clearance Bench](../plans/P2A-SPATIAL-QUERIES.md), completed2026-11-08: explicit primitives, sphere sweeps and sensor occupancy through both creator paths. Then separately select rigid-body/character interaction; animation clips/playback; then skeletal/blended animation and navigation/pathfinding as required | Exercise a small playable creation; choose maintained libraries against concrete needs, verify fixed-step interaction and diagnostics; scripted translation is not animation/physics acceptance |
 | D1 Runtime state and content delivery | Runtime save/load/settings; richer scene/material/animation import and reimport; complete dependency packaging and asset lifecycle | Grow with the earlier dependent slices; editor Save/recovery is not a player save, and raw OBJ is not a rich-scene importer |
 | S1 Measured scale | Bounds/frustum culling; mesh LOD and expanded texture scaling/resource policy (basic mip/minification quality belongs to V1); then occlusion/HLOD and asynchronous loading/streaming when workloads justify them | Profiling starts at V1; declare scenes/hardware/quality targets, compare equal-quality correctness and CPU/GPU/memory costs; existing instancing is retained, not rediscovered |
 | R1 Advanced rendering | A bounded ray-traced effect such as reflections or shadows, followed by further effects only when justified | After materials/lights and representative scale; capability checks, acceleration updates, denoising, measured budgets and an effective raster path; no implied backend choice or mandatory RT GPU |
@@ -218,19 +218,19 @@ V1 precedes V2/V3; reusable composition precedes broad prefab/scene-lifecycle cl
 
 Terrain/open worlds, networking/multiplayer, broader VFX/particles/cinematics, proper2D tools, enterprise integrations and additional platforms remain explicit application-dependent planning decisions. They are tracked gaps, not silently included in every session or declared unnecessary. Windows remains intended but unverified; Linux prototype support does not expand by roadmap wording.
 
-The2026-11-08engineering improvement first phase is accepted under its [evaluation](ROADMAP-REVIEW.md#engineering-first-phase-attribution-evaluation--2026-11-08). Recovery and editable-source integrity, honest measurement metadata, native creator workflow references and ordinary Open camera restoration qualify within their recorded limits. The subsequently authorized [asset-admission repair](plans/ASSET-ADMISSION-EXPERIMENT.md#accepted-result--2026-11-08) is accepted after its own loading/overlap baseline, source/correctness checks and fixed paired measurements. Remaining audit repairs require separately bounded selection. Broader capability stages and M9 retain their existing scope.
+The2026-11-08engineering improvement first phase is accepted under its [evaluation](ROADMAP-REVIEW.md#engineering-first-phase-attribution-evaluation--2026-11-08). Recovery and editable-source integrity, honest measurement metadata, native creator workflow references and ordinary Open camera restoration qualify within their recorded limits. The subsequently authorized [asset-admission repair](../plans/ASSET-ADMISSION-EXPERIMENT.md#accepted-result--2026-11-08) is accepted after its own loading/overlap baseline, source/correctness checks and fixed paired measurements. Remaining audit repairs require separately bounded selection. Broader capability stages and M9 retain their existing scope.
 
 ## Foundation-first execution — 2026-11-09
 
-The user directs addressing the remaining significant gaps before a test project. The [foundation work packages](plans/CREATOR-FOUNDATIONS.md) now own the working dependency order and supersede an immediate substantial-game exercise. Runtime state/nonvisual ownership, lifecycle/runtime UI, composition, content/animation, physics/audio/devices/player saves, visual completion and scale receive separate bounded milestones. [F1 runtime state](plans/F1-RUNTIME-STATE.md) is accepted on3c8fc8f after its bounded creator/runtime/cost evaluation. A separately scoped lifecycle/paused-command proposal precedes runtime UI. Each slice retains focused native/component/export verification and its own quality/cost evaluation. The package order is agent-selected and revisable with documented dependencies. A later integrated project tests the accepted facilities together.
+The user directs addressing the remaining significant gaps before a test project. The [foundation work packages](../plans/CREATOR-FOUNDATIONS.md) now own the working dependency order and supersede an immediate substantial-game exercise. Runtime state/nonvisual ownership, lifecycle/runtime UI, composition, content/animation, physics/audio/devices/player saves, visual completion and scale receive separate bounded milestones. [F1 runtime state](../plans/F1-RUNTIME-STATE.md) is accepted on3c8fc8f after its bounded creator/runtime/cost evaluation. A separately scoped lifecycle/paused-command proposal precedes runtime UI. Each slice retains focused native/component/export verification and its own quality/cost evaluation. The package order is agent-selected and revisable with documented dependencies. A later integrated project tests the accepted facilities together.
 
 ## Session and promotion gates
 
-Select **one primary cumulative delivery milestone** at a time. Independent bounded engine/editor and MCP tasks may run alongside one another when ownership is clear and their results converge into that milestone, rather than separate product forks. Write the start state, final artifact, dependency choices, acceptance journeys and exclusions before substantial implementation. Conduct an early feasibility review across the relevant import→authoring→render→export path before extensive UI or format work. If a new fundamental dependency appears, replan explicitly; do not substitute a sample-specific workaround or silently add another subsystem. Use [session goal discipline](DIRECTION.md#session-goal-discipline) and [testing policy](TESTING.md).
+Select **one primary cumulative delivery milestone** at a time. Independent bounded engine/editor and MCP tasks may run alongside one another when ownership is clear and their results converge into that milestone, rather than separate product forks. Write the start state, final artifact, dependency choices, acceptance journeys and exclusions before substantial implementation. Conduct an early feasibility review across the relevant import→authoring→render→export path before extensive UI or format work. If a new fundamental dependency appears, replan explicitly; do not substitute a sample-specific workaround or silently add another subsystem. Use [session goal discipline](../DIRECTION.md#session-goal-discipline) and [testing policy](../TESTING.md).
 
 At each runnable checkpoint, evaluate visual/interaction quality, ordinary failures/recovery, shared editor/MCP semantics, compatibility and representative costs. Stop at the defined slice boundary and report residual gaps; do not continue merely to grow a milestone list. Missing focus/human/hardware evidence remains open and cannot be replaced by source tests. An engineering candidate may be recorded without declaring feature acceptance.
 
-For a future creator-ready alpha, first define the exact advertised capability contract from delivered slices, then qualify that exact candidate using the retained M9 gates. Neither the old M9 checklist alone nor finishing this entire long-term table automatically authorizes a release. Changes to the release capability contract must be explicit. [V1 opaque textured materials](plans/V1-TEXTURED-MATERIALS.md) is accepted complete. The user requested Astra’s next bounded goal; [V2a authored diffuse lighting](plans/V2A-AUTHORED-LIGHTING.md) is accepted complete under its recorded Linux/workload limits. [V2b Sun shadows](plans/V2B-SUN-SHADOWS.md) and [V3a Surface Study](plans/V3A-SURFACE-STUDY.md) and [V3b Finish Patterns](plans/V3B-FINISH-PATTERNS.md) are also accepted within their bounded contracts; broader shadows/materials remain separate. The initial [C1a Assembly Study](plans/C1A-ASSEMBLY-STUDY.md) recommendation is now a candidate under [priority reassessment](ROADMAP-REVIEW.md#c1a-priority-challenged-and-reassessed--2026-11-07); creator-authored interaction is the revised default direction for investigation. The [I1a Creator Input Actions](plans/I1A-CREATOR-INPUT.md) contract is completed and accepted2026-11-07. Root/Astra now recommend [P2a Spatial Queries / Clearance Bench](plans/P2A-SPATIAL-QUERIES.md) to connect input with authored surroundings. The user approves “Set the goal and proceed”2026-11-07; P2a completes its declared creator/runtime/quality scope2026-11-08. C1a remains a composition candidate. The2026-11-09 reliability milestones subsequently qualify compact mesh storage, source-unit picking/transactional Fit and worker-owned export cleanup. The [customer-readiness assessment](ENGINE-CAPABILITIES.md#customer-project-readiness-assessment--2026-11-09) recommends investigating a complete creator-authored play loop next, beginning with persistent per-run state and player feedback. The user subsequently selects the foundation-first direction above, superseding the immediate integration-project proposal. F1 is now accepted; later package implementation remains separately scoped.
+For a future creator-ready alpha, first define the exact advertised capability contract from delivered slices, then qualify that exact candidate using the retained M9 gates. Neither the old M9 checklist alone nor finishing this entire long-term table automatically authorizes a release. Changes to the release capability contract must be explicit. [V1 opaque textured materials](../plans/V1-TEXTURED-MATERIALS.md) is accepted complete. The user requested Astra’s next bounded goal; [V2a authored diffuse lighting](../plans/V2A-AUTHORED-LIGHTING.md) is accepted complete under its recorded Linux/workload limits. [V2b Sun shadows](../plans/V2B-SUN-SHADOWS.md) and [V3a Surface Study](../plans/V3A-SURFACE-STUDY.md) and [V3b Finish Patterns](../plans/V3B-FINISH-PATTERNS.md) are also accepted within their bounded contracts; broader shadows/materials remain separate. The initial [C1a Assembly Study](../plans/C1A-ASSEMBLY-STUDY.md) recommendation is now a candidate under [priority reassessment](ROADMAP-REVIEW.md#c1a-priority-challenged-and-reassessed--2026-11-07); creator-authored interaction is the revised default direction for investigation. The [I1a Creator Input Actions](../plans/I1A-CREATOR-INPUT.md) contract is completed and accepted2026-11-07. Root/Astra now recommend [P2a Spatial Queries / Clearance Bench](../plans/P2A-SPATIAL-QUERIES.md) to connect input with authored surroundings. The user approves “Set the goal and proceed”2026-11-07; P2a completes its declared creator/runtime/quality scope2026-11-08. C1a remains a composition candidate. The2026-11-09 reliability milestones subsequently qualify compact mesh storage, source-unit picking/transactional Fit and worker-owned export cleanup. The [customer-readiness assessment](../ENGINE-CAPABILITIES.md#customer-project-readiness-assessment--2026-11-09) recommends investigating a complete creator-authored play loop next, beginning with persistent per-run state and player feedback. The user subsequently selects the foundation-first direction above, superseding the immediate integration-project proposal. F1 is now accepted; later package implementation remains separately scoped.
 
 ## Historical prototype milestones
 
@@ -315,7 +315,7 @@ For a future creator-ready alpha, first define the exact advertised capability c
 - A developer other than the implementing agent completes the core journey using the quickstart; record blockers and fix critical ones before declaring completion.
 - Establish a small measured UX baseline: first success, edit-to-feedback and error-recovery time. Do not treat an automated screenshot as usability validation.
 
-**Delivery scope:** one authored scenario is the creatable/duplicable object; source, transport and destination are selectable views, not arbitrary ECS entities. An independent agent completed the native quickstart journey. Timings are instrumented automation baselines; external human usability testing remains a later validation need. See [M3 evidence](evidence/M3.md).
+**Delivery scope:** one authored scenario is the creatable/duplicable object; source, transport and destination are selectable views, not arbitrary ECS entities. An independent agent completed the native quickstart journey. Timings are instrumented automation baselines; external human usability testing remains a later validation need. See [M3 evidence](../evidence/M3.md).
 
 **Boundaries:** one complete workflow; no general docking system, theme marketplace, visual scripting or custom widget framework. Evaluate existing UI libraries against the actual workflow.
 
@@ -339,7 +339,7 @@ For a future creator-ready alpha, first define the exact advertised capability c
 
 **Decision gate:** document transport, client compatibility, capability/permission boundary and protocol-version policy. First decide live-session ownership: editor session, headless session, or both; expected revisions, unapplied drafts, runtime ownership, cancellation/work limits and visibility of agent edits must be explicit. File locking alone does not provide live parity. Keep the first capability surface narrow and versioned; extend it alongside later scene/content operations.
 
-M4 delivered scope: editor-owned Linux attachment, protocol2025-06-18, official Python SDK2.3.0 client, shared native undo and interleaved conflict proof. See [M4 evidence](evidence/M4.md). Broader clients/platforms/headless hosting are unverified.
+M4 delivered scope: editor-owned Linux attachment, protocol2025-06-18, official Python SDK2.3.0 client, shared native undo and interleaved conflict proof. See [M4 evidence](../evidence/M4.md). Broader clients/platforms/headless hosting are unverified.
 
 ## M5 Shared scene and first 3D viewport
 
@@ -357,7 +357,7 @@ M4 delivered scope: editor-owned Linux attachment, protocol2025-06-18, official 
 
 **Decision gate:** resolve the current ash-viewer/egui-wgpu-editor rendering split before duplicating substantial 3D infrastructure. No backend winner, general render graph, plugin ABI, advanced GI or full editor framework is predetermined.
 
-M5 delivered scope: neutral bounded scene/session/Preview, separate identified scene format, shared procedural cube/depth/camera renderer in standalone/editor, guarded transform authoring and scene CLI/MCP parity. Static preview ticks do not imply simulation behavior. Existing logistics-v1 workflows remain legacy/reference support. Native client/UI and declared release workload evidence were recorded; the original release Vulkan validation acceptance was incorrect and is superseded by the M6 correction and patched rerun. See [M5 evidence](evidence/M5.md) and [decision0006](decisions/0006-scene-and-shared-3d.md). Full kit, asset import and complete second application remain later milestones.
+M5 delivered scope: neutral bounded scene/session/Preview, separate identified scene format, shared procedural cube/depth/camera renderer in standalone/editor, guarded transform authoring and scene CLI/MCP parity. Static preview ticks do not imply simulation behavior. Existing logistics-v1 workflows remain legacy/reference support. Native client/UI and declared release workload evidence were recorded; the original release Vulkan validation acceptance was incorrect and is superseded by the M6 correction and patched rerun. See [M5 evidence](../evidence/M5.md) and [decision0006](../decisions/0006-scene-and-shared-3d.md). Full kit, asset import and complete second application remain later milestones.
 
 ## M6 Content and fast iteration
 
@@ -371,7 +371,7 @@ M5 delivered scope: neutral bounded scene/session/Preview, separate identified s
 
 **Boundaries:** one useful route, not universal CAD/BIM import, arbitrary Rust hot reload or an asset marketplace. Original sources remain owned and caches disposable.
 
-M6 delivered scope: bounded triangle-only OBJ import, stable-ID catalog with its own immediate persistence, versioned rebuildable cache, strict scene-v1 migration/v2 mesh history, real shared geometry and controlled WGSL refresh retaining last-good results. Native/real-client, cache reproduction, rename and raw GPU lifecycle evidence passed; see [M6 evidence](evidence/M6.md). The real upstream SPIR-V defect and prior M5 acceptance mistake were corrected via decision0009. Textures/MTL, general import formats and automated watchers are outside this delivered route.
+M6 delivered scope: bounded triangle-only OBJ import, stable-ID catalog with its own immediate persistence, versioned rebuildable cache, strict scene-v1 migration/v2 mesh history, real shared geometry and controlled WGSL refresh retaining last-good results. Native/real-client, cache reproduction, rename and raw GPU lifecycle evidence passed; see [M6 evidence](../evidence/M6.md). The real upstream SPIR-V defect and prior M5 acceptance mistake were corrected via decision0009. Textures/MTL, general import formats and automated watchers are outside this delivered route.
 
 ## M7 Standalone application kit
 
@@ -385,7 +385,7 @@ M6 delivered scope: bounded triangle-only OBJ import, stable-ID catalog with its
 
 **Decision gate:** source licensing is now MIT OR Apache-2.0 under decision0007; retain notices and review binary distribution obligations before packaging. Test Windows runtime feasibility before packaging assumptions harden, or explicitly narrow the support target. Add audio/physics/UI capabilities only where the chosen small application requires them.
 
-M7 delivered scope: rot-app shared host with application-owned behavior, read-only resources and focus-aware bounded lifecycle; editable Yard challenge, portable source workspace and Linux x86_64 development archive. Independent source modification/rebuild, native controls/resize/shutdown, final release Vulkan validation and readonly relocation/recovery passed; see [M7 evidence](evidence/M7.md) and [distribution](DISTRIBUTION.md). Exact binary requires GLIBC2.44. Focus routing has real egui widget coverage; focused native keyboard and experienced-human familiarity remain unverified. No public binary release or editor readiness claim.
+M7 delivered scope: rot-app shared host with application-owned behavior, read-only resources and focus-aware bounded lifecycle; editable Yard challenge, portable source workspace and Linux x86_64 development archive. Independent source modification/rebuild, native controls/resize/shutdown, final release Vulkan validation and readonly relocation/recovery passed; see [M7 evidence](../evidence/M7.md) and [distribution](../DISTRIBUTION.md). Exact binary requires GLIBC2.44. Focus routing has real egui widget coverage; focused native keyboard and experienced-human familiarity remain unverified. No public binary release or editor readiness claim.
 
 ## M8 Independent reuse proof
 
@@ -395,9 +395,9 @@ M7 delivered scope: rot-app shared host with application-owned behavior, read-on
 
 **Demo:** inspect and change application data without player, score or win-state concepts, then package/run it independently. An independent developer modifies both examples.
 
-**Working implementation slices:** the [experience allocation](EDITOR-EXPERIENCE.md#implementation-allocation) assigns generic object/manipulation, content/workspace and recovery work alongside the second application before reuse acceptance. These are concrete follow-on requirements; the current prototype does not already provide a familiar editor.
+**Working implementation slices:** the [experience allocation](../EDITOR-EXPERIENCE.md#implementation-allocation) assigns generic object/manipulation, content/workspace and recovery work alongside the second application before reuse acceptance. These are concrete follow-on requirements; the current prototype does not already provide a familiar editor.
 
-2026-11-04: the user accepted Rust plus approachable behavior scripting. Motion Lab now verifies per-object behavior/source edits, atomic errors, separate project save/reopen and session-local undo, under [decision0011](decisions/0011-behavior-scripting-experiment.md) and [decision0012](decisions/0012-motion-lab-project.md). Rhai remains an agent-selected experiment. This does not complete generic editor integration, tooling selection, the everyday editor allocation or independent distribution/reuse.
+2026-11-04: the user accepted Rust plus approachable behavior scripting. Motion Lab now verifies per-object behavior/source edits, atomic errors, separate project save/reopen and session-local undo, under [decision0011](../decisions/0011-behavior-scripting-experiment.md) and [decision0012](../decisions/0012-motion-lab-project.md). Rhai remains an agent-selected experiment. This does not complete generic editor integration, tooling selection, the everyday editor allocation or independent distribution/reuse.
 
 The [post-persistence reassessment](ROADMAP-REVIEW.md#post-m8-persistence-reassessment--2026-11-04) makes the working order explicit:
 
@@ -413,13 +413,13 @@ Report reuse, editor baseline and behavior/tooling as separate open gates. This 
 
 **Boundaries:** no enterprise connector, CAD/BIM, certified simulation or digital-twin synchronization promise. Live external datasets are unnecessary for this proof.
 
-M8 completion,2026-11-04: independent application changes/exports/relocation, allocated generic editor authoring/recovery, actual Zed/LuaLS and native/SDK debugging passed within the recorded Linux development scope. See [completion evaluation](ROADMAP-REVIEW.md#m8-completion-evaluation--2026-11-04) and [current handoff](STATUS.md). The preceding implementation sequence and its open-gate language are historical; no allocated M8 feature was silently moved to M9. Full human/platform/adoption evidence remains separate. The initial M8-only stop was superseded by the user's2026-11-05 reactivation of through-M9 development; public publication remains separate.
+M8 completion,2026-11-04: independent application changes/exports/relocation, allocated generic editor authoring/recovery, actual Zed/LuaLS and native/SDK debugging passed within the recorded Linux development scope. See [completion evaluation](ROADMAP-REVIEW.md#m8-completion-evaluation--2026-11-04) and [current handoff](../STATUS.md). The preceding implementation sequence and its open-gate language are historical; no allocated M8 feature was silently moved to M9. Full human/platform/adoption evidence remains separate. The initial M8-only stop was superseded by the user's2026-11-05 reactivation of through-M9 development; public publication remains separate.
 
 ## M9 Public alpha candidate
 
 The criteria below retain the historical prototype qualification contract. The2026-11-05 quality-first sequence above supersedes finish-M9-first scheduling. A future creator-ready release needs an explicit advertised capability contract as well as these qualification gates; this historical section alone cannot establish that baseline.
 
-2026-11-05 scope decision: [0025](decisions/0025-first-alpha-platform-scope.md) selects Linux x86_64 for the first alpha under the target-verification exception below. Windows remains intended future scope; no remaining Linux resource/adoption or Unity/Unreal familiarity gate is waived.
+2026-11-05 scope decision: [0025](../decisions/0025-first-alpha-platform-scope.md) selects Linux x86_64 for the first alpha under the target-verification exception below. Windows remains intended future scope; no remaining Linux resource/adoption or Unity/Unreal familiarity gate is waived.
 
 **User outcome:** another developer can adopt the engine without continual assistance from its authors.
 
@@ -440,20 +440,20 @@ The criteria below retain the historical prototype qualification contract. The20
 
 Historical scheduling, superseded by the quality-first capability sequence above: the user accepted the [creator-goal reassessment](ROADMAP-REVIEW.md#creator-goal-reassessment--2026-11-05) and explicitly required first-class direct-editor and MCP routes. The next finite engineering deliverable is a creator-owned scene with imported content and Lua behavior, preview/repair/save/recovery and relocated standalone execution through shared validated mechanisms. Verify corresponding manual and MCP outcomes, including interleaved human/agent edits and safe failures; editing tools alone do not prove end-to-end parity. Constrained persistence/delivery capability gaps are part of the work, with explicit project/destination authority and existing conflict/draft guards preserved.
 
-This changes execution order so unavailable participants or locked-desktop checks do not stall independent useful engineering. It does not complete M9, weaken its acceptance criteria, authorize public release or start a broad M10. Stop at an engineering-ready evaluation handoff and retain unavailable acceptance evidence explicitly. [Direction](DIRECTION.md#current-working-goal--2026-11-05) owns the accepted goal; [candidate gates](ALPHA-CANDIDATE.md) remain the acceptance matrix.
+This changes execution order so unavailable participants or locked-desktop checks do not stall independent useful engineering. It does not complete M9, weaken its acceptance criteria, authorize public release or start a broad M10. Stop at an engineering-ready evaluation handoff and retain unavailable acceptance evidence explicitly. [Direction](../DIRECTION.md#current-working-goal--2026-11-05) owns the accepted goal; [candidate gates](../ALPHA-CANDIDATE.md) remain the acceptance matrix.
 
 ## Continuous adoption and engineering gates
 
-**Non-negotiable editor experience:** the user requires experienced Unity/Unreal creators to feel at home immediately. Apply [EDITOR-EXPERIENCE.md](EDITOR-EXPERIENCE.md) alongside each affected workflow and before editor/public-alpha acceptance. Track missing everyday interactions as unfinished product work; historical prototype milestones do not satisfy this gate. Validate with experienced users from both backgrounds. That historical milestone sequence is superseded for current scheduling by the quality-first capability plan above; remaining baseline gaps must still be scheduled and resolved for supported creation journeys.
+**Non-negotiable editor experience:** the user requires experienced Unity/Unreal creators to feel at home immediately. Apply [EDITOR-EXPERIENCE.md](../EDITOR-EXPERIENCE.md) alongside each affected workflow and before editor/public-alpha acceptance. Track missing everyday interactions as unfinished product work; historical prototype milestones do not satisfy this gate. Validate with experienced users from both backgrounds. That historical milestone sequence is superseded for current scheduling by the quality-first capability plan above; remaining baseline gaps must still be scheduled and resolved for supported creation journeys.
 
 
 Seek an external human walkthrough of the current editor before major UI expansion. Keep agent-assisted timing distinct from human usability evidence. Choose representative workloads and hardware tiers before performance claims; measure tail latency, memory, idle use and iteration/build cost. Establish Windows runtime feasibility and another GPU class where access permits before distribution decisions harden.
 
 Source licensing, public hosting and scoped Linux CI are delivered under decision0007. Maintain dependency notices and use TESTING.md as workflows evolve; new binary payloads still require their own distribution/notices review; M7 evidence covers its recorded Yard package. Keep CLI/editor/MCP semantics and schema compatibility aligned as facilities grow.
 
-Lighting, shaders and textures are now explicitly confirmed core product requirements; see [visual authoring scope](DIRECTION.md#visual-authoring-is-core-product-scope). Their missing authoring workflows must receive an explicit implementation and acceptance allocation, rather than being hidden under a generic post-alpha rendering track. The sequence above allocates these capabilities; V1 is now accepted and the next bounded authored-lighting proposal is being defined; later detailed contracts and the future release capability contract remain open. Historical milestone acceptance does not prove this baseline. Advanced rendering beyond that baseline, animation, larger simulations, networking, extensibility and enterprise integrations remain evidence-driven future tracks, not simultaneous scope commitments.
+Lighting, shaders and textures are now explicitly confirmed core product requirements; see [visual authoring scope](../DIRECTION.md#visual-authoring-is-core-product-scope). Their missing authoring workflows must receive an explicit implementation and acceptance allocation, rather than being hidden under a generic post-alpha rendering track. The sequence above allocates these capabilities; V1 is now accepted and the next bounded authored-lighting proposal is being defined; later detailed contracts and the future release capability contract remain open. Historical milestone acceptance does not prove this baseline. Advanced rendering beyond that baseline, animation, larger simulations, networking, extensibility and enterprise integrations remain evidence-driven future tracks, not simultaneous scope commitments.
 
-The user also requires LOD and ray tracing further down the line. The [capability gap assessment](ENGINE-CAPABILITIES.md) records confirmed direction and missing non-rendering workflows. The quality-first sequence above owns the current working allocation without renumbering historical milestones or waiving qualification gates.
+The user also requires LOD and ray tracing further down the line. The [capability gap assessment](../ENGINE-CAPABILITIES.md) records confirmed direction and missing non-rendering workflows. The quality-first sequence above owns the current working allocation without renumbering historical milestones or waiving qualification gates.
 
 ## Milestone review and scheduling
 

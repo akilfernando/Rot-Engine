@@ -1,6 +1,6 @@
 # M8 manipulation implementation notes
 
-Initial design: 2026-11-04; current integration note added2026-11-05 below. The planning sections retain their historical scope; bounded tools are implemented, while physical repaired-build acceptance remains open. The [roadmap](ROADMAP.md) and [experience baseline](EDITOR-EXPERIENCE.md) own current requirements. User prioritizes a lean optimized app; measure useful costs rather than introducing speculative architecture.
+Initial design: 2026-11-04; current integration note added2026-11-05 below. The planning sections retain their historical scope; bounded tools are implemented, while physical repaired-build acceptance remains open. The [roadmap](archive/ROADMAP.md) and [experience baseline](EDITOR-EXPERIENCE.md) own current requirements. User prioritizes a lean optimized app; measure useful costs rather than introducing speculative architecture.
 
 ## Creator journey and ownership
 

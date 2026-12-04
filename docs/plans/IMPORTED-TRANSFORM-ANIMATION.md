@@ -5,7 +5,7 @@ Active 2026-11-17 on `claude/rot-next-20261117`, from cumulative
 The user asked the root (Claude Code, `claude-fable-5-2`) to select and
 complete the next slice, which lifts the earlier feature hold for this
 slice. The root selected roadmap row 4 from the
-[post-GLB sequence](../ROADMAP.md#post-glb-priority-and-next-capabilities--2026-11-16)
+[post-GLB sequence](../archive/ROADMAP.md#post-glb-priority-and-next-capabilities--2026-11-16)
 after confirming that rows 1–3 are recorded complete and that static GLB
 generations, the Group hierarchy and the fixed-tick transaction it depends
 on exist in source. The scope and limits below are agent-selected.

@@ -105,5 +105,5 @@ client/native/export evidence stays open. Do not add more assertion kinds merely
 to fill a catalog. No public release is authorized.
 
 Resume the foundation sequence immediately after this slice (or after its probe
-rejects feasibility). The [roadmap](../ROADMAP.md#post-glb-priority-and-next-capabilities--2026-11-16)
+rejects feasibility). The [roadmap](../archive/ROADMAP.md#post-glb-priority-and-next-capabilities--2026-11-16)
 owns the order and criteria; this plan does not create a parallel schedule.

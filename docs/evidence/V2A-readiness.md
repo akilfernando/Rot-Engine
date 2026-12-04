@@ -1,6 +1,6 @@
 # V2a requirement audit — accepted bounded scope
 
-Completed2026-11-06 by root after Astra's independent final review. This audits the unchanged [approved plan](../plans/V2A-AUTHORED-LIGHTING.md), not the whole engine or M9. [Foundation evidence](V2A-foundation.md) owns exact source pins, commands, native artifacts, failures and measurement limits. [Milestone evaluation](../ROADMAP-REVIEW.md#v2a-authored-diffuse-lighting-evaluation--2026-11-06) explains the product outcome and remaining capability gaps.
+Completed2026-11-06 by root after Astra's independent final review. This audits the unchanged [approved plan](../plans/V2A-AUTHORED-LIGHTING.md), not the whole engine or M9. [Foundation evidence](V2A-foundation.md) owns exact source pins, commands, native artifacts, failures and measurement limits. [Milestone evaluation](../archive/ROADMAP-REVIEW.md#v2a-authored-diffuse-lighting-evaluation--2026-11-06) explains the product outcome and remaining capability gaps.
 
 | Requirement | Authoritative evidence and scope | Result |
 | --- | --- | --- |

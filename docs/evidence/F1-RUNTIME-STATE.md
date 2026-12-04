@@ -1,6 +1,6 @@
 # F1 creator runtime state evidence
 
-Updated2026-11-09. Root/Astra accept bounded F1 on source `3c8fc8f`. [Decision0044](../decisions/0044-owned-creator-runtime-state.md) owns the selected contract; [F1 plan](../plans/F1-RUNTIME-STATE.md) owns acceptance and stop. External artifacts are `/home/akilf/Projects/Ruster-Audits/f1-runtime-state-20261109`. [Final evaluation](../ROADMAP-REVIEW.md#f1-runtime-state-evaluation--2026-11-09) retains the selected contract with the qualifications below.
+Updated2026-11-09. Root/Astra accept bounded F1 on source `3c8fc8f`. [Decision0044](../decisions/0044-owned-creator-runtime-state.md) owns the selected contract; [F1 plan](../plans/F1-RUNTIME-STATE.md) owns acceptance and stop. External artifacts are `/home/akilf/Projects/Ruster-Audits/f1-runtime-state-20261109`. [Final evaluation](../archive/ROADMAP-REVIEW.md#f1-runtime-state-evaluation--2026-11-09) retains the selected contract with the qualifications below.
 
 ## Starting state and baseline
 

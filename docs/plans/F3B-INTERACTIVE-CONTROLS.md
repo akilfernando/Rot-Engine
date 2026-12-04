@@ -2,7 +2,7 @@
 
 Approved2026-11-10 after the user says “Approved. Proceed” to Root/Astra's bounded recommendation. [Decision0048](../decisions/0048-authored-hud-activation.md) freezes the selected implementation contract. No Goal-tool goal is created. Accepted F3a and the closed F2a cost investigation remain intact.
 
-Completed2026-11-10. Root/Astra accept this bounded contract after the [complete qualification](../evidence/F3B-INTERACTIVE-CONTROLS.md). [Milestone evaluation](../ROADMAP-REVIEW.md#f3b-interactive-controls-evaluation--2026-11-10) owns the quality assessment.
+Completed2026-11-10. Root/Astra accept this bounded contract after the [complete qualification](../evidence/F3B-INTERACTIVE-CONTROLS.md). [Milestone evaluation](../archive/ROADMAP-REVIEW.md#f3b-interactive-controls-evaluation--2026-11-10) owns the quality assessment.
 
 ## Creator outcome and scope
 

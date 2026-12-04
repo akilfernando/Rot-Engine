@@ -4,7 +4,7 @@ Started 2026-11-08 under the user's “Proceed” authorization after the engine
 
 ## Final disposition — 2026-11-08
 
-Root/Astra retain the bounded AUD-005 repair at product source `4e87f83`. Independent raw review finds no integrity or contract blocker and reproduces all six frozen gates. The [final evaluation](../ROADMAP-REVIEW.md#asset-admission-evaluation--2026-11-08) records the creator outcome and limits. The following sections preserve successive baseline, preparation, candidate and review checkpoints. This final disposition and STATUS own the current state.
+Root/Astra retain the bounded AUD-005 repair at product source `4e87f83`. Independent raw review finds no integrity or contract blocker and reproduces all six frozen gates. The [final evaluation](../archive/ROADMAP-REVIEW.md#asset-admission-evaluation--2026-11-08) records the creator outcome and limits. The following sections preserve successive baseline, preparation, candidate and review checkpoints. This final disposition and STATUS own the current state.
 
 The result is exact valid content plus earlier actionable rejection and avoided suffix work. For the measured five-texture rejection, completed decoded texture payload decreases by 22,369,620 bytes. Paired loading wall/whole-child CPU is about 22% lower, and mean whole-process RSS high-water is 16.1 MiB lower under the specified warm-cache conditions. Valid-load timing contains retained outliers and order sensitivity, with all declared upper bounds passing under the frozen approximate model. These results remain separate from process-memory ceilings, tail guarantees, energy, editor/frame cadence and other hardware.
 
