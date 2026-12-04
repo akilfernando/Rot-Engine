@@ -227,3 +227,4 @@ Physics,left out,"Vehicle gears and an engine curve, anti-roll bars, handbrake a
 Physics,flaw,A Vehicle's top speed comes only from the Rigid Body's linear damping; there is no speed or power setting,P5B-115,small,open
 Physics,not verified,"Three existing benches panicked under load in the vehicles helper's run (script updates, nav agents, triangle mesh); cause not examined",P5B-115,small,open
 Physics,not verified,Cost of 50 driving Vehicles against a like-for-like awake baseline on a quiet machine (0.22 to 0.27 ms a step measured under load),P5B-115,small,open
+Lighting and shadows,not verified,Have creators judge the two Harbor Bell looks against the intended moods and choose what to carry into their own scene,P5B-GUIDANCE-LOOK,user,open
