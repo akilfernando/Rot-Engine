@@ -227,3 +227,7 @@ Physics,left out,"Vehicle gears and an engine curve, anti-roll bars, handbrake a
 Physics,flaw,A Vehicle's top speed comes only from the Rigid Body's linear damping; there is no speed or power setting,P5B-115,small,open
 Physics,not verified,"Three existing benches panicked under load in the vehicles helper's run (script updates, nav agents, triangle mesh); cause not examined",P5B-115,small,open
 Physics,not verified,Cost of 50 driving Vehicles against a like-for-like awake baseline on a quiet machine (0.22 to 0.27 ms a step measured under load),P5B-115,small,open
+AI workflow,not verified,"A graph made through MCP driven by a real held key in ordinary Play; the hidden test window never has focus, so only stepped input was checked",P5B-MCP-BEHAVIOR,user,open
+AI workflow,flaw,A real client guessed expected_asset_revision 0 instead of reading it; nothing in visual_script_create's description says where the value comes from,P5B-MCP-BEHAVIOR,small,open
+AI workflow,left out,"visual_script_create is Linux only; MCP cannot create a project, a Lua file or a scene, so a chat-only client still starts from an open project",P5B-MCP-BEHAVIOR,package,open
+AI workflow,not verified,"visual_script_create with a ChatGPT or other non-Claude client, and a graph made this way running in a built game",P5B-MCP-BEHAVIOR,small,open
