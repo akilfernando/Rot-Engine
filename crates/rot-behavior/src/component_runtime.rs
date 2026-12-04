@@ -251,6 +251,19 @@ impl RebuiltPopulation {
                 ));
             }
         }
+        // A script switched these Animators off: they stop posing.
+        let keep_animators: Vec<bool> = world
+            .animations
+            .iter()
+            .map(|animation| animator_enabled(&self.scene, &self.object_indices, animation))
+            .collect();
+        if keep_animators.contains(&false) {
+            retain_animation_rows(Arc::make_mut(&mut world.animations), &keep_animators);
+            retain_animation_rows(&mut world.animator_states, &keep_animators);
+            if !animation_starts.is_empty() {
+                retain_animation_rows(animation_starts, &keep_animators);
+            }
+        }
         if !self.spawned_animations.is_empty() {
             Arc::make_mut(&mut world.animations)
                 .extend(std::mem::take(&mut self.spawned_animations));
@@ -316,6 +329,34 @@ impl RebuiltPopulation {
         world.draw_plan = self.draw_plan;
         world.visual_overrides = self.visual_overrides;
         self.draw
+    }
+}
+
+/// Whether an Animator's component is still present and enabled.
+fn animator_enabled(
+    scene: &ComponentScene,
+    indices: &HashMap<String, usize>,
+    animation: &ResolvedComponentAnimation,
+) -> bool {
+    indices.get(&animation.object_id).is_some_and(|&index| {
+        scene.objects[index]
+            .components
+            .iter()
+            .any(|component| component.id == animation.component_id && component.enabled)
+    })
+}
+
+#[cfg(test)]
+impl ComponentWorld {
+    /// Whether scripts may not move an object's Transform.
+    pub(crate) fn protected(&self, index: usize) -> bool {
+        self.modules.as_ref().is_some_and(|modules| {
+            modules
+                .borrow()
+                .lookup
+                .raw_protections()
+                .contains_key(&index)
+        })
     }
 }
 
@@ -516,6 +557,9 @@ impl ComponentWorld {
         });
         let mut animated_objects = HashSet::new();
         for animation in self.animations.iter() {
+            if !animator_enabled(&scene, &object_indices, animation) {
+                continue;
+            }
             animation.for_each_target_index(|index| {
                 if let Some(index) = remap.as_ref().map_or(Some(index), |remap| remap[index]) {
                     animated_objects.insert(index);
@@ -526,9 +570,22 @@ impl ComponentWorld {
             .first()
             .map_or(scene.objects.len(), |(range, _)| range.start);
         let added = first_added..scene.objects.len();
-        let (spawned_animations, spawned_animator_states, new_animated) =
+        let (mut spawned_animations, mut spawned_animator_states, new_animated) =
             engine.resolve_animators(&scene, &hierarchy, &object_indices, added.clone())?;
         animated_objects.extend(new_animated);
+        // Animators a script switched back on start again from their start.
+        let switched_on = switched_on_animators(&self.scene, &scene, &self.animations);
+        for owner in switched_on.iter().map(|(owner, _)| *owner) {
+            let (animations, states, animated) =
+                engine.resolve_animators(&scene, &hierarchy, &object_indices, owner..owner + 1)?;
+            for (animation, state) in animations.into_iter().zip(states) {
+                if switched_on.contains(&(owner, animation.component_id.clone())) {
+                    spawned_animations.push(animation);
+                    spawned_animator_states.push(state);
+                }
+            }
+            animated_objects.extend(animated);
+        }
         let spawned_scripts = SpawnedScripts::prepare(
             engine,
             self,
@@ -830,6 +887,41 @@ fn stage_layer_overrides(
     Some(layers)
 }
 
+/// Animators enabled in `next` that were authored off in `previous` and do
+/// not run: (owner index in `next`, component ID).
+fn switched_on_animators(
+    previous: &ComponentScene,
+    next: &ComponentScene,
+    running: &[ResolvedComponentAnimation],
+) -> Vec<(usize, String)> {
+    let was_off: HashSet<&str> = previous
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .filter(|component| {
+            !component.enabled && matches!(component.kind, Component::Animator { .. })
+        })
+        .map(|component| component.id.as_str())
+        .collect();
+    if was_off.is_empty() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for (owner, object) in next.objects.iter().enumerate() {
+        for component in &object.components {
+            if component.enabled
+                && was_off.contains(component.id.as_str())
+                && !running
+                    .iter()
+                    .any(|animation| animation.component_id == component.id)
+            {
+                found.push((owner, component.id.clone()));
+            }
+        }
+    }
+    found
+}
+
 fn scene_with_write_toggles(
     base_scene: &ComponentScene,
     writes: Option<&CallbackWrites>,
@@ -841,7 +933,9 @@ fn scene_with_write_toggles(
         || has_light_en
         || has_mesh_en
         || !writes.cameras.enabled.is_empty()
-        || !writes.cameras.priorities.is_empty();
+        || !writes.cameras.priorities.is_empty()
+        || !writes.body_types.is_empty()
+        || !writes.animators_enabled.is_empty();
     if !has_scene_edits {
         return None;
     }
@@ -866,6 +960,16 @@ fn scene_with_write_toggles(
                 }
                 Component::Camera { priority, .. } => {
                     writes.cameras.apply(&comp.id, priority, &mut comp.enabled);
+                }
+                Component::RigidBody { body_type, .. } => {
+                    if let Some(next) = writes.body_types.get(&comp.id) {
+                        *body_type = *next;
+                    }
+                }
+                Component::Animator { .. } => {
+                    if let Some(&enabled) = writes.animators_enabled.get(&comp.id) {
+                        comp.enabled = enabled;
+                    }
                 }
                 _ => {}
             }

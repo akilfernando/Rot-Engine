@@ -3270,6 +3270,8 @@ pub(super) struct ComponentPicker {
     search: String,
     open: bool,
     picking_script: bool,
+    /// Component > Create Ragdoll was chosen.
+    ragdoll: bool,
 }
 
 fn script_filename(source: &str) -> &str {
@@ -3277,6 +3279,11 @@ fn script_filename(source: &str) -> &str {
 }
 
 impl ComponentPicker {
+    /// Whether Create Ragdoll was chosen since the last call.
+    pub(super) fn take_ragdoll(&mut self) -> bool {
+        std::mem::take(&mut self.ragdoll)
+    }
+
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -3496,8 +3503,27 @@ impl ComponentPicker {
             {
                 enter_script_picker = true;
             }
+            // Component > Create Ragdoll, on an Animator's object.
+            if label == Text::ComponentMenu
+                && owner
+                    .components
+                    .iter()
+                    .any(|part| matches!(part.kind, Component::Animator { .. }))
+                && Text::LabelCreateRagdoll
+                    .plain()
+                    .to_ascii_lowercase()
+                    .contains(&search)
+            {
+                ui.separator();
+                if ui.button(Text::LabelCreateRagdoll.plain()).clicked()
+                    || submit && add.is_none() && !enter_script_picker
+                {
+                    self.ragdoll = true;
+                    ui.close();
+                }
+            }
         });
-        let visible = result.inner.is_some() && add.is_none();
+        let visible = result.inner.is_some() && add.is_none() && !self.ragdoll;
         self.open = visible && !enter_script_picker;
         if !self.open {
             self.search.clear();

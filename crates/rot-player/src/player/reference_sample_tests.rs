@@ -526,3 +526,72 @@ fn two_bone_ik_sample_keeps_the_hand_on_the_swinging_lever() {
     let off = (elbow - shoulder) - line * (elbow - shoulder).dot(line);
     assert!(off.z < 0.0, "the elbow points back: {off}");
 }
+
+#[test]
+fn ragdoll_sample_runner_goes_limp_and_comes_to_rest_on_the_track() {
+    // The bones Create Ragdoll gave a Rigid Body: Hips, Spine, Head, the
+    // arms and forearms, the upper and lower legs.
+    const BONES: [&str; 11] = [
+        "runner-rig-node-3",
+        "runner-rig-node-14",
+        "runner-rig-node-29",
+        "runner-rig-node-18",
+        "runner-rig-node-19",
+        "runner-rig-node-32",
+        "runner-rig-node-33",
+        "runner-rig-node-4",
+        "runner-rig-node-5",
+        "runner-rig-node-9",
+        "runner-rig-node-10",
+    ];
+    let positions = |run: &Run| {
+        let scene = game(run).component_scene().unwrap();
+        let world = game(run).world_matrices().unwrap();
+        BONES
+            .iter()
+            .map(|id| {
+                let index = scene.objects.iter().position(|o| o.id == *id).unwrap();
+                world[index].w_axis.truncate()
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut run = play("ragdoll", "swinging-log.scene.json");
+    step(&mut run, ticks(1.0));
+    let running = positions(&run);
+    assert!(running[0].y > 0.4, "the runner is upright: {}", running[0]);
+    let mut lowest = f64::MAX;
+    let mut before = running;
+    let mut moved = 0.0f64;
+    while run.tick() < ticks(5.0) {
+        run.step().unwrap();
+        let now = positions(&run);
+        lowest = now.iter().map(|p| p.y).fold(lowest, f64::min);
+        if run.tick() > ticks(4.5) {
+            let most = now
+                .iter()
+                .zip(&before)
+                .map(|(a, b)| a.distance(*b))
+                .fold(0.0, f64::max);
+            moved = moved.max(most / DT.as_secs_f64());
+        }
+        before = now;
+    }
+    // No bone went below the track's surface, at y = 0.
+    assert!(lowest > 0.0, "a bone went below the floor: {lowest}");
+    for (id, at) in BONES.iter().zip(&positions(&run)) {
+        assert!(at.y < 0.35, "{id} lies on the track: {at}");
+        assert!(
+            at.x.abs() < 1.3 && (-8.0..6.0).contains(&at.z),
+            "{id} is on the track: {at}"
+        );
+    }
+    assert!(moved < 0.05, "a bone still moves at {moved} m/s");
+    let scene = game(&run).component_scene().unwrap();
+    let rig = scene.objects.iter().find(|o| o.id == "runner-rig").unwrap();
+    let animator = rig
+        .components
+        .iter()
+        .find(|c| c.id == "runner-rig-animator")
+        .unwrap();
+    assert!(!animator.enabled, "the Animator is off");
+}

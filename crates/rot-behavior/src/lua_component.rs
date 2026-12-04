@@ -2766,6 +2766,11 @@ pub(super) struct CallbackWrites {
     pub(super) particles: Vec<crate::particles::Command>,
     pub(super) sprites: Vec<crate::sprite_animation::Command>,
     pub(super) two_bone_ik_weights: crate::two_bone_ik::Weights,
+    /// Rigid Body types scripts switched, by component ID; applied with one
+    /// rebuild at the commit.
+    pub(super) body_types: BTreeMap<String, RigidBodyType>,
+    /// Animators scripts switched on or off, by component ID.
+    pub(super) animators_enabled: BTreeMap<String, bool>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -3272,7 +3277,9 @@ impl CurrentCallback {
             || !writes.audio.is_empty()
             || !writes.particles.is_empty()
             || !writes.sprites.is_empty()
-            || !writes.two_bone_ik_weights.is_empty();
+            || !writes.two_bone_ik_weights.is_empty()
+            || !writes.body_types.is_empty()
+            || !writes.animators_enabled.is_empty();
         has_other.then_some(writes)
     }
 
@@ -4217,12 +4224,46 @@ impl UserData for RigidBodyHandle {
         fields.add_field_method_get("body_type", |lua, handle| {
             let snapshot = current_callback(lua)?;
             Ok(handle.index_in(&snapshot).map(|idx| {
-                match snapshot.lookup.rigid_bodies[idx].body_type {
+                let staged = snapshot.writes.borrow().body_types.get(&handle.id).copied();
+                match staged.unwrap_or(snapshot.lookup.rigid_bodies[idx].body_type) {
                     RigidBodyType::Dynamic => "dynamic",
                     RigidBodyType::Kinematic => "kinematic",
                     RigidBodyType::Static => "static",
                 }
             }))
+        });
+        // Switching between Dynamic and Kinematic rebuilds the physics world
+        // once at the commit, however many bodies switch in the tick; the
+        // body keeps its velocity.
+        fields.add_field_method_set("body_type", |lua, handle, value: LuaString| {
+            let snapshot = current_callback(lua)?;
+            let idx = handle.index_in(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime("body_type requires a RigidBody from the current Play session")
+            })?;
+            let body_type = match value.to_str()?.as_ref() {
+                "dynamic" => RigidBodyType::Dynamic,
+                "kinematic" => RigidBodyType::Kinematic,
+                other => {
+                    return Err(mlua::Error::runtime(format!(
+                        "body_type must be \"dynamic\" or \"kinematic\", not {other:?}"
+                    )))
+                }
+            };
+            let authored = snapshot.lookup.rigid_bodies[idx].body_type;
+            if authored == RigidBodyType::Static {
+                return Err(mlua::Error::runtime(format!(
+                    "RigidBody {:?} is Static; only Dynamic and Kinematic bodies switch in Play",
+                    handle.id
+                )));
+            }
+            snapshot.writes_dirty.set(true);
+            let mut writes = snapshot.writes.borrow_mut();
+            if body_type == authored {
+                writes.body_types.remove(&handle.id);
+            } else {
+                writes.body_types.insert(handle.id.clone(), body_type);
+            }
+            Ok(())
         });
         fields.add_field_method_get("simulated", |lua, handle| {
             let snapshot = current_callback(lua)?;
@@ -5085,9 +5126,31 @@ impl UserData for AnimatorHandle {
         });
         fields.add_field_method_get("enabled", |lua, handle| {
             let snapshot = current_callback(lua)?;
-            Ok(handle
-                .slot_index_in(&snapshot)
-                .map(|idx| snapshot.lookup.animators[idx].authored_enabled))
+            Ok(handle.slot_index_in(&snapshot).map(|idx| {
+                let staged = snapshot
+                    .writes
+                    .borrow()
+                    .animators_enabled
+                    .get(&handle.id)
+                    .copied();
+                staged.unwrap_or(snapshot.lookup.animators[idx].authored_enabled)
+            }))
+        });
+        // Off, the Animator stops posing at the commit and its bones are
+        // free for physics and scripts; on, it starts again from its start.
+        fields.add_field_method_set("enabled", |lua, handle, enabled: bool| {
+            let snapshot = current_callback(lua)?;
+            let idx = handle.slot_index_in(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime("Animator handle is no longer valid in this Play session")
+            })?;
+            snapshot.writes_dirty.set(true);
+            let mut writes = snapshot.writes.borrow_mut();
+            if enabled == snapshot.lookup.animators[idx].authored_enabled {
+                writes.animators_enabled.remove(&handle.id);
+            } else {
+                writes.animators_enabled.insert(handle.id.clone(), enabled);
+            }
+            Ok(())
         });
     }
 

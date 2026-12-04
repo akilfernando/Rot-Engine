@@ -2339,6 +2339,8 @@ mod net_value_tests;
 #[cfg(test)]
 mod physics_lock_tests;
 #[cfg(test)]
+mod ragdoll_tests;
+#[cfg(test)]
 mod root_motion_tests;
 #[cfg(test)]
 mod spatial_tests;
