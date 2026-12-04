@@ -10,87 +10,101 @@ Dated evidence, decisions, plans, research, spikes, history and earlier status e
 
 ## Promise
 
-An open Rust/Vulkan engine for interactive simulation and visualization, where developers can understand what happened, change it confidently, and reproduce the result through code, visual tools, or an AI assistant. Games are the first proving ground, not the limit of the product.
-
-User experience is the primary product pillar. Performance, reliability and openness support that experience. AI automation is an interface to the same coherent engine, not a separate required workflow.
+Rot is an open Rust/Vulkan engine for creators who want to turn an idea into
+something people can play, shape how it looks and feels, and distribute it on
+their own terms. Games are the first proving ground for these tools. The same
+foundation serves interactive simulation and visualization.
 
 ## Product positioning
 
-On 2026-12-04 the user asked for a clearer reason to choose Rot as competition
-grows. The agent's proposal is to **make Rot the open engine where a small
-team can change an existing game, see exactly what the change did, and ship
-the version they tested.** Start with solo developers and small indie teams
-who already use coding agents. They have a reason to try Rot when checking
-and repairing an agent's work costs them more time than making the edit.
-That is an audience hypothesis to test with creators.
+On 2026-12-04 the user asked for a reason to choose Rot “from the first
+playable prototype through release, both with and without AI.” The agent’s
+proposed promise is **start small and keep building in the same project**.
+A prototype earns its keep when the movement that felt good on day one,
+the look the artist chose and the gameplay code the team wrote all carry
+into the game players receive.
 
-Spark's first closed beta already combines a browser editor, agent-assisted
-playtesting, custom tools, restore points and publishing. The full Unity
-Editor also supports external agents, MCP and runtime access in development
-builds. These are documented capabilities as of December 4. Rot's case
-has to hold even as those products improve. [Spark release notes](https://docs.unity.com/en-us/unity-spark/release-notes) · [Unity CLI announcement](https://discussions.unity.com/t/announcing-the-unity-cli-a-new-way-to-connect-your-tools-and-agents/1731104)
+The proposed first audience is solo developers and small teams making a
+native game. A familiar editor, strong visual defaults and short waits for
+Play should reward someone working entirely by hand. A creator who brings
+an AI app should gain a collaborator in that same editor. They can delegate
+an edit, see it in the scene, take over by hand and keep working after the
+app disconnects. In both cases the creator owns the project files and game
+logic, can edit that logic in Lua or extend the engine in Rust, and controls
+distribution.
 
-### Where to invest
+Spark’s closed beta already offers browser authoring, assisted playtesting
+and publishing. Full Unity also supports external agents and runtime access.
+The competitive hypothesis is that the *combination* of an approachable
+first session, artistic control, fast native iteration and independent
+release will give a small team a reason to choose Rot and stay with it.
+[Spark release notes](https://docs.unity.com/en-us/unity-spark/release-notes) · [Unity CLI announcement](https://discussions.unity.com/t/announcing-the-unity-cli-a-new-way-to-connect-your-tools-and-agents/1731104)
 
-- **Help creators trust the next edit.** Give the editor and the agent the
-  same state to inspect. An agent should be able to discover a component
-  and its operations through the catalog, make an edit, and read back what
-  happened. Show the creator who changed what, support Undo, and leave the
-  scene intact if an operation fails. For gameplay, replay named inputs and
-  show the expected and observed result. Use the profiler or a matched
-  capture for speed or appearance. The creator judges how the game feels.
-- **Make the first playable version worth keeping.** Start from a good-looking
-  scene and familiar editor controls. A creator should be able to tune a
-  mechanic in the Inspector, open its Lua source, and extend the Rust engine
-  as their needs grow, all in the same local project. Preserve authored looks
-  across fidelity settings. Measure the wait from edit to Play, reload or
-  export where it affects the job. [Rendering direction](RENDERING.md) · [Performance budgets](PARITY-PLAN.md#5-performance-budgets)
-- **Let the creator keep working on their terms.** Design for offline manual
-  authoring, readable version-controlled files, optional external or local
-  agents, and native builds the creator can distribute independently. Defer
-  browser creation, a marketplace, hosted generation and an embedded chat
-  interface until a demonstrated creator problem warrants the investment.
+### What makes Rot worth choosing at each stage
 
-### First proof
+These are proposed creator outcomes. Each row describes the same job from
+both sides of the editor.
 
-Use the sliding gate in Rot Yard. From the checkout, run
-`rot-editor --test examples/rot-yard --scene lift.scene.json --json`. The
-saved check requires the panel to reach local X = 3 at tick 120. On Linux
-at `1f59dc0f`, the agent moved Gate Beacon to X = 2 in a disposable copy
-of the scene file. The check flagged the changed scene as stale. After
-updating only the scene identity, the same input and expectations produced
-a failure at tick 120 with expected X = 3 and actual X = 2. Restoring the
-original files passed. [Rot Yard](../examples/rot-yard/README.md) · [Play Checks](guide/play-and-build.md#run-every-play-check)
+| Creator outcome | Working by hand | Working alongside an AI app | What would count as success |
+| --- | --- | --- | --- |
+| **First playable.** Find out quickly whether an idea is fun. | In a lit scene, place two landings, give the player a jump and try the gap. | Ask the app to lay out the crossing. Move the landing yourself and play again. | From opening the project, time the first **creator-authored** interaction. Record setup and any point where the creator needed help. |
+| **Find the game's identity.** Make a familiar mechanic feel and look like this creator's game. | Tune the jump in the Inspector or Lua. Light the far landing so it reads at a glance. | Ask for a lighting variation, inspect it in Game, then keep, adjust or undo it. | The creator can reach the feel they wanted and recognize their chosen look at a lower quality setting. Measure the edit-to-Play wait and compare the same camera view. |
+| **Grow the game.** Carry good work into the next level. | Reuse a pickup prefab on a second route, revise it once and reopen both levels. | Have the app place the linked pickups. Edit their shared source by hand and inspect which instances changed. | Both levels inherit the intended change. The team can review the project files, and a second creator can continue from that revision. |
+| **Release.** Put a native game in a player's hands. | Choose startup scene, name, version and quality, build the game, and give its folder to another player. | Have a shell-capable agent run the documented build command on the saved project and summarize its size report. The creator plays and distributes the result. | On a named target, the moved build launches independently, opens the intended scene and preserves progress on relaunch. Record frame time and memory on the target hardware. |
 
-For the creator trial, make that edit with a connected agent, then find it
-in the editor's attributed history, Undo, save and recapture the restored
-identity. Observe whether the creator can diagnose and recover unaided.
+Keep the editor usable offline and the AI connection optional. Preserve
+readable files and the authored look as the project grows. Browser creation,
+a marketplace, hosted generation and embedded chat remain proposals to
+revisit when a creator task justifies them. [Rendering direction](RENDERING.md) · [Performance budgets](PARITY-PLAN.md#5-performance-budgets)
 
-The next product gap is to run the same inputs and assertions after moving
-a native development build away from the project. The player should use its
-packaged content, identify a stale check and report the measured position
-when a gate falls short. Today the headless editor runs saved component
-checks. The player's packaged check path loads a legacy scene session.
+### What to try with creators
+
+**Follow one original project.** Basic 3D starts with ground, a cube, a sun
+and a game camera. Watch a creator turn that scene into a small game of
+their choice. A crossing with a collectible is enough. Once the mechanic
+is playable, ask them to give the goal a distinctive look, reuse one piece
+in a second room and hand the build to someone else. Keep the same project
+from the first edit through release. Count the steps to the first original
+interaction and record any work the creator has to rebuild later.
+[Basic 3D source](../crates/rot-editor/src/scene_editor/project_picker/templates.rs) · [Build guide](guide/play-and-build.md#package-the-game-on-linux-or-windows)
+
+**Try a change on an established game.** Canopy Crossing already has a
+tunable jump, linked coins and multiple courses. In an editable copy, ask
+a creator to design a jump, light its landing, revise the coin across routes
+and give another player an updated build. This exercises a real content
+library and existing gameplay. Report it separately from starting a game.
+[Canopy and its controls](../examples/rot-platformer/README.md)
+
+Try both exercises with creators who prefer the editor alone and creators
+who normally use an agent. Use fresh projects and the same creative brief.
+Watch where people lose time, abandon an idea or have to redo work between
+stages. Ask what they would use Rot for again, then see if they return with
+their own project. A recurring obstacle is a candidate for the next
+breadth-first pass. These creator trials are proposed. Physical Windows
+GPU, controller and audio qualification is still open. [Current status](STATUS.md)
+
+For a public comparison, pick the same bounded job in Rot, Unity and Godot.
+Match assets, acceptance criteria, hardware and cache state. Record engine
+versions and setup. Compare manual workflows separately from assisted runs,
+matching model, reasoning effort and integration versions for the latter.
+Report completion, time, interventions and failures across repeated attempts.
+A preference for a game's look or feel belongs to the creators who tried it.
+
+### Verification example
+
+Rot Yard’s sliding gate demonstrates what happens when an edit breaks a
+known mechanic. At `1f59dc0f` on Linux its saved check passed. Moving Gate
+Beacon from X = 3 to X = 2 in a disposable scene file marked the check
+stale. Updating only the scene identity and replaying the same inputs gave
+expected X = 3 and actual X = 2 at tick 120. Restoring the files passed.
+Run `rot-editor --test examples/rot-yard --scene lift.scene.json --json`.
+[Rot Yard](../examples/rot-yard/README.md) · [Play Checks](guide/play-and-build.md#run-every-play-check)
+
+The corresponding handoff trial is to make the change through a connected
+agent and have the creator find and undo it in the editor. Running that
+same saved component check in a relocated development build remains a
+shipping candidate. The current player check loads a legacy scene session.
 [Editor runner](../crates/rot-editor/src/cli_test.rs) · [Player](../crates/rot-player/src/main.rs)
-
-### How to tell if the bet is working
-
-Start with one repair Rot can demonstrate end to end. Give developers an
-editable sample and a runnable build they can try before committing to a
-port. Ask them to bring a comparable recent bug. Watch
-where they need help, how they judge the result, and whether they come back
-to try a change of their own. If setup or review takes most of the session,
-fix that friction first. If developers can finish the repair but prefer
-their current workflow, find out why before investing in more agent tools.
-
-For a comparison, run the same repair on pinned versions of Rot, full Unity
-with an agent, and Godot with a comparable integration. Give each equivalent
-starting projects, assets, instructions and pass/fail conditions. Match the
-model, reasoning effort, hardware and cache state. Record setup separately,
-time to a correct playable build, interventions, retries and regressions
-across repeated attempts, including failures. Publish the method and results
-with any performance claim. Market demand and a comparative advantage still
-need evidence.
 
 ## Planning authority — 2026-12-03
 
