@@ -13,7 +13,7 @@ pub const MATERIAL_FORMAT_VERSION: u32 = 1;
 struct MaterialEnvelope {
     format: String,
     format_version: u32,
-    material: MaterialFields,
+    material: serde_json::Value,
 }
 
 #[derive(Deserialize)]
@@ -198,6 +198,28 @@ pub(crate) fn validate_shader_parameters(
     Ok(())
 }
 
+/// Read a material file of either kind: a key `parent` makes an instance.
+pub(crate) fn read_document(bytes: &[u8]) -> Result<crate::MaterialDocument, SceneError> {
+    let value = strict_json::parse_deserializer(serde_json::Deserializer::from_slice(bytes))?;
+    let envelope: MaterialEnvelope = serde_json::from_value(value)?;
+    if envelope.format != MATERIAL_FORMAT {
+        return Err(SceneError::Invalid(format!(
+            "expected a {MATERIAL_FORMAT} document"
+        )));
+    }
+    if envelope.format_version != MATERIAL_FORMAT_VERSION {
+        return Err(SceneError::UnsupportedVersion(u64::from(
+            envelope.format_version,
+        )));
+    }
+    if envelope.material.get("parent").is_some() {
+        return crate::MaterialInstance::from_value(envelope.material)
+            .map(crate::MaterialDocument::Instance);
+    }
+    let fields: MaterialFields = serde_json::from_value(envelope.material)?;
+    MaterialSource::new(fields.into_material()?).map(crate::MaterialDocument::Material)
+}
+
 #[derive(Serialize)]
 struct MaterialWriteEnvelope<'a> {
     format: &'static str,
@@ -217,20 +239,16 @@ impl MaterialSource {
         Ok(Self { material })
     }
 
+    /// Read a plain material file. An instance file is refused: read it
+    /// with [`crate::MaterialDocument`] and resolve it with its parent.
     pub fn read_json(bytes: &[u8]) -> Result<Self, SceneError> {
-        let value = strict_json::parse_deserializer(serde_json::Deserializer::from_slice(bytes))?;
-        let envelope: MaterialEnvelope = serde_json::from_value(value)?;
-        if envelope.format != MATERIAL_FORMAT {
-            return Err(SceneError::Invalid(format!(
-                "expected a {MATERIAL_FORMAT} document"
-            )));
+        match read_document(bytes)? {
+            crate::MaterialDocument::Material(source) => Ok(source),
+            crate::MaterialDocument::Instance(instance) => Err(SceneError::Invalid(format!(
+                "this material is an instance of {}; resolve it with its parent",
+                instance.parent
+            ))),
         }
-        if envelope.format_version != MATERIAL_FORMAT_VERSION {
-            return Err(SceneError::UnsupportedVersion(u64::from(
-                envelope.format_version,
-            )));
-        }
-        Self::new(envelope.material.into_material()?)
     }
 
     pub fn write_json(&self) -> Result<Vec<u8>, SceneError> {
