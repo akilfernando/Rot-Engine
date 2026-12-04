@@ -441,6 +441,9 @@ pub(super) struct ComponentWorkspace {
     scene_files: component_declared_properties::SceneFiles,
     prefab_refresh_pending: bool,
     material_files: BTreeMap<String, rot_assets::MaterialFile>,
+    /// Each accepted material file resolved: instances flattened onto
+    /// their parents, with effective hashes. Rebuilt with `material_files`.
+    material_resolved: BTreeMap<String, rot_scene::ResolvedMaterial>,
     applied_material_hashes: BTreeMap<String, String>,
     material_refresh_pending: bool,
     prefab_feedback: Option<prefabs::PrefabFeedback>,
@@ -726,6 +729,7 @@ impl ComponentWorkspace {
             mut asset_browser,
             prefab_files,
             material_files,
+            material_resolved,
             applied_material_hashes,
         ) = match prior.as_deref_mut() {
             Some(prior) => (
@@ -734,6 +738,7 @@ impl ComponentWorkspace {
                 std::mem::take(&mut prior.asset_browser),
                 std::mem::take(&mut prior.prefab_files),
                 std::mem::take(&mut prior.material_files),
+                std::mem::take(&mut prior.material_resolved),
                 std::mem::take(&mut prior.applied_material_hashes),
             ),
             None => (
@@ -743,6 +748,7 @@ impl ComponentWorkspace {
                 assets
                     .as_ref()
                     .map_or_else(Default::default, rot_assets::AssetStore::texture_snapshots),
+                Default::default(),
                 Default::default(),
                 Default::default(),
                 Default::default(),
@@ -832,6 +838,7 @@ impl ComponentWorkspace {
             scene_files: Default::default(),
             prefab_refresh_pending: false,
             material_files,
+            material_resolved,
             applied_material_hashes,
             material_refresh_pending: false,
             prefab_feedback: None,
@@ -1946,12 +1953,7 @@ impl ComponentWorkspace {
         let next = self
             .session
             .put_objects_with_materials(revision, objects, imported.clone())?;
-        for id in imported.keys() {
-            if let Some(file) = self.material_files.get(id) {
-                self.applied_material_hashes
-                    .insert(id.clone(), file.hash.clone());
-            }
-        }
+        self.mark_materials_applied(imported.keys());
         Ok(next)
     }
 

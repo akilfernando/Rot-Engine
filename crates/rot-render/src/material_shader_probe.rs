@@ -68,6 +68,8 @@ struct Extra {
     /// Terrain layers instead.
     terrain_layers: Vec<Arc<rot_assets::Texture>>,
     alpha_mode: rot_scene::AlphaMode,
+    /// Whole materials for the left and right planes instead.
+    materials: Option<[OpaqueMaterial; 2]>,
 }
 
 /// A two-texel row and its one-texel mip, as an imported texture has.
@@ -149,6 +151,9 @@ fn draws_extra(
             if !material.shader_textures.is_empty() {
                 material.filter = rot_scene::TextureFilter::Nearest;
             }
+        }
+        if let Some(materials) = &extra.materials {
+            material = materials[usize::from(id == "shaded")].clone();
         }
         scene.materials.insert(id.into(), material);
     }
@@ -1065,6 +1070,46 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         assert_eq!(built, red_built, "and builds no pipeline: {value:?}");
         readings.push(right);
     }
+    // Two material instances of one shader parent: each plane draws its
+    // own override of the parent's value, and no pipeline is added.
+    let parent = OpaqueMaterial {
+        name: Some("Stripe".into()),
+        tint: TINT,
+        response: MaterialResponse::Unlit,
+        surface_shader: Some(by_parameter.into()),
+        shader_parameters: BTreeMap::from([("stripe".into(), [0.5, 0.5, 0.5, 0.])]),
+        ..Default::default()
+    };
+    let mut library = rot_scene::MaterialLibrary::default();
+    let parent_bytes = rot_scene::MaterialSource::new(parent)
+        .unwrap()
+        .write_json()
+        .unwrap();
+    library.insert("stripe", "stripe", &parent_bytes, None);
+    let instances = [("red", [1., 0., 0., 0.]), ("blue", [0., 0., 1., 0.])].map(|(id, value)| {
+        let overrides = rot_scene::MaterialOverrides {
+            shader_parameters: BTreeMap::from([("stripe".into(), value)]),
+            ..Default::default()
+        };
+        let bytes = rot_scene::MaterialInstance::new(None, "stripe", overrides)
+            .unwrap()
+            .write_json()
+            .unwrap();
+        library.insert(id, id, &bytes, None);
+        library.resolve(id).unwrap().material
+    });
+    assert_eq!(instances[0].surface_shader, instances[1].surface_shader);
+    *extra.borrow_mut() = Extra {
+        materials: Some(instances),
+        ..Default::default()
+    };
+    let (red_instance, _, blue_instance, _, built, compiled) = render(hdr, Some(by_parameter));
+    assert!(
+        close(red_instance, [255, 0, 0]) && close(blue_instance, [0, 0, 255]),
+        "each instance draws its own stripe: {red_instance:?} {blue_instance:?}"
+    );
+    assert!(compiled.is_none(), "the instances start no compile");
+    assert_eq!(built, red_built, "and share the parent's pipeline");
     // A declared parameter without a value reads zero.
     *extra.borrow_mut() = Extra::default();
     let (_, unset, _, _, built, compiled) = render(hdr, Some(by_parameter));

@@ -351,6 +351,31 @@ Open the
 [decals sample](../../examples/content/decals/decals.scene.json) for
 arrows up a ramp and a scorch mark across a crate.
 
+## Make variants of a material
+
+A material instance takes everything from a parent material and changes
+only what you choose, like an Unreal Material Instance or a Unity Material
+Variant. Select a material in **Assets**, then choose **Assets → Create →
+Material Instance…** and name it. The new file sits beside its parent.
+
+Double-click the instance to edit it. **Parent** names the material it
+comes from; **Open Parent** edits that one. Each row is either inherited,
+dimmed and showing the parent's value, or overridden. Choose **Override**
+to change a row and **Revert** to take the parent's value again. The
+instance can override the tint, opacity, emission, metallic, roughness,
+normal and occlusion strength, tiling, offset, any of the maps, and the
+shader's parameters. The shader or graph, the alpha mode and the shader's
+texture slots always come from the parent.
+
+When you edit the parent, every instance in the open scene follows in the
+same Undo step and keeps the values it overrides. An instance may itself
+be the parent of another, up to four levels. If its parent goes missing,
+**Assets** reports the instance and the scene keeps drawing its last copy.
+
+Open the
+[material instances sample](../../examples/content/material-instances/instances.scene.json)
+for one painted-metal parent in red, blue and worn variants.
+
 ## Make a surface glow
 
 Open **Edit Material…** and pick an **Emission Color**. The surface adds

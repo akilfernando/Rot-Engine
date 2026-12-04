@@ -159,3 +159,8 @@ Scenes and game flow,left out,Streaming: loading a part's assets on demand or in
 Scenes and game flow,flaw,"Loading a 1,001-object part into a 5,001-object scene took about 50 ms in one tick (busy machine); every spawn rebuilds the population",P5B-108,package,open
 Scenes and game flow,not verified,"Additive parts with animated or skinned characters, reflection probes or decals; a real player binary run; a real AI client",P5B-108,small,open
 Scenes and game flow,flaw,"The Console names a part's scripts by an internal prefab id, and the Hierarchy does not list runtime-loaded objects in Play",P5B-108,small,open
+Materials,flaw,The plain material editor's colour button may drift a colour by a rounding step when only drawn (fixed for instance rows only),P5B-110,small,open
+Materials,flaw,MCP cannot override a map to no texture on an instance (null means revert); creating an instance file is not an Undo step,P5B-110,small,open
+Materials,not verified,Assets > Create > Material Instance and Open Parent were not driven in the real editor; only tests cover them,P5B-110,small,open
+Materials,left out,"Material instances created or changed from Lua at runtime; overriding alpha mode, shading or the shader on an instance",P5B-110,package,open
+Materials,flaw,"An instance whose parent is missing or broken disappears from the material list with a file issue, instead of staying visible as broken",P5B-110,small,open

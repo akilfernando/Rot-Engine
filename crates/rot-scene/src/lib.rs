@@ -75,6 +75,7 @@ mod lighting_authoring;
 pub mod localization;
 mod material_asset;
 mod material_graph;
+mod material_instance;
 pub mod navigation;
 pub mod net_sync;
 pub mod particles;
@@ -99,6 +100,10 @@ pub use material_graph::{
     MaterialGraph, MaterialGraphError, MaterialNode, MaterialNodeKind, MaterialPort,
     MaterialTextureChannel, MaterialTextureSlot, MaterialValueType, PublishedMaterialGraph,
     MAX_MATERIAL_GRAPH_NODES, MAX_MATERIAL_GRAPH_PARAMETERS,
+};
+pub use material_instance::{
+    material_dependents, InstanceOrigin, MaterialDocument, MaterialInstance, MaterialLibrary,
+    MaterialOverrides, OverrideField, ResolvedMaterial, MAX_MATERIAL_INSTANCE_DEPTH,
 };
 mod player_view;
 pub use player_view::{PlayerAnchor, PlayerView, ResolvedPlayerView};

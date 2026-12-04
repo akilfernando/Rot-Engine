@@ -1656,10 +1656,17 @@ impl ComponentWorkspace {
             .skip(material_offset)
             .take(16)
             .map(|file| {
-                let name = rot_scene::MaterialSource::read_json(&file.bytes)
-                    .ok()
-                    .and_then(|src| src.into_material().name);
-                json!({"id":file.id,"source":file.source,"hash":file.hash,"name":name})
+                // An instance reports its parent and its effective hash: its
+                // file's hash combined with its parent's.
+                let resolved = self.material_resolved.get(&file.id);
+                let name = resolved.and_then(|resolved| resolved.material.name.clone());
+                let hash = resolved.map_or(&file.hash, |resolved| &resolved.hash);
+                let mut row = json!({"id":file.id,"source":file.source,"hash":hash,"name":name});
+                if let Some(origin) = resolved.and_then(|resolved| resolved.instance.as_ref()) {
+                    row["parent"] = json!(origin.parent);
+                    row["overridden"] = json!(origin.overrides.keys());
+                }
+                row
             })
             .collect::<Vec<_>>());
         result["material_count"] = json!(self.material_files.len());

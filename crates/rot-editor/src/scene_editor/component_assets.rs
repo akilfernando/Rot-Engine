@@ -44,6 +44,8 @@ enum FileDialog {
     Material {
         parent: PathBuf,
         name: String,
+        /// The parent material's asset ID, for Create Material Instance.
+        instance_of: Option<String>,
     },
     Folder {
         parent: PathBuf,
@@ -352,6 +354,24 @@ impl Browser {
         self.start_file_dialog(FileDialog::Material {
             parent,
             name: String::new(),
+            instance_of: None,
+        });
+    }
+
+    /// Create → Material Instance on the selected material: a name dialog
+    /// for a new instance beside it.
+    #[cfg(target_os = "linux")]
+    pub(super) fn open_new_material_instance(&mut self, parent: &str, source: &str, name: &str) {
+        self.open = true;
+        let folder = Path::new(source)
+            .parent()
+            .map_or_else(|| PathBuf::from("Assets"), Path::to_path_buf);
+        self.start_file_dialog(FileDialog::Material {
+            parent: folder,
+            name: Text::AssetMaterialInstanceName
+                .plain()
+                .replace("{name}", name),
+            instance_of: Some(parent.to_owned()),
         });
     }
 
@@ -517,8 +537,14 @@ impl Browser {
                         Text::ComponentCreate.plain(),
                         Some(name),
                     ),
-                    FileDialog::Material { name, .. } => (
-                        Text::AssetCreateMaterial.plain(),
+                    FileDialog::Material {
+                        name, instance_of, ..
+                    } => (
+                        if instance_of.is_some() {
+                            Text::AssetCreateMaterialInstance.plain()
+                        } else {
+                            Text::AssetCreateMaterial.plain()
+                        },
                         Text::ComponentCreate.plain(),
                         Some(name),
                     ),
@@ -618,7 +644,20 @@ impl Browser {
                 name: name.trim().to_owned(),
                 visual,
             },
-            FileDialog::Material { parent, name } => FileAction::CreateMaterial {
+            FileDialog::Material {
+                parent,
+                name,
+                instance_of: Some(instance_of),
+            } => FileAction::CreateMaterialInstance {
+                parent,
+                name: name.trim().to_owned(),
+                instance_of,
+            },
+            FileDialog::Material {
+                parent,
+                name,
+                instance_of: None,
+            } => FileAction::CreateMaterial {
                 parent,
                 name: name.trim().to_owned(),
             },
@@ -729,6 +768,16 @@ impl Browser {
                 AssetRow::new(&prefab.id, &prefab.source, "Prefab", AssetStatus::Ready)
             }),
         );
+        let mut library = rot_scene::MaterialLibrary::default();
+        for material in materials {
+            library.insert(
+                &material.id,
+                &material.source,
+                &material.bytes,
+                Some(&material.hash),
+            );
+        }
+        let mut resolved = library.resolve_all();
         self.rows.extend(materials.iter().map(|material| {
             let mut row = AssetRow::new(
                 &material.id,
@@ -736,7 +785,15 @@ impl Browser {
                 "Material",
                 AssetStatus::Ready,
             );
-            row.thumbnail = Recipe::material(&revisions, material, previous_preview(&material.id));
+            if let Some(Ok(resolved)) = resolved.remove(&material.id) {
+                row.thumbnail = Recipe::resolved_material(
+                    &revisions,
+                    &material.id,
+                    &resolved.hash,
+                    previous_preview(&material.id),
+                    || Some(resolved.material),
+                );
+            }
             row
         }));
         drop(previous_rows);

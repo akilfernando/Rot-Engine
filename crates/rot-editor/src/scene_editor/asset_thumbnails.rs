@@ -6,14 +6,14 @@ mod tests;
 use super::model_placement::imported_material;
 use eframe::egui;
 use rot_app::{MeshMap, TextureMap};
-use rot_assets::{
-    AssetInfo, AssetKind, AssetStore, MaterialFile, Mesh, ModelInfo, Texture, TextureRole,
-};
-use rot_scene::{MaterialSource, OpaqueMaterial};
+use rot_assets::{AssetInfo, AssetKind, AssetStore, Mesh, ModelInfo, Texture, TextureRole};
+use rot_scene::OpaqueMaterial;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
+#[cfg(test)]
+use {rot_assets::MaterialFile, rot_scene::MaterialSource};
 
 const MAX_EDGE: u32 = 192;
 const MAX_CACHE_ENTRIES: usize = 256;
@@ -82,25 +82,39 @@ impl Recipe {
         ))
     }
 
+    #[cfg(test)]
     pub(super) fn material(
         revisions: &TextureRevisions<'_>,
         file: &MaterialFile,
         previous: Option<&Self>,
     ) -> Option<Self> {
+        Self::resolved_material(revisions, &file.id, &file.hash, previous, || {
+            MaterialSource::read_json(&file.bytes)
+                .ok()
+                .map(MaterialSource::into_material)
+        })
+    }
+
+    /// A material preview keyed by its effective hash: an instance's
+    /// preview changes when its parent does.
+    pub(super) fn resolved_material(
+        revisions: &TextureRevisions<'_>,
+        id: &str,
+        hash: &str,
+        previous: Option<&Self>,
+        resolve: impl FnOnce() -> Option<rot_scene::OpaqueMaterial>,
+    ) -> Option<Self> {
         let material = previous
-            .filter(|recipe| recipe.revision.source == file.hash)
+            .filter(|recipe| recipe.revision.source == hash)
             .and_then(|recipe| match &recipe.source {
                 Source::Material(material) => Some(Arc::clone(material)),
                 _ => None,
             })
-            .or_else(|| {
-                let material = MaterialSource::read_json(&file.bytes).ok()?.into_material();
-                Some(Arc::new(material))
-            })?;
+            .or_else(|| resolve().map(Arc::new))?;
         let textures = revisions.dependencies(std::iter::once(material.as_ref()));
         Some(Self::new(
-            &file.id,
-            file.hash.clone(),
+            id,
+            hash.to_owned(),
             Interpretation::Material,
             Source::Material(material),
             textures,

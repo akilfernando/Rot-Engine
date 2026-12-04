@@ -1,0 +1,15 @@
+{
+  "format": "rot-material",
+  "format_version": 1,
+  "material": {
+    "name": "Blue Paint",
+    "parent": "material-painted-metal",
+    "overrides": {
+      "tint": [
+        0.08,
+        0.22,
+        0.7
+      ]
+    }
+  }
+}
