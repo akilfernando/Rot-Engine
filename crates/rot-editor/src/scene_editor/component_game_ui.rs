@@ -1130,7 +1130,7 @@ mod tests {
             }
         }
         let ctx = egui::Context::default();
-        let mut shown = |layout: &mut UiLayout| {
+        let shown = |layout: &mut UiLayout| {
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| layout_fields(ui, layout));
             output.textures_delta.clear();
             let mut out = String::new();
