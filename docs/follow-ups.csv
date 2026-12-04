@@ -302,3 +302,6 @@ AI workflow,flaw,Viewport says an edit finished when an app only submits a new s
 2D,left out,One Way Tiles are always one-way up; a one-way contact lands within a fixed 45 degrees of the landing side; no surface arc or side friction. Limits are the helper's choices,P5B-133,user,open
 2D,not verified,A Box drag in the driven window painted a taller rectangle than the drag's screen span (cell mapping unchecked); one-way platforms and fill tools were not tried by a person,P5B-133,user,open
 AI workflow,flaw,"scene_create adds a default cube Mesh Renderer to the new object, which an agent building a 2D ledge must then remove",P5B-133,small,open
+AI workflow,left out,Creating a plain Lua asset for a custom mechanic through MCP still requires the native Assets menu,P5B-AI-ROOM-TRANSITION,small,open
+Game view and Play,flaw,Adding a script used only in the starting room also makes the unchanged Atrium Play Check stale,P5B-AI-ROOM-TRANSITION,package,open
+Game view and Play,left out,Saved Play Checks cannot follow a runtime scene switch or assert the active runtime scene,P5B-AI-ROOM-TRANSITION,package,open
