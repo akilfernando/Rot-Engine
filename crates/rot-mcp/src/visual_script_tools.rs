@@ -3,13 +3,62 @@ use serde_json::{json, Value};
 
 const INSPECT: &str = "visual_script_source_inspect";
 const REPLACE: &str = "visual_script_source_replace";
+pub(super) const CREATE: &str = "visual_script_create";
 
 // Leave space for the authenticated bridge envelope around the arguments.
 const MAX_ARGUMENT_BYTES: usize = 56 * 1024;
 const MAX_ASSET_ID_BYTES: usize = 128;
+const MAX_NAME_BYTES: usize = 128;
+const MAX_FOLDER_BYTES: usize = 256;
 
 pub(super) fn supported(name: &str) -> bool {
-    matches!(name, INSPECT | REPLACE)
+    matches!(name, INSPECT | REPLACE | CREATE)
+}
+
+/// A file name without folders: no separators, no leading dot, no controls.
+fn leaf_name(value: &Value) -> bool {
+    value.as_str().is_some_and(|name| {
+        let stem = name.trim();
+        !stem.is_empty()
+            && name.len() <= MAX_NAME_BYTES
+            && !stem.starts_with('.')
+            && !name.contains(['/', '\\'])
+            && !name.chars().any(char::is_control)
+    })
+}
+
+/// `Assets` or a folder below it, written with `/`, never leaving it.
+fn assets_folder(value: &Value) -> bool {
+    value.as_str().is_some_and(|folder| {
+        folder.len() <= MAX_FOLDER_BYTES
+            && !folder.contains('\\')
+            && !folder.chars().any(char::is_control)
+            && folder.split('/').next() == Some("Assets")
+            && folder
+                .split('/')
+                .all(|part| !part.is_empty() && !part.starts_with('.'))
+    })
+}
+
+fn create_schema() -> Value {
+    let decimal = json!({"type":"string","pattern":"^(0|[1-9][0-9]*)$","maxLength":20});
+    object_schema(
+        json!({
+            "expected_session_token":{"type":"string","minLength":1,"maxLength":256},
+            "expected_revision":decimal,
+            "expected_asset_revision":decimal,
+            "name":{"type":"string","minLength":1,"maxLength":MAX_NAME_BYTES,
+                "description":"File name, such as Spin or Spin.vscript. No folders."},
+            "folder":{"type":"string","minLength":1,"maxLength":MAX_FOLDER_BYTES,
+                "description":"Existing folder: Assets (default) or one inside it, such as Assets/Logic."}
+        }),
+        vec![
+            "expected_session_token",
+            "expected_revision",
+            "expected_asset_revision",
+            "name",
+        ],
+    )
 }
 
 pub(super) fn list() -> Vec<Value> {
@@ -47,6 +96,7 @@ pub(super) fn list() -> Vec<Value> {
     vec![
         json!({"name":INSPECT,"inputSchema":inspect,"annotations":{"readOnlyHint":true,"openWorldHint":false}}),
         json!({"name":REPLACE,"inputSchema":replace,"annotations":{"readOnlyHint":false,"openWorldHint":false}}),
+        json!({"name":CREATE,"inputSchema":create_schema(),"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
     ]
 }
 
@@ -66,6 +116,22 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                     .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
         })
     };
+    if name == CREATE {
+        return exact_keys(
+            map,
+            &[
+                "expected_session_token",
+                "expected_revision",
+                "expected_asset_revision",
+                "name",
+            ],
+            &["folder"],
+        ) && bounded("expected_session_token", 256)
+            && canonical_u64(&args["expected_revision"])
+            && canonical_u64(&args["expected_asset_revision"])
+            && leaf_name(&args["name"])
+            && map.get("folder").is_none_or(assets_folder);
+    }
     if !bounded("asset_id", MAX_ASSET_ID_BYTES) {
         return false;
     }
@@ -163,5 +229,91 @@ mod tests {
             assert_eq!(response["error"]["code"], "invalid_arguments");
         }
         assert!(!valid(INSPECT, &json!({"asset_id":"logic","offset":1})));
+    }
+
+    #[test]
+    fn creation_is_discoverable_pinned_and_confined_to_assets() {
+        let mut server = super::super::tests::ready();
+        assert!(!super::super::tool_catalog::advertised(CREATE));
+        let listed = super::super::tool_catalog::handle(
+            &mut server,
+            &json!({"action":"list"}),
+            &mut |_, _| unreachable!(),
+        );
+        assert!(listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == CREATE && tool["description"] != ""));
+        let describe = super::super::tool_catalog::handle(
+            &mut server,
+            &json!({"action":"describe","name":CREATE}),
+            &mut |_, _| unreachable!(),
+        );
+        // The guards stay required: the adapter never fills them in.
+        assert_eq!(
+            describe["result"]["inputSchema"]["required"],
+            json!([
+                "expected_session_token",
+                "expected_revision",
+                "expected_asset_revision",
+                "name"
+            ])
+        );
+        assert_eq!(describe["result"]["annotations"]["readOnlyHint"], false);
+        let good = json!({
+            "expected_session_token":"scene","expected_revision":3,
+            "expected_asset_revision":"8","name":"Spin","folder":"Assets/Logic"
+        });
+        let call = |arguments: &Value| json!({"action":"call","name":CREATE,"arguments":arguments});
+        let mut forwarded = 0;
+        let response =
+            super::super::tool_catalog::handle(&mut server, &call(&good), &mut |name, args| {
+                forwarded += 1;
+                assert_eq!(name, CREATE);
+                assert_eq!(args["expected_revision"], "3");
+                assert_eq!(args["folder"], "Assets/Logic");
+                json!({"ok":true,"result":{}})
+            });
+        assert_eq!(response["ok"], true);
+        assert_eq!(forwarded, 1);
+        let mut unguarded = good.clone();
+        unguarded
+            .as_object_mut()
+            .unwrap()
+            .remove("expected_session_token");
+        let mut bad = vec![unguarded];
+        for (field, value) in [
+            ("name", json!("../Spin")),
+            ("name", json!("Logic/Spin")),
+            ("name", json!("Logic\\Spin")),
+            ("name", json!("/etc/passwd")),
+            ("name", json!(".hidden")),
+            ("name", json!("")),
+            ("name", json!("   ")),
+            ("name", json!("Sp\nin")),
+            ("name", json!("a".repeat(129))),
+            ("folder", json!("Assets/..")),
+            ("folder", json!("Assets/../..")),
+            ("folder", json!("/home")),
+            ("folder", json!("/Assets")),
+            ("folder", json!("Assets/")),
+            ("folder", json!("Assets//Logic")),
+            ("folder", json!("Other")),
+            ("folder", json!("Assets\\Logic")),
+            ("expected_asset_revision", json!("01")),
+            ("source", json!("Assets/Spin.vscript")),
+        ] {
+            let mut args = good.clone();
+            args[field] = value;
+            bad.push(args);
+        }
+        for args in bad {
+            let response =
+                super::super::tool_catalog::handle(&mut server, &call(&args), &mut |_, _| {
+                    unreachable!("{args}")
+                });
+            assert_eq!(response["error"]["code"], "invalid_arguments", "{args}");
+        }
     }
 }

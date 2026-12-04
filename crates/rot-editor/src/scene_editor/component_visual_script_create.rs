@@ -1,0 +1,498 @@
+//! `visual_script_create`: Assets > Create > Visual Script for an approved app.
+//!
+//! The request runs the same asset-worker job as the Assets pane and answers
+//! once the new file has imported. It never selects the asset in the Assets
+//! pane and is not a scene Undo step, exactly like the manual command.
+use super::ComponentWorkspace;
+use crate::bridge::{CommitLease, RequestLease};
+use crate::scene_editor::project_assets::{script_filename, FileAction};
+use eframe::egui;
+use rot_assets::visual_script::source_digest;
+use rot_assets::{AssetKind, AssetStatus};
+use serde_json::{json, Value};
+use std::path::{Component, Path, PathBuf};
+
+type CreateError = (String, String);
+
+/// A creation the worker is writing and importing.
+pub(in crate::scene_editor) struct PendingCreate {
+    token: String,
+    commit: CommitLease,
+    source: PathBuf,
+}
+
+fn failure(code: &str, message: impl Into<String>) -> CreateError {
+    (code.into(), message.into())
+}
+
+fn invalid(message: &str) -> CreateError {
+    failure("invalid_arguments", message)
+}
+
+/// The project-relative folder: `Assets` or a folder below it, written with
+/// `/` and without `.`, `..`, empty or hidden components.
+fn creation_folder(value: Option<&Value>) -> Result<PathBuf, CreateError> {
+    let text = match value {
+        None => return Ok(PathBuf::from("Assets")),
+        Some(value) => value
+            .as_str()
+            .ok_or_else(|| invalid("folder must be a string."))?,
+    };
+    let refused = || invalid("folder must be Assets or a folder inside it, such as Assets/Logic.");
+    if text.is_empty()
+        || text.len() > 256
+        || text.contains('\\')
+        || text.chars().any(char::is_control)
+        || text
+            .split('/')
+            .any(|part| part.is_empty() || part.starts_with('.'))
+    {
+        return Err(refused());
+    }
+    let path = PathBuf::from(text);
+    let mut components = path.components();
+    if components.next() != Some(Component::Normal("Assets".as_ref()))
+        || !components.all(|part| matches!(part, Component::Normal(_)))
+    {
+        return Err(refused());
+    }
+    Ok(path)
+}
+
+/// The template the worker writes, as `visual_script_source_inspect` reports it.
+fn template_digest() -> String {
+    source_digest(crate::scene_editor::project_assets::VISUAL_SCRIPT_TEMPLATE)
+}
+
+impl ComponentWorkspace {
+    pub(in crate::scene_editor) fn dispatch_visual_script_create(
+        &mut self,
+        token: &str,
+        args: &Value,
+        lease: RequestLease,
+    ) {
+        let (action, catalog, source) = match self.prepare_visual_script_create(token, args) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                lease.respond(self.ai_response(token, Err(error)));
+                return;
+            }
+        };
+        // Writing the file is the publication; nothing is queued without it.
+        let Ok(commit) = lease.try_commit() else {
+            return;
+        };
+        let queued = self
+            .asset_watcher
+            .as_ref()
+            .expect("checked in preparation")
+            .file_action(action, catalog);
+        match queued {
+            Ok(reply) => {
+                self.asset_import = Some(reply);
+                self.asset_import_error = None;
+                self.ai_visual_script_create = Some(PendingCreate {
+                    token: token.into(),
+                    commit,
+                    source,
+                });
+            }
+            Err(error) => {
+                commit.complete(self.ai_response(token, Err(failure("asset_busy", error))))
+            }
+        }
+    }
+
+    fn prepare_visual_script_create(
+        &self,
+        token: &str,
+        args: &Value,
+    ) -> Result<(FileAction, rot_assets::AssetStateIdentity, PathBuf), CreateError> {
+        use crate::scene_editor::asset_commands::decimal;
+
+        if args["expected_session_token"].as_str() != Some(token) {
+            return Err(failure("stale_session", "Inspect the open scene again."));
+        }
+        if decimal(&args["expected_revision"], "expected_revision")? != self.session.revision() {
+            return Err(failure(
+                "stale_revision",
+                "Inspect the current scene revision again.",
+            ));
+        }
+        if self.prefab_stage.is_some() {
+            return Err(failure(
+                "prefab_stage_active",
+                crate::strings::Text::PrefabFinishStage.plain(),
+            ));
+        }
+        if self.asset_import.is_some()
+            || self.ai_asset_write.is_some()
+            || self.ai_visual_script_write.is_some()
+            || self.ai_visual_script_create.is_some()
+            || self.terrain_reply.is_some()
+            || self.asset_publish_pending()
+        {
+            return Err(failure("asset_busy", "An asset operation is running."));
+        }
+        if self.ai_transition_pending() || self.authored_edit_pending() {
+            return Err(failure(
+                "drafts_pending",
+                "Finish the pending editor change first.",
+            ));
+        }
+        let (Some(store), Some(_)) = (self.assets.as_ref(), self.asset_watcher.as_ref()) else {
+            return Err(failure(
+                "assets_unavailable",
+                "Wait for the project assets to load.",
+            ));
+        };
+        if decimal(&args["expected_asset_revision"], "expected_asset_revision")? != store.revision()
+        {
+            return Err(failure(
+                "stale_asset_revision",
+                "Inspect the project assets again.",
+            ));
+        }
+        let name = args["name"]
+            .as_str()
+            .ok_or_else(|| invalid("name must be a string."))?;
+        let leaf = script_filename(name, true).map_err(|error| invalid(&error))?;
+        let folder = creation_folder(args.get("folder"))?;
+        let source = folder.join(&leaf);
+        if self.created_source_present(&source) {
+            return Err(failure(
+                "asset_exists",
+                format!(
+                    "{} already exists. Choose another name, or inspect it with asset_inspect.",
+                    source.display()
+                ),
+            ));
+        }
+        Ok((
+            FileAction::CreateScript {
+                parent: folder,
+                name: leaf,
+                visual: true,
+            },
+            store.state_identity(),
+            source,
+        ))
+    }
+
+    /// Whether Assets lists the file, or the file or its sidecar is on disk.
+    fn created_source_present(&self, source: &Path) -> bool {
+        let Some(store) = self.assets.as_ref() else {
+            return false;
+        };
+        let sidecar = PathBuf::from(format!("{}.rotmeta", source.display()));
+        store.infos().any(|info| Path::new(&info.source) == source)
+            || [source, sidecar.as_path()]
+                .iter()
+                .any(|path| store.root().join(path).symlink_metadata().is_ok())
+    }
+
+    /// Answer a waiting `visual_script_create` once the worker has replied.
+    /// True when the finished job was that request, so the Assets pane leaves
+    /// its own selection alone.
+    pub(super) fn finish_visual_script_create(
+        &mut self,
+        ctx: &egui::Context,
+        errors: &[String],
+        created: Option<&(String, PathBuf)>,
+    ) -> bool {
+        let Some(PendingCreate {
+            token,
+            commit,
+            source,
+        }) = self.ai_visual_script_create.take()
+        else {
+            return false;
+        };
+        self.poll_assets(ctx);
+        let confirmed = created.filter(|(id, path)| {
+            errors.is_empty()
+                && *path == source
+                && self.assets.as_ref().is_some_and(|store| {
+                    store.asset_info(id).is_some_and(|info| {
+                        info.kind == AssetKind::Script
+                            && info.status == AssetStatus::Ready
+                            && Path::new(&info.source) == source
+                    })
+                })
+        });
+        let reply = match confirmed {
+            Some((id, path)) => Ok(json!({
+                "asset_id": id,
+                "source": path.to_string_lossy(),
+                "asset_revision": self
+                    .assets
+                    .as_ref()
+                    .map(|store| store.revision().to_string()),
+                "source_digest": template_digest(),
+            })),
+            None if self.created_source_present(&source) => Err(failure(
+                "create_unconfirmed",
+                format!(
+                    "{} may have been written, but Assets could not confirm it. \
+                     Call asset_inspect before retrying; a retry with this name is refused.",
+                    source.display()
+                ),
+            )),
+            None => Err(failure(
+                "asset_error",
+                errors
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "The Visual Script was not created.".into()),
+            )),
+        };
+        commit.complete(self.ai_response(&token, reply));
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rot_scene::{
+        component_scene::{ComponentScene, ComponentSession},
+        Scene, Session,
+    };
+    use std::fs;
+    use std::time::{Duration, Instant};
+
+    /// A change to otherwise valid arguments.
+    type Edit<'a> = dyn Fn(&mut Value) + 'a;
+
+    fn limit() -> Instant {
+        Instant::now() + Duration::from_secs(10)
+    }
+
+    fn call(editor: &mut ComponentWorkspace, ctx: &egui::Context, args: &Value) -> Value {
+        let (lease, mut reply, _authority) =
+            crate::bridge::owned_test_lease_from_app(limit(), Some("claude-code"));
+        editor.dispatch_visual_script_create("test-token", args, lease);
+        let deadline = limit();
+        loop {
+            if let Some(answer) = reply() {
+                break answer;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "visual_script_create never answered"
+            );
+            editor.asset_import_frame(ctx, false);
+            editor.poll_assets(ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn guards(editor: &ComponentWorkspace, name: &str) -> Value {
+        json!({
+            "expected_session_token":"test-token",
+            "expected_revision":editor.session.revision().to_string(),
+            "expected_asset_revision":editor.assets.as_ref().unwrap().revision().to_string(),
+            "name":name,
+        })
+    }
+
+    /// Every file below a folder, as sorted relative paths.
+    fn files(root: &Path) -> Vec<String> {
+        fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.symlink_metadata().unwrap().is_dir() {
+                    walk(root, &path, out);
+                } else {
+                    out.push(path.strip_prefix(root).unwrap().display().to_string());
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(root, root, &mut out);
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn visual_script_create_matches_assets_create_and_never_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(root.join("Assets/Logic")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("Assets/Escape")).unwrap();
+        fs::write(root.join("Assets/Taken.vscript"), "{\"events\":[]}\n").unwrap();
+        let path = root.join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("create")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        let deadline = limit();
+        while editor.assets_loading() {
+            assert!(Instant::now() < deadline, "assets never loaded");
+            editor.poll_assets(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let before = files(dir.path());
+
+        // Refusals answer before anything is written.
+        let refusals: [(&Edit<'_>, &str); 12] = [
+            (
+                &|a| a["expected_session_token"] = json!("old"),
+                "stale_session",
+            ),
+            (&|a| a["expected_revision"] = json!("99"), "stale_revision"),
+            (
+                &|a| a["expected_asset_revision"] = json!("99"),
+                "stale_asset_revision",
+            ),
+            (&|a| a["name"] = json!("Taken"), "asset_exists"),
+            (&|a| a["name"] = json!("Taken.vscript"), "asset_exists"),
+            (&|a| a["name"] = json!("../Spin"), "invalid_arguments"),
+            (&|a| a["name"] = json!("/tmp/Spin"), "invalid_arguments"),
+            (&|a| a["name"] = json!(".Spin"), "invalid_arguments"),
+            (&|a| a["folder"] = json!("Assets/.."), "invalid_arguments"),
+            (&|a| a["folder"] = json!("/Assets"), "invalid_arguments"),
+            (&|a| a["folder"] = json!("Scenes"), "invalid_arguments"),
+            (
+                &|a| a["folder"] = json!(outside.to_str().unwrap()),
+                "invalid_arguments",
+            ),
+        ];
+        for (edit, code) in refusals {
+            let mut args = guards(&editor, "Spin");
+            edit(&mut args);
+            let answer = call(&mut editor, &ctx, &args);
+            assert_eq!(answer["error"]["code"], code, "{answer}");
+            assert_eq!(files(dir.path()), before, "{code} wrote a file");
+        }
+        assert_eq!(
+            fs::read_to_string(root.join("Assets/Taken.vscript")).unwrap(),
+            "{\"events\":[]}\n"
+        );
+
+        // A symlinked folder that leaves the project is refused by the worker.
+        let mut args = guards(&editor, "Spin");
+        args["folder"] = json!("Assets/Escape");
+        let answer = call(&mut editor, &ctx, &args);
+        assert_eq!(answer["ok"], false, "{answer}");
+        assert!(fs::read_dir(&outside).unwrap().next().is_none());
+
+        // The accepted file is the Assets > Create template, imported.
+        let selected = editor.asset_browser.selected.clone();
+        let mut args = guards(&editor, "Spin");
+        args["folder"] = json!("Assets/Logic");
+        let made = call(&mut editor, &ctx, &args);
+        assert_eq!(made["ok"], true, "{made}");
+        let result = &made["result"];
+        assert_eq!(result["source"], "Assets/Logic/Spin.vscript");
+        let text = fs::read_to_string(root.join("Assets/Logic/Spin.vscript")).unwrap();
+        assert_eq!(
+            text,
+            crate::scene_editor::project_assets::VISUAL_SCRIPT_TEMPLATE
+        );
+        assert_eq!(result["source_digest"], source_digest(&text));
+        let store = editor.assets.as_ref().unwrap();
+        assert_eq!(result["asset_revision"], store.revision().to_string());
+        let info = store
+            .asset_info(result["asset_id"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(info.source, "Assets/Logic/Spin.vscript");
+        assert_eq!(info.status, AssetStatus::Ready);
+        // Not the creator's selection, and not a scene Undo step.
+        assert_eq!(editor.asset_browser.selected, selected);
+        assert_eq!(result["revision"], editor.session.revision().to_string());
+
+        // The same source_digest pins an immediate replace.
+        let inspected = editor
+            .inspect_visual_script_source("test-token", &json!({"asset_id":result["asset_id"]}));
+        assert_eq!(
+            inspected["result"]["source_digest"],
+            result["source_digest"]
+        );
+        assert_eq!(
+            inspected["result"]["asset_revision"],
+            result["asset_revision"]
+        );
+
+        // A retry after an unknown outcome never replaces the file, whether
+        // it arrives while the first is running or after it finished.
+        use std::os::unix::fs::MetadataExt;
+        let identity = |path: &Path| {
+            let meta = fs::symlink_metadata(path).unwrap();
+            (
+                meta.ino(),
+                meta.mtime(),
+                meta.mtime_nsec(),
+                meta.ctime_nsec(),
+            )
+        };
+        let spin_file = root.join("Assets/Logic/Spin.vscript");
+        let spin_identity = identity(&spin_file);
+        let (first, mut first_reply, _a) =
+            crate::bridge::owned_test_lease_from_app(limit(), Some("claude-code"));
+        let mut twin = guards(&editor, "Twin");
+        editor.dispatch_visual_script_create("test-token", &twin, first);
+        let (second, mut second_reply, _b) =
+            crate::bridge::owned_test_lease_from_app(limit(), Some("claude-code"));
+        editor.dispatch_visual_script_create("test-token", &twin, second);
+        assert_eq!(second_reply().unwrap()["error"]["code"], "asset_busy");
+        let deadline = limit();
+        let answer = loop {
+            if let Some(answer) = first_reply() {
+                break answer;
+            }
+            assert!(Instant::now() < deadline, "first create never answered");
+            editor.asset_import_frame(&ctx, false);
+            editor.poll_assets(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(answer["ok"], true, "{answer}");
+        twin["expected_asset_revision"] = json!(answer["result"]["asset_revision"]);
+        let twin_file = root.join("Assets/Twin.vscript");
+        let twin_identity = identity(&twin_file);
+        let retried = call(&mut editor, &ctx, &twin);
+        assert_eq!(retried["error"]["code"], "asset_exists", "{retried}");
+        let mut spin = guards(&editor, "Spin");
+        spin["folder"] = json!("Assets/Logic");
+        assert_eq!(
+            call(&mut editor, &ctx, &spin)["error"]["code"],
+            "asset_exists"
+        );
+        assert_eq!(identity(&spin_file), spin_identity);
+        assert_eq!(identity(&twin_file), twin_identity);
+    }
+
+    #[test]
+    fn creation_folders_stay_inside_assets() {
+        assert_eq!(creation_folder(None).unwrap(), Path::new("Assets"));
+        for good in ["Assets", "Assets/Logic", "Assets/Logic/Doors"] {
+            assert_eq!(
+                creation_folder(Some(&json!(good))).unwrap(),
+                Path::new(good)
+            );
+        }
+        for bad in [
+            json!(""),
+            json!("/Assets"),
+            json!("/etc"),
+            json!("Assets/../.."),
+            json!("Assets/.."),
+            json!("Assets/./Logic"),
+            json!("Assets//Logic"),
+            json!("Assets/"),
+            json!("Assets\\Logic"),
+            json!("Assets/.hidden"),
+            json!("Other"),
+            json!("assets"),
+            json!("Assets/Lo\ngic"),
+            json!(7),
+        ] {
+            assert!(creation_folder(Some(&bad)).is_err(), "{bad}");
+        }
+    }
+}

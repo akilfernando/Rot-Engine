@@ -65,9 +65,9 @@ property in the Inspector. The next request should use that latest value.
 The app can discover the component and Lua references with `rot_tools`.
 [Canopy's player](../../examples/rot-platformer/Assets/player.lua)
 
-For new behavior, an MCP-only client can attach an existing Script asset
-and edit an existing Visual Script graph. Creating a script asset currently
-uses the Assets pane or project file access. Lua source changes use the
+For new behavior, an MCP-only client can create a Visual Script, edit its
+graph and attach it, as in [Make a first mechanic](#make-a-first-mechanic).
+Creating a Lua script uses the Assets pane, and Lua source changes use the
 project files. The editor or `rot-editor --build` starts a component-project
 build, and `creation_export_inspect` reads its status. These distinctions
 matter for chat clients that have no shell. [Build guide](play-and-build.md#package-the-game-on-linux-or-windows)
@@ -83,6 +83,44 @@ To edit shipping settings, read `project_player` from the first
 Send the inspected session token, revision and Player fingerprint with
 the complete `profile` you want to keep. Omitted fields use defaults.
 The edit writes to the project settings file and shares **Edit → Undo**.
+
+## Make a first mechanic
+
+Ask the app to make the Basic 3D cube turn while you hold a button. With
+only its Rot connection it can:
+
+1. **Create.** Discover `visual_script_create` through `rot_tools`. It
+   takes the session and revision from `scene_inspect`, the
+   `asset_revision` from `asset_inspect` and a `name`, such as `Turn`.
+   An optional `folder` is `Assets` or a folder inside it. It writes the
+   same template as **Assets → Create → Visual Script** and answers with
+   `asset_id`, `source`, `asset_revision` and `source_digest` once
+   the file has imported. It never replaces a file: a taken name returns
+   `asset_exists`. After `create_unconfirmed`, call `asset_inspect` to
+   find the file before choosing a new name.
+2. **Bind.** `behavior_action_set` adds a button action, such as `turn`
+   on the T key.
+3. **Write the graph.** `visual_script_source_replace` sends the whole
+   graph with the `asset_revision` and `source_digest` from step 1 and
+   the latest scene revision. For a 15-degree step each tick while the
+   button is held, an `update` event runs
+   `{"do":"if","condition":{"get":"button","name":"turn"},"then":[{"do":"rotate","by":[0,15,0],"per_second":false}]}`.
+4. **Attach.** `scene_components_edit` adds a Script component with
+   `source_kind: "asset"`, the new `asset_id` as the binding's
+   `source_id` and the replacement's `asset_revision`. **Edit → Undo**
+   removes the component and leaves the file in Assets.
+5. **Play.** `behavior_runtime_reset`, `behavior_runtime_play`,
+   `behavior_runtime_pause` and `behavior_runtime_step` with an
+   `input_frame` that holds `turn`. `behavior_runtime_inspect` reads the
+   cube's committed rotation.
+
+The file is an ordinary Visual Script. Select it in Assets and choose
+**Edit Visual Script…** to change the angle by hand. If you save while
+the app holds an older read, its next replacement is refused with
+`source_changed` and your value stays. The app reads the graph again
+with `visual_script_source_inspect` before changing it.
+`visual_script_create` is available in the Linux editor; other platforms
+refuse it with `unsupported_platform`.
 
 ## Put a prefab inside a prefab
 

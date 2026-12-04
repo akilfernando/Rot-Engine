@@ -1895,6 +1895,10 @@ pub(crate) mod tests {
         );
         assert!(operations.contains(&"project_localization_inspect"));
         assert!(operations.contains(&"project_localization_edit"));
+        assert_eq!(
+            operations.contains(&"visual_script_create"),
+            cfg!(target_os = "linux")
+        );
         assert!(operations.contains(&"terrain_create"));
         assert!(operations.contains(&"project_audio_edit"));
         for music_op in [

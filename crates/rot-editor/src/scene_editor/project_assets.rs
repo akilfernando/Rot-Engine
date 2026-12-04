@@ -1243,7 +1243,7 @@ return {
 "#;
 
 #[cfg(target_os = "linux")]
-const VISUAL_SCRIPT_TEMPLATE: &str = r#"{
+pub(super) const VISUAL_SCRIPT_TEMPLATE: &str = r#"{
   "variables": [
     { "name": "speed", "value": 45 }
   ],
