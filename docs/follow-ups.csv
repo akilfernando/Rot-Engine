@@ -171,3 +171,9 @@ Post-processing,left out,"Bokeh shapes, physical aperture and focal length, mete
 Animation,flaw,Two Bone IK is approximate under non-uniform ancestor scale,P5B-109,small,open
 Animation,not verified,Two Bone IK cost on a quiet machine (about 1.8 us per chain on a busy one); pole on the other side in the real editor; a human look,P5B-109,small,open
 Animation,left out,"Foot placement on ground (raycast targets and hip offset), look-at, longer IK chains; a hand target offset from the wrist pivot",P5B-109,package,open
+Editor shell,flaw,"Git status is off for a repository whose own config sets core.fsmonitor to true (Git's built-in monitor), which is harmless",P5B-112,small,open
+Editor shell,flaw,Git status is off when a repository sets up Git LFS or another filter only in its own config; there is no per-project trust switch,P5B-112,user,open
+Editor shell,not verified,Git status on Windows and macOS; the 5 s kill; refresh on focus and after save in a real window; the MCP vcs field; that config reads run nothing (argued only),P5B-112,small,open
+Editor shell,left out,"Changes inside Git submodules are not shown; folders carry no status; no .git watcher, so an outside commit shows on the next refresh",P5B-112,small,open
+Editor shell,left out,"Commit, stage, revert, diff and history from the editor; Perforce and file locking",P5B-112,package,open
+Editor shell,flaw,Git status badges are small at the default 64 px thumbnail size,P5B-112,small,open

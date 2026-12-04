@@ -59,6 +59,7 @@ mod runtime_commands;
 pub(crate) mod script_assets;
 mod script_prefab_assets;
 mod toolbar_icons;
+mod version_control;
 mod view_commands;
 
 use crate::workspace::Workspace;

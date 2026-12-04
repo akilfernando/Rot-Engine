@@ -245,6 +245,14 @@ The app can discover `script_debugger_inspect`,
 from `asset_inspect`. Inspecting a stopped stack and resuming both use
 the run and stop IDs from `script_debugger_inspect`.
 
+## See what changed in Git
+
+When the project is in a Git repository, each `asset_inspect` asset and
+model row that differs from the last commit has `vcs`: `modified`, `new`,
+`deleted`, `renamed` or `conflict`. Rows without changes have no `vcs`.
+The editor only reads Git status; the app cannot commit through Rot. See
+[Working with Git](assets.md#working-with-git).
+
 ## Pause AI edits
 
 1. Open **AI Connection** and click **Pause AI Edits** when you want

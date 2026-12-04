@@ -775,6 +775,17 @@ fn open_from_folder(root: &Path, fallback: &Path) -> Result<OpenedScene, String>
         .map_err(|error| format!("Couldn't open {}. {error}", fallback.display()))
 }
 
+/// Keeps the editor's local files out of Git in a new project.
+const PROJECT_GITIGNORE: &str = "\
+# Rot Engine files that stay on this computer.
+.rot-cache/
+.rot-assets.lock
+.*.rot-lock
+.rot-behaviors/
+.rot-trash
+.rot-editor-debugger.json
+";
+
 fn create_project(location: &Path, name: &str, template: Template) -> Result<OpenedScene, String> {
     if name.is_empty()
         || name == "."
@@ -802,15 +813,27 @@ fn create_project(location: &Path, name: &str, template: Template) -> Result<Ope
     })?;
     let scene = root.join("scene.json");
     let assets = root.join("Assets");
+    let gitignore = root.join(".gitignore");
     let mut created_assets = false;
+    let mut created_gitignore = false;
     let result = (|| -> Result<(), rot_scene::SceneError> {
         fs::create_dir(&assets)?;
         created_assets = true;
+        use std::io::Write as _;
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&gitignore)?
+            .write_all(PROJECT_GITIGNORE.as_bytes())?;
+        created_gitignore = true;
         template.save_new(&scene)
     })();
     if let Err(error) = result {
         if created_assets {
             let _ = fs::remove_dir(&assets);
+        }
+        if created_gitignore {
+            let _ = fs::remove_file(&gitignore);
         }
         // An empty reservation can be discarded. Preserve any files in the new folder.
         let _ = fs::remove_dir(&root);
@@ -923,6 +946,49 @@ pub(super) fn browse(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_projects_keep_editor_files_out_of_git() {
+        let parent = tempfile::tempdir().unwrap();
+        create_project(parent.path(), "Game", Template::Empty).unwrap();
+        let root = parent.path().join("Game");
+        assert_eq!(
+            fs::read_to_string(root.join(".gitignore")).unwrap(),
+            PROJECT_GITIGNORE
+        );
+        let Some(git) = super::super::version_control::tests::isolated_git(parent.path()) else {
+            return;
+        };
+        assert!(super::super::version_control::tests::setup(
+            &git,
+            &root,
+            &["init", "-q", "-b", "main"]
+        ));
+        for file in [
+            ".rot-cache/meshes/a.bin",
+            ".rot-assets.lock",
+            ".scene.json.rot-lock",
+            ".rot-behaviors/abc/main.lua",
+            ".rot-trash/old.lua",
+            ".rot-editor-debugger.json",
+            "Assets/Gate.lua",
+        ] {
+            let path = root.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x").unwrap();
+        }
+        let status = git
+            .status(&root, &std::sync::atomic::AtomicBool::new(false))
+            .unwrap();
+        let new = super::super::version_control::FileStatus::New;
+        for file in [".gitignore", "scene.json", "Assets/Gate.lua"] {
+            assert_eq!(status.file(file), Some(new), "{file}");
+        }
+        assert_eq!(status.file(".rot-assets.lock"), None);
+        assert_eq!(status.file(".rot-cache/meshes/a.bin"), None);
+        assert_eq!(status.file(".rot-trash/old.lua"), None);
+        assert_eq!(status.len(), 3, "{status:?}");
+    }
 
     #[test]
     fn creates_reopenable_project_without_reusing_existing_folder() {

@@ -127,6 +127,8 @@ mod component_hud;
 mod component_ragdoll;
 #[path = "component_two_d.rs"]
 mod component_two_d;
+#[path = "component_version_control.rs"]
+mod component_version_control;
 use component_commands::{Handled, ObjectClipboard};
 
 #[path = "component_material.rs"]
@@ -507,6 +509,7 @@ pub(super) struct ComponentWorkspace {
     start_action_choice: String,
     start_target: Option<(super::project_startup::ScenePin, String)>,
     scene_picker: Option<ScenesPicker>,
+    version_control: super::version_control::Tracker,
     startup_project: Result<super::project_startup::ProjectDirectory, String>,
     #[cfg(any(unix, windows))]
     startup_context_cache: std::cell::RefCell<Option<super::project_startup::Observation>>,
@@ -810,6 +813,7 @@ impl ComponentWorkspace {
             start_action_choice: String::new(),
             start_target: None,
             scene_picker: None,
+            version_control: Default::default(),
             startup_project,
             #[cfg(any(unix, windows))]
             startup_context_cache: Default::default(),
@@ -1102,6 +1106,7 @@ impl ComponentWorkspace {
         self.play_checks.poll();
         #[cfg(any(target_os = "linux", windows))]
         self.poll_assets(ctx);
+        self.poll_version_control(ctx);
         self.reconcile_materials();
         self.update_sound_audition();
         self.observe_runtime();
@@ -1141,6 +1146,7 @@ impl ComponentWorkspace {
                         &snapshot.prefabs,
                         &snapshot.materials,
                     );
+                    self.version_control.request();
                     self.meshes = snapshot.store.mesh_snapshots();
                     self.textures = snapshot.store.texture_snapshots();
                     if self.runtime_asset_revision.is_none()
@@ -4950,6 +4956,7 @@ impl ComponentWorkspace {
             return Some(document);
         }
         if let Some(mut picker) = self.scene_picker.take() {
+            picker.version_control = self.version_control.status().cloned();
             let dirty = self.session.is_dirty();
             match picker.show(&ctx, dirty) {
                 Some(SceneChoice::Browse) => {

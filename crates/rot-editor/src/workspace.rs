@@ -682,6 +682,8 @@ pub(super) struct Preferences {
     pub game_aspect: GameAspect,
     pub maximize_on_play: bool,
     pub show_scene_icons: bool,
+    /// Mark files changed in Git and show the branch (read-only).
+    pub show_version_control: bool,
     /// The Scene view's 2D toggle: held flat, looking along Z.
     pub scene_2d: bool,
 }
@@ -750,6 +752,7 @@ impl Default for Preferences {
             game_aspect: GameAspect::default(),
             maximize_on_play: false,
             show_scene_icons: true,
+            show_version_control: true,
             scene_2d: false,
             scale: 1.0,
             movement_speed: 4.0,
@@ -891,7 +894,7 @@ impl Preferences {
         self.json()
     }
     fn json(&self) -> Value {
-        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"themed_wording":self.themed_wording,"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_aspect,"maximize_on_play":self.maximize_on_play,"show_scene_icons":self.show_scene_icons,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
+        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"themed_wording":self.themed_wording,"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_aspect,"maximize_on_play":self.maximize_on_play,"show_scene_icons":self.show_scene_icons,"show_version_control":self.show_version_control,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
     }
     pub(super) fn parse(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_WORKSPACE_BYTES {
@@ -940,12 +943,13 @@ impl Preferences {
             "maximize_on_play",
             "show_scene_icons",
             "scene_2d",
+            "show_version_control",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
-        // style, themed_wording, animate_rot_logo, and Scene and Game view
-        // preferences are optional later fields.
-        if !(keys.len() - 12..=keys.len()).contains(&map.len())
+        // style, themed_wording, animate_rot_logo, Scene and Game view
+        // preferences and show_version_control are optional later fields.
+        if !(keys.len() - 13..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1206,6 +1210,11 @@ impl Preferences {
             })?,
             scene_2d: v.get("scene_2d").map_or(Ok(false), |value| {
                 value.as_bool().ok_or("Invalid Scene 2D preference.")
+            })?,
+            show_version_control: v.get("show_version_control").map_or(Ok(true), |value| {
+                value
+                    .as_bool()
+                    .ok_or("Invalid Show Version Control Status preference.")
             })?,
             scale: number("ui_scale", 0.75, 2.0)?,
             movement_speed: number("movement_speed", 0.05, 1000.0)?,
@@ -2016,6 +2025,11 @@ impl Workspace {
             Text::SwitchToGameOnPlay.plain(),
         )
         .on_hover_text(Text::SwitchToGameOnPlayHint.plain());
+        ui.checkbox(
+            &mut self.prefs.show_version_control,
+            Text::ShowVersionControl.plain(),
+        )
+        .on_hover_text(Text::ShowVersionControlHint.plain());
     }
     fn appearance_page(&mut self, ui: &mut egui::Ui) {
         crate::ui_kit::property_row(ui, Text::Style.plain(), |ui| {
@@ -2329,6 +2343,21 @@ mod tests {
         old["show_scene_icons"] = json!(false);
         let disabled = Preferences::parse(&serde_json::to_vec(&old).unwrap()).unwrap();
         assert_eq!(disabled.json()["show_scene_icons"], json!(false));
+    }
+
+    #[test]
+    fn version_control_preference_defaults_on_and_roundtrips_off() {
+        let mut old = Preferences::default().json();
+        old.as_object_mut().unwrap().remove("show_version_control");
+        assert!(
+            Preferences::parse(&serde_json::to_vec(&old).unwrap())
+                .unwrap()
+                .show_version_control
+        );
+        old["show_version_control"] = json!(false);
+        let disabled = Preferences::parse(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert!(!disabled.show_version_control);
+        assert_eq!(disabled.json()["show_version_control"], json!(false));
     }
 
     #[test]
