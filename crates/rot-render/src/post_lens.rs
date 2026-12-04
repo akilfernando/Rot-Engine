@@ -774,8 +774,14 @@ mod tests {
             settle.frame(camera, scene, false, at(0), travel),
             "the first frame"
         );
-        assert!(settle.frame(camera, scene, false, at(2), travel), "still adapting");
-        assert!(!settle.frame(camera, scene, false, at(5), travel), "settled");
+        assert!(
+            settle.frame(camera, scene, false, at(2), travel),
+            "still adapting"
+        );
+        assert!(
+            !settle.frame(camera, scene, false, at(5), travel),
+            "settled"
+        );
         // A material edit alone: same camera, nothing uploaded, but what is
         // drawn changed. Adaptation resumes.
         assert!(settle.frame(camera, edited, false, at(30), travel));

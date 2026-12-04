@@ -123,12 +123,12 @@ use component_project_switch::ProjectSwitch;
 mod component_commands;
 #[path = "component_hud.rs"]
 mod component_hud;
+#[path = "component_placement.rs"]
+mod component_placement;
 #[path = "component_ragdoll.rs"]
 mod component_ragdoll;
 #[path = "component_two_d.rs"]
 mod component_two_d;
-#[path = "component_placement.rs"]
-mod component_placement;
 #[path = "component_version_control.rs"]
 mod component_version_control;
 use component_commands::{Handled, ObjectClipboard};

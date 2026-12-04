@@ -997,9 +997,7 @@ fn default_destination(project: Option<&Path>, scene: &Path, id: &str) -> PathBu
     );
     let root = root.canonicalize().unwrap_or(root);
     match (root.parent(), root.file_name()) {
-        (Some(parent), Some(name)) => {
-            parent.join(format!("{}-build", name.to_string_lossy()))
-        }
+        (Some(parent), Some(name)) => parent.join(format!("{}-build", name.to_string_lossy())),
         _ => root.join(format!("{id}-build")),
     }
 }
@@ -2088,7 +2086,10 @@ mod tests {
         build.format = OutputFormat::LinuxArchive;
         build.change_destination_format(&mut path);
         assert!(sender.send(Ok(Some(typed_parent.clone()))).is_err());
-        assert_eq!(Path::new(&path), base.join(format!("{default_name}.tar.gz")));
+        assert_eq!(
+            Path::new(&path),
+            base.join(format!("{default_name}.tar.gz"))
+        );
         match build.browse_kind(&path) {
             BrowseKind::BuildArchive {
                 directory,

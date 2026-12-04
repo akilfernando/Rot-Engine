@@ -1,7 +1,7 @@
 //! Bounded embedded source/property working copies. Session owns authored data.
+mod clip_cache;
 #[cfg(test)]
 mod command_catalog;
-mod clip_cache;
 mod hud_activation;
 use crate::strings::Text;
 #[cfg(test)]

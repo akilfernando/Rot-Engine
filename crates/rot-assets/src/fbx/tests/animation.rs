@@ -955,7 +955,13 @@ fn a_step_key_inside_a_linear_track_warns_once_per_clip() {
         counts: vec![1, 2],
         ..keys(0, &[0., 0.5, 1.], &[100., 100., 200.], [0.; 4])
     };
-    let x = |name, axes| stack(name, Some((0., 1.)), vec![channel(2, "Lcl Translation", axes)]);
+    let x = |name, axes| {
+        stack(
+            name,
+            Some((0., 1.)),
+            vec![channel(2, "Lcl Translation", axes)],
+        )
+    };
     let decoded = decode(&animated(
         y_up_cm_10_fps(),
         vec![],
@@ -981,9 +987,11 @@ fn a_step_key_inside_a_linear_track_warns_once_per_clip() {
         "{warnings:?}"
     );
     assert!(
-        !warnings.iter().any(|w| ["\"Level\"", "\"Step\"", "\"Line\""]
+        !warnings
             .iter()
-            .any(|clip| w.contains(clip))),
+            .any(|w| ["\"Level\"", "\"Step\"", "\"Line\""]
+                .iter()
+                .any(|clip| w.contains(clip))),
         "{warnings:?}"
     );
     // The ramp itself stays.
