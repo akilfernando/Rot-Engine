@@ -123,6 +123,8 @@ use component_project_switch::ProjectSwitch;
 mod component_commands;
 #[path = "component_hud.rs"]
 mod component_hud;
+#[path = "component_placement.rs"]
+mod component_placement;
 #[path = "component_ragdoll.rs"]
 mod component_ragdoll;
 #[path = "component_two_d.rs"]
@@ -2347,6 +2349,7 @@ impl ComponentWorkspace {
             _ => None,
         };
         if let Some((kind, light)) = light {
+            let transform = self.at_view_focus(parent.as_deref(), light.transform, [0.0; 3]);
             let result = self
                 .fresh_object_ids(None, "light")
                 .and_then(|(id, component_id)| {
@@ -2358,7 +2361,7 @@ impl ComponentWorkspace {
                         name: action.label().into(),
                         enabled: true,
                         parent,
-                        transform: light.transform,
+                        transform,
                         components: vec![kind.instance(component_id)],
                     })
                 });
@@ -2401,7 +2404,8 @@ impl ComponentWorkspace {
         } else {
             Text::ComponentEmptyObject.plain()
         };
-        match self.create_object(None, name, geometry, parent, Transform::default()) {
+        let transform = self.at_view_focus(parent.as_deref(), Transform::default(), [0.0; 3]);
+        match self.create_object(None, name, geometry, parent, transform) {
             Ok(_) => self.error = None,
             Err(error) => self.error = Some(error.to_string()),
         }
