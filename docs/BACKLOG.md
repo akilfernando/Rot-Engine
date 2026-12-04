@@ -79,6 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-SHARED-PLAYER](briefs/P5B-AI-SHARED-PLAYER.md) | Verify player reuse and fresh-agent handoff across two saved rooms | open |
 
 ### Authoring guidance rollout
 
