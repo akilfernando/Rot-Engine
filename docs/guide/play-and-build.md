@@ -11,9 +11,13 @@ to try these steps.
    fixed frame. **Free** fits the view, while **Project Size** previews
    the player window's proportions.
 3. In **Edit → Preferences… → General**, turn on **Switch to Game on Play**
-   to open the Game view when you start Play. In **Game**, turn on
+   to open the Game view when you start Play from the toolbar or shortcut.
+   In **Game**, turn on
    **Maximize on Play** to give it the dock area during Play. Click
    **Stop** to restore the previous editing view and layout.
+
+When an AI app starts a run, Rot keeps the current pane and layout. While
+the game is running, open Game and click inside the view to use its controls.
 
 To choose between shots, select a Camera and edit **Priority** in the
 Inspector. Game uses the enabled camera with the highest priority. Choose

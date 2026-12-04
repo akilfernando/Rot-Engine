@@ -874,18 +874,14 @@ impl ComponentWorkspace {
     }
 
     fn update_play_view(&mut self) {
-        let in_play = self.runtime.in_play_mode();
-        if in_play {
+        if self.runtime.in_play_mode() {
             self.game_view.exit_canvas_design();
         }
+        let in_play = self.runtime.play_view_continues();
+        let new_layout = self.runtime.take_play_view_boundary();
         let was_in_play = std::mem::replace(&mut self.game_view.was_in_play, in_play);
         let tree = self.dock.as_mut().unwrap();
-        if in_play && !was_in_play && self.workspace.prefs.switch_to_game_on_play {
-            self.game_view.before_play = Some(focused_view(tree, self.focused_view));
-            activate_view(tree, Pane::Game);
-            self.focused_view = rot_render::ViewKey::Game;
-            self.focus_game_requested = view_visible(tree, Pane::Game);
-        } else if !in_play && was_in_play {
+        if new_layout || !in_play && was_in_play {
             if let Some(pane) = self.game_view.before_play.take() {
                 activate_view(tree, pane);
                 self.focused_view = if pane == Pane::Game {
@@ -896,6 +892,16 @@ impl ComponentWorkspace {
                 self.dock_dirty = true;
             }
             self.focus_game_requested = false;
+        }
+        if in_play
+            && (!was_in_play || new_layout)
+            && self.runtime.native_play_view()
+            && self.workspace.prefs.switch_to_game_on_play
+        {
+            self.game_view.before_play = Some(focused_view(tree, self.focused_view));
+            activate_view(tree, Pane::Game);
+            self.focused_view = rot_render::ViewKey::Game;
+            self.focus_game_requested = view_visible(tree, Pane::Game);
         }
     }
 
@@ -990,7 +996,8 @@ impl ComponentWorkspace {
     }
 
     fn game_should_maximize(&self, tree: &Tree<Pane>) -> bool {
-        self.runtime.in_play_mode()
+        self.runtime.play_view_continues()
+            && self.runtime.native_play_view()
             && self.runtime.debug_snapshot().is_none()
             && self.workspace.prefs.maximize_on_play
             && focused_view(tree, self.focused_view) == Pane::Game
@@ -2832,6 +2839,99 @@ mod tests {
             focused_view(editor.dock.as_ref().unwrap(), editor.focused_view),
             Pane::Scene
         );
+        assert!(editor.runtime.game_keyboard_focus().is_none());
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn agent_play_keeps_the_view_and_preserves_a_manual_play_return_view() {
+        let mut rig = Rig::new();
+        let mut editor = rig.editor();
+        editor.workspace.prefs.switch_to_game_on_play = true;
+        editor.workspace.prefs.maximize_on_play = true;
+        rig.frame(&mut editor, vec![]);
+
+        let runtime = |editor: &mut ComponentWorkspace, op: &str, run_id: Option<&str>| {
+            let mut args = serde_json::json!({
+                "expected_session_token": "scene",
+                "expected_revision": editor.session.revision().to_string(),
+            });
+            if let Some(id) = run_id {
+                args["expected_run_id"] = serde_json::json!(id);
+            }
+            editor.ai_command("scene", op, &args)
+        };
+        let reset = |editor: &mut ComponentWorkspace| {
+            let reply = runtime(editor, "behavior_runtime_reset", None);
+            assert_eq!(reply["ok"], true, "{reply}");
+            reply["result"]["run_id"].as_str().unwrap().to_owned()
+        };
+        let wait = |rig: &mut Rig,
+                    editor: &mut ComponentWorkspace,
+                    ready: fn(&ComponentWorkspace) -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                rig.frame(editor, vec![]);
+                if ready(editor) {
+                    return;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{}",
+                    editor.runtime.status
+                );
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        };
+        let settled = |editor: &ComponentWorkspace| !editor.runtime.play_transition_pending();
+
+        let first = reset(&mut editor);
+        let second = reset(&mut editor);
+        assert_ne!(first, second);
+        wait(&mut rig, &mut editor, settled);
+        assert!(editor.runtime.in_play_mode());
+        assert!(editor.scene_view_active());
+        assert!(editor.game_view.before_play.is_none());
+        assert!(editor.runtime.game_keyboard_focus().is_none());
+
+        // An explicit Game tab choice during an agent's run still works,
+        // even with the automatic maximize preference enabled.
+        editor.show_pane(Pane::Game, true);
+        rig.frame(&mut editor, vec![]);
+        assert!(editor.game_view_active());
+        assert!(editor.game_view.maximized.is_none());
+        assert_eq!(
+            runtime(&mut editor, "behavior_runtime_stop", Some(&second))["ok"],
+            true
+        );
+        wait(&mut rig, &mut editor, settled);
+        assert!(!editor.runtime.in_play_mode());
+        assert!(editor.game_view_active());
+
+        editor.show_pane(Pane::Scene, true);
+        // The last dock frame can still be in Play if a run ends and the
+        // queued manual Play shortcut is handled in the next frame.
+        editor.game_view.was_in_play = true;
+        editor.command(Action::Play);
+        wait(&mut rig, &mut editor, |editor| editor.runtime.is_playing());
+        assert_eq!(editor.game_view.before_play, Some(Pane::Scene));
+        assert!(editor.game_view.maximized.is_some());
+
+        // Resetting a manually started run must not replace its original
+        // return view while a committed replacement frame is pending.
+        let manual_reset = reset(&mut editor);
+        editor.update_play_view();
+        assert_eq!(editor.game_view.before_play, Some(Pane::Scene));
+        wait(&mut rig, &mut editor, settled);
+        assert!(editor.runtime.in_play_mode());
+        assert!(editor.game_view.maximized.is_some());
+        assert_eq!(
+            runtime(&mut editor, "behavior_runtime_stop", Some(&manual_reset))["ok"],
+            true
+        );
+        wait(&mut rig, &mut editor, settled);
+        assert!(!editor.runtime.in_play_mode());
+        assert!(editor.scene_view_active());
         assert!(editor.runtime.game_keyboard_focus().is_none());
     }
 
