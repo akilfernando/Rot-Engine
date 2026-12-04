@@ -204,6 +204,13 @@ A brief is the whole instruction for one package: Outcome, Why, Facts, Do,
 Done when, Not now, and the Sample line. It is one file in `docs/briefs/`,
 under 6 KB, and it is deleted when the package is done.
 
+When writing **Why** and **Done when**, name the task this unlocks in the
+sample and how a creator can tell it worked. For a gameplay repair, keep
+the input and expectation fixed, show the failure, then rerun after the
+fix. For a claim about iteration speed, time the affected step before and
+after. Choose the evidence that answers the creator's question.
+[Product positioning](DIRECTION.md#product-positioning)
+
 - **Who writes them.** After the previous phase is reviewed, Fable in Claude
   Code or the Sol Extra High lead in Codex writes briefs from the code. In
   Codex, request specialist review under [section 11](#11-models-and-helpers).

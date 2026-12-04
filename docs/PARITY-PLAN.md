@@ -23,6 +23,14 @@ and textures as core scope with LOD and ray tracing later
 
 The user's December 2 [rendering direction](RENDERING.md) gives the renderer its product criteria. Unity and Unreal are workflow and capability references. A Rot game keeps its creator's visual identity. Near-term work protects authored looks across quality settings and establishes an SDR display reference. Comparative display-transform research and HDR qualification proceed alongside the breadth-first queue.
 
+When planning each breadth-first pass, choose between equally ready gaps
+using the creator's task. Prefer the one that helps a creator
+finish a real change in their own game and see that it worked. A native
+build that can reproduce a bug, a faster Lua edit-to-Play cycle, or defaults
+that preserve a scene's look on modest hardware each serve that goal.
+Use the existing phase order, scorecard and budgets to bound the choice.
+[Product positioning](DIRECTION.md#product-positioning)
+
 ## 1. What parity means
 
 Parity is not a feature count. It is this test, applied area by area:
@@ -77,7 +85,7 @@ small projects need. **4** parity for the common jobs.
 | Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog. Depth of field blurs what is outside a focus band, and auto exposure adapts brightness over time, in the Surface HDR display | Per-camera or volume settings; motion blur, TAA; lens effects kept out of the Scene view; bokeh shapes and exposure metering choices | 5B |
 | Rendering at scale | 2 | Instancing, frustum culling, mesh LOD, occlusion by opaque cube walls. In the native editor the stock 50,000-object scene met 16.67 ms whole-frame work at p95 and the mixed one did not ([section 5](#5-performance-budgets)) | Occlusion by meshes other than large cubes, streaming, an attributed mixed-scene tail | 5A |
 | Scripting | 2 | Lua modules with live reload, repeatable random numbers, time, lifecycle and physics callbacks, coroutines, events, prefab spawning, object references, tags, declared Inspector fields including lists of text, and a [Lua reference](LUA-API.md) | Lists of numbers and references, and nested Inspector fields | Future scripting work |
-| Physics | 2 | Rigid bodies, primitive/mesh colliders, character controller, sensors, five joint types, hinge and slider motors, ray/shape casts, contact data and outlines. Layer names, collision matrix and query masks work in authoring, MCP, Play and Build | Ragdolls and vehicles | 5A, 5B |
+| Physics | 2 | Rigid bodies, primitive/mesh colliders, character controller, sensors, five joint types, hinge and slider motors, ray/shape casts, contact data and outlines. Layer names, collision matrix and query masks work in authoring, MCP, Play and Build. Create Ragdoll gives a rigged character bodies and limited joints, and a script switches it from animation to physics | Vehicles; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
 | Animation | 2 | Skinned clips, state machines, crossfades, 1D blend trees, events and masked override layers authored in the Inspector or through MCP. Runner Wave combines an independently timed gesture with locomotion. Root Motion moves the object, or its Character Controller, by the root bone's travel and turn. Two Bone IK bends an arm or leg so a hand or foot reaches a target, after animation | Additive layers, 2D trees, vertical root motion, foot placement on ground, look-at and longer IK chains, retargeting | 5B |
 | Audio | 2 | WAV, OGG, MP3 and FLAC, disk streaming, spatial sources and listeners, mixer buses with low-pass and high-pass filters, reverb and echo, Lua gain and pause, Inspector Preview, editable pattern cues with MIDI export and WAV rendering | A parametric EQ, compression, effect timing controls, a mixer panel, and Windows listening | 5A, 5B |
 | Input | 2 | Keyboard, mouse, gamepad actions and dead zones, raw look, cursor lock, menu focus, saved rebinding and device-free replay. Virtual gamepad coverage includes the three courses | Broader physical controller and Windows coverage | 5A |
@@ -170,14 +178,17 @@ package until the queue has been through once.
 5. Two-bone IK for feet and hands. Landed in `P5B-109`.
 6. Additive scene loading. Landed in `P5B-108`, without streaming.
 7. Material instances. Landed in `P5B-110`.
-8. Ragdolls.
+8. Ragdolls. Landed in `P5B-111`.
 9. Diffuse light probes.
 10. Version control status in the editor. Landed in `P5B-112`, read-only.
 11. Vehicles.
 12. An in-editor test runner. Landed in `P5B-114` as running every scene's Play Check; tests written in Lua would reverse the Play Check decision and wait for the user.
 
-Left out by the agent: FBX import (needs the user's choice of a parser
-and its licence), volumetric fog, motion blur, area lights, morph
+FBX import: on 2026-12-04 the user chose a reader written in this
+repository ([decision](decisions/2026-12-04-own-fbx-reader.md)); its first
+step is `P5B-117`.
+
+Left out by the agent: volumetric fog, motion blur, area lights, morph
 targets, retargeting and a Game UI Dropdown.
 
 ## 3. Phases

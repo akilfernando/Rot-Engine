@@ -8,8 +8,9 @@ use rapier3d_f64::control::{
 };
 use rapier3d_f64::dynamics::{
     CCDSolver, CoefficientCombineRule, FixedJointBuilder, GenericJoint, ImpulseJointSet,
-    IslandManager, LockedAxes, MultibodyJointSet, PrismaticJointBuilder, RevoluteJointBuilder,
-    RigidBodyBuilder, RigidBodyHandle, RigidBodySet, SphericalJointBuilder, SpringJointBuilder,
+    IslandManager, JointAxis, LockedAxes, MultibodyJointSet, PrismaticJointBuilder,
+    RevoluteJointBuilder, RigidBodyBuilder, RigidBodyHandle, RigidBodySet, SphericalJointBuilder,
+    SpringJointBuilder,
 };
 use rapier3d_f64::geometry::{
     ColliderBuilder, ColliderHandle, ColliderSet, CollisionEvent, ContactPair, DefaultBroadPhase,
@@ -304,6 +305,9 @@ pub(crate) struct PhysicsState {
     has_simulation: bool,
     /// Bodies with `driven` set.
     driven_count: usize,
+    /// Whether a Dynamic body sits under another Dynamic body, so the
+    /// write-back must pose children from their parents' new poses.
+    chained_dynamic: bool,
     /// Objects with an enabled Water whose Buoyancy is above 0. See
     /// `physics_water.rs`.
     waters: Vec<usize>,
@@ -353,6 +357,7 @@ impl Clone for PhysicsState {
             collect_events: self.collect_events,
             has_simulation: self.has_simulation,
             driven_count: self.driven_count,
+            chained_dynamic: self.chained_dynamic,
             waters: self.waters.clone(),
         }
     }
@@ -841,7 +846,7 @@ impl PhysicsState {
                 continue;
             };
             let body1 = body_slots[body1_idx].handle;
-            let body2 = match j.connected_body.as_deref() {
+            let (body2, connected) = match j.connected_body.as_deref() {
                 Some(target_id) => {
                     let Some(&target_idx) = owner_id_to_index.get(target_id) else {
                         continue;
@@ -849,15 +854,27 @@ impl PhysicsState {
                     let Some(body2_idx) = owner_to_body[target_idx] else {
                         continue;
                     };
-                    body_slots[body2_idx].handle
+                    (body_slots[body2_idx].handle, Some(target_idx))
                 }
-                None => *world_anchor_handle.get_or_insert_with(|| {
-                    physics_world
-                        .bodies
-                        .insert(RigidBodyBuilder::fixed().pose(Pose::IDENTITY).build())
-                }),
+                None => (
+                    *world_anchor_handle.get_or_insert_with(|| {
+                        physics_world
+                            .bodies
+                            .insert(RigidBodyBuilder::fixed().pose(Pose::IDENTITY).build())
+                    }),
+                    None,
+                ),
             };
             let mut joint = build_generic_joint(j);
+            if j.kind == JointKind::Ball && j.limits.is_some() {
+                ragdoll::measure_from_authored_pose(
+                    &mut joint,
+                    scene,
+                    &hierarchy.parents,
+                    j.owner_index,
+                    connected,
+                );
+            }
             joint.user_data = ((j.owner_index as u128) << 64) | j.component_index as u128;
             let handle = physics_world
                 .impulse_joints
@@ -953,6 +970,17 @@ impl PhysicsState {
             });
         }
 
+        let is_dynamic = |owner: usize| {
+            owner_to_body[owner]
+                .is_some_and(|slot| body_slots[slot].body_type == RigidBodyType::Dynamic)
+        };
+        let chained_dynamic = body_slots.iter().any(|slot| {
+            is_dynamic(slot.owner_index)
+                && std::iter::successors(hierarchy.parents[slot.owner_index], |&row| {
+                    hierarchy.parents[row]
+                })
+                .any(is_dynamic)
+        });
         let has_simulation = body_slots
             .iter()
             .any(|b| b.body_type != RigidBodyType::Static)
@@ -983,6 +1011,7 @@ impl PhysicsState {
             collect_events,
             has_simulation,
             driven_count: 0,
+            chained_dynamic,
             waters,
         }))
     }
@@ -2048,6 +2077,11 @@ impl PhysicsState {
     ) -> Result<bool, Diagnostic> {
         let mut clone_fn = Some(clone_committed);
         let mut changed = false;
+        // Body slots are in hierarchy order, so a parent body is written back
+        // before its children and they are posed from its new pose.
+        let mut posed = self
+            .chained_dynamic
+            .then(|| vec![None; world_matrices.len()]);
         for slot in &self.body_slots {
             if slot.body_type != RigidBodyType::Dynamic || slot.driven {
                 continue;
@@ -2069,11 +2103,23 @@ impl PhysicsState {
                 ));
             }
             let current_pose = &staged.as_deref().unwrap_or(committed)[owner];
-            let (local_tr, local_rot) = match hierarchy.parents[owner] {
+            let parent_frame = hierarchy.parents[owner].map(|parent| match posed.as_mut() {
+                Some(posed) => {
+                    let (matrix, rotation, _) = ragdoll::posed_frame(
+                        posed,
+                        parent,
+                        &hierarchy.parents,
+                        world_matrices,
+                        world_rotations,
+                        staged.as_deref().unwrap_or(committed),
+                    );
+                    (matrix, rotation)
+                }
+                None => (world_matrices[parent], world_rotations[parent].normalize()),
+            });
+            let (local_tr, local_rot) = match parent_frame {
                 None => (world_tr, world_q),
-                Some(parent) => {
-                    let parent_mat = world_matrices[parent];
-                    let parent_rot = world_rotations[parent].normalize();
+                Some((parent_mat, parent_rot)) => {
                     let inv_parent = parent_mat.inverse();
                     let tr = inv_parent.transform_point3(world_tr);
                     let rot = (parent_rot.inverse() * world_q).normalize();
@@ -2086,6 +2132,14 @@ impl PhysicsState {
                 rotation: [rx as f32, ry as f32, rz as f32],
                 scale: current_pose.scale,
             };
+            if let Some(posed) = posed.as_mut() {
+                let (matrix, rotation) = parent_frame.unwrap_or((DMat4::IDENTITY, DQuat::IDENTITY));
+                posed[owner] = Some((
+                    matrix * next_pose.affine_matrix(),
+                    (rotation * super::two_bone_ik::rotation_of(&next_pose)).normalize(),
+                    true,
+                ));
+            }
             if !same_transform(current_pose, &next_pose) {
                 next_pose.validate().map_err(|err| {
                     Diagnostic::plain(
@@ -2168,10 +2222,20 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
             }
             b.into()
         }
-        JointKind::Ball => SphericalJointBuilder::new()
-            .local_anchor1(a1)
-            .local_anchor2(a2)
-            .into(),
+        JointKind::Ball => {
+            let mut b = SphericalJointBuilder::new()
+                .local_anchor1(a1)
+                .local_anchor2(a2);
+            if let Some([min, max]) = j.limits {
+                // Each turn about the joint's axes stays in range, measured
+                // from the authored pose (see `ragdoll`), flipped as for a hinge.
+                let range = [-f64::from(max), -f64::from(min)];
+                for axis in [JointAxis::AngX, JointAxis::AngY, JointAxis::AngZ] {
+                    b = b.limits(axis, range);
+                }
+            }
+            b.into()
+        }
         JointKind::Spring => SpringJointBuilder::new(
             f64::from(j.rest_length),
             f64::from(j.stiffness),
@@ -2191,6 +2255,8 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
 
 #[path = "physics_net.rs"]
 mod net;
+#[path = "physics_ragdoll.rs"]
+pub(crate) mod ragdoll;
 #[path = "physics_water.rs"]
 mod water;
 pub(crate) use net::BodyVelocity;
