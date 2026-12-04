@@ -217,6 +217,18 @@ the existing rooms and their shared assets, and Landing inherited the
 movement actions. A new approved turn read the saved room in the same
 editor. [New scene handoff](https://github.com/akilfernando/Rot-Engine/pull/107)
 
+In a separate Two Rooms copy, the creator listed both rooms in Build and
+made an empty Lua asset. Docked Codex placed a marked crossing and
+proposed the script that loads Atrium. The creator reviewed it, applied
+it and saved the room. The editor and relocated Linux game stayed in
+the first room with neutral input and switched to Atrium on the 21st
+forward step. The creator could also cross after reopening with AI
+connections disabled, using app-scoped keyboard input on an isolated
+display. Stop returned to the editing room. Adding a script to the first
+room invalidated the saved checks in both rooms. Refreshing both checks
+updated their resource identities and preserved their inputs and
+expectations.
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the
