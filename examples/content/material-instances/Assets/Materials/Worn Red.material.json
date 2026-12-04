@@ -1,0 +1,20 @@
+{
+  "format": "rot-material",
+  "format_version": 1,
+  "material": {
+    "name": "Worn Red",
+    "parent": "material-red-paint",
+    "overrides": {
+      "metallic": 0.3,
+      "roughness": 0.8,
+      "shader_parameters": {
+        "wear": [
+          0.35,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    }
+  }
+}

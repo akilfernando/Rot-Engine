@@ -17,6 +17,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(all(unix, test))]
 #[path = "material_graph_texture_tests.rs"]
 mod material_graph_texture_tests;
+#[path = "material_instances.rs"]
+mod material_instances;
 #[path = "material_parameters.rs"]
 mod material_parameters;
 #[path = "material_shader_textures.rs"]
@@ -111,6 +113,8 @@ pub(super) struct Draft {
     error: Option<String>,
     graph: Option<graph_editor::Draft>,
     replace_graph_with_wgsl: bool,
+    /// Set when the material is an instance file: its parent and overrides.
+    instance: Option<material_instances::InstanceDraft>,
 }
 
 /// A material's texture slots: its maps, terrain layers, then shader textures.
@@ -313,7 +317,7 @@ impl ComponentWorkspace {
         issues: &mut Vec<ProjectFileIssue>,
     ) {
         files.retain(|file| {
-            if let Err(error) = MaterialSource::read_json(&file.bytes) {
+            if let Err(error) = rot_scene::MaterialDocument::read_json(&file.bytes) {
                 issues.push(ProjectFileIssue {
                     asset_id: None,
                     texture_role: None,
@@ -330,6 +334,20 @@ impl ComponentWorkspace {
             .cloned()
             .map(|file| (file.id.clone(), file))
             .collect();
+        // An instance that does not resolve (its parent is missing, or a
+        // cycle) is an issue like a broken file; scenes keep their copy.
+        for (id, error) in self.rebuild_material_resolved() {
+            if let Some(file) = self.material_files.remove(&id) {
+                issues.push(ProjectFileIssue {
+                    asset_id: Some(id.clone()),
+                    texture_role: None,
+                    path: file.source,
+                    status: AssetStatus::Invalid,
+                    message: error,
+                });
+            }
+            files.retain(|file| file.id != id);
+        }
         self.material_refresh_pending = true;
     }
 
@@ -342,18 +360,14 @@ impl ComponentWorkspace {
         }
         self.material_refresh_pending = false;
         let pending: Vec<_> = self
-            .material_files
+            .material_resolved
             .iter()
-            .filter(|(id, file)| {
+            .filter(|(id, resolved)| {
                 self.session.scene().materials.contains_key(*id)
                     && self.applied_material_hashes.get(*id).map(String::as_str)
-                        != Some(file.hash.as_str())
+                        != Some(resolved.hash.as_str())
             })
-            .filter_map(|(id, file)| {
-                MaterialSource::read_json(&file.bytes)
-                    .ok()
-                    .map(|source| (id.clone(), file.hash.clone(), source.into_material()))
-            })
+            .map(|(id, resolved)| (id.clone(), resolved.hash.clone(), resolved.material.clone()))
             .collect();
         let revision = self.session.revision();
         for (id, hash, value) in pending {
@@ -374,8 +388,8 @@ impl ComponentWorkspace {
         if let Some(material) = self.session.scene().materials.get(id) {
             return Ok(material.clone());
         }
-        if let Some(file) = self.material_files.get(id) {
-            return MaterialSource::read_json(&file.bytes).map(MaterialSource::into_material);
+        if let Some(resolved) = self.material_resolved.get(id) {
+            return Ok(resolved.material.clone());
         }
         Err(SceneError::Invalid(format!(
             "Material {id} does not exist."
@@ -393,9 +407,8 @@ impl ComponentWorkspace {
                     if !self.session.scene().materials.contains_key(id)
                         && !imported.contains_key(id)
                     {
-                        if let Some(file) = self.material_files.get(id) {
-                            let material = MaterialSource::read_json(&file.bytes)?.into_material();
-                            imported.insert(id.clone(), material);
+                        if let Some(resolved) = self.material_resolved.get(id) {
+                            imported.insert(id.clone(), resolved.material.clone());
                         }
                     }
                 }
@@ -457,10 +470,9 @@ impl ComponentWorkspace {
         } else if let Some(existing) = scene.materials.get(id) {
             Some(existing.clone())
         } else {
-            self.material_files
+            self.material_resolved
                 .get(id)
-                .and_then(|file| MaterialSource::read_json(&file.bytes).ok())
-                .map(MaterialSource::into_material)
+                .map(|resolved| resolved.material.clone())
         };
         let mut introduced = value
             .base_color_render_texture
@@ -505,24 +517,20 @@ impl ComponentWorkspace {
             .then(|| self.material_files.get(id).cloned())
             .flatten();
         let scene_commit = if let Some(file) = backing_file {
+            if let Some(origin) = self
+                .material_resolved
+                .get(id)
+                .and_then(|resolved| resolved.instance.as_ref())
+            {
+                return Err(SceneError::Invalid(format!(
+                    "Material {id} is an instance of {}. Set its overrides instead.",
+                    origin.parent
+                )));
+            }
             let after: std::sync::Arc<[u8]> =
                 MaterialSource::new(value.clone())?.write_json()?.into();
             if file.bytes != after {
-                use rot_scene::component_scene::ProjectMaterialEdit;
-                let edit = ProjectMaterialEdit {
-                    asset: file.id.clone(),
-                    path: file.source.clone(),
-                    before: file.bytes.clone(),
-                    after,
-                };
-                let root = project_directory(&self.path);
-                let written =
-                    self.session
-                        .set_project_material(revision, value, edit.clone(), || {
-                            publish_material_history(root, &edit)
-                        })?;
-                self.accept_material_history(edit);
-                written
+                self.publish_material_file(revision, &file, after, value)?
             } else if self.session.scene().materials.contains_key(id) {
                 self.session.set_material(revision, id, value, assign)?
             } else {
@@ -545,9 +553,15 @@ impl ComponentWorkspace {
         edit: rot_scene::component_scene::ProjectMaterialEdit,
     ) {
         let updated = MaterialFile::from_bytes(edit.asset.clone(), edit.path, edit.after);
-        self.applied_material_hashes
-            .insert(edit.asset.clone(), updated.hash.clone());
-        self.material_files.insert(edit.asset, updated);
+        self.material_files.insert(edit.asset.clone(), updated);
+        self.rebuild_material_resolved();
+        // The same step changed the scene copies of the file and of the
+        // instances that inherit from it.
+        let changed = rot_scene::material_dependents(&self.material_resolved, &edit.asset)
+            .into_iter()
+            .chain([edit.asset])
+            .collect::<Vec<_>>();
+        self.mark_materials_applied(changed.iter());
     }
 
     pub(super) fn begin_material_asset(&mut self, id: &str) {
@@ -562,12 +576,17 @@ impl ComponentWorkspace {
             let Some(file) = self.material_files.get(id) else {
                 return;
             };
-            let Ok(source) = MaterialSource::read_json(&file.bytes) else {
+            let Some(resolved) = self.material_resolved.get(id) else {
                 self.error = Some(Text::MaterialInvalid.plain().into());
                 return;
             };
-            (file.id.clone(), file.source.clone(), source.into_material())
+            (
+                file.id.clone(),
+                file.source.clone(),
+                resolved.material.clone(),
+            )
         };
+        let instance = self.instance_draft(id);
         self.ensure_material_usage();
         self.material_draft = Some(Draft {
             revision: self.session.revision(),
@@ -594,6 +613,7 @@ impl ComponentWorkspace {
             error: None,
             graph: None,
             replace_graph_with_wgsl: false,
+            instance,
         });
     }
 
@@ -732,9 +752,9 @@ impl ComponentWorkspace {
             return Err(error);
         }
         let file = MaterialFile::from_bytes(asset_id.clone(), source, bytes.into());
-        self.applied_material_hashes
-            .insert(asset_id.clone(), file.hash.clone());
-        self.material_files.insert(asset_id, file);
+        self.material_files.insert(asset_id.clone(), file);
+        self.rebuild_material_resolved();
+        self.mark_materials_applied([&asset_id]);
         self.refresh();
         Ok(())
     }
@@ -782,10 +802,9 @@ impl ComponentWorkspace {
             }
             Intent::EditAsset { id, .. } => {
                 let Some(value) = self
-                    .material_files
+                    .material_resolved
                     .get(id)
-                    .and_then(|file| MaterialSource::read_json(&file.bytes).ok())
-                    .map(MaterialSource::into_material)
+                    .map(|resolved| resolved.material.clone())
                 else {
                     return;
                 };
@@ -805,6 +824,10 @@ impl ComponentWorkspace {
                 };
                 (self.material_usage.users(id).len(), value.clone())
             }
+        };
+        let instance = match &request.intent {
+            Intent::Edit(id) | Intent::EditAsset { id, .. } => self.instance_draft(id),
+            Intent::Create | Intent::MakeUnique(_) => None,
         };
         let copy_scope = matches!(request.intent, Intent::MakeUnique(_)).then(|| {
             let mut renderers = selected
@@ -842,6 +865,7 @@ impl ComponentWorkspace {
             error: None,
             graph: None,
             replace_graph_with_wgsl: false,
+            instance,
         });
     }
 
@@ -865,6 +889,15 @@ impl ComponentWorkspace {
             }
             Intent::Edit(id) | Intent::EditAsset { id, .. } => (id.clone(), None),
         };
+        if let Some(instance) = &draft.instance {
+            self.commit_material_instance(
+                draft.revision,
+                &id,
+                draft.value.name.clone(),
+                instance.overrides.clone(),
+            )?;
+            return Ok(());
+        }
         let inherited_from = match &draft.intent {
             Intent::MakeUnique(source) => Some(source.as_str()),
             _ => None,
@@ -907,7 +940,12 @@ impl ComponentWorkspace {
         let enter = draft.opened_frame.is_some_and(|opened| opened != frame)
             && ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::Enter));
         let mut name_submitted = false;
+        let mut open_parent = false;
         let prior = draft.value.clone();
+        let prior_overrides = draft
+            .instance
+            .as_ref()
+            .map(|instance| instance.overrides.clone());
         let creating = matches!(draft.intent, Intent::Create | Intent::MakeUnique(_));
         let response = egui::Modal::new(egui::Id::unique("component_material"))
             .frame(editor_theme::dialog_frame(ctx))
@@ -918,6 +956,7 @@ impl ComponentWorkspace {
                     .max_height(available.max(80.0))
                     .show(ui, |ui| {
                         ui.heading(match &draft.intent {
+                            _ if draft.instance.is_some() => Text::MaterialInstanceEdit.plain(),
                             Intent::Create => Text::MaterialNew.plain(),
                             Intent::Edit(_) => Text::MaterialEdit.plain(),
                             Intent::EditAsset { .. } => Text::MaterialEditAsset.plain(),
@@ -959,6 +998,9 @@ impl ComponentWorkspace {
                             }
                         });
                         draft.value.name = (!name.is_empty()).then_some(name);
+                        if draft.instance.is_some() {
+                            open_parent = material_instances::rows(ui, &mut draft);
+                        } else {
                         ui_kit::property_row_with_label(ui, Text::ComponentTint.plain(), |ui, label| {
                             let mut color = draft.value.tint;
                             if ui
@@ -1152,6 +1194,7 @@ impl ComponentWorkspace {
                         if surface_shader_editor(ui, &mut draft) {
                             component_field::note(ui, Text::MaterialSurfaceShader);
                         }
+                        }
                         if let Some(error) = &draft.error {
                             ui.colored_label(editor_theme::colors(ui).error, error);
                         }
@@ -1203,7 +1246,9 @@ impl ComponentWorkspace {
                     && !popup_open
                     && !egui::Popup::is_any_open(ctx)
                     && (name_submitted || !ctx.egui_wants_keyboard_input()));
-        if submit_create || (!creating && draft.value != prior) {
+        let overrides_changed =
+            draft.instance.as_ref().map(|instance| &instance.overrides) != prior_overrides.as_ref();
+        if submit_create || (!creating && (draft.value != prior || overrides_changed)) {
             match self.apply_material(&draft) {
                 Ok(()) => {
                     self.error = None;
@@ -1227,11 +1272,23 @@ impl ComponentWorkspace {
                                 == prior.base_color_render_texture)
                     {
                         draft.value = prior;
+                        if let (Some(instance), Some(overrides)) =
+                            (&mut draft.instance, prior_overrides)
+                        {
+                            instance.overrides = overrides;
+                        }
                     }
                     draft.error = Some(error.to_string());
                 }
             }
             ctx.request_repaint();
+        }
+        if open_parent {
+            if let Some(instance) = &draft.instance {
+                self.begin_material_asset(&instance.parent.clone());
+                ctx.request_repaint();
+                return;
+            }
         }
         if !done {
             self.material_draft = Some(draft);
@@ -1661,7 +1718,16 @@ fn texture_choice(
     slot: &mut Option<String>,
     choices: &BTreeMap<String, String>,
 ) {
-    ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+    ui_kit::property_row_with_label(ui, text.plain(), texture_choice_field(text, slot, choices));
+}
+
+/// The texture picker of one map row, without its label.
+fn texture_choice_field<'a>(
+    text: Text,
+    slot: &'a mut Option<String>,
+    choices: &'a BTreeMap<String, String>,
+) -> impl FnMut(&mut egui::Ui, egui::Id) + 'a {
+    move |ui, label| {
         let current = slot.clone();
         let selected = current
             .as_deref()
@@ -1673,9 +1739,9 @@ fn texture_choice(
             .truncate()
             .selected_text(selected)
             .show_ui(ui, |ui| {
-                ui.selectable_value(slot, None, Text::ComponentNoTexture.plain());
+                ui.selectable_value(&mut *slot, None, Text::ComponentNoTexture.plain());
                 for (id, name) in choices {
-                    ui.selectable_value(slot, Some(id.clone()), name)
+                    ui.selectable_value(&mut *slot, Some(id.clone()), name)
                         .on_hover_text(id);
                 }
             })
@@ -1687,7 +1753,7 @@ fn texture_choice(
         if *slot != current {
             component_field::note(ui, text);
         }
-    });
+    }
 }
 
 fn file_name(path: &str) -> &str {
@@ -1825,8 +1891,14 @@ impl ComponentWorkspace {
         ];
         let optional = match op {
             "scene_material_set" => {
-                required.extend(["material_id", "material"]);
-                &["assign_object_id", "component_id"][..]
+                required.push("material_id");
+                &[
+                    "material",
+                    "overrides",
+                    "parent",
+                    "assign_object_id",
+                    "component_id",
+                ][..]
             }
             "scene_material_copy" => {
                 required.extend([
@@ -1894,6 +1966,25 @@ impl ComponentWorkspace {
             };
             (code.to_owned(), error.to_string())
         };
+        if op == "scene_material_set" {
+            // A whole material, or an instance's overrides; parent creates
+            // an instance. Assign an instance with scene_material_assign.
+            let overrides = map.get("overrides");
+            if overrides.is_some() == map.contains_key("material")
+                || (map.contains_key("parent") && overrides.is_none())
+                || (overrides.is_some() && assignment.is_some())
+            {
+                return Err(fail(
+                    "invalid_arguments",
+                    "Pass material, or overrides with an optional parent. Assign an instance with scene_material_assign.",
+                ));
+            }
+            if let Some(overrides) = overrides {
+                let target = id(&args["material_id"])?;
+                let parent = args.get("parent").map(id).transpose()?;
+                return self.set_material_overrides(revision, target, parent, overrides);
+            }
+        }
         let scene = self.session.scene();
         if op == "scene_material_copy" {
             let owner = assignment.ok_or_else(invalid)?;
@@ -1965,12 +2056,7 @@ impl ComponentWorkspace {
                     .session
                     .put_objects_with_materials(revision, vec![edited], imported.clone())
                     .map_err(domain_error)?;
-                for id in imported.keys() {
-                    if let Some(file) = self.material_files.get(id) {
-                        self.applied_material_hashes
-                            .insert(id.clone(), file.hash.clone());
-                    }
-                }
+                self.mark_materials_applied(imported.keys());
                 next
             };
             if next != revision {
@@ -2065,6 +2151,16 @@ impl ComponentWorkspace {
             });
             if let Some(file) = self.material_files.get(id) {
                 row["asset_source"] = json!(file.source);
+            }
+            if let Some(origin) = self
+                .material_resolved
+                .get(id)
+                .and_then(|resolved| resolved.instance.as_ref())
+            {
+                row["instance"] = json!({
+                    "parent": origin.parent,
+                    "overridden": origin.overrides.keys(),
+                });
             }
             if !value.terrain_layers.is_empty() {
                 row["material"]["terrain_layers"] = json!(value.terrain_layers);

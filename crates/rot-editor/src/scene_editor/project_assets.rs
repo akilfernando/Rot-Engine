@@ -159,6 +159,12 @@ pub(super) enum FileAction {
         parent: PathBuf,
         name: String,
     },
+    /// A material file that takes everything from `instance_of`.
+    CreateMaterialInstance {
+        parent: PathBuf,
+        name: String,
+        instance_of: String,
+    },
     RestoreMissingSource {
         id: String,
     },
@@ -486,7 +492,10 @@ fn run(
             #[cfg(target_os = "linux")]
             Ok(Job::FileAction(job)) => {
                 let is_create_script = matches!(&job.action, FileAction::CreateScript { .. });
-                let is_create_material = matches!(&job.action, FileAction::CreateMaterial { .. });
+                let is_create_material = matches!(
+                    &job.action,
+                    FileAction::CreateMaterial { .. } | FileAction::CreateMaterialInstance { .. }
+                );
                 let is_create_terrain = matches!(&job.action, FileAction::CreateTerrain { .. });
                 let is_launch = matches!(&job.action, FileAction::OpenScript { .. });
                 let explicit_reimport = matches!(
@@ -1146,8 +1155,13 @@ fn file_action(
             visual,
         } => create_script(store, held_root, &parent, &name, visual, active),
         FileAction::CreateMaterial { parent, name } => {
-            create_material(store, held_root, &parent, &name, active)
+            create_material(store, held_root, &parent, &name, None, active)
         }
+        FileAction::CreateMaterialInstance {
+            parent,
+            name,
+            instance_of,
+        } => create_material(store, held_root, &parent, &name, Some(instance_of), active),
         FileAction::CreateTerrain {
             image: Some(image),
             settings,
@@ -1265,20 +1279,29 @@ fn create_material(
     root: &fs::File,
     folder: &Path,
     name: &str,
+    instance_of: Option<String>,
     active: impl Fn() -> bool,
 ) -> Result<PathBuf, String> {
     let file_name = material_filename(name)?;
     let stem = file_name
         .strip_suffix(MATERIAL_EXTENSION)
         .expect("material extension");
-    let material = rot_scene::OpaqueMaterial {
-        name: Some(stem.to_owned()),
-        response: rot_scene::MaterialResponse::dielectric(),
-        ..Default::default()
-    };
-    let bytes = rot_scene::MaterialSource::new(material)
-        .and_then(|source| source.write_json())
-        .map_err(|error| error.to_string())?;
+    let bytes = match instance_of {
+        // A new instance overrides nothing yet.
+        Some(parent) => rot_scene::MaterialInstance::new(
+            Some(stem.to_owned()),
+            parent,
+            rot_scene::MaterialOverrides::default(),
+        )
+        .and_then(|instance| instance.write_json()),
+        None => rot_scene::MaterialSource::new(rot_scene::OpaqueMaterial {
+            name: Some(stem.to_owned()),
+            response: rot_scene::MaterialResponse::dielectric(),
+            ..Default::default()
+        })
+        .and_then(|source| source.write_json()),
+    }
+    .map_err(|error| error.to_string())?;
     create_project_text_asset(store, root, folder, &file_name, &bytes, active)
 }
 

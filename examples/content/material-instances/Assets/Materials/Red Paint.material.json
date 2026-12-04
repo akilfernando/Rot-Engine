@@ -1,0 +1,15 @@
+{
+  "format": "rot-material",
+  "format_version": 1,
+  "material": {
+    "name": "Red Paint",
+    "parent": "material-painted-metal",
+    "overrides": {
+      "tint": [
+        0.75,
+        0.08,
+        0.06
+      ]
+    }
+  }
+}

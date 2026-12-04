@@ -9,8 +9,8 @@ const TOOLS: &[(&str, &str, &[&str])] = &[
     ),
     (
         "scene_material_set",
-        "Create or replace an opaque PBR material. Edits share across users; assign_object_id assigns to one object (component_id disambiguates). Imported maps require ready assets. For a named Camera output, set base_color_render_texture and pass null for base_color_texture. Textured meshes need complete UVs.",
-        &["material_id", "material"],
+        "Create or replace an opaque PBR material. Edits share across users; assign_object_id assigns to one object (component_id disambiguates). Imported maps require ready assets. For a named Camera output, set base_color_render_texture and pass null for base_color_texture. Textured meshes need complete UVs. Pass material, or overrides for a material instance file (material_inspect shows instance.parent): parent plus overrides creates a new instance file beside that parent material file.",
+        &["material_id"],
     ),
     (
         "scene_material_assign",
@@ -43,7 +43,13 @@ fn fields(name: &str) -> Option<Vec<&'static str>> {
 fn optional(name: &str) -> &'static [&'static str] {
     match name {
         "material_inspect" => &["offset", "limit", "graph_material_id"],
-        "scene_material_set" => &["assign_object_id", "component_id"],
+        "scene_material_set" => &[
+            "material",
+            "overrides",
+            "parent",
+            "assign_object_id",
+            "component_id",
+        ],
         "scene_material_assign" => &["component_id"],
         "scene_material_copy" => &["name", "assign_object_id", "component_id"],
         _ => &[],
@@ -203,8 +209,100 @@ fn shape(tool: &str, field: &str) -> Value {
             vec!["tint", "base_color_texture", "filter", "address"],
         ),
         "material_id" => id_schema(tool == "scene_material_assign"),
+        "parent" => {
+            let mut shape = id_schema(false);
+            shape["description"] = json!("Create material_id as a material instance of this material file's asset ID. Requires overrides; assign it afterwards with scene_material_assign.");
+            shape
+        }
+        "overrides" => overrides_schema(),
         _ => id_schema(false),
     }
+}
+
+/// The fields a material instance changes; the rest come from its parent.
+const OVERRIDE_FIELDS: &[&str] = &[
+    "name",
+    "tint",
+    "opacity",
+    "emission_color",
+    "emission_intensity",
+    "metallic",
+    "roughness",
+    "normal_scale",
+    "occlusion_strength",
+    "uv_tiling",
+    "uv_offset",
+    "base_color_texture",
+    "roughness_texture",
+    "metallic_texture",
+    "normal_texture",
+    "emissive_texture",
+    "occlusion_texture",
+    "shader_parameters",
+];
+
+fn overrides_schema() -> Value {
+    let nullable = |shape: Value| {
+        let mut shape = shape;
+        let kind = shape["type"].clone();
+        shape["type"] = json!([kind, "null"]);
+        shape
+    };
+    let rgb = json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":0,"maximum":1}});
+    let pair = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}});
+    let unit = json!({"type":"number","minimum":0,"maximum":1});
+    let mut schema = super::object_schema(
+        json!({
+            "name":name_schema(),
+            "tint":nullable(rgb.clone()),
+            "opacity":nullable(unit.clone()),
+            "emission_color":nullable(rgb),
+            "emission_intensity":nullable(json!({"type":"number","minimum":0,"maximum":1000})),
+            "metallic":nullable(unit.clone()),
+            "roughness":nullable(json!({"type":"number","minimum":0.08,"maximum":1,"description":"Applies when the parent's response is dielectric."})),
+            "normal_scale":nullable(json!({"type":"number","minimum":0,"maximum":2})),
+            "occlusion_strength":nullable(unit),
+            "uv_tiling":nullable(pair.clone()),
+            "uv_offset":nullable(pair),
+            "base_color_texture":id_schema(true),
+            "roughness_texture":id_schema(true),
+            "metallic_texture":id_schema(true),
+            "normal_texture":id_schema(true),
+            "emissive_texture":id_schema(true),
+            "occlusion_texture":id_schema(true),
+            "shader_parameters":{"type":"object","maxProperties":64,"additionalProperties":{"oneOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"number"}},{"type":"null"}]},"description":"Override the parent's value of these shader parameters; null reverts one."}
+        }),
+        vec![],
+    );
+    schema["description"] = json!("A material instance's overrides. A field given here overrides the parent's value and null reverts it to the parent's; omitted fields keep their state. name is the instance's own name. The shader, graph, alpha mode, shader_textures and terrain_layers always come from the parent.");
+    schema
+}
+
+fn valid_overrides(value: &Value) -> bool {
+    let finite = |value: &Value| value.as_f64().is_some_and(f64::is_finite);
+    value.as_object().is_some_and(|overrides| {
+        overrides.iter().all(|(key, value)| {
+            OVERRIDE_FIELDS.contains(&key.as_str())
+                && match key.as_str() {
+                    "name" => valid_name(value),
+                    _ if value.is_null() => true,
+                    "tint" | "emission_color" => valid_rgb(value),
+                    "uv_tiling" | "uv_offset" => valid_uv_pair(value),
+                    "shader_parameters" => value.as_object().is_some_and(|values| {
+                        values.len() <= 64
+                            && values.values().all(|value| {
+                                value.is_null()
+                                    || finite(value)
+                                    || value.as_array().is_some_and(|lanes| {
+                                        (1..=4).contains(&lanes.len()) && lanes.iter().all(finite)
+                                    })
+                            })
+                    }),
+                    key if key.ends_with("_texture") => valid_id(value),
+                    _ => finite(value),
+                }
+        })
+    })
 }
 
 pub fn list() -> Vec<Value> {
@@ -453,6 +551,10 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
     };
     (name != "scene_material_copy"
         || args.contains_key("assign_object_id") == args.contains_key("component_id"))
+        && (name != "scene_material_set"
+            || (args.contains_key("material") != args.contains_key("overrides")
+                && (args.contains_key("overrides") || !args.contains_key("parent"))
+                && !(args.contains_key("overrides") && args.contains_key("assign_object_id"))))
         && super::exact_keys(args, &required, optional(name))
         && args.iter().all(|(field, value)| match field.as_str() {
             "expected_revision" | "expected_asset_revision" | "offset" => {
@@ -469,6 +571,7 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
                 .as_str()
                 .is_some_and(|token| !token.is_empty() && token.len() <= 256),
             "material" => valid_material(value),
+            "overrides" => valid_overrides(value),
             "material_id" if name == "scene_material_assign" && value.is_null() => true,
             "name" => valid_name(value),
             _ => valid_id(value),

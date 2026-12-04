@@ -1024,26 +1024,36 @@ impl ComponentSession {
     }
 
     /// Replace a project material file and its scene reference in one Undo step.
+    /// `dependents` are the resolved copies of the material instances that
+    /// inherit from it; the scene's copies of them change in the same step.
     pub fn set_project_material(
         &mut self,
         expected: u64,
         material: OpaqueMaterial,
+        dependents: BTreeMap<String, OpaqueMaterial>,
         edit: ProjectMaterialEdit,
         publish: impl FnOnce() -> Result<(), SceneError>,
     ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
         material.validate()?;
-        let change = self
-            .scene
-            .materials
-            .get(&edit.asset)
-            .filter(|current| **current != material)
-            .map(|_| SceneChange::Material {
-                id: edit.asset.clone(),
-                value: Some(material),
-            });
+        for value in dependents.values() {
+            value.validate()?;
+        }
+        let changes = std::iter::once((edit.asset.clone(), material))
+            .chain(dependents)
+            .filter(|(id, value)| {
+                self.scene
+                    .materials
+                    .get(id)
+                    .is_some_and(|current| current != value)
+            })
+            .map(|(id, value)| SceneChange::Material {
+                id,
+                value: Some(value),
+            })
+            .collect::<Vec<_>>();
         self.commit_with_project(
-            change,
+            changes,
             None,
             no_prefab_publisher,
             Some(ProjectFileEdit::Material(edit)),
@@ -3730,5 +3740,60 @@ mod tests {
         assert!(session.is_dirty());
         assert_eq!(session.undo(1).unwrap(), 2);
         assert_eq!(session.scene().materials["material-steel"], initial);
+    }
+
+    #[test]
+    fn a_parent_material_edit_refreshes_its_instances_in_one_undo_step() {
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let parent = OpaqueMaterial {
+            name: Some("Metal".into()),
+            metallic: 0.5,
+            ..OpaqueMaterial::default()
+        };
+        let red = OpaqueMaterial {
+            name: Some("Red".into()),
+            tint: [0.8, 0.1, 0.1],
+            ..parent.clone()
+        };
+        scene.materials.insert("metal".into(), parent.clone());
+        scene.materials.insert("red".into(), red.clone());
+        let mut session = ComponentSession::new(scene).unwrap();
+        let edit = ProjectMaterialEdit {
+            asset: "metal".into(),
+            path: "Assets/Metal.material.json".into(),
+            before: Arc::from(&b"before"[..]),
+            after: Arc::from(&b"after"[..]),
+        };
+        let shiny = OpaqueMaterial {
+            metallic: 0.9,
+            ..parent.clone()
+        };
+        let shiny_red = OpaqueMaterial {
+            metallic: 0.9,
+            ..red.clone()
+        };
+        // A dependent not in the scene is ignored.
+        let dependents = BTreeMap::from([
+            ("red".to_owned(), shiny_red.clone()),
+            ("blue".to_owned(), shiny.clone()),
+        ]);
+        let next = session
+            .set_project_material(0, shiny.clone(), dependents, edit, || Ok(()))
+            .unwrap();
+        assert_eq!(next, 1);
+        assert_eq!(session.scene().materials["metal"], shiny);
+        assert_eq!(session.scene().materials["red"], shiny_red);
+        assert!(!session.scene().materials.contains_key("blue"));
+        let mut published = 0;
+        session
+            .move_history_with_project(1, true, no_prefab_publisher, |_| {
+                published += 1;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(published, 1, "one step restores the file");
+        assert_eq!(session.scene().materials["metal"], parent);
+        assert_eq!(session.scene().materials["red"], red);
+        assert!(session.undo(2).is_err(), "nothing else to undo");
     }
 }
