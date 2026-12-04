@@ -140,13 +140,13 @@ Cameras,not verified,Follow camera look was not turned by input in a built game 
 "Terrain, foliage, water",left out,"Resizing or resampling a terrain, and terrain settings in the Inspector",P5B-103,package,open
 Prefabs,left out,Prefab variants,P5B-104,package,open
 Prefabs,left out,"Apply from inside Prefab Mode, and scene overrides on an inner prefab beyond an ordinary part's",P5B-104,package,open
-Prefabs,flaw,A prefab two levels up that becomes too deep after an inner edit is not caught at save; it surfaces later as a refresh error,P5B-104,small,open
+Prefabs,flaw,A prefab two levels up that becomes too deep after an inner edit is not caught at save; it surfaces later as a refresh error,P5B-104,small,done
 Prefabs,flaw,A build with a missing inner prefab goes ahead with the saved objects and only a Console warning,P5B-104,small,done
 Prefabs,flaw,The nested-prefabs sample is rough: the awning floats above the counter and the second lantern sits at the stall origin,P5B-104,small,open
 Prefabs,not verified,Nested prefabs with a real AI client (a built game was seen in P5B-121),P5B-104,small,open
 Prefabs,left out,A Hierarchy icon for prefab instances,,small,open
 Materials,left out,"Decals: normal-map and roughness decals, decals on blended surfaces, receiving layers, Legacy SDR",P5B-105,package,open
-Materials,flaw,"Clicking inside a decal's box in the Scene view selects the decal, not the surface under it",P5B-105,small,open
+Materials,flaw,"Clicking inside a decal's box in the Scene view selects the decal, not the surface under it",P5B-105,small,done
 Materials,not verified,Decal cost: every scene pipeline's fragment stage now reads the instance buffer and each decal pixel does 8 depth reads; the render benchmark was not run,P5B-105,small,open
 Materials,not verified,The decal probe catches large wrong-mip jumps only; no real AI client was run,P5B-105,small,open
 Animation,left out,"Root motion: vertical travel, a script callback for the change, layers, networked root motion",P5B-106,package,open
@@ -163,7 +163,7 @@ Materials,flaw,The plain material editor's colour button may drift a colour by a
 Materials,flaw,MCP cannot override a map to no texture on an instance (null means revert); creating an instance file is not an Undo step,P5B-110,small,open
 Materials,not verified,Assets > Create > Material Instance and Open Parent were not driven in the real editor; only tests cover them,P5B-110,small,done
 Materials,left out,"Material instances created or changed from Lua at runtime; overriding alpha mode, shading or the shader on an instance",P5B-110,package,open
-Materials,flaw,"An instance whose parent is missing or broken disappears from the material list with a file issue, instead of staying visible as broken",P5B-110,small,open
+Materials,flaw,"An instance whose parent is missing or broken disappears from the material list with a file issue, instead of staying visible as broken",P5B-110,small,done
 Post-processing,flaw,"Depth of field and auto exposure also apply to the editor Scene view, grid included, which makes editing awkward",P5B-107,small,done
 Post-processing,flaw,Auto exposure stops repainting when it believes it has settled; a change it does not detect (a material edit alone) leaves it stale,P5B-107,small,done
 Post-processing,not verified,Cost of depth of field and auto exposure on a quiet machine; orthographic cameras; save and reopen through the editor,P5B-107,small,open
@@ -208,11 +208,11 @@ Scenes and game flow,flaw,A course's next scene is a text field on a script; not
 Build and platforms,flaw,A build that leaves out a scene the game loads succeeds with no warning and fails in the player,dry run 2026-12-04,small,done
 Build and platforms,flaw,The built player refuses --play-check for component scenes with a message a creator cannot act on,dry run 2026-12-04,package,open
 Build and platforms,flaw,"The Build dialog's default destination is inside the project, and its result card reads Fruited",dry run 2026-12-04,small,open
-Build and platforms,flaw,A headless replay with one frame after the goal exits 2 with no report; --hud-activations cannot press canvas buttons,dry run 2026-12-04,small,open
+Build and platforms,flaw,--hud-activations cannot press canvas buttons in a headless replay,dry run 2026-12-04,small,open
 Game view and Play,flaw,"A Play Check goes Out of date after any scene edit, even a light or tint, and will not run until re-pinned in the editor",dry run 2026-12-04,package,open
 Game view and Play,flaw,"A failed Play Check assertion gives no position or tick, so it cannot be used to tune a jump",dry run 2026-12-04,small,done
 Game view and Play,left out,Recording a Play Check's input from Play; frames are authored one by one or as JSON,dry run 2026-12-04,package,open
-Game view and Play,flaw,A Play Check's Object ID is free text with no picker; the first Run after Save Check showed the old result,dry run 2026-12-04,small,open
+Game view and Play,flaw,A Play Check's Object ID is free text with no picker,dry run 2026-12-04,small,open
 AI workflow,left out,"MCP cannot create or open a scene, re-pin a Play Check or switch the editor to the Scene tab for viewport_frame",dry run 2026-12-04,package,open
 AI workflow,flaw,"Several MCP refusals do not name the missing argument (scene_prefab place and close, component replace and remove, scene_material_set)",dry run 2026-12-04,small,done
 AI workflow,flaw,tools/list advertises property_name for set_script_number but the editor takes name,dry run 2026-12-04,small,done
@@ -270,10 +270,14 @@ AI workflow,not verified,"The new skin listing, already-imported reply, Play ord
 Assets and import,not verified,FBX curved keys: tangent slopes are read as value per second with no real file behind it (Blender writes linear keys); frame-rate modes other than 30 fps are also unverified,P5B-123,user,open
 Assets and import,flaw,In an FBX clip a step key inside a linear track becomes a 1 ms ramp with no warning; extrapolation is ignored and curves hold their end values,P5B-123,small,open
 Assets and import,left out,"FBX animation layers beyond the first, animated material values, visibility, lights and cameras are skipped with a warning; inherited-scale types 0 and 2 under animated scale are refused",P5B-123,package,open
-Assets and import,flaw,"Two error texts state old limits: glb.rs says 'at most 8 animation clips' (limit 256) and Clip::decode says '1..96 tracks, at most 8192 keys' (768 and 65,536)",P5B-123,small,open
+Assets and import,flaw,"Two error texts state old limits: glb.rs says 'at most 8 animation clips' (limit 256) and Clip::decode says '1..96 tracks, at most 8192 keys' (768 and 65,536)",P5B-123,small,done
 AI workflow,flaw,scene_animation_set is not among the advertised tools; an MCP client reaches it only through rot_tools describe and call,P5B-123,small,open
 Game UI,flaw,"A stick or trigger held before an Input Field takes focus, and not moved since, keeps its value in gameplay while typing",P5B-126,small,open
 Game UI,left out,"Pad in an Input Field: South submits, no pad cancel, left and right stay in the field. The helper chose these; the user has not",P5B-126,user,open
 Cameras,not verified,"Mouse look as a distance is tested in the built player only; the editor Play path carries it untested, and supplied input (MCP, Play Checks) still reads a mouse value as a rate",P5B-126,small,open
 Localization,flaw,A language added only by host.locale.add is not kept across Reset when there is no save store,P5B-126,small,open
 Game UI,flaw,Shrinking a list under its scroll position sends ui_scrolled once; scripts that treat it as a player action will react,P5B-126,small,open
+Game view and Play,not verified,The first Run after Save Check showing the old result (dry run 2026-12-04) did not reproduce in P5B-127 through the host or the drawn dialog; a test pins it,P5B-127,small,open
+Prefabs,flaw,"The refused inner-prefab save reads 'invalid scene: Not saved: <outer> would break…': a noise prefix, and it does not say the open prefab's edit caused it",P5B-127,small,open
+Materials,flaw,Decal picking: a decal over empty space cannot be clicked; transparent texels inside its box still select it; of two overlapping decals the first wins; MCP pick is unchanged,P5B-127,small,open
+Materials,flaw,"After a broken material instance is repaired, the status bar's 'Some asset imports need attention' stays until the next asset refresh",P5B-127,small,open
