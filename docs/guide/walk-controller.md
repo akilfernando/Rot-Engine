@@ -51,7 +51,7 @@ tuning the authored speed or framing. Save the scene to keep them.
 
 ## Assemble or tune through MCP
 
-Open the project and **Game**, then approve the client. Discover additional
+Open the project and **Game**, then approve the client. Call the advertised scene and runtime tools directly. Discover additional
 commands with `rot_tools` and inspect `topic:components` for component shapes.
 
 1. Find Cube, Ground and Gameplay Camera with `scene_inspect`. Call
@@ -64,7 +64,10 @@ commands with `rot_tools` and inspect `topic:components` for component shapes.
 2. Use `behavior_action_set` for the two `axis1d` actions above. Use
    `scene_create` and transforms for the route cubes. With
    `scene_components_edit`, add the Box Colliders, Character Controller,
-   and a Script with `source_kind: "asset"`. Its binding uses Cube's
+   and a Script with `source_kind: "asset"`. For the stock cube meshes,
+   a Box Collider with zero offset and local half extents `[0.5,0.5,0.5]`
+   follows the object's Scale. For other meshes, add the collider first,
+   then use `fit_box_to_mesh` in a separate call. The Script binding uses Cube's
    `object_id`, the receipt's `asset_id` as `source_id`, `enabled: true`
    and `properties: {}`. Carry the current asset revision when attaching.
    Undo of the scene attachment keeps the Lua file in Assets.
@@ -73,11 +76,14 @@ commands with `rot_tools` and inspect `topic:components` for component shapes.
    schema and `topic:camera_framing` for the view fields. Preserve the
    camera's identity, priority and output.
 4. Reset and Play the assembled scene with the runtime tools. For a
-   repeatable check, Pause and call `behavior_runtime_step` with the
-   inspected run, committed tick, input map and input epoch guards. An
-   `axis1d` value of `-1` on `move_z` walks forward. At 60 Hz and speed 3,
-   one clear straight tick travels about 0.05 units once the player has settled. Read the committed
-   Cube transform and take a Game screenshot once the view updates.
+   repeatable check, Pause and read `behavior_runtime_inspect`. For
+   `behavior_runtime_step`, pass `run_id` and `tick` as `expected_run_id`
+   and `expected_tick`. Pass `input.map_identity` and `input.epoch` as
+   `expected_map_identity` and `expected_input_epoch`. Use
+   `{"move_z":{"type":"axis1d","value":-1}}` as `input_frame` to walk forward.
+   Inspect the completed step for the next guards and committed Cube
+   transform. At 60 Hz and speed 3, each clear straight tick travels about
+   0.05 units once the player has settled. Capture Game once the view updates.
 5. Change only `speed` through `scene_components_edit` using
    `set_script_number`. After a stale-revision refusal, reread and keep
    any new camera framing. Reset and repeat the same input to compare

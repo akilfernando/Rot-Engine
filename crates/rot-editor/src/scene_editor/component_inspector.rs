@@ -3633,7 +3633,7 @@ mod tests {
         let mut picker = ComponentPicker::default();
         let mut frame = |events| {
             let mut added = None;
-            let output = ctx.run_ui(
+            let mut output = ctx.run_ui(
                 egui::RawInput {
                     focused: true,
                     screen_rect: Some(egui::Rect::from_min_size(
@@ -3647,6 +3647,7 @@ mod tests {
                     added = picker.show(ui, &owner, Some(&assets)).or(added.take());
                 },
             );
+            output.textures_delta.clear();
             (added, output.shapes)
         };
         let find = |shapes: &[egui::epaint::ClippedShape], label: &str| {
