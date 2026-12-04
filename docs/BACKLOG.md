@@ -71,7 +71,7 @@ All former Codex lanes are open to Claude.
 | --- | --- | --- |
 | [P5B-115](briefs/P5B-115.md) | Vehicles: a drivable car with suspension, steering and brakes | in progress — Opus helper, 2026-12-04 |
 | [P5B-117](briefs/P5B-117.md) | Own FBX reader, step 1: static models from binary FBX | in progress — Opus helper, 2026-12-04 |
-| [P5B-MCP-BEHAVIOR](briefs/P5B-MCP-BEHAVIOR.md) | Create the first input-driven behavior in Basic 3D using only MCP | open |
+| [P5B-MCP-BEHAVIOR](briefs/P5B-MCP-BEHAVIOR.md) | Create the first input-driven behavior in Basic 3D using only MCP | in progress — Claude, Opus helper, 2026-12-04 |
 
 - **Phase 6 — High end and reach.**
 
