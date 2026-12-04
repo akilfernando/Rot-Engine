@@ -720,3 +720,121 @@ impl Lens {
         LensFrame { repaint, rebind }
     }
 }
+
+#[cfg(test)]
+mod gpu_probe {
+    use crate::{
+        allocate_viewport, particle_probe::Harness, render_viewport_draw_frame, FrameReceipt,
+        NavigationOptions, ViewKey,
+    };
+    use eframe::egui;
+    use rot_scene::component_scene::{TransformCameraPose, TransformProjection};
+    use rot_scene::{
+        AutoExposureSettings, DepthOfFieldSettings, DisplayProfile, PostProcess, Scene,
+        SceneDrawFrame,
+    };
+    use std::collections::BTreeMap;
+
+    /// An editor's Scene view draws without depth of field or auto exposure,
+    /// grid included; the Game view beside it keeps both.
+    #[test]
+    #[ignore = "requires a Vulkan adapter for viewport readback"]
+    fn scene_view_lens_effects_gpu_probe() {
+        let harness = Harness::new([256, 96], 1);
+        let render = |lens: bool| {
+            let mut scene = Scene::demo();
+            scene.display = DisplayProfile::surface_hdr();
+            scene.post_process = Some(PostProcess {
+                depth_of_field: DepthOfFieldSettings {
+                    enabled: lens,
+                    focus_distance: 0.5,
+                    focus_range: 0.1,
+                    blur: 1.0,
+                },
+                auto_exposure: AutoExposureSettings {
+                    enabled: lens,
+                    min_stops: -4.0,
+                    max_stops: 4.0,
+                    speed: 2.0,
+                },
+                ..Default::default()
+            });
+            let frame = SceneDrawFrame::new(scene, None);
+            let mut receipts = [FrameReceipt::default(), FrameReceipt::default()];
+            let pixels = harness.composite(true, |ui| {
+                egui::CentralPanel::no_frame().show(ui, |ui| {
+                    for (index, view_key) in [ViewKey::Scene, ViewKey::Game].into_iter().enumerate()
+                    {
+                        let scene_view = view_key == ViewKey::Scene;
+                        let mut navigation = NavigationOptions {
+                            view_key,
+                            show_controls: false,
+                            show_editor_grid: scene_view,
+                            lens_effects: !scene_view,
+                            player_view: !scene_view,
+                            ..Default::default()
+                        };
+                        let bounds = egui::Rect::from_min_size(
+                            egui::pos2((index * 128) as f32, 0.),
+                            egui::vec2(128., 96.),
+                        );
+                        let mut view =
+                            ui.new_child(egui::UiBuilder::new().id_salt(index).max_rect(bounds));
+                        view.set_clip_rect(bounds);
+                        let mut surface =
+                            allocate_viewport(&mut view, frame.scene(), &[], &mut navigation);
+                        if !scene_view {
+                            surface.set_transform_camera(Some(TransformCameraPose {
+                                eye: [0., 0.5, 6.],
+                                forward: [0., 0., -1.],
+                                up: [0., 1., 0.],
+                                projection: TransformProjection::Perspective {
+                                    vertical_fov_degrees: 45.,
+                                },
+                                aspect_ratio: None,
+                                clip: None,
+                            }));
+                        }
+                        receipts[index] = render_viewport_draw_frame(
+                            &mut view,
+                            &frame,
+                            &[],
+                            &BTreeMap::new(),
+                            &BTreeMap::new(),
+                            &mut navigation,
+                            surface,
+                        )
+                        .receipt;
+                    }
+                });
+            });
+            assert!(receipts.iter().all(FrameReceipt::is_fresh_painted));
+            pixels
+        };
+        let off = render(false);
+        let on = render(true);
+        let half = |image: &[u8], game: bool| -> Vec<u8> {
+            image
+                .as_chunks::<1024>()
+                .0
+                .iter()
+                .flat_map(|row| if game { &row[512..] } else { &row[..512] })
+                .copied()
+                .collect()
+        };
+        assert!(
+            half(&off, false).iter().any(|&v| v > 0),
+            "the Scene view drew something"
+        );
+        assert!(
+            half(&off, false) == half(&on, false),
+            "the Scene view ignores depth of field and auto exposure"
+        );
+        let changed = half(&off, true)
+            .iter()
+            .zip(half(&on, true))
+            .filter(|(a, b)| **a != *b)
+            .count();
+        assert!(changed > 100, "the Game view keeps both: {changed} bytes");
+    }
+}

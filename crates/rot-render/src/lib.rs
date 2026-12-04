@@ -1151,6 +1151,9 @@ pub struct NavigationOptions {
     pub shading_mode: ShadingMode,
     /// Optional display effect for this caller’s lit view.
     pub screen_color: Option<PreparedScreenColor>,
+    /// Depth of Field and Auto Exposure. An editor's Scene view turns them
+    /// off, as Unity's does, so the creator edits a sharp, steady image.
+    pub lens_effects: bool,
     /// Seconds for material shaders in this view, in place of the frame's
     /// Play clock. An editor sets it to animate materials while editing.
     pub shader_time: Option<f32>,
@@ -1195,6 +1198,7 @@ impl Default for NavigationOptions {
             overlay_origin: None,
             shading_mode: ShadingMode::Lit,
             screen_color: None,
+            lens_effects: true,
             shader_time: None,
             show_stats: false,
             collider_overlay_available: false,
@@ -3121,7 +3125,13 @@ fn render_draw_scene(
             sky_image: resolve_sky_image(scene, textures),
             reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
             fog: scene.fog,
-            post_process: scene.post_process,
+            post_process: scene.post_process.map(|mut post| {
+                if !navigation.lens_effects {
+                    post.depth_of_field.enabled = false;
+                    post.auto_exposure.enabled = false;
+                }
+                post
+            }),
             shading_mode: navigation.shading_mode,
             screen_color: navigation.screen_color.clone(),
             lighting,
