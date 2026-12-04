@@ -203,6 +203,12 @@ external adapter lost its old document connection and required fresh
 approval. Cancel preserved unsaved work, and a target changed after
 review was refused. [Saved scene handoff](https://github.com/akilfernando/Rot-Engine/pull/106)
 
+A fresh docked turn proposed a third room in Two Rooms. The creator
+renamed it Landing in New Scene and confirmed creation. The editor kept
+the existing rooms and their shared assets, and Landing inherited the
+movement actions. A new approved turn read the saved room in the same
+editor. [New scene handoff](https://github.com/akilfernando/Rot-Engine/pull/107)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the

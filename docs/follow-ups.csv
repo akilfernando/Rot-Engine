@@ -296,3 +296,4 @@ Shaders,flaw,"In a shadow pass view_direction points at the light, so a Mask cut
 Shaders,flaw,"A Mask material's shader cutout compiles on a worker; until it is ready, or if it fails, the old texture cutout casts the shadow with only a logged warning",P5B-130,small,open
 Shaders,not verified,Material shaders with a real AI client and typed by hand in the source field; the rim and dissolve samples were seen in a driven window and a headless built game only,P5B-130,user,open
 AI workflow,flaw,An external app twice needed a retry after invalid_arguments on a guarded camera component edit,P5B-AI-EXTERNAL-HANDOFF,small,open
+AI workflow,flaw,Viewport says an edit finished when an app only submits a new scene proposal for review,P5B-AI-SCENE-CREATE,small,open
