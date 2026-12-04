@@ -1145,7 +1145,7 @@ mod tests {
             ..UiLayout::default()
         };
         let text = shown(&mut layout);
-        assert!(text.contains("set Right Padding to 6 or more"), "{text}");
+        assert!(text.contains("set Padding Right to 6 or more"), "{text}");
         layout.padding[2] = 6.0;
         let text = shown(&mut layout);
         assert!(!text.contains("Padding to 6"), "{text}");
@@ -1153,7 +1153,7 @@ mod tests {
         layout.direction = UiLayoutDirection::Horizontal;
         layout.padding[3] = 5.0;
         let text = shown(&mut layout);
-        assert!(text.contains("set Bottom Padding to 6 or more"), "{text}");
+        assert!(text.contains("set Padding Bottom to 6 or more"), "{text}");
         // Without Scroll there is no bar.
         layout.scroll = false;
         let text = shown(&mut layout);

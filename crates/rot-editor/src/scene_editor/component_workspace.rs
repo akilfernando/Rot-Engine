@@ -670,7 +670,7 @@ pub(super) struct ComponentWorkspace {
     focus_game_requested: bool,
     game_view: component_game::GameView,
     about_requested: bool,
-    url_request: Option<&'static str>,
+    url_request: Option<String>,
     pub(super) recovery_requested: bool,
     #[cfg(any(unix, windows))]
     capture: capture::ComponentCapture,
@@ -2900,6 +2900,12 @@ impl ComponentWorkspace {
             .iter()
             .filter(|object| self.selection.contains(&object.id))
             .filter_map(|object| menu.index(object).map(|index| (object, index)));
+        if menu.action == component_menu::Action::OpenHelp {
+            self.url_request = objects.into_iter().next().map(|(object, index)| {
+                crate::scene_editor::component_help::url(&object.components[index].kind)
+            });
+            return;
+        }
         if menu.action == component_menu::Action::Copy {
             self.workspace.component_clipboard = objects
                 .into_iter()
@@ -3544,7 +3550,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Documentation => {
-                self.url_request = Some(component_commands::DOCUMENTATION_URL);
+                self.url_request = Some(component_commands::DOCUMENTATION_URL.into());
                 return Handled::Done;
             }
             Action::About => {
@@ -5086,7 +5092,7 @@ impl ComponentWorkspace {
         }
         crate::branding::show_about(&ctx);
         if let Some(url) = self.url_request.take() {
-            if crate::platform::shell::open_url(url).is_err() {
+            if crate::platform::shell::open_url(&url).is_err() {
                 self.error = Some(Text::DocumentationOpenFailed.plain().into());
             }
         }

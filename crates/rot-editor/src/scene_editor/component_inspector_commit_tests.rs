@@ -2585,3 +2585,6 @@ fn a_typed_inspector_name_survives_the_window_losing_focus() {
     rig.frame(vec![]);
     assert_eq!(rig.editor.session.scene().objects[0].name, "Renamed Left");
 }
+
+#[path = "component_reference_render_tests.rs"]
+mod component_reference_render;

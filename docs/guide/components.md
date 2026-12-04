@@ -1,0 +1,483 @@
+# Component reference
+
+<!-- Generated from crates/rot-scene/src/component_catalog.rs and the Inspector's labels. Do not edit by hand. Regenerate with: ROT_BLESS=1 cargo test -p rot-editor component_reference -->
+
+Every component you can add in the **Inspector**, in alphabetical order of its heading. **Open Help** in a component header's menu opens its entry here.
+
+The first column is the label the Inspector shows; a field with several rows or choices lists them all. The second is the field's name in a `.scene.json` file and in the `topic:components` reference an AI app reads through `rot_tools`. Every component also has `id` and `type`, which the Inspector does not show, and `enabled`, the check box in its header. Range is the catalog's own note.
+
+## AI Controller
+
+Walks a Nav Agent between tagged places and switches what it does by rules, with no script. Inspector header: **AI Controller**. Catalog type: `ai_controller`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Entry State | `entry` | ID | ID of the initial state. | `"idle"` |
+| Add State, Name, Action, Target Tag, Transitions, Add Transition, Next State, Condition, Seconds, Distance | `states` | array | 1..256 states {id,name,action,transitions}. Actions {type:wait} or {type:move_to,tag}. Up to 1024 ordered transitions {target,condition}. Conditions {type:arrived}, {type:unreachable}, {type:after,seconds}, {type:target_within,tag,distance} or {type:target_outside,tag,distance}. Time and distance must be finite and nonnegative. Requires a Nav Agent on the same object. | `[{"action":{"type":"wait"},"id":"idle","name":"Idle"}]` |
+
+## Animator
+
+Plays the clips of a placed model, with an optional state machine, layers and root motion. Inspector header: **Animator**. Catalog type: `animator`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Clip, Loop (when the clip is in Assets; the bone targets are not shown) | `binding` | object | {clip:clip asset ID, looping:boolean, targets:{source node path:descendant object ID}}; 1..1024 targets, driven by one animator | Required |
+| Start Playback, Button | `start_playback` | object | {type:on_play} or {type:on_button_press, action_id:button action ID} | `{"type":"on_play"}` |
+| Playback Speed | `playback_speed` | number | Positive and finite | `1` |
+| State Machine, Entry State, Parameters, Layers, States, Transitions (when a state machine is added with Add State Machine) | `state_machine` | object or null | {entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?}], parameters?:{name:{type:bool\|float\|int\|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order | None |
+| Apply Root Motion, Root Bone, Moves | `root_motion` | object or null | {node:binding node key of the root bone, target?:object ID}. The root bone's ground travel (X, Z and turn about Y) in the base clips moves target instead of the bone: the Animator's object by default, or one of its parents. Through its Character Controller when target has one, so walls stop it. Height stays on the bone. Lua animator.root_motion switches it in Play | None |
+
+## Audio Listener
+
+Hears the scene's spatial sound from this object instead of from the active Game camera. Inspector header: **Audio Listener**. Catalog type: `audio_listener`.
+
+It has no settings.
+
+## Audio Source
+
+Plays a sound asset from this object, in 2D or positioned in the scene. Inspector header: **Audio Source**. Catalog type: `audio_source`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Audio Clip | `clip` | ID or null | Ready sound asset ID. Use expected_asset_revision to assign. | None |
+| Bus | `bus` | ID | Stable project audio bus ID. Missing buses route to Master. | `"sfx"` |
+| Volume | `volume` | number | 0..1 | `1` |
+| Pitch | `pitch` | number | 0.1..3 | `1` |
+| Loop | `looping` | boolean | Repeat the clip. | `false` |
+| Play On Start | `play_on_start` | boolean | Play when the source becomes active. | `true` |
+| Spatial Blend | `spatial_blend` | number | 0 for 2D, 1 for fully spatial. | `0` |
+| Min Distance | `min_distance` | number | 0.001..1000000 scene units, full gain within this distance. | `1` |
+| Max Distance | `max_distance` | number | At least min_distance. Fully spatial sound is silent beyond this distance. | `50` |
+| Rolloff, Logarithmic, Linear | `rolloff` | enum | logarithmic or linear | `"logarithmic"` |
+
+## Button
+
+Makes a Game UI element a button that a player clicks or activates with the keyboard or a gamepad. Inspector header: **Button**. Catalog type: `ui_button`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Interactable | `interactable` | boolean | Requires a Rect Transform on the same object under a Canvas. Controls pointer and focus eligibility. | `true` |
+| Normal Tint | `normal` | RGBA | Multiplies Image and Text colors on this object and descendants. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Highlighted Tint | `highlighted` | RGBA | Tint when hovered or focused. Channels 0..1. | Long; see `topic:components` |
+| Pressed Tint | `pressed` | RGBA | Tint while pressed. Channels 0..1. | Long; see `topic:components` |
+| Disabled Tint | `disabled` | RGBA | Tint when Interactable is off. Channels 0..1. | Long; see `topic:components` |
+
+## Camera
+
+Shows the scene from this object in Game, a part of it, or a render texture. Inspector header: **Camera**. Catalog type: `camera`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Priority | `priority` | integer | Signed 32-bit whole number. Highest enabled gameplay Camera priority supplies the primary Game view. Ties prefer gameplay_camera, then Hierarchy order. | `0` |
+| Output, Primary, Order, Exclude Object | `output` | object or null | {type:viewport, rect:[x,y,width,height], primary:boolean, order:integer} with normalized bottom-left coordinates; or {type:texture, name:ID, size:[width,height], format:rgba8_srgb, excluded_objects?:[object IDs]} with 1..4096 pixel dimensions. Omit for the legacy full Game view. Only primary viewports and cameras without an output enter gameplay selection. | None |
+| Camera Mode, Projection, Vertical FOV, Near Clip, Far Clip, Vertical Size, Target, Pivot Height, Arm Distance, Elevation, Probe Radius, Recovery Speed, Player Look | `view` | object | Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below. | Required |
+
+## Canvas
+
+Is the root of a Game UI drawn over the game view, scaled from a reference height. Inspector header: **Canvas**. Catalog type: `ui_canvas`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Sort Order | `sort_order` | integer | Root Canvas order, low to high. Ties use Hierarchy order. | `0` |
+| Reference Height | `reference_height` | number | 1..16384 reference pixels. Viewport height divided by reference height scales descendant offsets and fonts. | `1080` |
+
+## Character Controller
+
+Moves a character by script along the ground and up steps and slopes, stopped by colliders. Inspector header: **Character Controller**. Catalog type: `character_controller`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Radius | `radius` | number | 0.05..100; one controller per object, mutually exclusive with rigid_body | `0.4` |
+| Height | `height` | number | 0.1..200 and at least twice the radius | `1.8` |
+| Offset | `offset` | vec3 | Each axis -10000..10000 local units | `[0,0,0]` |
+| Slope Limit | `slope_limit_degrees` | number | 0..89 | `45` |
+| Step Height | `step_height` | number | 0..10 | `0.35` |
+| Skin Width | `skin_width` | number | 0.001..1 | `0.02` |
+| Snap To Ground | `snap_to_ground` | number | 0..10 | `0.2` |
+
+## Collider
+
+Gives the object a collision shape that blocks bodies or reports overlaps. Inspector header: **Collider**. Catalog type: `collider`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Role, Blocker, Sensor | `role` | enum | blocker or sensor | Required |
+| Center | `offset` | vec3 | Each axis -10000..10000 local units | Required |
+| Shape, Size, Radius, Height, Convex | `shape` | object | {type:box, half_extents:[x,y,z]}, {type:sphere, radius:r}, {type:capsule, radius:r, height:h}, or {type:mesh, convex?:boolean}. Half extents and radius 0.001..1000; capsule full Y height from twice the radius to 2000. Mesh convex defaults to false and uses the first Mesh Renderer on the same object. Dynamic bodies always use the hull. | Required |
+| Friction | `friction` | number | 0..1 | `0.5` |
+| Bounciness | `bounciness` | number | 0..1 | `0` |
+
+## Decal
+
+Projects a texture down onto the opaque surfaces inside a box. Inspector header: **Decal**. Catalog type: `decal`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Texture | `texture` | ID or null | Base Color texture asset ID projected onto the opaque surfaces inside the box; null shows nothing. The top of the texture faces the object's -Z. | None |
+| Color | `color` | RGBA | Multiplies the texture, alpha included. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Size X, Size Y, Size Z | `size` | number[3] | The box [x, y, z] in scene units, each above 0 and at most 10000, before the object's scale, centred on the object. It projects along the object's local -Y onto its XZ plane, follows uneven ground and covers anything opaque inside it. One per object, not beside a mesh_renderer, sprite_renderer or water. Shows in the Surface HDR display only; not on blended surfaces. | `[1.0,1.0,1.0]` |
+| Fade | `fade` | number | 0..1, the share of the box depth over which it fades out at the far (-Y) side, and of the turn away over which it fades on surfaces not facing +Y; 0 is a hard edge. | `0.25` |
+| Sorting Order | `sorting_order` | integer | -32768..32767, as sprite_renderer: a higher order draws over a lower one where decals overlap | `0` |
+
+## Foliage
+
+Draws many copies of one mesh painted onto a terrain. Inspector header: **Foliage**. Catalog type: `foliage`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Geometry | `geometry` | object | Same geometry as Mesh Renderer. An imported mesh must be ready in Assets. | `{"type":"cube"}` |
+| Material | `material` | ID or null | Existing scene material for the prototype. | None |
+| Placements | `placements` | array | Local [x,y,z,yaw,scale] tuples, with yaw in radians and positive uniform scale. Up to 200000 placements across a scene. Use scene_components_edit stamp_foliage on an enabled group beneath terrain and scene_components_inspect with placements_offset to page the result. Replacing a Foliage component without this field preserves the placements. | `[]` |
+
+## Image
+
+Draws a texture or a solid rectangle in a Game UI, optionally partly filled like a bar. Inspector header: **Image**. Catalog type: `ui_image`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Texture, None (Solid Color) | `texture` | ID or null | Base Color texture asset ID, or omit for a solid rectangle. | None |
+| Color | `color` | RGBA | Each channel 0..1 | `[1,1,1,1]` |
+| Fill | `fill` | number | Visible fraction in 0..1 | `1` |
+| Fill Direction, Left, Right, Up, Down | `fill_direction` | enum | left, right, up, down. Direction of growth. | `"right"` |
+
+## Input Field
+
+Lets a player type one line of text into a Game UI. Inspector header: **Input Field**. Catalog type: `ui_input_field`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Interactable | `interactable` | boolean | Requires a Rect Transform on the same object under a Canvas. The same-object Image is the background. A player types into it; Enter submits. | `true` |
+| Text | `text` | string | Text at the start of Play. One line, at most max_length characters. Scripts read and set it; on_value_changed runs when a player changes it, on_submit on Enter. | `""` |
+| Placeholder | `placeholder` | string | Shown while the field is empty. At most 256 characters. | `"Enter text"` |
+| Max Length | `max_length` | integer | Most characters a player may enter. 1..256. | `32` |
+| Font Size | `font_size` | number | Canvas units. 1..1024. | `20` |
+| Text Color | `text_color` | RGBA | Channels 0..1. | Long; see `topic:components` |
+| Placeholder Color | `placeholder_color` | RGBA | Channels 0..1. | Long; see `topic:components` |
+| Normal Tint | `normal` | RGBA | Multiplies the field and its descendants. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Highlighted Tint | `highlighted` | RGBA | Tint when hovered or focused. Channels 0..1. | Long; see `topic:components` |
+| Pressed Tint | `pressed` | RGBA | Tint while held. Channels 0..1. | Long; see `topic:components` |
+| Disabled Tint | `disabled` | RGBA | Tint when Interactable is off. Channels 0..1. | Long; see `topic:components` |
+
+## Joint
+
+Connects a Rigid Body to another body or to a point in the world. Inspector header: **Joint**. Catalog type: `joint`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Joint Type | `kind` | enum | fixed, hinge, slider, ball or spring | `"fixed"` |
+| Connected Body, World Anchor | `connected_body` | ID or null | Other body object ID, or null to anchor to the world | None |
+| Anchor | `anchor` | vec3 | Each axis -10000..10000 local units | `[0,0,0]` |
+| Connected Anchor | `connected_anchor` | vec3 | Each axis -10000..10000 local units | `[0,0,0]` |
+| Axis (when Joint Type is Hinge or Slider) | `axis` | vec3 | Finite; squared length greater than 1e-8 | `[0,1,0]` |
+| Use Limits, Min Limit, Max Limit (when Joint Type is Hinge, Slider or Ball) | `limits` | number[2] or null | Finite ordered [min,max] for a hinge (radians) or slider (units), measured on the owning object: positive is the positive way about or along the axis | None |
+| Rest Length (when Joint Type is Spring) | `rest_length` | number | 0..10000 | `1` |
+| Stiffness (when Joint Type is Spring) | `stiffness` | number | 0..1000000 | `10` |
+| Damping (when Joint Type is Spring) | `damping` | number | 0..1000000 | `1` |
+| Collide Connected | `collide_connected` | boolean | true allows the connected bodies to collide | `false` |
+| Motor, Target Velocity, Max Force (when Joint Type is Hinge or Slider) | `motor` | object or null | {target_velocity, max_force} drives a hinge (radians per second, torque) or slider (units per second, force). A positive velocity turns or moves the owning object the positive way about or along the axis. Velocity -10000..10000; max force 0..1000000000. Scripts change it with the Joint handle's set_motor_velocity. | None |
+
+## Layout Group
+
+Places its children in a column, a row or a grid, and can scroll them. Inspector header: **Layout Group**. Catalog type: `ui_layout`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Direction, Vertical, Horizontal, Grid | `direction` | enum | vertical stacks direct children from the top down; horizontal from the left; grid fills equal cells left to right, then down. | `"vertical"` |
+| Columns (when Direction is Grid) | `columns` | integer | Cells across in a grid. 1..64. | `3` |
+| Cell Width, Cell Height (when Direction is Grid) | `cell_size` | number[2] | [width, height] of each grid cell in reference units; every child takes it. Above 0, up to 10000. | `[100,100]` |
+| Spacing | `spacing` | number | Gap between children in reference units. -10000..10000. | `0` |
+| Padding Left, Padding Top, Padding Right, Padding Bottom | `padding` | number[4] | [left, top, right, bottom] inside the group's rect. 0..10000 each. | `[0,0,0,0]` |
+| Scroll | `scroll` | boolean | Clip the children to the group's padded rect and scroll them along the direction when they do not fit: by mouse wheel, or to keep the focused control in view. | `false` |
+| Child Alignment, Stretch, Start, Center, End (when Direction is not Grid) | `child_align` | enum | Across the direction: stretch fills the padded width or height; start, center and end keep each child's own size. Needs ui_rect on the same object. A child keeps its size along the direction from its own offsets; its anchors and position are ignored. Disabled children leave no gap. Not used by a grid. | `"stretch"` |
+
+## Light
+
+Lights the scene from a point, a cone or one direction, with optional shadows. Inspector header: **Point Light**, **Spot Light**, **Directional Light**. Catalog type: `light`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Color | `color` | RGB | Three numbers in 0..1 | Required |
+| Intensity | `intensity` | number | 0..16 | Required |
+| Shadows, Range, Inner Half-Angle, Outer Half-Angle, Quality | `kind` | object | {type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, quality:standard\|high for directional. | Required |
+
+## Light Probe
+
+Stores baked diffuse light for the objects inside its radius. Inspector header: **Light Probe**. Catalog type: `light_probe`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Radius | `radius` | number | Positive world-space influence radius. | `5.0` |
+| Blend Distance | `blend_distance` | number | Distance to fade inside the outer radius, from zero to radius. | `1.0` |
+| Intensity | `intensity` | number | Nonnegative linear diffuse multiplier. | `1.0` |
+| Lighting, Bake from Scene | `sh` | array | Nine baked [r,g,b] irradiance coefficients, or null until baked. Bake from Scene or scene_light_probe_bake fills it; an unbaked probe lights nothing. | None |
+
+## Mesh Renderer
+
+Draws a mesh with a material. Inspector header: **Mesh Renderer**. Catalog type: `mesh_renderer`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Geometry | `geometry` | object | {type:cube}, {type:primitive, shape:sphere\|capsule\|triangular_prism\|cylinder\|plane}, or {type:imported, asset:mesh ID} | Required |
+| Material | `material` | ID or null | Existing scene material | None |
+| Tint | `tint` | RGBA | Four numbers in 0..1 | Required |
+| Level of Detail | `lod_levels` | array | Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold. | `[]` |
+
+## Nav Agent
+
+Walks the object along a path to a destination over the walkable ground. Inspector header: **Nav Agent**. Catalog type: `nav_agent`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Speed | `speed` | number | Units per second along the path. 0..1000. | `3.5` |
+| Stopping Distance | `stopping_distance` | number | Distance from the destination at which the agent stops. 0..1000. | `0.1` |
+| Radius | `radius` | number | Clearance kept from obstacles. 0.05..100. | `0.4` |
+| Slope Limit | `max_slope_degrees` | number | Steepest walkable ground. 0..89. | `45` |
+| Avoid Other Agents | `avoidance` | boolean | Keep clear of other Nav Agents that also have it on. Scripts call set_destination on the NavAgent handle; one per object, not with a Character Controller or a Dynamic Rigid Body. | `true` |
+
+## Navigation Link
+
+Lets Nav Agents cross a gap between two points on an arc. Inspector header: **Navigation Link**. Catalog type: `nav_link`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Start | `start` | array | Local takeoff position [x,y,z]. Must bind to walkable ground for the agent's radius and slope. | `[-1.0,0.0,0.0]` |
+| End | `end` | array | Local landing position [x,y,z], horizontally separated from Start. | `[1.0,0.0,0.0]` |
+| Bidirectional | `bidirectional` | boolean | Allow travel from End back to Start. | `false` |
+| Arc Height | `arc_height` | number | Finite nonnegative height above the takeoff-to-landing line, in world units. | `0.5` |
+
+## Net Sync
+
+Sends this object's position and rotation to the other games in a network session. Inspector header: **Net Sync**. Catalog type: `net_sync`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Send Rate | `send_rate` | integer | Pose updates per second while the object moves. 1..60. | `20` |
+| Interpolate | `interpolate` | boolean | Blend between received poses instead of jumping to each one. The game that owns the object sends its position and rotation; the host owns every synced scene object until a script calls host.net.set_owner, and the game that calls host.net.spawn owns what it spawns. One per object. Beside a Dynamic Rigid Body, the controlling game simulates it and the others move it to the received pose; things there still collide with it. Objects from host.spawn are not synced. | `true` |
+
+## Particle System
+
+Emits and draws many small particles for smoke, sparks, dust and similar effects. Inspector header: **Particle System**. Catalog type: `particle_system`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Duration (when the Main section is open) | `duration` | number | 0.001..1000000 seconds | `5.0` |
+| Looping (when the Main section is open) | `looping` | boolean | Restart emission at the end of Duration. | `true` |
+| Play on Start (when the Main section is open) | `play_on_start` | boolean | Play when the system becomes active. | `true` |
+| Max Particles (when the Main section is open) | `max_particles` | integer | 1..1000000 live particles | `1000` |
+| Start Lifetime (when the Main section is open) | `start_lifetime` | number[2] | Ordered [min,max] in 0.001..1000000 seconds | `[5.0,5.0]` |
+| Start Speed (when the Main section is open) | `start_speed` | number[2] | Ordered [min,max] in 0..1000000 scene units per second | `[5.0,5.0]` |
+| Start Size (when the Main section is open) | `start_size` | number[2] | Ordered [min,max] in 0..1000000 scene units | `[1.0,1.0]` |
+| Start Color (when the Main section is open) | `start_color` | RGBA | Each channel 0..1 | `[1.0,1.0,1.0,1.0]` |
+| Gravity Modifier (when the Main section is open) | `gravity_modifier` | number | -100..100, multiplied by scene gravity | `0.0` |
+| Drag (when the Main section is open) | `drag` | number | 0..100 per second: how fast particles lose speed. 0 keeps their speed for life; with gravity they approach a fall speed of gravity divided by drag | `0.0` |
+| Force (when the Main section is open) | `force` | number[3] | A steady acceleration [x,y,z] on every particle, each -1000..1000 units per second squared, in the simulation space: it turns with the object for local, world axes for world. Wind and lift; with drag particles settle to a drift of force divided by drag | `[0.0,0.0,0.0]` |
+| Simulation Space, Local, World (when the Main section is open) | `simulation_space` | enum | local or world | `"local"` |
+| Rate over Time (when the Emission section is open) | `emission_rate` | number | 0..1000000 particles per second | `10.0` |
+| Add Burst, Time, Count (when the Emission section is open) | `bursts` | object array | [{time,count}]; time in seconds from 0 to Duration; count is an integer in 1..1000000 | `[]` |
+| Shape, Angle, Radius, Size (when the Shape section is open) | `shape` | object | {type:cone, angle_degrees:0..90, radius}, {type:sphere, radius}, or {type:box, size:[x,y,z]}; radius and each axis size in 0..1000000 scene units | `{"angle_degrees":25.0,"radius":1.0,"type":"cone"}` |
+| Color Key, Time (when the Color over Lifetime section is open) | `color_over_lifetime` | object array | [{time,color:[r,g,b,a]}]; two to four keys with strictly increasing times; time and channels in 0..1 | Long; see `topic:components` |
+| Start, End (when the Size over Lifetime section is open) | `size_over_lifetime` | number[2] | Start and end size multipliers, each in 0..1000000 | `[1.0,1.0]` |
+| Texture (when the Renderer section is open) | `texture` | ID or null | Optional Base Color texture asset ID | None |
+| Blend, Alpha, Additive (when the Renderer section is open) | `blend` | enum | alpha or additive | `"alpha"` |
+| Collide With World, Bounce, Lifetime Loss, Radius Scale (when the Collision section is open) | `collision` | object or null | {bounce:0..1 default 0.5, lifetime_loss:0..1 default 0, radius_scale:0..1 default 1}: in Play particles hit solid colliders, keep that share of their speed reflected, and lose that share of their lifetime per hit. radius_scale is the share of the drawn size that collides: 1 rests a particle's edge on the surface, 0 its centre. null or omitted is off. | None |
+
+## Rect Transform
+
+Places a Game UI element inside its parent with anchors and offsets. Inspector header: **Rect Transform**. Catalog type: `ui_rect`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Anchor Preset | `anchor_min` | vec2 | Lower-left corner normalized to the parent rectangle. X goes right, Y goes up. | `[0.5,0.5]` |
+| Anchor Preset | `anchor_max` | vec2 | Upper-right corner normalized to the parent rectangle. Each axis lies in 0..1 and min <= max. | `[0.5,0.5]` |
+| Pos X, Pos Y, Width, Height, Left, Bottom | `offset_min` | vec2 | Lower-left offset in reference pixels, +X right and +Y up. | `[-100,-30]` |
+| Pos X, Pos Y, Width, Height, Right, Top | `offset_max` | vec2 | Upper-right offset in reference pixels, +X right and +Y up. | `[100,30]` |
+
+## Reflection Probe
+
+Gives shiny surfaces inside its radius a reflection of a baked room or an HDR panorama. Inspector header: **Reflection Probe**. Catalog type: `reflection_probe`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Custom HDR Panorama, Bake from Scene | `panorama` | texture asset ID | Imported HDR panorama, or null for a new empty probe. Bake from Scene captures the room into an HDR asset. | None |
+| Radius | `radius` | number | Positive world-space influence radius. | `5.0` |
+| Blend Distance | `blend_distance` | number | Distance to fade inside the outer radius, from zero to radius. | `1.0` |
+| Panorama Yaw | `yaw_degrees` | number | Panorama rotation around world Y in degrees, 0..360. | `0.0` |
+| Intensity | `intensity` | number | Nonnegative linear specular multiplier. | `1.0` |
+
+## Rigid Body
+
+Moves the object under physics: falling, pushed by forces, or driven by script or animation. Inspector header: **Rigid Body**. Catalog type: `rigid_body`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Body Type | `body_type` | enum | dynamic, kinematic or static; one body per object, mutually exclusive with character_controller | `"dynamic"` |
+| Mass | `mass` | number | 0.001..1000000 | `1` |
+| Linear Damping | `linear_damping` | number | 0..1000 | `0` |
+| Angular Damping | `angular_damping` | number | 0..1000 | `0.05` |
+| Gravity Scale | `gravity_scale` | number | -100..100 | `1` |
+| Freeze Position, Constrain to 2D | `lock_translation` | boolean[3] | X, Y, Z | `[false,false,false]` |
+| Freeze Rotation, Constrain to 2D | `lock_rotation` | boolean[3] | X, Y, Z | `[false,false,false]` |
+| Continuous Collision | `ccd` | boolean | true enables continuous collision detection | `false` |
+
+## Script
+
+Runs a Lua file's callbacks on this object, with its declared properties. Inspector header: **Script**. Catalog type: `script`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Source | `binding` | object | For a Lua asset use {object_id:owner ID, source_id:Lua asset ID, enabled:same as component, properties:{}}. Up to 64 saved overrides. For Lua modules with a properties table, values follow the declared type and defaults are omitted. Values use {type,value}, with types number, bool, text, vec3, object_ref, asset_ref, prefab_ref, scene_ref, sound_ref and sensor_ref. Reference values use stable object or asset IDs; a scene_ref uses a saved scene's file name, such as room.scene.json. Legacy bindings can use a tagged target in place of object_id, plus optional state_defaults and commands. | Required |
+| Not a row. Set when the script is attached; decides whether the Inspector shows its rows. | `source_kind` | enum or null | asset for a Lua asset; omit for embedded or baked source | None |
+| Movement | `movement` | enum | ordinary or kinematic_sphere (file-backed only) | `"ordinary"` |
+
+## Skin
+
+Deforms an imported mesh with the bones of its skeleton. Inspector header: **Skin**. Catalog type: `skin`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Joints | `joints` | ID array | 1..256 existing joint object IDs in palette order; one skin per object | Required |
+| Not a row. Written by import. | `inverse_bind_matrices` | matrix array | One 16-number finite column-major inverse bind matrix per joint | Required |
+
+## Slider
+
+Lets a player drag or step a value between a minimum and a maximum. Inspector header: **Slider**. Catalog type: `ui_slider`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Interactable | `interactable` | boolean | Requires a Rect Transform on the same object under a Canvas. The same-object Image is the track. | `true` |
+| Min Value | `min_value` | number | Below max_value. | `0` |
+| Max Value | `max_value` | number | Above min_value. | `1` |
+| Value | `value` | number | Within min_value..max_value. Scripts read and set it; on_value_changed runs when a player changes it. | `0` |
+| Whole Numbers | `whole_numbers` | boolean | Round to integers and step by 1. | `false` |
+| Direction, Left, Right, Up, Down | `direction` | enum | left, right, up or down: the way the value grows. | `"right"` |
+| Fill Color | `fill_color` | RGBA | Color of the filled part. Channels 0..1. | `[0.25,0.550000011920929,0.949999988079071,1.0]` |
+| Handle Color | `handle_color` | RGBA | Color of the handle. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Normal Tint | `normal` | RGBA | Multiplies the slider and its descendants. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Highlighted Tint | `highlighted` | RGBA | Tint when hovered or focused. Channels 0..1. | Long; see `topic:components` |
+| Pressed Tint | `pressed` | RGBA | Tint while dragged or held. Channels 0..1. | Long; see `topic:components` |
+| Disabled Tint | `disabled` | RGBA | Tint when Interactable is off. Channels 0..1. | Long; see `topic:components` |
+
+## Sprite Renderer
+
+Draws a flat, unlit picture, or one cell of a sprite sheet, in the object's XY plane. Inspector header: **Sprite Renderer**. Catalog type: `sprite_renderer`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Texture | `texture` | ID or null | Base Color texture asset ID. Where it is transparent the sprite is too. null draws a plain rectangle. | None |
+| Color | `color` | RGBA | Multiplies the texture, alpha included. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Width, Height | `size` | number[2] | Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones. | `[1.0,1.0]` |
+| Flip X | `flip_x` | boolean | Mirror left to right. | `false` |
+| Flip Y | `flip_y` | boolean | Mirror top to bottom. | `false` |
+| Columns | `columns` | integer | 1..256: the texture is a grid sheet this many cells across | `1` |
+| Rows | `rows` | integer | 1..256 cells down the sheet | `1` |
+| Frame | `frame` | integer | The cell shown, below columns*rows, counted left to right then top to bottom from 0 | `0` |
+| Sorting Order | `sorting_order` | integer | -32768..32767, like Unity's Order in Layer: a higher order draws over a lower one whatever their distance; equal orders draw nearer over farther | `0` |
+| Animation, Frames per Second, First Frame, Last Frame, Loop, Play on Start | `animation` | object or null | {fps:0.1..240 default 12, first:cell default 0, last:cell or omitted for the sheet's last, looping default true, play_on_start default true}: plays cells first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off. | None |
+
+## Text
+
+Draws text in a Game UI, optionally replaced by a translation in Play. Inspector header: **Text**. Catalog type: `ui_text`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Text | `text` | string | UTF-8 text, up to 16 KiB. Requires an enabled Rect Transform under a Canvas to draw. | `"Text"` |
+| Localization Key | `key` | string | Localization key, up to 128 bytes. In Play, when a script has registered a string for this key in the current language with host.locale, that string is shown in place of text. Empty for none. | `""` |
+| Font Size | `font_size` | number | 1..1024 reference pixels | `24` |
+| Color | `color` | RGBA | Each channel 0..1 | `[1,1,1,1]` |
+| Horizontal, Left, Center, Right | `align_x` | enum | left, center, right | `"center"` |
+| Vertical, Top, Center, Bottom | `align_y` | enum | top, center, bottom | `"center"` |
+| Wrap | `wrap` | boolean | Wrap to the Rect Transform's width | `true` |
+
+## Tilemap
+
+Draws a grid of tiles from a tile sheet, painted in the Scene view, with optional collision. Inspector header: **Tilemap**. Catalog type: `tilemap`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Texture | `texture` | ID or null | Tile sheet texture asset ID; null draws plain squares. | None |
+| Columns | `columns` | integer | 1..256 tiles across the sheet | `1` |
+| Rows | `rows` | integer | 1..256 tiles down the sheet | `1` |
+| Cell Size | `cell_size` | number | 0.01..32 scene units per cell | `1.0` |
+| Width | `width` | integer | 1..256 cells across | `16` |
+| Height | `height` | integer | 1..256 cells up | `8` |
+| Not a row. Painted with Paint Tiles and Erase Tiles from the Tile Palette. | `cells` | string | Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}; tile 0 erases. scene_components_inspect returns rows, bottom first; page with placements_offset. | `""` |
+| Collision | `collision` | boolean | Painted cells block like Box Colliders 1 unit deep. | `false` |
+| Sorting Order | `sorting_order` | integer | -32768..32767, as sprite_renderer | `0` |
+| Color | `color` | RGBA | Multiplies the texture. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+
+## Timeline
+
+Plays keyed motion, events, sounds, camera cuts and Animator states over time, with no script. Inspector header: **Timeline**. Catalog type: `timeline`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Duration | `duration` | number | Length in seconds. 0.01..3600. | `5` |
+| Speed | `speed` | number | Seconds of timeline per second of game time. 0..100. | `1` |
+| Play On Start | `play_on_start` | boolean | Start playing when Play starts. | `true` |
+| Loop | `looping` | boolean | Wrap to the start at the end instead of holding the last pose. | `false` |
+| Add Track, Track Target, Time, Ease | `tracks` | array | At most 64 of {target: object ID, keys: [...]}, one per target. 1..256 keys in rising time within the duration: {time, translation:[x,y,z] default 0, rotation:[x,y,z] Euler radians default 0, scale:[x,y,z] default 1, ease: linear (default), smooth or step, shaping the stretch to the next key}. Values between keys are interpolated per component. Plays without a script; scripts use the Timeline handle. | `[]` |
+| Events, Add Event, Event Name, Event Time | `events` | array | At most 64 of {time: seconds within the duration, name: 1..128 bytes}. When playback reaches one, scripts on this object get on_animation_event with the name. | `[]` |
+| Activation, Object, Start, End | `activations` | array | At most 64 of {target: object ID, start, end: seconds, 0 <= start < end <= duration}. While the timeline plays, the target is switched on when any of its ranges holds the time (start <= t < end) and off otherwise. Not the Timeline's own object or a parent of it. Scripts on the target get on_enable and on_disable. | `[]` |
+| Audio, Audio Source, Time, Volume | `audio` | array | At most 64 of {time: seconds within the duration, source: Audio Source component ID, volume: 0..1 default 1}. Plays the source as a one-shot when playback reaches the time, once per pass; a seek skips it. A disabled source is skipped. | `[]` |
+| Camera Cuts, Camera, Time, Blend | `camera_cuts` | array | At most 64 of {time: seconds within the duration, camera: Camera component ID, blend: seconds default 0}. Makes the camera the active gameplay camera when playback reaches the time, blending over blend seconds (0 cuts); a seek skips it. A disabled camera is skipped. | `[]` |
+| Animations, Animator, State, Time, Cross-Fade | `animations` | array | At most 64 of {time: seconds within the duration, animator: ID of an Animator component with a state machine, state: one of its state names, crossfade: seconds 0..10 default 0}. Starts the state from its beginning when playback reaches the time, cross-fading from the current state; once per pass, a seek skips it. Two for one Animator in one tick: the later wins. A disabled Animator or a state it does not have is skipped; a script's Animator:play in the same tick wins. | `[]` |
+
+## Toggle
+
+Is a checkbox a player turns on and off, alone or as one choice of a group. Inspector header: **Toggle**. Catalog type: `ui_toggle`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Interactable | `interactable` | boolean | Requires a Rect Transform on the same object under a Canvas. The same-object Image is the box. | `true` |
+| Is On | `is_on` | boolean | Whether it starts on. Scripts read and set it; on_value_changed runs when a player changes it. | `false` |
+| Group | `group` | string | Toggles in the scene with the same group name are one choice, like radio buttons: a player turning one on turns the others off, and the one that is on cannot be turned off. Empty for none; at most 64 bytes, no spaces at the ends. Start exactly one of a group on. | `""` |
+| Check Color | `check_color` | RGBA | Color of the check mark shown while on. Channels 0..1. | Long; see `topic:components` |
+| Normal Tint | `normal` | RGBA | Multiplies the toggle and its descendants. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Highlighted Tint | `highlighted` | RGBA | Tint when hovered or focused. Channels 0..1. | Long; see `topic:components` |
+| Pressed Tint | `pressed` | RGBA | Tint while held. Channels 0..1. | Long; see `topic:components` |
+| Disabled Tint | `disabled` | RGBA | Tint when Interactable is off. Channels 0..1. | Long; see `topic:components` |
+
+## Two Bone IK
+
+Bends a bone's parent and grandparent so the bone reaches a target in Play. Inspector header: **Two Bone IK**. Catalog type: `two_bone_ik`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Target | `target` | ID or null | Object the end bone reaches for: this object (a hand or foot) is the end, its parent the middle bone (forearm, shin) and its grandparent the upper bone. Solved in Play after animation, root motion, scripts and Nav Agents. Not one of the three bones; null does nothing. Scripts cannot move the three bones while it is on. | None |
+| Pole | `pole` | ID or null | Object the middle joint (elbow, knee) bends toward; null keeps the bend of the animated pose. Not one of the three bones. | None |
+| Weight | `weight` | number | 0..1: 0 keeps the animated pose, 1 reaches the target. Lua TwoBoneIk.weight reads and writes it. | `1.0` |
+| Match Rotation | `match_rotation` | boolean | The end bone also takes the target's world rotation. | `false` |
+
+## Vehicle
+
+Turns a Dynamic Rigid Body into a car on ray-cast wheels with springs. Inspector header: **Vehicle**. Catalog type: `vehicle`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Max Engine Force | `max_engine_force` | number | 0..1e9 newtons at full throttle, shared between the wheels that drive. Needs a Dynamic rigid_body on the same object; its forward is the object's -Z. Lua Vehicle.throttle (-1..1, negative reverses), brake (0..1) and steer (-1..1, positive right) drive it. Top speed comes from the rigid_body's linear_damping. | `6000.0` |
+| Max Brake Force | `max_brake_force` | number | 0..1e9 newtons at full brake, shared between all wheels. Braking wins over throttle on a wheel. | `12000.0` |
+| Max Steer | `max_steer_degrees` | number | 0..89 degrees the steering wheels turn at full lock. | `30.0` |
+| Add Wheel, Object, Position, Radius, Rest Length, Stiffness, Damping, Grip, Steers, Drives | `wheels` | array | 1..8 wheels {object, position, radius, rest_length, stiffness, damping, grip, steers, drives}. object: ID or null, a child of this object shown as the wheel; in Play it rides the suspension, steers and spins, and scripts cannot move it; it and its children hold no rigid_body or blocker collider. position: [x,y,z] top of the suspension in this object's space, default [0,0,0]. radius: 0.001..1000 m, default 0.35. rest_length: 0..1000 m from position down to the wheel centre at rest, default 0.3. stiffness: spring N/m, default 35000. damping: N*s/m, default 4500. grip: 0..1000 share of the load the tyre can push with before sliding, default 1.5. steers, drives: booleans, default false. The default is four wheels: front pair steers, rear pair drives. | Long; see `topic:components` |
+
+## Water
+
+Draws a lit, see-through water surface with waves that can float bodies. Inspector header: **Water**. Catalog type: `water`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Size X, Size Z | `size` | number[2] | Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A flat, lit, see-through surface over the object's XZ plane; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only. | `[20.0,20.0]` |
+| Color | `color` | RGB | Colour of shallow water, linear 0..1. | Long; see `topic:components` |
+| Deep Color | `deep_color` | RGB | Colour where the ground is far below; troughs lean toward it. Linear 0..1. | Long; see `topic:components` |
+| Clarity | `clarity` | number | 0.05..100 metres of depth at which the colour reaches deep_color. | `2.0` |
+| Shore Fade | `shore_fade` | number | 0..10 metres of depth over which the edge fades in where it meets the ground; 0 is a hard edge. | `0.30000001192092896` |
+| Opacity | `opacity` | number | 0..1; 1 hides what is below. | `0.800000011920929` |
+| Smoothness | `smoothness` | number | 0..1; higher gives a sharper sun glint and a clearer sky reflection. | `0.8999999761581421` |
+| Wave Height | `wave_height` | number | 0..100 scene units the waves rise and fall; 0 is calm. Scripts read the same waves with Water:height_at(x, z). | `0.15000000596046448` |
+| Wave Length | `wave_length` | number | 0.1..10000 scene units, crest to crest of the longest of three waves. | `4.0` |
+| Wave Speed | `wave_speed` | number | 0..1000 scene units per second. Waves move with the Play clock. | `1.0` |
+| Direction | `direction` | number | -360..360 degrees the waves travel: 0 is +X, 90 is +Z. | `0.0` |
+| Foam | `foam` | number | 0..10 metres of depth the foam line covers where the water meets the ground and around anything standing in it; 0 is none. The Inspector's Add Component starts at 0.15. | `0.0` |
+| Foam Color | `foam_color` | RGB | Colour of the shore foam and whitecaps, linear 0..1. | `[1.0,1.0,1.0]` |
+| Whitecaps | `whitecaps` | number | 0..1, the top fraction of each wave's rise that foams; 0 is none, 0.3 caps the tallest crests. | `0.0` |
+| Buoyancy | `buoyancy` | number | 0..10. Lifts Dynamic rigid bodies whose centre is over the surface, with the waves: 1 floats any body half submerged, below 0.5 sinks slowly, 0 is off. The Inspector's Add Component starts at 1. | `0.0` |
+| Drag | `drag` | number | 0..20 per second. Slows the speed and spin of bodies in the water so they settle. | `1.0` |

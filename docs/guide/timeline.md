@@ -1,0 +1,135 @@
+# Direct with a timeline
+
+A **Timeline** component plays keyed motion, events, sounds, camera cuts and
+**Animator** states over time, with no script. Each section below says which
+sample to open.
+
+## Preview the lift and door
+
+1. Open `lift-and-door.scene.json` from the
+   [timeline sample](../../examples/content/timeline/lift-and-door.scene.json).
+2. Select **Director** in the **Hierarchy**. Its **Timeline** shows
+   **Duration**, **Speed**, **Play On Start** and **Loop**, then a sheet
+   with a row for each track and list.
+3. Click in the ruler above the rows. The playhead moves there,
+   **Time (seconds)** shows its time, and the Scene view shows the lift
+   and the door where the timeline puts them at that moment.
+4. Choose **Exit Preview**. The objects go back to their places; nothing in
+   the scene has changed.
+
+## Move a door or a lift with keys
+
+A Timeline moves doors, lifts, platforms and cameras through poses you
+key, with no script.
+
+1. Create an empty object to hold it and choose **Add Component →
+   Timeline**. Set **Duration**, and tick **Loop** for motion that repeats.
+2. Choose **Add Track** and pick the object to move as its **Track
+   Target**. The track starts with one key at 0 holding the object's
+   present pose.
+3. Move the object in the Scene to where it should be next, then choose
+   **Add Key**. The key lands one second after the last; open it to change
+   its **Time**. **Use Target's Pose** copies the object's present pose
+   into a key you already have.
+4. Set a key's **Ease** to shape the stretch to the next key: **Linear**,
+   **Smooth** to start and stop gently, or **Step** to hold and jump.
+5. The sheet under the settings shows when things happen: a ruler in
+   seconds, a row for each track and for each list below, a diamond for
+   every key and entry, and a bar for each activation. Click or drag in
+   the ruler, or choose **Preview**, to see the objects at that moment in
+   the Scene view. **Previous Key** and **Next Key** jump between keys.
+   The scene is not changed, and physics does not run, so only the
+   timeline's targets and their children move. **Exit Preview** or
+   Escape ends it.
+6. Drag a mark to change its time; a key stays between its neighbours.
+   Drag an activation bar to move it, or one of its ends to resize it.
+   Escape during a drag puts the mark back, and **Undo** reverses a drag
+   in one step. The preview stays open while you edit the timeline.
+7. Press **Play**. A timeline plays from the start unless **Play On
+   Start** is off.
+
+With the keyboard, Tab to the sheet. Left and Right move the playhead
+one frame; Ctrl+Left and Ctrl+Right jump to the previous or next mark
+and select it. Alt+Left and Alt+Right nudge the selected mark one frame,
+and Delete removes it. A track keeps its last key. The lists under the
+sheet hold the exact values.
+
+To make something happen at a moment, such as a sound or a line of
+dialogue, choose **Add Event** under **Events**, set its time and give it
+a name. Scripts on the Timeline's object then get `on_animation_event`
+with that name when playback reaches it.
+
+Four more lists under **Events** cover the rest of a cutscene, with no
+script:
+
+- **Activation** switches an object on from **Start** until **End** and
+  off outside its ranges while the timeline plays. Use it for a lamp, a
+  prop or an effect that appears for a moment. Its scripts get
+  `on_enable` and `on_disable`. It cannot switch the Timeline's own
+  object or a parent of it.
+- **Audio** plays an **Audio Source** once at its **Time**, at its
+  **Volume**.
+- **Camera Cuts** makes a **Camera** the active one at its **Time**.
+  **Blend** is how many seconds the view takes to move to it; 0 cuts.
+- **Animations** starts an **Animator**'s **State** from its beginning
+  at its **Time**, so a character can wave at 2 s and walk at 4 s. The
+  Animator needs a [state machine](animation.md#switch-clips-with-a-state-machine).
+  **Cross-Fade** is how many seconds it blends from the state it was in;
+  0 switches at once. The Animator's own transitions carry on from there.
+
+Sounds, cuts and animations happen when playback passes them, once per
+loop. A seek from a script skips them, as it skips events. A disabled
+Audio Source, Camera or Animator is skipped. If you rename or remove a
+state, entries naming it show their **State** in the warning colour and
+are skipped until you pick another.
+
+Deleting an object also removes the tracks that move it and the entries
+that name it or its components. **Undo** brings them all back.
+
+Give a moving platform a **Kinematic** Rigid Body so it carries what
+stands on it. A [script](scripting.md) can play, pause, stop and seek a
+timeline through the [Timeline API](../LUA-API.md#timeline). Open the
+[timeline sample](../../examples/content/timeline/lift-and-door.scene.json)
+for a lift that carries a ball, a door that opens, a script that hears
+two events, a lamp switched on while the lift is up, a chime, a cut to
+a second camera and a walker the timeline switches from idling to
+walking and back. Keys hold position, rotation and scale only.
+
+## Direct a camera sequence
+
+Open [Signal Run](../../examples/content/signal-run/README.md), select the
+director and choose **Open in Timeline** in its Inspector. The **Window →
+Timeline** pane also has a sequence picker. Selecting the cart or a camera in
+Hierarchy keeps the director in the pane.
+
+Choose **Show Game** to see the directed shot. Use **Play Preview** to rehearse the
+cuts in Edit mode. Click the ruler or type a time under **Playhead** to seek.
+Click **Pause Preview** to hold the shot. With the sheet focused, Space toggles
+playback and the Left and Right arrows jump between marks. Scroll over the sheet
+to zoom around the pointer, middle-drag to pan, or choose **Fit Sequence**.
+
+Drag a camera cut along its track and use **Edit → Undo** to restore it. An
+instant cut changes cameras on the first Play tick that reaches its cue.
+Seeking to the cue shows that tick. A blended cut moves between the
+outgoing and incoming poses. Signal Run switches to the cart at 1.25 s and
+starts the return to the wide view at 3.25 s. **Play** on the main toolbar
+runs the full game, including scripts and audio. Closing the Timeline ends the
+private Game preview.
+
+An AI app can describe `scene_timeline_shot_inspect` through `rot_tools`.
+Pass the current scene guards, the Timeline object and component IDs, and
+the desired seconds to read the camera IDs, blend weight and pose. Edit
+`camera_cuts` through the shared `scene_components_edit` command. Both
+editing workflows share Undo and the ordinary scene build.
+
+## Limits
+
+- Keys hold position, rotation and scale only. There are no curves for
+  other values.
+- Keys are moved one at a time: there is no multi-select.
+- **Preview** does not run physics, scripts or sounds, and does not preview
+  Animator states.
+- An **Animations** entry needs an **Animator** with a state machine; a clip
+  without a state cannot be placed.
+- Events carry only a name. A sequence lives in its scene's Timeline
+  component; it is not a reusable asset.
