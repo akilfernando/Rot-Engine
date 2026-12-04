@@ -193,3 +193,31 @@ Lighting and shadows,flaw,The Beacon Workshop kiln probe changes the cart's ligh
 Lighting and shadows,not verified,A Light Probe in editor Play and in a built game; MCP scene_light_probe_bake against a live editor; probe CPU cost on a quiet machine,P5B-113,small,open
 Lighting and shadows,left out,"Probe grids or volumes, per-pixel sampling, more than one bounce, baked lightmaps, probes lighting particles and foliage",P5B-113,package,open
 Lighting and shadows,flaw,"A large object is lit as a whole from its centre, so it changes light in one step when it crosses a probe's edge",P5B-113,package,open
+Assets and import,left out,"FBX skinning, animation, blend shapes, lights and cameras (warned and skipped today); text FBX and versions before 7.0 are refused by name",P5B-117,package,open
+Assets and import,not verified,"FBX written by Maya, 3ds Max or Mixamo: only Blender 5.3 exports were compared with GLB twins. Needs sample files from the user",P5B-117,user,open
+Assets and import,not verified,"FBX pivots and geometric transforms are tested only with files the tests write; RotationActive, vertex colour space and CullingOff are guesses",P5B-117,small,open
+Assets and import,flaw,"An FBX with a mirrored (negative scale) model, shear or the mixed inherit cases fails to import by name instead of importing",P5B-117,small,open
+Assets and import,not verified,"FBX import through MCP asset_import by a real client, an FBX model drawn in a built game, and import time and memory on a large file",P5B-117,small,open
+Prefabs,flaw,A prefab edit does not reach scenes opened later in the same editor session; the build shows the new version (traced to open_in_project),dry run 2026-12-04,small,planned
+Prefabs,flaw,Save as Prefab is only in the Hierarchy right-click menu; the menus and Ctrl+K do not find it,dry run 2026-12-04,small,open
+Prefabs,flaw,"A prefab root is stored at scale 1, so copies placed later differ in size from a scaled original (by design; surprised the agent)",dry run 2026-12-04,small,open
+Prefabs,left out,No way to list which scenes and objects use a prefab; asset_inspect usage covers textures only,dry run 2026-12-04,package,open
+Scenes and game flow,flaw,Named input actions belong to each scene; New Scene starts with none and Play stops with unknown input action,dry run 2026-12-04,small,planned
+Scenes and game flow,left out,A project-level input action map shared by every scene,dry run 2026-12-04,user,open
+Scenes and game flow,flaw,A course's next scene is a text field on a script; nothing in the editor shows how scenes lead to each other,dry run 2026-12-04,package,open
+Build and platforms,flaw,A build that leaves out a scene the game loads succeeds with no warning and fails in the player,dry run 2026-12-04,small,planned
+Build and platforms,flaw,The built player refuses --play-check for component scenes with a message a creator cannot act on,dry run 2026-12-04,package,open
+Build and platforms,flaw,"The Build dialog's default destination is inside the project, and its result card reads Fruited",dry run 2026-12-04,small,open
+Build and platforms,flaw,A headless replay with one frame after the goal exits 2 with no report; --hud-activations cannot press canvas buttons,dry run 2026-12-04,small,open
+Game view and Play,flaw,"A Play Check goes Out of date after any scene edit, even a light or tint, and will not run until re-pinned in the editor",dry run 2026-12-04,package,open
+Game view and Play,flaw,"A failed Play Check assertion gives no position or tick, so it cannot be used to tune a jump",dry run 2026-12-04,small,open
+Game view and Play,left out,Recording a Play Check's input from Play; frames are authored one by one or as JSON,dry run 2026-12-04,package,open
+Game view and Play,flaw,A Play Check's Object ID is free text with no picker; the first Run after Save Check showed the old result,dry run 2026-12-04,small,open
+AI workflow,left out,"MCP cannot create or open a scene, re-pin a Play Check or switch the editor to the Scene tab for viewport_frame",dry run 2026-12-04,package,open
+AI workflow,flaw,"Several MCP refusals do not name the missing argument (scene_prefab place and close, component replace and remove, scene_material_set)",dry run 2026-12-04,small,open
+AI workflow,flaw,tools/list advertises property_name for set_script_number but the editor takes name,dry run 2026-12-04,small,open
+AI workflow,not verified,Whether Redo of an AI's Player settings entry overwrites a later hand edit of the project file,dry run 2026-12-04,small,open
+Inspector,flaw,A refused number does not show the allowed range (a light intensity of 30 against 0 to 16),dry run 2026-12-04,small,open
+Inspector,not verified,"Injected text was ignored in Inspector name, Display Name and Product Version fields; harness limit or product fault is undetermined",dry run 2026-12-04,small,open
+Editor shell,flaw,After Discard in crash recovery the dialog stays open and blocks input; quitting with unsaved edits offers only Recover as New Scene,dry run 2026-12-04,small,open
+Lighting and shadows,flaw,"A new light is created at the origin, not near the selection; Quality only changes anti-aliasing and has no editor preview",dry run 2026-12-04,small,open

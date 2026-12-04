@@ -509,6 +509,34 @@ struct Header {
     _generator: String,
     #[serde(default, rename = "copyright")]
     _copyright: String,
+    /// Read only for FBX sources: the converter's warnings.
+    #[serde(default, deserialize_with = "present")]
+    extras: Option<Box<RawValue>>,
+}
+
+impl Header {
+    /// Warnings the FBX converter stored in a generation it wrote.
+    fn fbx_warnings(&self, source: &str) -> Vec<String> {
+        #[derive(Deserialize)]
+        struct Extras {
+            #[serde(default, rename = "rotFbxWarnings")]
+            warnings: Vec<String>,
+        }
+        if !crate::fbx::is_fbx(source) {
+            return Vec::new();
+        }
+        let warnings = self
+            .extras
+            .as_ref()
+            .and_then(|raw| serde_json::from_str::<Extras>(raw.get()).ok())
+            .map(|extras| extras.warnings)
+            .unwrap_or_default();
+        warnings
+            .into_iter()
+            .filter(|w| !w.is_empty() && w.len() <= 512 && !w.chars().any(char::is_control))
+            .take(MAX_MODEL_ITEMS)
+            .collect()
+    }
 }
 
 #[derive(Deserialize)]
@@ -1039,7 +1067,7 @@ fn embed_image_entries(
     Ok(())
 }
 
-fn assemble_glb(
+pub(super) fn assemble_glb(
     document: &serde_json::Value,
     mut combined: Vec<u8>,
 ) -> Result<Vec<u8>, AssetError> {
@@ -3420,6 +3448,8 @@ pub(super) fn decode_accepted(
         ));
     }
     decoder.animations()?;
+    let fbx_warnings = decoder.doc.asset.fbx_warnings(source);
+    decoder.model.info.warnings.extend(fbx_warnings);
     if decoder.doc.scenes.len() > 1 {
         let extra = decoder.doc.scenes.len() - 1;
         decoder.model.info.warnings.push(format!(

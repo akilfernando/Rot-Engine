@@ -9,7 +9,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("visual_script_source_replace", "Compile and replace a known Visual Script source. Supply the scene guards, asset revision and source digest from visual_script_source_inspect. For large sources, replace a UTF-8 byte range using start and end. Returns after import."),
     ("visual_script_create", "Create a Visual Script from the Assets > Create template. Pin scene and asset revisions; never overwrites. Returns asset_id, source, asset_revision and source_digest."),
     ("asset_inspect", "List assets and sound settings. Pass usage_asset_id for uses and pin guards to continue."),
-    ("asset_import", "Import a file from the project. Place GLB models with scene_model_place."),
+    ("asset_import", "Import a file from the project. Place GLB and FBX models with scene_model_place."),
     ("asset_refresh", "Reimport an asset or edit sound compression, precision and load type in one Undo."),
     ("scene_model_place", "Place a GLB with a new parent and editable lights and cameras."),
     ("scene_prefab", "Open, save_stage or close Prefab Mode. Save, place, apply, revert or unpack in a scene."),

@@ -1840,7 +1840,7 @@ fn copy_source(
         return Err("Choose a destination inside Assets.".into());
     }
     let bad_file =
-        || "Choose a regular OBJ, PNG, JPEG, TGA, HDR, WAV, GLB or glTF file.".to_owned();
+        || "Choose a regular OBJ, PNG, JPEG, TGA, HDR, WAV, GLB, glTF or FBX file.".to_owned();
     let leaf = path
         .file_name()
         .and_then(|leaf| leaf.to_str())

@@ -27,7 +27,7 @@ impl ComponentWorkspace {
             .ok_or_else(|| invalid("Project assets are unavailable."))?;
         let model = store
             .model(asset)
-            .ok_or_else(|| invalid("Import the GLB before placing it."))?;
+            .ok_or_else(|| invalid("Import the model before placing it."))?;
         let scene = self.session.scene();
         let revision = self.session.revision();
 

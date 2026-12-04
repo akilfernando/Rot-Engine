@@ -150,6 +150,14 @@ can also take over simply because they want to work on the game themselves.
   relay information, approve routine work again or rebuild by hand.
   Bring the observed obstruction into the next breadth-first planning pass.
 
+On 2026-12-04 the user asked for a maintained collection of practices and
+presets covering choices such as camera framing, movement speed, colliders,
+shaders, textures and post-processing. A genre or look should help an agent
+find relevant choices while leaving the game its own identity. The proposed
+design starts with one editable framing decision and tests contrasting
+controller and material outcomes before generalizing.
+[Authoring guidance and presets](AUTHORING-PRESETS.md)
+
 ### What to try with creators
 
 **Follow one original project.** Basic 3D starts with ground, a cube, a sun
