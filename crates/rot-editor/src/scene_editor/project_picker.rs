@@ -336,7 +336,7 @@ fn empty_projects(ui: &mut egui::Ui, message: Text) {
         .inner_margin(SPACE_M)
         .show(ui, |ui| {
             ui.set_min_size(egui::vec2(ui.available_width(), SPACE_XL * 5.0));
-            kit::empty_state(ui, crate::strings::tr(ui.ctx(), message), None);
+            kit::empty_state(ui, message.plain(), None);
         });
 }
 

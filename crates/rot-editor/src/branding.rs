@@ -183,10 +183,6 @@ pub fn show_about(ctx: &egui::Context) {
                         .plain()
                         .replace("{version}", env!("CARGO_PKG_VERSION")),
                 );
-                let tagline = crate::strings::tr(ctx, crate::strings::Text::AboutTagline);
-                if !tagline.is_empty() {
-                    ui.label(tagline);
-                }
                 ui.label(Text::AboutLicense.plain());
                 ui.hyperlink_to(Text::AboutNotices.plain(), THIRD_PARTY_NOTICES);
                 ui.hyperlink_to(

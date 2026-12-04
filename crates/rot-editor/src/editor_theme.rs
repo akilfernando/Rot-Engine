@@ -448,13 +448,11 @@ mod tests {
         let mut prefs = crate::workspace::Preferences::default();
         assert_eq!(prefs.style, None, "first launch has not chosen yet");
         prefs.style = Some(Style::Plain);
-        prefs.themed_wording = false;
         let saved = crate::workspace::Preferences::parse(
             &serde_json::to_vec(&prefs.json_for_test()).unwrap(),
         )
         .unwrap();
         assert_eq!(saved.style, Some(Style::Plain));
-        assert!(!saved.themed_wording);
     }
 
     #[test]
