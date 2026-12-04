@@ -164,3 +164,10 @@ Materials,flaw,MCP cannot override a map to no texture on an instance (null mean
 Materials,not verified,Assets > Create > Material Instance and Open Parent were not driven in the real editor; only tests cover them,P5B-110,small,open
 Materials,left out,"Material instances created or changed from Lua at runtime; overriding alpha mode, shading or the shader on an instance",P5B-110,package,open
 Materials,flaw,"An instance whose parent is missing or broken disappears from the material list with a file issue, instead of staying visible as broken",P5B-110,small,open
+Post-processing,flaw,"Depth of field and auto exposure also apply to the editor Scene view, grid included, which makes editing awkward",P5B-107,small,open
+Post-processing,flaw,Auto exposure stops repainting when it believes it has settled; a change it does not detect (a material edit alone) leaves it stale,P5B-107,small,open
+Post-processing,not verified,"Cost of depth of field and auto exposure on a quiet machine; orthographic cameras; save, reopen and a built player through the editor",P5B-107,small,open
+Post-processing,left out,"Bokeh shapes, physical aperture and focal length, metering modes, exposure compensation curves, per-camera lens settings",P5B-107,package,open
+Animation,flaw,Two Bone IK is approximate under non-uniform ancestor scale,P5B-109,small,open
+Animation,not verified,Two Bone IK cost on a quiet machine (about 1.8 us per chain on a busy one); pole on the other side in the real editor; a human look,P5B-109,small,open
+Animation,left out,"Foot placement on ground (raycast targets and hip offset), look-at, longer IK chains; a hand target offset from the wrist pivot",P5B-109,package,open
