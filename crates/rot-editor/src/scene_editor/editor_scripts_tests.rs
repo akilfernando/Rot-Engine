@@ -913,14 +913,14 @@ fn inspector_buttons_are_disabled_in_play() {
     assert_eq!(scene_bytes(&editor), before);
 }
 
-const RIVERSIDE: &str = "prefab-18ea72b6abf728b3";
-const RIVERSIDE_SOURCE: &str = "Assets/Riverside.prefab";
-const RIVERSIDE_BYTES: &[u8] =
+pub(super) const RIVERSIDE: &str = "prefab-18ea72b6abf728b3";
+pub(super) const RIVERSIDE_SOURCE: &str = "Assets/Riverside.prefab";
+pub(super) const RIVERSIDE_BYTES: &[u8] =
     include_bytes!("../../../../examples/rot-yard/Assets/Riverside.prefab");
 
 /// A project under `target/tmp` holding the Riverside prefab and `scripts`
 /// in `Editor/`, with the demo scene open.
-fn prefab_project(scripts: &[(&str, &str)]) -> (tempfile::TempDir, ComponentWorkspace) {
+pub(super) fn prefab_project(scripts: &[(&str, &str)]) -> (tempfile::TempDir, ComponentWorkspace) {
     let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     std::fs::create_dir_all(&temporary).unwrap();
     let folder = tempfile::Builder::new()

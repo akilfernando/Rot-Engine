@@ -179,7 +179,10 @@ struct HistoryEntry {
     creation_revision: u64,
     changes: Vec<SceneChange>,
     state: u64,
-    prefab_file: Option<PrefabFileEdit>,
+    /// Prefab files this step changes, in the order Undo or Redo writes
+    /// them. One step from a single edit has at most one; a joined editor
+    /// script run can have several.
+    prefab_files: Vec<PrefabFileEdit>,
     project_file: Option<ProjectFileEdit>,
 }
 
@@ -2497,7 +2500,7 @@ impl ComponentSession {
             creation_revision: next,
             changes: inverse,
             state: self.state,
-            prefab_file: file.map(PrefabFileEdit::inverse),
+            prefab_files: file.map(PrefabFileEdit::inverse).into_iter().collect(),
             project_file: project.map(ProjectFileEdit::inverse),
         });
         self.redo.clear();
@@ -2625,7 +2628,7 @@ impl ComponentSession {
         &mut self,
         expected: u64,
         undo: bool,
-        publish: impl FnOnce(&PrefabFileEdit) -> Result<String, SceneError>,
+        publish: impl FnMut(&PrefabFileEdit) -> Result<String, SceneError>,
     ) -> Result<u64, SceneError> {
         self.move_history_with_project(expected, undo, publish, |_| {
             Err(SceneError::Invalid(
@@ -2638,7 +2641,7 @@ impl ComponentSession {
         &mut self,
         expected: u64,
         undo: bool,
-        publish: impl FnOnce(&PrefabFileEdit) -> Result<String, SceneError>,
+        mut publish: impl FnMut(&PrefabFileEdit) -> Result<String, SceneError>,
         publish_project: impl FnOnce(&ProjectFileEdit) -> Result<(), SceneError>,
     ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
@@ -2651,18 +2654,28 @@ impl ComponentSession {
         } else {
             (&mut self.redo, &mut self.undo, SceneError::NoRedo)
         };
-        let resolved_path = from
-            .last()
-            .ok_or(empty)?
-            .prefab_file
-            .as_ref()
-            .map(publish)
-            .transpose()?;
+        let files = &from.last().ok_or(empty)?.prefab_files;
+        let mut resolved_paths = Vec::with_capacity(files.len());
+        for edit in files {
+            match publish(edit) {
+                Ok(path) => resolved_paths.push(path),
+                Err(error) => {
+                    // Put back the files this step already wrote, newest
+                    // first, so history and the files stay in step.
+                    for (done, path) in files.iter().zip(&resolved_paths).rev() {
+                        let mut back = done.clone().inverse();
+                        back.path_hint.clone_from(path);
+                        let _ = publish(&back);
+                    }
+                    return Err(error);
+                }
+            }
+        }
         if let Some(edit) = from.last().and_then(|entry| entry.project_file.as_ref()) {
             publish_project(edit)?;
         }
         let mut entry = from.pop().expect("history entry checked");
-        if let (Some(file), Some(path)) = (&mut entry.prefab_file, resolved_path) {
+        for (file, path) in entry.prefab_files.iter_mut().zip(resolved_paths) {
             file.path_hint = path;
         }
         to.push(HistoryEntry {
@@ -2671,7 +2684,13 @@ impl ComponentSession {
             creation_revision: entry.creation_revision,
             changes: apply_changes(entry.changes, Arc::make_mut(&mut self.scene)),
             state: std::mem::replace(&mut self.state, entry.state),
-            prefab_file: entry.prefab_file.map(PrefabFileEdit::inverse),
+            // The other direction writes the opposite edits in reverse order.
+            prefab_files: entry
+                .prefab_files
+                .into_iter()
+                .rev()
+                .map(PrefabFileEdit::inverse)
+                .collect(),
             project_file: entry.project_file.map(ProjectFileEdit::inverse),
         });
         self.revision = next;

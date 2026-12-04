@@ -520,6 +520,27 @@ impl RunFiles {
         left
     }
 
+    /// Count one file the run writes outside `write`, such as a prefab.
+    pub(super) fn count_write(&mut self) -> Result<(), String> {
+        if self.writes >= MAX_WRITES {
+            return Err(Text::ScriptFileTooMany
+                .plain()
+                .replace("{max}", &MAX_WRITES.to_string()));
+        }
+        self.writes += 1;
+        Ok(())
+    }
+
+    /// Check a prefab's project path (`Assets/...`) as `write` checks a
+    /// path, and make its missing folders, which a failed run removes.
+    pub(super) fn prefab_folder(&mut self, project: &Path, source: &str) -> Result<(), String> {
+        let Some(path) = source.strip_prefix("Assets/") else {
+            return Err(message(Text::ScriptPrefabPath, source));
+        };
+        let checked = check_path(path, &["prefab"])?;
+        self.folder(project, path, &checked, true).map(|_| ())
+    }
+
     /// The files this run wrote, as `Assets/...` paths.
     pub(super) fn written(&self) -> Vec<&str> {
         self.committed

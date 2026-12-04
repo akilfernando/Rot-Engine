@@ -3209,6 +3209,10 @@ editor_text! {
     ScriptFileError => "{path}: {error}",
     ScriptFileWrote => "{name} wrote {files}. Undo does not change files.",
     ScriptFileLeft => "These files could not be put back: {files}",
+    ScriptPrefabAction => "scripts use scene_prefab with action \"save\" or \"apply\"",
+    ScriptPrefabOverwrite => "apply changes {source} for every scene; pass overwrite = true",
+    ScriptPrefabOverwriteValue => "overwrite is true or false",
+    ScriptPrefabPath => "{path} must be a .prefab file in Assets, such as \"Assets/Crate.prefab\"",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

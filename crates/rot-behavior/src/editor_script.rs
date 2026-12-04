@@ -20,7 +20,7 @@ use crate::{DiagnosticCode, Engine, Limits, Phase};
 /// Scene operations an editor script may call. Anything that saves,
 /// imports, builds, plays or undoes is absent and refused by name. Text
 /// files go through `editor.write_asset` instead.
-pub const EDITOR_SCRIPT_OPERATIONS: [&str; 15] = [
+pub const EDITOR_SCRIPT_OPERATIONS: [&str; 16] = [
     "scene_inspect",
     "scene_components_inspect",
     "asset_inspect",
@@ -36,6 +36,8 @@ pub const EDITOR_SCRIPT_OPERATIONS: [&str; 15] = [
     "scene_components_edit",
     "scene_mesh",
     "scene_model_place",
+    // Only `action = "save"` and `"apply"`; the editor refuses the rest.
+    "scene_prefab",
 ];
 
 const INSTRUCTIONS: u64 = 10_000_000;

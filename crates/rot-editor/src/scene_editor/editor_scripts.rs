@@ -387,6 +387,7 @@ impl ComponentWorkspace {
             editor: self,
             report: Vec::new(),
             files: files::RunFiles::default(),
+            prefabs: Vec::new(),
         };
         let result = match (run.panel, &run.context.button) {
             (true, Some(button)) => rot_behavior::run_editor_panel_script(
@@ -549,6 +550,66 @@ struct Host<'a> {
     report: Vec<rot_behavior::EditorScriptReportLine>,
     /// What the run wrote and read under Assets.
     files: files::RunFiles,
+    /// Prefab assets this run saved: applying to them needs no overwrite.
+    prefabs: Vec<String>,
+}
+
+impl Host<'_> {
+    /// `scene_prefab` from a script saves a new prefab or applies an
+    /// override to one, under the rules for files: the source path is
+    /// checked as `editor.write_asset` checks one, missing folders are made
+    /// (and removed if the run fails), each counts as a written file, and
+    /// applying to a prefab the run did not save needs `overwrite = true`.
+    /// The prefab file itself is part of the run's Undo step.
+    fn check_prefab_call(
+        &mut self,
+        map: &mut serde_json::Map<String, Value>,
+    ) -> Result<(), String> {
+        let overwrite = match map.remove("overwrite") {
+            None => false,
+            Some(Value::Bool(overwrite)) => overwrite,
+            Some(_) => return Err(Text::ScriptPrefabOverwriteValue.plain().into()),
+        };
+        let project = project_directory(&self.editor.path).to_path_buf();
+        match map.get("action").and_then(Value::as_str) {
+            Some("save") => {
+                if let Some(source) = map.get("source") {
+                    let source = source.as_str().unwrap_or_default();
+                    self.files.prefab_folder(&project, source)?;
+                }
+                self.files.count_write()
+            }
+            Some("apply") => {
+                let object = map.get("object_id").and_then(Value::as_str);
+                let asset = self
+                    .editor
+                    .session
+                    .scene()
+                    .prefabs
+                    .values()
+                    .find(|link| {
+                        link.parts
+                            .values()
+                            .any(|part| Some(part.object.as_str()) == object)
+                    })
+                    .map(|link| link.asset.clone());
+                if let Some(asset) = &asset {
+                    if !overwrite && !self.prefabs.contains(asset) {
+                        let source = self
+                            .editor
+                            .prefab_files
+                            .get(asset)
+                            .map_or(asset.as_str(), |file| file.source.as_str());
+                        return Err(Text::ScriptPrefabOverwrite
+                            .plain()
+                            .replace("{source}", source));
+                    }
+                }
+                self.files.count_write()
+            }
+            _ => Err(Text::ScriptPrefabAction.plain().into()),
+        }
+    }
 }
 
 impl rot_behavior::EditorScriptHost for Host<'_> {
@@ -607,6 +668,9 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
         let map = args
             .as_object_mut()
             .ok_or(Text::EditorScriptRefused.plain())?;
+        if operation == "scene_prefab" {
+            self.check_prefab_call(map)?;
+        }
         if !inspect || map.contains_key("expected_revision") {
             map.insert("expected_session_token".into(), json!(SESSION_TOKEN));
         }
@@ -622,6 +686,11 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
                 .editor
                 .route_ai_command(SESSION_TOKEN, operation, &args)
                 .map_err(|(code, message)| format!("{message} ({code})"))?;
+            if operation == "scene_prefab" && args["action"] == "save" {
+                if let Some(asset) = result["asset_id"].as_str() {
+                    self.prefabs.push(asset.to_owned());
+                }
+            }
             // Continuation pages pin the revision, as they do for AI apps.
             if let Some(result) = result.as_object_mut() {
                 result.insert(
@@ -659,6 +728,9 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
     }
 }
 
+#[cfg(test)]
+#[path = "editor_script_prefab_tests.rs"]
+mod prefab_tests;
 #[cfg(test)]
 #[path = "editor_scripts_tests.rs"]
 mod tests;
