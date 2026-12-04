@@ -313,7 +313,8 @@ largest Sun shadow map. Below 1, **LOD Bias** changes meshes with LOD levels
 to simpler ones sooner; above 1 it keeps detail further away. Each value
 can be edited; a changed value is saved in the project and the rest keep
 the defaults. Default leaves anti-aliasing, shadows and LODs to the scene
-and its lights and uses **Render Scale**.
+and its lights and uses the **Render Scale** under **Quality**, which can
+be edited only while **Quality** is Default.
 
 **Render Scale** draws the 3D scene and its post-processing at a fraction
 of the window, from 0.5 to 1, and scales the image up. Game UI, the HUD

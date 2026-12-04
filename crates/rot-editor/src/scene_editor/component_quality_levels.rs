@@ -92,7 +92,7 @@ fn fields(ui: &mut egui::Ui, level: PlayerQuality, values: &mut QualityLevel) {
             MIN_RENDER_SCALE..=MAX_RENDER_SCALE,
         )
         .labelled_by(label)
-        .on_hover_text(Text::PlayerRenderScaleHint.plain());
+        .on_hover_text(Text::PlayerLevelRenderScaleHint.plain());
     });
     if let Ok(scale) = RenderScale::new(f64::from(scale)) {
         values.render_scale = Some(scale);

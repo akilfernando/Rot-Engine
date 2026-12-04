@@ -416,7 +416,10 @@ impl ComponentWorkspace {
                 .labelled_by(label)
                 .on_hover_text(Text::PlayerQualityHint.plain());
         });
-        render_scale(ui, &mut player.render_scale);
+        // Each level has its own scale; this one is the Default level's.
+        ui.add_enabled_ui(player.effective_quality() == PlayerQuality::Default, |ui| {
+            render_scale(ui, &mut player.render_scale);
+        });
         super::component_quality_levels::levels(ui, &mut player.quality_levels);
         if let Some(error) = settings.error.as_ref().or_else(|| prior.as_ref().err()) {
             ui_kit::status_warning(ui, error);

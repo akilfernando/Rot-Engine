@@ -8,6 +8,8 @@ use rot_scene::{
 };
 
 const SIZE: [u32; 2] = [193, 97];
+/// Large enough that depth of field blurs by whole texels at half scale.
+const LENS_SIZE: [u32; 2] = [640, 360];
 /// A Game UI label drawn over the scene, as Game UI and the HUD are.
 const LABEL: egui::Rect = egui::Rect {
     min: egui::pos2(12.0, 10.0),
@@ -155,10 +157,14 @@ fn split(pixels: &[u8]) -> (Vec<[u8; 4]>, Vec<[u8; 4]>) {
 
 /// Write the image as a PPM when `ROT_RENDER_SCALE_DUMP` names a folder.
 fn dump(name: &str, pixels: &[u8]) {
+    dump_sized(name, pixels, SIZE);
+}
+
+fn dump_sized(name: &str, pixels: &[u8], size: [u32; 2]) {
     let Some(folder) = std::env::var_os("ROT_RENDER_SCALE_DUMP") else {
         return;
     };
-    let mut bytes = format!("P6\n{} {}\n255\n", SIZE[0], SIZE[1]).into_bytes();
+    let mut bytes = format!("P6\n{} {}\n255\n", size[0], size[1]).into_bytes();
     bytes.extend(
         pixels
             .as_chunks::<4>()
@@ -171,6 +177,24 @@ fn dump(name: &str, pixels: &[u8]) {
         bytes,
     )
     .unwrap();
+}
+
+/// The summed brightness steps between neighbouring scene pixels: lower is
+/// blurrier. The label rows are left out.
+fn edges(pixels: &[u8], size: [u32; 2]) -> f64 {
+    let luma = |x: u32, y: u32| {
+        let at = ((y * size[0] + x) * 4) as usize;
+        f64::from(pixels[at]) * 0.3
+            + f64::from(pixels[at + 1]) * 0.6
+            + f64::from(pixels[at + 2]) * 0.1
+    };
+    let mut total = 0.0;
+    for y in (LABEL.max.y as u32 + 1)..size[1] - 1 {
+        for x in 0..size[0] - 1 {
+            total += (luma(x + 1, y) - luma(x, y)).abs() + (luma(x, y + 1) - luma(x, y)).abs();
+        }
+    }
+    total
 }
 
 fn mean(pixels: &[[u8; 4]]) -> [f64; 3] {
@@ -275,6 +299,63 @@ fn render_scale_gpu_probe() {
         "post at 0.5 {b:?} against 1.0 {a:?}"
     );
 
+    // Depth of field (focused far behind everything, so the whole view is
+    // blurred), auto exposure and FXAA read the smaller colour and depth.
+    let sharp = PostProcess {
+        anti_aliasing: rot_scene::AntiAliasing::Fxaa,
+        ..post
+    };
+    let lens = PostProcess {
+        anti_aliasing: rot_scene::AntiAliasing::Fxaa,
+        depth_of_field: rot_scene::DepthOfFieldSettings {
+            enabled: true,
+            focus_distance: 40.0,
+            focus_range: 0.5,
+            blur: 1.0,
+        },
+        auto_exposure: rot_scene::AutoExposureSettings {
+            enabled: true,
+            ..Default::default()
+        },
+        ..post
+    };
+    let lens_harness = Harness::new(LENS_SIZE, 4);
+    let frame = SceneDrawFrame::new(scene(Some(lens)), None);
+    let lens_full = draw(&lens_harness, &frame, scale(1.0));
+    let lens_half = draw(&lens_harness, &frame, scale(0.5));
+    dump_sized("lens-1.0", &lens_full.pixels, LENS_SIZE);
+    dump_sized("lens-0.5", &lens_half.pixels, LENS_SIZE);
+    assert_eq!(lens_half.metrics.target_size, [320, 180]);
+    assert_eq!(lens_half.metrics.sample_count, 1, "FXAA draws one sample");
+    // Thin bars widen by up to one target texel at half scale and bloom
+    // spreads from them, so the mean moves more here than for the scene.
+    let all = |pixels: &[u8]| mean(pixels.as_chunks::<4>().0);
+    let (lens_a, lens_b) = (all(&lens_full.pixels), all(&lens_half.pixels));
+    assert!(
+        (0..3).all(|channel| (lens_a[channel] - lens_b[channel]).abs() < 14.0),
+        "lens at 0.5 {lens_b:?} against 1.0 {lens_a:?}"
+    );
+    // The blur is a fraction of the view's height, so it softens the view
+    // about as much at either scale.
+    let sharp_full = draw(
+        &lens_harness,
+        &SceneDrawFrame::new(scene(Some(sharp)), None),
+        scale(1.0),
+    );
+    let (edges_sharp, edges_full, edges_half) = (
+        edges(&sharp_full.pixels, LENS_SIZE),
+        edges(&lens_full.pixels, LENS_SIZE),
+        edges(&lens_half.pixels, LENS_SIZE),
+    );
+    assert!(
+        edges_full < edges_sharp * 0.85,
+        "depth of field did not blur: {edges_full} against {edges_sharp}"
+    );
+    assert!(
+        edges_half < edges_sharp * 0.85 && (0.5..2.0).contains(&(edges_half / edges_full)),
+        "depth of field at 0.5: {edges_half} against {edges_full}"
+    );
+
     // Quality levels: High draws as before levels; Low lowers the scale
     // and the anti-aliasing of the same view, without a restart.
     use rot_scene::quality::{PlayerQuality, QualityChoice, QualitySettings};
@@ -333,7 +414,9 @@ fn render_scale_gpu_probe() {
         "GPU probe: render_scale_gpu_probe passed (scene pixels shaded 1.0={} 0.5={}; \
          scene pixels changed at 0.5={changed} of {}; label pixels identical={}; \
          pixel (96, 60) 1.0={:?} 0.5={:?}; label (20, 22) 1.0={:?} 0.5={:?}; \
-         scene passes={}; samples={}; post mean 1.0={a:.1?} 0.5={b:.1?})",
+         scene passes={}; samples={}; post mean 1.0={a:.1?} 0.5={b:.1?}; \
+         depth of field, auto exposure and FXAA mean 1.0={lens_a:.1?} 0.5={lens_b:.1?}; \
+         edge sum sharp={edges_sharp:.0} blurred 1.0={edges_full:.0} 0.5={edges_half:.0})",
         shaded(&full),
         shaded(&half),
         full_scene.len(),
