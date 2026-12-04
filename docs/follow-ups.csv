@@ -16,7 +16,7 @@ Shaders,not verified,The shader text box was driven with injected keys only,,use
 Shaders,left out,Material Graph: a normal output,P5B-95,package,open
 Shaders,left out,Material Graph: noise nodes and subgraphs,P5B-99,package,open
 Shaders,left out,Per-camera shader settings,,package,open
-Shaders,flaw,The graph's Add Node menu is about 700 px tall with no scrolling,P5B-99,small,open
+Shaders,flaw,The graph's Add Node menu is about 700 px tall with no scrolling,P5B-99,small,done
 Shaders,flaw,"Port labels are cut short in the graph Inspector (""Emission · C…"")",P5B-95,small,open
 Shaders,flaw,"Graph parameters named sin, pow, max, clamp or select no longer load",P5B-99,small,open
 Shaders,not verified,P5B-99's helper did not see its graph drawn in the Scene view; probes and earlier Play captures do draw,P5B-99,small,done
@@ -291,3 +291,7 @@ Documentation,not verified,"Open Help and Help → Documentation were never clic
 Documentation,flaw,"Ten links to headings that do not exist were found across docs by P5B-131's anchor check, in files it did not touch; the gate checks files, not anchors",P5B-131,small,open
 Documentation,left out,"No guide page for localization or for input actions; the new pages' sculpt drag, audio Preview and Inspector text steps were not driven",P5B-131,small,open
 Inspector,flaw,Animator and Skin cannot be added from Add Component; the Timeline's Speed and the Decal's size labels reuse other components' strings,P5B-131,small,open
+Shaders,not verified,"view_direction, fresnel and Mask alpha clipping were probed on the GPU for the Sun shadow and one offscreen view only: not a render texture, a second camera, skinned Mask meshes or local-light shadows",P5B-130,small,open
+Shaders,flaw,"In a shadow pass view_direction points at the light, so a Mask cut that uses fresnel casts a shadow shaped by the light's angle, not the camera's",P5B-130,small,open
+Shaders,flaw,"A Mask material's shader cutout compiles on a worker; until it is ready, or if it fails, the old texture cutout casts the shadow with only a logged warning",P5B-130,small,open
+Shaders,not verified,Material shaders with a real AI client and typed by hand in the source field; the rim and dissolve samples were seen in a driven window and a headless built game only,P5B-130,user,open
