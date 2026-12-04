@@ -1,0 +1,69 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "input-modes",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.0, 6.0, 9.0], "rotation": [-0.55, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "components": [
+          {"id": "camera-camera", "enabled": true, "type": "camera",
+           "view": {"type": "transform_perspective", "vertical_fov_degrees": 45.0}}
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [-0.8, -0.5, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "components": [
+          {"id": "sun-light", "enabled": true, "type": "light", "color": [1.0, 1.0, 1.0],
+           "intensity": 1.0, "kind": {"type": "directional"}}
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.0, -0.55, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [12.0, 0.1, 12.0]},
+        "components": [
+          {"id": "floor-mesh", "enabled": true, "type": "mesh_renderer",
+           "geometry": {"type": "cube"}, "tint": [0.35, 0.38, 0.42, 1]}
+        ]
+      },
+      {
+        "id": "walker",
+        "name": "Walker",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "components": [
+          {"id": "walker-mesh", "enabled": true, "type": "mesh_renderer",
+           "geometry": {"type": "cube"}, "tint": [0.9, 0.55, 0.2, 1]},
+          {"id": "walker-script", "enabled": true, "type": "script",
+           "binding": {"object_id": "walker", "source_id": "asset-7a1c0e4b9d2f3a6c8e5b1d07",
+                       "enabled": true, "properties": {}},
+           "source_kind": "asset"}
+        ]
+      }
+    ],
+    "actions": {
+      "move": {"label": "Move", "set": "walk",
+               "kind": {"type": "axis2d", "up": ["w", "arrow_up"], "down": ["s", "arrow_down"],
+                        "left": ["a", "arrow_left"], "right": ["d", "arrow_right"], "stick": "left"}},
+      "jump": {"label": "Jump", "set": "walk",
+               "kind": {"type": "button", "keys": ["space"], "gamepad_buttons": ["south"]}},
+      "confirm": {"label": "Confirm", "set": "menu",
+                  "kind": {"type": "button", "keys": ["space", "enter"], "gamepad_buttons": ["south"]}}
+    },
+    "background": [0.06, 0.08, 0.1],
+    "ambient": {"color": [1.0, 1.0, 1.0], "intensity": 0.15},
+    "gameplay_camera": "camera-camera"
+  }
+}

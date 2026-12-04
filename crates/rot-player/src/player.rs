@@ -29,6 +29,8 @@ mod commands;
 mod decal_sample_tests;
 mod hud_controls;
 #[cfg(test)]
+mod input_modes_sample_tests;
+#[cfg(test)]
 mod lens_sample_tests;
 #[cfg(test)]
 mod material_instance_sample_tests;

@@ -224,6 +224,11 @@ A script can rumble the first controller with
 scene change and when the game window loses focus. Rumble plays in built
 games; the editor's Play view does not rumble.
 
+The [Input Modes sample](../../examples/content/input-modes/walk.scene.json)
+uses all four: a 2D Axis to walk, Space to jump with a short rumble, the
+raw M key to open a menu, and `walk` and `menu` control sets so the Space
+press that closes the menu is not a jump.
+
 A script can also read any key directly, bound to an action or not, with
 `host.key_down(name)`, `host.key_pressed(name)` and
 `host.key_released(name)`. The name is the key's ID, such as `"w"`,
