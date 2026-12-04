@@ -189,7 +189,7 @@ mod tests {
     fn project() -> tempfile::TempDir {
         let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
         fs::create_dir_all(&scratch).unwrap();
-        tempfile::tempdir_in(scratch).unwrap()
+        tempfile::tempdir_in(scratch.canonicalize().unwrap()).unwrap()
     }
 
     fn request(id: u64, asset: Option<&AssetStore>) -> RequestedBuild {
