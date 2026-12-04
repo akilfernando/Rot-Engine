@@ -992,7 +992,7 @@ Write the source as a `.lua` file under the project's `Assets/` folder. Use `ass
 
 ## Editor scripts
 
-A file in the project's `Editor/` folder returns `{ name = "...", run = function(editor, args, context) ... end }` and appears in the editor's **Tools** menu. It is not part of the game and has no `host` table. See [Add your own Tools commands](guide/editor-scripts.md).
+A file in the project's `Editor/` folder returns `{ name = "...", run = function(editor, args, context) ... end }` and appears in the editor's **Tools** menu. It is not part of the game and has no `host` table. The editor reads a script again after it is saved (**Reload Editor Scripts When Saved**); a version that does not load keeps the last one that did. `editor.call("scene_prefab", ...)` takes `action = "save"` (with an optional `source` under `Assets/`) and `action = "apply"`; applying to a prefab the run did not save needs `overwrite = true`. See [Add your own Tools commands](guide/editor-scripts.md).
 
 | Field | Behavior |
 | --- | --- |
@@ -1011,6 +1011,8 @@ A file in the project's `Editor/` folder returns `{ name = "...", run = function
 | `editor.call(operation, args)` | Runs one allowed scene operation with the MCP arguments and returns its result. Errors stop the run, which is then undone. |
 | `editor.report(text)` | In a panel run, adds a line to the panel's report: at most 500 lines of 512 bytes, then one truncation note. A successful run's report replaces the last one; a failed run keeps it. Otherwise writes the line to the Console. |
 | `editor.report_object(id, text)` | As `editor.report`, and clicking the line selects object `id`. |
+| `editor.write_asset(path, text, options)` | Writes UTF-8 `text` to `Assets/<path>` when the run ends: renamed into place from a hidden temporary file in the same folder. `path` uses `/`, has no `..`, `.`, empty, hidden or Windows-reserved segments, no symlinks, and ends in `.lua`, `.json`, `.csv`, `.txt`, `.md` or `.wgsl` (not `*.x.json`, which the editor writes). Replacing a file this run did not write needs `options = { overwrite = true }`. Bounds: 1 MiB per file, 256 files and 32 MiB per run, 200-byte paths, 16 folders deep. **Undo** does not change the file; a failed run removes what it made and restores what it replaced. |
+| `editor.read_asset(path)` | Returns the UTF-8 text of `Assets/<path>`, or what this run wrote there. Same path rules; 1 MiB per file and 1,024 reads per run. |
 | `print(...)` | Writes a line to the Console. |
 
 ## Profiling callbacks

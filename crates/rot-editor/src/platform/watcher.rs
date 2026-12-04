@@ -1,4 +1,6 @@
 //! OS-specific directory watching and worker wakeup primitives for `Assets/`.
+//! The same watcher also counts changes to the `.lua` files directly in the
+//! project's `Editor/` folder, so saved editor scripts can reload.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -56,6 +58,10 @@ mod imp {
         root: PathBuf,
         watch_root: i32,
         paths: BTreeMap<i32, PathBuf>,
+        /// The watch on `Editor/`, when it exists.
+        editor: Option<i32>,
+        /// Changes to `Editor/*.lua` since `take_editor_events`.
+        editor_events: usize,
     }
 
     impl AssetWatcher {
@@ -67,6 +73,8 @@ mod imp {
                 root: root.to_path_buf(),
                 watch_root,
                 paths: BTreeMap::new(),
+                editor: None,
+                editor_events: 0,
             };
             watcher.rebuild()?;
             Ok(watcher)
@@ -108,7 +116,16 @@ mod imp {
                 let _ = inotify::remove_watch(&self.fd, *watch);
             }
             self.paths = next;
+            // Editor scripts never stop asset watching: a missing or
+            // unwatchable Editor/ only means no reload on save.
+            self.editor = inotify::add_watch(&self.fd, self.root.join("Editor"), CHANGES).ok();
             Ok(())
+        }
+
+        /// How many times a `.lua` file in `Editor/`, or the folder itself,
+        /// changed since the last call.
+        pub fn take_editor_events(&mut self) -> usize {
+            std::mem::take(&mut self.editor_events)
         }
 
         pub fn wait(&mut self, wake: &WakeReceiver) -> io::Result<Option<BTreeSet<PathBuf>>> {
@@ -176,6 +193,22 @@ mod imp {
                         changed.insert(PathBuf::from("Assets"));
                         continue;
                     }
+                    if event.wd() == self.watch_root && name == Some("Editor") {
+                        tree_changed = true;
+                        self.editor_events += 1;
+                        continue;
+                    }
+                    if Some(event.wd()) == self.editor {
+                        if flags.intersects(ReadFlags::DELETE_SELF | ReadFlags::MOVE_SELF) {
+                            tree_changed = true;
+                            self.editor_events += 1;
+                        } else if name
+                            .is_some_and(|name| !name.starts_with('.') && name.ends_with(".lua"))
+                        {
+                            self.editor_events += 1;
+                        }
+                        continue;
+                    }
                     if event.wd() == self.watch_root && name == Some(".rot-assets.json") {
                         changed.insert(PathBuf::from(".rot-assets.json"));
                         continue;
@@ -197,7 +230,7 @@ mod imp {
                         }
                     }
                 }
-                if !changed.is_empty() {
+                if !changed.is_empty() || self.editor_events > 0 {
                     deadline.get_or_insert_with(|| Instant::now() + Duration::from_millis(100));
                 }
             }

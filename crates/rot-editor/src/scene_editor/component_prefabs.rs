@@ -308,7 +308,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn prefab_history(&mut self, revision: u64, undo: bool) -> Result<u64, SceneError> {
-        let mut published = None;
+        let mut published = Vec::new();
         let mut material_published = None;
         let mut localization_published = false;
         let mut terrain_published = false;
@@ -332,7 +332,7 @@ impl ComponentWorkspace {
                     .map_err(invalid)?;
                 let edit = publish(root, files, edit)?;
                 let path = edit.path_hint.clone();
-                published = Some(edit);
+                published.push(edit);
                 Ok(path)
             },
             |edit| {
@@ -398,7 +398,7 @@ impl ComponentWorkspace {
         if localization_published {
             self.refresh_localization_settings();
         }
-        if let Some(edit) = published {
+        for edit in published {
             self.accept_prefab_edit(edit);
         }
         if terrain_published {

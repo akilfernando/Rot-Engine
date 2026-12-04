@@ -5,7 +5,7 @@ command to the **Tools** menu and the command palette. Running it edits the
 open scene, and one **Undo** reverses the whole run. Unity's `[MenuItem]`
 editor scripts and Unreal's Editor Utilities serve the same purpose.
 
-The Rot Yard sample has three:
+The Rot Yard sample has four:
 [`examples/rot-yard/Editor/scatter_copies.lua`](../../examples/rot-yard/Editor/scatter_copies.lua).
 Select an object and choose **Tools → Scatter Copies…**. A dialog asks for
 **count** and **radius**; press **Enter**. The copies appear in a ring
@@ -16,6 +16,11 @@ puts **Open** and **Close** buttons in the Inspector: open `lift.scene.json`,
 select **Sliding Gate** and click **Open** under its **Sliding Gate Motion**
 Script. [`scene_report.lua`](../../examples/rot-yard/Editor/scene_report.lua)
 is a tool in a panel; see [Keep a tool open in a panel](#keep-a-tool-open-in-a-panel).
+[`save_kit.lua`](../../examples/rot-yard/Editor/save_kit.lua) writes files:
+select a few objects, choose **Tools → Save Kit…**, enter a name and press
+**Enter**. The first object becomes `Assets/Kits/<name>.prefab`, and
+`Assets/Kits/<name>.csv` lists every selected object's position; see
+[Write files in Assets](#write-files-in-assets).
 
 ## Write a script
 
@@ -42,8 +47,11 @@ return {
 
 The editor reads `Editor/` when the project opens and each time you open
 the **Tools** menu or the command palette, so a new or changed file shows up
-there. **Tools → Reload Editor Scripts** reads every file again and reports
-in the Console. The palette lists each script as **Tools: <name>**.
+there. When you save a script from another editor, Rot reads it again
+within about a second of the save, without opening a menu; see
+[Reload when saved](#reload-when-saved). **Tools → Reload Editor Scripts**
+reads every file again and reports in the Console. The palette lists each
+script as **Tools: <name>**.
 
 Scripts in `Editor/` are not part of your game. A build includes only the
 scripts under `Assets/`.
@@ -187,6 +195,98 @@ object, or **Select Them** to select them all.
 
 The report is plain text. The editor shows it and never runs it.
 
+## Write files in Assets
+
+A script can write and read text files under the project's `Assets/`
+folder, and save prefabs there:
+
+```lua
+local names = editor.read_asset("Data/names.txt")
+editor.write_asset("Data/names.lua", ("return %q\n"):format(names))
+editor.write_asset("Data/notes.txt", "Made by Build Names\n", { overwrite = true })
+```
+
+- Paths are relative to `Assets/`, written with `/`. Missing folders are
+  made. An `Assets/` at the start is refused, so that a path never means two
+  places.
+- Scripts write and read only `.lua`, `.json`, `.csv`, `.txt`, `.md` and
+  `.wgsl` files. A `.json` whose name has another dot, such as
+  `level.scene.json`, is a file the editor writes and is refused, as are
+  `.rotmeta` files, scenes, prefabs as text, the project file and import
+  settings.
+- Refused: absolute paths and drive letters, `\`, `..` and `.`, empty
+  segments, names that start with a dot or end with a dot or space,
+  `< > : " | ? *` and control characters, names Windows reserves (`CON`,
+  `NUL`, `COM1`, `LPT1` and the like), and any path through a symlink. A
+  read also refuses a file with other hard links. The editor checks the
+  real folder after making it, not only the text of the path.
+- Replacing a file that this run did not write needs `{ overwrite = true }`.
+  Without it the run stops with "exists; pass { overwrite = true } to
+  replace it".
+- Bounds: 1 MiB per file, 256 files and 32 MiB written per run, 1,024
+  files read per run, 200 bytes of path and 16 folders deep. Each error
+  names the bound. Text must be UTF-8; a read of a file that is not stops
+  the run.
+- A read returns what this run wrote to that path, if it did.
+
+Files appear only when the run finishes. The run writes each file beside
+its final place under a hidden temporary name and renames it into place at
+the end, so a crash leaves at most a hidden `.rot-script-*.tmp` file, never
+a half-written one. The **Project** window then lists the new files as it
+lists any file you add; a new `.lua` file becomes a Script asset.
+
+The Console says which files a run wrote, followed by **Undo does not change
+files.** **Undo** reverses the run's scene edits only. A text file stays as
+the run left it; delete or edit it yourself. If the run fails, the editor
+removes the files and folders it made and puts back the exact previous
+bytes of the files it replaced. If that cannot be done, the Console names
+the files that were left and why.
+
+### Save prefabs
+
+`editor.call("scene_prefab", ...)` takes two actions from a script:
+
+```lua
+-- Make a prefab from an object. source is optional.
+local made = editor.call("scene_prefab", {
+    action = "save", object_id = id, source = "Assets/Kits/Crate.prefab",
+})
+-- Apply an instance's change to its prefab, for every scene that uses it.
+editor.call("scene_prefab", {
+    action = "apply", object_id = part_id, property = "position", overwrite = true,
+})
+```
+
+`source` follows the path rules above and must end in `.prefab`; it starts
+with `Assets/`, as the operation's other callers write it. Applying to a
+prefab that this run did not save needs `overwrite = true`. Each save or
+apply counts as one of the 256 files a run writes. Other actions, such as
+placing or opening a prefab, are refused.
+
+Unlike a text file, a prefab is part of the scene's history, as **Save as
+Prefab** is: one **Undo** removes the prefabs the run saved and their links
+in the scene, and puts back a prefab it applied to; **Redo** writes them
+again. A failed run removes them.
+
+## Reload when saved
+
+Rot watches `Editor/` while a project is open. After you save a script in
+another editor, Rot waits until the folder has been quiet for 0.3 seconds
+and then reads the scripts again, once, usually within a second of the
+save, however the editor saved: in place,
+through a temporary file and a rename, or in several writes.
+
+- A reload waits while the game is playing, while a run is about to start
+  and while a script's arguments dialog is open. It happens when they end.
+- A script that does not load, such as one with a syntax error, keeps its
+  last version that did: the menu, its shortcut and its panel keep working.
+  The Console shows the error with its line once, until the file changes.
+- An open panel, the values in a script's fields and its shortcut stay for
+  every script that still exists. A field whose type changed takes the new
+  default.
+- **Edit → Preferences → General → Reload Editor Scripts When Saved** turns
+  this off. **Tools → Reload Editor Scripts** works either way.
+
 ## The `editor` table
 
 | Call | Does |
@@ -196,6 +296,8 @@ The report is plain text. The editor shows it and never runs it.
 | `editor.call(operation, args)` | Runs one scene operation and returns its result table. An error stops the script. |
 | `editor.report(text)` | Adds a line to the panel's report. Outside a panel, prints it. |
 | `editor.report_object(id, text)` | Adds a report line that selects the object when clicked. Outside a panel, prints the text. |
+| `editor.write_asset(path, text, options)` | Writes a text file under `Assets/` when the run ends. `options` is `{ overwrite = true }` or nothing. See [Write files in Assets](#write-files-in-assets). |
+| `editor.read_asset(path)` | Returns the text of a file under `Assets/`. |
 | `print(...)` | Writes a line to the Console under **Editor Script**. |
 
 `editor.call` takes the operations AI apps use, with the same arguments,
@@ -203,10 +305,11 @@ and fills in the session and revision guards for you. These are available:
 `scene_inspect`, `scene_components_inspect`, `asset_inspect`,
 `scene_create`, `scene_group_create`, `scene_duplicate`, `scene_transform`,
 `scene_transform_many`, `scene_rename`, `scene_reparent`, `scene_delete`,
-`scene_delete_many`, `scene_components_edit`, `scene_mesh` and
-`scene_model_place`. Use `rot_tools` from an AI app, or read the MCP tool
-list, for each one's arguments. Anything that saves, imports, builds,
-plays or undoes is refused by name.
+`scene_delete_many`, `scene_components_edit`, `scene_mesh`,
+`scene_model_place` and `scene_prefab` (save and apply only; see
+[Save prefabs](#save-prefabs)). Use `rot_tools` from an AI app, or read the
+MCP tool list, for each one's arguments. Anything that saves the scene,
+imports, builds, plays or undoes is refused by name.
 
 ## What a run can do
 
@@ -219,8 +322,14 @@ plays or undoes is refused by name.
   you had just undone can still be redone. A run whose changes cannot be
   joined into one Undo step is undone the same way. A run that succeeds and
   changes the scene clears **Redo**, as any new edit does.
-- Scripts cannot open files, start programs or reach the network. They have
-  the same Lua libraries as game scripts.
+- Scripts reach files only through `editor.write_asset`,
+  `editor.read_asset` and `scene_prefab`, and only under `Assets/`. They
+  cannot start programs, reach the network, load native code or read files
+  elsewhere in the project. They have the same Lua libraries as game
+  scripts: no `io`, `os`, `require` or `load`. Game scripts have none of the
+  `editor` calls.
+- **Undo** does not change text files a run wrote; see
+  [Write files in Assets](#write-files-in-assets).
 - A run stops after 10 million Lua instructions, 64 MiB of memory or 1,024
   `editor.call` calls, so a script stuck in a loop cannot freeze the editor.
 - Scripts are off during Play and while another edit is in progress, such as

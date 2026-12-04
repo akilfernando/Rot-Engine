@@ -7,6 +7,7 @@ struct Recorder {
     calls: Vec<(String, Json)>,
     printed: Vec<String>,
     reported: Vec<EditorScriptReportLine>,
+    written: Vec<(String, Vec<u8>, bool)>,
 }
 
 impl EditorScriptHost for Recorder {
@@ -32,6 +33,25 @@ impl EditorScriptHost for Recorder {
     }
     fn report(&mut self, line: EditorScriptReportLine) {
         self.reported.push(line);
+    }
+    fn write_asset(&mut self, path: &str, text: &[u8], overwrite: bool) -> Result<(), String> {
+        if path == "refused.txt" {
+            return Err("refused.txt is refused".into());
+        }
+        self.written
+            .push((path.to_owned(), text.to_vec(), overwrite));
+        Ok(())
+    }
+    fn read_asset(&mut self, path: &str) -> Result<String, String> {
+        match self
+            .written
+            .iter()
+            .rev()
+            .find(|(written, ..)| written == path)
+        {
+            Some((_, text, _)) => Ok(String::from_utf8_lossy(text).into_owned()),
+            None => Err(format!("{path} does not exist")),
+        }
     }
 }
 
@@ -607,4 +627,101 @@ fn a_shortcut_declaration_reads_back_its_canonical_text_and_a_bad_one_only_warns
             "{bad}"
         );
     }
+}
+
+#[test]
+fn write_and_read_asset_pass_the_path_text_and_overwrite_to_the_editor() {
+    let (result, host) = run(r#"
+        return { name = "Files", run = function(editor)
+            editor.write_asset("Data/levels.lua", "return { 1, 2 }")
+            editor.write_asset("Data/levels.lua", "return { 3 }", { overwrite = true })
+            editor.write_asset("notes.txt", "a\0b", { overwrite = false })
+            assert(editor.read_asset("Data/levels.lua") == "return { 3 }")
+            print(editor.read_asset("notes.txt"):len())
+        end }
+    "#);
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        host.written,
+        [
+            ("Data/levels.lua".into(), b"return { 1, 2 }".to_vec(), false),
+            ("Data/levels.lua".into(), b"return { 3 }".to_vec(), true),
+            ("notes.txt".into(), b"a\0b".to_vec(), false),
+        ]
+    );
+    assert_eq!(host.printed, ["3"]);
+}
+
+#[test]
+fn bad_file_arguments_and_editor_refusals_end_the_run_with_the_call_named() {
+    for (call, expected) in [
+        (
+            "editor.write_asset(5, 'x')",
+            "editor.write_asset needs a path and a text",
+        ),
+        (
+            "editor.write_asset('a.txt')",
+            "editor.write_asset needs a path and a text",
+        ),
+        (
+            "editor.write_asset('a.txt', {})",
+            "editor.write_asset needs a path and a text",
+        ),
+        (
+            "editor.write_asset('a.txt', 'x', true)",
+            "options are { overwrite = true } or nothing",
+        ),
+        (
+            "editor.write_asset('a.txt', 'x', { overwrite = 'yes' })",
+            "options are { overwrite = true } or nothing",
+        ),
+        (
+            "editor.write_asset('a.txt', 'x', { replace = true })",
+            "options are { overwrite = true } or nothing",
+        ),
+        (
+            "editor.write_asset('a\\255.txt', 'x')",
+            "editor.write_asset: the path is not UTF-8 text",
+        ),
+        (
+            "editor.write_asset('refused.txt', 'x')",
+            "editor.write_asset: refused.txt is refused",
+        ),
+        ("editor.read_asset(nil)", "editor.read_asset needs a path"),
+        (
+            "editor.read_asset('missing.txt')",
+            "editor.read_asset: missing.txt does not exist",
+        ),
+    ] {
+        let (result, host) = run(&format!(
+            "return {{ name = \"Files\", run = function(editor) {call} end }}"
+        ));
+        let error = result.unwrap_err();
+        assert!(error.contains(expected), "{call}: {error}");
+        assert!(!error.contains("stack traceback"), "{error}");
+        assert!(host.written.is_empty(), "{call}");
+    }
+}
+
+/// The `editor` table holds exactly these calls: nothing that starts a
+/// program, opens a socket or loads code, and the sandbox is unchanged.
+#[test]
+fn the_editor_table_holds_only_the_documented_calls() {
+    let (result, host) = run(r#"
+        return { name = "Keys", run = function(editor)
+            local keys = {}
+            for key in pairs(editor) do keys[#keys + 1] = key end
+            table.sort(keys)
+            print(table.concat(keys, " "))
+            for _, name in ipairs({ "io", "os", "package", "require", "load", "dofile",
+                "loadfile", "debug", "host" }) do
+                if _ENV[name] ~= nil then error("exposed " .. name) end
+            end
+        end }
+    "#);
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        host.printed,
+        ["call read_asset report report_object select selection write_asset"]
+    );
 }
