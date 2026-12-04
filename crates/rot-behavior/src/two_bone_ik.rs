@@ -1,0 +1,637 @@
+//! Two Bone IK in Play: after animation, root motion, scripts, Nav Agents and
+//! Net Sync have written this tick's local poses, each chain's upper and
+//! middle bones turn so its end bone lands on the target.
+//!
+//! The solve starts from the tick's animated pose. A chain bone that nothing
+//! wrote this tick still holds the previous tick's solved pose; it is put
+//! back to the animated pose it was solved from, so a weight below 1 does
+//! not creep toward the target tick by tick without an Animator.
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use glam::{DMat4, DQuat, DVec3, EulerRot};
+use rot_scene::component_scene::{Component, ComponentScene, ObjectHierarchy};
+use rot_scene::Transform;
+
+use super::same_transform;
+
+/// Why a script may not move a chain bone.
+pub(crate) const PROTECTED: &str =
+    "a Two Bone IK bends this Transform after animation; move its target instead";
+
+/// Shorter than this is treated as zero length.
+const EPSILON: f64 = 1e-9;
+
+/// World positions of a chain and what it reaches for.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Reach {
+    pub(crate) root: DVec3,
+    pub(crate) mid: DVec3,
+    pub(crate) end: DVec3,
+    pub(crate) target: DVec3,
+    pub(crate) pole: Option<DVec3>,
+}
+
+/// World-space turns that solve a chain: `mid` turns the lower bone about
+/// the middle joint, then `root` turns the whole limb about the root joint.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Turns {
+    pub(crate) root: DQuat,
+    pub(crate) mid: DQuat,
+}
+
+impl Turns {
+    const NONE: Self = Self {
+        root: DQuat::IDENTITY,
+        mid: DQuat::IDENTITY,
+    };
+}
+
+/// Solve a two-bone chain. Bone lengths come from the pose and never change.
+/// A target beyond reach straightens the limb toward it; one nearer than
+/// the two lengths allow folds it as far as it goes, on the same side.
+/// Without a pole the middle joint bends in the plane of the given pose;
+/// with one, the limb turns about the root-to-target line until the middle
+/// joint faces the pole.
+pub(crate) fn solve(reach: &Reach) -> Turns {
+    let upper = reach.mid - reach.root;
+    let lower = reach.end - reach.mid;
+    let (upper_length, lower_length) = (upper.length(), lower.length());
+    let to_target = reach.target - reach.root;
+    if !(upper_length > EPSILON && lower_length > EPSILON)
+        || !to_target.is_finite()
+        || !upper.is_finite()
+        || !lower.is_finite()
+    {
+        return Turns::NONE;
+    }
+    let distance = to_target.length().clamp(
+        (upper_length - lower_length).abs(),
+        upper_length + lower_length,
+    );
+    // The interior angle at the middle joint, now and as the law of cosines
+    // needs it for the distance.
+    let back = -upper;
+    let current = back.angle_between(lower);
+    let cosine = (upper_length * upper_length + lower_length * lower_length - distance * distance)
+        / (2.0 * upper_length * lower_length);
+    let wanted = cosine.clamp(-1.0, 1.0).acos();
+    let axis = bend_axis(back, lower, reach);
+    let mid = DQuat::from_axis_angle(axis, wanted - current);
+    let end = reach.mid + mid * lower;
+    let mut root = DQuat::IDENTITY;
+    let limb = end - reach.root;
+    if to_target.length() > EPSILON && limb.length() > EPSILON {
+        root = DQuat::from_rotation_arc(limb.normalize(), to_target.normalize());
+    }
+    if let Some(pole) = reach.pole.filter(|_| to_target.length() > EPSILON) {
+        let line = to_target.normalize();
+        let across = |vector: DVec3| vector - line * vector.dot(line);
+        let elbow = across(root * upper);
+        let toward = across(pole - reach.root);
+        if elbow.length() > EPSILON && toward.length() > EPSILON {
+            let angle = line.dot(elbow.cross(toward)).atan2(elbow.dot(toward));
+            root = DQuat::from_axis_angle(line, angle) * root;
+        }
+    }
+    Turns {
+        root: root.normalize(),
+        mid: mid.normalize(),
+    }
+}
+
+/// The axis the middle joint bends about: the pose's own when the limb is
+/// bent, otherwise one across the limb (toward the pole when there is one;
+/// the pole step then turns the bend to face it).
+fn bend_axis(back: DVec3, lower: DVec3, reach: &Reach) -> DVec3 {
+    let axis = back.cross(lower);
+    if axis.length_squared() > 1e-12 * back.length_squared() * lower.length_squared() {
+        return axis.normalize();
+    }
+    if let Some(pole) = reach.pole {
+        let toward = back.cross(pole - reach.mid);
+        if toward.length_squared() > 1e-12 * back.length_squared() {
+            return toward.normalize();
+        }
+    }
+    lower.normalize().any_orthonormal_vector()
+}
+
+pub(crate) fn rotation_of(transform: &Transform) -> DQuat {
+    let [x, y, z] = transform.rotation.map(f64::from);
+    DQuat::from_euler(EulerRot::ZYX, z, y, x)
+}
+
+fn with_rotation(transform: &Transform, rotation: DQuat) -> Transform {
+    let (z, y, x) = rotation.normalize().to_euler(EulerRot::ZYX);
+    Transform {
+        rotation: [x as f32, y as f32, z as f32],
+        ..transform.clone()
+    }
+}
+
+/// The world matrix and rotation of `index` from staged local poses, walking
+/// its parents. Rotations compose as the hierarchy composes them.
+pub(crate) fn staged_world(
+    local: &[Transform],
+    parents: &[Option<usize>],
+    index: usize,
+) -> (DMat4, DQuat) {
+    let mut matrix = local[index].affine_matrix();
+    let mut rotation = rotation_of(&local[index]);
+    let mut parent = parents[index];
+    while let Some(row) = parent {
+        matrix = local[row].affine_matrix() * matrix;
+        rotation = rotation_of(&local[row]) * rotation;
+        parent = parents[row];
+    }
+    (matrix, rotation)
+}
+
+/// Solve one chain in place on `pose` (upper, middle, end local poses).
+/// `parent` is the world matrix and rotation of the upper bone's parent;
+/// `target_rotation` is used when the end matches the target's rotation.
+pub(crate) fn solve_locals(
+    pose: &mut [Transform; 3],
+    parent: (DMat4, DQuat),
+    target: DVec3,
+    target_rotation: Option<DQuat>,
+    pole: Option<DVec3>,
+    weight: f64,
+) {
+    if weight <= 0.0 {
+        return;
+    }
+    let weight = weight.min(1.0);
+    let (parent_matrix, parent_rotation) = parent;
+    let root_matrix = parent_matrix * pose[0].affine_matrix();
+    let mid_matrix = root_matrix * pose[1].affine_matrix();
+    let end_matrix = mid_matrix * pose[2].affine_matrix();
+    let local = [0, 1, 2].map(|bone| rotation_of(&pose[bone]));
+    let root_world = parent_rotation * local[0];
+    let mid_world = root_world * local[1];
+    let end_world = mid_world * local[2];
+    let turns = solve(&Reach {
+        root: root_matrix.w_axis.truncate(),
+        mid: mid_matrix.w_axis.truncate(),
+        end: end_matrix.w_axis.truncate(),
+        target,
+        pole,
+    });
+    let solved_root = parent_rotation.inverse() * turns.root * root_world;
+    let solved_mid = root_world.inverse() * turns.mid * mid_world;
+    let root = local[0].slerp(solved_root, weight);
+    let mid = local[1].slerp(solved_mid, weight);
+    pose[0] = with_rotation(&pose[0], root);
+    pose[1] = with_rotation(&pose[1], mid);
+    if let Some(target_rotation) = target_rotation {
+        let wanted = end_world.slerp(target_rotation, weight);
+        let blended_mid = parent_rotation * root * mid;
+        pose[2] = with_rotation(&pose[2], blended_mid.inverse() * wanted);
+    }
+}
+
+/// One Two Bone IK component in the running population.
+#[derive(Clone, Debug)]
+struct Chain {
+    id: String,
+    /// Upper, middle and end bone object indices.
+    bones: [usize; 3],
+    target: Option<usize>,
+    pole: Option<usize>,
+    weight: f32,
+    match_rotation: bool,
+    enabled: bool,
+}
+
+/// The pose a chain was last solved from and the pose it wrote.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Memory {
+    animated: [Transform; 3],
+    solved: [Transform; 3],
+}
+
+/// Weights scripts have set, by component ID.
+pub(crate) type Weights = BTreeMap<String, f32>;
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TwoBoneIkRuntime {
+    /// In hierarchy order, so a chain below another sees its result.
+    chains: Arc<[Chain]>,
+    memory: Vec<Option<Memory>>,
+    weights: Arc<Weights>,
+}
+
+/// One tick's solve, committed with the tick.
+pub(crate) struct Staged {
+    memory: Vec<Option<Memory>>,
+    weights: Option<Arc<Weights>>,
+    /// Whether any chain bone's pose changed.
+    pub(crate) moved: bool,
+}
+
+impl TwoBoneIkRuntime {
+    pub(crate) fn new(
+        scene: &ComponentScene,
+        hierarchy: &ObjectHierarchy,
+        indices: &HashMap<String, usize>,
+    ) -> Self {
+        let mut runtime = Self::default();
+        runtime.sync(scene, hierarchy, indices);
+        runtime
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.chains.is_empty()
+    }
+
+    /// Rebuild the chains for a changed population or authored components.
+    /// Memory and script weights carry over by component ID; `reauthored`
+    /// components drop the weight a script gave them.
+    pub(crate) fn sync(
+        &mut self,
+        scene: &ComponentScene,
+        hierarchy: &ObjectHierarchy,
+        indices: &HashMap<String, usize>,
+    ) {
+        let mut rank = vec![0; hierarchy.order.len()];
+        for (position, &index) in hierarchy.order.iter().enumerate() {
+            rank[index] = position;
+        }
+        let mut chains = Vec::new();
+        for (owner, object) in scene.objects.iter().enumerate() {
+            for component in &object.components {
+                let Component::TwoBoneIk(ik) = &component.kind else {
+                    continue;
+                };
+                let Some(bones) = rot_scene::two_bone_ik::chain(owner, &hierarchy.parents) else {
+                    continue;
+                };
+                let find =
+                    |id: &Option<String>| id.as_ref().and_then(|id| indices.get(id).copied());
+                chains.push(Chain {
+                    id: component.id.clone(),
+                    bones,
+                    target: find(&ik.target),
+                    pole: find(&ik.pole),
+                    weight: ik.weight,
+                    match_rotation: ik.match_rotation,
+                    enabled: component.enabled,
+                });
+            }
+        }
+        chains.sort_by_key(|chain| rank[chain.bones[0]]);
+        let previous: HashMap<&str, &Option<Memory>> = self
+            .chains
+            .iter()
+            .zip(&self.memory)
+            .map(|(chain, memory)| (chain.id.as_str(), memory))
+            .collect();
+        let memory = chains
+            .iter()
+            .map(|chain| {
+                previous
+                    .get(chain.id.as_str())
+                    .and_then(|memory| (*memory).clone())
+            })
+            .collect();
+        if self
+            .weights
+            .keys()
+            .any(|id| !chains.iter().any(|chain| &chain.id == id))
+        {
+            Arc::make_mut(&mut self.weights)
+                .retain(|id, _| chains.iter().any(|chain| &chain.id == id));
+        }
+        self.chains = chains.into();
+        self.memory = memory;
+    }
+
+    /// An authored edit in Play replaces the weight a script set.
+    pub(crate) fn forget_weight(&mut self, id: &str) {
+        if self.weights.contains_key(id) {
+            Arc::make_mut(&mut self.weights).remove(id);
+        }
+    }
+
+    pub(crate) fn weights(&self) -> &Arc<Weights> {
+        &self.weights
+    }
+
+    /// The bones scripts may not move.
+    pub(crate) fn protected(&self) -> impl Iterator<Item = usize> + '_ {
+        self.chains
+            .iter()
+            .filter(|chain| chain.enabled)
+            .flat_map(|chain| chain.bones)
+    }
+
+    /// Solve every chain over the staged poses. `writes` are this tick's
+    /// script weights; `enabled` says whether an object is active.
+    pub(crate) fn step(
+        &self,
+        committed: &[Transform],
+        parents: &[Option<usize>],
+        writes: Option<&Weights>,
+        enabled: impl Fn(usize) -> bool,
+        staged: &mut Option<Vec<Transform>>,
+    ) -> Staged {
+        let weights = writes.filter(|writes| !writes.is_empty()).map(|writes| {
+            let mut next = (*self.weights).clone();
+            next.extend(
+                writes
+                    .iter()
+                    .filter(|(id, _)| self.chains.iter().any(|chain| &chain.id == *id))
+                    .map(|(id, weight)| (id.clone(), *weight)),
+            );
+            Arc::new(next)
+        });
+        let current_weights = weights.as_ref().unwrap_or(&self.weights);
+        let mut memory = self.memory.clone();
+        let mut moved = false;
+        for (chain, memory) in self.chains.iter().zip(&mut memory) {
+            let Some(target) = chain
+                .target
+                .filter(|_| chain.enabled && enabled(chain.bones[2]))
+            else {
+                continue;
+            };
+            let local = staged.as_deref().unwrap_or(committed);
+            let mut pose = chain.bones.map(|bone| local[bone].clone());
+            // A bone nothing wrote this tick still holds the last solve.
+            if let Some(previous) = memory.as_ref() {
+                let past = previous.solved.iter().zip(&previous.animated);
+                for (bone, (solved, animated)) in pose.iter_mut().zip(past) {
+                    if same_transform(bone, solved) {
+                        *bone = animated.clone();
+                    }
+                }
+            }
+            let animated = pose.clone();
+            let parent = parents[chain.bones[0]]
+                .map_or((DMat4::IDENTITY, DQuat::IDENTITY), |row| {
+                    staged_world(local, parents, row)
+                });
+            let (target_matrix, target_rotation) = staged_world(local, parents, target);
+            let pole = chain
+                .pole
+                .map(|pole| staged_world(local, parents, pole).0.w_axis.truncate());
+            let weight = current_weights
+                .get(&chain.id)
+                .copied()
+                .unwrap_or(chain.weight);
+            solve_locals(
+                &mut pose,
+                parent,
+                target_matrix.w_axis.truncate(),
+                chain.match_rotation.then_some(target_rotation),
+                pole,
+                f64::from(weight),
+            );
+            for (bone, solved) in chain.bones.iter().zip(&pose) {
+                let current = &staged.as_deref().unwrap_or(committed)[*bone];
+                if !same_transform(current, solved) {
+                    staged.get_or_insert_with(|| committed.to_vec())[*bone] = solved.clone();
+                    moved = true;
+                }
+            }
+            *memory = Some(Memory {
+                animated,
+                solved: pose,
+            });
+        }
+        Staged {
+            memory,
+            weights,
+            moved,
+        }
+    }
+
+    pub(crate) fn commit(&mut self, staged: Staged) {
+        self.memory = staged.memory;
+        if let Some(weights) = staged.weights {
+            self.weights = weights;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::{FRAC_PI_2, PI};
+
+    fn reach(end: DVec3, target: DVec3, pole: Option<DVec3>) -> Reach {
+        Reach {
+            root: DVec3::ZERO,
+            mid: DVec3::new(1.0, 0.0, 0.0),
+            end,
+            target,
+            pole,
+        }
+    }
+
+    /// Where the end and middle joint land after the turns.
+    fn apply(reach: &Reach, turns: Turns) -> (DVec3, DVec3) {
+        let mid = reach.root + turns.root * (reach.mid - reach.root);
+        let end = mid + turns.root * (turns.mid * (reach.end - reach.mid));
+        (mid, end)
+    }
+
+    fn lengths_kept(reach: &Reach, mid: DVec3, end: DVec3) {
+        let upper = (reach.mid - reach.root).length();
+        let lower = (reach.end - reach.mid).length();
+        assert!(((mid - reach.root).length() - upper).abs() < 1e-9);
+        assert!(((end - mid).length() - lower).abs() < 1e-9);
+    }
+
+    #[test]
+    fn reaches_a_target_inside_range_exactly() {
+        // An arm bent 90 degrees at the elbow, both bones 1 long.
+        let bent = DVec3::new(1.0, 1.0, 0.0);
+        for target in [
+            DVec3::new(1.2, 0.9, 0.3),
+            DVec3::new(-0.5, 1.0, 0.8),
+            DVec3::new(0.3, -0.2, 0.1),
+        ] {
+            let reach = reach(bent, target, None);
+            let (mid, end) = apply(&reach, solve(&reach));
+            assert!((end - target).length() < 1e-9, "{target} -> {end}");
+            lengths_kept(&reach, mid, end);
+        }
+    }
+
+    #[test]
+    fn at_and_beyond_range_straightens_toward_the_target_without_stretching() {
+        let bent = DVec3::new(1.0, 1.0, 0.0);
+        let at = DVec3::new(0.0, 2.0, 0.0);
+        let reach_at = reach(bent, at, None);
+        let (mid, end) = apply(&reach_at, solve(&reach_at));
+        assert!((end - at).length() < 1e-6, "{end}");
+        lengths_kept(&reach_at, mid, end);
+
+        let far = DVec3::new(3.0, 4.0, 0.0);
+        let reach_far = reach(bent, far, None);
+        let (mid, end) = apply(&reach_far, solve(&reach_far));
+        lengths_kept(&reach_far, mid, end);
+        // Straight, two long, pointing at the target.
+        assert!((end - far.normalize() * 2.0).length() < 1e-6, "{end}");
+        assert!((mid - far.normalize()).length() < 1e-6, "{mid}");
+    }
+
+    #[test]
+    fn a_target_too_near_folds_without_flipping_the_bend() {
+        // Upper 2 long, lower 1: nothing nearer than 1 is reachable.
+        let reach = Reach {
+            root: DVec3::ZERO,
+            mid: DVec3::new(2.0, 0.0, 0.0),
+            end: DVec3::new(2.0, 1.0, 0.0),
+            target: DVec3::new(0.2, 0.1, 0.0),
+            pole: None,
+        };
+        let turns = solve(&reach);
+        let (mid, end) = apply(&reach, turns);
+        lengths_kept(&reach, mid, end);
+        assert!(
+            (end.length() - 1.0).abs() < 1e-6,
+            "folded as far as it goes: {end}"
+        );
+        // The middle joint turned about the pose's own axis (+Z), not the other way.
+        let (axis, _) = turns.mid.to_axis_angle();
+        assert!(axis.z.abs() > 0.999, "{axis}");
+    }
+
+    #[test]
+    fn a_pole_on_either_side_turns_the_middle_joint_toward_it() {
+        let bent = DVec3::new(1.0, 1.0, 0.0);
+        let target = DVec3::new(1.4, 0.0, 0.0);
+        for side in [1.0, -1.0] {
+            let pole = DVec3::new(0.7, 0.0, 3.0 * side);
+            let reach = reach(bent, target, Some(pole));
+            let (mid, end) = apply(&reach, solve(&reach));
+            assert!((end - target).length() < 1e-9, "{end}");
+            lengths_kept(&reach, mid, end);
+            assert!(mid.z * side > 0.6, "elbow toward the pole: {mid}");
+            assert!(mid.y.abs() < 1e-9, "{mid}");
+        }
+    }
+
+    #[test]
+    fn without_a_pole_the_bend_stays_in_the_pose_plane() {
+        let bent = DVec3::new(1.0, 1.0, 0.0);
+        let target = DVec3::new(1.3, 0.4, 0.0);
+        let reach = reach(bent, target, None);
+        let (mid, end) = apply(&reach, solve(&reach));
+        assert!(mid.z.abs() < 1e-9 && end.z.abs() < 1e-9);
+        assert!((end - target).length() < 1e-9);
+        // The elbow keeps to the side of the root-to-end line it was on.
+        let side = |line: DVec3, point: DVec3| line.cross(point).z.signum();
+        assert_eq!(side(target, mid), side(bent, reach.mid), "{mid}");
+    }
+
+    #[test]
+    fn zero_length_and_collinear_bones() {
+        // A zero-length bone gives nothing to turn.
+        let degenerate = Reach {
+            root: DVec3::ZERO,
+            mid: DVec3::ZERO,
+            end: DVec3::X,
+            target: DVec3::Y,
+            pole: None,
+        };
+        assert_eq!(solve(&degenerate), Turns::NONE);
+        let degenerate = Reach {
+            mid: DVec3::X,
+            ..degenerate
+        };
+        assert_eq!(solve(&degenerate), Turns::NONE);
+        // A straight limb still bends to reach a nearer target, and with a
+        // pole bends toward it.
+        let straight = DVec3::new(2.0, 0.0, 0.0);
+        let target = DVec3::new(1.0, 0.0, 0.5);
+        for pole in [None, Some(DVec3::new(1.0, 2.0, 0.0))] {
+            let reach = reach(straight, target, pole);
+            let (mid, end) = apply(&reach, solve(&reach));
+            assert!((end - target).length() < 1e-9, "{end}");
+            lengths_kept(&reach, mid, end);
+            if pole.is_some() {
+                assert!(mid.y > 0.5, "{mid}");
+            }
+        }
+        // A target on the root leaves the aim alone.
+        let reach = reach(DVec3::new(1.0, 1.0, 0.0), DVec3::ZERO, None);
+        let (mid, end) = apply(&reach, solve(&reach));
+        lengths_kept(&reach, mid, end);
+        assert!(mid.is_finite() && end.is_finite());
+    }
+
+    fn arm() -> [Transform; 3] {
+        let bone = |translation: [f32; 3], rotation: [f32; 3]| Transform {
+            translation,
+            rotation,
+            scale: [1.0; 3],
+        };
+        [
+            bone([0.0, 1.0, 0.0], [0.0, 0.0, 0.0]),
+            bone([1.0, 0.0, 0.0], [0.0, 0.0, FRAC_PI_2 as f32]),
+            bone([1.0, 0.0, 0.0], [0.1, 0.2, 0.3]),
+        ]
+    }
+
+    fn end_of(pose: &[Transform; 3]) -> DVec3 {
+        (pose[0].affine_matrix() * pose[1].affine_matrix() * pose[2].affine_matrix())
+            .w_axis
+            .truncate()
+    }
+
+    #[test]
+    fn weight_zero_keeps_the_pose_bit_for_bit_and_half_is_halfway() {
+        let target = DVec3::new(1.5, 0.5, 0.6);
+        let parent = (DMat4::IDENTITY, DQuat::IDENTITY);
+        let mut untouched = arm();
+        solve_locals(&mut untouched, parent, target, None, None, 0.0);
+        for (after, before) in untouched.iter().zip(arm().iter()) {
+            assert!(same_transform(after, before));
+        }
+
+        let mut full = arm();
+        solve_locals(&mut full, parent, target, None, None, 1.0);
+        assert!(
+            (end_of(&full) - target).length() < 1e-5,
+            "{}",
+            end_of(&full)
+        );
+        let mut half = arm();
+        solve_locals(&mut half, parent, target, None, None, 0.5);
+        for bone in 0..2 {
+            let animated = rotation_of(&arm()[bone]);
+            let whole = animated.angle_between(rotation_of(&full[bone]));
+            let part = animated.angle_between(rotation_of(&half[bone]));
+            assert!(whole > 0.05, "bone {bone} moved");
+            assert!((part - whole / 2.0).abs() < 1e-5, "{part} vs {whole}");
+            let rest = rotation_of(&half[bone]).angle_between(rotation_of(&full[bone]));
+            assert!((rest - whole / 2.0).abs() < 1e-5);
+        }
+        // The end bone keeps its local rotation unless it matches the target.
+        assert_eq!(half[2].rotation, arm()[2].rotation);
+    }
+
+    #[test]
+    fn match_rotation_gives_the_end_the_targets_world_rotation() {
+        let target = DVec3::new(1.2, 1.4, 0.2);
+        let wanted = DQuat::from_euler(EulerRot::ZYX, 0.4, -0.7, PI / 3.0);
+        let parent_rotation = DQuat::from_rotation_y(0.3);
+        let parent = (DMat4::from_quat(parent_rotation), parent_rotation);
+        let mut pose = arm();
+        solve_locals(&mut pose, parent, target, Some(wanted), None, 1.0);
+        let world =
+            parent_rotation * rotation_of(&pose[0]) * rotation_of(&pose[1]) * rotation_of(&pose[2]);
+        assert!(world.angle_between(wanted) < 1e-5);
+        let end = (parent.0
+            * pose[0].affine_matrix()
+            * pose[1].affine_matrix()
+            * pose[2].affine_matrix())
+        .w_axis
+        .truncate();
+        assert!((end - target).length() < 1e-5, "{end}");
+    }
+}

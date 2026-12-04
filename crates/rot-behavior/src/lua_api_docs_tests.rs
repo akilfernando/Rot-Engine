@@ -159,6 +159,14 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "Water",
     )?;
+    check_userdata(
+        lua.create_userdata(super::two_bone_ik::TwoBoneIkHandle {
+            session: Weak::new(),
+            id: String::new(),
+            owner: String::new(),
+        })?,
+        "TwoBoneIk",
+    )?;
     for kind in [
         "UiText",
         "UiImage",

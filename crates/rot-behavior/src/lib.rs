@@ -90,6 +90,7 @@ mod physics_lock;
 mod physics_mesh;
 mod root_motion;
 mod timeline;
+mod two_bone_ik;
 pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
 
 /// Exact current editor/Scene11 export quantum (~60Hz). The public Engine
@@ -2344,6 +2345,8 @@ mod state_tests;
 mod tests;
 #[cfg(test)]
 mod timeline_tests;
+#[cfg(test)]
+mod two_bone_ik_tests;
 #[cfg(test)]
 mod visual_script_tests;
 #[cfg(test)]

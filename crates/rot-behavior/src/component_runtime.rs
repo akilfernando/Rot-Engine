@@ -48,6 +48,7 @@ use super::spatial::{
 use super::spatial_host::{kinematic_owner_component, ComponentQueryInput};
 use super::sprite_animation::{self, SpriteRuntime};
 use super::timeline::{TimelineRuntime, TimelineWrites};
+use super::two_bone_ik::TwoBoneIkRuntime;
 use super::{
     audio, lifecycle, same_transform, BindingOutput, Diagnostic, DiagnosticCode, Engine, HostInput,
     Phase, ResolveSnapshot, Runtime, RuntimeState, GROUP_ROTATION_HOST_API_VERSION,
@@ -133,6 +134,7 @@ pub(crate) struct ComponentWorld {
     nav_agents: Arc<[NavAgentSlot]>,
     pub(crate) timeline: TimelineRuntime,
     pub(crate) net_sync: NetSyncRuntime,
+    pub(crate) two_bone_ik: TwoBoneIkRuntime,
     pub(crate) audio_emitters: Option<Arc<BTreeMap<String, usize>>>,
     audio_requests: Option<audio::CueRequests>,
     spare_local: ScratchPool<Transform>,
@@ -290,6 +292,9 @@ impl RebuiltPopulation {
     }
 
     fn install_without_scripts(self, world: &mut ComponentWorld) -> rot_scene::SceneDrawFrame {
+        world
+            .two_bone_ik
+            .sync(&self.scene, &self.hierarchy, &self.object_indices);
         world.lifecycle_pending = false;
         world.sync_ai(
             &self.scene,
@@ -343,6 +348,7 @@ impl ComponentWorld {
             && self.animations.is_empty()
             && self.timeline.is_empty()
             && self.ai.is_empty()
+            && self.two_bone_ik.is_empty()
             && !self
                 .physics
                 .as_ref()
@@ -598,6 +604,11 @@ impl ComponentWorld {
             animated_objects
                 .iter()
                 .map(|&index| (index, "an Animator controls this Transform")),
+        );
+        protections.extend(
+            TwoBoneIkRuntime::new(&scene, &hierarchy, &object_indices)
+                .protected()
+                .map(|index| (index, super::two_bone_ik::PROTECTED)),
         );
         let scene = Arc::new(scene);
         let lookup = Rc::new(ObjectLookup::new(
@@ -1673,6 +1684,7 @@ impl Engine {
                     }
                     Component::NavAgent(_)
                     | Component::NavLink(_)
+                    | Component::TwoBoneIk(_)
                     | Component::AiController(_)
                     | Component::NetSync(_)
                     | Component::Timeline(_)
@@ -1865,10 +1877,41 @@ impl Engine {
             }
         }
 
+        // Two Bone IK follows an authored move or edit made during Play.
+        let ik_patched = patch
+            .components
+            .iter()
+            .any(|(_, component)| matches!(component.kind, Component::TwoBoneIk(_)));
+        let mut staged_ik = None;
+        if ik_patched || (!world.two_bone_ik.is_empty() && staged_local.is_some()) {
+            let hierarchy = staged_hierarchy.as_deref().unwrap_or(&world.hierarchy);
+            let mut ik = world.two_bone_ik.clone();
+            if ik_patched {
+                ik.sync(
+                    staged_scene.as_ref().unwrap_or(&world.scene),
+                    hierarchy,
+                    &world.object_indices,
+                );
+                for (_, component) in &patch.components {
+                    ik.forget_weight(&component.id);
+                }
+            }
+            let solved = ik.step(
+                &world.local_transforms,
+                &hierarchy.parents,
+                None,
+                |owner| hierarchy.effectively_enabled[owner],
+                &mut staged_local,
+            );
+            ik.commit(solved);
+            staged_ik = Some(ik);
+        }
+
         if staged_local.is_none()
             && staged_scene.is_none()
             && staged_animator_states.is_none()
             && staged_animations.is_none()
+            && staged_ik.is_none()
             && patch.audio_values.is_empty()
         {
             return Ok(false);
@@ -2032,6 +2075,9 @@ impl Engine {
         if let Some(next_anims) = staged_animations {
             world_mut.animations = Arc::new(next_anims);
         }
+        if let Some(ik) = staged_ik {
+            world_mut.two_bone_ik = ik;
+        }
         let _ = animator_updates;
         if !script_prop_updates.is_empty() {
             let authoring_mut = Arc::make_mut(&mut runtime.authoring);
@@ -2079,7 +2125,7 @@ impl Engine {
                     }
                     Arc::new(slots)
                 };
-                let protections = if colliders_changed {
+                let protections = if colliders_changed || ik_patched {
                     let mut p =
                         runtime
                             .kinematic_owner
@@ -2097,6 +2143,12 @@ impl Engine {
                             p.insert(idx, "an Animator controls this Transform");
                         });
                     }
+                    p.extend(
+                        world_mut
+                            .two_bone_ik
+                            .protected()
+                            .map(|index| (index, super::two_bone_ik::PROTECTED)),
+                    );
                     p
                 } else {
                     mods.lookup.raw_protections()
@@ -2345,6 +2397,7 @@ impl Engine {
                 audio_sources: Arc::clone(&runtime.source_audio.states),
                 playing_particles: world.particles.playing(),
                 sprite_states: world.sprites.states(),
+                two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                 nav: Arc::clone(&world.nav.states),
                 timelines: Arc::clone(&world.timeline.states),
                 audio: audio_cues
@@ -2798,6 +2851,7 @@ impl Engine {
         let (animations, mut animator_states, animated_objects) =
             self.resolve_animators(scene, &hierarchy, &object_indices, 0..scene.objects.len())?;
         let animations = Arc::new(animations);
+        let two_bone_ik = TwoBoneIkRuntime::new(scene, &hierarchy, &object_indices);
 
         let mut scripts = Vec::new();
         let mut has_state_scripts = false;
@@ -3040,6 +3094,11 @@ impl Engine {
                         .iter()
                         .map(|&index| (index, "an Animator controls this Transform")),
                 );
+                protected.extend(
+                    two_bone_ik
+                        .protected()
+                        .map(|index| (index, super::two_bone_ik::PROTECTED)),
+                );
                 let slots_meta: Arc<Vec<SlotMeta>> = Arc::new(
                     scripts
                         .iter()
@@ -3125,6 +3184,7 @@ impl Engine {
                         audio_sources: Arc::default(),
                         playing_particles: particles.playing(),
                         sprite_states: sprites.states(),
+                        two_bone_ik_weights: Arc::default(),
                         nav: Arc::default(),
                         timelines: Arc::default(),
                         audio: audio_cues.as_ref().map(|trial| trial.context(&authoring)),
@@ -3428,6 +3488,7 @@ impl Engine {
                 nav_agents,
                 timeline: TimelineRuntime::default(),
                 net_sync: NetSyncRuntime::default(),
+                two_bone_ik,
                 audio_emitters,
                 audio_requests,
                 spare_local: ScratchPool::default(),
@@ -3442,6 +3503,33 @@ impl Engine {
                 .expect("Reset constructed component world");
             world.timeline = TimelineRuntime::new(&world.scene);
             world.net_sync = NetSyncRuntime::new(&world.scene);
+            if !world.two_bone_ik.is_empty() {
+                let mut staged = None;
+                let solved = world.two_bone_ik.step(
+                    &world.local_transforms,
+                    &world.hierarchy.parents,
+                    reset_writes
+                        .as_ref()
+                        .map(|writes| &writes.two_bone_ik_weights),
+                    |owner| world.hierarchy.effectively_enabled[owner],
+                    &mut staged,
+                );
+                world.two_bone_ik.commit(solved);
+                if let Some(local) = staged {
+                    let (next_world, next_rot, next_draw) = world.resolve_staged_transforms(
+                        &world.scene,
+                        &world.hierarchy,
+                        &world.colliders,
+                        &world.draw_plan,
+                        &local,
+                        &world.visual_overrides,
+                    )?;
+                    world.local_transforms = Arc::new(local);
+                    world.world_matrices = Arc::new(next_world);
+                    world.world_rotations = Arc::new(next_rot);
+                    runtime.draw_frame = next_draw;
+                }
+            }
             runtime.scene_flow.net.set_synced(world.net_sync.ids());
             let spawnable = world.scene.runtime_prefabs.keys().cloned().collect();
             runtime.scene_flow.net.set_spawnable(spawnable);
@@ -3678,6 +3766,7 @@ impl Engine {
             && world.animations.is_empty()
             && world.timeline.is_empty()
             && world.ai.is_empty()
+            && world.two_bone_ik.is_empty()
             && !net_active
         {
             self.check_cancelled()?;
@@ -4014,6 +4103,7 @@ impl Engine {
                     audio_sources: Arc::clone(&runtime.source_audio.states),
                     playing_particles: world.particles.playing(),
                     sprite_states: world.sprites.states(),
+                    two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                     nav: Arc::clone(&world.nav.states),
                     timelines: Arc::clone(&world.timeline.states),
                     audio: audio_cues
@@ -4740,6 +4830,17 @@ impl Engine {
         if has_external_xform {
             force_resync = true;
         }
+        // Two Bone IK bends its chains last, over every other writer.
+        let staged_ik = (!world.two_bone_ik.is_empty()).then(|| {
+            world.two_bone_ik.step(
+                &world.local_transforms,
+                &world.hierarchy.parents,
+                writes.as_ref().map(|writes| &writes.two_bone_ik_weights),
+                object_enabled,
+                &mut staged_transforms,
+            )
+        });
+        force_resync |= staged_ik.as_ref().is_some_and(|staged| staged.moved);
         let camera_switch = writes
             .as_ref()
             .and_then(|writes| writes.cameras.switch.as_ref());
@@ -4939,6 +5040,9 @@ impl Engine {
             world_mut.nav = nav;
         }
         world_mut.ai.commit(staged_ai);
+        if let Some(staged) = staged_ik {
+            world_mut.two_bone_ik.commit(staged);
+        }
         if let Some(timeline) = staged_timeline {
             world_mut.timeline = timeline;
         }

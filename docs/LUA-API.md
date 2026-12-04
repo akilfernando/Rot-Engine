@@ -406,7 +406,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -860,6 +860,20 @@ State and parameter methods require an active Animator with an authored state ma
 | `Animator:set_trigger(name)` | Sets a Trigger parameter. |
 | `Animator:reset_trigger(name)` | Clears a Trigger parameter. |
 | `Animator:play(state [, crossfade])` | Plays the named state with a crossfade in `[0, 10]` seconds. The default is `0`. |
+
+### Two Bone IK
+
+Use `host.find("hand"):component("TwoBoneIk")` on the end bone that carries
+[Two Bone IK](guide/animation.md#reach-a-target-with-two-bone-ik). It bends
+the bone's parent and grandparent after animation, root motion, scripts and
+Nav Agents in each tick, so a target a script moves is reached in the same
+tick. Scripts cannot set the transforms of the three bones while it is on;
+`Object:set_transform` on one raises an error. Move the target instead.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `TwoBoneIk.weight` | How far the bones reach for the target: `0` keeps the animated pose, `1` reaches it. Reads include a weight set earlier in the same tick. Assign a number in `[0, 1]`; it lasts for the Play session. |
+| `TwoBoneIk.target` | The Object the end bone reaches for, or `nil` when none is set. Read only. |
 
 ## Attach a file through MCP
 
