@@ -79,7 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AI-CHECK-READINESS](briefs/P5B-AI-CHECK-READINESS.md) | Show why a saved Play Check is out of date and distinguish asset import | open |
+| [P5B-AI-CHECK-READINESS](briefs/P5B-AI-CHECK-READINESS.md) | Show why a saved Play Check is out of date and distinguish asset import | in progress — Sol, 2026-12-05 |
 
 ### Authoring guidance rollout
 
