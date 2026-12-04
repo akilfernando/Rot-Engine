@@ -79,7 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| — | Next package follows the rollout evidence | open |
+| [P5B-AI-BUILD-SCENES](briefs/P5B-AI-BUILD-SCENES.md) | Let a connected app check which saved rooms are in Scenes in Build | open |
 
 ### Authoring guidance rollout
 
