@@ -2680,4 +2680,136 @@ mod tests {
             }
         ));
     }
+
+    /// Reopen, Run, edit, Save Check, Run, through the dialog's own actions
+    /// on a scratch copy of Rot Yard: the second Run reports the saved edit.
+    #[test]
+    fn the_first_run_after_save_check_runs_the_saved_check() {
+        let sample =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rot-yard");
+        let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let scratch = tempfile::Builder::new()
+            .prefix("save-then-run-")
+            .tempdir_in(tmp.canonicalize().unwrap())
+            .unwrap();
+        let project = scratch.path().join("Rot Yard");
+        crate::scene_editor::copy_canopy_sample(&sample, &project).unwrap();
+        let path = project.join("lift.scene.json");
+        let mut editor = ComponentWorkspace::new(
+            path.clone(),
+            rot_scene::component_scene::ComponentSession::open(&path).unwrap(),
+        );
+        let ctx = egui::Context::default();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while editor.play_check_workspace().1.is_none() {
+            assert!(Instant::now() < deadline, "project assets did not load");
+            editor.poll_runtime(&ctx);
+            thread::sleep(Duration::from_millis(2));
+        }
+        editor.play_checks.open(Some(path.clone()));
+        let act = |editor: &mut ComponentWorkspace, action| {
+            let mut host = std::mem::take(&mut editor.play_checks);
+            host.dialog_action(&ctx, Some(&path), action, |_| editor.check_snapshot());
+            editor.play_checks = host;
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while editor.play_checks.active.is_some() {
+                assert!(Instant::now() < deadline, "the job did not finish");
+                editor.poll_runtime(&ctx);
+                thread::sleep(Duration::from_millis(2));
+            }
+            editor.play_checks.receipts.back().cloned().unwrap()
+        };
+        let status = |receipt: &Value| receipt["report"]["status"].clone();
+        let first = act(&mut editor, DialogAction::Run);
+        assert_eq!(status(&first), "passed", "{first}");
+        let reopened = act(&mut editor, DialogAction::Reopen);
+        assert_eq!(reopened["state"], "complete", "{reopened}");
+
+        // Expect the gate somewhere it never goes, then save the check.
+        let draft = editor.play_checks.draft.as_mut().unwrap();
+        let original = draft.expectations[0].comparison.clone();
+        draft.expectations[0].comparison = Comparison::Equals {
+            expected: StateValue::Vec3([99.0, 99.0, 99.0]),
+            tolerance: None,
+        };
+        let saved = act(&mut editor, DialogAction::Save);
+        assert_eq!(saved["state"], "complete", "{saved}");
+        let second = act(&mut editor, DialogAction::Run);
+        assert_eq!(status(&second), "assertion_failed", "{second}");
+
+        // Again the way a person clicks: put the passing expectation back,
+        // Save Check, then Results and the drawn Run Saved Check button.
+        let draft = editor.play_checks.draft.as_mut().unwrap();
+        draft.expectations[0].comparison = original;
+        let saved = act(&mut editor, DialogAction::Save);
+        assert_eq!(saved["state"], "complete", "{saved}");
+        editor.play_checks.page = Page::Results;
+        let frame = |editor: &mut ComponentWorkspace, events: Vec<egui::Event>| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280., 800.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| editor.component_play_checks_ui(ui.ctx()),
+            );
+            output.textures_delta.clear();
+            output.shapes
+        };
+        // A new window lays itself out over the first frames.
+        frame(&mut editor, Vec::new());
+        frame(&mut editor, Vec::new());
+        let shapes = frame(&mut editor, Vec::new());
+        let texts: Vec<String> = shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        let run = shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == "Run Saved Check" => {
+                    Some(egui::Rect::from_min_size(text.pos, text.galley.size()).center())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no Run Saved Check button in {texts:?}"));
+        let button = |pressed| egui::Event::PointerButton {
+            pos: run,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            &mut editor,
+            vec![egui::Event::PointerMoved(run), button(true)],
+        );
+        frame(&mut editor, vec![button(false)]);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while editor.play_checks.active.is_some() {
+            assert!(Instant::now() < deadline, "the jobs did not finish");
+            editor.poll_runtime(&ctx);
+            thread::sleep(Duration::from_millis(2));
+        }
+        let Some(Ok(latest)) = editor.play_checks.latest_run else {
+            panic!(
+                "expected a run result, got {:?}",
+                editor.play_checks.latest_run
+            );
+        };
+        let shown = editor
+            .play_checks
+            .receipts
+            .iter()
+            .find(|receipt| decimal(&receipt["operation_id"]) == Some(latest))
+            .cloned()
+            .unwrap();
+        assert_eq!(status(&shown), "passed", "the Results page shows {shown}");
+    }
 }

@@ -410,7 +410,10 @@ impl Registry {
                 }
             }
             if model.clips.len() > glb::MAX_MODEL_CLIPS {
-                return Err(error("static model exceeds 8 animation clips"));
+                return Err(error(format!(
+                    "static model exceeds {} animation clips",
+                    glb::MAX_MODEL_CLIPS
+                )));
             }
             for (name, clip) in &model.clips {
                 validate_id(&clip.id)?;

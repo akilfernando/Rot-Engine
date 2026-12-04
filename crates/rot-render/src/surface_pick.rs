@@ -25,8 +25,38 @@ pub(super) fn pick<'a>(
     x: f32,
     y: f32,
 ) -> Option<String> {
-    query::<false, false>(draw.into(), meshes, view_projection, [x, y], |_| false)
-        .map(|(object, _)| object)
+    let draw = draw.into();
+    let is_decal = |row: usize| {
+        draw.scene.objects[row]
+            .material
+            .as_deref()
+            .is_some_and(rot_scene::decal::Decal::is_material_id)
+    };
+    if !(0..draw.scene.objects.len()).any(is_decal) {
+        return query::<false, false>(draw, meshes, view_projection, [x, y], |_| false)
+            .map(|(object, _)| object);
+    }
+    // A decal's box is not what it draws: it shows only where the surface
+    // behind the pointer lies inside the box. Find that surface first.
+    let ray = Ray::from_view(view_projection, [x, y])?;
+    let surface = nearest::<false, false>(draw, meshes, view_projection, ray, is_decal);
+    let point = surface.map(|(_, hit)| ray.origin + hit.distance * ray.direction);
+    if let Some(point) = point {
+        let decal = draw
+            .instanced_objects_where(|row, object| {
+                is_decal(row) && draw.unpickable.is_none_or(|ids| !ids.contains(&object.id))
+            })
+            .find(|(_, (_, matrix))| {
+                inverse(matrix.as_dmat4()).is_some_and(|inverse| {
+                    let local = inverse.transform_point3(point);
+                    local.is_finite() && local.abs().max_element() <= 0.5
+                })
+            });
+        if let Some((_, (object, _))) = decal {
+            return Some(object.id.clone());
+        }
+    }
+    surface.map(|(object, _)| object.to_owned())
 }
 
 pub(super) fn capture_pick(
@@ -139,6 +169,27 @@ fn query<const DETAIL: bool, const STRICT: bool>(
     exclude: impl Fn(usize) -> bool,
 ) -> Option<(String, Option<SurfacePoint>)> {
     let ray = Ray::from_view(view_projection, ndc)?;
+    let (object, hit) = nearest::<DETAIL, STRICT>(draw, meshes, view_projection, ray, exclude)?;
+    let point = hit.normal.and_then(DVec3::try_normalize).map(|mut normal| {
+        if normal.dot(ray.direction) > 0.0 {
+            normal = -normal;
+        }
+        SurfacePoint {
+            position: (ray.origin + hit.distance * ray.direction).to_array(),
+            normal: normal.to_array(),
+        }
+    });
+    Some((object.to_owned(), point))
+}
+
+/// The nearest pickable row the ray reaches, skipping `exclude`d rows.
+fn nearest<'a, const DETAIL: bool, const STRICT: bool>(
+    draw: DrawScene<'a>,
+    meshes: &MeshMap,
+    view_projection: Mat4,
+    ray: Ray,
+    exclude: impl Fn(usize) -> bool,
+) -> Option<(&'a str, Hit)> {
     let mut lod = mesh_lod::MeshBoundsCache::new();
     let mut bounds = BTreeMap::new();
     let mut winner = None::<(&str, Hit)>;
@@ -207,17 +258,7 @@ fn query<const DETAIL: bool, const STRICT: bool>(
             }
         }
     }
-    let (object, hit) = winner?;
-    let point = hit.normal.and_then(DVec3::try_normalize).map(|mut normal| {
-        if normal.dot(ray.direction) > 0.0 {
-            normal = -normal;
-        }
-        SurfacePoint {
-            position: (ray.origin + hit.distance * ray.direction).to_array(),
-            normal: normal.to_array(),
-        }
-    });
-    Some((object.to_owned(), point))
+    winner
 }
 
 fn inverse(matrix: DMat4) -> Option<DMat4> {
@@ -463,6 +504,43 @@ mod tests {
         assert_eq!(double_sided.surface, hit.surface);
         scene.objects[0].transform.translation[2] = 2.0;
         assert!(surface_pick((&scene).into(), &meshes, vp, at, |_| false).is_none());
+    }
+
+    #[test]
+    fn a_click_through_a_decal_box_selects_the_surface_unless_the_decal_shows_there() {
+        let meshes = BTreeMap::new();
+        let vp = Mat4::IDENTITY;
+        let mut scene = Scene::empty("decal-pick");
+        // A wall whose near face is at depth 0.75, across the whole view.
+        let mut wall = Object::cube("wall", None);
+        wall.transform.translation = [0., 0., 0.8];
+        wall.transform.scale = [4., 4., 0.1];
+        // A decal box straddling the wall's face, and one floating in
+        // front of it that projects onto nothing.
+        let decal = |id: &str, x: f32, z: f32| {
+            let mut decal = Object::cube(id, None);
+            decal.transform.translation = [x, 0., z];
+            decal.transform.scale = [0.4, 0.4, 0.2];
+            decal.material = Some(rot_scene::decal::Decal::material_id(&format!("{id}-c")));
+            decal
+        };
+        scene.objects = vec![
+            wall,
+            decal("on-wall", -0.5, 0.7),
+            decal("floating", 0.5, 0.3),
+        ];
+        // Its projected pixels select the decal.
+        assert_eq!(
+            pick(&scene, &meshes, vp, -0.5, 0.).as_deref(),
+            Some("on-wall")
+        );
+        // Inside a box that projects nothing, the wall behind is selected.
+        assert_eq!(pick(&scene, &meshes, vp, 0.5, 0.).as_deref(), Some("wall"));
+        // Outside both boxes the wall is selected, as before.
+        assert_eq!(pick(&scene, &meshes, vp, 0., 0.5).as_deref(), Some("wall"));
+        // With nothing behind it, a decal box selects nothing.
+        scene.objects.remove(0);
+        assert_eq!(pick(&scene, &meshes, vp, 0.5, 0.), None);
     }
 
     #[test]

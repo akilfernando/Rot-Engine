@@ -271,6 +271,68 @@ fn nesting_stops_at_the_depth_limit() {
 }
 
 #[test]
+fn saving_an_inner_prefab_that_pushes_an_outer_one_too_deep_is_refused() {
+    // level-8 holds level-7 … level-0: exactly at the limit. None of them is
+    // placed in the open scene.
+    let mut library = PrefabLibrary::default();
+    library.insert("level-0", "L0", bytes(&plain("level-0")));
+    for level in 1..=MAX_PREFAB_NESTING {
+        let id = format!("level-{level}");
+        let below = format!("level-{}", level - 1);
+        let outer = nest(&library, plain(&id), &[(&below, "inner", 0.)]);
+        library.insert(id, format!("L{level}"), bytes(&outer));
+    }
+    library.insert("extra", "Extra", bytes(&plain("extra")));
+    let outermost = format!("L{MAX_PREFAB_NESTING}");
+    assert!(library
+        .resolve(&format!("level-{MAX_PREFAB_NESTING}"))
+        .is_ok());
+
+    // In Prefab Mode, place Extra inside the innermost prefab and save.
+    let before = library.files["level-0"].1.clone();
+    let edited = nest(&library, file(&library, "level-0"), &[("extra", "x", 0.)]);
+    let mut draft = ComponentSession::prefab_draft(edited);
+    let mut host = ComponentSession::new(
+        ComponentScene::from_legacy(&Session::new(Scene::empty("yard")).unwrap()).unwrap(),
+    )
+    .unwrap();
+    let revision = host.revision();
+    let mut written = false;
+    let error = host
+        .publish_prefab_draft_with(
+            &mut draft,
+            "level-0".into(),
+            "L0".into(),
+            before,
+            &library,
+            |_| {
+                written = true;
+                Ok(())
+            },
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(!written, "nothing is written");
+    assert_eq!(host.revision(), revision);
+    assert!(error.contains(&outermost), "{error}");
+    assert!(error.contains("nest 8 deep"), "{error}");
+
+    // The same edit to a prefab no other prefab contains still saves.
+    let before = library.files["extra"].1.clone();
+    let edited = nest(&library, file(&library, "extra"), &[("level-0", "y", 0.)]);
+    let mut draft = ComponentSession::prefab_draft(edited);
+    host.publish_prefab_draft_with(
+        &mut draft,
+        "extra".into(),
+        "Extra".into(),
+        before,
+        &library,
+        |_| Ok(()),
+    )
+    .unwrap();
+}
+
+#[test]
 fn a_missing_inner_prefab_keeps_its_saved_objects_with_a_warning() {
     let mut library = project();
     let before = library.resolve("house").unwrap();

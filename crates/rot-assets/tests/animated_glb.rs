@@ -315,3 +315,40 @@ fn blender_sampled_clip_imports_and_refreshes() {
         first_bytes.len()
     );
 }
+
+#[test]
+fn a_model_with_too_many_clips_is_refused_naming_the_current_limit() {
+    // Split the fixture into its JSON and binary chunks, give it one clip
+    // more than the limit, and pack it again.
+    let glb = animated_glb(AnimatedFixture::default());
+    let json_length = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let mut document: serde_json::Value =
+        serde_json::from_slice(&glb[20..20 + json_length]).unwrap();
+    let bin = &glb[28 + json_length..];
+    let clip = document["animations"][0].clone();
+    document["animations"] = (0..=rot_assets::MAX_MODEL_CLIPS)
+        .map(|index| {
+            let mut clip = clip.clone();
+            clip["name"] = serde_json::json!(format!("Clip {index}"));
+            clip
+        })
+        .collect();
+    let mut json = serde_json::to_vec(&document).unwrap();
+    json.resize(json.len().next_multiple_of(4), b' ');
+    let mut packed = b"glTF".to_vec();
+    packed.extend(2_u32.to_le_bytes());
+    packed.extend(((28 + json.len() + bin.len()) as u32).to_le_bytes());
+    packed.extend((json.len() as u32).to_le_bytes());
+    packed.extend(b"JSON");
+    packed.extend(&json);
+    packed.extend((bin.len() as u32).to_le_bytes());
+    packed.extend(b"BIN\0");
+    packed.extend_from_slice(bin);
+
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("rig.glb"), packed).unwrap();
+    let mut store = AssetStore::open(root.path()).unwrap();
+    let failure = store.import_glb_at(0, "rig", "rig.glb").unwrap_err();
+    let limit = format!("at most {} animation clips", rot_assets::MAX_MODEL_CLIPS);
+    assert!(failure.to_string().contains(&limit), "{failure}");
+}

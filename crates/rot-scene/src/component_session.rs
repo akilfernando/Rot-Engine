@@ -1970,6 +1970,7 @@ impl ComponentSession {
         };
         if changed {
             let after = edit.after.clone().expect("prefab draft bytes");
+            library.check_save(&edit.asset, Arc::clone(&after))?;
             let library = library.with_file(&edit.asset, &edit.path_hint, after);
             let (changes, _) = self.prefab_refresh_library(&library, &edit.asset, None)?;
             self.commit_with_file(changes, Some(edit), publish)?;

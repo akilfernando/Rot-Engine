@@ -219,7 +219,9 @@ material changes you make to the door inside the house are kept.
 Inside the open house, the door's **Prefab** section offers **Revert** and
 **Unpack Prefab Instance…**. **Apply** is not available there: open the
 door prefab to change the door. A prefab cannot contain itself, directly
-or through another prefab, and prefabs nest at most eight deep. If an
+or through another prefab, and prefabs nest at most eight deep. Saving
+a prefab that would push a prefab containing it past that is refused,
+naming the outer prefab, and nothing is written. If an
 inner prefab file is deleted, the outer prefab keeps the door's saved
 objects and the Console says which prefab is missing.
 
