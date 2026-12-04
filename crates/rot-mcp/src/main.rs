@@ -1,6 +1,7 @@
 //! Narrow MCP 2025-06-18 stdio profile. See the crate README for limits.
 mod animation_tools;
 mod behavior_tools;
+mod build_request_tools;
 mod capture_tools;
 mod component_tools;
 mod descriptions;
@@ -537,6 +538,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
         } else {
             valid_arguments(name, &args)
         };
+    }
+    if build_request_tools::supported(name) {
+        return build_request_tools::valid(name, arguments);
     }
     if name == "project_list" || name == "project_disconnect" {
         return arguments.as_object().is_some_and(|o| o.is_empty());
@@ -1491,6 +1495,7 @@ fn tools() -> Value {
     tools.extend(view_tools::list());
     tools.extend(capture_tools::list());
     tools.extend(export_tools::list());
+    tools.extend(build_request_tools::list());
     tools.push(project_scene_tools::definition());
     tools.extend(play_check_tools::list());
     tools.extend(persistence_tools::list());
@@ -2058,6 +2063,15 @@ impl Adapter {
         }
     }
     fn call(&mut self, name: &str, arguments: &Value) -> Value {
+        if build_request_tools::supported(name)
+            && arguments.get("connection").is_some()
+            && (self.panel.is_some() || self.discovery.is_none())
+        {
+            return domain_error(
+                "connection_changed",
+                "Remove the connection field when using a fixed editor attachment.",
+            );
+        }
         if let Some(panel) = &mut self.panel {
             return panel.call(name, arguments);
         }
@@ -3209,6 +3223,8 @@ mod tests {
                 "viewport_capture_start",
                 "viewport_capture_inspect",
                 "creation_export_inspect",
+                "creation_build_request",
+                "creation_build_request_inspect",
                 "project_scene_list",
                 "play_check_inspect",
                 "play_check_start",

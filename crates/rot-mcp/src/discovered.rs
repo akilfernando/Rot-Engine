@@ -500,6 +500,97 @@ mod tests {
     }
 
     #[test]
+    fn build_requests_route_with_the_selected_envelope_and_strip_it_from_wire_arguments() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().canonicalize().unwrap().join("rot");
+        discovery::prepare(&directory).unwrap();
+        let (listener, record) = advertise(&directory, "Project", "first");
+        listener.set_nonblocking(true).unwrap();
+        let binding = json!({"project_id":"chosen","epoch":"a".repeat(64)});
+        let mut adapter = Adapter {
+            client: Some(connection::Client::open(record).unwrap()),
+            discovery: Some(directory),
+            binding: binding.clone(),
+            ..Adapter::default()
+        };
+        let mut server = crate::tests::ready();
+        let mut invoke = |name, arguments| {
+            let rpc = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"rot_tools","arguments":{"action":"call","name":name,"arguments":arguments}}});
+            server
+                .handle(&serde_json::to_vec(&rpc).unwrap(), |name, args| {
+                    adapter.call(name, args)
+                })
+                .unwrap()["result"]["structuredContent"]
+                .clone()
+        };
+        let inspect = "creation_build_request_inspect";
+        let stale = json!({"project_id":"chosen","epoch":"b".repeat(64)});
+        assert_eq!(
+            invoke(inspect, json!({"request_id":17,"connection":stale}))["error"]["code"],
+            "connection_changed"
+        );
+        let calls = [
+            (
+                build_request_tools::REQUEST,
+                json!({"expected_session_token":"session","expected_revision":"1","expected_asset_revision":"0"}),
+            ),
+            (inspect, json!({"request_id":17})),
+        ];
+        std::thread::scope(|scope| {
+            let peer = scope.spawn(|| {
+                let deadline = Instant::now() + Duration::from_secs(3);
+                let mut stream = loop {
+                    assert!(Instant::now() < deadline, "adapter did not connect");
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(error) => panic!("{error}"),
+                    }
+                };
+                let mut framing = connection::Framing::default();
+                let mut next_frame = |stream: &mut _| {
+                    let deadline = Instant::now() + Duration::from_secs(3);
+                    loop {
+                        assert!(Instant::now() < deadline, "frame did not arrive");
+                        if let Some(value) = framing.poll(stream).unwrap() {
+                            break value;
+                        }
+                    }
+                };
+                let hello = next_frame(&mut stream);
+                let binding = &hello["binding"];
+                connection::send(
+                    &mut stream,
+                    &json!({"state":"approval_required","binding":binding}),
+                )
+                .unwrap();
+                assert_eq!(next_frame(&mut stream)["bind"], hello["hello"]);
+                connection::send(
+                    &mut stream,
+                    &json!({"capability":"test-capability","binding":binding}),
+                )
+                .unwrap();
+                for (method, args) in &calls {
+                    let request = next_frame(&mut stream);
+                    assert_eq!(request["operation"], *method);
+                    assert_eq!(&request["arguments"], args);
+                    connection::send(&mut stream, &json!({"ok":true,"result":{"request_id":17}}))
+                        .unwrap();
+                }
+            });
+            for (method, args) in &calls {
+                let mut routed = args.clone();
+                routed["connection"] = binding.clone();
+                assert_eq!(invoke(*method, routed)["result"]["request_id"], 17);
+            }
+            peer.join().unwrap();
+        });
+    }
+
+    #[test]
     fn uncertain_write_retires_transport_without_reconnecting_to_the_same_editor() {
         let root = tempfile::tempdir().unwrap();
         let directory = root.path().canonicalize().unwrap().join("rot");

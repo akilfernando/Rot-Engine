@@ -49,7 +49,10 @@ impl SceneEditor {
             component.clear_ai_capture();
             component.clear_ai_scene_list();
             #[cfg(target_os = "linux")]
-            component.clear_lua_review();
+            {
+                component.clear_lua_review();
+                component.clear_build_request(None);
+            }
         }
         #[cfg(unix)]
         {
@@ -70,14 +73,12 @@ impl SceneEditor {
         }
     }
 
-    /// Local source writes have their own lifetime, including after peer EOF.
+    /// Locally admitted work has its own lifetime, including after peer EOF.
     pub(super) fn publication_draining(&self) -> bool {
         #[cfg(target_os = "linux")]
-        if self
-            .component
-            .as_ref()
-            .is_some_and(|component| component.lua_review_publishing())
-        {
+        if self.component.as_ref().is_some_and(|component| {
+            component.lua_review_publishing() || component.requested_build_draining()
+        }) {
             return true;
         }
         self.connection_draining()

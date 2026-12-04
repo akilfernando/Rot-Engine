@@ -266,9 +266,8 @@ Preferences → Appearance:
 - **Plain.** A neutral style comparable to Unity or Unreal for people who want
   no theme.
 
-Each has Dark and Light modes (and System). A separate checkbox, **Themed
-wording**, is on by default in Rot and controls the playful copy, so a
-creator can keep the Rot look with plain text.
+Each has Dark and Light modes (and System). A style changes how the editor
+looks, never what it says.
 
 ### Color
 
@@ -314,8 +313,8 @@ it lightly. A creator should notice it in the corners, not in their way.
 
 - **Where it appears.** The mushroom mark (app icon, project hub, About, the
   AI indicator). Empty states. The project hub and splash background. The
-  loading indicator (three pulsing "spores"). The line shown when a build or
-  a long task completes. The About box and the welcome screen.
+  loading indicator (three pulsing "spores"). The About box and the welcome
+  screen. It is artwork only, never wording.
 - **Where it never appears.** Inside working panels, behind text, on
   property labels, in the viewport, in error or warning states.
 - **Artwork.** Thin line drawings of mycelium threads or a small mushroom, at
@@ -324,33 +323,12 @@ it lightly. A creator should notice it in the corners, not in their way.
   red when one is. The Scene viewport shows the app name during work.
 - **Motion.** 120 ms ease-out for hover, press and open. The Rot mushroom grows from its base, then rests between cycles. **Animate Rot Logo** in Appearance turns the animation off. Plain uses static controls.
 
-### Themed wording
+### Wording
 
-Rot wording is dry, short and occasional: at most one themed line on screen
-at a time.
-
-Themed wording is allowed in empty states, loading lines, completion lines,
-the welcome screen, About and tips. It is never used in menu items, button
-labels, property names, errors, warnings, confirmations, anything about
-saving or losing work, or anything about AI permissions. It never replaces
-the functional word: a delete toast says "Deleted", in both styles.
-
-Starting set. Every key has both; the user will refine the Rot column.
-
-| Moment | Plain | Rot |
-| --- | --- | --- |
-| Welcome | Welcome to Rot Engine | Welcome to Rot Engine. Let's grow something. |
-| No recent projects | No recent projects | Nothing planted yet. |
-| Empty Hierarchy | This scene is empty. Add an object with +. | Nothing growing here yet. Add an object with +. |
-| Empty Assets | No assets yet. Drop files here to import. | Bare soil. Drop files here to import. |
-| Empty Console | No messages | All quiet in the undergrowth. |
-| Opening a project | Opening project… | Spreading mycelium… |
-| Importing | Importing 12 files… | Breaking down 12 files… |
-| Building | Building… | Fruiting… |
-| Build finished | Build finished in 12 s | Fruited in 12 s. |
-| AI app connected | Claude Code connected | Claude Code has taken root. |
-| Search with no results | No results | Nothing under this log. |
-| About tagline | (none) | Everything grows from rot. |
+The Rot style is visual only. The editor's wording is the same in every
+style: plain and functional, with no fungus, growth or decay flavor in any
+line. The user decided this on 2026-12-04
+([decision](decisions/2026-12-04-rot-style-is-visual-only.md)).
 
 ## 10. UI review checklist
 

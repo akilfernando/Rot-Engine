@@ -108,6 +108,10 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "play_check_start",
     "play_check_cancel",
     "creation_export_inspect",
+    #[cfg(target_os = "linux")]
+    "creation_build_request",
+    #[cfg(target_os = "linux")]
+    "creation_build_request_inspect",
     "scene_persistence_inspect",
     "scene_save",
     "behavior_runtime_inspect",
@@ -237,11 +241,7 @@ pub struct SceneEditor {
     component: Option<Box<component_workspace::ComponentWorkspace>>,
     project_picker: Option<project_picker::ProjectPicker>,
     workspace: Workspace,
-    theme_applied: Option<(
-        crate::editor_theme::ThemeChoice,
-        crate::editor_theme::Style,
-        bool,
-    )>,
+    theme_applied: Option<(crate::editor_theme::ThemeChoice, crate::editor_theme::Style)>,
     scale_applied: Option<f32>,
     render: Option<eframe::egui_wgpu::RenderState>,
     metrics: Option<rot_render::MetricsHandle>,
@@ -380,14 +380,9 @@ impl SceneEditor {
             .previewed_style()
             .or(workspace.prefs.style)
             .unwrap_or_default();
-        let theme = (
-            workspace.prefs.theme,
-            style,
-            style == crate::editor_theme::Style::Rot && workspace.prefs.themed_wording,
-        );
+        let theme = (workspace.prefs.theme, style);
         if self.theme_applied != Some(theme) {
             crate::editor_theme::apply(ctx, theme.0, theme.1);
-            crate::strings::set_themed(ctx, theme.2);
             if self.theme_applied.is_some() {
                 ctx.request_repaint();
             }
@@ -724,6 +719,10 @@ impl SceneEditor {
     }
 
     fn queue_replacement(&mut self, target: ReplacementTarget) {
+        #[cfg(target_os = "linux")]
+        if let Some(component) = &self.component {
+            component.cancel_build_for_retirement();
+        }
         self.revoke_connection();
         self.recovery.open = false;
         let parked = self.component.is_some() && matches!(target, ReplacementTarget::Picked(..));
@@ -927,6 +926,10 @@ impl eframe::App for Host {
                 self.editor.return_to_hub();
                 ui.ctx().request_repaint();
             } else if close {
+                #[cfg(target_os = "linux")]
+                if let Some(component) = &self.editor.component {
+                    component.cancel_build_for_retirement();
+                }
                 #[cfg(any(unix, windows))]
                 self.disconnect_adapter();
                 self.editor.recovery.open = false;
@@ -1234,7 +1237,6 @@ mod tests {
         let mut workspace = component.take_workspace();
         workspace.prefs.style = Some(crate::editor_theme::Style::Plain);
         workspace.prefs.theme = crate::editor_theme::ThemeChoice::Light;
-        workspace.prefs.themed_wording = false;
         workspace.prefs.scale = 1.25;
         component.adopt_workspace(workspace);
         editor.apply_theme(&ctx);

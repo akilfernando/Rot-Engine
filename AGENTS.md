@@ -79,8 +79,8 @@ These are confirmed by the user. Do not trade them away.
 - The editor UI follows industry standards and looks finished. Clean, simple,
   readable.
 - The Rot brand is part of the appeal: visually appealing, the rot motif used
-  subtly, some themed wording. It is opt-out: a plain interface must be
-  available.
+  subtly. It is visual only: wording is plain and the same in every style
+  (2026-12-04). It is opt-out: a plain interface must be available.
 - Spend effort on features and fixes that change the product. Do not build
   elaborate supporting process.
 - Breadth first (2026-11-23, reaffirmed 2026-12-02). Bring a missing or

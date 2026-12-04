@@ -6,7 +6,7 @@ use super::{BuildOutcome, BuildUi};
 use crate::build_size::size;
 use crate::{
     editor_theme,
-    strings::{tr, Text},
+    strings::Text,
     ui_kit::{
         self,
         tokens::{ICON, SPACE_S, TEXT_SMALL},
@@ -140,7 +140,7 @@ impl BuildUi {
                         } => {
                             ui.horizontal(|ui| {
                                 ui_kit::motif::spinner(ui, ICON);
-                                ui.label(tr(ui.ctx(), *stage));
+                                ui.label(stage.plain());
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
@@ -171,7 +171,7 @@ impl BuildUi {
                             ui.horizontal(|ui| {
                                 ui.label(
                                     egui::RichText::new(seconds_text(
-                                        tr(ui.ctx(), Text::BuildFinished),
+                                        Text::BuildFinished.plain(),
                                         *seconds,
                                     ))
                                     .font(ui_kit::semibold(ui_kit::tokens::TEXT_BODY)),
@@ -326,6 +326,8 @@ mod tests {
             stage: Arc::new(AtomicU8::new(BuildStage::CookingScenes as u8)),
             started: Instant::now() - Duration::from_millis(2_300),
             run: false,
+            #[cfg(target_os = "linux")]
+            request_id: None,
             warnings: Vec::new(),
         });
         sender

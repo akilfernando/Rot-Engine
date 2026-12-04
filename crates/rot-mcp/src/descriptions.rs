@@ -61,6 +61,8 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("viewport_screenshot", "Return a Scene or Game screenshot (up to 512 pixels)."),
     ("viewport_frame", "Frame a visible subtree from world front, side or top. Check with viewport_screenshot."),
     ("creation_export_inspect", "Read Build state, startup and player_window context with no arguments. Once built, destination is the output path and elapsed_ms the build time."),
+    ("creation_build_request", "Ask the creator to review a standalone build of the current saved project in the Linux editor. Pin the current session, scene and asset revisions. Returns request_id. The creator chooses the destination and starts Build."),
+    ("creation_build_request_inspect", "Read the status of an exact build request by request_id, including the published destination when available."),
     ("play_check_inspect", "Read the project's play checks and the result of the last run."),
     ("play_check_start", "Run a saved scene's Play Check in isolation. Returns operation_id; poll play_check_inspect."),
     ("play_check_cancel", "Cancel a running play check."),
