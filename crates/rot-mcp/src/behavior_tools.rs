@@ -3,7 +3,7 @@ use serde_json::{json, Map, Value};
 const TOOLS: &[(&str, &str, &[&str])] = &[
     ("behavior_inspect","Page through full action definitions with binding warnings, at most 16 rows.",&["kind"]),
     ("behavior_action","Read one complete authored action definition under current scene session/revision authority, with any Linux player F11 conflict.",&["action_id"]),
-    ("behavior_action_set","Replace/upsert a complete authored action definition. At most 256 actions and 16 total keys per action. Left/right Shift, Ctrl, and Alt can be bound individually. Button actions accept mouse_buttons and gamepad_buttons. Axes accept mouse, sensitivity and a gamepad axis. Cross-action key sharing is allowed. Repeated/opposite keys and reserved Escape/Tab reject. F11 is preserved with a warning because the Linux player consumes it for fullscreen. Shared Undo, clean human drafts required; live runtime map stays immutable until Reset.",&["action_id","definition"]),
+    ("behavior_action_set","Replace/upsert a complete authored action definition. At most 256 actions and 16 total keys per action. Left/right Shift, Ctrl, and Alt can be bound individually. Button actions accept mouse_buttons and gamepad_buttons. Axes accept mouse, sensitivity and a gamepad axis. 2D axes (axis2d) accept up, down, left and right keys, a stick and mouse motion. Cross-action key sharing is allowed. Repeated/opposite keys and reserved Escape/Tab reject. F11 is preserved with a warning because the Linux player consumes it for fullscreen. Shared Undo, clean human drafts required; live runtime map stays immutable until Reset.",&["action_id","definition"]),
     ("behavior_action_remove","Remove one authored action definition through shared Undo. Reversible action IDs remain reserved; Undo restores them. Existing script references remain available for repair; no live runtime map mutation.",&["action_id"]),
 ];
 pub fn supported(name: &str) -> bool {
@@ -41,10 +41,13 @@ fn action_definition_schema() -> Value {
         json!({
             "label":{"type":["string","null"],"minLength":1,"maxLength":128,
                 "description":"Optional display label;1..128 UTF-8 bytes without surrounding whitespace or controls."},
+            "set":{"type":["string","null"],"minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9_.-]+$",
+                "description":"Optional control set. Scripts turn a set off and on with host.disable_control_set and host.enable_control_set."},
             "kind":{"oneOf":[
                 super::object_schema(json!({"type":{"const":"button"},"keys":action_keys_schema(),"mouse_buttons":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"enum":["left","right","middle"]}},"gamepad_buttons":{"type":"array","maxItems":rot_scene::input::GamepadButton::ALL.len(),"uniqueItems":true,"items":{"enum":gamepad_buttons().collect::<Vec<_>>()}},"primary_mouse":{"type":"boolean","deprecated":true,"description":"Legacy alias for Left Mouse."}}), vec!["type","keys"]),
-                super::object_schema(json!({"type":{"const":"axis1d"},"negative":action_keys_schema(),"positive":action_keys_schema(),"mouse":{"enum":["x","y","scroll",null]},"gamepad":{"enum":gamepad_axes().map(Some).chain([None]).collect::<Vec<_>>() },"sensitivity":{"type":"number","default":1.0,"description":"Scale the mouse delta only. Negative values invert it."}}), vec!["type","negative","positive"])
-            ],"description":"Complete typed binding; present arrays are required. Axis directions share the total key limit. Opposite held directions cancel; the scaled mouse delta is added."}
+                super::object_schema(json!({"type":{"const":"axis1d"},"negative":action_keys_schema(),"positive":action_keys_schema(),"mouse":{"enum":["x","y","scroll",null]},"gamepad":{"enum":gamepad_axes().map(Some).chain([None]).collect::<Vec<_>>() },"sensitivity":{"type":"number","default":1.0,"description":"Scale the mouse delta only. Negative values invert it."}}), vec!["type","negative","positive"]),
+                super::object_schema(json!({"type":{"const":"axis2d"},"up":action_keys_schema(),"down":action_keys_schema(),"left":action_keys_schema(),"right":action_keys_schema(),"stick":{"enum":["left","right",null]},"mouse":{"type":"boolean","default":false,"description":"Add mouse motion; up is positive y."},"sensitivity":{"type":"number","default":1.0,"description":"Scale the mouse motion only."}}), vec!["type","up","down","left","right"])
+            ],"description":"Complete typed binding; present arrays are required. Axis directions share the total key limit. Opposite held directions cancel; the scaled mouse delta is added. An axis2d reads x right and y up; keys and the stick give at most length 1."}
         }),
         vec!["kind"],
     )
@@ -67,9 +70,15 @@ fn valid_action_keys(value: &Value) -> bool {
 }
 fn valid_action_definition(value: &Value) -> bool {
     value.as_object().is_some_and(|definition| {
-        if !super::exact_keys(definition, &["kind"], &["label"])
+        if !super::exact_keys(definition, &["kind"], &["label", "set"])
             || !definition.get("label").is_none_or(|label| {
                 label.is_null() || label.as_str().is_some_and(|label| label.len() <= 128)
+            })
+            || !definition.get("set").is_none_or(|set| {
+                set.is_null()
+                    || set
+                        .as_str()
+                        .is_some_and(|set| rot_scene::validate_id(set).is_ok())
             })
         {
             return false;
@@ -123,10 +132,31 @@ fn valid_action_definition(value: &Value) -> bool {
                             + kind["positive"].as_array().unwrap().len()
                             <= rot_scene::input::MAX_KEYS_PER_ACTION
                 }
+                Some("axis2d") => valid_axis2d(kind),
                 _ => false,
             }
         })
     })
+}
+fn valid_axis2d(kind: &Map<String, Value>) -> bool {
+    const DIRECTIONS: [&str; 4] = ["up", "down", "left", "right"];
+    super::exact_keys(
+        kind,
+        &["type", "up", "down", "left", "right"],
+        &["stick", "mouse", "sensitivity"],
+    ) && kind
+        .get("stick")
+        .is_none_or(|value| value.is_null() || matches!(value.as_str(), Some("left" | "right")))
+        && kind.get("mouse").is_none_or(Value::is_boolean)
+        && kind
+            .get("sensitivity")
+            .is_none_or(|value| value.as_f64().is_some_and(|n| (n as f32).is_finite()))
+        && DIRECTIONS.iter().all(|key| valid_action_keys(&kind[*key]))
+        && DIRECTIONS
+            .iter()
+            .map(|key| kind[*key].as_array().map_or(0, Vec::len))
+            .sum::<usize>()
+            <= rot_scene::input::MAX_KEYS_PER_ACTION
 }
 fn shape(field: &str) -> Value {
     match field {
@@ -191,6 +221,48 @@ pub fn valid(name: &str, args: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_2d_action_definition_passes_the_adapter_and_bad_shapes_do_not() {
+        let mut set =
+            json!({"expected_session_token":"session","expected_revision":"1","action_id":"move"});
+        for definition in [
+            json!({"kind":{"type":"axis2d","up":["w"],"down":["s"],"left":["a"],"right":["d"]}}),
+            json!({"kind":{"type":"axis2d","up":[],"down":[],"left":[],"right":[],"stick":"right","mouse":true,"sensitivity":-0.5}}),
+        ] {
+            set["definition"] = definition;
+            assert!(valid("behavior_action_set", &set), "{set}");
+        }
+        for definition in [
+            json!({"kind":{"type":"axis2d","up":["w"],"down":["s"],"left":["a"]}}),
+            json!({"kind":{"type":"axis2d","up":[],"down":[],"left":[],"right":[],"stick":"left_x"}}),
+            json!({"kind":{"type":"axis2d","up":[],"down":[],"left":[],"right":[],"mouse":"x"}}),
+            json!({"kind":{"type":"axis2d","up":vec!["a"; 9],"down":vec!["b"; 8],"left":[],"right":[]}}),
+        ] {
+            set["definition"] = definition;
+            assert!(!valid("behavior_action_set", &set), "{set}");
+        }
+    }
+
+    #[test]
+    fn an_action_may_name_a_control_set() {
+        let mut set =
+            json!({"expected_session_token":"session","expected_revision":"1","action_id":"move"});
+        let kind = json!({"type":"axis2d","up":["w"],"down":["s"],"left":["a"],"right":["d"]});
+        for name in [json!("walk"), json!("menu.main"), Value::Null] {
+            set["definition"] = json!({"set": name, "kind": kind});
+            assert!(valid("behavior_action_set", &set), "{set}");
+        }
+        for name in [
+            json!(""),
+            json!("two words"),
+            json!(7),
+            json!("x".repeat(129)),
+        ] {
+            set["definition"] = json!({"set": name, "kind": kind});
+            assert!(!valid("behavior_action_set", &set), "{set}");
+        }
+    }
 
     #[test]
     fn behavior_action_tools_validate_shapes_and_reject_retired_names() {

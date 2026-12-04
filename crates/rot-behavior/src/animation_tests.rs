@@ -384,6 +384,7 @@ fn button_animators_use_independent_playback_speeds_and_source_clip_endpoints() 
     authored.actions.insert(
         "start".into(),
         ActionDefinition {
+            set: None,
             label: None,
             kind: ActionKind::Button {
                 keys: vec![InputKey::F],
@@ -492,6 +493,7 @@ fn button_animators_wait_restart_per_placement_and_keep_the_clock_on_rejection()
         authored.actions.insert(
             action.into(),
             ActionDefinition {
+                set: None,
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![key],

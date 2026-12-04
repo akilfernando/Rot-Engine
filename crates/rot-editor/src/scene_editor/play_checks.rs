@@ -1411,6 +1411,9 @@ fn edit_frame(
                                         rot_scene::input::ActionKind::Axis1d { .. } => {
                                             ActionValue::Axis1d { value: 0.0 }
                                         }
+                                        rot_scene::input::ActionKind::Axis2d { .. } => {
+                                            ActionValue::Axis2d { x: 0.0, y: 0.0 }
+                                        }
                                     },
                                 );
                                 expanded.set_open(true);
@@ -1486,6 +1489,20 @@ fn edit_frame_action(
                     ui.checkbox(&mut state.held, Text::Held.plain());
                     ui.checkbox(&mut state.pressed, Text::Pressed.plain());
                     ui.checkbox(&mut state.released, Text::Released.plain());
+                }
+                ActionValue::Axis2d { x, y } => {
+                    let mouse = actions
+                        .get(id)
+                        .is_some_and(|action| action.kind.uses_mouse());
+                    for value in [x, y] {
+                        let field = egui::DragValue::new(value)
+                            .speed(0.01)
+                            .max_decimals_opt(None);
+                        ui.add(if mouse { field } else { field.range(-1..=1) });
+                    }
+                }
+                ActionValue::Keys(keys) => {
+                    ui.label(keys.describe());
                 }
             }
             !Icon::Remove

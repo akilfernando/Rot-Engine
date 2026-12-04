@@ -93,6 +93,7 @@ pub mod script_profile;
 mod script_properties;
 pub use script_properties::inspect_script_properties;
 mod ai_controller;
+mod control_sets;
 pub mod nav_preview;
 mod navigation;
 mod net_spawn;
@@ -349,6 +350,8 @@ pub struct Runtime {
     cursor: CursorSettings,
     input_bindings: Arc<SessionBindings>,
     binding_command: Option<BindingCommand>,
+    control_sets: control_sets::ControlSets,
+    rumble_command: Option<rot_scene::input::RumbleCommand>,
     gamepad_connected: bool,
 }
 impl Runtime {
@@ -433,6 +436,12 @@ impl Runtime {
 
     pub fn take_binding_command(&mut self) -> Option<BindingCommand> {
         self.binding_command.take()
+    }
+
+    /// The last gamepad rumble a committed tick asked for. Hosts that own a
+    /// controller play it; replays and headless runs never take it.
+    pub fn take_rumble_command(&mut self) -> Option<rot_scene::input::RumbleCommand> {
+        self.rumble_command.take()
     }
 
     /// Refresh native connection state before a lifecycle callback outside a tick.
@@ -1335,6 +1344,8 @@ impl Engine {
             draw_frame: rot_scene::SceneDrawFrame::from_snapshot(snapshot, hierarchy_draw),
             input_bindings: Arc::new(SessionBindings::new(authoring.actions.clone())),
             binding_command: None,
+            control_sets: Default::default(),
+            rumble_command: None,
             gamepad_connected: false,
             authoring: Arc::new(authoring.clone()),
             tick: 0,
@@ -2250,7 +2261,60 @@ fn action_button(
         Some(ActionValue::Axis1d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis1d, not a button"
         ))),
-        None => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
+        Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
+            "action '{id}' is an axis2d, not a button; read it with host.axis2d"
+        ))),
+        None | Some(ActionValue::Keys(_)) => {
+            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum RawKeyPart {
+    Held,
+    Pressed,
+    Released,
+}
+
+/// One key's raw state by its stable ID, such as `"w"` or `"left_shift"`.
+fn raw_key(
+    frame: &ValidatedActionFrame,
+    name: &mlua::LuaString,
+    part: RawKeyPart,
+) -> mlua::Result<bool> {
+    let name = name.to_str()?;
+    let key = rot_scene::input::InputKey::from_id(name.as_ref()).ok_or_else(|| {
+        let shown: String = name.chars().take(32).collect();
+        mlua::Error::runtime(format!(
+            "unknown key '{shown}'; use a key ID such as \"w\", \"space\" or \"left_shift\""
+        ))
+    })?;
+    let keys = frame.raw_keys();
+    Ok(match part {
+        RawKeyPart::Held => keys.held.contains(key),
+        RawKeyPart::Pressed => keys.pressed.contains(key),
+        RawKeyPart::Released => keys.released.contains(key),
+    })
+}
+
+/// `x, y` of a 2D action: x to the right, y up.
+fn action_axis2d(frame: &ValidatedActionFrame, id: &mlua::LuaString) -> mlua::Result<(f64, f64)> {
+    if id.as_bytes().len() > 128 {
+        return Err(mlua::Error::runtime("action reference exceeds128 bytes"));
+    }
+    let id = id.to_str()?;
+    match frame.get(id.as_ref()) {
+        Some(ActionValue::Axis2d { x, y }) => Ok((*x, *y)),
+        Some(ActionValue::Button(_)) => Err(mlua::Error::runtime(format!(
+            "action '{id}' is a button, not an axis2d"
+        ))),
+        Some(ActionValue::Axis1d { .. }) => Err(mlua::Error::runtime(format!(
+            "action '{id}' is an axis1d, not an axis2d; read it with host.axis"
+        ))),
+        None | Some(ActionValue::Keys(_)) => {
+            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
+        }
     }
 }
 
@@ -2264,7 +2328,12 @@ fn action_axis(frame: &ValidatedActionFrame, id: &mlua::LuaString) -> mlua::Resu
         Some(ActionValue::Button(_)) => Err(mlua::Error::runtime(format!(
             "action '{id}' is a button, not an axis1d"
         ))),
-        None => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
+        Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
+            "action '{id}' is an axis2d, not an axis1d; read it with host.axis2d"
+        ))),
+        None | Some(ActionValue::Keys(_)) => {
+            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
+        }
     }
 }
 fn transform_table(lua: &Lua, transform: &Transform) -> mlua::Result<Table> {
@@ -2351,6 +2420,8 @@ mod additive_scene_tests;
 mod audio_filter_tests;
 #[cfg(test)]
 mod group_rotation_tests;
+#[cfg(test)]
+mod input_host_tests;
 #[cfg(test)]
 mod joint_motor_tests;
 #[cfg(test)]
@@ -2742,6 +2813,7 @@ mod input_tests {
         authoring.actions.insert(
             "move".into(),
             ActionDefinition {
+                set: None,
                 label: None,
                 kind: ActionKind::Axis1d {
                     negative: Vec::new(),

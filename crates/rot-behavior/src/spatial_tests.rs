@@ -52,6 +52,7 @@ fn fixture(source: &str) -> (Scene, Authoring) {
     authoring.actions.insert(
         "move".into(),
         ActionDefinition {
+            set: None,
             label: None,
             kind: ActionKind::Axis1d {
                 negative: Vec::new(),

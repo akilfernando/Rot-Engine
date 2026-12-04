@@ -6,6 +6,10 @@ use eframe::egui;
 use rot_scene::{component_scene::ProjectPlayerEdit, input::InputSettings, SceneError};
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
+#[path = "component_input_tests.rs"]
+mod tests;
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct InputProfile {

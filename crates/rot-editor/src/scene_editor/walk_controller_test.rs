@@ -46,6 +46,7 @@ fn course() -> ComponentScene {
         scene.actions.insert(
             id.into(),
             ActionDefinition {
+                set: None,
                 label: None,
                 kind: ActionKind::Axis1d {
                     negative: vec![negative],

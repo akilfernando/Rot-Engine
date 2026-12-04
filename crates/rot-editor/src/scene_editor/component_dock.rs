@@ -2788,6 +2788,7 @@ mod tests {
         scene.actions.insert(
             "jump".into(),
             ActionDefinition {
+                set: None,
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::Space],

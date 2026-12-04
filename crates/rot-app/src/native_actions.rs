@@ -373,6 +373,33 @@ pub fn action_source_hint(kind: &ActionKind) -> String {
                 parts.join(" · ")
             }
         }
+        ActionKind::Axis2d {
+            up,
+            down,
+            left,
+            right,
+            stick,
+            mouse,
+            ..
+        } => {
+            let mut parts = Vec::new();
+            if *mouse {
+                parts.push("Mouse".to_owned());
+            }
+            if let Some(stick) = stick {
+                parts.push(stick.label().to_owned());
+            }
+            for (arrow, keys) in [("Up", up), ("Down", down), ("Left", left), ("Right", right)] {
+                if !keys.is_empty() {
+                    parts.push(format!("{arrow} {}", names(keys).join(" / ")));
+                }
+            }
+            if parts.is_empty() {
+                "Unbound".into()
+            } else {
+                parts.join(" · ")
+            }
+        }
     }
 }
 
@@ -422,15 +449,9 @@ fn modifier_key(key: RotModifierKey) -> InputKey {
 pub fn conflicting_modifiers(actions: Option<&ActionMap>, input: &egui::InputState) -> bool {
     let bound = |a, b| {
         actions.is_some_and(|actions| {
-            actions.values().any(|action| {
-                let includes = |keys: &[InputKey]| keys.contains(&a) || keys.contains(&b);
-                match &action.kind {
-                    ActionKind::Button { keys, .. } => includes(keys),
-                    ActionKind::Axis1d {
-                        negative, positive, ..
-                    } => includes(negative) || includes(positive),
-                }
-            })
+            actions
+                .values()
+                .any(|action| action.kind.keys().any(|key| key == a || key == b))
         })
     };
     let conflict = |value: egui::Modifiers| {

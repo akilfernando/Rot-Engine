@@ -946,6 +946,9 @@ impl<A: Application> eframe::App for Host<A> {
         {
             self.last_gamepad_frame = Some(frame_id);
             let gamepad = self.gamepads.poll();
+            if gamepad.device_changed || !gamepad.connected {
+                self.gamepads.stop_rumble(crate::RumbleStop::Disconnected);
+            }
             self.runtime
                 .app_mut()
                 .gamepad_connection_changed(gamepad.connected);
@@ -978,6 +981,13 @@ impl<A: Application> eframe::App for Host<A> {
             self.report(advanced);
         }
         self.scene_ui_with_input_time(root, (authored_input || buffered).then_some(elapsed));
+        if let Some(request) = self.runtime.take_rumble() {
+            self.gamepads.rumble(request);
+        }
+        self.gamepads.advance_rumble(elapsed);
+        if !ctx.input(|input| input.focused) {
+            self.gamepads.stop_rumble(crate::RumbleStop::FocusLost);
+        }
         // A paused game stays in its session; see `Application::service_network`.
         if self.runtime.app_mut().service_network() {
             ctx.request_repaint_after(crate::SERVICE_INTERVAL);
@@ -1326,6 +1336,7 @@ mod tests {
                 (
                     "fire".into(),
                     ActionDefinition {
+                        set: None,
                         label: None,
                         kind: ActionKind::Button {
                             keys: vec![InputKey::Space],
@@ -1337,6 +1348,7 @@ mod tests {
                 (
                     "traverse".into(),
                     ActionDefinition {
+                        set: None,
                         label: None,
                         kind: ActionKind::Axis1d {
                             negative: vec![InputKey::ArrowLeft],
@@ -1350,6 +1362,7 @@ mod tests {
                 (
                     "lift".into(),
                     ActionDefinition {
+                        set: None,
                         label: None,
                         kind: ActionKind::Axis1d {
                             negative: vec![InputKey::ArrowDown],

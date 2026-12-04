@@ -6,6 +6,8 @@ pub use rot_render::{
 };
 mod gamepad;
 pub use gamepad::Gamepads;
+mod rumble;
+pub use rumble::{RumbleControl, RumbleOutput, RumbleStop};
 mod native_actions;
 pub use native_actions::{
     action_source_hint, captured_modifier, conflicting_modifiers, escape_pressed, mouse_button,
@@ -324,6 +326,10 @@ pub trait Application: 'static {
     }
     /// A scene switch starts a new simulation. Drop old catch-up debt so the
     /// first presented scene is its initial committed frame.
+    /// The last gamepad rumble a committed tick asked for.
+    fn take_rumble(&mut self) -> Option<rot_scene::input::RumbleCommand> {
+        None
+    }
     fn take_scene_switch(&mut self) -> bool {
         false
     }
@@ -495,6 +501,8 @@ pub struct Runtime<A: Application> {
     dt: Duration,
     running: bool,
     accumulator: Duration,
+    /// Rumble for the host to play or stop; the latest request wins.
+    rumble: Option<(rot_scene::input::RumbleCommand, Option<RumbleStop>)>,
 }
 
 impl<A: Application> Runtime<A> {
@@ -509,6 +517,7 @@ impl<A: Application> Runtime<A> {
             dt: tick_duration,
             running: false,
             accumulator: Duration::ZERO,
+            rumble: None,
         })
     }
     pub fn app(&self) -> &A {
@@ -523,9 +532,18 @@ impl<A: Application> Runtime<A> {
     pub fn is_running(&self) -> bool {
         self.running
     }
+    fn stop_rumble(&mut self, moment: RumbleStop) {
+        self.rumble = Some((rot_scene::input::RumbleCommand::Stop, Some(moment)));
+    }
+    /// Rumble the host should play or stop, with the moment that stopped it.
+    /// A headless run never takes it, so no device is touched.
+    pub fn take_rumble(&mut self) -> Option<(rot_scene::input::RumbleCommand, Option<RumbleStop>)> {
+        self.rumble.take()
+    }
     pub fn set_running(&mut self, running: bool) {
         if !running {
             self.app.cancel_action_input();
+            self.stop_rumble(RumbleStop::Paused);
         }
         if self.running != running {
             self.app.playback_changed(running);
@@ -549,7 +567,11 @@ impl<A: Application> Runtime<A> {
             self.app.tick(Step { tick, dt: self.dt })?;
             self.app.content().validate()?;
             self.tick = tick;
+            if let Some(command) = self.app.take_rumble() {
+                self.rumble = Some((command, None));
+            }
             if self.app.take_scene_switch() {
+                self.stop_rumble(RumbleStop::SceneChanged);
                 self.accumulator = Duration::ZERO;
                 self.app.playback_changed(self.running);
             }
@@ -571,6 +593,7 @@ impl<A: Application> Runtime<A> {
     /// Reset pauses and clears scheduling debt. Applications restore their own initial state.
     pub fn reset(&mut self) -> Result<(), String> {
         self.set_running(false);
+        self.stop_rumble(RumbleStop::Stopped);
         self.app.reset()?;
         self.app.content().validate()?;
         self.tick = 0;

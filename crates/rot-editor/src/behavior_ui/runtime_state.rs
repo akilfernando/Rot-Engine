@@ -268,6 +268,7 @@ mod tests {
                 session.scene().revision,
                 "confirm",
                 Some(rot_scene::input::ActionDefinition {
+                    set: None,
                     label: None,
                     kind: rot_scene::input::ActionKind::Button {
                         keys: vec![],
