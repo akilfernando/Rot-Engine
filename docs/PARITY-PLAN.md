@@ -99,11 +99,11 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Documentation | 2 | 6 of 10 done, 4 partial | Pages for localization and input, a searchable docs site, an upgrade guide | Ongoing |
 | Extensibility | 2 | 6 of 13 done, 3 partial | Custom-drawn panels and inspectors, a package registry, MCP access to scripts | 5B |
 | Networking | 1 | 9 of 15 done, 2 partial | UDP gameplay traffic, encryption, prediction | 5B, 6 |
-| 2D | 2 | 7 of 16 done, 6 partial | Sorting layers, rule and animated tiles, tilemap layers, tiles set from Lua, an edit-mode animation preview | 5B, 6 |
+| 2D | 2 | 11 of 16 done, 4 partial | Rule and animated tiles, tilemap layers, free sprite slicing, named sprite clips with an edit-mode preview, 2D polygon colliders | 5B, 6 |
 | Visual scripting | 2 | 10 of 17 done, 4 partial | A node canvas, general loops, math, drag to reorder, breakpoints | 5B, 6 |
 | Localization | 2 | 8 of 14 done, 2 partial | Plurals, fonts for non-Latin scripts, edit-mode preview, a separate default-language setting | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 334 done, 95 partial and 95 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 338 done, 93 partial and 93 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

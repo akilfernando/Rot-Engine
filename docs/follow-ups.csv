@@ -52,9 +52,9 @@ Extensibility,not verified,No native key press was sent to an editor-script shor
 Extensibility,not verified,"Script Panels: keyboard reach, scale 1.5 and the palette entry not checked natively; tooltips in egui tests only",,user,open
 Extensibility,not verified,`refresh_prefab` inside a rollback is untested,,small,done
 Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Prefab Mode",R-REDO,small,done
-2D,left out,"Tiles set from Lua, rule tiles and animated tiles",,package,open
-2D,left out,Tilemap layers and fill tools,,package,open
-2D,left out,Sorting layers,,package,open
+2D,left out,Rule tiles and animated tiles,,package,open
+2D,left out,Tilemap layers inside one Tilemap,,package,open
+2D,left out,Sorting layers,,package,done
 2D,left out,Named sprite clips and an edit-mode animation preview,,package,open
 2D,left out,A Character Controller plane lock,,small,open
 2D,flaw,`paint_tiles` arguments appear only in `rot_tools describe`,,small,open
@@ -297,3 +297,8 @@ Shaders,flaw,"A Mask material's shader cutout compiles on a worker; until it is 
 Shaders,not verified,Material shaders with a real AI client and typed by hand in the source field; the rim and dissolve samples were seen in a driven window and a headless built game only,P5B-130,user,open
 AI workflow,flaw,An external app twice needed a retry after invalid_arguments on a guarded camera component edit,P5B-AI-EXTERNAL-HANDOFF,small,open
 AI workflow,flaw,Viewport says an edit finished when an app only submits a new scene proposal for review,P5B-AI-SCENE-CREATE,small,open
+2D,flaw,"Sorting Layers sit at the bottom of Project Settings → Physics, under 32 collision layer rows; particles draw on Default and the Timeline preview ignores layers",P5B-133,small,open
+2D,left out,"Tiles a script changes are not saved with the game: the engine keeps no runtime state automatically, so scripts re-apply changes in on_start from host.save",P5B-133,package,open
+2D,left out,One Way Tiles are always one-way up; a one-way contact lands within a fixed 45 degrees of the landing side; no surface arc or side friction. Limits are the helper's choices,P5B-133,user,open
+2D,not verified,A Box drag in the driven window painted a taller rectangle than the drag's screen span (cell mapping unchecked); one-way platforms and fill tools were not tried by a person,P5B-133,user,open
+AI workflow,flaw,"scene_create adds a default cube Mesh Renderer to the new object, which an agent building a 2D ledge must then remove",P5B-133,small,open
