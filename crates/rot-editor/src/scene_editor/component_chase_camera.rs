@@ -8,6 +8,7 @@ use rot_scene::input::{ActionKind, ActionMap};
 
 const MODE: &str = "camera-mode";
 const TARGET: &str = "chase-camera-target";
+const FRAMING: &str = "chase-camera-framing";
 
 pub(super) fn view_fields(
     ui: &mut egui::Ui,
@@ -356,10 +357,59 @@ fn follow_fields(ui: &mut egui::Ui, view: &mut ThirdPersonFollowView) -> bool {
             component_field::number_with_suffix(ui, value, label, speed, range, suffix)
                 .labelled_by(field_label)
                 .on_hover_text(hint.plain());
+            if label == Text::CameraArmDistance {
+                framing_examples(ui, value, field_label);
+            }
         });
         changed |= *value != before;
     }
     changed
+}
+
+/// Named arm distances to try beside the field. Choosing one is the same
+/// commit as typing its value; choosing the current value changes nothing.
+fn framing_examples(ui: &mut egui::Ui, arm_distance: &mut f32, field_label: egui::Id) {
+    let examples = ThirdPersonFollowView::FRAMING_EXAMPLES;
+    let current = examples
+        .iter()
+        .find(|example| example.arm_distance == *arm_distance);
+    let focus = ComboFocus::capture(ui, FRAMING);
+    let mut picked = false;
+    let response = egui::ComboBox::from_id_salt(FRAMING)
+        .width(ui.available_width())
+        .wrap_mode(egui::TextWrapMode::Truncate)
+        .selected_text(current.map_or(Text::CameraFramingExamples.plain(), |example| example.name))
+        .show_ui(ui, |ui| {
+            for example in &examples {
+                let item = ui
+                    .selectable_label(
+                        current == Some(example),
+                        format!("{} · {} u", example.name, example.arm_distance),
+                    )
+                    .on_hover_text(format!("{}\n{}", example.summary, example.trade_off));
+                #[cfg(test)]
+                ui.data_mut(|data| data.insert_temp(framing_test_id(example.id), item.id));
+                if item.clicked() {
+                    picked = true;
+                    if *arm_distance != example.arm_distance {
+                        *arm_distance = example.arm_distance;
+                        component_field::note(ui, Text::CameraArmDistance);
+                    }
+                    ui.close();
+                }
+            }
+        })
+        .response
+        .labelled_by(field_label)
+        .on_hover_text(Text::CameraFramingHint.plain());
+    focus.restore(ui, &response, picked);
+    #[cfg(test)]
+    component_field::remember_test_field(ui, Text::CameraFramingExamples, response.id);
+}
+
+#[cfg(test)]
+pub(super) fn framing_test_id(example: &str) -> egui::Id {
+    egui::Id::unique("camera-framing-test-item").with(example)
 }
 
 /// Axis actions and limits the player turns the follow view with.

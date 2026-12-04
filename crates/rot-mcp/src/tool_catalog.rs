@@ -10,6 +10,7 @@ const LUA_TOPIC: &str = "topic:lua_api";
 const COMPONENT_TOPIC: &str = "topic:components";
 const VISUAL_SCRIPT_TOPIC: &str = "topic:visual_script";
 const EDITOR_CONTEXT_TOPIC: &str = "topic:editor_context";
+const CAMERA_FRAMING_TOPIC: &str = "topic:camera_framing";
 
 pub(super) fn explicit_scene_guards(name: &str) -> bool {
     matches!(
@@ -103,7 +104,8 @@ pub(super) fn handle(
             {"name":EDITOR_CONTEXT_TOPIC,"description":"Where to inspect selection, authored and live state, diagnostics and saved results during shared editing."},
             {"name":LUA_TOPIC,"description":"Lua callbacks, host API and handles."},
             {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges."},
-            {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript event and action format: behavior without writing Lua."}
+            {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript event and action format: behavior without writing Lua."},
+            {"name":CAMERA_FRAMING_TOPIC,"description":"Follow-camera framings to try: arm distances, trade-offs and the guarded edit."}
         ]}});
     }
     let Some(name) = args["name"].as_str() else {
@@ -111,7 +113,11 @@ pub(super) fn handle(
     };
     if matches!(
         name,
-        LUA_TOPIC | COMPONENT_TOPIC | VISUAL_SCRIPT_TOPIC | EDITOR_CONTEXT_TOPIC
+        LUA_TOPIC
+            | COMPONENT_TOPIC
+            | VISUAL_SCRIPT_TOPIC
+            | EDITOR_CONTEXT_TOPIC
+            | CAMERA_FRAMING_TOPIC
     ) {
         if args["action"] != "describe" || !exact_keys(map, &["action", "name"], &[]) {
             return invalid();
@@ -123,6 +129,9 @@ pub(super) fn handle(
             // Generated from the compiler's table; a rot-assets test keeps it current.
             json!({"name":name,"format":"markdown",
                 "content":include_str!("../../../docs/VISUAL-SCRIPT.md")})
+        } else if name == CAMERA_FRAMING_TOPIC {
+            json!({"name":name,"format":"json",
+                "content":rot_scene::component_catalog::camera_framing_topic()})
         } else if name == EDITOR_CONTEXT_TOPIC {
             json!({"name":name,"format":"markdown",
                 "content":include_str!("../../../docs/guide/agent-context.md")})
@@ -288,6 +297,7 @@ mod tests {
             COMPONENT_TOPIC,
             VISUAL_SCRIPT_TOPIC,
             EDITOR_CONTEXT_TOPIC,
+            CAMERA_FRAMING_TOPIC,
         ] {
             assert!(topics.iter().any(|topic| topic["name"] == name));
             let refused = catalog(json!({"action":"call","name":name,"arguments":{}}));
@@ -355,6 +365,52 @@ mod tests {
                     }
                 }]
             })
+        ));
+    }
+
+    #[test]
+    fn camera_framing_topic_serves_the_shared_examples_and_a_valid_replacement() {
+        use rot_scene::component_scene::ThirdPersonFollowView;
+        let mut server = super::super::tests::ready();
+        let topic = invoke(
+            &mut server,
+            "rot_tools",
+            json!({"action":"describe","name":CAMERA_FRAMING_TOPIC}),
+            &mut |_, _| panic!("a discovery topic reads no project data"),
+        );
+        let content = &topic["result"]["content"];
+        assert_eq!(content["field"], "view.arm_distance");
+        let examples = content["examples"].as_array().unwrap();
+        assert_eq!(
+            examples.len(),
+            ThirdPersonFollowView::FRAMING_EXAMPLES.len()
+        );
+        for (served, shared) in examples.iter().zip(ThirdPersonFollowView::FRAMING_EXAMPLES) {
+            assert_eq!(served["name"], shared.name);
+            assert_eq!(served["arm_distance"], json!(shared.arm_distance));
+        }
+        let route = content["route"].to_string();
+        for step in [
+            "scene_components_inspect",
+            "scene_components_edit",
+            "stale_revision",
+        ] {
+            assert!(route.contains(step), "{step}");
+        }
+        // The route's replacement keeps every other field of a populated camera.
+        let component = json!({
+            "id":"chase-view","enabled":true,"type":"camera","priority":7,
+            "output":{"type":"viewport","rect":[0.0,0.0,0.5,1.0],"primary":true,"order":0},
+            "view":{"type":"third_person_follow","target":"cart","pivot_height":1.25,
+                "arm_distance":examples[1]["arm_distance"],"elevation_degrees":0.0,
+                "vertical_fov_degrees":55.0,"probe_radius":0.25,"recovery_speed":3.0,
+                "look_yaw_action":"look_x","look_pitch_action":"look_y"}
+        });
+        assert!(super::super::component_tools::valid(
+            "scene_components_edit",
+            &json!({"expected_session_token":"owner","expected_revision":"2","edits":[
+                {"operation":"replace","object_id":"chase","component":component}
+            ]})
         ));
     }
 

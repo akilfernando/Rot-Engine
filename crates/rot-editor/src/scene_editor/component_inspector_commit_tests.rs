@@ -578,6 +578,158 @@ fn chase_camera_player_look_mcp_set_then_inspect() {
 }
 
 #[test]
+fn chase_camera_framing_examples_share_the_arm_commit_and_agent_guards() {
+    use rot_scene::component_scene::{CameraView, ThirdPersonFollowView};
+    use serde_json::json;
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("chase-framing-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    let mut rig = Rig::in_dir(dir, |scene| {
+        let target = scene.objects[1].id.clone();
+        scene.objects[0].components.push(
+            serde_json::from_value(json!({
+                "id":"chase-view","enabled":true,"type":"camera","priority":7,
+                "output":{"type":"viewport","rect":[0.0,0.0,0.5,1.0],"primary":true,"order":0},
+                "view":{"type":"third_person_follow","target":target,"pivot_height":1.25,
+                    "arm_distance":4.5,"elevation_degrees":0.0,"vertical_fov_degrees":55.0,
+                    "probe_radius":0.25,"recovery_speed":3.0,
+                    "look_yaw_action":"look_x","look_pitch_action":"look_y"}
+            }))
+            .unwrap(),
+        );
+    });
+    let view = |rig: &Rig| match &rig.editor.session.scene().objects[0].components[0].kind {
+        Component::Camera {
+            view: CameraView::ThirdPersonFollow(view),
+            ..
+        } => view.clone(),
+        other => panic!("{other:?}"),
+    };
+    let baseline = view(&rig);
+    let pick = |rig: &mut Rig, example: Option<&str>| {
+        let combo = component_field::test_field(&rig.ctx, Text::CameraFramingExamples)
+            .expect("framing examples beside Arm Distance");
+        rig.ctx.memory_mut(|memory| memory.request_focus(combo));
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+        match example {
+            Some(id) => {
+                let item = rig
+                    .ctx
+                    .data(|data| {
+                        data.get_temp(
+                            crate::scene_editor::component_chase_camera::framing_test_id(id),
+                        )
+                    })
+                    .expect("the open list shows each example");
+                rig.ctx.memory_mut(|memory| memory.request_focus(item));
+                rig.key(egui::Key::Enter);
+            }
+            None => {
+                rig.key(egui::Key::Escape);
+            }
+        }
+        rig.frame(vec![]);
+    };
+    let [closer, wider] = ThirdPersonFollowView::FRAMING_EXAMPLES;
+
+    // Dismissing the choices leaves the scene and history alone.
+    pick(&mut rig, None);
+    assert_eq!(view(&rig), baseline);
+    assert_eq!(rig.editor.session.history_position(), (0, 0));
+
+    pick(&mut rig, Some(closer.id));
+    assert_eq!(view(&rig).arm_distance, closer.arm_distance);
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::CameraArmDistance.plain())
+    );
+    // Choosing the current framing again adds no Undo step.
+    pick(&mut rig, Some(closer.id));
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+    pick(&mut rig, Some(wider.id));
+    assert_eq!(view(&rig).arm_distance, wider.arm_distance);
+    assert_eq!(rig.editor.session.history_position(), (2, 2));
+    rig.editor.command(Action::Undo);
+    assert_eq!(view(&rig).arm_distance, closer.arm_distance);
+    rig.editor.command(Action::Redo);
+
+    // A custom value stays a direct numeric entry.
+    rig.type_in(Text::CameraArmDistance, "5.2");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let mut expected = baseline.clone();
+    expected.arm_distance = 5.2;
+    assert_eq!(view(&rig), expected);
+    assert!(rig.editor.save());
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        rig.editor.session.scene()
+    );
+    rig.editor.command(Action::Undo);
+    assert_eq!(view(&rig).arm_distance, wider.arm_distance);
+    rig.editor.command(Action::Redo);
+    assert_eq!(view(&rig), expected);
+
+    // An agent reads, the creator edits another field, the stale write is refused.
+    let id = rig.editor.session.scene().objects[0].id.clone();
+    let inspect = |rig: &mut Rig| {
+        rig.editor.ai_command(
+            "scene",
+            "scene_components_inspect",
+            &json!({"object_id":id,"component_id":"chase-view"}),
+        )
+    };
+    let replace = |read: &serde_json::Value, arm: f32| {
+        let mut component = read["result"]["component"].clone();
+        component["view"]["arm_distance"] = json!(arm);
+        json!({
+            "expected_session_token":"scene",
+            "expected_revision":read["result"]["revision"].as_str().unwrap(),
+            "edits":[{"operation":"replace","object_id":id,"component":component}]
+        })
+    };
+    let read = inspect(&mut rig);
+    assert_eq!(read["ok"], true, "{read}");
+    rig.type_in(Text::CameraVerticalFov, "65");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let manual = rig.editor.session.scene().clone();
+    let stale = rig.editor.ai_command(
+        "scene",
+        "scene_components_edit",
+        &replace(&read, closer.arm_distance),
+    );
+    assert_eq!(stale["error"]["code"], "stale_revision", "{stale}");
+    assert_eq!(rig.editor.session.scene(), &manual);
+    let read = inspect(&mut rig);
+    let reply = rig.editor.ai_command(
+        "scene",
+        "scene_components_edit",
+        &replace(&read, closer.arm_distance),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let mut agent = expected.clone();
+    agent.vertical_fov_degrees = 65.0;
+    agent.arm_distance = closer.arm_distance;
+    assert_eq!(view(&rig), agent);
+    assert!(matches!(
+        &rig.editor.session.scene().objects[0].components[0].kind,
+        Component::Camera {
+            priority: 7,
+            output: Some(_),
+            ..
+        }
+    ));
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &manual);
+}
+
+#[test]
 fn camera_priority_enter_saves_one_signed_edit() {
     numeric(
         AddComponent::Camera.instance("camera".into()).kind,

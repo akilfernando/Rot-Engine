@@ -89,7 +89,7 @@ pub fn chase_camera_view_schema() -> Value {
             "target":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
                 "description":"An existing target Object ID. The Camera can be on that Object."},
             "pivot_height":numeric(-1000.0, 1000.0, "World-up offset from the target, in scene units."),
-            "arm_distance":numeric(0.1, 1000.0, "Full camera arm in scene units when clear."),
+            "arm_distance":numeric(0.1, 1000.0, "Full camera arm in scene units when clear. rot_tools topic:camera_framing has examples to try."),
             "elevation_degrees":numeric(-89.0, 89.0, "Angle above horizontal in degrees."),
             "vertical_fov_degrees":numeric(10.0, 120.0, "Perspective vertical field of view in degrees."),
             "probe_radius":numeric(0.001, 1000.0, "Radius of the Play collision probe in scene units."),
@@ -105,6 +105,45 @@ pub fn chase_camera_view_schema() -> Value {
             "recentre_speed_degrees":numeric(1.0, 720.0, "Optional, default 90. Degrees per second while returning.")
         },
         "examples":[crate::component_scene::ThirdPersonFollowView::new("cart".into())]
+    })
+}
+
+/// Framing examples for a Third Person Follow camera and the ordinary guarded
+/// route that tries one. Reading this changes nothing.
+pub fn camera_framing_topic() -> Value {
+    use crate::component_scene::ThirdPersonFollowView;
+    let range = ThirdPersonFollowView::ARM_DISTANCE;
+    let examples: Vec<_> = ThirdPersonFollowView::FRAMING_EXAMPLES
+        .iter()
+        .map(|example| {
+            json!({"id":example.id,"name":example.name,"arm_distance":example.arm_distance,
+                "summary":example.summary,"trade_off":example.trade_off})
+        })
+        .collect();
+    json!({
+        "decision":"How much of the subject and its surroundings a follow camera frames.",
+        "status":"Examples to try, not validated presets. Choose, mix or ignore them.",
+        "applies_to":"A camera component whose view.type is third_person_follow.",
+        "field":"view.arm_distance",
+        "units":"world units from the pivot when the view is clear",
+        "engine_range":[range.start(), range.end()],
+        "scope":"One camera component in the open scene. No other field, object, asset or project setting changes.",
+        "examples":examples,
+        "custom_values":"Any arm_distance in engine_range is valid, such as 5.2. The Inspector's Arm Distance field takes the same values.",
+        "not_covered":"Target, pivot height, elevation, field of view, probe radius, recovery speed and player look are separate decisions.",
+        "route":[
+            "scene_inspect: find the camera's object_id; keep session_token and revision from the reply.",
+            "scene_components_inspect {object_id, component_id}: read the complete current component.",
+            "Copy that component unchanged, including priority, output and look actions, and set only view.arm_distance.",
+            "scene_components_edit {expected_session_token, expected_revision, edits:[{operation:replace, object_id, component}]}: one Undo step.",
+            "On stale_revision, read the component again and set only view.arm_distance on the fresh copy, keeping the creator's edits.",
+            "viewport_screenshot {view:game} to compare the framing; scene_undo restores the previous arm."
+        ],
+        "reference":{
+            "sample":"examples/content/chase-camera/cart-course.scene.json",
+            "object_id":"chase","component_id":"chase-view","authored_arm_distance":4.5,
+            "check":"Stopped Game shows the clear arm. In Play the probe pulls the camera in at the wall and it recovers at recovery_speed."
+        }
     })
 }
 

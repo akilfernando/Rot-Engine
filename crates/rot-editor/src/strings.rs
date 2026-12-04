@@ -163,6 +163,8 @@ editor_text! {
     CameraPivotHeightHint => "Vertical offset from the target in world units.",
     CameraArmDistance => "Arm Distance",
     CameraArmDistanceHint => "Distance from the pivot when the view is clear.",
+    CameraFramingExamples => "Examples",
+    CameraFramingHint => "Framings to try on this camera. You can still type any distance.",
     CameraElevation => "Elevation",
     CameraElevationHint => "Angle above horizontal in degrees.",
     CameraProbeRadius => "Probe Radius",
