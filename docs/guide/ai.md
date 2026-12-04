@@ -70,6 +70,10 @@ The request opens current-format scenes from this project. An app that
 had **Allow Once** asks for approval again when it connects to the new
 scene. You can continue by hand while it reconnects.
 
+An app can also suggest a name for a new scene in the open project. In
+**AI Connection**, choose **Review New Scene Request**. Edit the name in
+New Scene if desired, then create the scene using the usual dialog.
+
 ## Review recent AI edits
 
 Choose **Recent Activity** in **AI Connection** to see which approved app

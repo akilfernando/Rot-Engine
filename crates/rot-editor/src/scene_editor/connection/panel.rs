@@ -144,7 +144,7 @@ impl Host {
         if let Some(app) = component.agent_panel.active_app().map(str::to_owned) {
             component.clear_lua_review_from_app(&app);
             component.clear_build_request(Some(&app));
-            component.clear_scene_open_request(Some(&app));
+            component.clear_scene_requests(Some(&app));
             if let Some(bridge) = &self.bridge {
                 bridge.end_panel_turn(&app);
             }

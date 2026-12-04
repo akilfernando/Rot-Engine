@@ -184,6 +184,8 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "project_scene_list",
     #[cfg(target_os = "linux")]
     "project_scene_open_request",
+    #[cfg(target_os = "linux")]
+    "project_scene_create_request",
     "asset_import",
     "asset_refresh",
     "scene_mesh",

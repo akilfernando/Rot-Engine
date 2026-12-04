@@ -542,6 +542,11 @@ mod tests {
                 json!({"file":"Second Room.scene.json","expected_listing":"a1".repeat(32),"expected_session_token":"session","expected_revision":"1"}),
                 json!({"file":"Second Room.scene.json","status":"awaiting_creator"}),
             ),
+            (
+                project_scene_tools::CREATE_REQUEST,
+                json!({"name":"Landing","expected_session_token":"session","expected_revision":"1"}),
+                json!({"name":"Landing","file":"Landing.scene.json","status":"awaiting_creator"}),
+            ),
         ];
         std::thread::scope(|scope| {
             let peer = scope.spawn(|| {
