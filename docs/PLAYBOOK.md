@@ -204,11 +204,13 @@ A brief is the whole instruction for one package: Outcome, Why, Facts, Do,
 Done when, Not now, and the Sample line. It is one file in `docs/briefs/`,
 under 6 KB, and it is deleted when the package is done.
 
-When writing **Why** and **Done when**, name the task this unlocks in the
-sample and how a creator can tell it worked. For a gameplay repair, keep
-the input and expectation fixed, show the failure, then rerun after the
-fix. For a claim about iteration speed, time the affected step before and
-after. Choose the evidence that answers the creator's question.
+Use **Why** to say what the creator is trying to make and what slows them
+down at that stage. In **Done when**, pick evidence that fits the job. A
+first-session feature might end when the creator plays a mechanic of their
+own. A reusable asset should carry an edit into a second scene. A gameplay
+repair should pass the same inputs and expectations that exposed the bug.
+For an authoring feature, describe how someone works by hand and what they
+can hand to an agent in the same project.
 [Product positioning](DIRECTION.md#product-positioning)
 
 - **Who writes them.** After the previous phase is reviewed, Fable in Claude

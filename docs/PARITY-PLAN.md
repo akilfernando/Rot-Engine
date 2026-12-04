@@ -23,12 +23,16 @@ and textures as core scope with LOD and ray tracing later
 
 The user's December 2 [rendering direction](RENDERING.md) gives the renderer its product criteria. Unity and Unreal are workflow and capability references. A Rot game keeps its creator's visual identity. Near-term work protects authored looks across quality settings and establishes an SDR display reference. Comparative display-transform research and HDR qualification proceed alongside the breadth-first queue.
 
-When planning each breadth-first pass, choose between equally ready gaps
-using the creator's task. Prefer the one that helps a creator
-finish a real change in their own game and see that it worked. A native
-build that can reproduce a bug, a faster Lua edit-to-Play cycle, or defaults
-that preserve a scene's look on modest hardware each serve that goal.
-Use the existing phase order, scorecard and budgets to bound the choice.
+For each breadth-first pass, look for where creators get stuck making a
+first playable, finding the game's look and feel, adding content, or
+shipping it. Within the current phase and among equally ready gaps, favor
+the one that lets someone take the next step in the same project. For
+example, if newcomers can open Basic 3D but cannot get a first interaction
+working, address that obstacle. If creators have a good level but must
+rebuild its pickups for every course, prioritize reuse. Use the manual and
+assisted routes to locate the friction and the scorecard and budgets to
+bound the work. A reproducible gameplay check is one way to earn trust
+when reliability is the obstacle.
 [Product positioning](DIRECTION.md#product-positioning)
 
 ## 1. What parity means
