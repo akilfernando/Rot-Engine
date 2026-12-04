@@ -64,6 +64,13 @@ impl BuildReview {
 }
 
 impl ComponentWorkspace {
+    #[cfg(test)]
+    pub(in crate::scene_editor) fn build_ui_for_test(
+        &mut self,
+    ) -> &mut crate::scene_editor::component_build::BuildUi {
+        &mut self.build
+    }
+
     fn build_request_eligible(&self) -> Result<(), RequestError> {
         if self.ai_transition_pending()
             || self.authored_edit_pending()

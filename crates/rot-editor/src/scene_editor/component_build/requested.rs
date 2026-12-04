@@ -279,6 +279,46 @@ mod tests {
     }
 
     #[test]
+    fn retiring_workspace_does_not_consume_manual_build_and_run() {
+        use crate::scene_editor::{Host, SceneEditor};
+        use eframe::egui;
+
+        let project = project();
+        let scene_file = project.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("test")).unwrap()).unwrap();
+        scene.save_new(&scene_file).unwrap();
+        let session = ComponentSession::open(&scene_file).unwrap();
+        let destination = project.path().join("package");
+        fs::create_dir(&destination).unwrap();
+        let mut host = Host {
+            editor: SceneEditor::with_component_for_test(scene_file, session),
+            input: Default::default(),
+            bridge: None,
+        };
+        let build = host.editor.component.as_mut().unwrap().build_ui_for_test();
+        let result = worker(build, None);
+        build.worker.as_mut().unwrap().run = true;
+        // The fixture has no executable, even if the ordinary completion
+        // handler is accidentally called during retirement.
+        assert!(result
+            .send(Ok(BuildArtifact::Folder(FolderArtifact {
+                directory: fs::File::open(&destination).unwrap(),
+                path: destination,
+            })))
+            .is_ok());
+        host.editor.component_recovery_close = Some(u64::MAX);
+        host.logic_tick(&egui::Context::default());
+        assert_eq!(host.editor.component_recovery_close, Some(u64::MAX));
+        let build = host.editor.component.as_mut().unwrap().build_ui_for_test();
+        let manual = build.worker.as_ref().expect("manual worker must remain");
+        assert!(manual.run);
+        assert!(matches!(manual.result.try_recv(), Ok(Ok(_))));
+        assert!(build.outcome.is_none());
+        host.editor.component_recovery_close = None;
+    }
+
+    #[test]
     fn attached_build_review_survives_eof_and_closes_on_disconnect() {
         use crate::bridge::{tests::approved, Bridge};
         use eframe::egui;

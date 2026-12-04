@@ -37,9 +37,16 @@ impl Host {
         if let Some(component) = &mut self.editor.component {
             component.poll_lua_review(ctx, self.editor.ai_status.paused);
         }
-        #[cfg(any(target_os = "linux", windows))]
-        if let Some(component) = &mut self.editor.component {
-            component.poll_build();
+        #[cfg(target_os = "linux")]
+        if self.editor.component_recovery_close.is_some() || self.component_replacement_pending() {
+            if let Some(component) = self
+                .editor
+                .component
+                .as_mut()
+                .filter(|component| component.requested_build_draining())
+            {
+                component.poll_build();
+            }
         }
         #[cfg(any(unix, windows))]
         {
@@ -86,6 +93,8 @@ impl Host {
             #[cfg(any(unix, windows))]
             component.poll_ai_scene_list();
             component.poll_runtime(ctx);
+            #[cfg(any(target_os = "linux", windows))]
+            component.poll_build();
             #[cfg(any(unix, windows))]
             component.retire_ai_capture();
             if !self.input.human_pending && !self.editor.recovery.open {
