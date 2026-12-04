@@ -16,6 +16,9 @@ turn uses the selected provider's existing sign-in and talks to the scene
 through Rot MCP. The panel passes a short recent conversation to follow-up
 turns while the scene stays open.
 
+Completed replies format code blocks and inline code. Select reply text
+directly in the dock.
+
 Try the [Cart Course](../../examples/content/chase-camera/README.md). Select
 **Chase Camera** and ask the agent to keep the cart in view through the turn
 while keeping the field of view. Play the course, then use **Edit → Undo**
