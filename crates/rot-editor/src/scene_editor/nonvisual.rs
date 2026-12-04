@@ -79,6 +79,8 @@ impl Host {
             return;
         }
         if let Some(component) = &mut self.editor.component {
+            #[cfg(any(unix, windows))]
+            component.poll_ai_scene_list();
             component.poll_runtime(ctx);
             #[cfg(any(target_os = "linux", windows))]
             component.poll_build();
@@ -213,6 +215,10 @@ impl Host {
                 };
                 lease.track_work(editing);
                 let authority = lease.authority();
+                if op == "project_scene_list" {
+                    component.dispatch_ai_scene_list(ctx, &token, &args, lease);
+                    return;
+                }
                 if matches!(op, "lua_script_source_inspect" | "lua_script_source_propose") {
                     #[cfg(target_os = "linux")]
                     if op == "lua_script_source_inspect" {

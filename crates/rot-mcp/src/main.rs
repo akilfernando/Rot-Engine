@@ -16,6 +16,7 @@ mod panel;
 mod persistence_tools;
 mod play_check_tools;
 mod player_view_tools;
+mod project_scene_tools;
 mod reflection_tools;
 mod runtime_tools;
 mod timeline_tools;
@@ -547,6 +548,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             && arguments["project"]
                 .as_str()
                 .is_some_and(|s| !s.is_empty() && s.len() <= 1024);
+    }
+    if name == project_scene_tools::LIST {
+        return project_scene_tools::valid(arguments);
     }
     if visual_script_tools::supported(name) {
         return visual_script_tools::valid(name, arguments);
@@ -1487,6 +1491,7 @@ fn tools() -> Value {
     tools.extend(view_tools::list());
     tools.extend(capture_tools::list());
     tools.extend(export_tools::list());
+    tools.push(project_scene_tools::definition());
     tools.extend(play_check_tools::list());
     tools.extend(persistence_tools::list());
     tools.extend(behavior_tools::list());
@@ -3204,6 +3209,7 @@ mod tests {
                 "viewport_capture_start",
                 "viewport_capture_inspect",
                 "creation_export_inspect",
+                "project_scene_list",
                 "play_check_inspect",
                 "play_check_start",
                 "play_check_cancel",
