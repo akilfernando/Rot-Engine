@@ -332,14 +332,12 @@ impl Console {
         if visible.is_empty() {
             crate::ui_kit::empty_state(
                 ui,
-                crate::strings::tr(
-                    ui.ctx(),
-                    if query.is_empty() {
-                        Text::EmptyConsole
-                    } else {
-                        Text::NoResults
-                    },
-                ),
+                if query.is_empty() {
+                    Text::EmptyConsole
+                } else {
+                    Text::NoResults
+                }
+                .plain(),
                 None,
             );
             return None;

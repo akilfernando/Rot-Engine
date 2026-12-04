@@ -207,7 +207,7 @@ Scenes and game flow,left out,A project-level input action map shared by every s
 Scenes and game flow,flaw,A course's next scene is a text field on a script; nothing in the editor shows how scenes lead to each other,dry run 2026-12-04,package,open
 Build and platforms,flaw,A build that leaves out a scene the game loads succeeds with no warning and fails in the player,dry run 2026-12-04,small,done
 Build and platforms,flaw,The built player refuses --play-check for component scenes with a message a creator cannot act on,dry run 2026-12-04,package,open
-Build and platforms,left out,"The Rot style's build line 'Fruited in 12 s.' replaces the functional word, against the wording rule in UX-STANDARDS; the Rot column is the user's to refine",dry run 2026-12-04,user,open
+Build and platforms,left out,"The Rot style's build line 'Fruited in 12 s.' replaces the functional word, against the wording rule in UX-STANDARDS; the Rot column is the user's to refine",dry run 2026-12-04,user,done
 Build and platforms,flaw,--hud-activations cannot press canvas buttons in a headless replay,dry run 2026-12-04,small,open
 Game view and Play,flaw,"A Play Check goes Out of date after any scene edit, even a light or tint, and will not run until re-pinned in the editor",dry run 2026-12-04,package,open
 Game view and Play,flaw,"A failed Play Check assertion gives no position or tick, so it cannot be used to tune a jump",dry run 2026-12-04,small,done

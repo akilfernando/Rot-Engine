@@ -1338,7 +1338,7 @@ impl Browser {
             } else {
                 Text::NoAssetsInThisFolder
             };
-            ui.label(crate::strings::tr(ui.ctx(), status));
+            ui.label(status.plain());
             return (None, None);
         }
         let tile_width = self.size.max(88.0);

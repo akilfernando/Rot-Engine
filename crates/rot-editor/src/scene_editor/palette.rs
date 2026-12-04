@@ -199,10 +199,7 @@ impl Palette {
                                         }
                                     }
                                     if found.is_empty() {
-                                        ui.weak(crate::strings::tr(
-                                            ui.ctx(),
-                                            crate::strings::Text::NoMatchingCommands,
-                                        ));
+                                        ui.weak(crate::strings::Text::NoMatchingCommands.plain());
                                     }
                                 },
                             );
