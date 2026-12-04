@@ -17,7 +17,7 @@ the row and brief, and add the ID under Done.
 Anyone may add a line that needs ordering or action. The user or planner orders them. Leftovers and unverified notes from a finished package go in [follow-ups.csv](follow-ups.csv), one row each.
 
 - P5A-04 still needs Windows hardware Vulkan, Windows.Gaming.Input controller and stereo device or loopback evidence. Hosted Windows verified native release startup, relocated gameplay and saves, and software Vulkan. [Hosted native release verification](https://github.com/akilfernando/Ruster/actions/runs/46451674906)
-- Next planning pass, per the user's request to cover “the first playable prototype through release, both with and without AI.” Follow one Basic 3D project to a player handoff and a separate Canopy update in both workflows. Use observed obstacles to choose among ready gaps. [Creator trials](DIRECTION.md#what-to-try-with-creators) Claude is running both journeys as an agent dry run (2026-12-04): injected events for the manual route, MCP for the assisted one. It is not a creator trial.
+- Next planning pass, per the user's request to cover “the first playable prototype through release, both with and without AI.” Follow one Basic 3D project to a player handoff and a separate Canopy update in both workflows. Use observed obstacles to choose among ready gaps. [Creator trials](DIRECTION.md#what-to-try-with-creators) Claude ran both as an agent dry run on 2026-12-04 (injected events and MCP; not a creator trial); its obstacles are the `dry run 2026-12-04` rows in [follow-ups](follow-ups.csv).
 - The user wants agents to “interface with all aspects of it easily via MCP and iterate rapidly.” Use the [first-draft exercise](DIRECTION.md#from-a-creative-brief-to-a-playable-foundation) to order the remaining connection, Lua, level, profiling and build gaps alongside the breadth queue.
 - The user wants a “comprehensive collection of all best-practices and presets” with room for distinct games. Try camera framing first, then test full third-person movement and contrasting grounded looks. [Collection design](AUTHORING-PRESETS.md)
 - Shipping candidate: package saved component Play Checks per scene in native development builds, verify identity from the cooked content and reproduce Rot Yard's gate failure after moving the build. [Verification example](DIRECTION.md#verification-example)
@@ -70,6 +70,7 @@ All former Codex lanes are open to Claude.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-118](briefs/P5B-118.md) | Journey repairs: prefab edits reach every scene, New Scene keeps controls, builds name left-out scenes | in progress — Opus helper, 2026-12-04 |
 | [P5B-115](briefs/P5B-115.md) | Vehicles: a drivable car with suspension, steering and brakes | in progress — Opus helper, 2026-12-04 |
 | [P5B-MCP-BEHAVIOR](briefs/P5B-MCP-BEHAVIOR.md) | Create the first input-driven behavior in Basic 3D using only MCP | in progress — Claude, Opus helper, 2026-12-04 |
 | [P5B-CAMERA-PRESETS](briefs/P5B-CAMERA-PRESETS.md) | Try close or wide follow-camera framing and keep custom values in the Inspector and MCP | open |
