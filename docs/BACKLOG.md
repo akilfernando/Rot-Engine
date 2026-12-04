@@ -79,6 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-REPLY](briefs/P5B-AGENT-REPLY.md) | Make tool names and values readable in completed Agent replies | open |
 
 ### Authoring guidance rollout
 
