@@ -903,7 +903,9 @@ impl InputUi {
                                         Text::InputF11Conflict.plain(),
                                     );
                                 }
-                                for conflict in conflicts(session, id, &action.kind) {
+                                for conflict in
+                                    conflicts(session, id, &action.kind, action.set.as_deref())
+                                {
                                     ui.colored_label(ui.visuals().warn_fg_color, conflict);
                                 }
                                 ui.horizontal_wrapped(|ui| {
@@ -1277,7 +1279,12 @@ impl InputUi {
                             next_capture = row.capture;
                         }
                     }
-                    for conflict in conflicts(session, &draft.id, &draft.kind) {
+                    for conflict in conflicts(
+                        session,
+                        &draft.id,
+                        &draft.kind,
+                        (!draft.set.is_empty()).then_some(draft.set.as_str()),
+                    ) {
                         ui.colored_label(ui.visuals().warn_fg_color, conflict);
                     }
                 }
@@ -1563,10 +1570,20 @@ pub(crate) fn binding_summary(kind: &ActionKind) -> String {
     )
 }
 
-fn conflicts(session: &impl ActionDocument, id: &str, kind: &ActionKind) -> Vec<String> {
+/// Keys shared with another action. Actions in two different control sets
+/// may share keys: a script turns one set off while the other is on.
+fn conflicts(
+    session: &impl ActionDocument,
+    id: &str,
+    kind: &ActionKind,
+    set: Option<&str>,
+) -> Vec<String> {
     let mut result = Vec::new();
     for (other, action) in session.action_map() {
-        if other == id {
+        let separate_sets = set
+            .zip(action.set.as_deref())
+            .is_some_and(|(set, other_set)| set != other_set);
+        if other == id || separate_sets {
             continue;
         }
         for key in keys(kind) {
