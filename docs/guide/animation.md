@@ -102,6 +102,31 @@ before scripts run, so a `controller:move` in the same tick adds to it.
 Open the [Root Motion sample](../../examples/content/root-motion/README.md)
 for a figure that walks a path with two turns and stops at a wall.
 
+## Reach a target with two-bone IK
+
+Make a hand rest on a lever or a foot stay on a step while the clip keeps
+playing, as Unity's Two Bone IK constraint does.
+
+1. Select the hand (or foot) bone under the placed model and choose **Add
+   Component → Two Bone IK**. The bone's parent and grandparent (forearm
+   and upper arm, or shin and thigh) are the two bones it bends.
+2. Under **Target**, pick the object the hand reaches for.
+3. Under **Pole**, pick an object behind the elbow or in front of the
+   knee; the joint bends toward it. With **None** the joint bends the way
+   the clip bends it.
+4. Set **Weight** below 1 to lean only part of the way, and tick **Match
+   Rotation** to turn the hand to the target's rotation too.
+
+The bend shows in Play; the Scene view and **Preview** show the clip's own
+pose. In each tick the arm bends after animation, root motion, scripts and
+Nav Agents, so it reaches a target that a script moved in that tick. A
+target out of reach straightens the arm toward it without stretching it.
+Scripts read and set `weight` and read `target` (see
+[the Two Bone IK API](../LUA-API.md#two-bone-ik)); they cannot move the
+three bones themselves. Open the
+[Two Bone IK sample](../../examples/content/two-bone-ik/README.md) for a
+runner who keeps a hand on a swinging lever.
+
 ## Add a footstep event
 
 Open **Events** on Locomotion and add a marker at the point where the foot

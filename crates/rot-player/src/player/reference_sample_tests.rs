@@ -495,3 +495,34 @@ fn root_motion_sample_walks_its_route_from_the_clip_and_stops_at_the_wall() {
     assert_eq!([root.translation[0], root.translation[2]], [0.0, 0.0]);
     assert!(root.rotation[1].abs() < 1e-6, "{root:?}");
 }
+
+#[test]
+fn two_bone_ik_sample_keeps_the_hand_on_the_swinging_lever() {
+    let position = |run: &Run, id: &str| {
+        let scene = game(run).component_scene().unwrap();
+        let index = scene.objects.iter().position(|o| o.id == id).unwrap();
+        game(run).world_matrices().unwrap()[index].w_axis.truncate()
+    };
+    let mut run = play("two-bone-ik", "lever.scene.json");
+    let (mut low, mut high) = (f64::MAX, f64::MIN);
+    while run.tick() < ticks(5.0) {
+        run.step().unwrap();
+        let grip = position(&run, "lever-grip");
+        // RightHand reaches the grip on every tick.
+        let gap = (position(&run, "runner-rig-node-34") - grip).length();
+        assert!(
+            gap < 0.01,
+            "tick {}: the hand is {gap} m from the grip",
+            run.tick()
+        );
+        low = low.min(grip.z);
+        high = high.max(grip.z);
+    }
+    assert!(high - low > 0.15, "the lever swings: {low}..{high}");
+    // The elbow (RightForeArm) bends back toward the hint, not forward.
+    let elbow = position(&run, "runner-rig-node-33");
+    let shoulder = position(&run, "runner-rig-node-32");
+    let line = (position(&run, "lever-grip") - shoulder).normalize();
+    let off = (elbow - shoulder) - line * (elbow - shoulder).dot(line);
+    assert!(off.z < 0.0, "the elbow points back: {off}");
+}

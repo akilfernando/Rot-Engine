@@ -124,6 +124,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::Tilemap(_) => AddComponent::Tilemap,
         Component::Water(_) => AddComponent::Water,
         Component::Decal(_) => AddComponent::Decal,
+        Component::TwoBoneIk(_) => AddComponent::TwoBoneIk,
         Component::UiCanvas(_) => AddComponent::UiCanvas,
         Component::UiRect(_) => AddComponent::UiRect,
         Component::UiText(_) => AddComponent::UiText,
