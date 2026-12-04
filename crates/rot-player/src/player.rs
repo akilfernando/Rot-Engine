@@ -113,6 +113,8 @@ enum SavePublication {
 
 /// Standalone runtime application driving a packaged v23 scene.
 pub struct PlayerApp {
+    /// Rumble from the last committed tick, for the native host only.
+    rumble: Option<rot_scene::input::RumbleCommand>,
     title: String,
     prepared: PreparedComponentScene,
     content: Content,
@@ -190,6 +192,7 @@ impl PlayerApp {
         let action_keys = KeyEventAccumulator::new(prepared.scene().actions.clone())
             .map_err(|e| e.to_string())?;
         Ok(Self {
+            rumble: None,
             title,
             prepared,
             content,
@@ -804,6 +807,9 @@ impl PlayerApp {
         if let Some(command) = runtime.take_binding_command() {
             self.action_keys.binding_command(command);
         }
+        if let Some(command) = runtime.take_rumble_command() {
+            self.rumble = Some(command);
+        }
         emit_script_logs(runtime, self.script_logs_to_stderr);
         self.content.set_behavior_draw_frame(runtime.draw_frame());
         self.validate_save_boundary()?;
@@ -1030,6 +1036,9 @@ impl Application for PlayerApp {
 
     fn take_scene_switch(&mut self) -> bool {
         std::mem::take(&mut self.scene_switch_pending_presentation)
+    }
+    fn take_rumble(&mut self) -> Option<rot_scene::input::RumbleCommand> {
+        self.rumble.take()
     }
 
     fn playback_changed(&mut self, playing: bool) {
@@ -1395,6 +1404,9 @@ impl Application for PlayerApp {
         }
         if let Some(command) = runtime.take_binding_command() {
             self.action_keys.binding_command(command);
+        }
+        if let Some(command) = runtime.take_rumble_command() {
+            self.rumble = Some(command);
         }
         emit_script_logs(runtime, self.script_logs_to_stderr);
         self.content.set_behavior_draw_frame(runtime.draw_frame());

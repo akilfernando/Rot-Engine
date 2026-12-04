@@ -13,15 +13,48 @@ pub struct Gamepads {
     backend: Option<Gilrs>,
     initialized: bool,
     connected: VecDeque<GamepadId>,
+    /// The playing rumble; dropping it stops it.
+    effect: Option<gilrs::ff::Effect>,
+    rumble: crate::RumbleControl,
+}
+
+/// Set `ROT_GAMEPAD_RUMBLE=off` to keep rumble away from every controller.
+fn rumble_allowed() -> bool {
+    std::env::var_os("ROT_GAMEPAD_RUMBLE").is_none_or(|value| value != "off")
 }
 
 impl Gamepads {
+    /// Play or stop what the runtime asked for.
+    pub fn rumble(
+        &mut self,
+        (command, moment): (rot_scene::input::RumbleCommand, Option<crate::RumbleStop>),
+    ) {
+        let mut control = std::mem::take(&mut self.rumble);
+        match moment {
+            Some(moment) => control.stop_for(moment, self),
+            None => control.command(command, self),
+        }
+        self.rumble = control;
+    }
+
+    pub fn stop_rumble(&mut self, moment: crate::RumbleStop) {
+        let mut control = std::mem::take(&mut self.rumble);
+        control.stop_for(moment, self);
+        self.rumble = control;
+    }
+
+    pub fn advance_rumble(&mut self, elapsed: std::time::Duration) {
+        let mut control = std::mem::take(&mut self.rumble);
+        control.advance(elapsed, self);
+        self.rumble = control;
+    }
+
     pub fn poll(&mut self) -> GamepadFrame {
         if !self.initialized {
             self.initialized = true;
             self.backend = match GilrsBuilder::new()
                 .with_default_filters(false)
-                .with_force_feedback(false)
+                .with_force_feedback(rumble_allowed())
                 .set_update_state(false)
                 .build()
             {
@@ -60,6 +93,8 @@ impl Gamepads {
                 _ => {}
             }
             if self.connected.front().copied() != active {
+                // A rumble belongs to the controller that was first.
+                self.effect = None;
                 update.device_changed = true;
                 update.events.clear();
             }
@@ -117,4 +152,57 @@ fn axis_event(axis: Axis, value: f32) -> Option<GamepadEvent> {
         _ => return None,
     };
     Some(GamepadEvent::Axis(axis, value))
+}
+
+impl crate::RumbleOutput for Gamepads {
+    /// Fails soft: without a controller that rumbles, nothing happens.
+    fn play(&mut self, rumble: rot_scene::input::Rumble) -> bool {
+        use gilrs::ff::{BaseEffect, BaseEffectType, EffectBuilder, Repeat, Replay, Ticks};
+        self.effect = None;
+        if !rumble_allowed() {
+            return false;
+        }
+        let (Some(backend), Some(&id)) = (&mut self.backend, self.connected.front()) else {
+            return false;
+        };
+        if !backend.gamepad(id).is_ff_supported() {
+            return false;
+        }
+        let length = Ticks::from_ms((rumble.seconds * 1000.0).round() as u32);
+        let motor = |kind| BaseEffect {
+            kind,
+            scheduling: Replay {
+                play_for: length,
+                ..Default::default()
+            },
+            envelope: Default::default(),
+        };
+        let magnitude = |strength: f32| (strength.clamp(0.0, 1.0) * f32::from(u16::MAX)) as u16;
+        let effect = EffectBuilder::new()
+            .add_effect(motor(BaseEffectType::Strong {
+                magnitude: magnitude(rumble.low),
+            }))
+            .add_effect(motor(BaseEffectType::Weak {
+                magnitude: magnitude(rumble.high),
+            }))
+            .repeat(Repeat::For(length))
+            .gamepads(&[id])
+            .finish(backend);
+        match effect.and_then(|effect| effect.play().map(|()| effect)) {
+            Ok(effect) => {
+                self.effect = Some(effect);
+                true
+            }
+            Err(error) => {
+                log::debug!("Gamepad rumble unavailable: {error}");
+                false
+            }
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some(effect) = self.effect.take() {
+            let _ = effect.stop();
+        }
+    }
 }

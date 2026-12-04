@@ -3581,6 +3581,7 @@ impl Engine {
             input_bindings,
             binding_command,
             control_sets: Default::default(),
+            rumble_command: None,
             gamepad_connected,
             component_world: Some(ComponentWorld {
                 scene: scene_arc,
@@ -4762,6 +4763,7 @@ impl Engine {
             cursor,
             binding_command,
             control_stage,
+            rumble,
             scene_writes,
         ) = if let Some(cb) = callback {
             let has_external_xform = cb.has_pending_transforms();
@@ -4776,6 +4778,7 @@ impl Engine {
                 cb.cursor_writes(),
                 cb.take_binding_command(),
                 cb.take_control_sets(),
+                cb.take_rumble(),
                 cb.take_scene_writes(),
             )
         } else {
@@ -4791,6 +4794,7 @@ impl Engine {
                 Vec::new(),
                 false,
                 Default::default(),
+                None,
                 None,
                 None,
                 Default::default(),
@@ -5513,6 +5517,9 @@ impl Engine {
             control_sets.commit(stage, runtime.input_bindings.actions());
         }
         runtime.control_sets = control_sets;
+        if rumble.is_some() {
+            runtime.rumble_command = rumble;
+        }
         runtime.input_bindings = if binding_command == Some(BindingCommand::Reset) {
             Arc::new(binding_view.reset())
         } else {

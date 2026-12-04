@@ -208,6 +208,61 @@ fn an_unknown_control_set_is_a_named_error() {
 }
 
 #[test]
+fn rumble_is_output_only_bounded_and_checked() {
+    use rot_scene::input::{Rumble, RumbleCommand};
+    let counting = scene(
+        move_actions(),
+        r#"local n = 0
+        return {on_update=function(t, _, _, h)
+            n = n + 1
+            if n == 1 then h.gamepad_rumble(0.25, 1, 0.5) end
+            if n == 3 then h.gamepad_rumble_stop() end
+        end}"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&counting, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(
+        runtime.take_rumble_command(),
+        Some(RumbleCommand::Start(Rumble::new(0.25, 1.0, 0.5).unwrap()))
+    );
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.take_rumble_command(), None, "taken once");
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.take_rumble_command(), Some(RumbleCommand::Stop));
+    for (call, expected) in [
+        (
+            "h.gamepad_rumble(1.5, 0, 1)",
+            "low strength must be from 0 to 1",
+        ),
+        (
+            "h.gamepad_rumble(0, -0.1, 1)",
+            "high strength must be from 0 to 1",
+        ),
+        ("h.gamepad_rumble(1, 1, 60)", "seconds must be from 0 to 5"),
+        ("h.gamepad_rumble(1, 1, 0/0)", "seconds must be from 0 to 5"),
+    ] {
+        let scene = scene(
+            move_actions(),
+            &format!("return {{on_update=function(t, _, _, h) {call} end}}"),
+        );
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let error = engine.step(&mut runtime).unwrap_err();
+        assert!(
+            error.message.contains(expected),
+            "{call}: {}",
+            error.message
+        );
+        assert_eq!(
+            runtime.take_rumble_command(),
+            None,
+            "a failed tick asks nothing"
+        );
+    }
+}
+
+#[test]
 fn an_unknown_key_name_is_a_named_error() {
     let scene = scene(
         move_actions(),

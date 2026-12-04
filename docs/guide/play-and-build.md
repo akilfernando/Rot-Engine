@@ -218,6 +218,12 @@ stays at rest until it is released, so switching never makes a press or a
 release that did not happen. Actions in no set are always on, and every
 scene starts with all sets on.
 
+A script can rumble the first controller with
+`host.gamepad_rumble(low, high, seconds)`, where the two strengths run from
+0 to 1 and a rumble lasts at most 5 seconds. It stops at Pause, Stop, a
+scene change and when the game window loses focus. Rumble plays in built
+games; the editor's Play view does not rumble.
+
 A script can also read any key directly, bound to an action or not, with
 `host.key_down(name)`, `host.key_pressed(name)` and
 `host.key_released(name)`. The name is the key's ID, such as `"w"`,

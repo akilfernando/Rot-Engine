@@ -135,3 +135,44 @@ pub struct GamepadFrame {
     pub device_changed: bool,
     pub events: Vec<GamepadEvent>,
 }
+
+/// A request to rumble the gamepad: the low-frequency (strong) and
+/// high-frequency (weak) motor strengths from 0 to 1, and how long.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rumble {
+    pub low: f32,
+    pub high: f32,
+    pub seconds: f32,
+}
+
+impl Rumble {
+    /// The longest one request may last.
+    pub const MAX_SECONDS: f32 = 5.0;
+
+    pub fn new(low: f64, high: f64, seconds: f64) -> Result<Self, String> {
+        for (name, value) in [("low", low), ("high", high)] {
+            if !(0.0..=1.0).contains(&value) {
+                return Err(format!("rumble {name} strength must be from 0 to 1"));
+            }
+        }
+        if !(0.0..=f64::from(Self::MAX_SECONDS)).contains(&seconds) {
+            return Err(format!(
+                "rumble seconds must be from 0 to {}",
+                Self::MAX_SECONDS
+            ));
+        }
+        Ok(Self {
+            low: low as f32,
+            high: high as f32,
+            seconds: seconds as f32,
+        })
+    }
+}
+
+/// What a script asked the gamepad to do this tick. Output only: nothing a
+/// script reads depends on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RumbleCommand {
+    Start(Rumble),
+    Stop,
+}

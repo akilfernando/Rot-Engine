@@ -351,6 +351,7 @@ pub struct Runtime {
     input_bindings: Arc<SessionBindings>,
     binding_command: Option<BindingCommand>,
     control_sets: control_sets::ControlSets,
+    rumble_command: Option<rot_scene::input::RumbleCommand>,
     gamepad_connected: bool,
 }
 impl Runtime {
@@ -435,6 +436,12 @@ impl Runtime {
 
     pub fn take_binding_command(&mut self) -> Option<BindingCommand> {
         self.binding_command.take()
+    }
+
+    /// The last gamepad rumble a committed tick asked for. Hosts that own a
+    /// controller play it; replays and headless runs never take it.
+    pub fn take_rumble_command(&mut self) -> Option<rot_scene::input::RumbleCommand> {
+        self.rumble_command.take()
     }
 
     /// Refresh native connection state before a lifecycle callback outside a tick.
@@ -1338,6 +1345,7 @@ impl Engine {
             input_bindings: Arc::new(SessionBindings::new(authoring.actions.clone())),
             binding_command: None,
             control_sets: Default::default(),
+            rumble_command: None,
             gamepad_connected: false,
             authoring: Arc::new(authoring.clone()),
             tick: 0,
