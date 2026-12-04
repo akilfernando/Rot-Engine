@@ -77,13 +77,19 @@ fn fingerprint(value: Option<&ActionDefinition>) -> String {
 }
 
 fn keys(kind: &ActionKind) -> impl Iterator<Item = InputKey> + '_ {
-    let (first, second): (&[InputKey], &[InputKey]) = match kind {
-        ActionKind::Button { keys, .. } => (keys, &[]),
-        ActionKind::Axis1d {
-            negative, positive, ..
-        } => (negative, positive),
-    };
-    first.iter().chain(second).copied()
+    kind.keys()
+}
+
+fn axis2d() -> ActionKind {
+    ActionKind::Axis2d {
+        up: Vec::new(),
+        down: Vec::new(),
+        left: Vec::new(),
+        right: Vec::new(),
+        stick: None,
+        mouse: false,
+        sensitivity: 1.0,
+    }
 }
 
 fn has_player_shortcut(kind: &ActionKind) -> bool {
@@ -119,6 +125,7 @@ fn unbound(kind: &ActionKind) -> ActionKind {
             gamepad: None,
             sensitivity: 1.0,
         },
+        ActionKind::Axis2d { .. } => axis2d(),
     }
 }
 
@@ -292,6 +299,24 @@ enum Side {
     Button,
     Negative,
     Positive,
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// The key list a 2D direction row edits.
+fn direction_keys(kind: &mut ActionKind, side: Side) -> Option<&mut Vec<InputKey>> {
+    match (kind, side) {
+        (ActionKind::Button { keys, .. }, Side::Button) => Some(keys),
+        (ActionKind::Axis1d { negative, .. }, Side::Negative) => Some(negative),
+        (ActionKind::Axis1d { positive, .. }, Side::Positive) => Some(positive),
+        (ActionKind::Axis2d { up, .. }, Side::Up) => Some(up),
+        (ActionKind::Axis2d { down, .. }, Side::Down) => Some(down),
+        (ActionKind::Axis2d { left, .. }, Side::Left) => Some(left),
+        (ActionKind::Axis2d { right, .. }, Side::Right) => Some(right),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -564,27 +589,14 @@ impl InputUi {
     fn accept_captured_key(&mut self, ui: &egui::Ui, draft: &mut Draft, key: InputKey) {
         let Some(capture) = self.capture else { return };
         self.claim_frame(ui.ctx());
-        let current = match (&draft.kind, capture.side) {
-            (ActionKind::Button { keys, .. }, Side::Button) => keys.get(capture.index),
-            (ActionKind::Axis1d { negative, .. }, Side::Negative) => negative.get(capture.index),
-            (ActionKind::Axis1d { positive, .. }, Side::Positive) => positive.get(capture.index),
-            _ => None,
-        }
-        .copied();
+        let current = direction_keys(&mut draft.kind, capture.side)
+            .and_then(|keys| keys.get(capture.index).copied());
         if current != Some(key) && keys(&draft.kind).any(|existing| existing == key) {
             self.message = Text::InputUiThisActionAlreadyUses.plain().into();
             return;
         }
-        let slot = match (&mut draft.kind, capture.side) {
-            (ActionKind::Button { keys, .. }, Side::Button) => keys.get_mut(capture.index),
-            (ActionKind::Axis1d { negative, .. }, Side::Negative) => {
-                negative.get_mut(capture.index)
-            }
-            (ActionKind::Axis1d { positive, .. }, Side::Positive) => {
-                positive.get_mut(capture.index)
-            }
-            _ => None,
-        };
+        let slot = direction_keys(&mut draft.kind, capture.side)
+            .and_then(|keys| keys.get_mut(capture.index));
         let changed = slot.as_ref().is_some_and(|slot| **slot != key);
         if let Some(slot) = slot {
             *slot = key;
@@ -655,6 +667,18 @@ impl InputUi {
                 };
                 keys.remove(capture.index);
                 *gamepad = Some(axis);
+            }
+            (kind @ ActionKind::Axis2d { .. }, GamepadEvent::Axis(axis, _)) => {
+                let Some(stick) = rot_scene::input::GamepadStick::of(axis) else {
+                    self.message = Text::InputUiChooseASupportedKey.plain().into();
+                    return;
+                };
+                if let Some(keys) = direction_keys(kind, capture.side) {
+                    keys.remove(capture.index);
+                }
+                if let ActionKind::Axis2d { stick: slot, .. } = kind {
+                    *slot = Some(stick);
+                }
             }
             _ => return,
         }
@@ -834,6 +858,12 @@ impl InputUi {
                                     Intent::Set,
                                     false,
                                 );
+                            }
+                            if session.supports_mouse()
+                                && ui.button(Text::AddAxis2d.plain()).clicked()
+                                && self.claim_frame(ui.ctx())
+                            {
+                                self.begin(session, None, axis2d(), Intent::Set, false);
                             }
                         });
                         {
@@ -1024,21 +1054,28 @@ impl InputUi {
                 });
                 owned_ids.extend([id.id, label.id]);
                 if draft.intent == Intent::Set {
-                    let mut axis = matches!(draft.kind, ActionKind::Axis1d { .. });
+                    // 0 Button, 1 Axis, 2 2D Axis.
+                    let mut axis = match draft.kind {
+                        ActionKind::Button { .. } => 0,
+                        ActionKind::Axis1d { .. } => 1,
+                        ActionKind::Axis2d { .. } => 2,
+                    };
                     let before = axis;
                     let trigger = ui.make_persistent_id(egui::IdSalt::new("action_kind"));
                     let closing = closing_key(ui, trigger);
+                    let kinds: &[(u8, &str)] = if session.supports_mouse() {
+                        &[
+                            (0, Text::Button.plain()),
+                            (1, Text::InputAxis.plain()),
+                            (2, Text::InputAxis2d.plain()),
+                        ]
+                    } else {
+                        &[(0, Text::Button.plain()), (1, Text::InputAxis.plain())]
+                    };
                     let response = egui::ComboBox::from_id_salt("action_kind")
-                        .selected_text(if axis {
-                            Text::InputAxis.plain()
-                        } else {
-                            Text::Button.plain()
-                        })
+                        .selected_text(binding_kind_label(&draft.kind).plain())
                         .show_ui(ui, |ui| {
-                            for (value, name) in [
-                                (false, Text::Button.plain()),
-                                (true, Text::InputAxis.plain()),
-                            ] {
+                            for &(value, name) in kinds {
                                 if ui.selectable_label(axis == value, name).clicked() && admit {
                                     axis = value;
                                     selected = true;
@@ -1052,21 +1089,30 @@ impl InputUi {
                     }
                     owned_ids.push(response.response.id);
                     if axis != before {
-                        let all = keys(&draft.kind).collect();
-                        draft.kind = if axis {
-                            ActionKind::Axis1d {
+                        let all: Vec<_> = keys(&draft.kind).collect();
+                        draft.kind = match axis {
+                            1 => ActionKind::Axis1d {
                                 negative: Vec::new(),
                                 positive: all,
                                 mouse: None,
                                 gamepad: None,
                                 sensitivity: 1.0,
-                            }
-                        } else {
-                            ActionKind::Button {
+                            },
+                            // Directions cannot be guessed: keep the keys as Up.
+                            2 => ActionKind::Axis2d {
+                                up: all,
+                                down: Vec::new(),
+                                left: Vec::new(),
+                                right: Vec::new(),
+                                stick: None,
+                                mouse: false,
+                                sensitivity: 1.0,
+                            },
+                            _ => ActionKind::Button {
                                 keys: all,
                                 mouse_buttons: vec![],
                                 gamepad_buttons: vec![],
-                            }
+                            },
                         };
                         changed = true;
                     }
@@ -1180,6 +1226,31 @@ impl InputUi {
                             let used: Vec<_> =
                                 negative.iter().chain(positive.iter()).copied().collect();
                             rows.push(key_rows(ui, Side::Positive, positive, &used, admit));
+                        }
+                        kind @ ActionKind::Axis2d { .. } => {
+                            let (row_changed, row_ids) =
+                                axis2d_sources(ui, kind, admit, &mut selected);
+                            changed |= row_changed;
+                            owned_ids.extend(row_ids);
+                            for (side, title) in [
+                                (Side::Up, Text::UpKeys),
+                                (Side::Down, Text::DownKeys),
+                                (Side::Left, Text::LeftKeys),
+                                (Side::Right, Text::RightKeys),
+                            ] {
+                                ui.strong(title.plain());
+                                let used: Vec<_> = kind.keys().collect();
+                                if let Some(values) = direction_keys(kind, side) {
+                                    rows.push(key_rows_up_to(
+                                        ui,
+                                        side,
+                                        values,
+                                        &used,
+                                        admit,
+                                        AXIS2D_KEYS,
+                                    ));
+                                }
+                            }
                         }
                     }
                     for row in rows {
@@ -1460,12 +1531,20 @@ fn gamepad_icon(ui: &mut egui::Ui) {
         .circle_filled(center + egui::vec2(3.5, 0.0), 1.0, color);
 }
 
-pub(crate) fn binding_summary(kind: &ActionKind) -> String {
-    let label = match kind {
+fn binding_kind_label(kind: &ActionKind) -> Text {
+    match kind {
         ActionKind::Button { .. } => Text::Button,
         ActionKind::Axis1d { .. } => Text::InputAxis,
-    };
-    format!("{} · {}", label.plain(), rot_app::action_source_hint(kind))
+        ActionKind::Axis2d { .. } => Text::InputAxis2d,
+    }
+}
+
+pub(crate) fn binding_summary(kind: &ActionKind) -> String {
+    format!(
+        "{} · {}",
+        binding_kind_label(kind).plain(),
+        rot_app::action_source_hint(kind)
+    )
 }
 
 fn conflicts(session: &impl ActionDocument, id: &str, kind: &ActionKind) -> Vec<String> {
@@ -1521,6 +1600,69 @@ fn key_rows(
     values: &mut Vec<InputKey>,
     used: &[InputKey],
     admit: bool,
+) -> KeyRows {
+    key_rows_up_to(ui, side, values, used, admit, 4)
+}
+
+/// Keys a 2D action may hold in all, so that WASD and the arrows fit.
+const AXIS2D_KEYS: usize = 8;
+
+/// A 2D action's stick, mouse and sensitivity rows. Returns whether one
+/// changed and the ids of the controls drawn.
+fn axis2d_sources(
+    ui: &mut egui::Ui,
+    kind: &mut ActionKind,
+    admit: bool,
+    selected: &mut bool,
+) -> (bool, Vec<egui::Id>) {
+    let ActionKind::Axis2d {
+        stick,
+        mouse,
+        sensitivity,
+        ..
+    } = kind
+    else {
+        return (false, Vec::new());
+    };
+    let mut changed = false;
+    let mut ids = Vec::new();
+    let response = crate::ui_kit::property_row(ui, Text::GamepadStick.plain(), |ui| {
+        axis_picker(
+            ui,
+            "gamepad_stick",
+            stick,
+            rot_scene::input::GamepadStick::ALL,
+            rot_scene::input::GamepadStick::label,
+            admit,
+            selected,
+        )
+    });
+    changed |= response.changed();
+    ids.push(response.id);
+    let response = crate::ui_kit::property_row(ui, Text::MouseMotion.plain(), |ui| {
+        ui.add_enabled(admit, egui::Checkbox::without_text(mouse))
+            .on_hover_text(Text::MouseMotionHelp.plain())
+    });
+    changed |= response.changed();
+    ids.push(response.id);
+    if *mouse {
+        let response = crate::ui_kit::property_row(ui, Text::InputSensitivity.plain(), |ui| {
+            ui.add_enabled(admit, egui::DragValue::new(sensitivity).speed(0.01))
+                .on_hover_text(Text::InputSensitivityHelp.plain())
+        });
+        changed |= response.changed();
+        ids.push(response.id);
+    }
+    (changed, ids)
+}
+
+fn key_rows_up_to(
+    ui: &mut egui::Ui,
+    side: Side,
+    values: &mut Vec<InputKey>,
+    used: &[InputKey],
+    admit: bool,
+    limit: usize,
 ) -> KeyRows {
     let mut result = KeyRows::default();
     let mut remove = None;
@@ -1593,7 +1735,10 @@ fn key_rows(
                 }
             });
         }
-        let add = ui.add_enabled(occupied.len() < 4, egui::Button::new(Text::AddKey.plain()));
+        let add = ui.add_enabled(
+            occupied.len() < limit,
+            egui::Button::new(Text::AddKey.plain()),
+        );
         result.ids.push(add.id);
         if add.gained_focus() {
             add.scroll_to_me(None);

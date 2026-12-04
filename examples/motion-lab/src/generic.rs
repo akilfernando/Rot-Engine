@@ -605,6 +605,7 @@ impl GenericMotionLab {
                                     value.held, value.pressed, value.released
                                 ),
                                 ActionValue::Axis1d { value } => format!("Value {value}"),
+                                ActionValue::Axis2d { x, y } => format!("X {x:.3} · Y {y:.3}"),
                             };
                             ui.label(text);
                         }

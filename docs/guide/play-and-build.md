@@ -200,6 +200,14 @@ project and is included in builds. Rot uses the first connected controller.
 Left and right stick Y use negative values when pushed up, as Mouse Y does.
 Triggers range from resting at zero to fully pressed at one.
 
+For movement, choose **Add 2D Axis**. A **2D Axis** has up, down, left
+and right keys, a **Gamepad Stick** and optional **Mouse Motion**, and a
+script reads it as `x, y` with `host.axis2d(id)`. Here up is positive y
+for keys, the stick and the mouse alike. A diagonal from two keys is as
+long as a straight push, and the stick's dead zone is a circle, so the
+value from keys and the stick together is never longer than 1. Mouse
+Motion adds this tick's movement times the sensitivity on top.
+
 Input actions belong to each scene. **File → New Scene** copies the
 current scene's actions into the new scene, so a second level has the same
 controls; change one scene's actions without affecting the others.

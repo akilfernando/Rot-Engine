@@ -2250,6 +2250,27 @@ fn action_button(
         Some(ActionValue::Axis1d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis1d, not a button"
         ))),
+        Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
+            "action '{id}' is an axis2d, not a button; read it with host.axis2d"
+        ))),
+        None => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
+    }
+}
+
+/// `x, y` of a 2D action: x to the right, y up.
+fn action_axis2d(frame: &ValidatedActionFrame, id: &mlua::LuaString) -> mlua::Result<(f64, f64)> {
+    if id.as_bytes().len() > 128 {
+        return Err(mlua::Error::runtime("action reference exceeds128 bytes"));
+    }
+    let id = id.to_str()?;
+    match frame.get(id.as_ref()) {
+        Some(ActionValue::Axis2d { x, y }) => Ok((*x, *y)),
+        Some(ActionValue::Button(_)) => Err(mlua::Error::runtime(format!(
+            "action '{id}' is a button, not an axis2d"
+        ))),
+        Some(ActionValue::Axis1d { .. }) => Err(mlua::Error::runtime(format!(
+            "action '{id}' is an axis1d, not an axis2d; read it with host.axis"
+        ))),
         None => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
 }
@@ -2263,6 +2284,9 @@ fn action_axis(frame: &ValidatedActionFrame, id: &mlua::LuaString) -> mlua::Resu
         Some(ActionValue::Axis1d { value }) => Ok(*value),
         Some(ActionValue::Button(_)) => Err(mlua::Error::runtime(format!(
             "action '{id}' is a button, not an axis1d"
+        ))),
+        Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
+            "action '{id}' is an axis2d, not an axis1d; read it with host.axis2d"
         ))),
         None => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
     }
@@ -2351,6 +2375,8 @@ mod additive_scene_tests;
 mod audio_filter_tests;
 #[cfg(test)]
 mod group_rotation_tests;
+#[cfg(test)]
+mod input_host_tests;
 #[cfg(test)]
 mod joint_motor_tests;
 #[cfg(test)]

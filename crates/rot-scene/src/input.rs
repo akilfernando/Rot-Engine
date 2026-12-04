@@ -7,6 +7,8 @@ mod gamepad;
 pub use gamepad::*;
 mod rebinding;
 pub use rebinding::*;
+#[cfg(test)]
+mod axis2d_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -126,6 +128,20 @@ pub enum ActionKind {
         #[serde(skip_serializing_if = "is_default_sensitivity")]
         sensitivity: f32,
     },
+    /// A direction read as `x, y`, with x to the right and y up. Keys and a
+    /// stick give a vector no longer than 1; mouse motion adds a distance.
+    Axis2d {
+        up: Vec<InputKey>,
+        down: Vec<InputKey>,
+        left: Vec<InputKey>,
+        right: Vec<InputKey>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stick: Option<GamepadStick>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        mouse: bool,
+        #[serde(skip_serializing_if = "is_default_sensitivity")]
+        sensitivity: f32,
+    },
 }
 
 const fn default_sensitivity() -> f32 {
@@ -133,6 +149,34 @@ const fn default_sensitivity() -> f32 {
 }
 fn is_default_sensitivity(value: &f32) -> bool {
     *value == default_sensitivity()
+}
+
+/// Combine one tick of 2D sources: the held direction keys (a diagonal is
+/// as long as a straight push), a stick after its circular dead zone, and
+/// mouse motion. Keys and the stick together never exceed length 1.
+fn axis2d_value(
+    keys: [f64; 2],
+    stick: Option<[f32; 2]>,
+    mouse: Option<[f64; 2]>,
+    sensitivity: f32,
+) -> [f64; 2] {
+    let clamp = |v: [f64; 2]| {
+        let length = v[0].hypot(v[1]);
+        if length > 1.0 {
+            [v[0] / length, v[1] / length]
+        } else {
+            v
+        }
+    };
+    let mut value = clamp(keys);
+    if let Some([x, y]) = stick {
+        value = clamp([value[0] + f64::from(x), value[1] + f64::from(y)]);
+    }
+    if let Some([x, y]) = mouse {
+        let scale = f64::from(sensitivity);
+        value = [value[0] + x * scale, value[1] - y * scale];
+    }
+    value
 }
 
 #[derive(Deserialize)]
@@ -154,6 +198,18 @@ enum StoredActionKind {
         mouse: Option<MouseAxis>,
         #[serde(default)]
         gamepad: Option<GamepadAxis>,
+        #[serde(default = "default_sensitivity")]
+        sensitivity: f32,
+    },
+    Axis2d {
+        up: Vec<InputKey>,
+        down: Vec<InputKey>,
+        left: Vec<InputKey>,
+        right: Vec<InputKey>,
+        #[serde(default)]
+        stick: Option<GamepadStick>,
+        #[serde(default)]
+        mouse: bool,
         #[serde(default = "default_sensitivity")]
         sensitivity: f32,
     },
@@ -190,6 +246,23 @@ impl From<StoredActionKind> for ActionKind {
                 gamepad,
                 sensitivity,
             },
+            StoredActionKind::Axis2d {
+                up,
+                down,
+                left,
+                right,
+                stick,
+                mouse,
+                sensitivity,
+            } => Self::Axis2d {
+                up,
+                down,
+                left,
+                right,
+                stick,
+                mouse,
+                sensitivity,
+            },
         }
     }
 }
@@ -209,6 +282,7 @@ impl ActionKind {
         match self {
             Self::Button { mouse_buttons, .. } => !mouse_buttons.is_empty(),
             Self::Axis1d { mouse, .. } => mouse.is_some(),
+            Self::Axis2d { mouse, .. } => *mouse,
         }
     }
 
@@ -218,23 +292,39 @@ impl ActionKind {
                 gamepad_buttons, ..
             } => !gamepad_buttons.is_empty(),
             Self::Axis1d { gamepad, .. } => gamepad.is_some(),
+            Self::Axis2d { stick, .. } => stick.is_some(),
         }
     }
 
-    fn keys(&self) -> impl Iterator<Item = InputKey> + '_ {
-        let (first, second) = match self {
-            Self::Button { keys, .. } => (keys.as_slice(), &[][..]),
+    /// Every key the action binds, in source order.
+    pub fn keys(&self) -> impl Iterator<Item = InputKey> + '_ {
+        let empty: &[InputKey] = &[];
+        let lists = match self {
+            Self::Button { keys, .. } => [keys.as_slice(), empty, empty, empty],
             Self::Axis1d {
                 negative, positive, ..
-            } => (negative.as_slice(), positive.as_slice()),
+            } => [negative.as_slice(), positive.as_slice(), empty, empty],
+            Self::Axis2d {
+                up,
+                down,
+                left,
+                right,
+                ..
+            } => [
+                up.as_slice(),
+                down.as_slice(),
+                left.as_slice(),
+                right.as_slice(),
+            ],
         };
-        first.iter().chain(second).copied()
+        lists.into_iter().flatten().copied()
     }
 
     fn neutral(&self) -> ActionValue {
         match self {
             Self::Button { .. } => ActionValue::Button(ButtonState::default()),
             Self::Axis1d { .. } => ActionValue::Axis1d { value: 0.0 },
+            Self::Axis2d { .. } => ActionValue::Axis2d { x: 0.0, y: 0.0 },
         }
     }
 }
@@ -362,12 +452,14 @@ pub fn validate_action_map(actions: &ActionMap) -> Result<(), SceneError> {
                     )));
                 }
             }
-            ActionKind::Axis1d { sensitivity, .. } if !sensitivity.is_finite() => {
+            ActionKind::Axis1d { sensitivity, .. } | ActionKind::Axis2d { sensitivity, .. }
+                if !sensitivity.is_finite() =>
+            {
                 return Err(SceneError::Invalid(format!(
                     "action '{id}' sensitivity must be finite"
                 )));
             }
-            ActionKind::Axis1d { .. } => {}
+            ActionKind::Axis1d { .. } | ActionKind::Axis2d { .. } => {}
         }
         let mut keys = BTreeSet::new();
         for key in action.kind.keys() {
@@ -408,6 +500,13 @@ pub enum ActionValue {
     Axis1d {
         #[serde(serialize_with = "serialize_axis_value")]
         value: f64,
+    },
+    /// x to the right, y up.
+    Axis2d {
+        #[serde(serialize_with = "serialize_axis_value")]
+        x: f64,
+        #[serde(serialize_with = "serialize_axis_value")]
+        y: f64,
     },
 }
 
@@ -495,6 +594,19 @@ impl ActionFrame {
                     if mouse.is_none() && gamepad.is_none() && !matches!(*value, -1.0 | 0.0 | 1.0) {
                         return Err(SceneError::Invalid(format!(
                             "action '{id}' axis value must be -1, 0 or 1"
+                        )));
+                    }
+                }
+                (ActionKind::Axis2d { mouse, .. }, ActionValue::Axis2d { x, y }) => {
+                    if !x.is_finite() || !y.is_finite() {
+                        return Err(SceneError::Invalid(format!(
+                            "action '{id}' 2D value must be finite"
+                        )));
+                    }
+                    // Keys and a stick never exceed length 1; allow rounding.
+                    if !mouse && x.hypot(*y) > 1.0 + 1e-9 {
+                        return Err(SceneError::Invalid(format!(
+                            "action '{id}' 2D value must be no longer than 1"
                         )));
                     }
                 }
@@ -1075,6 +1187,42 @@ impl KeyEventAccumulator {
                             None => keyboard,
                         };
                         ActionValue::Axis1d { value }
+                    }
+                    ActionKind::Axis2d {
+                        up,
+                        down,
+                        left,
+                        right,
+                        stick,
+                        mouse,
+                        sensitivity,
+                    } => {
+                        let held = |keys: &[InputKey]| {
+                            f64::from(u8::from(
+                                keys.iter()
+                                    .any(|key| self.held.contains(&PhysicalInput::Key(*key))),
+                            ))
+                        };
+                        let stick = stick.map(|stick| {
+                            let (horizontal, vertical) = stick.axes();
+                            let read = |axis: GamepadAxis| {
+                                if self.axes_suppressed[axis as usize] {
+                                    0.0
+                                } else {
+                                    self.gamepad_axes[axis as usize]
+                                }
+                            };
+                            // A stick's Y reads positive downward; 2D y is up.
+                            self.settings
+                                .normalize_stick(read(horizontal), -read(vertical))
+                        });
+                        let [x, y] = axis2d_value(
+                            [held(right) - held(left), held(up) - held(down)],
+                            stick,
+                            mouse.then_some([x, y]),
+                            *sensitivity,
+                        );
+                        ActionValue::Axis2d { x, y }
                     }
                 };
                 (id.clone(), value)

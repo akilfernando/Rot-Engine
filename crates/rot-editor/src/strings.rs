@@ -3139,6 +3139,17 @@ editor_text! {
     ViewportBottom => "Bottom (−Y)",
     ViewportIsometric => "Isometric",
     ViewportFree => "Free Perspective",
+
+    // Input: 2D actions and control sets (P5B-134)
+    AddAxis2d => "Add 2D Axis",
+    InputAxis2d => "2D Axis",
+    UpKeys => "Up keys",
+    DownKeys => "Down keys",
+    LeftKeys => "Left keys",
+    RightKeys => "Right keys",
+    GamepadStick => "Gamepad Stick",
+    MouseMotion => "Mouse Motion",
+    MouseMotionHelp => "Add mouse movement to this action. Up is positive y.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

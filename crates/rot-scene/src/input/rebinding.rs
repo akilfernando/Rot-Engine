@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::{
-    ActionKind, ActionMap, GamepadAxis, GamepadButton, InputKey, MouseAxis, MouseButton,
-    PhysicalInput,
+    ActionKind, ActionMap, GamepadAxis, GamepadButton, GamepadStick, InputKey, MouseAxis,
+    MouseButton, PhysicalInput,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -19,6 +19,13 @@ pub enum BindingSource {
     MouseAxis(MouseAxis),
     GamepadButton(GamepadButton),
     GamepadAxis(GamepadAxis),
+    UpKey(InputKey),
+    DownKey(InputKey),
+    LeftKey(InputKey),
+    RightKey(InputKey),
+    GamepadStick(GamepadStick),
+    /// Mouse X and Y together, for a 2D action.
+    MouseMotion,
 }
 
 impl From<PhysicalInput> for BindingSource {
@@ -55,6 +62,12 @@ impl BindingSource {
             ),
             Self::GamepadButton(button) => format!("gamepad:{}", button.id()),
             Self::GamepadAxis(axis) => format!("gamepad:{}", axis.id()),
+            Self::UpKey(key) => format!("up:{}", key.id()),
+            Self::DownKey(key) => format!("down:{}", key.id()),
+            Self::LeftKey(key) => format!("left:{}", key.id()),
+            Self::RightKey(key) => format!("right:{}", key.id()),
+            Self::GamepadStick(stick) => format!("stick:{}", stick.id()),
+            Self::MouseMotion => "mouse:motion".into(),
         }
     }
 }
@@ -141,6 +154,24 @@ impl SessionBindings {
                 .chain(mouse.iter().copied().map(BindingSource::MouseAxis))
                 .chain(gamepad.iter().copied().map(BindingSource::GamepadAxis))
                 .collect(),
+            ActionKind::Axis2d {
+                up,
+                down,
+                left,
+                right,
+                stick,
+                mouse,
+                ..
+            } => up
+                .iter()
+                .copied()
+                .map(BindingSource::UpKey)
+                .chain(down.iter().copied().map(BindingSource::DownKey))
+                .chain(left.iter().copied().map(BindingSource::LeftKey))
+                .chain(right.iter().copied().map(BindingSource::RightKey))
+                .chain(mouse.then_some(BindingSource::MouseMotion))
+                .chain(stick.iter().copied().map(BindingSource::GamepadStick))
+                .collect(),
         })
     }
 
@@ -196,6 +227,10 @@ impl SessionBindings {
                     BindingSource::Key(key)
                     | BindingSource::NegativeKey(key)
                     | BindingSource::PositiveKey(key)
+                    | BindingSource::UpKey(key)
+                    | BindingSource::DownKey(key)
+                    | BindingSource::LeftKey(key)
+                    | BindingSource::RightKey(key)
                         if reserved(key) =>
                     {
                         authored_sources.get(index) != Some(source)
@@ -255,6 +290,20 @@ impl SessionBindings {
                     }
                 }
                 MouseAxis(_) | GamepadAxis(_) => source,
+                _ => return None,
+            },
+            // A key keeps the direction of the key it replaces; a new slot
+            // has no direction, so it takes only a stick or the mouse.
+            ActionKind::Axis2d { .. } => match source {
+                Key(key) if !reserved(key) => match previous {
+                    Some(UpKey(_)) => UpKey(key),
+                    Some(DownKey(_)) => DownKey(key),
+                    Some(LeftKey(_)) => LeftKey(key),
+                    Some(RightKey(_)) => RightKey(key),
+                    _ => return None,
+                },
+                GamepadAxis(axis) => GamepadStick(super::GamepadStick::of(axis)?),
+                MouseAxis(super::MouseAxis::X | super::MouseAxis::Y) => MouseMotion,
                 _ => return None,
             },
         };
@@ -326,6 +375,32 @@ fn rebuild(template: &ActionKind, sources: &[BindingSource]) -> Option<ActionKin
                 positive,
                 mouse,
                 gamepad,
+                sensitivity: *sensitivity,
+            })
+        }
+        ActionKind::Axis2d { sensitivity, .. } => {
+            let (mut up, mut down, mut left, mut right) =
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            let mut stick = None;
+            let mut mouse = false;
+            for source in sources {
+                match *source {
+                    UpKey(key) => up.push(key),
+                    DownKey(key) => down.push(key),
+                    LeftKey(key) => left.push(key),
+                    RightKey(key) => right.push(key),
+                    MouseMotion if !mouse => mouse = true,
+                    GamepadStick(value) if stick.is_none() => stick = Some(value),
+                    _ => return None,
+                }
+            }
+            Some(ActionKind::Axis2d {
+                up,
+                down,
+                left,
+                right,
+                stick,
+                mouse,
                 sensitivity: *sensitivity,
             })
         }

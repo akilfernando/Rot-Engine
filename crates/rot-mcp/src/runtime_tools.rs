@@ -51,7 +51,8 @@ fn input_frame_schema() -> Value {
         "propertyNames":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9_.-]+$"},
         "additionalProperties":{"oneOf":[
             super::object_schema(json!({"type":{"const":"button"},"held":{"type":"boolean"},"pressed":{"type":"boolean"},"released":{"type":"boolean"}}), vec!["type","held","pressed","released"]),
-            super::object_schema(json!({"type":{"const":"axis1d"},"value":{"type":"number","description":"Keyboard-only axes use -1, 0 or 1. Gamepad axes accept fractional values between -1 and 1. Mouse axes accept fractional deltas."}}), vec!["type","value"])
+            super::object_schema(json!({"type":{"const":"axis1d"},"value":{"type":"number","description":"Keyboard-only axes use -1, 0 or 1. Gamepad axes accept fractional values between -1 and 1. Mouse axes accept fractional deltas."}}), vec!["type","value"]),
+            super::object_schema(json!({"type":{"const":"axis2d"},"x":{"type":"number"},"y":{"type":"number"}}), vec!["type","x","y"])
         ]},"description":"Sparse stable action-ID map, at most 256 entries. Omitted actions are neutral. Button edges may both be true for a short tap. The editor validates IDs and value kinds against the immutable accepted map before enqueue and again at tick admission."})
 }
 fn valid_input_frame(value: &Value) -> bool {
@@ -77,6 +78,12 @@ fn valid_input_frame(value: &Value) -> bool {
                             Some("axis1d") => {
                                 super::exact_keys(value, &["type", "value"], &[])
                                     && value["value"].as_f64().is_some_and(f64::is_finite)
+                            }
+                            Some("axis2d") => {
+                                super::exact_keys(value, &["type", "x", "y"], &[])
+                                    && ["x", "y"].iter().all(|axis| {
+                                        value[*axis].as_f64().is_some_and(f64::is_finite)
+                                    })
                             }
                             _ => false,
                         }

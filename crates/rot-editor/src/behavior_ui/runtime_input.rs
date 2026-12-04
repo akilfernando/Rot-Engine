@@ -462,6 +462,7 @@ impl RuntimeUi {
                                 ui.label(match value {
                                     ActionValue::Button(value) => format!("{id} · Held {} · Pressed {} · Released {}", value.held, value.pressed, value.released),
                                     ActionValue::Axis1d { value } => format!("{id} · Axis {value}"),
+                                    ActionValue::Axis2d { x, y } => format!("{id} · X {x:.3} · Y {y:.3}"),
                                 });
                             }
                         } else {
