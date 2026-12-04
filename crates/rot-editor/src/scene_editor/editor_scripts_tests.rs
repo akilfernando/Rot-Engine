@@ -54,11 +54,11 @@ fn project(scripts: &[(&str, &str)]) -> (tempfile::TempDir, ComponentWorkspace) 
     (folder, editor)
 }
 
-fn scene_bytes(editor: &ComponentWorkspace) -> Vec<u8> {
+pub(super) fn scene_bytes(editor: &ComponentWorkspace) -> Vec<u8> {
     serde_json::to_vec(editor.session.scene()).unwrap()
 }
 
-fn errors(editor: &ComponentWorkspace) -> Vec<String> {
+pub(super) fn errors(editor: &ComponentWorkspace) -> Vec<String> {
     editor
         .console
         .entries()
@@ -67,7 +67,7 @@ fn errors(editor: &ComponentWorkspace) -> Vec<String> {
         .collect()
 }
 
-fn index_of(editor: &ComponentWorkspace, name: &str) -> usize {
+pub(super) fn index_of(editor: &ComponentWorkspace, name: &str) -> usize {
     editor
         .editor_scripts
         .names()
@@ -77,7 +77,7 @@ fn index_of(editor: &ComponentWorkspace, name: &str) -> usize {
 }
 
 /// Choose a command as the Tools menu does, then start the next frame.
-fn choose(editor: &mut ComponentWorkspace, name: &str) {
+pub(super) fn choose(editor: &mut ComponentWorkspace, name: &str) {
     editor.choose_editor_script(index_of(editor, name), &egui::Context::default());
     editor.run_queued_editor_script();
 }

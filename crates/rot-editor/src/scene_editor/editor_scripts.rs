@@ -4,6 +4,10 @@
 //! one Undo step named after the script. A failed run is undone and leaves
 //! no history: a Redo pending before it is still there afterwards.
 //!
+//! A run may write text files under Assets (`editor_script_files.rs`). They
+//! are not part of Undo: they take their names when the run succeeds, the
+//! Console lists them, and a run that fails puts Assets back as it was.
+//!
 //! What a file declares (its name, `arguments` and `inspector` buttons) is
 //! read once per file text. Menus, the arguments dialog and the Inspector
 //! draw from that data; Lua runs only when the creator chooses a command,
@@ -23,6 +27,8 @@ use std::path::Path;
 pub(in crate::scene_editor) mod buttons;
 #[path = "editor_script_dialog.rs"]
 mod dialog;
+#[path = "editor_script_files.rs"]
+mod files;
 #[path = "editor_script_panel.rs"]
 mod panel;
 #[path = "editor_script_shortcuts.rs"]
@@ -380,6 +386,7 @@ impl ComponentWorkspace {
         let mut host = Host {
             editor: self,
             report: Vec::new(),
+            files: files::RunFiles::default(),
         };
         let result = match (run.panel, &run.context.button) {
             (true, Some(button)) => rot_behavior::run_editor_panel_script(
@@ -398,7 +405,13 @@ impl ComponentWorkspace {
             ),
         };
         let report = std::mem::take(&mut host.report);
+        // Files take their names only when the script has finished, and
+        // before its scene steps are joined: a file that cannot be written
+        // fails the run, and a run that fails after this puts them back.
+        let mut files = std::mem::take(&mut host.files);
+        let result = result.and_then(|()| files.commit());
         let outcome = self.finish_editor_script(start, &name, selection, result);
+        self.finish_editor_script_files(&name, &mut files, outcome.is_none());
         if run.panel {
             match outcome {
                 None => self.editor_scripts.panel.succeeded(&run.file, report),
@@ -453,6 +466,36 @@ impl ComponentWorkspace {
         Some(message)
     }
 
+    /// Say which files a successful run wrote, or put back the files of a
+    /// run that failed and say which could not be put back.
+    fn finish_editor_script_files(
+        &mut self,
+        name: &str,
+        files: &mut files::RunFiles,
+        succeeded: bool,
+    ) {
+        if succeeded {
+            let written = files.written();
+            if !written.is_empty() {
+                let line = Text::ScriptFileWrote
+                    .plain()
+                    .replace("{name}", name)
+                    .replace("{files}", &files::file_list(&written));
+                self.console
+                    .push(Level::Info, Text::EditorScriptSource.plain(), line);
+            }
+            return;
+        }
+        let left = files.roll_back();
+        if !left.is_empty() {
+            self.console.push(
+                Level::Error,
+                Text::EditorScriptSource.plain(),
+                files::left_message(&left),
+            );
+        }
+    }
+
     /// Undo what a failed run committed, forget those steps, bring back the
     /// Redo held before the run, and restore the selection, then refresh as
     /// the Undo command does. If a step could not be undone, the run's
@@ -504,6 +547,8 @@ struct Host<'a> {
     editor: &'a mut ComponentWorkspace,
     /// A panel run's report, kept only if the run succeeds.
     report: Vec<rot_behavior::EditorScriptReportLine>,
+    /// What the run wrote and read under Assets.
+    files: files::RunFiles,
 }
 
 impl rot_behavior::EditorScriptHost for Host<'_> {
@@ -602,8 +647,21 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
     fn report(&mut self, line: rot_behavior::EditorScriptReportLine) {
         self.report.push(line);
     }
+
+    fn write_asset(&mut self, path: &str, text: &[u8], overwrite: bool) -> Result<(), String> {
+        let project = project_directory(&self.editor.path).to_path_buf();
+        self.files.write(&project, path, text, overwrite)
+    }
+
+    fn read_asset(&mut self, path: &str) -> Result<String, String> {
+        let project = project_directory(&self.editor.path).to_path_buf();
+        self.files.read(&project, path)
+    }
 }
 
 #[cfg(test)]
 #[path = "editor_scripts_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "editor_script_write_tests.rs"]
+mod write_tests;
