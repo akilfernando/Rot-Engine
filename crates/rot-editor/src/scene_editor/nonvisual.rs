@@ -37,6 +37,10 @@ impl Host {
         if let Some(component) = &mut self.editor.component {
             component.poll_lua_review(ctx, self.editor.ai_status.paused);
         }
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(component) = &mut self.editor.component {
+            component.poll_build();
+        }
         #[cfg(any(unix, windows))]
         {
             self.poll_connection(ctx);
@@ -82,8 +86,6 @@ impl Host {
             #[cfg(any(unix, windows))]
             component.poll_ai_scene_list();
             component.poll_runtime(ctx);
-            #[cfg(any(target_os = "linux", windows))]
-            component.poll_build();
             #[cfg(any(unix, windows))]
             component.retire_ai_capture();
             if !self.input.human_pending && !self.editor.recovery.open {
@@ -217,6 +219,20 @@ impl Host {
                 let authority = lease.authority();
                 if op == "project_scene_list" {
                     component.dispatch_ai_scene_list(ctx, &token, &args, lease);
+                    return;
+                }
+                if matches!(op, "creation_build_request" | "creation_build_request_inspect") {
+                    #[cfg(target_os = "linux")]
+                    if op == "creation_build_request" {
+                        component.dispatch_build_request(&token, &args, lease);
+                    } else {
+                        lease.respond(component.inspect_build_request(&token, &args));
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    lease.respond(json!({"ok":false,"error":{
+                        "code":"unsupported_platform",
+                        "message":"Build requests are available in the Linux editor. Use File → Build here."
+                    }}));
                     return;
                 }
                 if matches!(op, "lua_script_source_inspect" | "lua_script_source_propose") {

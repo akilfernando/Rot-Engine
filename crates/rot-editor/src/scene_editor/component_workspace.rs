@@ -203,6 +203,10 @@ pub(super) mod visual_script_source;
 #[path = "component_lua_review.rs"]
 mod lua_review;
 
+#[cfg(target_os = "linux")]
+#[path = "component_build_review.rs"]
+mod build_review;
+
 #[cfg(any(unix, windows))]
 #[path = "component_scene_list.rs"]
 mod scene_list;
@@ -497,6 +501,8 @@ pub(super) struct ComponentWorkspace {
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
     #[cfg(target_os = "linux")]
     lua_review: lua_review::LuaReview,
+    #[cfg(target_os = "linux")]
+    build_review: build_review::BuildReview,
     #[cfg(any(unix, windows))]
     ai_scene_list: Option<scene_list::PendingSceneList>,
     #[cfg(target_os = "linux")]
@@ -911,6 +917,8 @@ impl ComponentWorkspace {
             ai_visual_script_write: None,
             #[cfg(target_os = "linux")]
             lua_review: Default::default(),
+            #[cfg(target_os = "linux")]
+            build_review: Default::default(),
             #[cfg(any(unix, windows))]
             ai_scene_list: None,
             #[cfg(target_os = "linux")]
@@ -4285,6 +4293,8 @@ impl ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn poll_build(&mut self) {
         self.build.poll();
+        #[cfg(target_os = "linux")]
+        self.poll_build_review();
     }
 
     fn input_action_editable(&self) -> bool {
