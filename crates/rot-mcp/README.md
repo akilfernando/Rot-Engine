@@ -56,6 +56,11 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   `start_destination` markers. When `next_offset` is non-null, pass it as
   `offset` and pass `listing` as `expected_listing`. Start again with empty
   arguments after `listing_changed`.
+- On Linux, call `project_scene_open_request` through `rot_tools` with the
+  exact listed `file`, `expected_listing`, and the current scene's
+  `expected_session_token` and `expected_revision`. The receipt identifies
+  a pending request in **AI Connection**. The creator opens the scene, and
+  the app connects to the new document through the usual approval flow.
 - `scene_create`, `scene_transform`, `scene_color`, `scene_delete` and the
   other `scene_*` tools change the scene. They apply to the current scene.
   To make an edit fail if the scene changed since you read it, pass the

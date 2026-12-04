@@ -196,36 +196,66 @@ impl ScenePin {
             || observed.identity != self.project.identity
             || observed.child_stamp(&self.filename).as_ref() != Ok(&self.stamp)
         {
-            return Err(format!(
-                "{} changed. Refresh Project Scenes and choose it again.",
-                self.filename
-            ));
+            return Err(self.changed());
         }
         observed.verify_root()?;
         Ok(observed.root.join(&self.filename))
     }
 
-    pub fn load(&mut self, destination: bool) -> Result<super::OpenedScene, String> {
+    #[cfg(target_os = "linux")]
+    pub(super) fn matches_project(&self, project: &ProjectDirectory) -> bool {
+        self.project.root == project.root && self.project.identity == project.identity
+    }
+
+    fn changed(&self) -> String {
+        format!(
+            "{} changed. Refresh Project Scenes and choose it again.",
+            self.filename
+        )
+    }
+
+    fn open_pinned(&self) -> Result<(Observation, PathBuf, File), String> {
         let observed = Observation::rooted(&self.project.root, Some(&self.project.identity))?;
         let path = self.verify_in(&observed)?;
         let file = observed.open_regular(&self.filename).map_err(error)?;
         if stamp(&file)? != self.stamp {
-            return Err(CHANGED.into());
+            return Err(self.changed());
         }
-        let document = match ComponentSession::from_open_file(&path, file) {
-            Ok(session) => super::OpenedScene::Components(path.clone(), Box::new(session)),
+        Ok((observed, path, file))
+    }
+
+    /// Read the exact pinned, current-format file without migrating it.
+    #[cfg(target_os = "linux")]
+    pub(super) fn load_current(&self) -> Result<super::OpenedScene, String> {
+        let (observed, path, file) = self.open_pinned()?;
+        let session =
+            ComponentSession::from_open_file(&path, file).map_err(|failure| match failure {
+                rot_scene::SceneError::UnsupportedVersion(_) => format!(
+                    "Couldn't open {}. Open requests require the current scene format.",
+                    self.filename
+                ),
+                _ => format!("Couldn't open {}. {failure}", self.filename),
+            })?;
+        self.verify_in(&observed)?;
+        Ok(super::OpenedScene::Components(path, Box::new(session)))
+    }
+
+    pub fn load(&mut self, destination: bool) -> Result<super::OpenedScene, String> {
+        let (observed, path, file) = self.open_pinned()?;
+        let session = match ComponentSession::from_open_file(&path, file) {
+            Ok(session) => session,
             Err(rot_scene::SceneError::UnsupportedVersion(version))
                 if !destination
                     && version < u64::from(rot_scene::component_scene::FORMAT_VERSION) =>
             {
                 let session = ComponentSession::upgrade_legacy(&path).map_err(error)?;
                 self.stamp = observed.child_stamp(&self.filename)?;
-                super::OpenedScene::Components(path.clone(), Box::new(session))
+                session
             }
             Err(failure) => return Err(format!("Couldn't open {}. {failure}", self.filename)),
         };
         self.verify_in(&observed)?;
-        Ok(document)
+        Ok(super::OpenedScene::Components(path, Box::new(session)))
     }
 }
 

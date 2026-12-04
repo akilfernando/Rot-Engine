@@ -16,7 +16,7 @@ Shaders,not verified,The shader text box was driven with injected keys only,,use
 Shaders,left out,Material Graph: a normal output,P5B-95,package,open
 Shaders,left out,Material Graph: noise nodes and subgraphs,P5B-99,package,open
 Shaders,left out,Per-camera shader settings,,package,open
-Shaders,flaw,The graph's Add Node menu is about 700 px tall with no scrolling,P5B-99,small,open
+Shaders,flaw,The graph's Add Node menu is about 700 px tall with no scrolling,P5B-99,small,done
 Shaders,flaw,"Port labels are cut short in the graph Inspector (""Emission · C…"")",P5B-95,small,open
 Shaders,flaw,"Graph parameters named sin, pow, max, clamp or select no longer load",P5B-99,small,open
 Shaders,not verified,P5B-99's helper did not see its graph drawn in the Scene view; probes and earlier Play captures do draw,P5B-99,small,done
@@ -281,7 +281,7 @@ Game view and Play,not verified,The first Run after Save Check showing the old r
 Prefabs,flaw,"The refused inner-prefab save reads 'invalid scene: Not saved: <outer> would break…': a noise prefix, and it does not say the open prefab's edit caused it",P5B-127,small,open
 Materials,flaw,Decal picking: a decal over empty space cannot be clicked; transparent texels inside its box still select it; of two overlapping decals the first wins; MCP pick is unchanged,P5B-127,small,open
 Materials,flaw,"After a broken material instance is repaired, the status bar's 'Some asset imports need attention' stays until the next asset refresh",P5B-127,small,open
-AI workflow,flaw,The Agent transcript shows raw inline Markdown markers around tool names and emphasized values in a completed Codex reply,P5B-AI-SHARED-PLAYER,small,open
+AI workflow,flaw,The Agent transcript shows raw inline Markdown markers around tool names and emphasized values in a completed Codex reply,P5B-AI-SHARED-PLAYER,small,done
 Game view and Play,flaw,Running a stock Play Check during first asset import reports Out of date even though the same saved case passes once import settles,P5B-AI-PLAY-CHECK,small,open
 Extensibility,flaw,"If a prefab refresh cleared history during an editor-script run that began above step 0, its later edit would stay while the Console says 'changed nothing'; a synchronous run cannot reach it",P5B-129,small,open
 Editor shell,flaw,"A new object lands at the Scene view's focus: a Point Light in a fresh scene sits at the origin, not 2 up, and one made while fitted on an object lands inside it",P5B-128,small,open
@@ -291,3 +291,8 @@ Documentation,not verified,"Open Help and Help → Documentation were never clic
 Documentation,flaw,"Ten links to headings that do not exist were found across docs by P5B-131's anchor check, in files it did not touch; the gate checks files, not anchors",P5B-131,small,open
 Documentation,left out,"No guide page for localization or for input actions; the new pages' sculpt drag, audio Preview and Inspector text steps were not driven",P5B-131,small,open
 Inspector,flaw,Animator and Skin cannot be added from Add Component; the Timeline's Speed and the Decal's size labels reuse other components' strings,P5B-131,small,open
+Shaders,not verified,"view_direction, fresnel and Mask alpha clipping were probed on the GPU for the Sun shadow and one offscreen view only: not a render texture, a second camera, skinned Mask meshes or local-light shadows",P5B-130,small,open
+Shaders,flaw,"In a shadow pass view_direction points at the light, so a Mask cut that uses fresnel casts a shadow shaped by the light's angle, not the camera's",P5B-130,small,open
+Shaders,flaw,"A Mask material's shader cutout compiles on a worker; until it is ready, or if it fails, the old texture cutout casts the shadow with only a logged warning",P5B-130,small,open
+Shaders,not verified,Material shaders with a real AI client and typed by hand in the source field; the rim and dissolve samples were seen in a driven window and a headless built game only,P5B-130,user,open
+AI workflow,flaw,An external app twice needed a retry after invalid_arguments on a guarded camera component edit,P5B-AI-EXTERNAL-HANDOFF,small,open

@@ -74,6 +74,7 @@ fn edit_lit(editor: &mut ComponentWorkspace) {
 struct Driver {
     ctx: egui::Context,
     texts: Vec<(String, egui::Rect)>,
+    size: egui::Vec2,
 }
 
 impl Driver {
@@ -81,6 +82,7 @@ impl Driver {
         Self {
             ctx: egui::Context::default(),
             texts: Vec::new(),
+            size: egui::vec2(1400., 2000.),
         }
     }
 
@@ -88,10 +90,7 @@ impl Driver {
         let mut output = self.ctx.run_ui(
             egui::RawInput {
                 focused: true,
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1400., 2000.),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
                 events,
                 ..Default::default()
             },
@@ -346,7 +345,7 @@ fn material_graph_output_lists_five_inputs_and_wiring_emission_is_one_undo_step(
         "Emission · Color",
         "Roughness · Float",
         "Metallic · Float",
-        "Opacity · Blend only",
+        "Opacity · Blend or Mask only",
     ] {
         assert_eq!(
             ui.texts.iter().filter(|(shown, _)| shown == text).count(),
@@ -391,7 +390,7 @@ fn material_graph_output_lists_five_inputs_and_wiring_emission_is_one_undo_step(
     // Opacity names its type once the material blends.
     editor.material_draft.as_mut().unwrap().value.alpha_mode = rot_scene::AlphaMode::Blend;
     ui.frame(&mut editor, Vec::new());
-    assert!(ui.shows("Opacity · Float") && !ui.shows("Opacity · Blend only"));
+    assert!(ui.shows("Opacity · Float") && !ui.shows("Opacity · Blend or Mask only"));
     editor.material_draft.as_mut().unwrap().value.alpha_mode = rot_scene::AlphaMode::Opaque;
     ui.frame(&mut editor, Vec::new());
     ui.click(&mut editor, Text::MaterialGraphApply.plain());
@@ -644,6 +643,211 @@ fn material_graph_maths_nodes_set_through_mcp_read_back_through_inspect() {
     assert_ne!(reply["ok"], true, "{reply}");
     assert!(
         reply.to_string().contains("band") && reply.to_string().contains("must differ"),
+        "{reply}"
+    );
+}
+
+#[test]
+fn material_graph_fresnel_is_found_in_a_scrolling_menu_and_cuts_a_mask() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    let before = editor.session.scene().materials["lit"].clone();
+    edit_lit(&mut editor);
+    editor.material_draft.as_mut().unwrap().graph =
+        Some(graph_editor::Draft::new(rot_scene::MaterialGraph::default()));
+    let (position, _) = editor.session.history_position();
+    // A window too short for the whole Add Node list.
+    let mut ui = Driver::new();
+    ui.size = egui::vec2(1400., 640.);
+    ui.frame(&mut editor, Vec::new());
+    ui.frame(&mut editor, Vec::new());
+    // On an Opaque material Opacity has no effect.
+    assert!(ui.shows("Opacity · Blend or Mask only"), "{:?}", ui.texts);
+    ui.click(&mut editor, Text::MaterialGraphAddNode.plain());
+    assert!(
+        ui.shows(Text::MaterialGraphFresnel.plain()),
+        "{:?}",
+        ui.texts
+    );
+    assert!(
+        !ui.shows(Text::MaterialGraphSampleTexture.plain()),
+        "the list is cut at the window: {:?}",
+        ui.texts
+    );
+    ui.scroll_to(
+        &mut editor,
+        Text::MaterialGraphFresnel.plain(),
+        Text::MaterialGraphSampleTexture.plain(),
+    );
+    ui.click(&mut editor, Text::MaterialGraphSampleTexture.plain());
+    assert!(ui.shows("Slot"), "a scrolled-to item adds its node");
+    // Search finds Fresnel and Enter adds it.
+    ui.click(&mut editor, Text::MaterialGraphAddNode.plain());
+    ui.frame(&mut editor, vec![egui::Event::Text("fres".into())]);
+    ui.frame(
+        &mut editor,
+        vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+    );
+    ui.frame(&mut editor, Vec::new());
+    // Its Power input, on the card and in the Inspector, falls back to the
+    // Default Power row below it.
+    assert_eq!(
+        ui.texts
+            .iter()
+            .filter(|(shown, _)| shown == "Power · Float")
+            .count(),
+        2,
+        "{:?}",
+        ui.texts
+    );
+    assert_eq!(
+        ui.texts
+            .iter()
+            .filter(|(shown, _)| shown == Text::MaterialGraphDefaultPower.plain())
+            .count(),
+        2,
+        "the unconnected input and the number row: {:?}",
+        ui.texts
+    );
+    // Wire it to Opacity on a Mask material, then apply.
+    let draft = editor.material_draft.as_mut().unwrap();
+    draft.value.alpha_mode = rot_scene::AlphaMode::Mask;
+    let graph = &mut draft.graph.as_mut().unwrap().graph;
+    let fresnel = graph
+        .nodes
+        .iter()
+        .find(|node| matches!(node.kind, MaterialNodeKind::Fresnel { .. }))
+        .unwrap()
+        .id
+        .clone();
+    assert_eq!(
+        graph
+            .nodes
+            .iter()
+            .find(|node| node.id == fresnel)
+            .unwrap()
+            .kind,
+        MaterialNodeKind::Fresnel {
+            power: None,
+            default_power: rot_scene::DEFAULT_FRESNEL_POWER
+        }
+    );
+    graph
+        .nodes
+        .iter_mut()
+        .find(|node| matches!(node.kind, MaterialNodeKind::Output { .. }))
+        .unwrap()
+        .kind
+        .set_input(rot_scene::MaterialPort::Opacity, Some(fresnel));
+    ui.frame(&mut editor, Vec::new());
+    assert!(
+        ui.shows("Opacity · Float") && !ui.shows("Opacity · Blend or Mask only"),
+        "Mask uses Opacity: {:?}",
+        ui.texts
+    );
+    assert_eq!(editor.session.history_position().0, position);
+    ui.click(&mut editor, Text::MaterialGraphApply.plain());
+    assert_eq!(editor.session.history_position().0, position + 1);
+    let source = editor.session.scene().materials["lit"]
+        .surface_shader
+        .clone()
+        .unwrap();
+    assert!(
+        source.contains("fn alpha(") && source.contains("fresnel(world, 5.0)"),
+        "{source}"
+    );
+    rot_render::validate_surface_shader(&source).unwrap();
+    editor.material_draft = None;
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.scene().materials["lit"], before);
+}
+
+#[test]
+fn a_rim_and_a_mask_dissolve_are_set_through_mcp_alone() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    // Hand-written WGSL: a rim light, and holes in Mask mode.
+    let source = "fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, rim: vec3<f32>) -> vec3<f32> { return base + rim * fresnel(world, 3.0); }\n\
+fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>, time: f32) -> f32 { return step(fract(time * 0.1), dot(view_direction(world), vec3(0.0, 0.0, 1.0))); }";
+    let set = |editor: &mut ComponentWorkspace, material: serde_json::Value| {
+        editor.ai_command(
+            "scene",
+            "scene_material_set",
+            &json!({
+                "material_id":"lit","expected_session_token":"scene",
+                "expected_revision":editor.session.revision().to_string(),
+                "expected_asset_revision":editor.material_asset_revision().to_string(),
+                "material":material,
+            }),
+        )
+    };
+    let reply = set(
+        &mut editor,
+        json!({"tint":[1,1,1],"base_color_texture":null,"filter":"linear",
+            "address":"repeat","alpha_mode":"mask","alpha_cutoff":0.5,
+            "surface_shader":source,"shader_parameters":{"rim":[0.2,0.8,2.0]}}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let material = &editor.session.scene().materials["lit"];
+    assert_eq!(material.alpha_mode, rot_scene::AlphaMode::Mask);
+    assert_eq!(material.surface_shader.as_deref(), Some(source));
+    let inspect = editor.ai_command("scene", "material_inspect", &json!({}));
+    let row = inspect["result"]["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["material_id"] == "lit")
+        .unwrap()
+        .clone();
+    assert_eq!(row["material"]["alpha_mode"], "mask", "{row}");
+    assert_eq!(row["material"]["surface_shader"], source, "{row}");
+    // A non-number power is refused, says how to call fresnel, and keeps
+    // the last good shader.
+    let bad = source.replace("fresnel(world, 3.0)", "fresnel(world, vec2(3.0))");
+    let reply = set(
+        &mut editor,
+        json!({"tint":[1,1,1],"base_color_texture":null,"filter":"linear",
+            "address":"repeat","surface_shader":bad}),
+    );
+    assert_ne!(reply["ok"], true, "{reply}");
+    assert!(
+        reply
+            .to_string()
+            .contains("fresnel takes (world: vec3<f32>, power: f32)"),
+        "{reply}"
+    );
+    assert_eq!(
+        editor.session.scene().materials["lit"]
+            .surface_shader
+            .as_deref(),
+        Some(source)
+    );
+    // The graph route: a Fresnel node into Emission.
+    let graph = json!({"nodes":[
+        {"id":"base","position":[0.0,0.0],"kind":{"type":"base_color"}},
+        {"id":"rim","position":[0.0,100.0],"kind":{"type":"fresnel","default_power":3.0}},
+        {"id":"blue","position":[0.0,200.0],"kind":{"type":"color","value":[0.25,0.75,2.0]}},
+        {"id":"glow","position":[200.0,100.0],"kind":{"type":"mix","a":"base","b":"blue","weight":"rim"}},
+        {"id":"output","position":[400.0,0.0],"kind":{"type":"output","color":"base","emission":"glow"}}
+    ]});
+    let reply = set_graph(&mut editor, &graph);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let inspect = editor.ai_command("scene", "material_inspect", &json!({}));
+    let row = inspect["result"]["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["material_id"] == "lit")
+        .unwrap()
+        .clone();
+    assert_eq!(row["material"]["material_graph"], graph);
+    // A Default Power of 0 is refused, naming the node.
+    let mut wrong = graph.clone();
+    wrong["nodes"][1]["kind"]["default_power"] = json!(0.0);
+    let reply = set_graph(&mut editor, &wrong);
+    assert_ne!(reply["ok"], true, "{reply}");
+    assert!(
+        reply.to_string().contains("rim") && reply.to_string().contains("Default Power"),
         "{reply}"
     );
 }

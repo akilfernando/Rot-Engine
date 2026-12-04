@@ -1329,7 +1329,7 @@ impl ComponentWorkspace {
         let modal = egui::Modal::new(egui::Id::unique("component_material_graph"))
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
-                graph.show(ui, draft.value.alpha_mode == rot_scene::AlphaMode::Blend)
+                graph.show(ui, draft.value.alpha_mode != rot_scene::AlphaMode::Opaque)
             });
         let escape = modal.is_top_modal
             && !modal.any_popup_open
@@ -1519,7 +1519,8 @@ fn surface_wgsl_fields(
     {
         let (id, mut state) = surface_draft(ui, value);
         let state_id = id.with("draft");
-        ui.label(Text::MaterialSurfaceHelp.plain());
+        ui.label(Text::MaterialSurfaceHelp.plain())
+            .on_hover_text(Text::MaterialSurfaceViewHelp.plain());
         ui.label(Text::MaterialSurfaceTextureHelp.plain())
             .on_hover_text(Text::MaterialSurfaceParameterHelp.plain());
         let enter = ui.memory(|memory| memory.has_focus(id))

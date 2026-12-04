@@ -9,6 +9,7 @@ use crate::{
     ui_kit::{self as kit, tokens::SPACE_XL},
 };
 use eframe::egui;
+use std::path::Path;
 use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
     mpsc::{self, Receiver, TryRecvError},
@@ -72,6 +73,7 @@ pub(super) struct Picker {
     pub purpose: Purpose,
     project: Result<ProjectDirectory, String>,
     active: String,
+    requested: Option<String>,
     search: String,
     rows: Vec<SceneRow>,
     matches: Vec<usize>,
@@ -107,11 +109,7 @@ fn row_tooltip(row: &SceneRow, vcs: Option<FileStatus>) -> String {
 }
 
 impl Picker {
-    pub fn new(
-        purpose: Purpose,
-        project: Result<ProjectDirectory, String>,
-        active: &std::path::Path,
-    ) -> Self {
+    pub fn new(purpose: Purpose, project: Result<ProjectDirectory, String>, active: &Path) -> Self {
         Self {
             purpose,
             project,
@@ -120,6 +118,7 @@ impl Picker {
                 .and_then(|file| file.to_str())
                 .unwrap_or_default()
                 .into(),
+            requested: None,
             search: String::new(),
             rows: Vec::new(),
             matches: Vec::new(),
@@ -133,6 +132,29 @@ impl Picker {
             error: None,
             version_control: None,
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn open_requested(
+        ctx: &egui::Context,
+        project: ProjectDirectory,
+        active: &Path,
+        pin: ScenePin,
+    ) -> Result<Self, String> {
+        if !pin.matches_project(&project) {
+            return Err("The requested scene is from a different project.".into());
+        }
+        let mut picker = Self::new(Purpose::Open, Ok(project), active);
+        if pin.filename() == picker.active {
+            return Err("The requested scene is already open.".into());
+        }
+        picker.requested = Some(pin.filename().to_owned());
+        picker.initial_scan = false;
+        picker.loading = Some(Job::start(ctx, move |_| {
+            let document = pin.load_current()?;
+            Ok((pin, Box::new(document)))
+        })?);
+        Ok(picker)
     }
 
     fn refresh(&mut self, ctx: &egui::Context) {
@@ -253,21 +275,33 @@ impl Picker {
                 ui.set_width((ctx.content_rect().width() - 2.0 * SPACE_XL).clamp(260.0, 480.0));
                 kit::dialog_heading(ui, Text::ProjectScenesTitle.plain());
                 if let Some((pin, _)) = &self.chosen {
+                    let requested = self.requested.is_some();
+                    let first_confirmation_frame = requested && self.search_focus;
+                    // Approving Open can leave a key held when Save and Open
+                    // takes focus. Wait for a fresh press on the new dialog.
                     ui.input_mut(|input| {
-                        input.events.retain(|event| {
-                            !matches!(
-                                event,
-                                egui::Event::Key {
-                                    key: egui::Key::Enter,
-                                    pressed: true,
-                                    repeat: true,
-                                    ..
-                                }
-                            )
+                        input.events.retain(|event| match event {
+                            egui::Event::Key {
+                                key,
+                                pressed: true,
+                                repeat,
+                                ..
+                            } if *key == egui::Key::Enter
+                                || requested && *key == egui::Key::Space =>
+                            {
+                                !first_confirmation_frame && !repeat
+                            }
+                            _ => true,
                         });
                     });
                     ui.label(pin.filename());
                     ui.label(Text::ComponentUnsaved.plain());
+                } else if let Some(filename) = &self.requested {
+                    ui.add(egui::Label::new(filename).truncate())
+                        .on_hover_text(filename);
+                    if self.loading.is_some() {
+                        ui.label(Text::ProjectScenesOpening.plain());
+                    }
                 } else {
                     let (up, down) = if self.loading.is_none()
                         && ui.memory(|memory| memory.has_focus(search_id))
@@ -372,6 +406,21 @@ impl Picker {
                             outcome = Some(Outcome::Open(pin, scene, save.clicked()));
                         }
                     });
+                } else if self.requested.is_some() {
+                    let action = if self.error.is_some() {
+                        Text::CloseErrorDetails.plain()
+                    } else {
+                        cancel
+                    };
+                    kit::dialog_footer(ui, &[action], |ui| {
+                        let button = kit::button(ui, action);
+                        if self.error.is_some() && std::mem::take(&mut self.search_focus) {
+                            button.request_focus();
+                        }
+                        if button.clicked() {
+                            outcome = Some(Outcome::Cancel);
+                        }
+                    });
                 } else {
                     let opening = self.purpose == Purpose::Open;
                     let primary = if opening {
@@ -427,6 +476,168 @@ impl Picker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn frame(
+        ctx: &egui::Context,
+        picker: &mut Picker,
+        dirty: bool,
+        events: Vec<egui::Event>,
+    ) -> Option<Outcome> {
+        let mut outcome = None;
+        ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                events,
+                ..Default::default()
+            },
+            |ui| outcome = picker.show(ui.ctx(), dirty),
+        )
+        .textures_delta
+        .clear();
+        outcome
+    }
+
+    fn key_event(key: egui::Key, pressed: bool) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn key(key: egui::Key) -> Vec<egui::Event> {
+        vec![key_event(key, true), key_event(key, false)]
+    }
+
+    #[cfg(target_os = "linux")]
+    fn settle_requested(ctx: &egui::Context, picker: &mut Picker, dirty: bool) -> Option<Outcome> {
+        use std::time::{Duration, Instant};
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let outcome = frame(ctx, picker, dirty, vec![]);
+            if picker.loading.is_none() {
+                return outcome;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "requested scene read did not finish"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn save_current(path: &Path, id: &str) {
+        rot_scene::component_scene::ComponentScene::from_legacy(
+            &rot_scene::Session::new(rot_scene::Scene::empty(id)).unwrap(),
+        )
+        .unwrap()
+        .save_new(path)
+        .unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn requested_scene_picker_reuses_clean_open_and_dirty_scene_choices() {
+        let fixture = tempfile::tempdir().unwrap();
+        let project = ProjectDirectory::capture(fixture.path()).unwrap();
+        let active = fixture.path().join("scene.json");
+        let room = fixture.path().join("Second Room.scene.json");
+        save_current(&active, "first");
+        save_current(&room, "second");
+        let rows = project
+            .scene_rows("scene.json", &Default::default())
+            .unwrap();
+        let target = rows.iter().find(|row| !row.open).unwrap();
+        let ctx = egui::Context::default();
+        editor_theme::configure(&ctx);
+        let open = || {
+            Picker::open_requested(&ctx, project.clone(), &active, project.pin_scene(target))
+                .unwrap()
+        };
+
+        let mut clean = open();
+        let Some(Outcome::Open(pin, document, false)) = settle_requested(&ctx, &mut clean, false)
+        else {
+            panic!("a clean workspace should open the requested scene after loading");
+        };
+        assert_eq!(pin.verify().unwrap(), room);
+        assert!(matches!(
+            *document,
+            OpenedScene::Components(path, session) if path == room && session.scene().id == "second"
+        ));
+
+        for confirm in [egui::Key::Enter, egui::Key::Space] {
+            let mut dirty = open();
+            let press = || vec![key_event(confirm, true)];
+            assert!(frame(&ctx, &mut dirty, true, press()).is_none());
+            assert!(settle_requested(&ctx, &mut dirty, true).is_none());
+            assert!(dirty.chosen.is_some());
+            // Egui treats this second press without a release as a repeat.
+            assert!(frame(&ctx, &mut dirty, true, press()).is_none());
+            assert!(dirty.chosen.is_some());
+            assert!(frame(&ctx, &mut dirty, true, vec![key_event(confirm, false)]).is_none());
+            assert!(matches!(
+                frame(&ctx, &mut dirty, true, key(confirm)),
+                Some(Outcome::Open(_, _, true))
+            ));
+        }
+
+        let mut cancelled = open();
+        assert!(settle_requested(&ctx, &mut cancelled, true).is_none());
+        assert!(matches!(
+            frame(&ctx, &mut cancelled, true, key(egui::Key::Escape)),
+            Some(Outcome::Cancel)
+        ));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn requested_scene_picker_leaves_legacy_and_replaced_scenes_untouched() {
+        use std::fs;
+        let fixture = tempfile::tempdir().unwrap();
+        let project = ProjectDirectory::capture(fixture.path()).unwrap();
+        let active = fixture.path().join("scene.json");
+        let legacy = fixture.path().join("Legacy.scene.json");
+        let changed = fixture.path().join("Second Room.scene.json");
+        save_current(&active, "first");
+        save_current(&changed, "second");
+        rot_scene::Session::new(rot_scene::Scene::empty("legacy"))
+            .unwrap()
+            .save(&legacy)
+            .unwrap();
+        let rows = project
+            .scene_rows("scene.json", &Default::default())
+            .unwrap();
+        let pin = |filename: &str| {
+            project.pin_scene(rows.iter().find(|row| row.filename == filename).unwrap())
+        };
+        let replacement = fixture.path().join("replacement.json");
+        save_current(&replacement, "replacement");
+        fs::rename(replacement, &changed).unwrap();
+        let ctx = egui::Context::default();
+        editor_theme::configure(&ctx);
+        for (filename, reason) in [
+            ("Legacy.scene.json", "current scene format"),
+            ("Second Room.scene.json", "changed"),
+        ] {
+            let target = fixture.path().join(filename);
+            let before = fs::read(&target).unwrap();
+            let mut picker =
+                Picker::open_requested(&ctx, project.clone(), &active, pin(filename)).unwrap();
+            assert!(settle_requested(&ctx, &mut picker, false).is_none());
+            assert!(picker.error.as_deref().unwrap().contains(reason));
+            assert!(picker.chosen.is_none());
+            assert!(picker.rows.is_empty() && picker.scan.is_none());
+            assert_eq!(fs::read(&target).unwrap(), before);
+            assert!(matches!(
+                frame(&ctx, &mut picker, false, key(egui::Key::Escape)),
+                Some(Outcome::Cancel)
+            ));
+        }
+    }
 
     #[test]
     fn project_scenes_rows_show_the_git_letter_and_tooltip() {
@@ -492,34 +703,7 @@ mod tests {
 
         let ctx = egui::Context::default();
         editor_theme::configure(&ctx);
-        let frame = |picker: &mut Picker, events| {
-            let mut outcome = None;
-            ctx.run_ui(
-                egui::RawInput {
-                    focused: true,
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    outcome = picker.show(ui.ctx(), false);
-                },
-            )
-            .textures_delta
-            .clear();
-            outcome
-        };
-        let key = |key| {
-            [true, false]
-                .into_iter()
-                .map(|pressed| egui::Event::Key {
-                    key,
-                    physical_key: None,
-                    pressed,
-                    repeat: false,
-                    modifiers: egui::Modifiers::NONE,
-                })
-                .collect()
-        };
+        let frame = |picker: &mut Picker, events| frame(&ctx, picker, false, events);
 
         assert!(frame(&mut picker, vec![]).is_none());
         let search_focus = ctx.memory(|memory| memory.focused()).unwrap();

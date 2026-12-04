@@ -37,6 +37,7 @@ ctrlc = "3.5"
 rustix = { version = "0.38.44", features = ["event", "fs", "net", "process"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+pulldown-cmark = { version = "0.13", default-features = false }
 flate2 = "1"
 tar = { version = "0.4", default-features = false }
 # Native file dialogs through the desktop portal on Linux.

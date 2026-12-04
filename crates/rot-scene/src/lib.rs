@@ -102,7 +102,7 @@ pub use material_asset::{
 pub use material_graph::{
     MaterialGraph, MaterialGraphError, MaterialNode, MaterialNodeKind, MaterialPort,
     MaterialTextureChannel, MaterialTextureSlot, MaterialValueType, PublishedMaterialGraph,
-    MAX_MATERIAL_GRAPH_NODES, MAX_MATERIAL_GRAPH_PARAMETERS,
+    DEFAULT_FRESNEL_POWER, MAX_MATERIAL_GRAPH_NODES, MAX_MATERIAL_GRAPH_PARAMETERS,
 };
 pub use material_instance::{
     material_dependents, InstanceOrigin, MaterialDocument, MaterialInstance, MaterialLibrary,

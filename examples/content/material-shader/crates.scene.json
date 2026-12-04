@@ -72,7 +72,13 @@
             ],
             "intensity": 0.85,
             "kind": {
-              "type": "directional"
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "standard",
+                "depth_bias_texels": 0.8,
+                "normal_bias_texels": 0.7
+              }
             }
           }
         ]
@@ -276,6 +282,88 @@
             "material": "dissolve-paint"
           }
         ]
+      },
+      {
+        "id": "rim-ball",
+        "name": "Rim Ball",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.3,
+            0.45,
+            1.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.4,
+            1.4,
+            1.4
+          ]
+        },
+        "components": [
+          {
+            "id": "rim-ball-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "rim-paint"
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.25,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "plane"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "floor-paint"
+          }
+        ]
       }
     ],
     "materials": {
@@ -385,7 +473,7 @@
             "linear": true
           }
         ],
-        "surface_shader": "// Burns away by a noise texture. Set Texture A to a grey noise map with\n// Linear data ticked, then raise amount from 0 to 1 under Shader Parameters.\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, amount: f32) -> vec3<f32> {\n    let burnt = step(texture_a(uv).r, amount);\n    return mix(base, vec3<f32>(0.03, 0.02, 0.02), burnt);\n}\n\n// A glowing rim just ahead of the burn.\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, amount: f32) -> vec3<f32> {\n    let noise = texture_a(uv).r;\n    let rim = step(noise, amount + 0.06) - step(noise, amount);\n    return base + vec3<f32>(6.0, 1.8, 0.3) * rim;\n}\n",
+        "surface_shader": "// Burns away by a noise texture, over and over in Play. Texture A is a grey\n// noise map with Linear data ticked; amount sets how far it burns while\n// stopped. Alpha Mode is Mask, so below Alpha Cutoff is a hole, in the\n// crate and in its shadow.\nfn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, amount: f32) -> vec3<f32> {\n    let level = amount + 0.4 * sin(time * 0.8);\n    let charred = step(texture_a(uv).r, level + 0.1);\n    return mix(base, vec3<f32>(0.03, 0.02, 0.02), charred);\n}\n\n// A glowing rim just ahead of the burn.\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, amount: f32) -> vec3<f32> {\n    let level = amount + 0.4 * sin(time * 0.8);\n    let noise = texture_a(uv).r;\n    let rim = step(noise, level + 0.05) - step(noise, level);\n    return base + vec3<f32>(6.0, 1.8, 0.3) * rim;\n}\n\n// Burnt through: 0 below the level, which Mask cuts away.\nfn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>, time: f32, amount: f32) -> f32 {\n    let level = amount + 0.4 * sin(time * 0.8);\n    return base * step(level, texture_a(uv).r);\n}\n",
         "shader_parameters": {
           "amount": [
             0.45,
@@ -393,6 +481,52 @@
             0.0,
             0.0
           ]
+        },
+        "alpha_mode": "mask",
+        "alpha_cutoff": 0.5,
+        "double_sided": true
+      },
+      "rim-paint": {
+        "name": "Rim Paint",
+        "tint": [
+          0.08,
+          0.1,
+          0.16
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.45
+        },
+        "surface_shader": "// A rim light: brightest where the surface turns away from the camera.\n// Raise sharpness for a thinner rim.\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, rim: vec3<f32>, sharpness: f32) -> vec3<f32> {\n    return base + rim * fresnel(world, sharpness);\n}\n",
+        "shader_parameters": {
+          "rim": [
+            0.3,
+            1.1,
+            2.6,
+            0.0
+          ],
+          "sharpness": [
+            3.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "floor-paint": {
+        "name": "Floor Paint",
+        "tint": [
+          0.55,
+          0.55,
+          0.52
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.9
         }
       }
     },

@@ -4,8 +4,10 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 pub(in crate::scene_editor) mod process;
+mod reply;
 use process::Running;
 pub(in crate::scene_editor) use process::{find_executable, Provider, TurnConfig};
+use reply::FormattedReply;
 
 const PROVIDERS: [Provider; 2] = [Provider::Codex, Provider::ClaudeCode];
 const TURN_LIMIT: usize = 8;
@@ -37,7 +39,7 @@ struct Turn {
 }
 
 enum Outcome {
-    Complete,
+    Complete(Option<FormattedReply>),
     Stopped,
     Failed,
 }
@@ -144,7 +146,7 @@ impl AgentPanel {
         } = self.active.take().expect("turn was just polled");
         turn.outcome = Some(match terminal {
             _ if stopping => Outcome::Stopped,
-            Ok(()) => Outcome::Complete,
+            Ok(()) => Outcome::Complete(FormattedReply::parse(&turn.reply)),
             Err(error) => {
                 self.fail(error);
                 Outcome::Failed
@@ -162,7 +164,7 @@ impl AgentPanel {
         let recent = self
             .recent
             .iter()
-            .filter(|turn| matches!(turn.outcome, Some(Outcome::Complete)))
+            .filter(|turn| matches!(turn.outcome, Some(Outcome::Complete(_))))
             .take(CONTEXT_TURNS)
             .collect::<Vec<_>>()
             .into_iter()
@@ -386,10 +388,14 @@ fn show_turn(ui: &mut egui::Ui, turn: &Turn) {
     ui.label(&turn.prompt);
     if !turn.reply.is_empty() {
         ui.strong(turn.provider.label());
-        ui.label(&turn.reply);
+        if let Some(Outcome::Complete(Some(reply))) = &turn.outcome {
+            reply.show(ui);
+        } else {
+            ui.label(&turn.reply);
+        }
     }
     match turn.outcome {
-        Some(Outcome::Complete) if turn.reply.is_empty() => {
+        Some(Outcome::Complete(_)) if turn.reply.is_empty() => {
             ui.weak(Text::AgentPanelNoResponse.plain());
         }
         Some(Outcome::Stopped) => {
@@ -414,6 +420,24 @@ fn bounded(text: &str, limit: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completed_turn_context_keeps_original_reply() {
+        let reply = "Set `dodge_distance` to **0.25**.";
+        let panel = AgentPanel {
+            recent: VecDeque::from([Turn {
+                provider: Provider::Codex,
+                prompt: "Shorten the dodge".into(),
+                reply: reply.into(),
+                outcome: Some(Outcome::Complete(FormattedReply::parse(reply))),
+            }]),
+            ..Default::default()
+        };
+        let context = panel.context("Basalt Pass", None);
+        let (_, json) = context.split_once('\n').unwrap();
+        let context: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert_eq!(context["recent"][0]["reply"], reply);
+    }
 
     fn enter(modifiers: Modifiers) -> egui::Event {
         egui::Event::Key {
