@@ -1,4 +1,4 @@
-//! One creator-controlled request to open a listed scene in this editor.
+//! One creator-controlled request to open or create a scene in this project.
 use super::{scene_list::Listing, ComponentWorkspace};
 use crate::bridge::{Authority, RequestLease};
 use crate::scene_editor::{project_scenes::Job, project_startup::ScenePin};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 type RequestError = (String, String);
 
 #[derive(Default)]
-pub(super) struct SceneOpenReview {
+pub(super) struct SceneRequestReview {
     checking: Option<Checking>,
     pending: Option<Proposal>,
     notice: Option<String>,
@@ -40,7 +40,33 @@ struct Checking {
 
 struct Proposal {
     source: Source,
-    pin: ScenePin,
+    target: Target,
+}
+
+enum Target {
+    Open(ScenePin),
+    Create { name: String, file: String },
+}
+
+impl Target {
+    fn file(&self) -> &str {
+        match self {
+            Self::Open(pin) => pin.filename(),
+            Self::Create { file, .. } => file,
+        }
+    }
+
+    fn receipt(&self) -> Value {
+        let mut result = json!({
+            "status": "awaiting_creator",
+            "file": self.file(),
+            "review": "AI Connection"
+        });
+        if let Self::Create { name, .. } = self {
+            result["name"] = json!(name);
+        }
+        result
+    }
 }
 
 fn error(code: &str, reason: impl Into<String>) -> RequestError {
@@ -48,7 +74,7 @@ fn error(code: &str, reason: impl Into<String>) -> RequestError {
 }
 
 impl ComponentWorkspace {
-    fn scene_open_available(&self) -> bool {
+    fn scene_request_available(&self) -> bool {
         self.ai_listening_allowed()
             && !self.ai_transition_pending()
             && !self.authored_edit_pending()
@@ -81,6 +107,62 @@ impl ComponentWorkspace {
         None
     }
 
+    fn scene_review_available(&self, target: &Target) -> bool {
+        self.scene_request_available()
+            && (!matches!(target, Target::Create { .. }) || self.can_begin_scene_sibling())
+    }
+
+    fn scene_request_source(
+        &self,
+        token: &str,
+        args: &Value,
+        lease: &RequestLease,
+    ) -> Result<Source, RequestError> {
+        if args["expected_session_token"].as_str() != Some(token) {
+            return Err(error("stale_session", "Inspect the open scene again."));
+        }
+        let revision = super::mcp::decimal(&args["expected_revision"])
+            .ok_or_else(|| error("invalid_arguments", "Supply the current scene revision."))?;
+        if revision != self.session.revision() {
+            return Err(error("stale_revision", "Inspect the open scene again."));
+        }
+        if self.scene_request_review.checking.is_some()
+            || self.scene_request_review.pending.is_some()
+        {
+            return Err(error(
+                "scene_request_busy",
+                "Finish the previous scene request in AI Connection.",
+            ));
+        }
+        if !self.scene_request_available() {
+            return Err(error(
+                "scene_request_unavailable",
+                "Finish the current editor operation or stop Play before requesting a scene.",
+            ));
+        }
+        if let Err(reason) = &self.startup_project {
+            return Err(error("project_unavailable", reason.clone()));
+        }
+        let authority = lease
+            .authority()
+            .ok_or_else(|| error("authority_required", "Approve the app in AI Connection."))?;
+        let label = lease
+            .client_display_name()
+            .or_else(|| {
+                authority
+                    .key()
+                    .map(|(_, pid)| format!("AI app (process {pid})"))
+            })
+            .ok_or_else(|| error("authority_required", "Approve the app in AI Connection."))?;
+        Ok(Source {
+            app: authority.client_name(),
+            authority,
+            label,
+            document_epoch: self.document_epoch,
+            revision,
+        })
+    }
+
     fn prepare_scene_open(
         &self,
         ctx: &egui::Context,
@@ -103,25 +185,7 @@ impl ComponentWorkspace {
             .as_str()
             .filter(|id| id.len() == 64 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
             .ok_or_else(invalid)?;
-        if args["expected_session_token"].as_str() != Some(token) {
-            return Err(error("stale_session", "Inspect the open scene again."));
-        }
-        let revision = super::mcp::decimal(&args["expected_revision"]).ok_or_else(invalid)?;
-        if revision != self.session.revision() {
-            return Err(error("stale_revision", "Inspect the open scene again."));
-        }
-        if self.scene_open_review.checking.is_some() || self.scene_open_review.pending.is_some() {
-            return Err(error(
-                "scene_request_busy",
-                "Finish the previous scene request in AI Connection.",
-            ));
-        }
-        if !self.scene_open_available() {
-            return Err(error(
-                "scene_request_unavailable",
-                "Finish the current editor operation or stop Play before requesting a scene.",
-            ));
-        }
+        let source = self.scene_request_source(token, args, lease)?;
         let project = self
             .startup_project
             .clone()
@@ -132,24 +196,6 @@ impl ComponentWorkspace {
             .and_then(|file| file.to_str())
             .unwrap_or_default()
             .to_owned();
-        let authority = lease
-            .authority()
-            .ok_or_else(|| error("authority_required", "Approve the app in AI Connection."))?;
-        let label = lease
-            .client_display_name()
-            .or_else(|| {
-                authority
-                    .key()
-                    .map(|(_, pid)| format!("AI app (process {pid})"))
-            })
-            .ok_or_else(|| error("authority_required", "Approve the app in AI Connection."))?;
-        let source = Source {
-            app: authority.client_name(),
-            authority,
-            label,
-            document_epoch: self.document_epoch,
-            revision,
-        };
         let (file, listing, scope) = (file.to_owned(), listing.to_owned(), token.to_owned());
         let job = Job::start(ctx, move |cancel| {
             let result = (|| {
@@ -194,11 +240,11 @@ impl ComponentWorkspace {
         if lease.is_expired() {
             return;
         }
-        self.poll_scene_open(ctx, false);
+        self.poll_scene_requests(ctx, false);
         match self.prepare_scene_open(ctx, token, args, &lease) {
             Ok((source, job)) => {
-                self.scene_open_review.notice = None;
-                self.scene_open_review.checking = Some(Checking {
+                self.scene_request_review.notice = None;
+                self.scene_request_review.checking = Some(Checking {
                     source,
                     token: token.to_owned(),
                     lease,
@@ -211,13 +257,64 @@ impl ComponentWorkspace {
         }
     }
 
-    pub(in crate::scene_editor) fn poll_scene_open(
+    pub(in crate::scene_editor) fn dispatch_scene_create(
+        &mut self,
+        ctx: &egui::Context,
+        token: &str,
+        args: &Value,
+        lease: RequestLease,
+    ) {
+        if lease.is_expired() {
+            return;
+        }
+        self.poll_scene_requests(ctx, false);
+        let proposal = (|| {
+            let invalid = || {
+                error(
+                    "invalid_arguments",
+                    "Supply a scene name and the current scene guards.",
+                )
+            };
+            if !args.as_object().is_some_and(|fields| fields.len() == 3) {
+                return Err(invalid());
+            }
+            let name = args["name"].as_str().ok_or_else(invalid)?.trim();
+            let file = super::component_new_scene::filename(name)
+                .map_err(|reason| error("invalid_arguments", reason))?;
+            let source = self.scene_request_source(token, args, &lease)?;
+            Ok(Proposal {
+                source,
+                target: Target::Create {
+                    name: name.to_owned(),
+                    file,
+                },
+            })
+        })();
+        match proposal {
+            Ok(proposal) => self.publish_scene_request(token, lease, proposal),
+            Err(failure) => {
+                lease.respond(self.ai_response(token, Err(failure)));
+            }
+        }
+    }
+
+    fn publish_scene_request(&mut self, token: &str, lease: RequestLease, proposal: Proposal) {
+        let reply = self.ai_response(token, Ok(proposal.target.receipt()));
+        lease.run_immediate(|| {
+            self.scene_request_review.pending = Some(proposal);
+            self.scene_request_review.notice = None;
+            self.scene_request_review.next_trust_check = None;
+            reply
+        });
+    }
+
+    pub(in crate::scene_editor) fn poll_scene_requests(
         &mut self,
         ctx: &egui::Context,
         ai_paused: bool,
     ) {
         if let Some(checking) = self
-            .scene_open_review
+            .scene_request_review
             .checking
             .take()
             .filter(|item| !item.lease.is_expired())
@@ -234,24 +331,24 @@ impl ComponentWorkspace {
             } else if let Some(result) = checking.job.poll() {
                 self.complete_scene_open(checking, result);
             } else {
-                self.scene_open_review.checking = Some(checking);
+                self.scene_request_review.checking = Some(checking);
             }
         }
-        let Some(proposal) = &self.scene_open_review.pending else {
+        let Some(proposal) = &self.scene_request_review.pending else {
             return;
         };
         let now = Instant::now();
         let check_trust = self
-            .scene_open_review
+            .scene_request_review
             .next_trust_check
             .is_none_or(|next| now >= next);
         if check_trust {
-            self.scene_open_review.next_trust_check = Some(now + Duration::from_millis(500));
+            self.scene_request_review.next_trust_check = Some(now + Duration::from_millis(500));
         }
         if let Some((_, reason)) = self.request_source_changed(&proposal.source, check_trust) {
-            self.scene_open_review.pending = None;
-            self.scene_open_review.notice = Some(reason);
-        } else if let Some(next) = self.scene_open_review.next_trust_check {
+            self.scene_request_review.pending = None;
+            self.scene_request_review.notice = Some(reason);
+        } else if let Some(next) = self.scene_request_review.next_trust_check {
             ctx.request_repaint_after(next.saturating_duration_since(now));
         }
     }
@@ -271,24 +368,14 @@ impl ComponentWorkspace {
             .map_err(|reason| error("scene_list_failed", reason))
             .and_then(|result| result);
         match result {
-            Ok(pin) => {
-                let reply = self.ai_response(
-                    &checking.token,
-                    Ok(json!({
-                        "status": "awaiting_creator",
-                        "file": pin.filename(),
-                        "review": "AI Connection"
-                    })),
-                );
-                checking.lease.run_immediate(|| {
-                    self.scene_open_review.pending = Some(Proposal {
-                        source: checking.source,
-                        pin,
-                    });
-                    self.scene_open_review.next_trust_check = None;
-                    reply
-                });
-            }
+            Ok(pin) => self.publish_scene_request(
+                &checking.token,
+                checking.lease,
+                Proposal {
+                    source: checking.source,
+                    target: Target::Open(pin),
+                },
+            ),
             Err(failure) => {
                 checking
                     .lease
@@ -297,8 +384,8 @@ impl ComponentWorkspace {
         }
     }
 
-    pub(in crate::scene_editor) fn clear_scene_open_request(&mut self, app: Option<&str>) {
-        let review = &mut self.scene_open_review;
+    pub(in crate::scene_editor) fn clear_scene_requests(&mut self, app: Option<&str>) {
+        let review = &mut self.scene_request_review;
         if review
             .checking
             .as_ref()
@@ -316,57 +403,69 @@ impl ComponentWorkspace {
         }
     }
 
-    pub(in crate::scene_editor) fn show_scene_open_request(&mut self, ui: &mut egui::Ui) -> bool {
-        let Some(proposal) = &self.scene_open_review.pending else {
-            if let Some(notice) = &self.scene_open_review.notice {
+    pub(in crate::scene_editor) fn show_scene_request(&mut self, ui: &mut egui::Ui) -> bool {
+        let Some(proposal) = &self.scene_request_review.pending else {
+            if let Some(notice) = &self.scene_request_review.notice {
                 ui.weak(notice);
             }
             return false;
         };
-        ui.label(
-            Text::SceneOpenRequestedBy
-                .plain()
-                .replace("{app}", &proposal.source.label),
-        );
-        ui.label(proposal.pin.filename());
-        let (open, dismiss) = ui
+        let (label, action) = match &proposal.target {
+            Target::Open(_) => (Text::SceneOpenRequestedBy, Text::OpenRequestedScene),
+            Target::Create { .. } => (Text::NewSceneRequestedBy, Text::ReviewNewSceneRequest),
+        };
+        ui.label(label.plain().replace("{app}", &proposal.source.label));
+        ui.label(proposal.target.file());
+        let (review, dismiss) = ui
             .horizontal_wrapped(|ui| {
-                let open = ui
+                let review = ui
                     .add_enabled(
-                        self.scene_open_available(),
-                        egui::Button::new(Text::OpenRequestedScene.plain()),
+                        self.scene_review_available(&proposal.target),
+                        egui::Button::new(action.plain()),
                     )
                     .on_disabled_hover_text(Text::SceneOpenRequestBusy.plain())
                     .clicked();
                 let dismiss = ui.button(Text::DismissSceneOpenRequest.plain()).clicked();
-                (open, dismiss)
+                (review, dismiss)
             })
             .inner;
         if dismiss {
-            self.scene_open_review.pending = None;
-        } else if open {
-            return self.accept_scene_open(ui.ctx());
+            self.scene_request_review.pending = None;
+        } else if review {
+            return self.accept_scene_request(ui.ctx());
         }
         false
     }
 
-    fn accept_scene_open(&mut self, ctx: &egui::Context) -> bool {
-        if !self.scene_open_available() {
+    fn accept_scene_request(&mut self, ctx: &egui::Context) -> bool {
+        if !self
+            .scene_request_review
+            .pending
+            .as_ref()
+            .is_some_and(|proposal| self.scene_review_available(&proposal.target))
+        {
             return false;
         }
-        let Some(Proposal { source, pin }) = self.scene_open_review.pending.take() else {
+        let Some(Proposal { source, target }) = self.scene_request_review.pending.take() else {
             return false;
         };
         if let Some((_, reason)) = self.request_source_changed(&source, false) {
-            self.scene_open_review.notice = Some(reason);
+            self.scene_request_review.notice = Some(reason);
             return false;
         }
         // Order the creator's click against an explicit disconnect. The
-        // native picker owns the request after this admission.
-        let Some(pin) = source.authority.admit_local_review(|| pin) else {
-            self.scene_open_review.notice = Some(Text::SceneOpenRequestWithdrawn.plain().into());
+        // native dialog owns the request after this admission.
+        let Some(target) = source.authority.admit_local_review(|| target) else {
+            self.scene_request_review.notice = Some(Text::SceneOpenRequestWithdrawn.plain().into());
             return false;
         };
+        match target {
+            Target::Open(pin) => self.open_requested_scene(ctx, pin),
+            Target::Create { name, .. } => self.begin_requested_new_scene(name),
+        }
+    }
+
+    fn open_requested_scene(&mut self, ctx: &egui::Context, pin: ScenePin) -> bool {
         match self.startup_project.clone().and_then(|project| {
             crate::scene_editor::project_scenes::Picker::open_requested(
                 ctx, project, &self.path, pin,
@@ -377,7 +476,7 @@ impl ComponentWorkspace {
                 true
             }
             Err(reason) => {
-                self.scene_open_review.notice = Some(reason);
+                self.scene_request_review.notice = Some(reason);
                 false
             }
         }
@@ -393,7 +492,7 @@ mod tests {
     use rot_scene::{Scene, Session};
 
     #[test]
-    fn listed_scene_open_is_passive_and_stays_with_the_origin_document() {
+    fn scene_requests_are_passive_and_stay_with_the_origin_document() {
         let project = tempfile::tempdir().unwrap();
         let original = project.path().join("scene.json");
         let next = project.path().join("Second Room.scene.json");
@@ -436,7 +535,8 @@ mod tests {
         let call = |host: &mut Host, client: &mut _, op, args| {
             let deadline = begin_call(host, client, op, args);
             while host.editor.component.as_ref().is_some_and(|component| {
-                component.ai_scene_list.is_some() || component.scene_open_review.checking.is_some()
+                component.ai_scene_list.is_some()
+                    || component.scene_request_review.checking.is_some()
             }) {
                 assert!(
                     Instant::now() < deadline,
@@ -482,7 +582,7 @@ mod tests {
             .component
             .as_ref()
             .unwrap()
-            .scene_open_review
+            .scene_request_review
             .checking
             .is_some());
         host.editor.ai_status.paused = true;
@@ -493,10 +593,76 @@ mod tests {
             .component
             .as_ref()
             .unwrap()
-            .scene_open_review
+            .scene_request_review
             .pending
             .is_none());
         host.editor.ai_status.paused = false;
+        let create = call(
+            &mut host,
+            &mut client,
+            "project_scene_create_request",
+            json!({
+                "name": " Landing.scene.json.scene.json ",
+                "expected_session_token": pins["expected_session_token"],
+                "expected_revision": pins["expected_revision"],
+            }),
+        );
+        assert_eq!(create["result"]["status"], "awaiting_creator", "{create}");
+        let name = create["result"]["name"].as_str().unwrap();
+        let file = create["result"]["file"].as_str().unwrap();
+        assert_eq!(name, "Landing.scene.json.scene.json");
+        assert_eq!(
+            file,
+            super::super::component_new_scene::filename(name).unwrap()
+        );
+        assert!(!project.path().join(file).exists());
+        assert_eq!(
+            call(
+                &mut host,
+                &mut client,
+                "project_scene_open_request",
+                pins.clone()
+            )["error"]["code"],
+            "scene_request_busy"
+        );
+        let component = host.editor.component.as_mut().unwrap();
+        assert!(
+            component.new_scene.is_none(),
+            "the proposal opened the dialog"
+        );
+        let grant =
+            crate::scene_editor::persistence_commands::SaveGrant::new(project.path()).unwrap();
+        let token = pins["expected_session_token"].as_str().unwrap();
+        let persistence = component.inspect_persistence(token, &json!({}), Some(&grant));
+        let (lease, mut saved) =
+            crate::bridge::preparing_test_lease(Instant::now() + Duration::from_secs(5));
+        component.dispatch_save(
+            &ctx,
+            token,
+            json!({
+                "expected_session_token": token,
+                "expected_revision": pins["expected_revision"],
+                "expected_persistence_token": persistence["result"]["persistence_token"],
+            }),
+            Some(&grant),
+            lease,
+        );
+        assert!(component.pending_save.is_some());
+        assert!(!component.accept_scene_request(&ctx));
+        assert!(
+            component.scene_request_review.pending.is_some(),
+            "save discarded the proposal"
+        );
+        let save_deadline = Instant::now() + Duration::from_secs(5);
+        while component.pending_save.is_some() {
+            assert!(Instant::now() < save_deadline);
+            component.poll_save(Some(&grant), true);
+            std::thread::yield_now();
+        }
+        assert_eq!(saved().unwrap()["error"]["code"], "ai_paused");
+        assert!(component.accept_scene_request(&ctx));
+        assert!(component.new_scene.take().is_some());
+        assert!(!project.path().join(file).exists());
         let reply = call(
             &mut host,
             &mut client,
@@ -532,12 +698,12 @@ mod tests {
         }
         let component = host.editor.component.as_mut().unwrap();
         assert!(
-            component.scene_open_review.pending.is_some(),
+            component.scene_request_review.pending.is_some(),
             "normal peer exit retired local review"
         );
         component.document_epoch += 1;
-        assert!(!component.accept_scene_open(&ctx));
-        assert!(component.scene_open_review.pending.is_none());
+        assert!(!component.accept_scene_request(&ctx));
+        assert!(component.scene_request_review.pending.is_none());
         assert!(component.scene_picker.is_none());
         assert_eq!(component.path, original);
     }

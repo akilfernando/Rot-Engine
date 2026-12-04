@@ -556,8 +556,8 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if name == project_scene_tools::LIST {
         return project_scene_tools::valid(arguments);
     }
-    if name == project_scene_tools::OPEN_REQUEST {
-        return project_scene_tools::valid_open_request(arguments);
+    if project_scene_tools::is_review_request(name) {
+        return project_scene_tools::valid_review_request(name, arguments);
     }
     if visual_script_tools::supported(name) {
         return visual_script_tools::valid(name, arguments);
@@ -1501,6 +1501,7 @@ fn tools() -> Value {
     tools.extend(build_request_tools::list());
     tools.push(project_scene_tools::definition());
     tools.push(project_scene_tools::open_request_definition());
+    tools.push(project_scene_tools::create_request_definition());
     tools.extend(play_check_tools::list());
     tools.extend(persistence_tools::list());
     tools.extend(behavior_tools::list());
@@ -2067,7 +2068,7 @@ impl Adapter {
         }
     }
     fn call(&mut self, name: &str, arguments: &Value) -> Value {
-        if (build_request_tools::supported(name) || name == project_scene_tools::OPEN_REQUEST)
+        if (build_request_tools::supported(name) || project_scene_tools::is_review_request(name))
             && arguments.get("connection").is_some()
             && (self.panel.is_some() || self.discovery.is_none())
         {
@@ -3231,6 +3232,7 @@ mod tests {
                 "creation_build_request_inspect",
                 "project_scene_list",
                 "project_scene_open_request",
+                "project_scene_create_request",
                 "play_check_inspect",
                 "play_check_start",
                 "play_check_cancel",
