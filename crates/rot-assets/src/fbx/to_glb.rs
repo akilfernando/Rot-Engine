@@ -52,6 +52,20 @@ impl Buffer {
         self.accessors.len() - 1
     }
 
+    fn joints(&mut self, rows: &[[u16; 4]]) -> usize {
+        let view = self.view(
+            rows.iter().flatten().flat_map(|value| value.to_le_bytes()),
+            Some(34962),
+        );
+        self.accessors.push(json!({
+            "bufferView": view,
+            "componentType": 5123,
+            "count": rows.len(),
+            "type": "VEC4",
+        }));
+        self.accessors.len() - 1
+    }
+
     fn indices(&mut self, indices: &[u32]) -> usize {
         let view = self.view(
             indices.iter().flat_map(|value| value.to_le_bytes()),
@@ -105,6 +119,13 @@ pub(super) fn write(model: &Model) -> Result<Vec<u8>, AssetError> {
                         json!(buffer.floats(colors, "VEC4", false)),
                     );
                 }
+                if let (Some(joints), Some(weights)) = (&primitive.joints, &primitive.weights) {
+                    attributes.insert("JOINTS_0".into(), json!(buffer.joints(joints)));
+                    attributes.insert(
+                        "WEIGHTS_0".into(),
+                        json!(buffer.floats(weights, "VEC4", false)),
+                    );
+                }
                 let mut entry = json!({
                     "attributes": attributes,
                     "indices": buffer.indices(&primitive.indices),
@@ -115,6 +136,9 @@ pub(super) fn write(model: &Model) -> Result<Vec<u8>, AssetError> {
                 primitives.push(entry);
             }
             entry["mesh"] = json!(meshes.len());
+            if let Some(skin) = node.skin {
+                entry["skin"] = json!(skin);
+            }
             meshes.push(json!({"name": node.name, "primitives": primitives}));
         }
         nodes.push(entry);
@@ -170,6 +194,33 @@ pub(super) fn write(model: &Model) -> Result<Vec<u8>, AssetError> {
         }
         textures.push(entry);
     }
+    let skins: Vec<Value> = model
+        .skins
+        .iter()
+        .map(|skin| {
+            let matrices: Vec<u8> = skin
+                .inverse_bind
+                .iter()
+                .flat_map(|matrix| matrix.as_mat4().to_cols_array())
+                .flat_map(f32::to_le_bytes)
+                .collect();
+            let view = buffer.view(matrices, None);
+            buffer.accessors.push(json!({
+                "bufferView": view,
+                "componentType": 5126,
+                "count": skin.inverse_bind.len(),
+                "type": "MAT4",
+            }));
+            let mut entry = json!({
+                "joints": skin.joints,
+                "inverseBindMatrices": buffer.accessors.len() - 1,
+            });
+            if !skin.name.is_empty() {
+                entry["name"] = json!(skin.name);
+            }
+            entry
+        })
+        .collect();
     let mut asset = json!({"version": "2.0", "generator": "Rot FBX reader"});
     if !model.warnings.is_empty() {
         asset["extras"] = json!({WARNINGS_KEY: model.warnings});
@@ -188,6 +239,7 @@ pub(super) fn write(model: &Model) -> Result<Vec<u8>, AssetError> {
         ("materials", materials),
         ("images", images),
         ("textures", textures),
+        ("skins", skins),
     ] {
         if !list.is_empty() {
             document[key] = Value::Array(list);

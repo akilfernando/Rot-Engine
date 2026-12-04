@@ -3,6 +3,7 @@
 use super::super::{error, AssetError, MAX_GLB_SOURCE_BYTES, MAX_MODEL_ITEMS};
 use super::container::{Document, Node, Property};
 use super::geometry::{self, Primitive, VertexTransform};
+use super::skin::{self, RawCluster};
 use glam::{DMat3, DMat4, DQuat, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,7 +20,16 @@ pub(super) struct Model {
     pub roots: Vec<usize>,
     pub materials: Vec<SceneMaterial>,
     pub textures: Vec<SceneTexture>,
+    pub skins: Vec<SceneSkin>,
     pub warnings: Vec<String>,
+}
+
+/// A skin in Rot's axes: joints as node indices and their inverse bind
+/// matrices, which take the mesh's vertices into each joint's space.
+pub(super) struct SceneSkin {
+    pub name: String,
+    pub joints: Vec<usize>,
+    pub inverse_bind: Vec<DMat4>,
 }
 
 pub(super) struct SceneNode {
@@ -29,6 +39,8 @@ pub(super) struct SceneNode {
     pub rotation: DQuat,
     pub scale: DVec3,
     pub primitives: Vec<Primitive>,
+    /// Index into the model's skins.
+    pub skin: Option<usize>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -84,7 +96,7 @@ pub(super) fn quoted(name: &str) -> String {
 }
 
 /// FBX object names are `Name\0\x01Class` in binary files.
-fn object_name(node: &Node) -> String {
+pub(super) fn object_name(node: &Node) -> String {
     let raw = node.property(1).and_then(Property::as_bytes).unwrap_or(&[]);
     let raw = match raw.windows(2).position(|pair| pair == b"\0\x01") {
         Some(end) => &raw[..end],
@@ -219,6 +231,19 @@ impl Axes {
 
     fn matrix(self, factor: f64) -> DMat4 {
         DMat4::from_mat3(self.basis * factor)
+    }
+
+    /// How a subtree's local axes relate to the file's. The axis change
+    /// sits on the roots only, as a rotation, so every node and bone keeps
+    /// its own axes and a Z-up export imports like a Y-up one of the same
+    /// scene. A mirroring axis change cannot be a rotation; it is folded
+    /// into every node's axes and vertices instead.
+    fn frame(self, factor: f64) -> DMat4 {
+        if self.basis.determinant() > 0. {
+            DMat4::from_scale(DVec3::splat(factor))
+        } else {
+            self.matrix(factor)
+        }
     }
 }
 
@@ -356,6 +381,16 @@ struct Reader<'a> {
     textures: Vec<SceneTexture>,
     texture_index: BTreeMap<i64, Option<usize>>,
     texture_bytes: usize,
+    /// Placed models: node index and the metres per file unit baked there.
+    placed: BTreeMap<i64, (usize, f64)>,
+    /// Skins read from meshes, resolved once every bone is placed.
+    pending_skins: Vec<PendingSkin>,
+}
+
+struct PendingSkin {
+    node: usize,
+    mesh_bake: f64,
+    skin: skin::Skin,
 }
 
 impl<'a> Reader<'a> {
@@ -469,6 +504,8 @@ pub(super) fn read(
         textures: Vec::new(),
         texture_index: BTreeMap::new(),
         texture_bytes: 0,
+        placed: BTreeMap::new(),
+        pending_skins: Vec::new(),
     };
     reader.note_omitted_content();
     let models: Vec<(i64, &Node)> = reader
@@ -522,6 +559,7 @@ pub(super) fn read(
         roots: Vec::new(),
         materials: Vec::new(),
         textures: Vec::new(),
+        skins: Vec::new(),
         warnings: Vec::new(),
     };
     let mut visited = BTreeSet::new();
@@ -532,6 +570,7 @@ pub(super) fn read(
     if visited.len() != models.len() {
         return Err(error("FBX model hierarchy contains a cycle"));
     }
+    reader.resolve_skins(&mut model)?;
     model.materials = std::mem::take(&mut reader.materials);
     model.textures = std::mem::take(&mut reader.textures);
     model.warnings = std::mem::take(&mut reader.warnings).finish();
@@ -598,7 +637,7 @@ impl Reader<'_> {
         let metres = self.axes.metres;
         let (bake, converted) = match parent {
             Some(frame) => {
-                let into = self.axes.matrix(frame.bake);
+                let into = self.axes.frame(frame.bake);
                 (frame.bake, into * local * into.inverse())
             }
             None => {
@@ -611,14 +650,22 @@ impl Reader<'_> {
                 } else {
                     metres
                 };
-                let into = self.axes.matrix(bake);
+                let into = self.axes.frame(bake);
                 (bake, self.axes.matrix(metres) * local * into.inverse())
             }
         };
         let (translation, rotation, scale) = decompose(converted, &name)?;
-        let primitives = self.mesh(id, &name, props, bake)?;
+        let (primitives, skin) = self.mesh(id, &name, props, bake, &world)?;
         self.note_attribute(id, node, &name);
         let index = model.nodes.len();
+        if let Some(skin) = skin {
+            self.pending_skins.push(PendingSkin {
+                node: index,
+                mesh_bake: bake,
+                skin,
+            });
+        }
+        self.placed.insert(id, (index, bake));
         model.nodes.push(SceneNode {
             name,
             children: Vec::new(),
@@ -626,6 +673,7 @@ impl Reader<'_> {
             rotation,
             scale,
             primitives,
+            skin: None,
         });
         let frame = ParentFrame {
             world,
@@ -646,7 +694,8 @@ impl Reader<'_> {
         name: &str,
         props: Props<'_>,
         bake: f64,
-    ) -> Result<Vec<Primitive>, AssetError> {
+        world: &DMat4,
+    ) -> Result<(Vec<Primitive>, Option<skin::Skin>), AssetError> {
         let geometries: Vec<&Node> = self.connected(id, "Geometry").map(|(n, _)| n).collect();
         let Some(geometry) = geometries
             .iter()
@@ -661,7 +710,7 @@ impl Reader<'_> {
                     quoted(name)
                 ));
             }
-            return Ok(Vec::new());
+            return Ok((Vec::new(), None));
         };
         let material_ids: Vec<i64> = self
             .children
@@ -681,15 +730,140 @@ impl Reader<'_> {
         for material in material_ids {
             slots.push(self.material(material)?);
         }
-        let to_rot = self.axes.matrix(bake);
-        let transform = VertexTransform::new(to_rot * geometric_matrix(props));
+        let to_rot = self.axes.frame(bake);
+        let geometric = geometric_matrix(props);
+        let transform = VertexTransform::new(to_rot * geometric);
         let geometry_name = object_name(geometry);
         let label = if geometry_name.is_empty() {
             name
         } else {
             &geometry_name
         };
-        geometry::build(geometry, label, &transform, &slots, &mut self.warnings)
+        let skin = self.skin(geometry, name, &geometric, world)?;
+        let primitives = geometry::build(
+            geometry,
+            label,
+            &transform,
+            &slots,
+            skin.as_ref().map(|skin| &skin.influences),
+            &mut self.warnings,
+        )?;
+        if let Some(skin) = &skin {
+            if skin.influences.dropped {
+                self.warnings.add(format!(
+                    "Mesh {}: vertices kept their four largest bone influences.",
+                    quoted(name)
+                ));
+            }
+            if let Some(kind) = &skin.non_linear {
+                self.warnings.add(format!(
+                    "Skin on {} uses {} skinning; imported as linear.",
+                    quoted(name),
+                    quoted(kind)
+                ));
+            }
+        }
+        Ok((primitives, skin))
+    }
+
+    /// The skin deformer on a mesh geometry, read and checked.
+    fn skin(
+        &mut self,
+        geometry: &Node,
+        name: &str,
+        geometric: &DMat4,
+        world: &DMat4,
+    ) -> Result<Option<skin::Skin>, AssetError> {
+        let Some(geometry_id) = object_id(geometry) else {
+            return Ok(None);
+        };
+        let skins: Vec<&Node> = self
+            .connected(geometry_id, "Deformer")
+            .map(|(n, _)| n)
+            .filter(|n| subclass(n) == b"Skin")
+            .collect();
+        let Some(&deformer) = skins.first() else {
+            return Ok(None);
+        };
+        if skins.len() > 1 {
+            return Err(error(format!(
+                "FBX mesh {} has {} skins; Rot holds one per mesh",
+                quoted(name),
+                skins.len()
+            )));
+        }
+        if !geometric.abs_diff_eq(DMat4::IDENTITY, 1e-9) {
+            self.warnings.add(format!(
+                "Skin on {} not imported: the mesh has a geometric transform; \
+                 the mesh imports in its bind pose.",
+                quoted(name)
+            ));
+            return Ok(None);
+        }
+        let skin_id = object_id(deformer).unwrap_or_default();
+        let clusters: Vec<RawCluster<'_>> = self
+            .connected(skin_id, "Deformer")
+            .map(|(n, _)| n)
+            .filter(|n| subclass(n) == b"Cluster")
+            .map(|node| RawCluster {
+                node,
+                name: object_name(node),
+                bone: object_id(node).and_then(|cluster| {
+                    self.connected(cluster, "Model")
+                        .next()
+                        .and_then(|(bone, _)| object_id(bone))
+                }),
+            })
+            .collect();
+        if clusters.is_empty() {
+            self.warnings.add(format!(
+                "Skin on {} has no bones; the mesh imports unskinned.",
+                quoted(name)
+            ));
+            return Ok(None);
+        }
+        skin::read(
+            deformer,
+            &clusters,
+            geometry::control_points(geometry),
+            name,
+            world,
+        )
+        .map(Some)
+    }
+
+    /// Joints as node indices and inverse bind matrices in Rot's axes.
+    fn resolve_skins(&mut self, model: &mut Model) -> Result<(), AssetError> {
+        for pending in std::mem::take(&mut self.pending_skins) {
+            let mesh_name = model.nodes[pending.node].name.clone();
+            let from_mesh = self.axes.frame(pending.mesh_bake).inverse();
+            let mut joints = Vec::with_capacity(pending.skin.clusters.len());
+            let mut inverse_bind = Vec::with_capacity(pending.skin.clusters.len());
+            for cluster in &pending.skin.clusters {
+                let &(joint, bone_bake) = self.placed.get(&cluster.bone).ok_or_else(|| {
+                    error(format!(
+                        "FBX skin on {}: a bone is not in the model hierarchy",
+                        quoted(&mesh_name)
+                    ))
+                })?;
+                let matrix = self.axes.frame(bone_bake) * cluster.geometry_to_bone * from_mesh;
+                if !matrix.as_mat4().is_finite() {
+                    return Err(error(format!(
+                        "FBX skin on {}: a bind matrix is out of range",
+                        quoted(&mesh_name)
+                    )));
+                }
+                joints.push(joint);
+                inverse_bind.push(matrix);
+            }
+            model.nodes[pending.node].skin = Some(model.skins.len());
+            model.skins.push(SceneSkin {
+                name: pending.skin.name,
+                joints,
+                inverse_bind,
+            });
+        }
+        Ok(())
     }
 
     fn material(&mut self, id: i64) -> Result<usize, AssetError> {
@@ -938,7 +1112,7 @@ impl Reader<'_> {
         }
     }
 
-    /// Skins, blend shapes and animation are later steps of the reader.
+    /// Blend shapes and animation are later steps of the reader.
     fn note_omitted_content(&mut self) {
         let mut notes = Vec::new();
         for (&id, node) in &self.objects {
@@ -953,10 +1127,6 @@ impl Reader<'_> {
                     .unwrap_or_else(|| quoted(&object_name(node)))
             };
             match (node.name.as_str(), kind) {
-                ("Deformer", b"Skin") => notes.push(format!(
-                    "Skin on {} not imported; the mesh imports in its bind pose.",
-                    owner()
-                )),
                 ("Deformer", b"BlendShape") => {
                     notes.push(format!("Blend shapes on {} not imported.", owner()));
                 }

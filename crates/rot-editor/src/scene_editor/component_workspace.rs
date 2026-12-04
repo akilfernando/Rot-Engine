@@ -674,6 +674,13 @@ impl ComponentWorkspace {
     ) -> (&mut ComponentSession, &mut Option<rot_assets::AssetStore>) {
         (&mut self.session, &mut self.assets)
     }
+    /// Takes the meshes of the attached asset store, as loading does.
+    #[cfg(test)]
+    pub(super) fn test_adopt_meshes(&mut self) {
+        if let Some(store) = &self.assets {
+            self.meshes = store.mesh_snapshots();
+        }
+    }
 
     pub(super) fn open_in_project(
         path: PathBuf,

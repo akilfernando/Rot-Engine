@@ -46,7 +46,9 @@ preview is loading or when a preview is unavailable.
 
 Copy a binary `.fbx` file into `Assets/` and place it like a GLB. Rot
 reads FBX with its own importer and turns the file the right way up and
-into metres, whichever axes and units it was exported with.
+into metres, whichever axes and units it was exported with. As in Unity,
+a Z-up file's turn sits on its top-level objects as a rotation, so every
+object and bone keeps the axes it had in the source tool.
 
 - **Verified sources.** Files exported by Blender's FBX exporter are
   checked against Blender's GLB export of the same scene. Files from Maya,
@@ -58,14 +60,23 @@ into metres, whichever axes and units it was exported with.
   normal map that are embedded or stored beside the model as PNG or JPEG.
   Rot sets roughness from Phong shininess as `1 - sqrt(shininess / 100)`,
   which round-trips Blender exports.
-- **What does not import yet.** Skinning, animation, blend shapes, lights
-  and cameras. Each one is named in **Import Warnings**; light and camera
-  objects stay as empty objects. Text (ASCII) FBX and files older than FBX
-  7.0 are refused with a message. Re-export them as binary FBX 7.4 or
-  later.
+- **Skinned meshes.** A rigged mesh imports with its skeleton, bind pose
+  and vertex weights, and gets a **Skin** component when placed, so it
+  bends with its bones in Play and in a built game. Rot keeps the four
+  largest bone influences on each vertex and warns once per mesh when it
+  drops any. Up to 256 bones per mesh.
+- **What does not import yet.** Animation, blend shapes, lights and
+  cameras. Each one is named in **Import Warnings**; light and camera
+  objects stay as empty objects. Dual-quaternion skinning imports as
+  ordinary linear skinning, and a skinned mesh with a geometric offset
+  imports unskinned, each with a warning. Text (ASCII) FBX and files
+  older than FBX 7.0 are refused with a message. Re-export them as binary
+  FBX 7.4 or later.
 - **What fails by name.** A mirrored (negative-scale) object, or a
   transform Rot cannot hold, fails with the object's name. Apply scale in
-  the source tool and export again.
+  the source tool and export again. A skin fails with the mesh's name when
+  a bone is missing, a weight or bind matrix is broken, a vertex has no
+  weights, or the mesh has more than one skin.
 
 ## Share assets between projects
 

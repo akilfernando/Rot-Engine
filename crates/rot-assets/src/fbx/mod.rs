@@ -8,6 +8,7 @@ use super::{error, AssetError};
 mod container;
 mod geometry;
 mod scene;
+mod skin;
 mod to_glb;
 
 /// `asset.extras` member carrying the FBX reader's warnings into the GLB,
