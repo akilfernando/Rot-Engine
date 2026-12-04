@@ -346,6 +346,12 @@ pub struct AssertionResult {
     pub actual: Option<StateValue>,
     pub actual_truncated: bool,
     pub passed: bool,
+    /// For a failed assertion, the tick it was evaluated at.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tick: Option<u64>,
+    /// For a failed assertion on an object, the object's world position.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub world_position: Option<[f64; 3]>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -674,12 +680,24 @@ fn run_with_source(
                     actual_truncated = true;
                 }
             }
+            let world_position = match &expectation.select {
+                Selection::Translation { object_id } | Selection::ObjectEnabled { object_id }
+                    if !passed =>
+                {
+                    runtime
+                        .as_ref()
+                        .and_then(|runtime| runtime.object_world_position(object_id))
+                }
+                _ => None,
+            };
             AssertionResult {
                 index,
                 expectation: expectation.clone(),
                 actual,
                 actual_truncated,
                 passed,
+                tick: (!passed).then_some(report.completed_tick),
+                world_position,
             }
         })
         .collect();

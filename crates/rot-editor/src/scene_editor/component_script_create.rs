@@ -158,7 +158,7 @@ impl ComponentWorkspace {
         {
             return Err(failure(
                 "stale_asset_revision",
-                "Inspect the project assets again.",
+                "Pass asset_revision from asset_inspect as expected_asset_revision.",
             ));
         }
         let name = args["name"]
@@ -423,6 +423,15 @@ mod tests {
             edit(&mut args);
             let answer = call(&mut editor, &ctx, &args);
             assert_eq!(answer["error"]["code"], code, "{answer}");
+            if code == "stale_asset_revision" {
+                // A client guessed "0"; the refusal says where to read it.
+                assert!(
+                    answer["error"]["message"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("asset_inspect")),
+                    "{answer}"
+                );
+            }
             assert_eq!(files(dir.path()), before, "{code} wrote a file");
         }
         assert_eq!(

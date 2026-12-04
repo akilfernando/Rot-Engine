@@ -473,6 +473,62 @@ fn paint_tiles(op: &serde_json::Map<String, Value>) -> bool {
         && op.get("fill").is_none_or(|fill| numbers(fill, 5))
 }
 
+/// The first edit field `valid` refuses that the schema accepts: an ID that
+/// is not one (often a display name), or a component that does not read.
+pub(super) fn hint(args: &Value) -> Option<String> {
+    let edits = args["edits"].as_array()?;
+    edits.iter().take(64).enumerate().find_map(|(index, edit)| {
+        let path = format!("arguments.edits[{index}]");
+        let fields = [
+            "object_id",
+            "component_id",
+            "target_object_id",
+            "renderer_component_id",
+            "sensor_object_id",
+            "property_name",
+            "name",
+        ];
+        if let Some(field) = fields.iter().find(|field| {
+            edit[**field]
+                .as_str()
+                .is_some_and(|id| rot_scene::validate_id(id).is_err())
+        }) {
+            return Some(format!(
+                "{path}.{field} is not an ID: use 1 to 128 ASCII letters, digits, -, _ or . \
+                 as scene_components_inspect lists them."
+            ));
+        }
+        if matches!(edit["operation"].as_str(), Some("add" | "replace")) {
+            let error = serde_json::from_value::<rot_scene::component_scene::ComponentInstance>(
+                edit["component"].clone(),
+            )
+            .err()?;
+            let error: String = error.to_string().chars().take(240).collect();
+            return Some(format!("{path}.component: {error}"));
+        }
+        None
+    })
+}
+
+/// tools/list shows the edit operations' fields merged, so a client may send
+/// `property_name` (create_and_bind_box_sensor's field) for a script
+/// property; read it as `name`.
+pub(super) fn accept_property_name(args: &mut Value) {
+    for edit in args["edits"].as_array_mut().into_iter().flatten() {
+        let script = edit["operation"]
+            .as_str()
+            .is_some_and(|operation| operation.starts_with("set_script_"));
+        if let Some(edit) = edit
+            .as_object_mut()
+            .filter(|edit| script && !edit.contains_key("name"))
+        {
+            if let Some(name) = edit.remove("property_name") {
+                edit.insert("name".into(), name);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

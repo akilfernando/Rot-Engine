@@ -204,6 +204,8 @@ fn run_all_reports_pass_failure_and_no_check_without_touching_the_project() {
             selection: "Completed Tick".into(),
             expected: "5".into(),
             actual: "3".into(),
+            tick: Some(3),
+            world_position: None,
         }]
     );
     assert_eq!(failed.check.as_deref(), Some("b-fail check"));
@@ -213,7 +215,7 @@ fn run_all_reports_pass_failure_and_no_check_without_touching_the_project() {
         suite.text(),
         "Passed        a-pass.scene.json · a-pass check\n\
          Failed        b-fail.scene.json · b-fail check · \
-         Assertion 1 · Completed Tick: expected 5, actual 3\n\
+         Assertion 1 · Completed Tick: expected 5, actual 3, tick 3\n\
          No check      c-none.scene.json\n\
          1 passed, 1 failed, 1 without a check\n"
     );
@@ -237,6 +239,89 @@ fn run_all_reports_pass_failure_and_no_check_without_touching_the_project() {
     )
     .unwrap_err();
     assert_eq!(missing.exit, EXIT_UNREADABLE);
+}
+
+/// The dry run could not tune a jump from a failed check: it named the
+/// object but gave no tick and no position. Here `right` sits at local
+/// (2, 0, 0) under `left`, which is raised to (0, 1, 0).
+#[test]
+fn a_failed_object_assertion_reports_its_tick_and_world_position() {
+    let project = Project::new();
+    let mut scene =
+        ComponentScene::from_legacy(&Session::new(rot_scene::Scene::demo()).unwrap()).unwrap();
+    let left = scene.objects[0].id.clone();
+    let right = scene.objects[2].id.clone();
+    scene.objects[0].transform.translation = [0.0, 1.0, 0.0];
+    scene.objects[2].parent = Some(left);
+    scene
+        .save_new(project.root.join("jump.scene.json"))
+        .unwrap();
+    let case = PlayCheck {
+        format: check::FORMAT.into(),
+        version: check::VERSION,
+        name: "jump check".into(),
+        identity: project.identity("jump"),
+        frames: vec![ActionFrame::default(); 3],
+        expectations: vec![
+            Expectation {
+                select: Selection::ObjectEnabled {
+                    object_id: right.clone(),
+                },
+                comparison: Comparison::Equals {
+                    expected: StateValue::Bool(false),
+                    tolerance: None,
+                },
+            },
+            Expectation {
+                select: Selection::Tick,
+                comparison: Comparison::Equals {
+                    expected: StateValue::Number(3.0),
+                    tolerance: None,
+                },
+            },
+        ],
+    };
+    let sidecar = check::sidecar_path(&project.root.join("jump.scene.json"));
+    std::fs::write(sidecar, case.encode().unwrap()).unwrap();
+    let suite = project.run(None);
+    let scene = &suite.scenes[0];
+    assert_eq!(scene.status, Outcome::Failed);
+    let json = serde_json::to_value(scene).unwrap();
+    assert_eq!(
+        json["failures"],
+        serde_json::json!([{
+            "assertion": 1, "selection": format!("Object Enabled {right}"),
+            "expected": "false", "actual": "true",
+            "tick": 3, "world_position": [2.0, 1.0, 0.0]
+        }])
+    );
+    let results = &json["report"]["results"];
+    assert_eq!(results[0]["tick"], 3);
+    assert_eq!(
+        results[0]["world_position"],
+        serde_json::json!([2.0, 1.0, 0.0])
+    );
+    // A passing assertion reads as it did before.
+    let mut keys: Vec<_> = results[1].as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            "actual",
+            "actual_truncated",
+            "expectation",
+            "index",
+            "passed"
+        ]
+    );
+    assert!(
+        suite.text().contains(&format!(
+            "Assertion 1 · Object Enabled {right}: expected false, actual true, \
+             tick 3, world position (2, 1, 0)\n"
+        )),
+        "{}",
+        suite.text()
+    );
 }
 
 #[test]

@@ -45,7 +45,9 @@ out whether a change broke another level, choose **Window → Run All Play
 Checks**, or click **Run All** in the Play Checks dialog. The dialog shows
 progress as "3 of 12" and a **Cancel Operation** button. When it finishes,
 it lists every scene in the project folder: **Passed**, **Failed** with each
-failed assertion's expected and actual values, **Script error** with the
+failed assertion's expected and actual values, the tick it was checked at
+and, for an assertion on an object, the object's world position,
+**Script error** with the
 file and line, **Out of date** when the scene, its input actions, scripts or
 assets changed since the check was captured, **Invalid check**, **Timed out**
 or **No check**. The Console gets an error row for each failure and one

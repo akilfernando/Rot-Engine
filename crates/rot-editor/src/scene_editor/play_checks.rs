@@ -1814,11 +1814,22 @@ fn show_assertion(ui: &mut egui::Ui, row: &Value, passed: bool) {
         selection.plain(),
         state.plain()
     );
+    // A failed row also says when it was checked and where the object was.
+    let tick = row["tick"]
+        .as_u64()
+        .map(|tick| (Text::ComponentPlayTick, tick.to_string()));
+    let position = serde_json::from_value::<[f64; 3]>(row["world_position"].clone())
+        .ok()
+        .map(|position| {
+            let value = state_label(&StateValue::Vec3(position));
+            (Text::PlayCheckWorldPosition, value)
+        });
     let values = |ui: &mut egui::Ui| {
-        for (label, value) in [
-            (Text::Expected, &expected),
-            (Text::PlayCheckActual, &actual),
-        ] {
+        let rows = [
+            (Text::Expected, expected.clone()),
+            (Text::PlayCheckActual, actual.clone()),
+        ];
+        for (label, value) in rows.into_iter().chain(tick.clone()).chain(position.clone()) {
             ui.label(format!("{}  {value}", label.plain()));
         }
     };
@@ -2049,7 +2060,8 @@ mod tests {
         host.receipts.push_back(json!({"operation_id":"1","report":{
             "name":"Gate travel","status":"assertion_failed","completed_tick":2,"results":[
                 {"index":0,"passed":true,"expectation":assertion,"actual":StateValue::Vec3([3.0,0.0,0.0])},
-                {"index":1,"passed":false,"expectation":assertion,"actual":StateValue::Vec3([2.0,0.0,0.0])}
+                {"index":1,"passed":false,"expectation":assertion,"actual":StateValue::Vec3([2.0,0.0,0.0]),
+                    "tick":2,"world_position":[2.0,1.5,0.0]}
             ]}}));
         let actions = rot_scene::input::ActionMap::default();
         let paint_host = |host: &mut Host, events| {
@@ -2076,6 +2088,9 @@ mod tests {
         assert!(result.max.y < failed.min.y);
         text_rect(&shapes, "Expected  (3, 0, 0)");
         text_rect(&shapes, "Actual  (2, 0, 0)");
+        // A failed row also says when it was checked and where the object was.
+        text_rect(&shapes, "Tick  2");
+        text_rect(&shapes, "World Position  (2, 1.5, 0)");
         text_rect(&shapes, "Run Saved Check");
         let has_text = |shapes: &[egui::epaint::ClippedShape], expected: &str| {
             shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text.contains(expected)))

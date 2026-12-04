@@ -1292,6 +1292,36 @@ fn invalid_input_is_rejected_and_escape_cancels_typing() {
     assert_eq!(rig.editor.session.scene(), &before);
 }
 
+/// The dry run typed 30 into a Point Light's Intensity and was told only to
+/// enter a number in the allowed range; the refusal now names the range.
+#[test]
+fn a_refused_number_names_the_field_limits() {
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0]
+            .components
+            .push(AddComponent::Light.instance("light".into()))
+    });
+    rig.type_in(Text::Intensity, "30");
+    rig.key(egui::Key::Enter);
+    let shapes = rig.frame(vec![]);
+    let texts: Vec<String> = shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::epaint::Shape::Text(text) => Some(text.galley.job.text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        texts.iter().any(|text| text == "Enter 0 to 16."),
+        "refusal shown: {:?}",
+        texts
+            .iter()
+            .filter(|text| text.starts_with("Enter"))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(rig.editor.session.revision(), 0);
+}
+
 #[test]
 fn multi_object_field_commits_on_tab_as_one_transaction() {
     let mut rig = Rig::new(|_| {});
