@@ -8,7 +8,7 @@
 //! read once per file text. Menus, the arguments dialog and the Inspector
 //! draw from that data; Lua runs only when the creator chooses a command,
 //! at the start of the next frame.
-use super::{project_directory, ComponentWorkspace};
+use super::{project_directory, ComponentWorkspace, HistoryStepError};
 use crate::console::Level;
 use crate::strings::Text;
 use eframe::egui;
@@ -437,11 +437,14 @@ impl ComponentWorkspace {
                 Text::EditorScriptNotOneStep.plain().to_owned()
             }
         };
-        self.roll_back_editor_script(start, selection);
-        let message = Text::EditorScriptFailed
-            .plain()
-            .replace("{name}", name)
-            .replace("{error}", &error);
+        // A step that could not be undone leaves the run's changes applied:
+        // say so rather than that nothing changed.
+        let message = match self.roll_back_editor_script(start, selection) {
+            None => Text::EditorScriptFailed.plain().to_owned(),
+            Some(undo) => Text::EditorScriptNotUndone.plain().replace("{undo}", &undo),
+        }
+        .replace("{name}", name)
+        .replace("{error}", &error);
         self.console.push(
             Level::Error,
             Text::EditorScriptSource.plain(),
@@ -454,18 +457,27 @@ impl ComponentWorkspace {
     /// Redo held before the run, and restore the selection, then refresh as
     /// the Undo command does. If a step could not be undone, the run's
     /// remaining steps stay applied and the held Redo no longer fits them, so
-    /// it is dropped.
+    /// it is dropped. Returns why a step could not be undone, if one could not.
     fn roll_back_editor_script(
         &mut self,
         start: usize,
         (selection, anchor): (HashSet<String>, Option<String>),
-    ) {
+    ) -> Option<String> {
         let mut undone = 0;
+        let mut failure = None;
         while self.session.history_position().0 > start {
-            if self.history_step(self.session.revision(), true).is_err() {
-                break;
+            match self.history_step(self.session.revision(), true) {
+                Ok(_) => undone += 1,
+                Err(error) => {
+                    failure = Some(match error {
+                        HistoryStepError::PlayActive => {
+                            Text::EditorScriptStopPlay.plain().to_owned()
+                        }
+                        HistoryStepError::Scene(error) => error.to_string(),
+                    });
+                    break;
+                }
             }
-            undone += 1;
         }
         self.session.discard_redo(undone);
         self.session.release_redo();
@@ -473,6 +485,7 @@ impl ComponentWorkspace {
         self.selection = selection;
         self.selection_anchor = anchor;
         self.refresh();
+        failure
     }
 }
 

@@ -3874,4 +3874,90 @@ return {
             "expected final Run pose x=4.0, got {end_x}"
         );
     }
+
+    /// P5B-129: the same scene load as
+    /// `localization_survives_a_scene_load_and_a_later_reset`, prepared on the
+    /// start-transition worker as the shipped player prepares it. The test
+    /// waits for the worker's result, then hands it back to the next tick, so
+    /// no wall clock decides the outcome.
+    #[test]
+    fn localization_survives_a_scene_load_prepared_on_the_worker() {
+        use serde_json::json;
+        use std::fs;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let menu = localization_menu(&root);
+        let mut second = menu.clone();
+        second.id = "localization-second".into();
+        let second_dir = root.join("scenes/1");
+        fs::create_dir_all(&second_dir).unwrap();
+        second.save_new(second_dir.join("scene.json")).unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        fs::write(
+            second_dir.join("app.json"),
+            serde_json::to_vec(&json!({
+                "format": "rot-application", "version": 5, "title": "Second",
+                "scene": "scene.json", "meshes": {}, "texture_roles": {},
+                "tick_nanos": dt.as_nanos() as u64,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let catalog = SceneCatalog::new(vec![
+            BuildScene {
+                scene_id: menu.id.clone(),
+                file: "menu.scene.json".into(),
+                manifest: "app.json".into(),
+            },
+            BuildScene {
+                scene_id: "localization-second".into(),
+                file: "second.scene.json".into(),
+                manifest: "scenes/1/app.json".into(),
+            },
+        ])
+        .unwrap();
+        let mut app = PlayerApp::from_component_scene(
+            "Menu".into(),
+            Box::new(menu),
+            MeshMap::new(),
+            TextureMap::new(),
+            dt,
+        )
+        .unwrap();
+        app.set_catalog(ResourceRoot::new(&root).unwrap(), catalog);
+        app.set_save_store(SaveStore::for_game(&root.join("data"), "Localization").unwrap());
+        app.set_string_table(localization_strings());
+        app.prepare_start_on_worker();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        choose_french(&mut runtime, true);
+        let french = ["Rot Yard", "Jouer", "Quitter", "Français"];
+        assert_eq!(localization_shown(&runtime), french);
+
+        runtime.app_mut().queued_load = Some("second.scene.json".into());
+        runtime.step().unwrap();
+        assert!(
+            runtime.app().start_transition_pending(),
+            "the load is prepared on the worker"
+        );
+        // Wait for the worker, then let the next tick take its result.
+        let prepared = runtime
+            .app_mut()
+            .pending_start
+            .take()
+            .unwrap()
+            .recv()
+            .unwrap();
+        let (send, receive) = mpsc::sync_channel(1);
+        send.send(prepared).unwrap();
+        runtime.app_mut().pending_start = Some(receive);
+        runtime.step().unwrap();
+        assert!(!runtime.app().start_transition_pending());
+        assert_eq!(runtime.app().scene_id(), "localization-second");
+        assert_eq!(localization_shown(&runtime), french);
+
+        runtime.reset().unwrap();
+        assert_eq!(runtime.app().scene_id(), "localization-second");
+        assert_eq!(localization_shown(&runtime), french);
+    }
 }

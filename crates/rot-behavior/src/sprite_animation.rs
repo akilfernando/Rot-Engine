@@ -185,7 +185,13 @@ impl SpriteRuntime {
                 };
                 let sprite = match previous.remove(&component.id) {
                     Some(mut kept) if kept.authored.animation == authored.animation => {
-                        kept.frame = kept.frame.min(authored.cells() - 1);
+                        // With no animation, a new Frame (a Play Values
+                        // edit) is the cell drawn; otherwise the live cell
+                        // stays.
+                        let edited =
+                            authored.animation.is_none() && kept.authored.frame != authored.frame;
+                        let frame = if edited { authored.frame } else { kept.frame };
+                        kept.frame = frame.min(authored.cells() - 1);
                         kept.authored = authored.clone();
                         kept
                     }
@@ -542,5 +548,50 @@ return {
         assert_eq!((once.frame, once.playing), (3, false));
         once.play();
         assert_eq!((once.frame, once.playing), (1, true), "Play starts over");
+    }
+
+    /// P5B-129: Play Values sends a sprite's new Frame as a live patch. A
+    /// sprite with no animation then draws the new cell: the runtime's own
+    /// table when it publishes one, else the draw plan's material.
+    #[test]
+    fn a_live_frame_edit_changes_the_cell_a_sprite_without_animation_draws() {
+        let drawn = |runtime: &Runtime| {
+            shown(runtime).unwrap_or_else(|| {
+                let material = &runtime.draw_frame().scene().materials["sprite.hero-sprite"];
+                [
+                    material.uv_tiling[0],
+                    material.uv_tiling[1],
+                    material.uv_offset[0],
+                    material.uv_offset[1],
+                ]
+            })
+        };
+        let uv = |frame| sheet(None).uv_transform(frame);
+        let scene = scene(sheet(None), Vec::new());
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(drawn(&runtime), uv(0));
+        for frame in [5, 2] {
+            let patch = crate::LiveComponentPatch {
+                components: vec![(
+                    "hero".into(),
+                    ComponentInstance {
+                        id: "hero-sprite".into(),
+                        enabled: true,
+                        kind: Component::SpriteRenderer(SpriteRenderer {
+                            frame,
+                            ..sheet(None)
+                        }),
+                    },
+                )],
+                ..Default::default()
+            };
+            engine.apply_live_patch(&mut runtime, &patch).unwrap();
+            engine.step(&mut runtime).unwrap();
+            assert_eq!(drawn(&runtime), uv(frame), "Frame {frame} after a tick");
+            let world = runtime.component_world.as_ref().unwrap();
+            assert_eq!(world.sprites.states().unwrap()["hero-sprite"].frame, frame);
+        }
     }
 }

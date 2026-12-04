@@ -785,7 +785,7 @@ mod gpu_probe {
         NavigationOptions, ViewKey,
     };
     use eframe::egui;
-    use rot_scene::component_scene::{TransformCameraPose, TransformProjection};
+    use rot_scene::component_scene::{CameraClip, TransformCameraPose, TransformProjection};
     use rot_scene::{
         AutoExposureSettings, DepthOfFieldSettings, DisplayProfile, PostProcess, Scene,
         SceneDrawFrame,
@@ -893,5 +893,80 @@ mod gpu_probe {
             .filter(|(a, b)| **a != *b)
             .count();
         assert!(changed > 100, "the Game view keeps both: {changed} bytes");
+    }
+
+    /// P5B-129: a Game view through an orthographic camera draws with depth
+    /// of field and auto exposure: each frame is painted fresh, with no
+    /// renderer error, and the lens effects change the image.
+    #[test]
+    #[ignore = "requires a Vulkan adapter for viewport readback"]
+    fn orthographic_game_view_lens_effects_gpu_probe() {
+        let harness = Harness::new([128, 96], 1);
+        let render = |lens: bool| {
+            let mut scene = Scene::demo();
+            scene.display = DisplayProfile::surface_hdr();
+            scene.post_process = Some(PostProcess {
+                depth_of_field: DepthOfFieldSettings {
+                    enabled: lens,
+                    focus_distance: 0.5,
+                    focus_range: 0.1,
+                    blur: 1.0,
+                },
+                auto_exposure: AutoExposureSettings {
+                    enabled: lens,
+                    min_stops: -4.0,
+                    max_stops: 4.0,
+                    speed: 2.0,
+                },
+                ..Default::default()
+            });
+            let frame = SceneDrawFrame::new(scene, None);
+            let mut receipt = FrameReceipt::default();
+            let pixels = harness.composite(true, |ui| {
+                egui::CentralPanel::no_frame().show(ui, |ui| {
+                    let mut navigation = NavigationOptions {
+                        view_key: ViewKey::Game,
+                        show_controls: false,
+                        show_editor_grid: false,
+                        lens_effects: true,
+                        player_view: true,
+                        ..Default::default()
+                    };
+                    let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(128., 96.));
+                    let mut view = ui.new_child(egui::UiBuilder::new().max_rect(bounds));
+                    view.set_clip_rect(bounds);
+                    let mut surface =
+                        allocate_viewport(&mut view, frame.scene(), &[], &mut navigation);
+                    surface.set_transform_camera(Some(TransformCameraPose {
+                        eye: [0., 0.5, 6.],
+                        forward: [0., 0., -1.],
+                        up: [0., 1., 0.],
+                        projection: TransformProjection::Orthographic { vertical_size: 4. },
+                        aspect_ratio: None,
+                        clip: Some(CameraClip {
+                            near: 0.1,
+                            far: Some(100.),
+                        }),
+                    }));
+                    receipt = render_viewport_draw_frame(
+                        &mut view,
+                        &frame,
+                        &[],
+                        &BTreeMap::new(),
+                        &BTreeMap::new(),
+                        &mut navigation,
+                        surface,
+                    )
+                    .receipt;
+                });
+            });
+            assert!(receipt.is_fresh_painted(), "lens {lens}: {receipt:?}");
+            pixels
+        };
+        let off = render(false);
+        let on = render(true);
+        assert!(off.iter().any(|&v| v > 0), "the orthographic view drew");
+        let changed = off.iter().zip(&on).filter(|(a, b)| a != b).count();
+        assert!(changed > 100, "the lens effects apply: {changed} bytes");
     }
 }

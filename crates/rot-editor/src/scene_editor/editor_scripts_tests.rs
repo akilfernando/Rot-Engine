@@ -912,3 +912,232 @@ fn inspector_buttons_are_disabled_in_play() {
     assert!(editor.editor_scripts.queued.is_none());
     assert_eq!(scene_bytes(&editor), before);
 }
+
+const RIVERSIDE: &str = "prefab-18ea72b6abf728b3";
+const RIVERSIDE_SOURCE: &str = "Assets/Riverside.prefab";
+const RIVERSIDE_BYTES: &[u8] =
+    include_bytes!("../../../../examples/rot-yard/Assets/Riverside.prefab");
+
+/// A project under `target/tmp` holding the Riverside prefab and `scripts`
+/// in `Editor/`, with the demo scene open.
+fn prefab_project(scripts: &[(&str, &str)]) -> (tempfile::TempDir, ComponentWorkspace) {
+    let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&temporary).unwrap();
+    let folder = tempfile::Builder::new()
+        .prefix("script-prefab-")
+        .tempdir_in(temporary.canonicalize().unwrap())
+        .unwrap();
+    let root = folder.path().join("Project");
+    std::fs::create_dir_all(root.join("Editor")).unwrap();
+    for (file, text) in scripts {
+        std::fs::write(root.join("Editor").join(file), text).unwrap();
+    }
+    rot_assets::publish_project_prefab(
+        &root,
+        RIVERSIDE_SOURCE,
+        RIVERSIDE,
+        None,
+        Some(RIVERSIDE_BYTES),
+    )
+    .unwrap();
+    let path = root.join("Scene.scene.json");
+    ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap())
+        .unwrap()
+        .save_new(&path)
+        .unwrap();
+    let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+    editor.prefab_files.insert(
+        RIVERSIDE.into(),
+        rot_assets::PrefabFile::from_bytes(
+            RIVERSIDE.into(),
+            RIVERSIDE_SOURCE.into(),
+            RIVERSIDE_BYTES.into(),
+        ),
+    );
+    (folder, editor)
+}
+
+/// P5B-129: a prefab source refresh that arrives while a run holds Redo
+/// starts history over, so the run's rollback brings back no Redo from
+/// before it. The run's own step after the refresh is undone and the scene
+/// is the refreshed one, as if the run never happened.
+#[test]
+#[cfg(any(target_os = "linux", windows))]
+fn a_prefab_refresh_inside_a_rolled_back_run_leaves_no_trace() {
+    let (folder, mut editor) = prefab_project(&[]);
+    let root = folder.path().join("Project");
+    // A linked cottage, saved, then opened again with no history.
+    editor
+        .place_prefab(RIVERSIDE, None, rot_scene::Transform::default(), None)
+        .unwrap();
+    assert!(editor.save());
+    let path = editor.path.clone();
+    let prefab = editor.prefab_files[RIVERSIDE].clone();
+    let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+    editor.prefab_files.insert(RIVERSIDE.into(), prefab);
+    // A creator's edit, undone: Redo is pending as the run starts.
+    human_rename(&mut editor, "Hand Edited");
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.history_position(), (0, 1));
+    let selection = (editor.selection.clone(), editor.selection_anchor.clone());
+    let (start, _) = editor.session.history_position();
+    editor.session.hold_redo();
+
+    // The prefab file changes and the editor refreshes the cottage.
+    let mut changed: serde_json::Value = serde_json::from_slice(RIVERSIDE_BYTES).unwrap();
+    let objects = changed["scene"]["objects"].as_array_mut().unwrap();
+    let chimney = objects.iter_mut().find(|o| o["id"] == "chimney").unwrap();
+    chimney["transform"]["scale"][1] = serde_json::json!(1.5);
+    let changed = serde_json::to_vec_pretty(&changed).unwrap();
+    rot_assets::publish_project_prefab(
+        &root,
+        RIVERSIDE_SOURCE,
+        RIVERSIDE,
+        Some(RIVERSIDE_BYTES),
+        Some(&changed),
+    )
+    .unwrap();
+    editor.prefab_files.insert(
+        RIVERSIDE.into(),
+        rot_assets::PrefabFile::from_bytes(
+            RIVERSIDE.into(),
+            RIVERSIDE_SOURCE.into(),
+            changed.into(),
+        ),
+    );
+    editor.prefab_refresh_pending = true;
+    editor.reconcile_prefabs();
+    assert!(editor
+        .session
+        .scene()
+        .objects
+        .iter()
+        .any(|object| object.transform.scale == [0.35, 1.5, 0.37]));
+    let refreshed = scene_bytes(&editor);
+    assert_eq!(editor.session.history_position(), (0, 0));
+
+    // The run edits once more, then fails.
+    let mut object = editor.session.scene().objects[0].clone();
+    object.name = "Run".into();
+    editor
+        .session
+        .put_object(editor.session.revision(), object)
+        .unwrap();
+    editor.finish_editor_script(
+        start,
+        "Refresh",
+        selection,
+        Err("stopped on purpose".into()),
+    );
+
+    assert_eq!(scene_bytes(&editor), refreshed, "only the refresh remains");
+    assert_eq!(
+        editor.session.history_position(),
+        (0, 0),
+        "no Redo from before the new source comes back"
+    );
+    let errors = errors(&editor);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].starts_with("Refresh stopped and changed nothing."));
+    editor.command(Action::Redo);
+    assert_eq!(scene_bytes(&editor), refreshed);
+}
+
+/// P5B-129: when the rollback's own Undo fails (a file the run wrote was
+/// changed on disk), the Console says the changes stay, not that nothing
+/// changed, and the scene, history and Redo stay consistent with what is
+/// applied.
+#[test]
+#[cfg(unix)]
+fn a_rollback_whose_undo_fails_reports_it_and_keeps_history_consistent() {
+    use serde_json::json;
+    let (folder, mut editor) = project(&[]);
+    human_rename(&mut editor, "Hand Edited");
+    editor.command(Action::Undo);
+    let selection = (editor.selection.clone(), editor.selection_anchor.clone());
+    let (start, _) = editor.session.history_position();
+    editor.session.hold_redo();
+    let mut object = editor.session.scene().objects[0].clone();
+    object.name = "Changed".into();
+    editor
+        .session
+        .put_object(editor.session.revision(), object)
+        .unwrap();
+    let observed = editor.ai_command("session", "scene_inspect", &json!({}))["result"].clone();
+    let reply = editor.ai_command(
+        "session",
+        "project_player_edit",
+        &json!({
+            "expected_session_token": "session",
+            "expected_revision": observed["revision"],
+            "expected_player_fingerprint": observed["project_player"]["fingerprint"],
+            "profile": {"title": "Mixed"},
+        }),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let applied = scene_bytes(&editor);
+    let label = editor.session.history_label(true).map(str::to_owned);
+    // Someone edits the project file the run wrote.
+    let settings = folder.path().join(".rot-project.json");
+    let text = std::fs::read_to_string(&settings).unwrap();
+    assert!(text.contains("\"Mixed\""), "{text}");
+    std::fs::write(&settings, text.replace("\"Mixed\"", "\"Elsewhere\"")).unwrap();
+
+    editor.finish_editor_script(start, "Mixed", selection, Err("stopped on purpose".into()));
+
+    let errors = errors(&editor);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        !errors[0].contains("changed nothing"),
+        "the Console says nothing changed, but the run's changes stay: {}",
+        errors[0]
+    );
+    assert!(errors[0].contains("could not be undone"), "{}", errors[0]);
+    assert!(errors[0].contains("stopped on purpose"), "{}", errors[0]);
+    assert_eq!(scene_bytes(&editor), applied, "what is applied stays");
+    assert_eq!(
+        editor.session.history_position(),
+        (start + 2, start + 2),
+        "both steps stay in Undo; the held Redo no longer fits and is gone"
+    );
+    assert_eq!(editor.session.history_label(true), label.as_deref());
+    // Once the file is put back, the creator can undo both steps.
+    std::fs::write(&settings, text).unwrap();
+    editor.command(Action::Undo);
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.history_position(), (start, start + 2));
+}
+
+/// P5B-129: a failed run in Prefab Mode is rolled back in the prefab, keeps
+/// the Redo the prefab had, and leaves the scene behind it and the prefab
+/// file alone.
+#[test]
+#[cfg(any(target_os = "linux", windows))]
+fn a_failed_run_in_prefab_mode_is_rolled_back_in_the_prefab() {
+    let (folder, mut editor) = prefab_project(&[("two_then_fail.lua", TWO_THEN_FAIL)]);
+    let source = folder.path().join("Project").join(RIVERSIDE_SOURCE);
+    let host = scene_bytes(&editor);
+    editor.open_prefab_stage(RIVERSIDE).unwrap();
+    let edited = human_rename(&mut editor, "Hand Edited");
+    editor.command(Action::Undo);
+    let first = editor.session.scene().objects[0].id.clone();
+    editor.select(Some(first));
+    let before = scene_bytes(&editor);
+    let selection = editor.selection.clone();
+    assert_eq!(editor.session.history_position(), (0, 1));
+
+    choose(&mut editor, "Two Then Fail");
+
+    assert_eq!(scene_bytes(&editor), before, "the prefab is as it was");
+    assert_eq!(editor.selection, selection);
+    let errors = errors(&editor);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].starts_with("Two Then Fail stopped and changed nothing."));
+    assert_eq!(editor.session.history_position(), (0, 1));
+    editor.command(Action::Redo);
+    assert_eq!(scene_bytes(&editor), edited, "the prefab's Redo survives");
+    assert_eq!(std::fs::read(&source).unwrap(), RIVERSIDE_BYTES);
+    editor.command(Action::Undo);
+    editor.leave_prefab_stage().unwrap();
+    assert_eq!(scene_bytes(&editor), host, "the scene is untouched");
+}
