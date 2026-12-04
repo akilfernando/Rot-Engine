@@ -4730,6 +4730,7 @@ impl ComponentWorkspace {
         self.runtime.input_escape(&ctx);
         self.warn_missing_sky_panorama();
         self.run_queued_editor_script();
+        self.reload_saved_editor_scripts(&ctx);
         crate::focus::track_focus(&ctx);
         if self
             .project_switch

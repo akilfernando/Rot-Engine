@@ -3212,6 +3212,9 @@ editor_text! {
     ScriptPrefabAction => "scripts use scene_prefab with action \"save\" or \"apply\"",
     ScriptPrefabOverwrite => "apply changes {source} for every scene; pass overwrite = true",
     ScriptPrefabOverwriteValue => "overwrite is true or false",
+    EditorScriptKeptPrevious => "{file} was not loaded; its last loaded version stays. {error}",
+    ReloadEditorScriptsOnSave => "Reload Editor Scripts When Saved",
+    ReloadEditorScriptsOnSaveHint => "Read a script in Editor/ again when it is saved outside Rot.",
     ScriptPrefabPath => "{path} must be a .prefab file in Assets, such as \"Assets/Crate.prefab\"",
 }
 

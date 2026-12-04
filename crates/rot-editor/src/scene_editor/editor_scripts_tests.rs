@@ -790,19 +790,19 @@ fn door_project() -> (tempfile::TempDir, ComponentWorkspace, String) {
     (folder, editor, door)
 }
 
-struct TallWorkspace {
+pub(super) struct TallWorkspace {
     ctx: egui::Context,
     time: f64,
 }
 
 impl TallWorkspace {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let ctx = egui::Context::default();
         crate::editor_theme::configure(&ctx);
         Self { ctx, time: 0.0 }
     }
 
-    fn frame(&mut self, editor: &mut ComponentWorkspace, events: Vec<egui::Event>) {
+    pub(super) fn frame(&mut self, editor: &mut ComponentWorkspace, events: Vec<egui::Event>) {
         self.time += 1.0 / 60.0;
         self.ctx
             .run_ui(

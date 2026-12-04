@@ -31,6 +31,8 @@ mod dialog;
 mod files;
 #[path = "editor_script_panel.rs"]
 mod panel;
+#[path = "editor_script_reload.rs"]
+mod reload;
 #[path = "editor_script_shortcuts.rs"]
 mod shortcuts;
 
@@ -47,6 +49,9 @@ struct Entry {
     length: u64,
     text: String,
     declaration: Result<EditorScriptDeclaration, String>,
+    /// The text on disk that did not load. `text` and `declaration` are
+    /// the last version that did, which keeps working until the file loads.
+    broken: Option<String>,
 }
 
 /// A chosen command, run at the start of the next frame.
@@ -70,13 +75,17 @@ pub(in crate::scene_editor) struct EditorScripts {
     queued: Option<Run>,
     panel: panel::Panel,
     shortcuts: shortcuts::Shortcuts,
+    /// Reload on save: what the Assets watcher saw change in `Editor/`.
+    save_reload: reload::SaveReload,
 }
 
 impl EditorScripts {
     /// Reread `<project>/Editor/`. Unchanged files keep their evaluated name;
-    /// new or changed ones are evaluated again. Returns Console messages for
+    /// new or changed ones are evaluated again; `force` evaluates every
+    /// file again. A file that no longer loads keeps its last version that
+    /// did, and its error is reported once. Returns Console messages for
     /// files that could not be listed.
-    fn scan(&mut self, project: &Path) -> Vec<String> {
+    fn scan(&mut self, project: &Path, force: bool) -> Vec<String> {
         let mut messages = Vec::new();
         let folder = project.join(FOLDER);
         let mut files: Vec<_> = match std::fs::read_dir(&folder) {
@@ -112,9 +121,14 @@ impl EditorScripts {
                     length,
                     text: String::new(),
                     declaration: Err(message),
+                    broken: None,
                 });
                 continue;
             }
+            // The last version of this file that loaded, if any.
+            let working = previous
+                .iter()
+                .position(|entry| entry.file == file && entry.declaration.is_ok());
             let text = match std::fs::read_to_string(folder.join(&file)) {
                 Ok(text) => text,
                 Err(error) => {
@@ -122,18 +136,30 @@ impl EditorScripts {
                         named(Text::EditorScriptNotLoaded.plain())
                             .replace("{error}", &error.to_string()),
                     );
+                    // Half-written text that is not UTF-8 yet: keep using
+                    // the last version that loaded.
+                    if let Some(index) = working {
+                        self.entries.push(previous.swap_remove(index));
+                    }
                     continue;
                 }
             };
             let known = previous.iter().position(|entry| {
-                entry.file == file && entry.length == length && entry.text == text
+                entry.file == file
+                    && match &entry.broken {
+                        Some(broken) => *broken == text,
+                        None => entry.length == length && entry.text == text,
+                    }
             });
-            let entry = match known {
+            let entry = match known.filter(|_| !force) {
                 Some(index) => previous.swap_remove(index),
                 None => {
                     let declaration =
                         rot_behavior::inspect_editor_script(&format!("{FOLDER}/{file}"), &text);
                     match &declaration {
+                        Err(error) if working.is_some() => messages.push(
+                            named(Text::EditorScriptKeptPrevious.plain()).replace("{error}", error),
+                        ),
                         Err(error) => messages.push(
                             named(Text::EditorScriptNotLoaded.plain()).replace("{error}", error),
                         ),
@@ -144,11 +170,19 @@ impl EditorScripts {
                             }))
                         }
                     }
-                    Entry {
-                        file,
-                        length,
-                        text,
-                        declaration,
+                    match (declaration, working) {
+                        (Err(_), Some(index)) => {
+                            let mut kept = previous.swap_remove(index);
+                            kept.broken = Some(text);
+                            kept
+                        }
+                        (declaration, _) => Entry {
+                            file,
+                            length,
+                            text,
+                            declaration,
+                            broken: None,
+                        },
                     }
                 }
             };
@@ -210,7 +244,14 @@ impl EditorScripts {
 impl ComponentWorkspace {
     /// Read the project's editor scripts, as the project opens.
     pub(super) fn load_editor_scripts(&mut self) {
-        let messages = self.editor_scripts.scan(project_directory(&self.path));
+        self.scan_editor_scripts(false);
+    }
+
+    /// Read `Editor/` again; `force` evaluates every file again.
+    fn scan_editor_scripts(&mut self, force: bool) {
+        let messages = self
+            .editor_scripts
+            .scan(project_directory(&self.path), force);
         self.editor_scripts.forget_missing_panels();
         for message in messages {
             self.console
@@ -220,9 +261,8 @@ impl ComponentWorkspace {
 
     /// Tools → Reload Editor Scripts: evaluate every file again.
     pub(super) fn reload_editor_scripts(&mut self) {
-        self.editor_scripts.entries.clear();
         self.editor_scripts.shortcuts.forget_warnings();
-        self.load_editor_scripts();
+        self.scan_editor_scripts(true);
         let count = self.editor_scripts.listed().count();
         self.console.push(
             Level::Info,
@@ -354,6 +394,7 @@ impl ComponentWorkspace {
             return;
         };
         let (text, name) = (entry.text.clone(), declaration.name.clone());
+        let broken = entry.broken.clone();
         if !self.editor_scripts_runnable() {
             let reason = self
                 .editor_script_block()
@@ -365,8 +406,10 @@ impl ComponentWorkspace {
             }
             return;
         }
-        // Run exactly the text whose declaration was shown.
-        if read_script(project_directory(&self.path), &run.file).as_deref() != Some(text.as_str()) {
+        // Run exactly the text whose declaration was shown. While the file
+        // on disk does not load, that is the last version that did.
+        let disk = read_script(project_directory(&self.path), &run.file);
+        if disk.as_deref() != Some(text.as_str()) && (broken.is_none() || disk != broken) {
             let message = Text::EditorScriptChanged.plain().replace("{name}", &name);
             if run.panel {
                 self.editor_scripts.panel.failed(&run.file, message.clone());

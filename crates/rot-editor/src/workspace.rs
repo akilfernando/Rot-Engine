@@ -705,6 +705,8 @@ pub(super) struct Preferences {
     pub show_version_control: bool,
     /// The Scene view's 2D toggle: held flat, looking along Z.
     pub scene_2d: bool,
+    /// Read an editor script again when it is saved outside Rot.
+    pub reload_editor_scripts_on_save: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -772,6 +774,7 @@ impl Default for Preferences {
             show_scene_icons: true,
             show_version_control: true,
             scene_2d: false,
+            reload_editor_scripts_on_save: true,
             scale: 1.0,
             movement_speed: 4.0,
             recent: Vec::new(),
@@ -917,7 +920,7 @@ impl Preferences {
         self.json()
     }
     fn json(&self) -> Value {
-        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_aspect,"maximize_on_play":self.maximize_on_play,"show_scene_icons":self.show_scene_icons,"show_version_control":self.show_version_control,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
+        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_aspect,"maximize_on_play":self.maximize_on_play,"show_scene_icons":self.show_scene_icons,"show_version_control":self.show_version_control,"reload_editor_scripts_on_save":self.reload_editor_scripts_on_save,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
     }
     pub(super) fn parse(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_WORKSPACE_BYTES {
@@ -967,14 +970,16 @@ impl Preferences {
             "show_scene_icons",
             "scene_2d",
             "show_version_control",
+            "reload_editor_scripts_on_save",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
         // style, animate_rot_logo, Scene and Game view preferences and
-        // show_version_control are optional later fields. themed_wording
+        // show_version_control and reload_editor_scripts_on_save are
+        // optional later fields. themed_wording
         // is accepted and ignored: files saved before wording became the
         // same in every style still carry it.
-        if !(keys.len() - 13..=keys.len()).contains(&map.len())
+        if !(keys.len() - 14..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1235,6 +1240,14 @@ impl Preferences {
                     .as_bool()
                     .ok_or("Invalid Show Version Control Status preference.")
             })?,
+            reload_editor_scripts_on_save: v.get("reload_editor_scripts_on_save").map_or(
+                Ok(true),
+                |value| {
+                    value
+                        .as_bool()
+                        .ok_or("Invalid Reload Editor Scripts When Saved preference.")
+                },
+            )?,
             scale: number("ui_scale", 0.75, 2.0)?,
             movement_speed: number("movement_speed", 0.05, 1000.0)?,
             recent,
@@ -2020,6 +2033,7 @@ impl Workspace {
             SettingsPage::General => {
                 self.prefs.scale = defaults.scale;
                 self.prefs.switch_to_game_on_play = defaults.switch_to_game_on_play;
+                self.prefs.reload_editor_scripts_on_save = defaults.reload_editor_scripts_on_save;
             }
             SettingsPage::Appearance => {
                 self.prefs.style = defaults.style;
@@ -2052,6 +2066,11 @@ impl Workspace {
             Text::ShowVersionControl.plain(),
         )
         .on_hover_text(Text::ShowVersionControlHint.plain());
+        ui.checkbox(
+            &mut self.prefs.reload_editor_scripts_on_save,
+            Text::ReloadEditorScriptsOnSave.plain(),
+        )
+        .on_hover_text(Text::ReloadEditorScriptsOnSaveHint.plain());
     }
     fn appearance_page(&mut self, ui: &mut egui::Ui) {
         crate::ui_kit::property_row(ui, Text::Style.plain(), |ui| {
