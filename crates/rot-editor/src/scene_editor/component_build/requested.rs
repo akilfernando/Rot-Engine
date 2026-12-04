@@ -437,9 +437,10 @@ mod tests {
                 }],
                 ..Default::default()
             };
-            let _ = ctx.run_ui(input, |root| {
+            let mut output = ctx.run_ui(input, |root| {
                 ui.show(root.ctx(), &session, None, false, false)
             });
+            output.textures_delta.clear();
             assert_eq!(ui.requested_build_status(33).unwrap()["state"], "reviewing");
             assert!(ui.worker.is_none());
         }
