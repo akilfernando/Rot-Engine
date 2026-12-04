@@ -1,0 +1,27 @@
+# Find the right view of a Rot project
+
+Choose the view that answers the creator's question. These are independent
+entry points for a connected agent working on a component project.
+
+| What do you need to know? | Where to look |
+| --- | --- |
+| “Which gate do I have selected?” | The first page of `scene_inspect` identifies the active document, selection and object IDs. It also accepts a name or ID search. Use `scene_components_inspect` for the selected object's authored fields. |
+| “Where else in this scene does this texture or script appear?” | `asset_inspect` shows the asset catalog and import issues. Its `usage_asset_id` query finds uses of a texture in materials or attachments of a registered Lua script. Follow the returned page offsets for more matches. |
+| “Did the dodge actually move the player?” | `behavior_runtime_inspect` reports the run, committed tick, transforms and operation receipts. `behavior_runtime_state` can read captured fields from an individual script binding. For a script stopped at a breakpoint, `script_debugger_inspect` can show the stack and locals. |
+| “Does the silhouette read from the player's camera?” | Ask `viewport_screenshot` for the Game view. The Scene view can help with placement. Pick a view that reveals the detail the creator cares about. |
+| “What made it to disk or into the build?” | `scene_persistence_inspect` shows the open scene's save association, blockers and last save receipt. `creation_export_inspect` reads build status and destination. Asset imports have their own persistence. |
+
+When preparing a scene edit, pass the session and revision from your read
+as edit guards. Include any asset or source guards the operation requires.
+If the creator edits in the meantime, a stale result lets you reread the
+affected object or asset, preserve the creator's change and apply the
+remaining intent if it still makes sense. For example, after the creator
+moves a gate, you can tune its Script property while keeping its new
+position. If both of you changed the same value and the desired result
+is unclear, ask which value to keep. After an uncertain save or Play
+operation, inspect its receipt before deciding whether to retry.
+
+The client's tools list contains the common operations. For additional
+ones, use `rot_tools` with `{"action":"list"}`, then `describe` for a
+schema or `call` to use the operation. Availability depends on the open
+document and project access. A discovery topic itself reads no project data.

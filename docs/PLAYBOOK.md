@@ -144,6 +144,12 @@ Rules that keep the second workflow good:
   Reuse the ordinary editor path, its Undo semantics and its existing
   approval scope. Run the manual path with the agent disconnected. Record
   any step that still requires file access, a terminal or a human handoff.
+- For shared authoring, interleave the two developers on the same object.
+  Let the creator change it after the agent reads it. Show that a stale
+  edit preserves the creator's work, the agent can reread and continue,
+  and the creator can adjust the result with ordinary editor tools.
+  Give each side the evidence needed for the next edit. Keep hints optional
+  and distinguish a suggested technique from a validation requirement.
 - Test the AI route with a real client once per package that adds authoring
   surface. Use a throwaway project with a project-level MCP config. Do not
   edit the user's own AI app configuration without asking.
@@ -217,9 +223,11 @@ down at that stage. In **Done when**, pick evidence that fits the job. A
 first-session feature might end when the creator plays a mechanic of their
 own. A reusable asset should carry an edit into a second scene. A gameplay
 repair should pass the same inputs and expectations that exposed the bug.
-For an authoring feature, describe how someone works by hand and what they
-can hand to an agent in the same project.
-[Product positioning](DIRECTION.md#product-positioning)
+For authoring, describe the manual path. Where work is shared, name the
+state the next developer needs, where they can read it and one handoff
+to try. If the package removes a repeated wait
+or manual step, compare the same edit before and after.
+[Shared editing and agent visibility](DIRECTION.md#shared-editing-and-agent-visibility)
 
 - **Who writes them.** After the previous phase is reviewed, Fable in Claude
   Code or the Sol Extra High lead in Codex writes briefs from the code. In

@@ -42,6 +42,11 @@ history after a new change.
 The open scene keeps its recent activity while you save or disconnect.
 It clears when you open another scene or close the editor.
 
+When an app takes over mid-edit, it can ask Rot for `topic:editor_context`
+through `rot_tools`. The topic maps questions about the current selection,
+Play, assets and saves to the tools that can answer them.
+[Find the right view of a Rot project](agent-context.md)
+
 ## Try and undo a change
 
 1. Ask the app to inspect the scene and add an object named **Guide Cube**.
