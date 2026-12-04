@@ -23,6 +23,14 @@ and textures as core scope with LOD and ray tracing later
 
 The user's December 2 [rendering direction](RENDERING.md) gives the renderer its product criteria. Unity and Unreal are workflow and capability references. A Rot game keeps its creator's visual identity. Near-term work protects authored looks across quality settings and establishes an SDR display reference. Comparative display-transform research and HDR qualification proceed alongside the breadth-first queue.
 
+When planning each breadth-first pass, choose between equally ready gaps
+using the creator's task. Prefer the one that helps a creator
+finish a real change in their own game and see that it worked. A native
+build that can reproduce a bug, a faster Lua edit-to-Play cycle, or defaults
+that preserve a scene's look on modest hardware each serve that goal.
+Use the existing phase order, scorecard and budgets to bound the choice.
+[Product positioning](DIRECTION.md#product-positioning)
+
 ## 1. What parity means
 
 Parity is not a feature count. It is this test, applied area by area:

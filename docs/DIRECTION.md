@@ -1,6 +1,6 @@
 # Product direction
 
-Updated 2026-11-09. Working direction adopted under authorization to define the product and start development; see [decision 0001](decisions/0001-product-foundation.md). Specific scope defaults were selected by the agent and remain revisable.
+Updated 2026-12-04. The [founding decision](decisions/0001-product-foundation.md) authorized development. Dated entries distinguish user direction from agent proposals.
 
 ## Product identity — 2026-11-17
 
@@ -13,6 +13,81 @@ Dated evidence, decisions, plans, research, spikes, history and earlier status e
 An open Rust/Vulkan engine for interactive simulation and visualization, where developers can understand what happened, change it confidently, and reproduce the result through code, visual tools, or an AI assistant. Games are the first proving ground, not the limit of the product.
 
 User experience is the primary product pillar. Performance, reliability and openness support that experience. AI automation is an interface to the same coherent engine, not a separate required workflow.
+
+## Product positioning
+
+On 2026-12-04 the user asked for a clearer reason to choose Rot as competition
+grows. The agent's proposal is to **make Rot the open engine where a small
+team can change an existing game, see exactly what the change did, and ship
+the version they tested.** Start with solo developers and small indie teams
+who already use coding agents. They have a reason to try Rot when checking
+and repairing an agent's work costs them more time than making the edit.
+That is an audience hypothesis to test with creators.
+
+Spark's first closed beta already combines a browser editor, agent-assisted
+playtesting, custom tools, restore points and publishing. The full Unity
+Editor also supports external agents, MCP and runtime access in development
+builds. These are documented capabilities as of December 4. Rot's case
+has to hold even as those products improve. [Spark release notes](https://docs.unity.com/en-us/unity-spark/release-notes) · [Unity CLI announcement](https://discussions.unity.com/t/announcing-the-unity-cli-a-new-way-to-connect-your-tools-and-agents/1731104)
+
+### Where to invest
+
+- **Help creators trust the next edit.** Give the editor and the agent the
+  same state to inspect. An agent should be able to discover a component
+  and its operations through the catalog, make an edit, and read back what
+  happened. Show the creator who changed what, support Undo, and leave the
+  scene intact if an operation fails. For gameplay, replay named inputs and
+  show the expected and observed result. Use the profiler or a matched
+  capture for speed or appearance. The creator judges how the game feels.
+- **Make the first playable version worth keeping.** Start from a good-looking
+  scene and familiar editor controls. A creator should be able to tune a
+  mechanic in the Inspector, open its Lua source, and extend the Rust engine
+  as their needs grow, all in the same local project. Preserve authored looks
+  across fidelity settings. Measure the wait from edit to Play, reload or
+  export where it affects the job. [Rendering direction](RENDERING.md) · [Performance budgets](PARITY-PLAN.md#5-performance-budgets)
+- **Let the creator keep working on their terms.** Design for offline manual
+  authoring, readable version-controlled files, optional external or local
+  agents, and native builds the creator can distribute independently. Defer
+  browser creation, a marketplace, hosted generation and an embedded chat
+  interface until a demonstrated creator problem warrants the investment.
+
+### First proof
+
+Use the sliding gate in Rot Yard. From the checkout, run
+`rot-editor --test examples/rot-yard --scene lift.scene.json --json`. The
+saved check requires the panel to reach local X = 3 at tick 120.
+In a disposable copy, have an agent move Gate Beacon
+to X = 2 and save. The check should flag the changed scene. Explicitly
+recapture its identity, keeping the input and expectations, and the check
+should now report the short travel. A creator should be able to find the
+attributed edit, Undo it, save, recapture the restored identity and recover
+the original pass. [Rot Yard](../examples/rot-yard/README.md) · [Play Checks](guide/play-and-build.md#run-every-play-check)
+
+The next product gap is to run the same inputs and assertions after moving
+a native development build away from the project. The player should use its
+packaged content, identify a stale check and report the measured position
+when a gate falls short. Today the headless editor runs saved component
+checks. The player's packaged check path loads a legacy scene session.
+[Editor runner](../crates/rot-editor/src/cli_test.rs) · [Player](../crates/rot-player/src/main.rs)
+
+### How to tell if the bet is working
+
+Start with one repair Rot can demonstrate end to end. Give developers an
+editable sample and a runnable build they can try before committing to a
+port. Ask them to bring a comparable recent bug. Watch
+where they need help, how they judge the result, and whether they come back
+to try a change of their own. If setup or review takes most of the session,
+fix that friction first. If developers can finish the repair but prefer
+their current workflow, find out why before investing in more agent tools.
+
+For a comparison, run the same repair on pinned versions of Rot, full Unity
+with an agent, and Godot with a comparable integration. Give each equivalent
+starting projects, assets, instructions and pass/fail conditions. Match the
+model, reasoning effort, hardware and cache state. Record setup separately,
+time to a correct playable build, interventions, retries and regressions
+across repeated attempts, including failures. Publish the method and results
+with any performance claim. Market demand and a comparative advantage still
+need evidence.
 
 ## Planning authority — 2026-12-03
 
