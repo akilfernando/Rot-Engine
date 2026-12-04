@@ -5260,7 +5260,12 @@ impl ComponentWorkspace {
                 ));
         rot_app::rot_set_clipboard_key_routing(&ctx, route_clipboard_keys);
         #[cfg(any(unix, windows))]
-        self.finish_capture_frame(&ctx, viewport);
+        {
+            self.finish_capture_frame(&ctx, viewport);
+            if draw_viewport {
+                self.finish_offscreen_game_capture(ui);
+            }
+        }
         #[cfg(not(any(unix, windows)))]
         let _ = viewport;
         None

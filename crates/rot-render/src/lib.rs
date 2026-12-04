@@ -527,7 +527,10 @@ fn maintain_render_work(
                 .shared
                 .release_assets(&render.device, &render.queue, ctx);
         }
-        unfinished || resources.assets.pending() || resources.retired.iter().any(Option::is_some)
+        unfinished
+            || resources.assets.pending()
+            || resources.retired.iter().any(Option::is_some)
+            || resources.game_capture_mapping()
     };
     if !unfinished {
         return Ok(false);
@@ -554,7 +557,7 @@ fn maintain_render_work(
             .release_assets(&render.device, &render.queue, ctx);
         pending = resources.assets.pending();
     }
-    pending |= resources.reap_retired();
+    pending |= resources.reap_retired() || resources.game_capture_mapping();
     resources.asset_metrics();
     if pending {
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -1779,6 +1782,7 @@ struct FrameEvidence {
     view_key: ViewKey,
     scene_callback_queued: bool,
     state: std::sync::atomic::AtomicU8,
+    pending_surface_shader: std::sync::atomic::AtomicBool,
     configuration: std::sync::atomic::AtomicU64,
     generation: std::sync::atomic::AtomicU64,
     view_content_epoch: u64,
@@ -1817,11 +1821,18 @@ impl FrameReceipt {
         self.0.scene_callback_queued
     }
 
+    fn is_fresh_encoded(&self) -> bool {
+        self.0.state.load(std::sync::atomic::Ordering::Acquire) == 1
+    }
+
     pub fn is_fresh_painted(&self) -> bool {
         self.0.state.load(std::sync::atomic::Ordering::Acquire) == 3
     }
     fn reset(&self) {
         self.0.state.store(0, std::sync::atomic::Ordering::Release);
+        self.0
+            .pending_surface_shader
+            .store(false, std::sync::atomic::Ordering::Release);
     }
     fn encoded(&self, generation: u64, configuration: u64) {
         self.0
@@ -2711,7 +2722,30 @@ pub fn render_viewport_draw_frame(
     navigation: &mut NavigationOptions,
     surface: ViewportSurface,
 ) -> ViewportInteraction {
-    render_draw_scene(
+    render_viewport_draw_frame_to(
+        ui,
+        frame,
+        selected,
+        meshes,
+        textures,
+        navigation,
+        surface,
+        game_capture::DrawOutput::Window,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_viewport_draw_frame_to(
+    ui: &mut egui::Ui,
+    frame: &rot_scene::SceneDrawFrame,
+    selected: &[&str],
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+    navigation: &mut NavigationOptions,
+    surface: ViewportSurface,
+    output: game_capture::DrawOutput<'_>,
+) -> ViewportInteraction {
+    render_draw_scene_to(
         ui,
         DrawScene {
             transform_camera: surface.transform_camera.or(frame.transform_camera()),
@@ -2722,6 +2756,7 @@ pub fn render_viewport_draw_frame(
         textures,
         navigation,
         surface,
+        output,
     )
 }
 
@@ -2733,6 +2768,29 @@ fn render_draw_scene(
     textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
     navigation: &mut NavigationOptions,
     surface: ViewportSurface,
+) -> ViewportInteraction {
+    render_draw_scene_to(
+        ui,
+        draw,
+        selected,
+        meshes,
+        textures,
+        navigation,
+        surface,
+        game_capture::DrawOutput::Window,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_draw_scene_to(
+    ui: &mut egui::Ui,
+    draw: DrawScene<'_>,
+    selected: &[&str],
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+    navigation: &mut NavigationOptions,
+    surface: ViewportSurface,
+    output: game_capture::DrawOutput<'_>,
 ) -> ViewportInteraction {
     let scene = draw.scene;
     let mut player_content = None;
@@ -3104,6 +3162,7 @@ fn render_draw_scene(
     }
     let show_editor_grid = navigation.show_editor_grid && !navigation.player_view;
     let receipt = if allow_solid_sdr
+        && output.is_window()
         && scene.objects.is_empty()
         && particles.is_none()
         && scene.display.is_legacy()
@@ -3147,12 +3206,13 @@ fn render_draw_scene(
         for group in &mut groups {
             group.qualify_assets();
         }
+        let render_context = output.render_context(ui.ctx());
         let producers = camera_texture::TexturePackets::build(
             draw,
             meshes,
             textures,
             navigation,
-            ui.ctx(),
+            render_context,
             groups
                 .iter()
                 .any(|group| group.binding.render_texture.is_some()),
@@ -3194,7 +3254,7 @@ fn render_draw_scene(
             cpu_us: start.elapsed().as_secs_f64() * 1.0e6,
             culled_objects,
             shadow,
-            context: ui.ctx().clone(),
+            context: render_context.clone(),
             prepared: std::sync::atomic::AtomicBool::new(false),
         });
         let callback = if let Some(producers) = producers {
@@ -3202,8 +3262,7 @@ fn render_draw_scene(
         } else {
             render_views::RegisteredCallback::Scene(callback)
         };
-        ui.painter()
-            .add(egui_wgpu::Callback::new_paint_callback(draw_rect, callback));
+        output.submit(ui.painter(), draw_rect, callback);
         receipt
     };
     if invalid_lighting {
@@ -4416,9 +4475,11 @@ struct Timestamps {
 }
 mod camera_presentation;
 mod camera_texture;
+mod game_capture;
 mod render_views;
 mod screen_color;
 pub use camera_presentation::{game_camera_content, render_game_draw_frame};
+pub use game_capture::{queue_game_capture, GameCaptureImage, GameCaptureInput};
 use render_views::{Resources, ViewResources};
 pub use rot_scene::MAX_SCREEN_COLOR_BYTES;
 pub use screen_color::{
@@ -5391,7 +5452,7 @@ impl SceneCallback {
         device: &wgpu::Device,
         r: &mut SharedResources,
         target: (u32, LocalVariant),
-    ) {
+    ) -> bool {
         // Each surface function with the pipelines this frame draws it
         // with, so its worker has them ready before its first draw.
         let mut wanted: BTreeMap<&str, Vec<scene_pipeline::WarmKey>> = BTreeMap::new();
@@ -5405,8 +5466,9 @@ impl SceneCallback {
                 }
             }
         }
+        let mut pending = false;
         for (source, keys) in wanted {
-            r.surface_banks.ensure(
+            pending |= r.surface_banks.ensure(
                 device,
                 &r.pipeline_layouts[usize::from(target.0 > 1)],
                 target,
@@ -5415,6 +5477,7 @@ impl SceneCallback {
                 &self.context,
             );
         }
+        pending
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -5721,8 +5784,11 @@ impl SceneCallback {
         if !local_variant.is_plain() {
             r.ensure_local_pipelines(device, samples, local_variant);
         }
-        if applied_hdr {
-            self.prepare_surface_shaders(device, r, (samples, local_variant));
+        if applied_hdr && self.prepare_surface_shaders(device, r, (samples, local_variant)) {
+            self.receipt
+                .0
+                .pending_surface_shader
+                .store(true, std::sync::atomic::Ordering::Release);
         }
         let sky_bind_changed = view.ibl.prepare(
             &mut r.ibl_shared,
@@ -6299,18 +6365,22 @@ impl SceneCallback {
         self.prepared
             .store(true, std::sync::atomic::Ordering::Relaxed);
     }
+    #[cfg(test)]
     fn paint(
         &self,
         _info: egui::PaintCallbackInfo,
         pass: &mut wgpu::RenderPass<'static>,
         resources: &egui_wgpu::CallbackResources,
     ) {
+        if let Some(resources) = resources.get::<Resources>() {
+            self.composite(pass, resources);
+        }
+    }
+
+    fn composite(&self, pass: &mut wgpu::RenderPass<'static>, r: &Resources) {
         if !self.prepared.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
-        let Some(r) = resources.get::<Resources>() else {
-            return;
-        };
         if let Some(view) = &r.views[self.receipt.view_key().index()] {
             if view.receipt.as_ptr() != Arc::as_ptr(&self.receipt.0)
                 || !self

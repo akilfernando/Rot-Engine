@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the Phase 1 editor performance budgets (docs/PARITY-PLAN.md section 5).
+"""Measure the Phase 1 editor performance budgets (docs/budgets.csv; rules in docs/PARITY-PLAN.md section 5).
 
     cargo build --release -p rot-editor -p rot-mcp --features rot-editor/inspection
     python3 scripts/measure_budgets.py --foreground          # only while the user is away

@@ -49,6 +49,13 @@ impl Sequencer {
         Some(&self.prepared.as_ref()?.sample.frame)
     }
 
+    #[cfg(any(unix, windows))]
+    pub(super) fn capture_sample(&self) -> Option<(&str, u64)> {
+        self.prepared.as_ref()?;
+        let target = self.target.as_ref()?;
+        Some((&target.component, self.seconds.to_bits()))
+    }
+
     pub(super) fn sheet_has_focus(&self, ctx: &egui::Context) -> bool {
         self.target
             .as_ref()

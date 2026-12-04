@@ -1,0 +1,443 @@
+//! On-demand Game camera capture with the dock and its input left alone.
+use super::super::component_game::GameCaptureFrame;
+use super::{capture_commands, runtime_identity, CancelOnDrop, ComponentWorkspace, State};
+use crate::behavior_worker::RunKey;
+use crate::strings::Text;
+use crate::workspace::GameAspect;
+use eframe::egui;
+use rot_app::creation::PlayerWindowSize;
+use serde_json::{json, Map, Value};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc, Arc,
+};
+use std::time::Duration;
+
+const SIZE_LIMIT: [u32; 2] = [512, 512];
+const POLL: Duration = Duration::from_millis(16);
+
+#[derive(Clone, Eq, PartialEq)]
+pub(super) struct GameCaptureStamp {
+    scene_revision: u64,
+    asset_revision: Option<u64>,
+    document_epoch: u64,
+    display_epoch: u64,
+    runtime: Option<(RunKey, u64, u64)>,
+    runtime_run_id: Option<String>,
+    runtime_stale: bool,
+    timeline: Option<(String, u64)>,
+    aspect: GameAspect,
+    project_size: Option<PlayerWindowSize>,
+}
+
+impl GameCaptureStamp {
+    pub(super) fn describe(&self, view_revision: u64) -> Map<String, Value> {
+        let mode = if self.runtime.is_some() {
+            "runtime"
+        } else if self.timeline.is_some() {
+            "timeline_preview"
+        } else {
+            "authored"
+        };
+        let Value::Object(mut metadata) = json!({
+            "view": "game",
+            "view_revision": view_revision.to_string(),
+            "view_mode": "player",
+            "display_mode": mode,
+            "capture_source": "offscreen_game",
+            "excluded_overlays": ["game_ui", "hud", "editor_chrome"],
+            "can_control": false,
+            "runtime_visible": self.runtime.is_some(),
+            "runtime_run_id": self.runtime_run_id,
+            "runtime_tick": self.runtime.map(|(_, tick, _)| tick.to_string()),
+            "runtime_commit_revision": self.runtime.map(|(_, _, rev)| rev.to_string()),
+            "runtime_authored_revision": self.runtime.map(|(key, _, _)| key.authored_revision.to_string()),
+            "runtime_stale": self.runtime_stale,
+            "asset_revision": self.asset_revision.map(|revision| revision.to_string()),
+            "grounding": {
+                "status": "unsupported",
+                "reason": "player_view_grounding_unsupported",
+                "pixel_provenance_guaranteed": false
+            }
+        }) else {
+            unreachable!()
+        };
+        if let Some((component, seconds)) = &self.timeline {
+            metadata.insert(
+                "timeline_preview".into(),
+                json!({"component_id": component, "seconds": f64::from_bits(*seconds)}),
+            );
+        }
+        metadata
+    }
+}
+
+pub(super) struct GameCaptureSource {
+    pub(super) stamp: GameCaptureStamp,
+    pub(super) view_revision: u64,
+    frame: Option<GameCaptureFrame>,
+}
+
+impl GameCaptureSource {
+    pub(super) fn new(stamp: GameCaptureStamp, view_revision: u64) -> Self {
+        Self {
+            stamp,
+            view_revision,
+            frame: None,
+        }
+    }
+
+    pub(super) fn release_frame(&mut self) {
+        self.frame = None;
+    }
+}
+
+impl ComponentWorkspace {
+    pub(super) fn wants_offscreen_game(&self, args: &Map<String, Value>) -> bool {
+        args.get("view").and_then(Value::as_str) == Some("game")
+            && !self.live_views.contains(&rot_render::ViewKey::Game)
+            && self.capture.game.view.is_none()
+            && self.screen_color_renderer.is_some()
+    }
+
+    pub(super) fn offscreen_game_slot(&mut self) -> Result<(GameCaptureStamp, u64), &'static str> {
+        self.check_offscreen_idle()?;
+        self.game_capture_size(SIZE_LIMIT)?;
+        let stamp = self.offscreen_game_stamp();
+        match &self.capture.offscreen_game {
+            Some((old, revision)) if *old == stamp => Ok((stamp, *revision)),
+            _ => {
+                self.capture.next_view_revision += 1;
+                let revision = self.capture.next_view_revision;
+                self.capture.offscreen_game = Some((stamp.clone(), revision));
+                Ok((stamp, revision))
+            }
+        }
+    }
+
+    fn check_offscreen_idle(&self) -> Result<(), &'static str> {
+        self.check_view_idle()?;
+        if self.runtime.play_transition_pending() {
+            return Err("view_busy");
+        }
+        if self.prefab_stage.is_some() {
+            return Err("game_unavailable_in_prefab_mode");
+        }
+        let frame = self.runtime.displayed_frame();
+        if self.runtime.in_play_mode() {
+            let current = self.runtime.current_run();
+            if frame.is_none_or(|frame| frame.draw_frame.is_none() || Some(frame.key) != current) {
+                return Err("game_frame_unavailable");
+            }
+        }
+        Ok(())
+    }
+
+    fn offscreen_game_stamp(&self) -> GameCaptureStamp {
+        let frame = self.runtime.displayed_frame();
+        GameCaptureStamp {
+            scene_revision: self.session.revision(),
+            asset_revision: self.assets.as_ref().map(rot_assets::AssetStore::revision),
+            document_epoch: self.document_epoch,
+            display_epoch: self.capture.epoch,
+            runtime: runtime_identity(frame),
+            runtime_run_id: frame.map(|frame| self.runtime.reported_run_id(frame.key, Some(frame))),
+            runtime_stale: self.runtime.stale,
+            timeline: if self.runtime.in_play_mode() || frame.is_some() {
+                None
+            } else {
+                self.sequencer
+                    .capture_sample()
+                    .map(|(component, seconds)| (component.to_owned(), seconds))
+            },
+            aspect: self.workspace.prefs.game_aspect,
+            project_size: self.game_view.project_size,
+        }
+    }
+
+    pub(super) fn check_offscreen_game(
+        &self,
+        source: &GameCaptureSource,
+    ) -> Result<(), &'static str> {
+        if self.capture.game.view.is_some()
+            || self.live_views.contains(&rot_render::ViewKey::Game)
+            || self
+                .capture
+                .offscreen_game
+                .as_ref()
+                .is_none_or(|(stamp, revision)| {
+                    stamp != &source.stamp || *revision != source.view_revision
+                })
+            || self.offscreen_game_stamp() != source.stamp
+        {
+            return Err("stale_capture");
+        }
+        self.check_offscreen_idle()
+    }
+
+    pub(in crate::scene_editor) fn finish_offscreen_game_capture(&mut self, ui: &egui::Ui) {
+        let ctx = ui.ctx();
+        if ctx.will_discard()
+            || self.capture.request.as_ref().is_none_or(|request| {
+                request.offscreen.is_none() || matches!(request.state, State::Finished(_))
+            })
+        {
+            return;
+        }
+        let mut request = self.capture.request.take().unwrap();
+        if !request.authority.authorized() {
+            return;
+        }
+        let game = request.offscreen.as_mut().unwrap();
+        request.state = if request.started.elapsed() >= super::CAPTURE_LIFETIME {
+            State::Finished(Err("capture_expired".into()))
+        } else if let Err(code) = self.check_offscreen_game(game) {
+            State::Finished(Err(code.into()))
+        } else {
+            match request.state {
+                State::Queued(permit) => self.queue_offscreen_game(ui, game, permit),
+                State::RetryGame => capture_commands::ReadbackPermit::acquire()
+                    .map_or(State::RetryGame, |permit| {
+                        self.queue_offscreen_game(ui, game, permit)
+                    }),
+                State::ReadingGame { receiver, cancel } => match receiver.try_recv() {
+                    Ok(Err(code)) if code == "render_pending" => State::RetryGame,
+                    Ok(result) => State::Finished(result),
+                    // A discarded paint drops the callback and its permit.
+                    // Retry only while this request's source and lifetime hold.
+                    Err(mpsc::TryRecvError::Disconnected) => State::RetryGame,
+                    Err(mpsc::TryRecvError::Empty) => State::ReadingGame { receiver, cancel },
+                },
+                other => other,
+            }
+        };
+        if matches!(request.state, State::Finished(_)) {
+            game.release_frame();
+        } else {
+            ctx.request_repaint_after(POLL);
+        }
+        self.capture.request = Some(request);
+    }
+
+    fn queue_offscreen_game(
+        &mut self,
+        ui: &egui::Ui,
+        game: &mut GameCaptureSource,
+        permit: capture_commands::ReadbackPermit,
+    ) -> State {
+        let frame = match game.frame.as_ref() {
+            Some(frame) => frame,
+            None => match self.game_capture_frame(ui.ctx(), SIZE_LIMIT) {
+                Ok(frame) => game.frame.insert(frame),
+                Err(code) => return State::Finished(Err(code.into())),
+            },
+        };
+        if frame.runtime_frame != game.stamp.runtime
+            || frame.runtime_run_id != game.stamp.runtime_run_id
+            || frame.timeline_preview != game.stamp.timeline.is_some()
+        {
+            return State::Finished(Err("stale_capture".into()));
+        }
+        let screen_color = self.screen_color.for_view(
+            self.screen_color_renderer.as_ref(),
+            ui.ctx(),
+            frame.draw.scene().screen_color.as_ref(),
+            |error| {
+                self.console.push(
+                    crate::console::Level::Warning,
+                    Text::ScreenColorShader.plain(),
+                    error,
+                );
+            },
+        );
+        let navigation = rot_render::NavigationOptions {
+            view_key: rot_render::ViewKey::Game,
+            player_view: true,
+            show_controls: false,
+            screen_color,
+            ..Default::default()
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let cancel = CancelOnDrop(cancelled.clone());
+        let wake = ui.ctx().clone();
+        let metadata = game.stamp.describe(game.view_revision);
+        let camera = frame.camera;
+        let cancelled_work = cancelled.clone();
+        let queued = rot_render::queue_game_capture(
+            ui,
+            rot_render::GameCaptureInput {
+                frame: &frame.draw,
+                meshes: &self.meshes,
+                textures: &self.textures,
+                camera,
+                size: frame.size,
+                navigation,
+            },
+            cancelled,
+            move |result| {
+                if cancelled_work.load(Ordering::Acquire) {
+                    return;
+                }
+                match result {
+                    Err(code) => {
+                        drop(permit);
+                        let _ = sender.send(Err(code.into()));
+                        wake.request_repaint();
+                    }
+                    Ok(rendered) => {
+                        let _ = std::thread::Builder::new()
+                            .name("game-thumbnail".into())
+                            .spawn(move || {
+                                let _permit = permit;
+                                if !cancelled_work.load(Ordering::Acquire) {
+                                    let image = encode_game_image(rendered, metadata, camera);
+                                    let _ = sender.send(image);
+                                    wake.request_repaint();
+                                }
+                            });
+                    }
+                }
+            },
+        );
+        match queued {
+            Ok(()) => State::ReadingGame { receiver, cancel },
+            Err(code) => State::Finished(Err(code.into())),
+        }
+    }
+}
+
+fn encode_game_image(
+    rendered: rot_render::GameCaptureImage,
+    metadata: Map<String, Value>,
+    camera: Option<rot_scene::component_scene::TransformCameraPose>,
+) -> capture_commands::ThumbnailResult {
+    let size = egui::vec2(
+        rendered.image.width() as f32,
+        rendered.image.height() as f32,
+    );
+    let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    let mut image = capture_commands::capture_image(&rendered.image, bounds, 1.0, false)?;
+    let fields = image.as_object_mut().expect("thumbnail object");
+    fields.extend(metadata);
+    fields.insert("view_matrix".into(), json!(rendered.matrices.0));
+    fields.insert("projection_matrix".into(), json!(rendered.matrices.1));
+    fields.insert(
+        "matrix_convention".into(),
+        json!("column_major; right_handed; depth_zero_to_one"),
+    );
+    if let Some(camera) = camera {
+        let mut observed = json!(camera);
+        observed["type"] = json!(camera.projection.mode());
+        if let Some(rect) = rendered.player_content {
+            observed["content_rect"] = json!([
+                rect.left() / size.x,
+                rect.top() / size.y,
+                rect.width() / size.x,
+                rect.height() / size.y
+            ]);
+        }
+        fields.insert("player_camera".into(), observed);
+    }
+    Ok(image)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bridge::Authority;
+    use rot_scene::{
+        component_scene::{ComponentScene, ComponentSession},
+        Scene, Session,
+    };
+
+    #[test]
+    fn inactive_game_ticket_is_private_and_does_not_survive_a_document_change() {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let (stamp, view_revision) = editor.offscreen_game_slot().unwrap();
+        assert_eq!(editor.offscreen_game_slot().unwrap().1, view_revision);
+        assert!(editor.capture.game.view.is_none());
+
+        let owner = Authority::test_approved();
+        let other = Authority::test_approved();
+        editor.capture.request = Some(super::super::Request {
+            id: 7,
+            token: "first-document".into(),
+            authority: owner.clone(),
+            revision: editor.session.revision(),
+            view_revision,
+            view_key: rot_render::ViewKey::Game,
+            offscreen: Some(GameCaptureSource::new(stamp, view_revision)),
+            started: std::time::Instant::now(),
+            state: State::Finished(Ok(
+                json!({"status":"ready","capture_source":"offscreen_game"}),
+            )),
+        });
+        let inspect = json!({"capture_id":"7"});
+        let read = |workspace: &mut ComponentWorkspace, authority: &Authority| {
+            workspace.capture_command(
+                authority,
+                "first-document",
+                "viewport_capture_inspect",
+                &inspect,
+            )
+        };
+        assert_eq!(
+            read(&mut editor, &other).unwrap_err().0,
+            "capture_not_owned"
+        );
+        assert_eq!(read(&mut editor, &owner).unwrap()["capture_id"], "7");
+        editor.document_epoch += 1;
+        assert_eq!(read(&mut editor, &owner).unwrap_err().0, "stale_capture");
+        editor.document_epoch -= 1;
+        editor.capture.offscreen_game = None;
+        assert_ne!(editor.offscreen_game_slot().unwrap().1, view_revision);
+        assert_eq!(read(&mut editor, &owner).unwrap_err().0, "stale_capture");
+
+        let (_sender, receiver) = mpsc::sync_channel(1);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        editor.capture.request.as_mut().unwrap().state = State::ReadingGame {
+            receiver,
+            cancel: CancelOnDrop(cancelled.clone()),
+        };
+        owner.revoke();
+        editor.retire_ai_capture();
+        assert!(editor.capture.request.is_none());
+        assert!(cancelled.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn offset_game_camera_reports_normalized_origin_and_extent() {
+        use rot_scene::component_scene::{TransformCameraPose, TransformProjection};
+        let rendered = rot_render::GameCaptureImage {
+            image: egui::ColorImage::filled([100, 80], egui::Color32::BLACK),
+            matrices: ([[0.0; 4]; 4], [[0.0; 4]; 4]),
+            player_content: Some(egui::Rect::from_min_size(
+                egui::pos2(25.0, 20.0),
+                egui::vec2(50.0, 40.0),
+            )),
+        };
+        let camera = TransformCameraPose {
+            eye: [0.0, 0.0, 1.0],
+            forward: [0.0, 0.0, -1.0],
+            up: [0.0, 1.0, 0.0],
+            projection: TransformProjection::Perspective {
+                vertical_fov_degrees: 55.0,
+            },
+            clip: None,
+            aspect_ratio: None,
+        };
+        let image = encode_game_image(rendered, Map::new(), Some(camera)).unwrap();
+        assert_eq!(
+            image["player_camera"]["content_rect"],
+            json!([0.25, 0.25, 0.5, 0.5])
+        );
+    }
+}
