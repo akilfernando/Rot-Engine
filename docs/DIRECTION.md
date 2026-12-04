@@ -54,15 +54,15 @@ both sides of the editor.
 
 Keep the editor usable offline and the AI connection optional. Preserve
 readable files and the authored look as the project grows. Browser creation,
-a marketplace, hosted generation and embedded chat remain proposals to
+a marketplace and hosted generation remain proposals to
 revisit when a creator task justifies them. [Rendering direction](RENDERING.md) · [Performance budgets](PARITY-PLAN.md#5-performance-budgets)
 
 ### From a creative brief to a playable foundation
 
 On 2026-12-04 the user asked for agents to work throughout Rot through MCP.
-Their target experience starts in ChatGPT. The creator connects it to the
-intended Rot project, describes the game in ordinary language, and gets a
-playable first draft. The external agent interprets the brief and chooses
+In their ChatGPT example, the creator connects it to the intended Rot
+project, describes the game in ordinary language, and gets a playable
+first draft. The chosen agent interprets the brief and chooses
 how to organize the game. Rot supplies discoverable operations, useful
 defaults and feedback from the running game. Both the creator and agent
 work on the ordinary scenes, assets and code that ship.
@@ -108,6 +108,31 @@ workloads against the [existing performance budgets](PARITY-PLAN.md#5-performanc
 Independently start, edit, play and build by hand with AI disconnected.
 The trials establish how much setup and boilerplate Rot actually removes.
 [MCP development priorities](PARITY-PLAN.md#agent-access-through-mcp)
+
+### Work with an agent inside the editor
+
+On 2026-12-04 the user endorsed a dockable agent panel. A creator working
+in Rot should be able to choose a supported agent installed on their machine,
+such as Codex, Claude Code or Antigravity, and prompt it beside the viewport.
+An external MCP client remains a first-class way to work. The full manual
+workflow is available offline with the panel closed.
+
+The panel should identify which agents are ready and show the next setup
+step for the others. The creator chooses when to start a session and grant
+project access. Make the active project, attached selection, progress,
+permission requests and Stop control visible. Route engine operations through
+the same MCP tools and editor commands as an external client. Keep scene
+edits in ordinary Undo and show direct source-file changes as diffs.
+
+**Proposed first trial.** In Cart Course, select the follow camera and ask
+the agent to keep the player visible by a wall while preserving the field
+of view. Play the corner and try Undo and Redo on the agent's edit.
+Adjust the follow distance in the Inspector and ask the agent to retry
+the corner. Check that it picks up the new value and that the creator can
+continue by hand after closing the panel. Repeat with a second agent on the same
+starting scene. Compare the time to replay and how often the creator
+has to switch windows or describe the scene again. Evaluate the Agent
+Client Protocol (ACP) for hosting conversations during the pilot.
 
 ### Shared editing and agent visibility
 
