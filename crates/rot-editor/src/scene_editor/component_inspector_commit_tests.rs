@@ -2429,3 +2429,81 @@ fn vehicle_mcp_set_then_inspect_and_a_wheel_outside_the_car_is_refused() {
     rig.editor.command(Action::Undo);
     assert_eq!(rig.editor.session.scene(), &before);
 }
+
+fn frame_in_window(rig: &mut Rig, focused: bool, events: Vec<egui::Event>) {
+    rig.time += 0.02;
+    let size = rig.size;
+    let mut output = rig.ctx.run_ui(
+        egui::RawInput {
+            focused,
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            time: Some(rig.time),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            rig.editor.show_workspace(ui, false);
+        },
+    );
+    output.textures_delta.clear();
+}
+
+fn ctrl_z() -> Vec<egui::Event> {
+    // What winit reports for Ctrl on Linux, and what scripts/ui_drive.py sends.
+    let modifiers = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    [true, false]
+        .into_iter()
+        .map(|pressed| egui::Event::Key {
+            key: egui::Key::Z,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        })
+        .collect()
+}
+
+#[test]
+fn ctrl_z_undoes_an_inspector_name_edit_only_in_a_focused_window() {
+    let mut rig = Rig::new(|_| {});
+    let before = rig.editor.session.scene().clone();
+    rig.type_in(Text::ComponentName, "Renamed Left");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene().objects[0].name, "Renamed Left");
+    // The UI driver's window never has OS focus: the same chord does nothing.
+    frame_in_window(&mut rig, false, ctrl_z());
+    frame_in_window(&mut rig, false, vec![]);
+    assert_eq!(rig.editor.session.scene().objects[0].name, "Renamed Left");
+    frame_in_window(&mut rig, true, ctrl_z());
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene(), &before);
+}
+
+#[test]
+fn ctrl_z_after_tab_from_an_inspector_name_edit_undoes_it() {
+    let mut rig = Rig::new(|_| {});
+    let before = rig.editor.session.scene().clone();
+    rig.type_in(Text::ComponentName, "Renamed Left");
+    rig.key(egui::Key::Tab);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene().objects[0].name, "Renamed Left");
+    // Tab moved focus to the next control, which is not a text field.
+    assert!(rig.ctx.memory(|memory| memory.focused().is_some()));
+    assert!(!rig.ctx.text_edit_focused());
+    rig.frame(ctrl_z());
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene(), &before);
+}
+
+#[test]
+fn a_typed_inspector_name_survives_the_window_losing_focus() {
+    let mut rig = Rig::new(|_| {});
+    rig.type_in(Text::ComponentName, "Renamed Left");
+    frame_in_window(&mut rig, false, vec![egui::Event::WindowFocused(false)]);
+    frame_in_window(&mut rig, false, vec![]);
+    frame_in_window(&mut rig, true, vec![egui::Event::WindowFocused(true)]);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene().objects[0].name, "Renamed Left");
+}

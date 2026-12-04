@@ -1887,6 +1887,12 @@ impl Workspace {
                 && binding.action == Action::Save
                 && (binding.ctrl || binding.alt || binding.shift)
                 && !egui::Popup::is_any_open(ctx);
+            // Undo and Redo still reach the scene after Tab leaves a field for
+            // a button or checkbox. Text fields keep their own history.
+            let history_from_control = component_hierarchy
+                && !text_focused
+                && matches!(binding.action, Action::Undo | Action::Redo)
+                && !egui::Popup::is_any_open(ctx);
             // A focused Hierarchy row acts on the selection like the Scene does.
             let object_action = clipboard_action
                 || matches!(
@@ -1905,6 +1911,7 @@ impl Workspace {
                 && !focus_search
                 && !save_variant
                 && !save_from_control
+                && !history_from_control
                 && !palette_from_row
                 && !(object_action && object_clipboard)
                 && !matches!(
