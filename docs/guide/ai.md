@@ -135,14 +135,18 @@ On Linux, ask your approved app to propose a change to a Script attached in
 the open scene. For example, ask it to make the Walk Controller sprint
 while a bound sprint button is held.
 
+For a new behavior, ask the app to create a plain Lua asset, attach it to
+the object that should run it, and propose the code for review.
+
 Open **AI Connection → Review Lua Change**. Compare the removed and added
 lines and check the asset path. Choose **Discard**, or stop Play and choose
 **Apply Lua Change**. A proposal stays available when the app finishes its
 turn. If the source has changed, inspect it again before asking for a new
 proposal. Assets confirms the import before the editor reports success.
 
-Connected apps can discover `lua_script_source_inspect` and
-`lua_script_source_propose` through `rot_tools`.
+Connected apps can discover `lua_script_create`, `lua_script_source_inspect`
+and `lua_script_source_propose` through `rot_tools`. Use the `plain`
+template for a new behavior and `walk_controller` for the movement starter.
 
 ## Continue with the same player in another scene
 
@@ -152,6 +156,11 @@ with `project_scene_list` through `rot_tools`. Choose the next room in
 **File → Open Scene…**, approve the app in that room when prompted, and ask
 it to read the current Player and camera before changing either.
 [Place a prefab](scene.md#reuse-the-assembly-as-a-prefab)
+
+Before asking the app to link two rooms in Play, ask it to check the
+destination's position in **Scenes in Build**. Add an unlisted
+destination in **Edit → Project Settings… → Build**, then ask it to read
+the updated order. [Scenes in Build](play-and-build.md#package-the-game-on-linux-or-windows)
 
 A reviewed change to their shared Walk Controller asset applies in both
 rooms. A camera adjustment in one room belongs to that room's scene and

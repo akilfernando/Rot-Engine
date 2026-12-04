@@ -53,9 +53,12 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
 - Call `project_scene_list` through `rot_tools` with empty arguments to
   list the connected project's saved scenes. Each record includes its
   project-relative `file` and the `open`, `startup`, and
-  `start_destination` markers. When `next_offset` is non-null, pass it as
-  `offset` and pass `listing` as `expected_listing`. Start again with empty
-  arguments after `listing_changed`.
+  `start_destination` markers. `build_position` is the one-based position
+  in **Scenes in Build**. It is null for an unlisted scene and absent when
+  Rot cannot read or validate the list. Build also follows its rules for
+  default start scenes and additive references. When `next_offset` is
+  non-null, pass it as `offset` and pass `listing` as `expected_listing`.
+  Start again with empty arguments after `listing_changed`.
 - On Linux, call `project_scene_open_request` through `rot_tools` with the
   exact listed `file`, `expected_listing`, and the current scene's
   `expected_session_token` and `expected_revision`. The receipt identifies
@@ -551,10 +554,17 @@ unknown outcome.
 
 ## Review a Lua source edit
 
-In the Linux editor, discover `lua_script_source_inspect` and
-`lua_script_source_propose` through `rot_tools`. Inspect the asset ID of an
-attached runtime Lua Script. Continue through `next_offset` with the same
-ID and `expected_source_digest` to read all accepted source.
+In the Linux editor, use `lua_script_create` through `rot_tools` to create
+the same asset as **Assets → Create → Lua Script** with `template: "plain"`.
+Use `template: "walk_controller"` for the movement starter. Pin the scene
+session and revision, and pass `asset_revision` from `asset_inspect` as
+`expected_asset_revision`. Attach the Ready asset to the intended object
+with `scene_components_edit`.
+
+Discover `lua_script_source_inspect` and `lua_script_source_propose`
+through `rot_tools`. Inspect the asset ID of the attached runtime Lua
+Script. Continue through `next_offset` with the same ID and
+`expected_source_digest` to read all accepted source.
 
 Propose a full replacement or a UTF-8 byte range using the same
 `expected_*` fields and 56 KiB encoded argument limit as the Visual Script

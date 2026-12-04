@@ -144,9 +144,9 @@ on the editor before expanding the API.
 | Route | Starting point on 2026-12-04 | Proposed next work |
 | --- | --- | --- |
 | Connect and start | The native stdio adapter discovers an open editor. In discovery mode, `project_connect` can launch an existing project or scene. | Trial the actual ChatGPT connection from a fresh session, including project selection, approval and reconnect. Track new-project creation separately. Native client success covers the native route. A browser view of the editor is a separate, deferred pilot. [Connection guide](../crates/rot-mcp/README.md#connecting) · [Pairing decision](decisions/2026-11-15-browser-project-pairing.md) |
-| Author the foundation | The catalog describes components and Lua. An agent can edit hierarchies, materials and prefabs, attach an accepted Script, and create, inspect or replace a Visual Script (`visual_script_create`, Linux, landed in `P5B-MCP-BEHAVIOR`: a headless Claude Code client made a cube turn on a held button in new Basic 3D with MCP alone). | Address creating and editing Lua modules, preserving references through refactoring, and authoring another level from the same project. [Script tools](../crates/rot-mcp/src/visual_script_tools.rs) |
+| Author the foundation | The catalog describes components and Lua. An agent can edit hierarchies, materials and prefabs, create and attach a plain Lua starter for review, and create, inspect or replace a Visual Script on Linux. A real Claude Code client made a cube turn on a held button in new Basic 3D using MCP. | Address authoring shared Lua modules, preserving references through refactoring, and growing an existing project across levels. [Lua review](guide/ai.md#review-a-lua-change) · [Script tools](../crates/rot-mcp/src/visual_script_tools.rs) |
 | Iterate in Play | MCP can reset, play, pause, step with named input, inspect committed state, use the Lua debugger and request a Game capture. | Exercise a tuning edit and a recoverable script error. Expose any missing diagnostic or profiling measurement through the shared service. Time the warm loop and count handoffs. [Runtime tools](../crates/rot-mcp/src/runtime_tools.rs) |
-| Hand over a build | The editor and CLI start builds. MCP can edit Player settings and inspect build status and destination. | Give approved clients a project-scoped way to start the ordinary build and follow progress, errors and output. Exercise a relocated build after a gameplay change. [Build tools](../crates/rot-mcp/src/export_tools.rs) · [CLI builder](../crates/rot-editor/src/cli_build.rs) |
+| Hand over a build | The editor and CLI start builds. An approved app can read the saved build order, request a build for creator review, and inspect progress and destination. | Check readiness and warnings with real clients. Verify relocated gameplay on physical target platforms. [Build tools](../crates/rot-mcp/src/export_tools.rs) · [CLI builder](../crates/rot-editor/src/cli_build.rs) |
 
 Use the [fantasy-game exercise](#from-a-creative-brief-to-a-playable-foundation)
 to find the next missing operation. The agent should be able to resume
@@ -228,6 +228,19 @@ display. Stop returned to the editing room. Adding a script to the first
 room invalidated the saved checks in both rooms. Refreshing both checks
 updated their resource identities and preserved their inputs and
 expectations.
+
+A later docked run started from Two Rooms with no door asset. Codex
+created the native plain Lua starter, attached it to a sensor and left
+the new behavior for review. After creator Apply and Save, the same
+forward input entered Atrium in the editor and the relocated build.
+The creator still chose the scenes in Build. [Plain Lua starter](https://github.com/akilfernando/Rot-Engine/pull/111)
+
+A further Two Rooms trial asked docked Codex to check whether Landing
+was in Scenes in Build. Codex reported the missing entry. The creator
+added Landing in position 2, and a fresh turn read all three saved
+positions. The builds before and after matched both reports. The
+earlier listing could no longer be used to browse the next page or
+request a scene open. [Build scene listing](https://github.com/akilfernando/Rot-Engine/pull/112)
 
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
