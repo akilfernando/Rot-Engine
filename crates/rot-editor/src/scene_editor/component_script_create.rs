@@ -166,8 +166,9 @@ impl ComponentWorkspace {
             .ok_or_else(|| invalid("name must be a string."))?;
         let template = match (op, args.get("template").and_then(Value::as_str)) {
             ("visual_script_create", _) => ScriptTemplate::Visual,
+            ("lua_script_create", Some("plain")) => ScriptTemplate::Lua,
             ("lua_script_create", Some("walk_controller")) => ScriptTemplate::WalkController,
-            _ => return Err(invalid("Choose the walk_controller Lua template.")),
+            _ => return Err(invalid("Choose the plain or walk_controller Lua template.")),
         };
         let leaf = script_filename(name, template).map_err(|error| invalid(&error))?;
         let folder = creation_folder(args.get("folder"))?;
@@ -332,13 +333,14 @@ mod tests {
     }
 
     #[test]
-    fn walk_controller_creation_confirms_the_selected_lua_source() {
+    fn lua_creation_confirms_the_selected_native_template() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("scene.json");
         ComponentScene::from_legacy(&Session::new(Scene::empty("walk")).unwrap())
             .unwrap()
             .save_new(&path)
             .unwrap();
+        let saved_scene = fs::read(&path).unwrap();
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
         let ctx = egui::Context::default();
@@ -348,25 +350,39 @@ mod tests {
             editor.poll_assets(&ctx);
             std::thread::sleep(Duration::from_millis(5));
         }
-        let template = ScriptTemplate::WalkController.source();
-        let mut args = guards(&editor, "Walk");
-        args["template"] = json!("walk_controller");
-        let created = call(&mut editor, &ctx, &args);
-        assert_eq!(created["ok"], true, "{created}");
-        let result = &created["result"];
-        assert_eq!(result["source"], "Assets/Walk.lua");
-        assert_eq!(result["source_digest"], source_digest(template));
-        let id = result["asset_id"].as_str().unwrap();
-        assert_eq!(editor.assets.as_ref().unwrap().script(id), Some(template));
-        assert_eq!(editor.session.revision(), 0);
+        for (name, value, native) in [
+            ("Walk", "walk_controller", ScriptTemplate::WalkController),
+            ("Door", "plain", ScriptTemplate::Lua),
+        ] {
+            let selected = editor.asset_browser.selected.clone();
+            let mut args = guards(&editor, name);
+            args["template"] = json!(value);
+            let created = call(&mut editor, &ctx, &args);
+            assert_eq!(created["ok"], true, "{created}");
+            let result = &created["result"];
+            let source = format!("Assets/{name}.lua");
+            let template = native.source();
+            assert_eq!(result["source"], source);
+            assert_eq!(result["source_digest"], source_digest(template));
+            let id = result["asset_id"].as_str().unwrap();
+            let store = editor.assets.as_ref().unwrap();
+            assert_eq!(result["asset_revision"], store.revision().to_string());
+            assert_eq!(store.asset_info(id).unwrap().status, AssetStatus::Ready);
+            assert_eq!(store.script(id), Some(template));
+            assert_eq!(editor.asset_browser.selected, selected);
+            assert_eq!(editor.session.revision(), 0);
+            let file = dir.path().join(&source);
+            assert_eq!(fs::read(&file).unwrap(), template.as_bytes());
 
-        args["expected_asset_revision"] = result["asset_revision"].clone();
-        let refused = call(&mut editor, &ctx, &args);
-        assert_eq!(refused["error"]["code"], "asset_exists", "{refused}");
-        assert_eq!(
-            fs::read_to_string(dir.path().join("Assets/Walk.lua")).unwrap(),
-            template
-        );
+            let stale = call(&mut editor, &ctx, &args);
+            assert_eq!(stale["error"]["code"], "stale_asset_revision", "{stale}");
+            args["expected_asset_revision"] = result["asset_revision"].clone();
+            let retry = call(&mut editor, &ctx, &args);
+            assert_eq!(retry["error"]["code"], "asset_exists", "{retry}");
+            assert_eq!(fs::read(&file).unwrap(), template.as_bytes());
+            editor.asset_browser.selected = Some(id.to_owned());
+        }
+        assert_eq!(fs::read(path).unwrap(), saved_scene);
     }
 
     #[test]

@@ -37,9 +37,9 @@ use super::script_profile::{
 };
 use super::spatial_host::QueryInvocation;
 use super::{
-    action_axis, action_button, property_value, read_transform, same_transform, transform_table,
-    Diagnostic, DiagnosticCode, Engine, Phase, ScriptLog, ScriptLogLevel, INPUT_HOST_API_VERSION,
-    LANGUAGE_ID,
+    action_axis, action_axis2d, action_button, property_value, raw_key, read_transform,
+    same_transform, transform_table, Diagnostic, DiagnosticCode, Engine, Phase, RawKeyPart,
+    ScriptLog, ScriptLogLevel, INPUT_HOST_API_VERSION, LANGUAGE_ID,
 };
 
 const MAX_EVENT_NAME_BYTES: usize = 128;
@@ -502,6 +502,79 @@ fn build_host_table(
         "axis",
         lua.create_function(|lua, id: LuaString| action_axis(&current_callback(lua)?.input, &id))?,
     )?;
+    host.raw_set(
+        "axis2d",
+        lua.create_function(|lua, id: LuaString| {
+            action_axis2d(&current_callback(lua)?.input, &id)
+        })?,
+    )?;
+    for (name, change) in [
+        ("enable_control_set", ControlSetChange::Enable),
+        ("disable_control_set", ControlSetChange::Disable),
+        ("use_only_control_set", ControlSetChange::Only),
+    ] {
+        host.raw_set(
+            name,
+            lua.create_function(move |lua, set: LuaString| {
+                let set = set.to_str()?;
+                let snapshot = current_callback(lua)?;
+                let mut stage = snapshot.control_sets.borrow_mut();
+                let stage = stage.as_mut().ok_or_else(|| {
+                    mlua::Error::runtime("control sets can change only during a tick")
+                })?;
+                match change {
+                    ControlSetChange::Enable => stage.enable(&set),
+                    ControlSetChange::Disable => stage.disable(&set),
+                    ControlSetChange::Only => stage.only(&set),
+                }
+                .map_err(mlua::Error::runtime)
+            })?,
+        )?;
+    }
+    host.raw_set(
+        "gamepad_rumble",
+        lua.create_function(|lua, (low, high, seconds): (f64, f64, f64)| {
+            let rumble =
+                rot_scene::input::Rumble::new(low, high, seconds).map_err(mlua::Error::runtime)?;
+            current_callback(lua)?
+                .rumble
+                .set(Some(rot_scene::input::RumbleCommand::Start(rumble)));
+            Ok(())
+        })?,
+    )?;
+    host.raw_set(
+        "gamepad_rumble_stop",
+        lua.create_function(|lua, ()| {
+            current_callback(lua)?
+                .rumble
+                .set(Some(rot_scene::input::RumbleCommand::Stop));
+            Ok(())
+        })?,
+    )?;
+    host.raw_set(
+        "control_set_enabled",
+        lua.create_function(|lua, set: LuaString| {
+            let set = set.to_str()?;
+            let snapshot = current_callback(lua)?;
+            let stage = snapshot.control_sets.borrow();
+            let stage = stage.as_ref().ok_or_else(|| {
+                mlua::Error::runtime("control sets can be read only during a tick")
+            })?;
+            stage.enabled(&set).map_err(mlua::Error::runtime)
+        })?,
+    )?;
+    for (name, part) in [
+        ("key_down", RawKeyPart::Held),
+        ("key_pressed", RawKeyPart::Pressed),
+        ("key_released", RawKeyPart::Released),
+    ] {
+        host.raw_set(
+            name,
+            lua.create_function(move |lua, key: LuaString| {
+                raw_key(&current_callback(lua)?.input, &key, part)
+            })?,
+        )?;
+    }
     host.raw_set(
         "active_camera",
         lua.create_function(|lua, ()| {
@@ -2845,6 +2918,10 @@ pub(super) struct CallbackSnapshot {
     input: Rc<ValidatedActionFrame>,
     cursor: Cell<CursorWrites>,
     binding_command: RefCell<Option<BindingCommand>>,
+    /// Control sets scripts can turn off and on; None outside a tick.
+    control_sets: RefCell<Option<crate::control_sets::ControlSetStage>>,
+    /// The last rumble request this tick; output only.
+    rumble: Cell<Option<rot_scene::input::RumbleCommand>>,
     pub(super) lookup: Rc<ObjectLookup>,
     pub(super) capture: Option<super::script_profile::Capture>,
     transforms: Arc<Vec<Transform>>,
@@ -3050,6 +3127,8 @@ impl CurrentCallback {
             input: ctx.input,
             cursor: Cell::default(),
             binding_command: RefCell::default(),
+            control_sets: RefCell::default(),
+            rumble: Cell::default(),
             lookup: Rc::clone(ctx.lookup),
             capture: ctx.capture,
             transforms: Arc::clone(ctx.transforms),
@@ -3191,6 +3270,18 @@ impl CurrentCallback {
 
     pub(super) fn take_binding_command(&self) -> Option<BindingCommand> {
         self.snapshot().binding_command.take()
+    }
+
+    pub(super) fn begin_control_sets(&self, stage: crate::control_sets::ControlSetStage) {
+        *self.snapshot().control_sets.borrow_mut() = Some(stage);
+    }
+
+    pub(super) fn take_control_sets(&self) -> Option<crate::control_sets::ControlSetStage> {
+        self.snapshot().control_sets.take()
+    }
+
+    pub(super) fn take_rumble(&self) -> Option<rot_scene::input::RumbleCommand> {
+        self.snapshot().rumble.take()
     }
 
     pub(super) fn dispatch_net(&self, attempt: impl FnMut(&str)) -> mlua::Result<()> {
@@ -6332,4 +6423,11 @@ impl Module {
         read_transform(&output)
             .map_err(|e| engine.error(e, Phase::Output, DiagnosticCode::InvalidOutput))
     }
+}
+
+#[derive(Clone, Copy)]
+enum ControlSetChange {
+    Enable,
+    Disable,
+    Only,
 }

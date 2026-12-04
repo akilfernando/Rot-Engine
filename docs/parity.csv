@@ -315,8 +315,8 @@ Audio,Build sounds procedurally or schedule them on the beat,AudioSource.PlaySch
 Input,Define named actions and bind keys and mouse buttons to them,Input Actions,Enhanced Input Actions,common,done,Project Settings → Input Actions; play-and-build.md
 Input,Read mouse movement and scroll wheel,Mouse delta and scroll,Mouse XY 2D-Axis,common,done,Axis actions with sensitivity
 Input,Use gamepad buttons and sticks with a dead zone,Gamepad controls,Gamepad keys,common,done,First connected controller; one project dead zone
-Input,Read WASD or a stick as one 2D movement value,2D Vector Composite,Axis2D Input Action,common,partial,Only 1D axes; scripts combine two axes
-Input,Read a specific key without defining an action,Keyboard.current,Is Input Key Down,common,none,host.button needs an action ID
+Input,Read WASD or a stick as one 2D movement value,2D Vector Composite,Axis2D Input Action,common,done,"2D Axis action from keys, a stick and mouse motion; host.axis2d (P5B-134)"
+Input,Read a specific key without defining an action,Keyboard.current,Is Input Key Down,common,done,"host.key_down, key_pressed, key_released; recorded in replays (P5B-134)"
 Input,Get the mouse position on screen,Mouse.current.position,Get Mouse Position,common,done,host.mouse_position
 Input,Lock and hide the cursor,Cursor.lockState,Set Show Mouse Cursor,common,done,"set_cursor_locked, set_cursor_visible"
 Input,Let players rebind controls and keep their choice,Interactive Rebinding,Player Mappable Input Config,common,done,host.capture_binding; saved
@@ -324,9 +324,9 @@ Input,Show the current binding in the game UI,GetBindingDisplayString,Get Key Di
 Input,Detect whether a gamepad is connected,Gamepad.current,,common,done,host.gamepad_connected
 Input,"Treat hold, tap or double tap as distinct actions",Interactions,Triggers,common,partial,"Only held, pressed and released; scripts time holds"
 Input,"Invert, scale or reshape an input per action",Processors,Modifiers,common,partial,Sensitivity per mouse axis; dead zone is project-wide
-Input,Switch control sets between gameplay and menus,Action Maps,Input Mapping Contexts,common,none,
+Input,Switch control sets between gameplay and menus,Action Maps,Input Mapping Contexts,common,done,An action's Control Set; host.use_only_control_set and friends (P5B-134)
 Input,Support several gamepads for local multiplayer,PlayerInputManager,Create Local Player,common,none,Rot uses the first connected controller
-Input,Rumble the gamepad,Gamepad.SetMotorSpeeds,Force Feedback Effect,common,none,Force feedback is turned off in gamepad.rs
+Input,Rumble the gamepad,Gamepad.SetMotorSpeeds,Force Feedback Effect,common,partial,host.gamepad_rumble in built games; not in the editor's Play view; untried on a real controller (P5B-134)
 Input,Record input and replay it for tests,Input test fixture,,advanced,done,Play Checks replay input frames
 Input,Switch on-screen prompts when the player changes device,PlayerInput controls changed,Common Input,advanced,none,
 Input,Read touch input,Touch,Touch events,advanced,none,

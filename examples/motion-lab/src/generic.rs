@@ -607,6 +607,8 @@ impl GenericMotionLab {
                                     value.held, value.pressed, value.released
                                 ),
                                 ActionValue::Axis1d { value } => format!("Value {value}"),
+                                ActionValue::Axis2d { x, y } => format!("X {x:.3} · Y {y:.3}"),
+                                ActionValue::Keys(keys) => keys.describe(),
                             };
                             ui.label(text);
                         }
@@ -1132,6 +1134,7 @@ mod tests {
         title.actions.insert(
             "start".into(),
             ActionDefinition {
+                set: None,
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::Enter],

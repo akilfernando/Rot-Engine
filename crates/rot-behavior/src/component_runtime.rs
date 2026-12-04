@@ -3612,6 +3612,8 @@ impl Engine {
             cursor,
             input_bindings,
             binding_command,
+            control_sets: Default::default(),
+            rumble_command: None,
             gamepad_connected,
             component_world: Some(ComponentWorld {
                 scene: scene_arc,
@@ -3855,19 +3857,23 @@ impl Engine {
             || Arc::clone(&runtime.input_bindings),
             |change| Arc::clone(&change.bindings),
         );
+        let mut control_sets = runtime.control_sets.clone();
         let validated = Rc::new(
-            input
-                .validate_against(runtime.input_bindings.actions())
-                .map_err(|error| {
-                    diag(
-                        DiagnosticCode::InvalidInput,
-                        Phase::Setup,
-                        &error.to_string(),
-                    )
-                })?
-                .with_mouse_position(mouse_position)
-                .with_mouse_motion(devices.mouse_motion)
-                .with_devices(Arc::clone(&binding_view), devices.gamepad_connected),
+            control_sets.filter(
+                input
+                    .validate_against(runtime.input_bindings.actions())
+                    .map_err(|error| {
+                        diag(
+                            DiagnosticCode::InvalidInput,
+                            Phase::Setup,
+                            &error.to_string(),
+                        )
+                    })?
+                    .with_mouse_position(mouse_position)
+                    .with_mouse_motion(devices.mouse_motion)
+                    .with_devices(Arc::clone(&binding_view), devices.gamepad_connected),
+                runtime.input_bindings.actions(),
+            ),
         );
         let next = runtime.tick.checked_add(1).ok_or_else(|| {
             diag(
@@ -4307,6 +4313,9 @@ impl Engine {
                 },
             )
         });
+        if let Some(callback) = &callback {
+            callback.begin_control_sets(control_sets.stage(runtime.input_bindings.actions()));
+        }
         if let Some(callback) = &callback {
             callback.stage_writes(|writes| {
                 let timeline =
@@ -4794,6 +4803,8 @@ impl Engine {
             has_external_xform,
             cursor,
             binding_command,
+            control_stage,
+            rumble,
             scene_writes,
         ) = if let Some(cb) = callback {
             let has_external_xform = cb.has_pending_transforms();
@@ -4807,6 +4818,8 @@ impl Engine {
                 has_external_xform,
                 cb.cursor_writes(),
                 cb.take_binding_command(),
+                cb.take_control_sets(),
+                cb.take_rumble(),
                 cb.take_scene_writes(),
             )
         } else {
@@ -4822,6 +4835,8 @@ impl Engine {
                 Vec::new(),
                 false,
                 Default::default(),
+                None,
+                None,
                 None,
                 Default::default(),
             )
@@ -5542,6 +5557,13 @@ impl Engine {
         runtime
             .scene_flow
             .commit_saved_bindings(binding_command.as_ref(), devices.binding_change.as_ref());
+        if let Some(stage) = control_stage {
+            control_sets.commit(stage, runtime.input_bindings.actions());
+        }
+        runtime.control_sets = control_sets;
+        if rumble.is_some() {
+            runtime.rumble_command = rumble;
+        }
         runtime.input_bindings = if binding_command == Some(BindingCommand::Reset) {
             Arc::new(binding_view.reset())
         } else {
@@ -5818,6 +5840,7 @@ mod tests {
         scene.actions.insert(
             "slide".into(),
             ActionDefinition {
+                set: None,
                 label: None,
                 kind: ActionKind::Button {
                     keys: Vec::new(),
@@ -8197,6 +8220,7 @@ mod tests {
         scene.actions.insert(
             "step_right".into(),
             ActionDefinition {
+                set: None,
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::ArrowRight],

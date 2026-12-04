@@ -1464,6 +1464,7 @@ mod tests {
             [(
                 "attack".into(),
                 rot_scene::input::ActionDefinition {
+                    set: None,
                     label: None,
                     kind: ActionKind::Button {
                         keys: vec![InputKey::Space],
@@ -2088,6 +2089,21 @@ mod tests {
             nav.input_text("name"),
             Some("Player"),
             "back in the field, typing starts from what the runtime shows"
+        );
+    }
+
+    #[test]
+    fn a_focused_field_keeps_raw_keys_from_gameplay_too() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = input_frame(UiInputField::default(), None);
+        let mut gameplay = KeyEventAccumulator::new(Default::default()).unwrap();
+        let (_, native) = pass(&ctx, &mut nav, &frame, letter(egui::Key::W, "w"), None);
+        assert_eq!(nav.focus.as_deref(), Some("name"));
+        gameplay.native_frame(&native);
+        assert!(
+            gameplay.take_snapshot().raw_keys().is_empty(),
+            "a key typed into the field is not a raw key for scripts"
         );
     }
 
@@ -2968,7 +2984,11 @@ mod tests {
             .map(|(id, kind)| {
                 (
                     id.to_owned(),
-                    rot_scene::input::ActionDefinition { label: None, kind },
+                    rot_scene::input::ActionDefinition {
+                        label: None,
+                        set: None,
+                        kind,
+                    },
                 )
             })
             .collect(),

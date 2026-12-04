@@ -234,6 +234,17 @@ pub(super) fn read_only(op: &str) -> bool {
         )
 }
 
+pub(super) fn reports_edit(op: &str) -> bool {
+    !read_only(op)
+        && !matches!(
+            op,
+            "creation_build_request"
+                | "lua_script_source_propose"
+                | "project_scene_create_request"
+                | "project_scene_open_request"
+        )
+}
+
 /// The toast's layer, which viewport captures do not count as covering.
 pub(super) fn toast_id() -> egui::Id {
     egui::Id::unique("ai_toast")
@@ -311,6 +322,21 @@ pub(super) fn display_peer(peer: &crate::bridge::PeerInfo) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_requests_keep_pause_gating_and_use_request_feedback() {
+        for operation in [
+            "creation_build_request",
+            "lua_script_source_propose",
+            "project_scene_create_request",
+            "project_scene_open_request",
+        ] {
+            assert!(!read_only(operation), "{operation}");
+            assert!(!reports_edit(operation), "{operation}");
+        }
+        assert!(reports_edit("scene_transform"));
+        assert!(!reports_edit("scene_inspect"));
+    }
 
     #[cfg(any(unix, windows))]
     #[test]

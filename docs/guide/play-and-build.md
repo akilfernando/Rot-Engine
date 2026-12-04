@@ -200,6 +200,44 @@ project and is included in builds. Rot uses the first connected controller.
 Left and right stick Y use negative values when pushed up, as Mouse Y does.
 Triggers range from resting at zero to fully pressed at one.
 
+For movement, choose **Add 2D Axis**. A **2D Axis** has up, down, left
+and right keys, a **Gamepad Stick** and optional **Mouse Motion**, and a
+script reads it as `x, y` with `host.axis2d(id)`. Here up is positive y
+for keys, the stick and the mouse alike. A diagonal from two keys is as
+long as a straight push, and the stick's dead zone is a circle, so the
+value from keys and the stick together is never longer than 1. Mouse
+Motion adds this tick's movement times the sensitivity on top.
+
+To use the same key for different things, such as Space to jump while
+walking and to confirm in a menu, give each action a
+**Control Set (optional)** name, such as `walk` or `menu`. A script turns sets off and
+on with `host.disable_control_set(name)`, `host.enable_control_set(name)`
+and `host.use_only_control_set(name)`. An action in a set that is off
+reads as at rest, and a button already held when its set comes back on
+stays at rest until it is released, so switching never makes a press or a
+release that did not happen. Actions in no set are always on, and every
+scene starts with all sets on.
+
+A script can rumble the first controller with
+`host.gamepad_rumble(low, high, seconds)`, where the two strengths run from
+0 to 1 and a rumble lasts at most 5 seconds. It stops at Pause, Stop, a
+scene change and when the game window loses focus. Rumble plays in built
+games; the editor's Play view does not rumble.
+
+The [Input Modes sample](../../examples/content/input-modes/walk.scene.json)
+uses all four: a 2D Axis to walk, Space to jump with a short rumble, the
+raw M key to open a menu, and `walk` and `menu` control sets so the Space
+press that closes the menu is not a jump.
+
+A script can also read any key directly, bound to an action or not, with
+`host.key_down(name)`, `host.key_pressed(name)` and
+`host.key_released(name)`. The name is the key's ID, such as `"w"`,
+`"space"`, `"arrow_up"` or `"left_shift"`; an unknown name stops the
+script with an error. Raw keys are recorded with the rest of the input, so
+a replay reads them the same way. While a game Input Field has the
+keyboard, keys typed into it are not raw keys either. Ctrl and Alt reach
+scripts only when an action in the scene binds that key.
+
 Input actions belong to each scene. **File → New Scene** copies the
 current scene's actions into the new scene, so a second level has the same
 controls; change one scene's actions without affecting the others.

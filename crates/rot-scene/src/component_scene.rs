@@ -4416,6 +4416,7 @@ mod tests {
 
         let mut session = Session::new(crate::Scene::empty("controls")).unwrap();
         let action = ActionDefinition {
+            set: None,
             label: Some("Jump".into()),
             kind: ActionKind::Button {
                 keys: vec![InputKey::Space],

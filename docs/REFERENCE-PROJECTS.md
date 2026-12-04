@@ -31,6 +31,7 @@ had none before.
 | `content/graphics-settings` | `graphics_settings_sample_switches_levels_and_keeps_the_choice` | GPU `render_scale_gpu_probe` (`rot-render`). Look at each level in a window: manual |
 | `content/guard-patrol` | ★ `guard_patrol_sample_pursues_the_visitor_and_returns_to_patrol` | Inspector: `ai_controller_name_focus_keeps_narrow_inspector_aligned` (`rot-editor`) |
 | `content/harbor-bell` | ★ `harbor_bell_sample_plays_its_cue_once_at_startup` | Score and render: `harbor_sample_has_the_same_pitch_timing_velocity_and_trailing_rest_in_all_formats` (`rot-assets`). Audible output: manual |
+| `content/input-modes` | `input_modes_sample_walks_jumps_opens_the_menu_and_replays_the_same` | 2D move, raw keys, control sets and rumble: `input_host_tests.rs` (`rot-behavior`), `rumble.rs` with a recording stand-in (`rot-app`). Rumble felt in the hand: manual |
 | `content/joint-motor` | `joint_motor_sample_spins_its_wheel_and_shuttles_its_piston` | |
 | `content/localization` | `localization_sample_switches_its_menu_between_two_languages` | |
 | `content/navigation` | `navigation_sample_patrols_between_its_goals_around_the_walls`; `the_navigation_sample_outlines_as_play_does_after_its_first_path` (`rot-behavior`) | |

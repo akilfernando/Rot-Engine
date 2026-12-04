@@ -255,6 +255,7 @@ fn animator_layer_button_restarts_its_own_clock() {
     scene.actions.insert(
         "start".into(),
         ActionDefinition {
+            set: None,
             label: None,
             kind: ActionKind::Button {
                 keys: vec![InputKey::F],

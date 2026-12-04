@@ -296,9 +296,17 @@ Shaders,flaw,"In a shadow pass view_direction points at the light, so a Mask cut
 Shaders,flaw,"A Mask material's shader cutout compiles on a worker; until it is ready, or if it fails, the old texture cutout casts the shadow with only a logged warning",P5B-130,small,open
 Shaders,not verified,Material shaders with a real AI client and typed by hand in the source field; the rim and dissolve samples were seen in a driven window and a headless built game only,P5B-130,user,open
 AI workflow,flaw,An external app twice needed a retry after invalid_arguments on a guarded camera component edit,P5B-AI-EXTERNAL-HANDOFF,small,open
-AI workflow,flaw,Viewport says an edit finished when an app only submits a new scene proposal for review,P5B-AI-SCENE-CREATE,small,open
+AI workflow,flaw,Viewport says an edit finished when an app only submits a new scene proposal for review,P5B-AI-SCENE-CREATE,small,done
 2D,flaw,"Sorting Layers sit at the bottom of Project Settings → Physics, under 32 collision layer rows; particles draw on Default and the Timeline preview ignores layers",P5B-133,small,open
 2D,left out,"Tiles a script changes are not saved with the game: the engine keeps no runtime state automatically, so scripts re-apply changes in on_start from host.save",P5B-133,package,open
 2D,left out,One Way Tiles are always one-way up; a one-way contact lands within a fixed 45 degrees of the landing side; no surface arc or side friction. Limits are the helper's choices,P5B-133,user,open
 2D,not verified,A Box drag in the driven window painted a taller rectangle than the drag's screen span (cell mapping unchecked); one-way platforms and fill tools were not tried by a person,P5B-133,user,open
 AI workflow,flaw,"scene_create adds a default cube Mesh Renderer to the new object, which an agent building a 2D ledge must then remove",P5B-133,small,open
+AI workflow,left out,Creating a plain Lua asset for a custom mechanic through MCP still requires the native Assets menu,P5B-AI-ROOM-TRANSITION,small,done
+Game view and Play,flaw,Adding a script used only in the starting room also makes the unchanged Atrium Play Check stale,P5B-AI-ROOM-TRANSITION,package,open
+Game view and Play,left out,Saved Play Checks cannot follow a runtime scene switch or assert the active runtime scene,P5B-AI-ROOM-TRANSITION,package,open
+Input,left out,Rumble does not play in the editor's Play view: requests are not taken out of the editor's worker. It plays in built games and rot-player windows,P5B-134,small,open
+Input,not verified,"Rumble has never run on a real controller: tests use a recording stand-in. Check a short buzz on Space in the Input Modes sample, and that it stops on pause, focus loss and unplug",P5B-134,user,open
+Input,flaw,"An off control set still lets a Chase Camera's look action take mouse motion (the camera reads it separately); set changes are refused outside a tick, so on_start cannot switch sets",P5B-134,small,open
+Input,flaw,"Raw Ctrl and Alt keys reach scripts only when some action in the scene binds them; the MCP frame schema caps entries at 256, so 256 actions plus raw keys fail a schema-checking client",P5B-134,small,open
+Input,not verified,"2D Axis, raw keys and control sets were proved with supplied frames, not a real keyboard or stick; a Control Set name was never typed into its field (the driver cannot focus it)",P5B-134,user,open

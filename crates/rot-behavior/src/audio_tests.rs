@@ -12,6 +12,7 @@ fn fixture(late: &str) -> (Scene, Authoring) {
     authoring.actions.insert(
         "cue".into(),
         ActionDefinition {
+            set: None,
             label: None,
             kind: ActionKind::Button {
                 keys: vec![InputKey::A],

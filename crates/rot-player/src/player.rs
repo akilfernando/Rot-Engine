@@ -29,6 +29,8 @@ mod commands;
 mod decal_sample_tests;
 mod hud_controls;
 #[cfg(test)]
+mod input_modes_sample_tests;
+#[cfg(test)]
 mod lens_sample_tests;
 #[cfg(test)]
 mod material_instance_sample_tests;
@@ -113,6 +115,8 @@ enum SavePublication {
 
 /// Standalone runtime application driving a packaged v23 scene.
 pub struct PlayerApp {
+    /// Rumble from the last committed tick, for the native host only.
+    rumble: Option<rot_scene::input::RumbleCommand>,
     title: String,
     prepared: PreparedComponentScene,
     content: Content,
@@ -191,6 +195,7 @@ impl PlayerApp {
         let action_keys = KeyEventAccumulator::new(prepared.scene().actions.clone())
             .map_err(|e| e.to_string())?;
         Ok(Self {
+            rumble: None,
             title,
             prepared,
             content,
@@ -722,6 +727,8 @@ impl PlayerApp {
                                     value.held, value.pressed, value.released
                                 ),
                                 ActionValue::Axis1d { value } => format!("Value {value}"),
+                                ActionValue::Axis2d { x, y } => format!("X {x:.3} · Y {y:.3}"),
+                                ActionValue::Keys(keys) => keys.describe(),
                             };
                             ui.label(text);
                         }
@@ -811,6 +818,9 @@ impl PlayerApp {
         }
         if let Some(command) = runtime.take_binding_command() {
             self.action_keys.binding_command(command);
+        }
+        if let Some(command) = runtime.take_rumble_command() {
+            self.rumble = Some(command);
         }
         emit_script_logs(runtime, self.script_logs_to_stderr);
         self.content.set_behavior_draw_frame(runtime.draw_frame());
@@ -1051,6 +1061,9 @@ impl Application for PlayerApp {
 
     fn take_scene_switch(&mut self) -> bool {
         std::mem::take(&mut self.scene_switch_pending_presentation)
+    }
+    fn take_rumble(&mut self) -> Option<rot_scene::input::RumbleCommand> {
+        self.rumble.take()
     }
 
     fn playback_changed(&mut self, playing: bool) {
@@ -1416,6 +1429,9 @@ impl Application for PlayerApp {
         }
         if let Some(command) = runtime.take_binding_command() {
             self.action_keys.binding_command(command);
+        }
+        if let Some(command) = runtime.take_rumble_command() {
+            self.rumble = Some(command);
         }
         emit_script_logs(runtime, self.script_logs_to_stderr);
         self.content.set_behavior_draw_frame(runtime.draw_frame());
@@ -3273,6 +3289,7 @@ mod tests {
         title.actions.insert(
             "start".into(),
             ActionDefinition {
+                set: None,
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::Enter],

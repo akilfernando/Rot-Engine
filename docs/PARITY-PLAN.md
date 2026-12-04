@@ -84,7 +84,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Physics | 2 | 14 of 17 done, 3 partial | Vehicle gears, an engine curve, anti-roll, drift tuning and wheel effects; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
 | Animation | 2 | 11 of 17 done, 3 partial | Additive layers, 2D trees, vertical root motion, foot placement on ground, look-at and longer IK chains, retargeting | 5B |
 | Audio | 2 | 12 of 17 done, 2 partial | A parametric EQ, compression, effect timing controls, a mixer panel, and Windows listening | 5A, 5B |
-| Input | 2 | 7 of 15 done, 4 partial | Broader physical controller and Windows coverage | 5A |
+| Input | 2 | 10 of 15 done, 4 partial | Several gamepads, hold and tap actions, binding display names, rumble in the editor's Play view, physical controller and Windows coverage | 5A, 5B |
 | Game UI | 2 | 13 of 18 done, 2 partial | Dropdowns, and caret movement, selection and IME in input fields | Future UI work |
 | Cameras | 2 | 10 of 17 done, 3 partial | Cursor lock with a real mouse, camera rails and volumes | 5A, 5B |
 | Scenes and game flow | 2 | 9 of 12 done, 1 partial | Streaming (a part's assets load with the scene that refers to it), a Canvas or Timeline inside a part, objects that survive a scene change, loading progress | 5B |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 10 of 17 done, 4 partial | A node canvas, general loops, math, drag to reorder, breakpoints | 5B, 6 |
 | Localization | 2 | 8 of 14 done, 2 partial | Plurals, fonts for non-Latin scripts, edit-mode preview, a separate default-language setting | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 338 done, 93 partial and 93 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 341 done, 93 partial and 90 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine
