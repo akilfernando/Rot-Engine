@@ -561,3 +561,55 @@ fn drawing_the_plain_material_editor_leaves_its_colours_bit_identical() {
     assert_eq!(editor.session.revision(), revision, "a preview edit ran");
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
 }
+
+/// P5B-129: a material file edited while one scene is open reaches a scene
+/// opened later in the same session, as a prefab does (P5B-118). The
+/// opened scene stays clean, gains no Undo step and its file is untouched.
+#[test]
+fn a_material_edited_while_one_scene_is_open_reaches_a_scene_opened_later() {
+    let Project {
+        _dir: _keep,
+        root,
+        mut editor,
+        metal,
+        red,
+        ..
+    } = project();
+    let other = root.join("other.scene.json");
+    let mut copy = editor.session.scene().clone();
+    copy.id = "other".into();
+    copy.save_new(&other).unwrap();
+    let saved = std::fs::read(&other).unwrap();
+    assert_eq!(copy.materials[&red].tint, [0.8, 0.1, 0.1]);
+
+    // Red is edited on disk while the studio is open; the watcher reports it
+    // and the studio's next frame refreshes its own copy.
+    let green = [0.2, 0.7, 0.3];
+    let bytes = MaterialInstance::new(Some("Red".into()), &metal, tinted(green))
+        .unwrap()
+        .write_json()
+        .unwrap();
+    write(&root, "Assets/Materials/Red.material.json", &bytes);
+    let issues = read_files(&mut editor);
+    assert!(issues.is_empty(), "{issues:?}");
+    editor.reconcile_materials();
+    assert_eq!(editor.session.scene().materials[&red].tint, green);
+
+    let session = ComponentSession::open(&other).unwrap();
+    let opened = ComponentWorkspace::open_in_project(other.clone(), session, Some(&mut editor));
+    assert_eq!(
+        opened.session.scene().materials[&red].tint,
+        green,
+        "the opened scene shows the edited file"
+    );
+    assert!(
+        !opened.session.is_dirty(),
+        "opening does not modify the scene"
+    );
+    assert_eq!(opened.session.history_position(), (0, 0), "no Undo step");
+    assert_eq!(
+        std::fs::read(&other).unwrap(),
+        saved,
+        "the file is untouched"
+    );
+}

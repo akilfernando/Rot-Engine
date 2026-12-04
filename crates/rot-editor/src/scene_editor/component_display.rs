@@ -2425,4 +2425,58 @@ mod tests {
         draft.min_stops = "3".into();
         assert_eq!(draft.value(), Err(Text::ScenePostInvalid));
     }
+
+    /// P5B-129: depth of field and auto exposure set in the editor survive
+    /// Save, and the reopened scene's Scene Display rows show them.
+    #[test]
+    fn depth_of_field_and_auto_exposure_survive_save_and_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let legacy = rot_scene::Session::new(rot_scene::Scene::demo()).unwrap();
+        ComponentScene::from_legacy(&legacy)
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let changed = editor.ai_command(
+            "scene",
+            "scene_display_set",
+            &json!({"expected_session_token":"scene", "expected_revision":"0",
+                "post_process":{
+                    "depth_of_field":{"enabled":true,"focus_distance":3.0,"focus_range":1.5,"blur":0.75},
+                    "auto_exposure":{"enabled":true,"min_stops":-3.0,"max_stops":1.0,"speed":4.0}
+                }}),
+        );
+        assert_eq!(changed["ok"], true, "{changed}");
+        let set = editor.session.scene().post_process.unwrap();
+        assert!(editor.save());
+        assert!(!editor.session.is_dirty());
+
+        let reopened =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let post = reopened.session.scene().post_process.unwrap();
+        assert_eq!(post, set);
+        assert_eq!(
+            post.depth_of_field,
+            DepthOfFieldSettings {
+                enabled: true,
+                focus_distance: 3.0,
+                focus_range: 1.5,
+                blur: 0.75,
+            }
+        );
+        assert_eq!(
+            post.auto_exposure,
+            AutoExposureSettings {
+                enabled: true,
+                min_stops: -3.0,
+                max_stops: 1.0,
+                speed: 4.0,
+            }
+        );
+        let draft = PostProcessDraft::new(reopened.session.scene().post_process);
+        assert!(draft.dof_enabled && draft.exposure_enabled);
+        assert_eq!(draft.value(), Ok(Some(set)));
+    }
 }

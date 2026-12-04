@@ -1958,4 +1958,154 @@ mod tests {
             }
         }
     }
+
+    /// P5B-129: while a Game UI Input Field has the keyboard, the legacy
+    /// keyboard path hands gameplay no pressed or held key, in the pass that
+    /// marks the field and in the next one, where the guard runs before the
+    /// Game UI. With no field the same keys reach the game.
+    #[test]
+    fn a_focused_input_field_keeps_typed_and_held_keys_from_legacy_gameplay() {
+        use rot_scene::game_ui::UiSession;
+        use rot_scene::game_ui::{
+            ButtonEntry, UiButton, UiDrawPlan, UiFrame, UiInputField, UiLayer, UiRect, UiRow,
+        };
+        let app = KeyboardApp {
+            content: Content::new(rot_scene::Scene::demo(), MeshMap::new()).unwrap(),
+            inputs: Vec::new(),
+            actions: None,
+            action_events: Vec::new(),
+            action_owned: false,
+            action_keys: None,
+            action_cancels: 0,
+            text: String::new(),
+        };
+        let options = HostOptions::default();
+        let mut host = Host {
+            development: false,
+            window_mode: None,
+            game_ui_needs_focus: true,
+            action_surface: None,
+            action_surface_rect: None,
+            action_content_rect: None,
+            native_action_input: Default::default(),
+            gamepads: Default::default(),
+            gamepad_frame: None,
+            last_gamepad_frame: None,
+            action_control_owned: false,
+            action_claim_frame: None,
+            last_control_frame: None,
+            last_action_frame: None,
+            last_buffered_frame: None,
+            last_buffered_input_frame: None,
+            navigation: rot_render::NavigationOptions::default(),
+            runtime: Runtime::new(app, options.tick_duration).unwrap(),
+            options,
+            last_frame: Instant::now(),
+            metrics: Some(Arc::new(Mutex::new(rot_render::Metrics::default()))),
+            defer_scene_renderer: false,
+            screen_color: Default::default(),
+            render: None,
+            error: None,
+            ui_frames: 0,
+            exit_error: Arc::new(Mutex::new(None)),
+        };
+        // One name box across the middle of a 200 by 200 screen.
+        let field = |input: Option<UiInputField>| UiFrame {
+            plan: Arc::new(UiDrawPlan {
+                layers: vec![UiLayer {
+                    canvas: "entry".into(),
+                    order: 0,
+                    reference_height: 200.0,
+                    rows: vec![UiRow {
+                        owner_index: 0,
+                        layout_controlled: false,
+                        scroll: None,
+                        clip: None,
+                        parent: None,
+                        rect: Some(UiRect {
+                            offset_min: [-80.0, -15.0],
+                            offset_max: [80.0, 15.0],
+                            ..UiRect::default()
+                        }),
+                        elements: Vec::new(),
+                        button: Some(ButtonEntry {
+                            id: "name-control".into(),
+                            owner: "name".into(),
+                            style: UiButton::default(),
+                            slider: None,
+                            input,
+                            toggle: None,
+                        }),
+                    }],
+                }],
+                has_buttons: true,
+            }),
+            overrides: Arc::default(),
+            strings: Arc::default(),
+        };
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(200.0));
+        // A held Shift and a letter, as a player types a capital.
+        let typing = || egui::RawInput {
+            focused: true,
+            screen_rect: Some(screen),
+            events: vec![
+                egui::Event::ModifiersChanged(egui::Modifiers::SHIFT),
+                key(egui::Key::A, egui::Modifiers::SHIFT),
+                egui::Event::Text("A".into()),
+            ],
+            ..Default::default()
+        };
+        let pass = |host: &mut Host<KeyboardApp>,
+                    ctx: &egui::Context,
+                    nav: &mut crate::GameUiNavigation,
+                    frame: &UiFrame,
+                    guard_first: bool| {
+            run_ui(ctx, typing(), |ui| {
+                if guard_first {
+                    host.route_keyboard(ui.ctx());
+                }
+                nav.interact(
+                    ui,
+                    screen,
+                    Some(frame),
+                    &UiSession::default(),
+                    None,
+                    true,
+                    true,
+                    false,
+                );
+                if !guard_first {
+                    host.route_keyboard(ui.ctx());
+                }
+            });
+            host.runtime.app().inputs.last().unwrap().clone()
+        };
+
+        // Without a field the letter reaches the game.
+        let ctx = egui::Context::default();
+        let mut nav = crate::GameUiNavigation::default();
+        let plain = field(None);
+        let input = pass(&mut host, &ctx, &mut nav, &plain, true);
+        assert_eq!(input.held, [egui::Key::A], "no field: the game sees A");
+
+        // The field takes focus as the first control and holds the keyboard.
+        let ctx = egui::Context::default();
+        let mut nav = crate::GameUiNavigation::default();
+        let entry = field(Some(UiInputField::default()));
+        let input = pass(&mut host, &ctx, &mut nav, &entry, false);
+        assert!(
+            crate::game_ui_navigation::text_captured(&ctx),
+            "the field has the keyboard"
+        );
+        assert!(
+            input.pressed.is_empty() && input.held.is_empty(),
+            "typing in the field reached gameplay: {input:?}"
+        );
+        // The next pass reads the guard before the Game UI runs.
+        let input = pass(&mut host, &ctx, &mut nav, &entry, true);
+        assert!(
+            input.pressed.is_empty() && input.held.is_empty(),
+            "a key held in the field reached gameplay: {input:?}"
+        );
+    }
 }

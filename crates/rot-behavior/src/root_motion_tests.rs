@@ -429,3 +429,137 @@ fn bench_100_animators_without_root_motion() {
         "root motion bench: 100 Animators without Root Motion, tick median {median:.3} ms, p99 {p99:.3} ms"
     );
 }
+
+/// P5B-129: a skinned mesh bound to the root bone travels with the target.
+/// Its joint matrix is the bone held in place under the walker: at a loop
+/// seam 0.9 m up, halfway 1.0 m up, and as far along +Z as the walker went.
+#[test]
+fn a_skinned_mesh_on_the_root_bone_travels_with_the_target() {
+    use rot_scene::component_scene::Geometry;
+    let mut skinned = scene(None, false, false);
+    skinned.objects[1].components.extend([
+        ComponentInstance {
+            id: "rig-mesh".into(),
+            enabled: true,
+            kind: Component::MeshRenderer {
+                geometry: Geometry::Cube,
+                tint: [1.0; 4],
+                material: None,
+                lod_levels: Vec::new(),
+            },
+        },
+        ComponentInstance {
+            id: "rig-skin".into(),
+            enabled: true,
+            kind: Component::Skin {
+                joints: vec!["root".into()],
+                inverse_bind_matrices: vec![glam::Mat4::IDENTITY.to_cols_array()],
+            },
+        },
+    ]);
+    let mut engine = engine(1.0 / 60.0, &[(WALK, walk_clip(2.0, 0.0))]);
+    let mut runtime = engine.reset_component(&skinned, 0).unwrap();
+    let joint = |runtime: &Runtime| {
+        let matrices = runtime.draw_frame.hierarchy().unwrap().skin_matrices();
+        assert_eq!(matrices.len(), 1, "one joint is skinned");
+        matrices[0].w_axis.truncate()
+    };
+    for (ticks, expected) in [
+        (30, glam::Vec3::new(0.0, 1.0, 1.0)),
+        (30, glam::Vec3::new(0.0, 0.9, 2.0)),
+        (60, glam::Vec3::new(0.0, 0.9, 4.0)),
+    ] {
+        for _ in 0..ticks {
+            engine.step(&mut runtime).unwrap();
+        }
+        let walker = planar(pose(&runtime, "walker"));
+        assert!(
+            (walker.z - f64::from(expected.z)).abs() < 1e-3,
+            "{walker:?}"
+        );
+        let shown = joint(&runtime);
+        assert!(
+            shown.abs_diff_eq(expected, 1e-3),
+            "the skinned joint is at {shown:?}, expected {expected:?}"
+        );
+    }
+}
+
+/// P5B-129: a blend-tree state travels the blend of its children's travel.
+/// Halfway between a 1 m and a 3 m walk, each one-second loop moves 2 m.
+#[test]
+fn a_blend_tree_state_travels_the_blended_distance() {
+    let machine = json!({
+        "entry_state": "Walk",
+        "parameters": {"speed": {"type": "float", "default": 0.5}},
+        "states": [{"name": "Walk", "blend": {"parameter": "speed", "children": [
+            {"clip": SLOW, "threshold": 0.0},
+            {"clip": FAST, "threshold": 1.0}
+        ]}}]
+    });
+    let mut engine = engine(
+        1.0 / 60.0,
+        &[
+            (WALK, walk_clip(1.0, 0.0)),
+            (SLOW, walk_clip(1.0, 0.0)),
+            (FAST, walk_clip(3.0, 0.0)),
+        ],
+    );
+    let mut runtime = engine
+        .reset_component(&scene(Some(machine), false, false), 0)
+        .unwrap();
+    for loops in 1..=3 {
+        for _ in 0..60 {
+            engine.step(&mut runtime).unwrap();
+            let bone = pose(&runtime, "root");
+            assert_eq!([bone.translation[0], bone.translation[2]], [0.0, 0.0]);
+        }
+        let z = planar(pose(&runtime, "walker")).z;
+        assert!(
+            (z - 2.0 * f64::from(loops)).abs() < 1e-3,
+            "after {loops} loops: {z}"
+        );
+    }
+}
+
+/// P5B-129: a Kinematic Rigid Body target moves by the root travel as a
+/// staged transform, loop after loop; it is not refused as a Dynamic one
+/// is, and physics does not hold it back where it started.
+#[test]
+fn a_kinematic_body_target_travels_with_root_motion() {
+    let mut kinematic = scene(None, false, false);
+    kinematic.objects[0].components.extend([
+        ComponentInstance {
+            id: "walker-body".into(),
+            enabled: true,
+            kind: serde_json::from_value(json!({"type": "rigid_body", "body_type": "kinematic"}))
+                .unwrap(),
+        },
+        ComponentInstance {
+            id: "walker-collider".into(),
+            enabled: true,
+            kind: serde_json::from_value(json!({"type": "collider", "role": "blocker",
+                "offset": [0.0, 0.9, 0.0], "shape": {"type": "box", "half_extents": [0.3, 0.9, 0.3]}}))
+            .unwrap(),
+        },
+    ]);
+    let mut engine = engine(1.0 / 60.0, &[(WALK, walk_clip(2.0, 90.0))]);
+    let mut runtime = engine.reset_component(&kinematic, 0).unwrap();
+    let mut expected = Planar::IDENTITY;
+    let each = Planar {
+        x: 0.0,
+        z: 2.0,
+        yaw: std::f64::consts::FRAC_PI_2,
+    };
+    for loops in 1..=3 {
+        for _ in 0..60 {
+            engine.step(&mut runtime).unwrap();
+        }
+        expected = expected.then(each);
+        assert_near(
+            planar(pose(&runtime, "walker")),
+            expected,
+            &format!("kinematic walker after {loops} loops"),
+        );
+    }
+}

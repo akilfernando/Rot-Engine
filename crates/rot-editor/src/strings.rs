@@ -85,6 +85,7 @@ editor_text! {
     EditorScriptSource => "Editor Script",
     EditorScriptUnavailable => "Stop Play and finish the current edit to run editor scripts.",
     EditorScriptFailed => "{name} stopped and changed nothing. {error}",
+    EditorScriptNotUndone => "{name} stopped; its changes could not be undone and stay. {undo} {error}",
     EditorScriptNotLoaded => "{file} was not loaded. {error}",
     EditorScriptTooLarge => "{file} is over 64 KiB and was not loaded.",
     EditorScriptTooMany => "Only the first 64 scripts in Editor/ are listed.",
