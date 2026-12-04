@@ -6,6 +6,8 @@ Run only in Blender's background mode, never with a window:
 
 Each scene is built from code, so the files can be regenerated. The Blender
 version and the exporter settings are written to README.md beside them.
+Name scenes after `--` to rewrite only those, for example `-- skinned_arm`;
+the other fixtures keep their bytes.
 """
 
 import math
@@ -42,7 +44,7 @@ FBX_Z_UP_CENTIMETRES = dict(
 )
 FBX_COMMON = dict(
     use_selection=False,
-    object_types={"EMPTY", "MESH"},
+    object_types={"ARMATURE", "EMPTY", "MESH"},
     use_mesh_modifiers=False,
     mesh_smooth_type="OFF",
     bake_anim=False,
@@ -207,6 +209,71 @@ def quads_and_concave():
     obj.rotation_euler = (math.radians(70.0), 0.0, math.radians(10.0))
 
 
+def skinned_arm():
+    """A three-bone arm in a cylinder, with weights blended across joints."""
+    reset()
+    data = bpy.data.armatures.new("ArmRig")
+    rig = bpy.data.objects.new("ArmRig", data)
+    bpy.context.scene.collection.objects.link(rig)
+    rig.location = (0.5, -0.25, 0.3)
+    rig.rotation_euler = (0.0, 0.0, math.radians(20.0))
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+    heads = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.05), (2.0, 0.0, 0.0), (2.6, 0.0, 0.0)]
+    parent = None
+    for index, name in enumerate(("Upper", "Fore", "Hand")):
+        bone = data.edit_bones.new(name)
+        bone.head = heads[index]
+        bone.tail = heads[index + 1]
+        bone.roll = math.radians(15.0 * index)
+        if parent is not None:
+            bone.parent = parent
+            bone.use_connect = True
+        parent = bone
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    # Rings along X from 0 to 2.6, twelve sides, radius 0.2, capped ends.
+    rings, sides, radius, length = 14, 12, 0.2, 2.6
+    verts = []
+    for ring in range(rings):
+        x = length * ring / (rings - 1)
+        for side in range(sides):
+            angle = 2 * math.pi * side / sides
+            verts.append((x, radius * math.cos(angle), radius * math.sin(angle)))
+    faces = []
+    for ring in range(rings - 1):
+        for side in range(sides):
+            a = ring * sides + side
+            b = ring * sides + (side + 1) % sides
+            faces.append((a, b, b + sides, a + sides))
+    faces.append(tuple(reversed(range(sides))))
+    faces.append(tuple((rings - 1) * sides + side for side in range(sides)))
+    mesh = bpy.data.meshes.new("ArmSkin")
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    mesh.materials.append(material("Skin Paint", (0.8, 0.55, 0.4), 0.7))
+    arm = bpy.data.objects.new("ArmSkin", mesh)
+    bpy.context.scene.collection.objects.link(arm)
+    arm.parent = rig
+    arm.location = (0.1, 0.0, 0.0)
+
+    # Each bone's weight falls off linearly over 0.35 either side of its
+    # span, so vertices near a joint take two or three bones.
+    spans = [(0.0, 1.0), (1.0, 2.0), (2.0, 2.6)]
+    groups = [arm.vertex_groups.new(name=name) for name in ("Upper", "Fore", "Hand")]
+    for index, (x, _, _) in enumerate(verts):
+        raw = []
+        for start, end in spans:
+            outside = max(start - x, x - end, 0.0)
+            raw.append(max(0.0, 1.0 - outside / 0.35))
+        total = sum(raw)
+        for group, weight in zip(groups, raw):
+            if weight > 0.0:
+                group.add([index], weight / total, "REPLACE")
+    modifier = arm.modifiers.new("Armature", "ARMATURE")
+    modifier.object = rig
+
+
 def export(stem, fbx_settings, glb=True):
     """Write `stem`.fbx and, unless the scene already has one, its GLB twin."""
     fbx = os.path.join(OUT, stem + ".fbx")
@@ -231,17 +298,46 @@ def settings(options):
     return ", ".join(shown)
 
 
+# Each scene, its builder and its exports: (stem, FBX settings, GLB twin).
+SCENES = [
+    ("textured_cube", textured_cube, [("textured_cube", FBX_Y_UP_METRES, True)]),
+    (
+        "hierarchy",
+        hierarchy,
+        [
+            ("hierarchy", FBX_Y_UP_METRES, True),
+            # The same scene again; its reference is hierarchy.glb.
+            ("hierarchy_z_up_cm", FBX_Z_UP_CENTIMETRES, False),
+        ],
+    ),
+    ("quads_concave", quads_and_concave, [("quads_concave", FBX_Y_UP_METRES, True)]),
+    (
+        "skinned_arm",
+        skinned_arm,
+        [
+            ("skinned_arm", FBX_Y_UP_METRES, True),
+            # Its reference is skinned_arm.glb.
+            ("skinned_arm_z_up_cm", FBX_Z_UP_CENTIMETRES, False),
+        ],
+    ),
+]
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
+    chosen = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    unknown = set(chosen) - {name for name, _, _ in SCENES}
+    if unknown:
+        sys.exit(f"unknown scenes: {sorted(unknown)}")
+    built = []
     written = []
-    textured_cube()
-    written.append(export("textured_cube", FBX_Y_UP_METRES))
-    hierarchy()
-    written.append(export("hierarchy", FBX_Y_UP_METRES))
-    # The same scene again; its reference is hierarchy.glb.
-    written.append(export("hierarchy_z_up_cm", FBX_Z_UP_CENTIMETRES, glb=False))
-    quads_and_concave()
-    written.append(export("quads_concave", FBX_Y_UP_METRES))
+    for name, build, exports in SCENES:
+        written.extend(stem for stem, _, _ in exports)
+        if chosen and name not in chosen:
+            continue
+        build()
+        for stem, fbx_settings, glb in exports:
+            built.append(export(stem, fbx_settings, glb))
     with open(os.path.join(OUT, "README.md"), "w", encoding="utf-8") as readme:
         readme.write(
             "# FBX fixtures\n\n"
@@ -253,8 +349,9 @@ def main():
             "| Scene | FBX axes and units |\n| --- | --- |\n"
         )
         for stem in written:
-            if stem.endswith("_cm"):
-                readme.write(f"| `{stem}` | Z up, centimetres; GLB twin `hierarchy.glb` |\n")
+            if stem.endswith("_z_up_cm"):
+                twin = stem[: -len("_z_up_cm")] + ".glb"
+                readme.write(f"| `{stem}` | Z up, centimetres; GLB twin `{twin}` |\n")
             else:
                 readme.write(f"| `{stem}` | Y up, metres |\n")
         readme.write(
@@ -262,7 +359,7 @@ def main():
             + ".\nGLB settings: " + settings(GLB_COMMON)
             + ".\n"
         )
-    print("wrote", ", ".join(written))
+    print("wrote", ", ".join(built))
 
 
 main()

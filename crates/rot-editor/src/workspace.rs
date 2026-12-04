@@ -112,6 +112,7 @@ pub(super) enum Action {
     CreateUiInputField,
     GroupSelection,
     PlaceSelectionOnGround,
+    SaveAsPrefab,
     CreateRagdoll,
     SnapSelectionToSurface,
     SculptTerrain,
@@ -135,6 +136,8 @@ pub(super) enum Action {
     ToggleFrameDebugger,
     ToggleTimeline,
     ToggleScriptPanels,
+    #[cfg(target_os = "linux")]
+    ToggleAgent,
     ToggleUndoHistory,
     AiConnection,
     PlayChecks,
@@ -180,7 +183,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 126] = [
+    pub const ALL: [Self; 127 + cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -254,6 +257,7 @@ impl Action {
         Self::CreateUiInputField,
         Self::GroupSelection,
         Self::PlaceSelectionOnGround,
+        Self::SaveAsPrefab,
         Self::CreateRagdoll,
         Self::SnapSelectionToSurface,
         Self::SculptTerrain,
@@ -277,6 +281,8 @@ impl Action {
         Self::ToggleFrameDebugger,
         Self::ToggleTimeline,
         Self::ToggleScriptPanels,
+        #[cfg(target_os = "linux")]
+        Self::ToggleAgent,
         Self::ToggleUndoHistory,
         Self::AiConnection,
         Self::PlayChecks,
@@ -384,6 +390,7 @@ impl Action {
             Self::CreateUiInputField => Text::UiInputField.plain(),
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
+            Self::SaveAsPrefab => Text::SaveAsPrefab.plain(),
             Self::CreateRagdoll => Text::LabelCreateRagdoll.plain(),
             Self::SnapSelectionToSurface => Text::SnapSelectionToSurface.plain(),
             Self::SculptTerrain => Text::TerrainSculpt.plain(),
@@ -407,6 +414,8 @@ impl Action {
             Self::ToggleFrameDebugger => Text::LabelToggleFrameDebugger.plain(),
             Self::ToggleTimeline => Text::SequencerTitle.plain(),
             Self::ToggleScriptPanels => Text::ScriptPanelsTitle.plain(),
+            #[cfg(target_os = "linux")]
+            Self::ToggleAgent => Text::AgentPanelTitle.plain(),
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => Text::LabelAiConnection.plain(),
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
@@ -514,6 +523,7 @@ impl Action {
             Self::CreateUiInputField => "Create UI Input Field",
             Self::GroupSelection => "Group selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
+            Self::SaveAsPrefab => "Save as prefab",
             Self::CreateRagdoll => "Create ragdoll",
             Self::SnapSelectionToSurface => "Snap selection to surface",
             Self::SculptTerrain => "Sculpt the selected terrain with a brush",
@@ -537,6 +547,8 @@ impl Action {
             Self::ToggleFrameDebugger => "Toggle Frame Debugger",
             Self::ToggleTimeline => "Toggle Timeline",
             Self::ToggleScriptPanels => "Toggle Script Panels",
+            #[cfg(target_os = "linux")]
+            Self::ToggleAgent => "Toggle Agent",
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => "AI connection",
             Self::PlayChecks => "Play checks",
@@ -801,6 +813,7 @@ impl Default for Preferences {
                         Action::BuildAndRun,
                         Action::RefreshAssets,
                         Action::PlaceSelectionOnGround,
+                        Action::SaveAsPrefab,
                         Action::CreateRagdoll,
                         Action::SculptTerrain,
                         Action::CreateFoliage,
@@ -854,6 +867,8 @@ impl Default for Preferences {
                         Action::ToggleFrameDebugger,
                         Action::ToggleTimeline,
                         Action::ToggleScriptPanels,
+                        #[cfg(target_os = "linux")]
+                        Action::ToggleAgent,
                         Action::ToggleUndoHistory,
                         Action::AiConnection,
                         Action::PlayChecks,

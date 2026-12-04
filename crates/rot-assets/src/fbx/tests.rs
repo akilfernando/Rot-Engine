@@ -5,6 +5,8 @@ use super::container::{self, Node, Property};
 use glam::{DQuat, DVec3, EulerRot};
 use std::io::Write;
 
+mod skinning;
+
 // ---------------------------------------------------------------- writer
 
 fn encode_array<T: Copy>(
@@ -742,10 +744,16 @@ fn z_up_centimetre_and_left_handed_axes_convert() {
     assert_has(&points, DVec3::new(1.01, 3., -2.));
     assert_has(&points, DVec3::new(1., 3., -2.01));
     let tri = mesh(&decoded, "Tri");
+    // The axis change is a rotation on the root; the mesh keeps file axes.
+    let (_, rotation, _) = world(&decoded.info, "Tri");
+    assert!(tri.vertices.iter().all(|v| close(
+        rotation * DVec3::from_array(v.normal.map(f64::from)),
+        DVec3::Y
+    )));
     assert!(tri
         .vertices
         .iter()
-        .all(|v| close(DVec3::from_array(v.normal.map(f64::from)), DVec3::Y)));
+        .all(|v| close(DVec3::from_array(v.normal.map(f64::from)), DVec3::Z)));
 
     // Right axis pointing -X: a mirrored file. Winding must flip with it.
     let mirrored = global_settings(vec![pi("CoordAxisSign", -1), p1("UnitScaleFactor", 100.)]);
@@ -1117,7 +1125,7 @@ fn skins_blend_shapes_animation_lights_and_cameras_are_named_warnings() {
     let decoded = decode(&bytes);
     let warnings = &decoded.info.warnings;
     for expected in [
-        "Skin on \"Body\" not imported; the mesh imports in its bind pose.",
+        "Skin on \"Body\" has no bones; the mesh imports unskinned.",
         "Blend shapes on \"Body\" not imported.",
         "Animation \"Walk\" not imported.",
         "Light \"Lamp\" not imported; its node is kept.",

@@ -500,6 +500,8 @@ pub(super) struct ComponentWorkspace {
     workspace: Workspace,
     palette: Option<palette::Palette>,
     editor_scripts: editor_scripts::EditorScripts,
+    #[cfg(target_os = "linux")]
+    pub(in crate::scene_editor) agent_panel: super::agent_panel::AgentPanel,
     project_settings: Option<ProjectPage>,
     startup_settings: Option<Result<super::project_startup::Observation, String>>,
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
@@ -673,6 +675,13 @@ impl ComponentWorkspace {
         &mut self,
     ) -> (&mut ComponentSession, &mut Option<rot_assets::AssetStore>) {
         (&mut self.session, &mut self.assets)
+    }
+    /// Takes the meshes of the attached asset store, as loading does.
+    #[cfg(test)]
+    pub(super) fn test_adopt_meshes(&mut self) {
+        if let Some(store) = &self.assets {
+            self.meshes = store.mesh_snapshots();
+        }
     }
 
     pub(super) fn open_in_project(
@@ -941,6 +950,8 @@ impl ComponentWorkspace {
             profiler: Default::default(),
             frame_debugger: Default::default(),
             undo_history: Default::default(),
+            #[cfg(target_os = "linux")]
+            agent_panel: super::agent_panel::AgentPanel::default(),
             dock: None,
             other_dock: None,
             active_layout: LayoutKind::Default,
@@ -1014,6 +1025,33 @@ impl ComponentWorkspace {
         );
         editor.load_editor_scripts();
         editor
+    }
+
+    #[cfg(target_os = "linux")]
+    fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv) {
+        let scene = self
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(&self.session.scene().id);
+        let objects = &self.session.scene().objects;
+        let selection = self
+            .selected_index
+            .filter(|&index| !self.view_flags.get(index).is_some_and(|flags| flags.hidden))
+            .filter(|&index| {
+                std::iter::successors(Some(index), |&ancestor| self.parents[ancestor])
+                    .all(|ancestor| objects[ancestor].enabled)
+            })
+            .and_then(|index| objects.get(index))
+            .map(|object| super::agent_panel::Selection {
+                id: &object.id,
+                name: &object.name,
+            });
+        let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
+        let can_send = enabled && !env.transform_active && self.prefab_stage.is_none();
+        ui.add_enabled_ui(enabled, |ui| {
+            self.agent_panel.show(ui, scene, selection, can_send);
+        });
     }
 
     pub(super) fn adopt_screen_color_cache(&mut self, previous: &mut Self) {
@@ -3212,6 +3250,11 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::Timeline);
                 return Handled::Done;
             }
+            #[cfg(target_os = "linux")]
+            Action::ToggleAgent => {
+                self.toggle_pane(Pane::Agent);
+                return Handled::Done;
+            }
             Action::ToggleScriptPanels => {
                 self.toggle_pane(Pane::ScriptPanels);
                 return Handled::Done;
@@ -3275,6 +3318,10 @@ impl ComponentWorkspace {
             }
             Action::PlaceSelectionOnGround => {
                 self.ground_from_ui(None);
+                return Handled::Done;
+            }
+            Action::SaveAsPrefab => {
+                self.save_selection_as_prefab();
                 return Handled::Done;
             }
             Action::CreateRagdoll => {
@@ -4788,6 +4835,10 @@ impl ComponentWorkspace {
                 },
                 tools_enabled,
                 |action| {
+                    #[cfg(target_os = "linux")]
+                    if action == Action::ToggleAgent {
+                        return true;
+                    }
                     matches!(
                         action,
                         Action::New
@@ -4827,6 +4878,7 @@ impl ComponentWorkspace {
                             | Action::CreateSpotLight
                             | Action::GroupSelection
                             | Action::PlaceSelectionOnGround
+                            | Action::SaveAsPrefab
                             | Action::CreateRagdoll
                             | Action::SnapSelectionToSurface
                             | Action::SculptTerrain
@@ -4904,6 +4956,8 @@ impl ComponentWorkspace {
                             || self.can_paint_tiles())
                         && (action != Action::Rename || self.selected_index.is_some())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
+                        && (action != Action::SaveAsPrefab
+                            || self.can_save_as_prefab(false) && self.selected_index.is_some())
                         && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())
                         && (!matches!(
                             action,
@@ -5363,6 +5417,41 @@ mod tests {
         assert_eq!(reply["result"]["object_count"], 2);
         assert_eq!(editor.selection, HashSet::from([copied_root]));
         editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &scene);
+    }
+
+    /// Save as Prefab was only in the Hierarchy context menu; the dry run
+    /// looked for it in the Object menu and in the command palette.
+    #[test]
+    fn save_as_prefab_is_a_registered_command_with_the_context_menu_undo() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let object = scene.objects[0].id.clone();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
+        let action = Action::ALL
+            .into_iter()
+            .find(|action| action.label() == Text::SaveAsPrefab.plain())
+            .expect("Save as Prefab is not a registered command");
+        assert!(crate::scene_editor::palette::matches("save as prefab").contains(&action));
+        editor.select(None);
+        editor.command(action);
+        assert!(
+            editor.session.scene().prefabs.is_empty(),
+            "nothing selected"
+        );
+        editor.select(Some(object.clone()));
+        editor.command(action);
+        assert_eq!(
+            editor.session.history_label(true),
+            Some(Text::SaveAsPrefab.plain())
+        );
+        assert_eq!(editor.session.scene().prefabs.len(), 1);
+        editor.command(Action::Undo);
+        assert!(editor.session.scene().prefabs.is_empty());
         assert_eq!(editor.session.scene(), &scene);
     }
 

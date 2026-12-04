@@ -911,7 +911,8 @@ impl ComponentWorkspace {
                         if self.session.is_dirty() && disposition.is_none() {
                             return Err((
                                 "prefab_unsaved",
-                                "Choose Save or Discard for the open prefab.".into(),
+                                "The open prefab has changes. Pass disposition save or discard."
+                                    .into(),
                             ));
                         }
                         self.leave_prefab_stage().map_err(stage_error)?;

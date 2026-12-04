@@ -196,6 +196,10 @@ fn dimension(
                 .filter(|v| range.contains(v))
         };
         invalid = Some(number.is_none());
+        if number.is_none() {
+            let (low, high) = (f64::from(*range.start()), f64::from(*range.end()));
+            component_field::remember_limits(ui, response.id, low, high, true);
+        }
         if let Some(number) = number {
             *value = number;
         }

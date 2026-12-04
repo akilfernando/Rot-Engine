@@ -12,6 +12,7 @@ mod lighting_tools;
 mod localization_tools;
 mod material_tools;
 mod music_tools;
+mod panel;
 mod persistence_tools;
 mod play_check_tools;
 mod player_view_tools;
@@ -117,72 +118,349 @@ fn domain_error(code: &str, message: &str) -> Value {
     json!({"ok":false,"error":{"code":code,"message":message}})
 }
 
-/// Refuses arguments, naming a wrong or missing key where the schema shows
-/// one, so a client can correct its call without guessing.
-fn invalid_arguments(schema: &Value, arguments: &Value) -> Value {
-    let message = match key_hint(schema, arguments, "arguments", 0) {
+/// Refuses arguments, naming the first wrong, missing or unexpected argument
+/// the schema or the tool's own rules show, and an enum's accepted values,
+/// so a client can correct its call without guessing.
+fn invalid_arguments(name: &str, schema: &Value, arguments: &Value) -> Value {
+    let hint = key_hint(schema, arguments, "arguments", 0).or_else(|| rule_hint(name, arguments));
+    let message = match hint {
         Some(hint) => format!("Arguments must match the tool schema: {hint}"),
         None => "Arguments must match the tool schema.".into(),
     };
     domain_error("invalid_arguments", &message)
 }
 
-/// The first key the schema does not take, or required key that is absent.
-/// Only names come from the client, each shortened, so the reply stays small.
+/// The JSON type names a schema uses, for one value.
+fn json_type_fits(kind: &str, value: &Value) -> bool {
+    match kind {
+        "null" => value.is_null(),
+        "boolean" => value.is_boolean(),
+        "integer" => value.as_f64().is_some_and(|n| n.fract() == 0.0),
+        "number" => value.is_number(),
+        "string" => value.is_string(),
+        "array" => value.is_array(),
+        "object" => value.is_object(),
+        _ => true,
+    }
+}
+
+fn type_fits(schema: &Value, value: &Value) -> bool {
+    match &schema["type"] {
+        Value::String(kind) => json_type_fits(kind, value),
+        Value::Array(kinds) => kinds
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|kind| json_type_fits(kind, value)),
+        _ => true,
+    }
+}
+
+fn type_words(kinds: &[&str]) -> String {
+    kinds
+        .iter()
+        .map(|kind| match *kind {
+            "null" => "null".to_owned(),
+            "integer" | "array" | "object" => format!("an {kind}"),
+            kind => format!("a {kind}"),
+        })
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
+/// An enum's accepted values, or where to read them when the list is long.
+fn accepted(values: &[Value]) -> String {
+    let names: Vec<String> = values
+        .iter()
+        .map(|value| {
+            value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned)
+        })
+        .collect();
+    let list = names.join(", ");
+    if list.len() <= 480 {
+        list
+    } else {
+        format!("{} values; rot_tools describe lists them", names.len())
+    }
+}
+
+fn number_words(schema: &Value) -> Option<String> {
+    let bound = |key: &str| schema[key].as_f64();
+    let mut parts = Vec::new();
+    match (bound("minimum"), bound("maximum")) {
+        (Some(low), Some(high)) => parts.push(format!("from {low} to {high}")),
+        (Some(low), None) => parts.push(format!("at least {low}")),
+        (None, Some(high)) => parts.push(format!("at most {high}")),
+        (None, None) => {}
+    }
+    if let Some(low) = bound("exclusiveMinimum") {
+        parts.push(format!("above {low}"));
+    }
+    if let Some(high) = bound("exclusiveMaximum") {
+        parts.push(format!("below {high}"));
+    }
+    (!parts.is_empty()).then(|| parts.join(" and "))
+}
+
+fn count_words(low: Option<u64>, high: Option<u64>, unit: &str) -> String {
+    match (low, high) {
+        (Some(low), Some(high)) if low == high => format!("{low} {unit}"),
+        (Some(low), Some(high)) => format!("{low} to {high} {unit}"),
+        (Some(low), None) => format!("at least {low} {unit}"),
+        (None, Some(high)) => format!("at most {high} {unit}"),
+        (None, None) => String::new(),
+    }
+}
+
+/// The property every variant fixes with a const or enum, such as
+/// `operation` or `type`, that tells the variants apart.
+fn discriminator(variants: &[Value]) -> Option<&str> {
+    let first = variants.first()?["properties"].as_object()?;
+    first.keys().map(String::as_str).find(|key| {
+        variants.iter().all(|variant| {
+            let field = &variant["properties"][*key];
+            field.get("const").is_some() || field["enum"].is_array()
+        })
+    })
+}
+
+fn variant_takes(variant: &Value, key: &str, tag: &Value) -> bool {
+    let field = &variant["properties"][key];
+    field.get("const") == Some(tag)
+        || field["enum"]
+            .as_array()
+            .is_some_and(|names| names.contains(tag))
+}
+
+/// The first argument the schema refuses, by path. Only names come from the
+/// client, each shortened, so the reply stays small.
 fn key_hint(schema: &Value, value: &Value, path: &str, depth: usize) -> Option<String> {
-    if depth > 4 {
+    if depth > 8 {
         return None;
     }
-    let object = value.as_object()?;
-    if let Some(variants) = schema["oneOf"].as_array() {
-        // Edits are told apart by their operation.
-        let operation = &object.get("operation")?;
-        let variant = variants.iter().find(|variant| {
-            let allowed = &variant["properties"]["operation"];
-            &&allowed["const"] == operation
-                || allowed["enum"]
-                    .as_array()
-                    .is_some_and(|names| names.contains(operation))
-        });
-        return match variant {
-            Some(variant) => key_hint(variant, value, path, depth + 1),
-            None => Some(format!("{path}.operation is not one this tool takes.")),
+    if !type_fits(schema, value) {
+        let kinds: Vec<&str> = match &schema["type"] {
+            Value::String(kind) => vec![kind.as_str()],
+            Value::Array(kinds) => kinds.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
         };
+        return Some(format!("{path} must be {}.", type_words(&kinds)));
     }
-    let properties = schema["properties"].as_object()?;
-    if schema["additionalProperties"] == false {
-        if let Some(key) = object.keys().find(|key| !properties.contains_key(*key)) {
-            let key: String = key.chars().take(48).collect();
-            let takes: Vec<_> = properties.keys().map(String::as_str).collect();
-            return Some(format!(
-                "{path} has an unexpected key `{key}`; it takes {}.",
-                takes.join(", ")
-            ));
+    if let Some(variants) = schema["oneOf"].as_array().or(schema["anyOf"].as_array()) {
+        if let (Some(object), Some(key)) = (value.as_object(), discriminator(variants)) {
+            let Some(tag) = object.get(key) else {
+                return Some(format!("{path} is missing `{key}`."));
+            };
+            return match variants
+                .iter()
+                .find(|variant| variant_takes(variant, key, tag))
+            {
+                Some(variant) => key_hint(variant, value, path, depth + 1),
+                None => {
+                    let mut names = Vec::new();
+                    for variant in variants {
+                        let field = &variant["properties"][key];
+                        match field["enum"].as_array() {
+                            Some(values) => names.extend(values.iter().cloned()),
+                            None => names.push(field["const"].clone()),
+                        }
+                    }
+                    Some(format!("{path}.{key} must be one of {}.", accepted(&names)))
+                }
+            };
+        }
+        let fitting: Vec<&Value> = variants
+            .iter()
+            .filter(|variant| type_fits(variant, value))
+            .collect();
+        match fitting.as_slice() {
+            [only] => return key_hint(only, value, path, depth + 1),
+            [] => {
+                let kinds: Vec<&str> = variants
+                    .iter()
+                    .flat_map(|variant| match &variant["type"] {
+                        Value::String(kind) => vec![kind.as_str()],
+                        Value::Array(kinds) => kinds.iter().filter_map(Value::as_str).collect(),
+                        _ => Vec::new(),
+                    })
+                    .collect();
+                if !kinds.is_empty() {
+                    return Some(format!("{path} must be {}.", type_words(&kinds)));
+                }
+            }
+            _ => {}
         }
     }
-    if let Some(missing) = schema["required"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .find(|key| !object.contains_key(*key))
-    {
-        return Some(format!("{path} is missing `{missing}`."));
+    if let Some(values) = schema["enum"].as_array() {
+        if !values.contains(value) {
+            return Some(format!("{path} must be one of {}.", accepted(values)));
+        }
     }
-    properties.iter().find_map(|(key, schema)| {
-        let child = object.get(key)?;
-        match child.as_array() {
-            Some(items) => items.iter().take(64).enumerate().find_map(|(index, item)| {
+    if let Some(constant) = schema.get("const") {
+        if constant != value {
+            return Some(format!("{path} must be {constant}."));
+        }
+    }
+    match value {
+        Value::Number(number) => {
+            let n = number.as_f64()?;
+            let fits = schema["minimum"].as_f64().is_none_or(|low| n >= low)
+                && schema["maximum"].as_f64().is_none_or(|high| n <= high)
+                && schema["exclusiveMinimum"]
+                    .as_f64()
+                    .is_none_or(|low| n > low)
+                && schema["exclusiveMaximum"]
+                    .as_f64()
+                    .is_none_or(|high| n < high);
+            if !fits {
+                return Some(format!("{path} must be {}.", number_words(schema)?));
+            }
+            None
+        }
+        Value::String(text) => {
+            let length = text.chars().count() as u64;
+            let low = schema["minLength"].as_u64();
+            let high = schema["maxLength"].as_u64();
+            if low.is_some_and(|low| length < low) || high.is_some_and(|high| length > high) {
+                return Some(format!(
+                    "{path} must be {}.",
+                    count_words(low, high, "characters")
+                ));
+            }
+            None
+        }
+        Value::Array(items) => {
+            let low = schema["minItems"].as_u64();
+            let high = schema["maxItems"].as_u64();
+            let count = items.len() as u64;
+            if low.is_some_and(|low| count < low) || high.is_some_and(|high| count > high) {
+                return Some(format!(
+                    "{path} must have {}.",
+                    count_words(low, high, "items")
+                ));
+            }
+            items.iter().take(64).enumerate().find_map(|(index, item)| {
                 key_hint(
                     &schema["items"],
                     item,
-                    &format!("{path}.{key}[{index}]"),
+                    &format!("{path}[{index}]"),
                     depth + 1,
                 )
-            }),
-            None => key_hint(schema, child, &format!("{path}.{key}"), depth + 1),
+            })
         }
-    })
+        Value::Object(object) => {
+            let properties = schema["properties"].as_object();
+            if schema["additionalProperties"] == false {
+                if let Some(key) = object
+                    .keys()
+                    .find(|key| properties.is_none_or(|known| !known.contains_key(*key)))
+                {
+                    let key: String = key.chars().take(48).collect();
+                    let takes: Vec<_> = properties
+                        .into_iter()
+                        .flat_map(|known| known.keys().map(String::as_str))
+                        .collect();
+                    return Some(format!(
+                        "{path} has an unexpected key `{key}`; it takes {}.",
+                        takes.join(", ")
+                    ));
+                }
+            }
+            let missing: Vec<String> = schema["required"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|key| !object.contains_key(*key))
+                .map(|key| format!("`{key}`"))
+                .collect();
+            if !missing.is_empty() {
+                return Some(format!("{path} is missing {}.", missing.join(", ")));
+            }
+            properties?.iter().find_map(|(key, schema)| {
+                let child = object.get(key)?;
+                key_hint(schema, child, &format!("{path}.{key}"), depth + 1)
+            })
+        }
+        _ => None,
+    }
+}
+
+/// What a refused call is missing or has extra under a tool rule that the
+/// schema cannot show, such as which arguments each scene_prefab action takes.
+fn rule_hint(name: &str, arguments: &Value) -> Option<String> {
+    let object = arguments.as_object()?;
+    match name {
+        "scene_prefab" => prefab_hint(object),
+        "scene_components_edit" => component_tools::hint(arguments),
+        _ => None,
+    }
+}
+
+fn prefab_hint(args: &serde_json::Map<String, Value>) -> Option<String> {
+    let action = args.get("action")?.as_str()?;
+    let (required, optional): (&[&str], &[&str]) = match action {
+        "open" => {
+            return match (
+                args.contains_key("asset_id"),
+                args.contains_key("object_id"),
+            ) {
+                (false, false) => {
+                    Some("arguments is missing `asset_id` or `object_id`; open takes one.".into())
+                }
+                (true, true) => {
+                    Some("arguments has `asset_id` and `object_id`; open takes one.".into())
+                }
+                _ => None,
+            };
+        }
+        "save_stage" => (&[], &[]),
+        "close" => (&[], &["disposition"]),
+        "save" => (&["object_id"], &["source"]),
+        "place" => (&["asset_id", "object_id"], &["parent_id", "transform"]),
+        "unpack" => (&["asset_id", "object_id", "expected_source_hash"], &[]),
+        "apply" | "revert" => match args.get("property").and_then(Value::as_str) {
+            Some("material") => (
+                &[
+                    "object_id",
+                    "property",
+                    "component_id",
+                    "expected_source_hash",
+                ],
+                &[],
+            ),
+            Some("tint") => (&["object_id", "property", "component_id"], &[]),
+            _ => (&["object_id", "property"], &[]),
+        },
+        _ => return None,
+    };
+    let takes = || {
+        let all = [required, optional].concat();
+        if all.is_empty() {
+            format!("{action} takes only the scene guards")
+        } else {
+            format!("{action} takes {}", all.join(", "))
+        }
+    };
+    if let Some(missing) = required.iter().find(|key| !args.contains_key(**key)) {
+        return Some(format!("arguments is missing `{missing}`; {}.", takes()));
+    }
+    let common = [
+        "expected_session_token",
+        "expected_revision",
+        "action",
+        "connection",
+    ];
+    let extra = args.keys().find(|key| {
+        let key = key.as_str();
+        !common.contains(&key) && !required.contains(&key) && !optional.contains(&key)
+    })?;
+    let extra: String = extra.chars().take(48).collect();
+    Some(format!(
+        "arguments has an unexpected key `{extra}`; {}.",
+        takes()
+    ))
 }
 
 /// Retains at most limit bytes even if a peer sends an arbitrarily long line.
@@ -1510,6 +1788,9 @@ impl Server {
     ) -> Value {
         let schema = tool_definition(name).map_or(&Value::Null, |tool| &tool["inputSchema"]);
         decimals_as_strings(schema, &mut arguments);
+        if name == "scene_components_edit" {
+            component_tools::accept_property_name(&mut arguments);
+        }
         // Save and screen color changes require the client's original scene pins.
         // A screen color compiler result can only be used by a new explicit request.
         if name == "scene_save"
@@ -1518,7 +1799,7 @@ impl Server {
             return if valid_arguments(name, &arguments) {
                 bridge(name, &arguments)
             } else {
-                invalid_arguments(schema, &arguments)
+                invalid_arguments(name, schema, &arguments)
             };
         }
         let pinned = SCENE_GUARDS
@@ -1526,7 +1807,7 @@ impl Server {
             .any(|(guard, _)| arguments.get(*guard).is_some());
         let filled = self.fill_scene_guards(name, &mut arguments, bridge);
         if !valid_arguments(name, &arguments) {
-            return invalid_arguments(schema, &arguments);
+            return invalid_arguments(name, schema, &arguments);
         }
         let mut result = wait_while_paused(bridge, name, &arguments);
         for _ in 0..2 {
@@ -1759,6 +2040,7 @@ struct Adapter {
     disconnected: bool,
     /// The AI app's name, presented with its trust token.
     client_name: Option<String>,
+    panel: Option<panel::Session>,
 }
 impl Adapter {
     fn configured() -> Self {
@@ -1771,6 +2053,9 @@ impl Adapter {
         }
     }
     fn call(&mut self, name: &str, arguments: &Value) -> Value {
+        if let Some(panel) = &mut self.panel {
+            return panel.call(name, arguments);
+        }
         if let Some(directory) = self.discovery.clone() {
             return self.call_discovered(&directory, name, arguments);
         }
@@ -1796,9 +2081,9 @@ fn run(
     reader: &mut impl BufRead,
     writer: &mut impl Write,
     client: Option<String>,
+    mut adapter: Adapter,
 ) -> io::Result<()> {
     let mut server = Server::default();
-    let mut adapter = Adapter::configured();
     while let Some(frame) = read_frame(reader, MAX_FRAME)? {
         adapter.client_name = client.clone().or_else(|| server.client_name.clone());
         if let Some(response) = server.handle(&frame, |op, args| adapter.call(op, args)) {
@@ -1816,19 +2101,37 @@ fn run(
     Ok(())
 }
 
-/// `rot-mcp [--client NAME]`. NAME identifies the AI app to the editor;
-/// without it, the MCP client's own name is used.
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let client = match args.as_slice() {
-        [] => None,
-        [flag, name] if flag == "--client" && trust::valid_name(name) => Some(name.clone()),
+    let (client, adapter) = match args.as_slice() {
+        [] if !panel::configured() => (None, Adapter::configured()),
+        [flag, name] if flag == "--client" && trust::valid_name(name) && !panel::configured() => {
+            (Some(name.clone()), Adapter::configured())
+        }
+        [flag, name] if flag == "--panel" => match panel::Session::from_env(name) {
+            Some(panel) => (
+                None,
+                Adapter {
+                    panel: Some(panel),
+                    ..Adapter::default()
+                },
+            ),
+            None => {
+                eprintln!("rot-mcp: missing or invalid Agent turn configuration");
+                std::process::exit(2);
+            }
+        },
         _ => {
-            eprintln!("usage: rot-mcp [--client NAME]");
+            eprintln!("usage: rot-mcp [--client NAME | --panel NAME]");
             std::process::exit(2);
         }
     };
-    if let Err(error) = run(&mut io::stdin().lock(), &mut io::stdout().lock(), client) {
+    if let Err(error) = run(
+        &mut io::stdin().lock(),
+        &mut io::stdout().lock(),
+        client,
+        adapter,
+    ) {
         eprintln!("rot-mcp: {error}");
         std::process::exit(1);
     }
@@ -3583,10 +3886,127 @@ mod refusal_tests {
     fn refusal(name: &str, arguments: Value) -> String {
         let schema = &tool_definition(name).unwrap()["inputSchema"];
         assert!(!valid_arguments(name, &arguments), "{arguments}");
-        invalid_arguments(schema, &arguments)["error"]["message"]
+        invalid_arguments(name, schema, &arguments)["error"]["message"]
             .as_str()
             .unwrap()
             .to_owned()
+    }
+
+    /// tools/list merges the edit operations' fields, so it shows both `name`
+    /// (set_script_*) and `property_name` (create_and_bind_box_sensor). A
+    /// dry-run client sent property_name to set_script_number.
+    #[test]
+    fn a_script_property_edit_takes_either_advertised_name() {
+        let mut server = super::tests::ready();
+        let listed = server.handle(
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#,
+            |_, _| unreachable!(),
+        );
+        let listed = listed.unwrap();
+        let edit = listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "scene_components_edit")
+            .unwrap()["inputSchema"]["properties"]["edits"]["items"]["properties"]
+            .clone();
+        assert!(edit.get("name").is_some() && edit.get("property_name").is_some());
+        let call = json!({"expected_session_token":"s", "expected_revision":"1",
+            "edits":[{"operation":"set_script_number", "object_id":"cart",
+                "component_id":"cart-script", "property_name":"speed", "value":2.5}]});
+        let mut sent = Vec::new();
+        let result = server.call_tool("scene_components_edit", call, &mut |name, args| {
+            sent.push((name.to_owned(), args.clone()));
+            json!({"ok":true,"result":{}})
+        });
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!(
+            sent[0].1["edits"][0],
+            json!({"operation":"set_script_number", "object_id":"cart",
+                "component_id":"cart-script", "name":"speed", "value":2.5})
+        );
+    }
+
+    /// A real client guessed expected_asset_revision "0".
+    #[test]
+    fn visual_script_create_says_where_the_asset_revision_comes_from() {
+        assert!(
+            tool_description("visual_script_create").contains("asset_inspect"),
+            "{}",
+            tool_description("visual_script_create")
+        );
+    }
+
+    /// The five calls the 2026-12-04 dry runs got the bare refusal for, or
+    /// had to correct one field at a time.
+    #[test]
+    fn the_dry_run_refusals_name_the_argument() {
+        let guards = |mut arguments: Value| {
+            arguments["expected_session_token"] = json!("s");
+            arguments["expected_revision"] = json!("2");
+            arguments
+        };
+        let prefix = "Arguments must match the tool schema: ";
+        assert_eq!(
+            refusal(
+                "scene_prefab",
+                guards(json!({"action":"place", "asset_id":"crate"}))
+            ),
+            format!(
+                "{prefix}arguments is missing `object_id`; place takes asset_id, object_id, \
+                 parent_id, transform."
+            )
+        );
+        assert_eq!(
+            refusal(
+                "scene_prefab",
+                guards(json!({"action":"close", "disposition":"keep"}))
+            ),
+            format!("{prefix}arguments.disposition must be one of save, discard.")
+        );
+        assert_eq!(
+            refusal(
+                "scene_prefab",
+                guards(json!({"action":"close", "asset_id":"crate"}))
+            ),
+            format!("{prefix}arguments has an unexpected key `asset_id`; close takes disposition.")
+        );
+        let replace = refusal(
+            "scene_components_edit",
+            guards(json!({"edits":[{"operation":"replace", "object_id":"lamp",
+                "component":{"id":"light", "enabled":true, "type":"light", "intensity":2}}]})),
+        );
+        assert_eq!(
+            replace,
+            format!("{prefix}arguments.edits[0].component: missing field `color`")
+        );
+        assert_eq!(
+            refusal(
+                "scene_components_edit",
+                guards(json!({"edits":[{"operation":"remove", "object_id":"lamp",
+                    "component_id":"Point Light"}]}))
+            ),
+            format!(
+                "{prefix}arguments.edits[0].component_id is not an ID: use 1 to 128 ASCII \
+                 letters, digits, -, _ or . as scene_components_inspect lists them."
+            )
+        );
+        let mut material = guards(json!({"material_id":"red", "material":{"tint":[1, 0, 0]}}));
+        material["expected_asset_revision"] = json!("3");
+        assert_eq!(
+            refusal("scene_material_set", material),
+            format!(
+                "{prefix}arguments.material is missing `base_color_texture`, `filter`, \
+                 `address`."
+            )
+        );
+        let mut filter = guards(json!({"material_id":"red", "material":{"tint":[1, 0, 0],
+            "base_color_texture":null, "filter":"bilinear", "address":"repeat"}}));
+        filter["expected_asset_revision"] = json!("3");
+        assert_eq!(
+            refusal("scene_material_set", filter),
+            format!("{prefix}arguments.material.filter must be one of nearest, linear.")
+        );
     }
 
     #[test]
@@ -3628,14 +4048,18 @@ mod refusal_tests {
                 "scene_components_edit",
                 edits(json!([{"operation":"paint", "object_id":"emitter"}]))
             ),
-            "Arguments must match the tool schema: arguments.edits[0].operation is not one this \
-             tool takes."
+            "Arguments must match the tool schema: arguments.edits[0].operation must be one of \
+             add, replace, stamp_foliage, paint_tiles, remove, aim_spot_at_object, \
+             aim_directional_at_object, create_and_bind_box_sensor, fit_box_to_mesh, \
+             fit_capsule_to_mesh, fit_sphere_to_mesh, set_script_number, set_script_bool, \
+             set_script_vec3, set_script_text, set_script_text_list, set_script_reference, \
+             set_tags, set_layer, set_enabled."
         );
         let mut extra = edits(json!([{"operation":"remove", "object_id":"e", "component_id":"c"}]));
         extra["dry_run"] = json!(true);
         assert!(refusal("scene_components_edit", extra)
             .contains("arguments has an unexpected key `dry_run`; it takes "));
-        // A long key is cut short, and a wrong value still gets the plain refusal.
+        // A long key is cut short, and a wrong value names the argument.
         let mut long = edits(json!([{"operation":"remove", "object_id":"e", "component_id":"c"}]));
         long["k".repeat(500)] = json!(1);
         assert!(refusal("scene_components_edit", long).len() < 300);
@@ -3644,7 +4068,8 @@ mod refusal_tests {
                 "scene_components_edit",
                 edits(json!([{"operation":"remove", "object_id":"e", "component_id":7}]))
             ),
-            "Arguments must match the tool schema."
+            "Arguments must match the tool schema: arguments.edits[0].component_id must be a \
+             string."
         );
     }
 }

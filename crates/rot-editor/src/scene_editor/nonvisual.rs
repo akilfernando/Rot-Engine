@@ -31,6 +31,8 @@ impl Host {
         if self.editor.close_ready_to_exit {
             return;
         }
+        #[cfg(target_os = "linux")]
+        self.tick_agent_panel(ctx);
         #[cfg(any(unix, windows))]
         {
             self.poll_connection(ctx);
@@ -86,6 +88,9 @@ impl Host {
     }
 
     pub(super) fn service_bridge(&mut self, ctx: &egui::Context) {
+        // Resolve the panel's Stop or close from this UI pass before dispatch.
+        #[cfg(target_os = "linux")]
+        self.tick_agent_panel(ctx);
         #[cfg(not(any(unix, windows)))]
         let _ = ctx;
         #[cfg(any(unix, windows))]
@@ -170,6 +175,9 @@ impl Host {
             }
             self.editor.ai_wait = None;
             self.dispatch_one_ai_request(ctx);
+            // An external peer can enter or leave Prefab Mode within this batch.
+            #[cfg(target_os = "linux")]
+            self.fence_panel_document();
             served += 1;
             if std::time::Instant::now() >= budget {
                 break;

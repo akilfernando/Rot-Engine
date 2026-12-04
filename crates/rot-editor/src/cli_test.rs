@@ -312,7 +312,8 @@ mod tests {
         assert_eq!(
             scenes[1]["failures"],
             serde_json::json!([{
-                "assertion": 1, "selection": "Completed Tick", "expected": "5", "actual": "3"
+                "assertion": 1, "selection": "Completed Tick", "expected": "5", "actual": "3",
+                "tick": 3
             }])
         );
         assert_eq!(scenes[1]["report"]["status"], "assertion_failed");
