@@ -5,6 +5,7 @@ use super::container::{self, Node, Property};
 use glam::{DQuat, DVec3, EulerRot};
 use std::io::Write;
 
+mod animation;
 mod skinning;
 
 // ---------------------------------------------------------------- writer
@@ -1127,7 +1128,7 @@ fn skins_blend_shapes_animation_lights_and_cameras_are_named_warnings() {
     for expected in [
         "Skin on \"Body\" has no bones; the mesh imports unskinned.",
         "Blend shapes on \"Body\" not imported.",
-        "Animation \"Walk\" not imported.",
+        "Animation \"Walk\" has no layers; the clip is skipped.",
         "Light \"Lamp\" not imported; its node is kept.",
         "Camera \"Eye\" not imported; its node is kept.",
     ] {

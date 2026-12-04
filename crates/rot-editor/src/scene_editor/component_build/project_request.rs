@@ -156,6 +156,24 @@ pub(crate) struct ProjectBuild {
     pub(crate) scenes: usize,
     /// The project's scene files this build does not include.
     pub(crate) left_out: Vec<String>,
+    /// Missing inner prefabs, one line each, naming the scene.
+    pub(crate) missing_prefabs: Vec<String>,
+}
+
+impl ProjectBuild {
+    /// What the build reports beside its result, one line each.
+    pub(crate) fn warnings(&self) -> Vec<String> {
+        build_warnings(&self.left_out, &self.missing_prefabs)
+    }
+}
+
+/// A finished build's warnings: the scenes it left out, then each missing
+/// inner prefab. The result card, stderr and `--json` show the same lines.
+pub(crate) fn build_warnings(left_out: &[String], missing_prefabs: &[String]) -> Vec<String> {
+    left_out_warning(left_out)
+        .into_iter()
+        .chain(missing_prefabs.iter().cloned())
+        .collect()
 }
 
 /// Scene files named in a left-out warning before "and N more".
@@ -181,11 +199,68 @@ pub(crate) fn left_out_warning(scenes: &[String]) -> Option<String> {
 }
 
 impl BuildStartup {
-    /// The project's scene files this build leaves out. `open` is the scene
-    /// built when the project names no Startup Scene.
-    pub(super) fn scenes_left_out(&self, open: Option<&str>) -> Vec<String> {
+    /// The project's scene files `request` leaves out. `open` is the scene
+    /// built when the project names no Startup Scene. A scene a built scene
+    /// loads as an additive part ships inside it, so it is not left out.
+    pub(super) fn scenes_left_out(
+        &self,
+        open: Option<&str>,
+        request: &BuildRequest,
+    ) -> Vec<String> {
         let built = if self.saved.is_none() { open } else { None };
-        self.observed.scenes_left_out(built)
+        let mut parts = BTreeSet::new();
+        request.scene_parts(&mut parts);
+        let mut left_out = self.observed.scenes_left_out(built);
+        left_out.retain(|file| !parts.contains(file.as_str()));
+        left_out
+    }
+}
+
+impl BuildRequest {
+    /// The scene files this request and the scenes it carries bake in as
+    /// additive parts: the same parts the build cooks.
+    fn scene_parts<'a>(&'a self, parts: &mut BTreeSet<&'a str>) {
+        parts.extend(self.script_prefabs.scene_parts());
+        if let Some((_, target)) = &self.transition {
+            target.scene_parts(parts);
+        }
+        for (_, scene) in self.catalog.iter().flat_map(|(_, scenes)| scenes) {
+            scene.scene_parts(parts);
+        }
+    }
+
+    /// One line per missing inner prefab, naming the scene that holds it.
+    pub(super) fn prefab_warnings(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        self.collect_prefab_warnings(&mut lines);
+        lines
+    }
+
+    fn collect_prefab_warnings(&self, lines: &mut Vec<String>) {
+        let scene = self.source.path().file_name().map_or_else(
+            || self.scene.scene().id.clone(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let warnings = self
+            .placed_prefabs
+            .warnings()
+            .iter()
+            .chain(self.script_prefabs.warnings());
+        for warning in warnings {
+            let line = Text::BuildSceneWarning
+                .plain()
+                .replace("{scene}", &scene)
+                .replace("{warning}", warning);
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+        if let Some((_, target)) = &self.transition {
+            target.collect_prefab_warnings(lines);
+        }
+        for (_, scene) in self.catalog.iter().flat_map(|(_, scenes)| scenes) {
+            scene.collect_prefab_warnings(lines);
+        }
     }
 }
 
@@ -220,6 +295,7 @@ impl From<BuildFailure> for ProjectBuildError {
             BuildFailureKind::SceneUnavailable | BuildFailureKind::AssetUnavailable => EXIT_PROJECT,
             BuildFailureKind::InvalidDestination
             | BuildFailureKind::DestinationOccupied
+            | BuildFailureKind::DestinationInAssets
             | BuildFailureKind::ParentUnavailable => EXIT_DESTINATION,
             BuildFailureKind::PlayerUnavailable => EXIT_PLAYER,
             BuildFailureKind::BuildFailed | BuildFailureKind::LaunchFailed => EXIT_FAILED,
@@ -273,7 +349,7 @@ pub(crate) fn build_project_with(
         .and_then(|directory| directory.observe())
         .map_err(unreadable)?;
     let root = observed.project_root().to_owned();
-    refuse_destination_in_assets(&root, destination)?;
+    refuse_destination_in_assets(&root, destination).map_err(ProjectBuildError::from)?;
     observed
         .player_window()
         .map_err(|error| ProjectBuildError::project(format!("Player settings: {error}")))?;
@@ -295,7 +371,8 @@ pub(crate) fn build_project_with(
         progress(&format!("warning: {issue}"));
     }
     let mut request = startup.capture_request(session, Some(&assets))?;
-    let left_out = startup.scenes_left_out(Some("scene.json"));
+    let left_out = startup.scenes_left_out(Some("scene.json"), &request);
+    let missing_prefabs = request.prefab_warnings();
     request.development = development;
     let scenes = match &request.catalog {
         Some((catalog, _)) => catalog.scenes.len(),
@@ -335,12 +412,18 @@ pub(crate) fn build_project_with(
         development,
         scenes,
         left_out,
+        missing_prefabs,
     })
 }
 
-/// A build inside `Assets` would be imported back into the project.
-fn refuse_destination_in_assets(root: &Path, destination: &Path) -> Result<(), ProjectBuildError> {
+/// A build inside `Assets` would be imported back into the project as
+/// assets. Refused before anything is written; `..` and links are resolved.
+pub(super) fn refuse_destination_in_assets(
+    root: &Path,
+    destination: &Path,
+) -> Result<(), BuildFailure> {
     let assets = root.join("Assets");
+    let assets = assets.canonicalize().unwrap_or(assets);
     let resolved = destination
         .parent()
         .and_then(|parent| parent.canonicalize().ok())
@@ -350,14 +433,8 @@ fn refuse_destination_in_assets(root: &Path, destination: &Path) -> Result<(), P
             |(parent, name)| parent.join(name),
         );
     if resolved.starts_with(&assets) {
-        return Err(ProjectBuildError {
-            code: "destination_in_assets",
-            exit: EXIT_DESTINATION,
-            message: format!(
-                "Choose a destination outside the project's Assets folder ({}).",
-                assets.display()
-            ),
-        });
+        return Err(BuildFailureKind::DestinationInAssets
+            .detail(format!("Assets folder: {}", assets.display())));
     }
     Ok(())
 }

@@ -7,6 +7,9 @@ use super::skin::{self, RawCluster};
 use glam::{DMat3, DMat4, DQuat, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod anim;
+pub(super) use anim::{SceneClip, TrackProperty};
+
 /// Most warnings kept per file; further ones are summarized.
 const MAX_WARNINGS: usize = 24;
 const MAX_NAME_CHARS: usize = 64;
@@ -21,6 +24,7 @@ pub(super) struct Model {
     pub materials: Vec<SceneMaterial>,
     pub textures: Vec<SceneTexture>,
     pub skins: Vec<SceneSkin>,
+    pub clips: Vec<SceneClip>,
     pub warnings: Vec<String>,
 }
 
@@ -265,41 +269,67 @@ fn euler(degrees: DVec3, order: i64) -> DQuat {
     }
 }
 
-/// The local transform of a Model, with pivots and offsets.
-fn local_matrix(props: Props<'_>, name: &str) -> Result<DMat4, AssetError> {
-    let order = props.int("RotationOrder", 0);
-    if !(0..=5).contains(&order) {
-        return Err(error(format!(
-            "FBX model {} uses rotation order {order}, which is not supported",
-            quoted(name)
-        )));
+/// A Model's local transform: its `Lcl` values with pivots, offsets and
+/// pre- and post-rotation. Animation replaces the `Lcl` values per key.
+#[derive(Clone, Copy)]
+pub(super) struct LocalTransform {
+    /// `Lcl Translation`, `Lcl Rotation` (Euler degrees) and `Lcl Scaling`.
+    pub lcl: [DVec3; 3],
+    order: i64,
+    rotation_offset: DVec3,
+    rotation_pivot: DVec3,
+    scaling_offset: DVec3,
+    scaling_pivot: DVec3,
+    pre: DQuat,
+    post: DQuat,
+}
+
+impl LocalTransform {
+    fn read(props: Props<'_>, name: &str) -> Result<Self, AssetError> {
+        let order = props.int("RotationOrder", 0);
+        if !(0..=5).contains(&order) {
+            return Err(error(format!(
+                "FBX model {} uses rotation order {order}, which is not supported",
+                quoted(name)
+            )));
+        }
+        Ok(Self {
+            lcl: [
+                props.vector("Lcl Translation", [0.; 3]),
+                props.vector("Lcl Rotation", [0.; 3]),
+                props.vector("Lcl Scaling", [1.; 3]),
+            ],
+            order,
+            rotation_offset: props.vector("RotationOffset", [0.; 3]),
+            rotation_pivot: props.vector("RotationPivot", [0.; 3]),
+            scaling_offset: props.vector("ScalingOffset", [0.; 3]),
+            scaling_pivot: props.vector("ScalingPivot", [0.; 3]),
+            pre: euler(props.vector("PreRotation", [0.; 3]), 0),
+            post: euler(props.vector("PostRotation", [0.; 3]), 0),
+        })
     }
-    let t = DMat4::from_translation;
-    let rotation = |degrees: DVec3, order| DMat4::from_quat(euler(degrees, order));
-    let rotation_offset = props.vector("RotationOffset", [0.; 3]);
-    let rotation_pivot = props.vector("RotationPivot", [0.; 3]);
-    let scaling_offset = props.vector("ScalingOffset", [0.; 3]);
-    let scaling_pivot = props.vector("ScalingPivot", [0.; 3]);
-    let pre = rotation(props.vector("PreRotation", [0.; 3]), 0);
-    let post = rotation(props.vector("PostRotation", [0.; 3]), 0);
-    let matrix = t(props.vector("Lcl Translation", [0.; 3]))
-        * t(rotation_offset)
-        * t(rotation_pivot)
-        * pre
-        * rotation(props.vector("Lcl Rotation", [0.; 3]), order)
-        * post.inverse()
-        * t(-rotation_pivot)
-        * t(scaling_offset)
-        * t(scaling_pivot)
-        * DMat4::from_scale(props.vector("Lcl Scaling", [1.; 3]))
-        * t(-scaling_pivot);
-    if !matrix.is_finite() {
-        return Err(error(format!(
-            "FBX model {} has a non-finite transform",
-            quoted(name)
-        )));
+
+    /// The local matrix for these `Lcl` values.
+    pub(super) fn matrix(&self, lcl: [DVec3; 3], name: &str) -> Result<DMat4, AssetError> {
+        let t = DMat4::from_translation;
+        let [translation, rotation, scaling] = lcl;
+        let matrix = t(translation)
+            * t(self.rotation_offset)
+            * t(self.rotation_pivot)
+            * DMat4::from_quat(self.pre * euler(rotation, self.order) * self.post.inverse())
+            * t(-self.rotation_pivot)
+            * t(self.scaling_offset)
+            * t(self.scaling_pivot)
+            * DMat4::from_scale(scaling)
+            * t(-self.scaling_pivot);
+        if !matrix.is_finite() {
+            return Err(error(format!(
+                "FBX model {} has a non-finite transform",
+                quoted(name)
+            )));
+        }
+        Ok(matrix)
     }
-    Ok(matrix)
 }
 
 fn geometric_matrix(props: Props<'_>) -> DMat4 {
@@ -385,6 +415,20 @@ struct Reader<'a> {
     placed: BTreeMap<i64, (usize, f64)>,
     /// Skins read from meshes, resolved once every bone is placed.
     pending_skins: Vec<PendingSkin>,
+    /// How each placed model's local transform becomes its node's.
+    frames: BTreeMap<i64, NodeFrame>,
+}
+
+/// A placed model's transform and its conversion into Rot's axes: the
+/// node's local matrix is `left * transform.matrix(lcl) * right`.
+#[derive(Clone)]
+struct NodeFrame {
+    index: usize,
+    name: String,
+    transform: LocalTransform,
+    left: DMat4,
+    right: DMat4,
+    inherit: i64,
 }
 
 struct PendingSkin {
@@ -506,6 +550,7 @@ pub(super) fn read(
         texture_bytes: 0,
         placed: BTreeMap::new(),
         pending_skins: Vec::new(),
+        frames: BTreeMap::new(),
     };
     reader.note_omitted_content();
     let models: Vec<(i64, &Node)> = reader
@@ -560,6 +605,7 @@ pub(super) fn read(
         materials: Vec::new(),
         textures: Vec::new(),
         skins: Vec::new(),
+        clips: Vec::new(),
         warnings: Vec::new(),
     };
     let mut visited = BTreeSet::new();
@@ -571,6 +617,7 @@ pub(super) fn read(
         return Err(error("FBX model hierarchy contains a cycle"));
     }
     reader.resolve_skins(&mut model)?;
+    model.clips = reader.clips(document, &model)?;
     model.materials = std::mem::take(&mut reader.materials);
     model.textures = std::mem::take(&mut reader.textures);
     model.warnings = std::mem::take(&mut reader.warnings).finish();
@@ -609,11 +656,13 @@ impl Reader<'_> {
         let node = self.objects[&id];
         let name = object_name(node);
         let props = self.props(node, b"Model");
-        let local = local_matrix(props, &name)?;
+        let transform = LocalTransform::read(props, &name)?;
+        let local = transform.matrix(transform.lcl, &name)?;
+        let inherit = props.int("InheritType", 0);
         let world = match parent {
             None => local,
             Some(frame) => {
-                match props.int("InheritType", 0) {
+                match inherit {
                     1 => {}
                     // RrSs: equal to RSrs while the parent's world scale is uniform.
                     0 if similarity(&frame.world) => {}
@@ -635,10 +684,10 @@ impl Reader<'_> {
             }
         };
         let metres = self.axes.metres;
-        let (bake, converted) = match parent {
+        let (bake, left, right) = match parent {
             Some(frame) => {
                 let into = self.axes.frame(frame.bake);
-                (frame.bake, into * local * into.inverse())
+                (frame.bake, into, into.inverse())
             }
             None => {
                 // Keep the root's own scale nearest one: Blender scales root
@@ -651,10 +700,10 @@ impl Reader<'_> {
                     metres
                 };
                 let into = self.axes.frame(bake);
-                (bake, self.axes.matrix(metres) * local * into.inverse())
+                (bake, self.axes.matrix(metres), into.inverse())
             }
         };
-        let (translation, rotation, scale) = decompose(converted, &name)?;
+        let (translation, rotation, scale) = decompose(left * local * right, &name)?;
         let (primitives, skin) = self.mesh(id, &name, props, bake, &world)?;
         self.note_attribute(id, node, &name);
         let index = model.nodes.len();
@@ -666,6 +715,17 @@ impl Reader<'_> {
             });
         }
         self.placed.insert(id, (index, bake));
+        self.frames.insert(
+            id,
+            NodeFrame {
+                index,
+                name: name.clone(),
+                transform,
+                left,
+                right,
+                inherit,
+            },
+        );
         model.nodes.push(SceneNode {
             name,
             children: Vec::new(),
@@ -677,7 +737,7 @@ impl Reader<'_> {
         });
         let frame = ParentFrame {
             world,
-            local_scale: props.vector("Lcl Scaling", [1.; 3]),
+            local_scale: transform.lcl[2],
             bake,
         };
         for &child in child_lists.get(&id).into_iter().flatten() {
@@ -1112,7 +1172,7 @@ impl Reader<'_> {
         }
     }
 
-    /// Blend shapes and animation are later steps of the reader.
+    /// Blend shapes are a later step of the reader.
     fn note_omitted_content(&mut self) {
         let mut notes = Vec::new();
         for (&id, node) in &self.objects {
@@ -1126,24 +1186,8 @@ impl Reader<'_> {
                     .map(|n| quoted(&object_name(n)))
                     .unwrap_or_else(|| quoted(&object_name(node)))
             };
-            match (node.name.as_str(), kind) {
-                ("Deformer", b"BlendShape") => {
-                    notes.push(format!("Blend shapes on {} not imported.", owner()));
-                }
-                ("AnimationStack", _) => {
-                    let curves = self
-                        .objects
-                        .values()
-                        .filter(|n| n.name == "AnimationCurve")
-                        .count();
-                    if curves > 0 {
-                        notes.push(format!(
-                            "Animation {} not imported.",
-                            quoted(&object_name(node))
-                        ));
-                    }
-                }
-                _ => {}
+            if node.name == "Deformer" && kind == b"BlendShape" {
+                notes.push(format!("Blend shapes on {} not imported.", owner()));
             }
         }
         for note in notes {

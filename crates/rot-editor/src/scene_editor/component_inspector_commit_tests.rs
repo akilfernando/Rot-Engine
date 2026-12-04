@@ -522,6 +522,83 @@ fn chase_camera_player_look_speed_enter_saves_one_edit() {
     });
 }
 
+/// Axis look actions and a Button, as a project with Player Look has them.
+fn add_look_actions(scene: &mut ComponentScene) {
+    use rot_scene::input::{ActionDefinition, ActionKind};
+    let axis = || ActionDefinition {
+        label: None,
+        kind: ActionKind::Axis1d {
+            negative: Vec::new(),
+            positive: Vec::new(),
+            mouse: None,
+            gamepad: None,
+            sensitivity: 1.0,
+        },
+    };
+    scene.actions.insert("look_x".into(), axis());
+    scene.actions.insert("look_y".into(), axis());
+    scene.actions.insert(
+        "jump".into(),
+        ActionDefinition {
+            label: None,
+            kind: ActionKind::Button {
+                keys: Vec::new(),
+                mouse_buttons: Vec::new(),
+                gamepad_buttons: Vec::new(),
+            },
+        },
+    );
+}
+
+#[test]
+fn chase_camera_mcp_edit_refuses_a_look_action_play_would_refuse() {
+    use serde_json::json;
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("chase-look-refusal-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    let mut rig = Rig::in_dir(dir, |scene| {
+        add_look_actions(scene);
+        scene.objects[0]
+            .components
+            .push(AddComponent::Camera.instance("chase-test".into()));
+    });
+    let before = rig.editor.session.scene().clone();
+    let id = before.objects[0].id.clone();
+    let target = before.objects[1].id.clone();
+    let edit = |yaw: &str| {
+        json!({
+            "expected_session_token":"scene","expected_revision":"0","edits":[
+                {"operation":"replace","object_id":id,"component":{
+                    "id":"chase-test","enabled":true,"type":"camera","view":{
+                        "type":"third_person_follow","target":target,"pivot_height":1.25,
+                        "arm_distance":4.5,"elevation_degrees":12.0,"vertical_fov_degrees":55.0,
+                        "probe_radius":0.25,"recovery_speed":3.0,"look_yaw_action":yaw
+                    }
+                }}
+            ]
+        })
+    };
+    for action in ["jump", "missing"] {
+        let reply = rig
+            .editor
+            .ai_command("scene", "scene_components_edit", &edit(action));
+        assert_eq!(reply["ok"], false, "{action}: {reply}");
+        let message = reply["error"]["message"].as_str().unwrap();
+        assert!(
+            message.contains(&format!("{action:?}")) && message.contains("Axis"),
+            "{reply}"
+        );
+        assert_eq!(rig.editor.session.scene(), &before);
+    }
+    let reply = rig
+        .editor
+        .ai_command("scene", "scene_components_edit", &edit("look_x"));
+    assert_eq!(reply["ok"], true, "{reply}");
+}
+
 #[test]
 fn chase_camera_player_look_mcp_set_then_inspect() {
     use rot_scene::component_scene::CameraView;
@@ -533,6 +610,7 @@ fn chase_camera_player_look_mcp_set_then_inspect() {
         .tempdir_in(tmp.canonicalize().unwrap())
         .unwrap();
     let mut rig = Rig::in_dir(dir, |scene| {
+        add_look_actions(scene);
         scene.objects[0]
             .components
             .push(AddComponent::Camera.instance("chase-test".into()));
@@ -2428,4 +2506,82 @@ fn vehicle_mcp_set_then_inspect_and_a_wheel_outside_the_car_is_refused() {
     assert_eq!(inspected["result"]["component"], component, "{inspected}");
     rig.editor.command(Action::Undo);
     assert_eq!(rig.editor.session.scene(), &before);
+}
+
+fn frame_in_window(rig: &mut Rig, focused: bool, events: Vec<egui::Event>) {
+    rig.time += 0.02;
+    let size = rig.size;
+    let mut output = rig.ctx.run_ui(
+        egui::RawInput {
+            focused,
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            time: Some(rig.time),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            rig.editor.show_workspace(ui, false);
+        },
+    );
+    output.textures_delta.clear();
+}
+
+fn ctrl_z() -> Vec<egui::Event> {
+    // What winit reports for Ctrl on Linux, and what scripts/ui_drive.py sends.
+    let modifiers = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    [true, false]
+        .into_iter()
+        .map(|pressed| egui::Event::Key {
+            key: egui::Key::Z,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        })
+        .collect()
+}
+
+#[test]
+fn ctrl_z_undoes_an_inspector_name_edit_only_in_a_focused_window() {
+    let mut rig = Rig::new(|_| {});
+    let before = rig.editor.session.scene().clone();
+    rig.type_in(Text::ComponentName, "Renamed Left");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene().objects[0].name, "Renamed Left");
+    // The UI driver's window never has OS focus: the same chord does nothing.
+    frame_in_window(&mut rig, false, ctrl_z());
+    frame_in_window(&mut rig, false, vec![]);
+    assert_eq!(rig.editor.session.scene().objects[0].name, "Renamed Left");
+    frame_in_window(&mut rig, true, ctrl_z());
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene(), &before);
+}
+
+#[test]
+fn ctrl_z_after_tab_from_an_inspector_name_edit_undoes_it() {
+    let mut rig = Rig::new(|_| {});
+    let before = rig.editor.session.scene().clone();
+    rig.type_in(Text::ComponentName, "Renamed Left");
+    rig.key(egui::Key::Tab);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene().objects[0].name, "Renamed Left");
+    // Tab moved focus to the next control, which is not a text field.
+    assert!(rig.ctx.memory(|memory| memory.focused().is_some()));
+    assert!(!rig.ctx.text_edit_focused());
+    rig.frame(ctrl_z());
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene(), &before);
+}
+
+#[test]
+fn a_typed_inspector_name_survives_the_window_losing_focus() {
+    let mut rig = Rig::new(|_| {});
+    rig.type_in(Text::ComponentName, "Renamed Left");
+    frame_in_window(&mut rig, false, vec![egui::Event::WindowFocused(false)]);
+    frame_in_window(&mut rig, false, vec![]);
+    frame_in_window(&mut rig, true, vec![egui::Event::WindowFocused(true)]);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.scene().objects[0].name, "Renamed Left");
 }

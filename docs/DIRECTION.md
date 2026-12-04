@@ -153,6 +153,27 @@ to find the next missing operation. The agent should be able to resume
 after a human edit from current project state, and the creator can take
 over at any point in the conventional editor.
 
+### AI authoring rollout
+
+On 2026-12-04 the creator asked Sol to orchestrate this work continuously.
+Order the next small package in the [live backlog](BACKLOG.md#ai-authoring)
+by the obstacle a creator or a real client actually encounters.
+
+| Stage | Creator outcome and exit check |
+| --- | --- |
+| Reliable iteration | Connect, edit, see the result, hand an object back and stop. Try Cart Course in the Linux dock and with real external clients, including a separate ChatGPT first-run trial. |
+| First playable | From an approved Basic 3D project, use MCP to make a playable traversal and tune it after a manual Inspector change. Use the Norse/Icelandic brief for a distinct scene and provisional behavior. |
+| Grow one project | Reuse the player across two scenes. Review a source diff, reject a conflict, reopen, and prove another developer can continue from the latest project state. |
+| Debug and release | Reproduce a named Play Check failure, repair and replay it, then request and verify a relocated standalone build. Use Rot Yard and Canopy Crossing. |
+| Broader polish | Widen based on repeated creator friction. Qualify physical platforms and provider integrations and expand proven guidance through the existing feature docs. |
+
+At each stage exercise the same job by hand with AI disconnected. Count
+time to first playable feedback, calls, retries, approvals and repeated
+context. Separate provider response time from Rot's work and retain the
+[performance budgets](PARITY-PLAN.md#5-performance-budgets). Scope and independently
+review changes to project authority. The creator owns the artistic choices
+and release decision. [Creator trials](#what-to-try-with-creators)
+
 ### Work with an agent inside the editor
 
 On 2026-12-04 the user endorsed a dockable agent panel. A creator working

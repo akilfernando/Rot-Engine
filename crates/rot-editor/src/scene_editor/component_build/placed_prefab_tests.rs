@@ -270,3 +270,68 @@ fn a_built_scene_contains_the_current_inner_prefab() {
         "the built house holds the current door"
     );
 }
+
+/// The house's door prefab is deleted after the scene was saved. The build
+/// goes ahead with the saved objects and warns, naming the prefab and the
+/// scene (P5B-125).
+#[test]
+fn a_build_warns_about_a_missing_inner_prefab_and_keeps_the_saved_objects() {
+    use crate::scene_editor::script_prefab_assets::tests::nested_prefabs;
+    let temporary_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&temporary_root).unwrap();
+    let folder = tempfile::Builder::new()
+        .prefix("missing-inner-prefab-build-")
+        .tempdir_in(temporary_root.canonicalize().unwrap())
+        .unwrap();
+    let root = folder.path().join("Project");
+    fs::create_dir(&root).unwrap();
+    let (hash, house) = nested_prefabs(&root);
+    let mut session = ComponentSession::new(
+        ComponentScene::from_legacy(&Session::new(Scene::empty("street")).unwrap()).unwrap(),
+    )
+    .unwrap();
+    session
+        .place_prefab(
+            0,
+            "house".into(),
+            hash,
+            &house,
+            "home",
+            Transform::default(),
+            None,
+        )
+        .unwrap();
+    session.save(root.join("scene.json")).unwrap();
+    for entry in fs::read_dir(root.join("Assets")).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("Door.prefab"))
+        {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    let player = folder.path().join(PLAYER);
+    fs::write(&player, b"test player").unwrap();
+    super::tests::executable_fixture(&player, 0o755);
+    let output = folder.path().join("Build");
+    let built = build_project(
+        &root,
+        &output,
+        false,
+        &player,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    let warnings = built.warnings();
+    let warning = warnings
+        .iter()
+        .find(|warning| warning.contains("missing prefab"))
+        .unwrap_or_else(|| panic!("no missing-prefab warning in {warnings:?}"));
+    assert!(warning.contains("door"), "{warning}");
+    assert!(warning.contains("House.prefab"), "{warning}");
+    assert!(warning.contains("scene.json"), "{warning}");
+    let scene = super::tests::built_scene(&output);
+    assert_eq!(scene.objects.len(), 3, "house, door and panel as saved");
+}

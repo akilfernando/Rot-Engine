@@ -19,6 +19,8 @@ pub(super) struct ScriptPrefabs {
     inner: BTreeMap<String, PrefabFile>,
     /// Scene parts by file name: the content hash and the saved scene.
     scenes: BTreeMap<String, (String, ComponentScene)>,
+    /// Inner prefabs that are missing; their saved objects stay.
+    warnings: Vec<String>,
 }
 
 impl ScriptPrefabs {
@@ -43,6 +45,7 @@ impl ScriptPrefabs {
         let mut inner = BTreeMap::new();
         let mut scenes = BTreeMap::new();
         let mut links = BTreeMap::new();
+        let mut warnings = Vec::new();
         let mut project = None;
         loop {
             if let Some(id) = pending.pop_first() {
@@ -66,6 +69,7 @@ impl ScriptPrefabs {
                 let resolved = library
                     .resolve(&id)
                     .map_err(|error| format!("Prefab {}: {error}", file.source))?;
+                warnings.extend(resolved.warnings.iter().cloned());
                 let found = declarations.references(resolved.source.scene());
                 pending.extend(found.prefabs);
                 pending_scenes.extend(found.scenes);
@@ -105,6 +109,7 @@ impl ScriptPrefabs {
             sources,
             inner,
             scenes,
+            warnings,
         })
     }
 
@@ -133,6 +138,16 @@ impl ScriptPrefabs {
     pub(super) fn identities(&self) -> impl Iterator<Item = (&str, &str)> {
         self.files()
             .map(|file| (file.id.as_str(), file.hash.as_str()))
+    }
+
+    /// Missing inner prefabs of the prefabs Scripts spawn.
+    pub(super) fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    /// The scene files baked in as additive parts.
+    pub(super) fn scene_parts(&self) -> impl Iterator<Item = &str> {
+        self.scenes.keys().map(String::as_str)
     }
 
     /// Scene parts as (file name, content hash).

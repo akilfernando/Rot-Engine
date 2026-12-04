@@ -72,7 +72,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Inspector | 2 | 15 of 19 done, 2 partial | Broader multi-object component editing | 5B |
 | Scene view | 2 | 12 of 17 done, 3 partial | None found by the 2026-12-02 check; due a review | 5A |
 | Game view and Play | 2 | 12 of 15 done, 0 partial | Tests written in Lua, more than one check per scene, expectations before the final tick | 5A |
-| Assets and import | 2 | 9 of 17 done, 7 partial | FBX animation and text files, and FBX from Maya, 3ds Max or Mixamo (unverified); morph targets, a second UV set, and import controls for texture size and mipmaps | 5A, 5B |
+| Assets and import | 2 | 9 of 17 done, 7 partial | FBX blend shapes and text files, and FBX from Maya, 3ds Max or Mixamo (unverified); morph targets, a second UV set, and import controls for texture size and mipmaps | 5A, 5B |
 | Prefabs | 2 | 6 of 10 done, 1 partial | Prefab variants, overrides for every property, scene overrides on an inner prefab | 5B |
 | Materials | 2 | 11 of 15 done, 3 partial | Instances made in code at runtime, a preview in the material editor, and the remaining glTF material extensions | 5B |
 | Shaders | 2 | 6 of 17 done, 7 partial | A normal output, noise and subgraphs in the graph, and per-camera shader settings | 5B |

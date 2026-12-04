@@ -219,6 +219,9 @@ mod prefabs;
 #[path = "component_inspector_commit_tests.rs"]
 mod component_inspector_commit_tests;
 #[cfg(test)]
+#[path = "component_live_sprite_tests.rs"]
+mod component_live_sprite_tests;
+#[cfg(test)]
 #[path = "component_lod_tests.rs"]
 mod component_lod_tests;
 #[cfg(test)]

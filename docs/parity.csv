@@ -102,7 +102,7 @@ Game view and Play,Run physics without controlling a player,,Simulate,advanced,n
 Game view and Play,Run several players at once for a networked game,Multiplayer Play Mode,Number of Players,advanced,none,
 Game view and Play,Preview a phone screen and its safe area,Device Simulator,Mobile Previewer,advanced,none,
 Assets and import,Bring in a 3D model by copying or dropping it into the project,Model Importer,Import into Content Browser,common,done,"glTF, GLB and OBJ; drag and drop onto the editor; guide/assets.md"
-Assets and import,Import an FBX model with its skeleton and animation,FBX Importer,FBX Import Options,common,partial,Static and skinned meshes; no animation yet (P5B-123); only Blender exports verified
+Assets and import,Import an FBX model with its skeleton and animation,FBX Importer,FBX Import Options,common,partial,"Skins and clips import from Blender exports (P5B-119, 123); no blend shapes; other tools unverified"
 Assets and import,"Import PNG, JPEG, TGA and HDR textures",Texture Importer,Texture import,common,done,No PSD or EXR; guide/assets.md
 Assets and import,Import sound files,Audio Clip import,Sound Wave import,common,done,"WAV, OGG, MP3 and FLAC with compression and load type; guide/assets.md"
 Assets and import,Have edits saved in other tools picked up automatically,Auto Refresh,Auto Reimport,common,done,File watching keeps the last good import on failure; guide/assets.md
@@ -122,7 +122,7 @@ Assets and import,Load assets on demand at runtime by address,Addressables,Asset
 Assets and import,Import a second UV set for lightmaps or detail,UV2 and Generate Lightmap UVs,Lightmap UV channel,advanced,none,
 Assets and import,Apply one set of import settings to many files,Presets,Bulk Edit via Property Matrix,advanced,none,
 Assets and import,Tag assets with labels to group and filter them,Asset Labels,Collections,advanced,none,
-Prefabs,Save an object tree as a reusable asset,Prefab asset,Blueprint class from selected actors,common,done,Save as Prefab is in the Hierarchy context menu only
+Prefabs,Save an object tree as a reusable asset,Prefab asset,Blueprint class from selected actors,common,done,"Save as Prefab in the Object menu, the palette and the Hierarchy menu"
 Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint actor instance,common,done,Refresh on scene switch is repaired in P5B-118
 Prefabs,Edit the asset in isolation,Prefab Mode,Blueprint Editor,common,done,P5B-75
 Prefabs,"See, apply or revert a change made on one instance",Overrides dropdown,Reset to Default on a property,common,partial,"Transform, tint, material, tags and script values only"

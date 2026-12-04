@@ -3000,6 +3000,22 @@ fn joint_kind_label(kind: JointKind) -> Text {
     }
 }
 
+/// A checkbox whose accessible name is its row's visible label, so a Tab
+/// walk or a screen reader names it.
+fn named_checkbox(
+    ui: &mut egui::Ui,
+    value: &mut bool,
+    row: egui::Id,
+    name: Text,
+) -> egui::Response {
+    let response = ui.checkbox(value, "").labelled_by(row);
+    let (enabled, selected) = (response.enabled(), *value);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, selected, name.plain())
+    });
+    response
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn joint_fields(
     ui: &mut egui::Ui,
@@ -3108,11 +3124,7 @@ pub(super) fn joint_fields(
     if matches!(kind, JointKind::Hinge | JointKind::Slider | JointKind::Ball) {
         let mut has_limits = limits.is_some();
         ui_kit::property_row_with_label(ui, Text::ComponentUseLimits.plain(), |ui, label| {
-            if ui
-                .checkbox(&mut has_limits, "")
-                .labelled_by(label)
-                .changed()
-            {
+            if named_checkbox(ui, &mut has_limits, label, Text::ComponentUseLimits).changed() {
                 *limits = if has_limits { Some([-1.5, 1.5]) } else { None };
             }
         });
@@ -3164,13 +3176,18 @@ pub(super) fn joint_fields(
         );
     }
     ui_kit::property_row_with_label(ui, Text::ComponentCollideConnected.plain(), |ui, label| {
-        ui.checkbox(collide_connected, "").labelled_by(label);
+        named_checkbox(
+            ui,
+            collide_connected,
+            label,
+            Text::ComponentCollideConnected,
+        );
     });
     // Only a hinge or a slider has an axis to drive.
     if matches!(kind, JointKind::Hinge | JointKind::Slider) {
         let mut powered = motor.is_some();
         ui_kit::property_row_with_label(ui, Text::JointMotor.plain(), |ui, label| {
-            ui.checkbox(&mut powered, "").labelled_by(label);
+            named_checkbox(ui, &mut powered, label, Text::JointMotor);
         });
         if powered != motor.is_some() {
             *motor = powered.then(Default::default);
@@ -3608,6 +3625,68 @@ impl ComponentPicker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A screen reader or a Tab walk reads each joint checkbox by its row
+    /// label, as it reads the number fields beside them (P5B-125).
+    #[test]
+    fn joint_checkboxes_carry_their_row_labels_as_names() {
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        ctx.enable_accesskit();
+        let mut kind = JointKind::Hinge;
+        let mut connected_body = None;
+        let (mut anchor, mut connected_anchor, mut axis) = ([0.0; 3], [0.0; 3], [0.0, 1.0, 0.0]);
+        let mut limits = Some([-1.0, 1.0]);
+        let (mut rest_length, mut stiffness, mut damping) = (1.0, 10.0, 1.0);
+        let mut collide_connected = false;
+        let mut motor = Some(rot_scene::component_scene::JointMotor::default());
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(480., 1200.),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                joint_fields(
+                    ui,
+                    "door",
+                    "door-hinge",
+                    &[],
+                    &mut kind,
+                    &mut connected_body,
+                    &mut anchor,
+                    &mut connected_anchor,
+                    &mut axis,
+                    &mut limits,
+                    &mut rest_length,
+                    &mut stiffness,
+                    &mut damping,
+                    &mut collide_connected,
+                    &mut motor,
+                );
+            },
+        );
+        output.textures_delta.clear();
+        let tree = output.platform_output.accesskit_update.unwrap();
+        let mut names: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == egui::accesskit::Role::CheckBox)
+            .map(|(_, node)| node.label().unwrap_or_default().to_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                Text::ComponentCollideConnected.plain(),
+                Text::JointMotor.plain(),
+                Text::ComponentUseLimits.plain(),
+            ]
+        );
+    }
 
     #[test]
     fn pointer_script_choice_keeps_picker_open_until_attach_or_dismiss() {
