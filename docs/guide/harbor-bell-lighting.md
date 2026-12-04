@@ -56,8 +56,8 @@ command below. Find the sample objects and light by inspecting the scene.
 
 ## Tune the stone after the comparison
 
-In **Bell Pedestal → Mesh Renderer**, open the **Warm Stone** material
-menu and choose **Edit Material**. Compare Roughness 0.88 with 0.50
+In **Bell Pedestal → Mesh Renderer**, choose **Edit Material** under
+the **Warm Stone** slot. Compare Roughness 0.88 with 0.50
 under the same light. Lower roughness narrows highlights. The result is
 easier to see when the light and camera can reflect across the face you are
 judging. Use a linear roughness map if you need separate wet and dry

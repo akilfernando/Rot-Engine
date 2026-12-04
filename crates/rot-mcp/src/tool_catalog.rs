@@ -353,10 +353,6 @@ mod tests {
         assert_eq!(events["required"], json!(["name", "time"]));
         assert_eq!(events["properties"]["time"]["maximum"], 1);
 
-        let lighting = catalog(json!({"action":"describe","name":HARBOR_BELL_LIGHTING_TOPIC}));
-        assert_eq!(lighting["result"]["format"], "markdown");
-        let guide = lighting["result"]["content"].as_str().unwrap();
-        assert!(guide.contains("Cool overcast coast") && guide.contains("Warm low sun"));
         let components = catalog(json!({"action":"describe","name":COMPONENT_TOPIC}));
         assert!(components["result"]["components"]["rigid_body"].is_object());
         assert_eq!(

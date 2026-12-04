@@ -221,3 +221,4 @@ Inspector,flaw,A refused number does not show the allowed range (a light intensi
 Inspector,not verified,"Injected text was ignored in Inspector name, Display Name and Product Version fields; harness limit or product fault is undetermined",dry run 2026-12-04,small,open
 Editor shell,flaw,After Discard in crash recovery the dialog stays open and blocks input; quitting with unsaved edits offers only Recover as New Scene,dry run 2026-12-04,small,open
 Lighting and shadows,flaw,"A new light is created at the origin, not near the selection; Quality only changes anti-aliasing and has no editor preview",dry run 2026-12-04,small,open
+Lighting and shadows,not verified,Have creators judge the two Harbor Bell looks against the intended moods and choose what to carry into their own scene,P5B-GUIDANCE-LOOK,user,open
