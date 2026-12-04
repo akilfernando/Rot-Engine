@@ -192,6 +192,22 @@ impl ComponentWorkspace {
         self.prefab_refresh_pending = true;
     }
 
+    /// Bring a scene opened in the same project up to date with the prefab
+    /// and material files it inherits. The previous scene's watcher already
+    /// reported their changes, so no snapshot would arrive for this one.
+    /// The refresh keeps the scene clean and adds no Undo step.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn reconcile_opened(&mut self) {
+        let Some(pin) = self.session.pin_opened() else {
+            return;
+        };
+        self.prefab_refresh_pending = !self.prefab_files.is_empty();
+        self.material_refresh_pending = !self.material_resolved.is_empty();
+        self.reconcile_prefabs();
+        self.reconcile_materials();
+        self.session.keep_opened(pin);
+    }
+
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn reconcile_prefabs(&mut self) {
         if !self.prefab_refresh_pending
@@ -806,6 +822,10 @@ impl ComponentWorkspace {
         }
     }
 }
+
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "prefab_open_tests.rs"]
+mod open_tests;
 
 #[cfg(test)]
 mod tests {

@@ -1226,6 +1226,44 @@ impl Observation {
         Ok(Some(result))
     }
 
+    /// The project's scene files a build leaves out, sorted by name. Scenes
+    /// in Build, the Startup Scene, its Start Transition target and `built`
+    /// are in the build. A folder that cannot be listed reports none.
+    pub(super) fn scenes_left_out(&self, built: Option<&str>) -> Vec<String> {
+        let mut included: std::collections::BTreeSet<String> =
+            built.into_iter().map(str::to_owned).collect();
+        if let Ok(settings) = self.settings_value() {
+            included.extend(
+                settings
+                    .scenes_in_build
+                    .into_iter()
+                    .flatten()
+                    .map(|s| s.file),
+            );
+            included.extend(settings.startup_scene.map(|startup| startup.file));
+            included.extend(
+                settings
+                    .startup_transition
+                    .map(|route| route.target_scene.file),
+            );
+        }
+        let Ok(entries) = std::fs::read_dir(&self.root) else {
+            return Vec::new();
+        };
+        let mut left_out: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| {
+                let folded = name.to_ascii_lowercase();
+                (folded == "scene.json" || folded.ends_with(".scene.json"))
+                    && !included.contains(name)
+            })
+            .collect();
+        left_out.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+        left_out
+    }
+
     pub(super) fn verify_transition_target(&self) -> Result<(), String> {
         if let Some((route, stamp)) = &self.transition {
             self.verify_target(&route.target_scene, stamp.as_ref().map_err(Clone::clone)?)?;

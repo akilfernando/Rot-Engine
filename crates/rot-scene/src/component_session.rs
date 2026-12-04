@@ -48,6 +48,10 @@ struct SavedDocument {
     bytes: u64,
 }
 
+/// A just-opened document's revision; see [`ComponentSession::pin_opened`].
+#[must_use]
+pub struct OpenedPin(u64);
+
 /// Cheap snapshot of a clean saved scene for a background reader.
 pub struct SavedComponentPin {
     saved: SavedDocument,
@@ -746,6 +750,30 @@ impl ComponentSession {
 
     pub fn is_dirty(&self) -> bool {
         self.saved_state != Some(self.state)
+    }
+
+    /// Pin a document as it was opened: clean, with no Undo or Redo. Pass
+    /// the pin to [`Self::keep_opened`] after resolving linked assets.
+    pub fn pin_opened(&self) -> Option<OpenedPin> {
+        (!self.is_dirty()
+            && self.undo.is_empty()
+            && self.redo.is_empty()
+            && self.held_redo.is_none())
+        .then_some(OpenedPin(self.revision))
+    }
+
+    /// Keep the refreshes of linked prefabs and materials made since `pin`
+    /// as the opened document: it stays clean and they add no Undo step.
+    /// The file is unchanged; a build or a fresh launch resolves the same
+    /// assets, and the next Save writes them.
+    pub fn keep_opened(&mut self, pin: OpenedPin) {
+        if self.revision == pin.0 {
+            return;
+        }
+        self.undo.clear();
+        self.redo.clear();
+        self.held_redo = None;
+        self.saved_state = Some(self.state);
     }
 
     pub fn saved_pin(&self) -> Option<SavedComponentPin> {

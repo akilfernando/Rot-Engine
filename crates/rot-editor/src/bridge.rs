@@ -1899,6 +1899,10 @@ pub(crate) mod tests {
             operations.contains(&"visual_script_create"),
             cfg!(target_os = "linux")
         );
+        assert_eq!(
+            operations.contains(&"lua_script_create"),
+            cfg!(target_os = "linux")
+        );
         assert!(operations.contains(&"terrain_create"));
         assert!(operations.contains(&"project_audio_edit"));
         for music_op in [

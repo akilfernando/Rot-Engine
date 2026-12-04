@@ -19,7 +19,9 @@ mod component_animator_motion;
 #[cfg(any(target_os = "linux", windows))]
 mod component_build;
 #[cfg(any(target_os = "linux", windows))]
-pub(crate) use component_build::{build_project_with, installed_player, ProjectBuild};
+pub(crate) use component_build::{
+    build_project_with, installed_player, left_out_warning, ProjectBuild,
+};
 mod component_chase_camera;
 mod component_field;
 mod component_history_label;
@@ -170,6 +172,8 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "visual_script_source_replace",
     #[cfg(target_os = "linux")]
     "visual_script_create",
+    #[cfg(target_os = "linux")]
+    "lua_script_create",
     "asset_import",
     "asset_refresh",
     "scene_mesh",
@@ -1230,3 +1234,7 @@ mod tests {
         assert!((ctx.zoom_factor() - 1.25).abs() < 1e-6);
     }
 }
+
+#[cfg(test)]
+#[path = "scene_editor/walk_controller_test.rs"]
+mod walk_controller_test;
