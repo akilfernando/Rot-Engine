@@ -27,7 +27,7 @@ Shaders,flaw,A Sample Texture card does not show its slot or channel until selec
 Build and platforms,left out,Build profiles with several saved configurations,,package,open
 Build and platforms,left out,An installer,,package,open
 Build and platforms,flaw,`rot-editor --build` uses a debug binary and is Linux only,P5B-89,package,open
-Build and platforms,flaw,The Build dialog does not refuse a destination inside `Assets`,P5B-89,small,open
+Build and platforms,flaw,The Build dialog does not refuse a destination inside `Assets`,P5B-89,small,done
 Build and platforms,not verified,Open Build Folder against a native file manager,,user,open
 Build and platforms,not verified,Stats showed dashes on Canopy's title menu in a development build; not checked on a gameplay scene,P5B-94,small,open
 Build and platforms,not verified,"Build and Run with the Development tick, and the archive format with `--development`",P5B-94,small,open
@@ -59,7 +59,7 @@ Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Pref
 2D,left out,A Character Controller plane lock,,small,open
 2D,flaw,`paint_tiles` arguments appear only in `rot_tools describe`,,small,open
 2D,not verified,Tilemap strokes were exercised by tests only,,user,open
-2D,flaw,"Play Values shows the authored sprite Frame, not the live one",,small,open
+2D,flaw,"Play Values shows the authored sprite Frame, not the live one",,small,done
 2D,not verified,Constrain to 2D and the Create items were not clicked natively,P5B-71,user,open
 Localization,left out,"A separate default-language setting, edit-mode preview, plurals, non-Latin font coverage (user: foundation is sufficient for now)",,package,open
 Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,open
@@ -68,7 +68,7 @@ Particles and effects,left out,"A sphere cast for collision, collision in the Sc
 Particles and effects,left out,Sub-emitters and trails,"P5B-42, 43",package,open
 Scripting,left out,"Script list properties: lists of numbers, vectors and references (references need remapping)",P5B-41,package,open
 Physics,left out,"Joint position and spring drives, Ball joints, breakable joints",P5B-20,package,open
-Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,open
+Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,done
 Physics,flaw,Scripts that set a motor velocity reversed in P5B-61; only files were converted,P5B-61,small,open
 Timeline and cinematics,left out,"Curves, multi-select, Animator state previews, clips without states, event parameters, reusable sequence assets",,package,open
 "Terrain, foliage, water",left out,Water sun glint and vertex waves,,package,open
@@ -141,7 +141,7 @@ Cameras,not verified,Follow camera look was not turned by input in a built game 
 Prefabs,left out,Prefab variants,P5B-104,package,open
 Prefabs,left out,"Apply from inside Prefab Mode, and scene overrides on an inner prefab beyond an ordinary part's",P5B-104,package,open
 Prefabs,flaw,A prefab two levels up that becomes too deep after an inner edit is not caught at save; it surfaces later as a refresh error,P5B-104,small,open
-Prefabs,flaw,A build with a missing inner prefab goes ahead with the saved objects and only a Console warning,P5B-104,small,open
+Prefabs,flaw,A build with a missing inner prefab goes ahead with the saved objects and only a Console warning,P5B-104,small,done
 Prefabs,flaw,The nested-prefabs sample is rough: the awning floats above the counter and the second lantern sits at the stall origin,P5B-104,small,open
 Prefabs,not verified,Nested prefabs with a real AI client (a built game was seen in P5B-121),P5B-104,small,open
 Prefabs,left out,A Hierarchy icon for prefab instances,,small,open
@@ -219,7 +219,7 @@ AI workflow,flaw,tools/list advertises property_name for set_script_number but t
 AI workflow,not verified,Whether Redo of an AI's Player settings entry overwrites a later hand edit of the project file,dry run 2026-12-04,small,open
 Inspector,flaw,A refused number does not show the allowed range (a light intensity of 30 against 0 to 16),dry run 2026-12-04,small,done
 Inspector,not verified,"Injected text was ignored in Inspector name, Display Name and Product Version fields; harness limit or product fault is undetermined",dry run 2026-12-04,small,done
-Editor shell,flaw,After Discard in crash recovery the dialog stays open and blocks input; quitting with unsaved edits offers only Recover as New Scene,dry run 2026-12-04,small,open
+Editor shell,left out,"Crash recovery offers Recover as New Scene but no Restore into the original scene with the edits unsaved, as Unreal's Restore Packages does (design choice)",P5B-125,user,open
 Lighting and shadows,flaw,"A new light is created at the origin, not near the selection; Quality only changes anti-aliasing and has no editor preview",dry run 2026-12-04,small,open
 Physics,not verified,"Vehicle wheels from the side (steer angle, spin, suspension travel) and the Wheels debug overlay were never seen on screen; tests only",P5B-115,small,done
 Physics,not verified,How the buggy sample feels with real keys or a gamepad; it was driven by a script and by tests,P5B-115,user,open
@@ -246,7 +246,7 @@ Inspector,flaw,"The Inspector status line cuts a long refusal at 1280 px, so ran
 Prefabs,left out,Save as Prefab takes exactly one selected object; Unity saves several roots at once,P5B-120,small,open
 AI workflow,not verified,"The new refusal texts with a real AI client; the five malformed calls were rebuilt from the brief, not replayed from the dry-run transcripts",P5B-120,small,open
 Game view and Play,left out,"A failed check on a script's state reports its tick but no position, because it names no object",P5B-120,small,open
-Build and platforms,flaw,"The build warns 'Not in this build' for scenes that a built scene loads as additive parts, although those parts do ship and load (scenes_left_out ignores scene_ref)",P5B-121,small,open
+Build and platforms,flaw,"The build warns 'Not in this build' for scenes that a built scene loads as additive parts, although those parts do ship and load (scenes_left_out ignores scene_ref)",P5B-121,small,done
 Build and platforms,not verified,"No Vulkan validation layer is installed on this machine, so built-game log checks cover only what the driver and wgpu print",P5B-121,small,open
 Build and platforms,not verified,"Headless gamescope crashes at its own shutdown after the game's summary line, so a built game's own exit code was not read",P5B-121,small,open
 Assets and import,flaw,"A Z-up FBX now carries its axis change as a rotation on the model's root nodes, not in every node; whether one imported before P5B-119 still takes Refresh was not tried",P5B-119,small,open
@@ -261,3 +261,6 @@ Inspector,flaw,At about 195 px wide the Inspector clips the follow camera's Exam
 Scene view,left out,Edit → Frame Selected is refused during Play ('Stop Play to frame scene objects.'); Unity frames in Play,P5B-122,small,open
 Lighting and shadows,flaw,In the Beacon Workshop sample a Light Probe's tint on the cart is too small to see by eye (red 204.6 against 198.4); only a pixel comparison shows it,P5B-122,small,open
 Audio,not verified,Play in the hidden test window logged 'Audio output disconnected: A buffer underrun or overrun occurred'; whether a focused window does the same is unknown,P5B-122,small,open
+2D,not verified,"Editing a sprite's Frame in Play Values when it has no animation may not change the cell drawn (read from SpriteRuntime::sync, not tested)",P5B-125,small,open
+Build and platforms,not verified,"An archive destination inside Assets is refused by shared code but has no test; build warnings on the result card were checked in a test, not on a real build",P5B-125,small,open
+Editor shell,flaw,With several recovery copies the dialog stays open after one Discard; it closes only when none is left,P5B-125,small,open
