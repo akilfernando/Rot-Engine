@@ -29,8 +29,9 @@ project folder contains its working directory, else the only one open.
   approval in the current editor. Other connected sessions keep working.
   If the editor cannot confirm the disconnect, the adapter closes its local
   connection and reports `disconnect_unconfirmed`.
-- An allowed app may save the open scene and, in a Rot project, build into
-  `<project>/Builds`.
+- An allowed app may save the open scene. For component projects,
+  `creation_export_inspect` reports the current or last build. Start a
+  build in the editor or with `rot-editor --build`.
 - Turning off `allow_ai_connections` in the editor preferences stops
   listening.
 
