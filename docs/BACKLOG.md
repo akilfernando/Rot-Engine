@@ -79,7 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| — | Next package follows the rollout evidence | open |
+| [P5B-AI-PLAIN-LUA](briefs/P5B-AI-PLAIN-LUA.md) | Start a custom Lua behavior from the agent and review its code in Rot | open |
 
 ### Authoring guidance rollout
 
