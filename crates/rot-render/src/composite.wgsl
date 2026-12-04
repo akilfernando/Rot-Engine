@@ -31,6 +31,8 @@ struct Display {
 @group(0) @binding(3) var selection_mask: texture_2d<f32>;
 @group(0) @binding(4) var bloom_texture: texture_2d<f32>;
 @group(0) @binding(5) var ao_texture: texture_2d<f32>;
+// Auto exposure in stops, 0 while it is off; added to the manual exposure.
+@group(0) @binding(6) var exposure_texture: texture_2d<f32>;
 
 // Copyright 2024 The Khronos Group, Inc. SPDX-License-Identifier: Apache-2.0
 // Modified: GLSL -> WGSL translation for Rot Engine, 2026-11-06.
@@ -79,7 +81,8 @@ fn grade_and_tonemap(uv: vec2<f32>) -> vec3<f32> {
         let bloom = textureSampleLevel(bloom_texture, image_sampler, uv, 0.0).rgb;
         c += bloom * display.post_flags.y;
     }
-    c = max(c, vec3<f32>(0.0)) * exp2(display.parameters.y);
+    let auto_stops = textureLoad(exposure_texture, vec2<i32>(0), 0).r;
+    c = max(c, vec3<f32>(0.0)) * exp2(display.parameters.y + auto_stops);
     let temp = display.grading_a.z;
     let tint = display.grading_a.w;
     if abs(temp) > 1e-5 || abs(tint) > 1e-5 {

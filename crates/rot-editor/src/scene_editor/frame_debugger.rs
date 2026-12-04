@@ -430,6 +430,10 @@ fn pass_label(pass: Pass) -> String {
         Pass::OcclusionBlur => (Text::FrameDebugOcclusionBlur, None),
         Pass::BloomDown(index) => (Text::FrameDebugBloomDown, Some(index + 1)),
         Pass::BloomUp(index) => (Text::FrameDebugBloomUp, Some(index + 1)),
+        Pass::DofPrefilter => (Text::FrameDebugDofPrefilter, None),
+        Pass::DofBlur => (Text::FrameDebugDofBlur, None),
+        Pass::DofComposite => (Text::FrameDebugDofComposite, None),
+        Pass::Exposure => (Text::FrameDebugExposure, None),
         Pass::Composite => (Text::FrameDebugComposite, None),
     };
     number.map_or_else(

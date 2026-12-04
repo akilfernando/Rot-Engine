@@ -448,6 +448,10 @@ impl ViewResources {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(initial_post.ao_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(initial_post.exposure_view),
+                },
             ],
         });
         self.target = Some(Target {

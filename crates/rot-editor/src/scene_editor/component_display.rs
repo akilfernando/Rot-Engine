@@ -12,8 +12,9 @@ use crate::{
 };
 use eframe::egui;
 use rot_scene::{
-    AntiAliasing, BackgroundColor, BloomSettings, ColorGradingSettings, DisplayProfile, Fog,
-    FogMode, PostProcess, SceneError, Sky, SkyImage, SsaoSettings, Tonemapper,
+    AntiAliasing, AutoExposureSettings, BackgroundColor, BloomSettings, ColorGradingSettings,
+    DepthOfFieldSettings, DisplayProfile, Fog, FogMode, PostProcess, SceneError, Sky, SkyImage,
+    SsaoSettings, Tonemapper,
 };
 
 use std::sync::Arc;
@@ -399,6 +400,14 @@ struct PostProcessDraft {
     temperature: String,
     tint: String,
     vignette: String,
+    dof_enabled: bool,
+    focus_distance: String,
+    focus_range: String,
+    blur: String,
+    exposure_enabled: bool,
+    min_stops: String,
+    max_stops: String,
+    adapt_speed: String,
 }
 
 impl PostProcessDraft {
@@ -421,6 +430,14 @@ impl PostProcessDraft {
             temperature: format!("{}", p.grading.temperature),
             tint: format!("{}", p.grading.tint),
             vignette: format!("{}", p.grading.vignette),
+            dof_enabled: p.depth_of_field.enabled,
+            focus_distance: format!("{}", p.depth_of_field.focus_distance),
+            focus_range: format!("{}", p.depth_of_field.focus_range),
+            blur: format!("{}", p.depth_of_field.blur),
+            exposure_enabled: p.auto_exposure.enabled,
+            min_stops: format!("{}", p.auto_exposure.min_stops),
+            max_stops: format!("{}", p.auto_exposure.max_stops),
+            adapt_speed: format!("{}", p.auto_exposure.speed),
         }
     }
 
@@ -474,6 +491,18 @@ impl PostProcessDraft {
                 vignette: parse(&self.vignette)?,
             },
             anti_aliasing: self.anti_aliasing,
+            depth_of_field: DepthOfFieldSettings {
+                enabled: self.dof_enabled,
+                focus_distance: parse(&self.focus_distance)?,
+                focus_range: parse(&self.focus_range)?,
+                blur: parse(&self.blur)?,
+            },
+            auto_exposure: AutoExposureSettings {
+                enabled: self.exposure_enabled,
+                min_stops: parse(&self.min_stops)?,
+                max_stops: parse(&self.max_stops)?,
+                speed: parse(&self.adapt_speed)?,
+            },
         };
         candidate
             .validate()
@@ -605,6 +634,31 @@ fn edit_post_process(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
         edit_fog_field(ui, Text::ScenePostThreshold, &mut draft.bloom_threshold);
         edit_fog_field(ui, Text::ScenePostSoftKnee, &mut draft.bloom_soft_knee);
         edit_fog_field(ui, Text::ScenePostIntensity, &mut draft.bloom_intensity);
+    }
+    if ui
+        .checkbox(&mut draft.dof_enabled, Text::ScenePostDepthOfField.plain())
+        .changed()
+    {
+        component_field::note(ui, Text::ScenePostDepthOfField);
+    }
+    if draft.dof_enabled {
+        edit_fog_field(ui, Text::ScenePostFocusDistance, &mut draft.focus_distance);
+        edit_fog_field(ui, Text::ScenePostFocusRange, &mut draft.focus_range);
+        edit_fog_field(ui, Text::ScenePostBlur, &mut draft.blur);
+    }
+    if ui
+        .checkbox(
+            &mut draft.exposure_enabled,
+            Text::ScenePostAutoExposure.plain(),
+        )
+        .changed()
+    {
+        component_field::note(ui, Text::ScenePostAutoExposure);
+    }
+    if draft.exposure_enabled {
+        edit_fog_field(ui, Text::ScenePostMinStops, &mut draft.min_stops);
+        edit_fog_field(ui, Text::ScenePostMaxStops, &mut draft.max_stops);
+        edit_fog_field(ui, Text::ScenePostAdaptSpeed, &mut draft.adapt_speed);
     }
     edit_fog_field(ui, Text::ScenePostSaturation, &mut draft.saturation);
     edit_fog_field(ui, Text::ScenePostContrast, &mut draft.contrast);
@@ -2224,5 +2278,151 @@ mod tests {
         let stale = editor.ai_command("scene", "scene_display_set", &request);
         assert_eq!(stale["error"]["code"], "stale_revision");
         assert_eq!(editor.session.scene(), &expected);
+    }
+
+    #[test]
+    fn depth_of_field_and_auto_exposure_set_inspect_and_undo_as_one_step() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let legacy = rot_scene::Session::new(rot_scene::Scene::demo()).unwrap();
+        ComponentScene::from_legacy(&legacy)
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let set = |editor: &mut ComponentWorkspace, revision: &str, post| {
+            editor.ai_command(
+                "scene",
+                "scene_display_set",
+                &json!({"expected_session_token":"scene", "expected_revision":revision,
+                    "post_process":post}),
+            )
+        };
+        let swapped = set(
+            &mut editor,
+            "0",
+            json!({"auto_exposure":{"enabled":true,"min_stops":1.0,"max_stops":-1.0}}),
+        );
+        assert_eq!(swapped["error"]["code"], "invalid_arguments", "{swapped}");
+
+        let lens = json!({
+            "depth_of_field":{"enabled":true,"focus_distance":3.0,"focus_range":1.5,"blur":0.75},
+            "auto_exposure":{"enabled":true,"min_stops":-3.0,"max_stops":1.0,"speed":4.0}
+        });
+        let changed = set(&mut editor, "0", lens.clone());
+        assert_eq!(changed["ok"], true, "{changed}");
+        let post = editor.session.scene().post_process.unwrap();
+        assert_eq!(
+            post.depth_of_field,
+            DepthOfFieldSettings {
+                enabled: true,
+                focus_distance: 3.0,
+                focus_range: 1.5,
+                blur: 0.75,
+            }
+        );
+        assert_eq!(
+            post.auto_exposure,
+            AutoExposureSettings {
+                enabled: true,
+                min_stops: -3.0,
+                max_stops: 1.0,
+                speed: 4.0,
+            }
+        );
+        assert_eq!(
+            editor.preview.as_ref().unwrap().scene().post_process,
+            Some(post)
+        );
+        let inspected = editor.ai_command("scene", "material_inspect", &json!({}));
+        assert_eq!(
+            inspected["result"]["post_process"]["depth_of_field"],
+            lens["depth_of_field"]
+        );
+        assert_eq!(
+            inspected["result"]["post_process"]["auto_exposure"],
+            lens["auto_exposure"]
+        );
+
+        let undo = editor.ai_command(
+            "scene",
+            "scene_undo",
+            &json!({"expected_session_token":"scene", "expected_revision":"1"}),
+        );
+        assert_eq!(undo["ok"], true, "{undo}");
+        assert_eq!(editor.session.scene().post_process, None);
+    }
+
+    #[test]
+    fn lens_rows_appear_when_their_effect_is_switched_on() {
+        let mut draft = PostProcessDraft::new(Some(PostProcess::default()));
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let frame = |draft: &mut PostProcessDraft, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    events,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(960.0, 1200.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| edit_post_process(ui, draft),
+            );
+            output.textures_delta.clear();
+            output.shapes
+        };
+        let find = |shapes: &[egui::epaint::ClippedShape], text: Text| {
+            shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(t) if t.galley.job.text == text.plain() => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+        };
+        frame(&mut draft, Vec::new());
+        let shapes = frame(&mut draft, Vec::new());
+        assert!(find(&shapes, Text::ScenePostFocusDistance).is_none());
+        assert!(find(&shapes, Text::ScenePostMinStops).is_none());
+        for (toggle, row) in [
+            (Text::ScenePostDepthOfField, Text::ScenePostFocusDistance),
+            (Text::ScenePostAutoExposure, Text::ScenePostAdaptSpeed),
+        ] {
+            let shapes = frame(&mut draft, Vec::new());
+            let pos = find(&shapes, toggle).expect("toggle is on screen");
+            for pressed in [true, false] {
+                frame(
+                    &mut draft,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+            let shapes = frame(&mut draft, Vec::new());
+            assert!(
+                find(&shapes, row).is_some(),
+                "{row:?} shows once switched on"
+            );
+        }
+        let value = draft.value().unwrap().unwrap();
+        assert!(value.depth_of_field.enabled && value.auto_exposure.enabled);
+        assert_eq!(
+            value.depth_of_field,
+            DepthOfFieldSettings {
+                enabled: true,
+                ..Default::default()
+            }
+        );
+        draft.min_stops = "3".into();
+        assert_eq!(draft.value(), Err(Text::ScenePostInvalid));
     }
 }
