@@ -39,6 +39,11 @@ pub use prefab::{
 #[path = "component_prefab_nesting.rs"]
 mod prefab_nesting;
 pub use prefab_nesting::{PrefabLibrary, ResolvedPrefab, MAX_PREFAB_NESTING};
+#[path = "component_scene_part.rs"]
+mod scene_part;
+pub use scene_part::{
+    check_scene_part_chains, scene_part, scene_part_document, scene_part_key, scene_part_name,
+};
 
 pub const FORMAT_VERSION: u32 = 23;
 

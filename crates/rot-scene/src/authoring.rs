@@ -178,10 +178,28 @@ pub enum PropertyValue {
     ObjectRef(Option<String>),
     AssetRef(Option<String>),
     PrefabRef(Option<String>),
+    /// A saved scene in the project, by its file name, for additive loading.
+    SceneRef(Option<String>),
     SoundRef(SoundRef),
     SensorRef(String),
     /// A list of text, such as lines of dialogue.
     TextList(Vec<String>),
+}
+
+/// Check a `SceneRef` value: one saved scene file directly in the project
+/// folder, named as Scenes in Build and `host.load_scene` name it.
+pub fn validate_scene_file(file: &str) -> Result<(), SceneError> {
+    if !(1..=255).contains(&file.len())
+        || file.starts_with('.')
+        || file
+            .chars()
+            .any(|ch| ch.is_control() || "/\\:".contains(ch))
+    {
+        return Err(SceneError::Invalid(
+            "a scene reference names one saved scene file in the project folder".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Most entries a text list property may hold.
@@ -190,7 +208,9 @@ pub const MAX_PROPERTY_LIST_ENTRIES: usize = 64;
 impl PropertyValue {
     pub fn reference_id(&self) -> Option<&str> {
         match self {
-            Self::ObjectRef(id) | Self::AssetRef(id) | Self::PrefabRef(id) => id.as_deref(),
+            Self::ObjectRef(id) | Self::AssetRef(id) | Self::PrefabRef(id) | Self::SceneRef(id) => {
+                id.as_deref()
+            }
             Self::SoundRef(sound) => sound.asset_id.as_deref(),
             _ => None,
         }
@@ -231,6 +251,7 @@ impl PropertyValue {
             | Self::AssetRef(Some(id))
             | Self::PrefabRef(Some(id))
             | Self::SensorRef(id) => validate_id(id)?,
+            Self::SceneRef(Some(file)) => validate_scene_file(file)?,
             Self::SoundRef(sound) => {
                 if !(0.0..=1.0).contains(&sound.gain) {
                     return Err(SceneError::Invalid(

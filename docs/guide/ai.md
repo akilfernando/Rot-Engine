@@ -79,6 +79,14 @@ instead. The `hash` that `scene_inspect` lists for a prefab asset is the
 one its linked instances record, so a house changes hash when its door
 changes.
 
+## Point a Script at another scene
+
+To let a Script load a room with `host.load_additive`, the app calls
+`scene_components_edit` with `set_script_reference`, `reference_kind:
+scene` and the room's file name, such as `room.scene.json`, as `value`.
+The file must be a saved scene in the project folder. `scene_components_inspect`
+shows the value as a `scene_ref`. No asset revision is needed.
+
 ## Sculpt a terrain
 
 Discover `terrain_create` and `terrain_sculpt` through `rot_tools`.
