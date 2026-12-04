@@ -24,7 +24,7 @@ for later edits in the ordinary project.
 - [Assets creation](../../crates/rot-editor/src/scene_editor/project_assets.rs)
   creates Lua or Visual Script sources and verifies the accepted script
   text. At `75f25907` the worker selects the expected text by extension.
-  [Visual Script creation](../../crates/rot-editor/src/scene_editor/component_visual_script_create.rs)
+  [Visual Script creation](../../crates/rot-editor/src/scene_editor/component_script_create.rs)
   already shares the native job and guards and returns a Ready receipt.
   Carry the selected template through the worker to verify the Lua starter
   and reuse the bridge path. The [Visual Script compiler](../../crates/rot-assets/src/visual_script.rs)

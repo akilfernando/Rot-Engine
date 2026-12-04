@@ -122,6 +122,11 @@ with `visual_script_source_inspect` before changing it.
 `visual_script_create` is available in the Linux editor; other platforms
 refuse it with `unsupported_platform`.
 
+## Build a third-person walk
+
+The [Walk Controller exercise](walk-controller.md) covers the native editor
+and the guarded MCP route from fresh Basic 3D to a playable controller.
+
 ## Put a prefab inside a prefab
 
 Ask the app to open a prefab and place another one inside it, for example

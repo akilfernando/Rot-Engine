@@ -1,11 +1,11 @@
-//! `visual_script_create`: Assets > Create > Visual Script for an approved app.
+//! Create a built-in script template through the Assets worker for an approved app.
 //!
 //! The request runs the same asset-worker job as the Assets pane and answers
 //! once the new file has imported. It never selects the asset in the Assets
 //! pane and is not a scene Undo step, exactly like the manual command.
 use super::ComponentWorkspace;
 use crate::bridge::{CommitLease, RequestLease};
-use crate::scene_editor::project_assets::{script_filename, FileAction};
+use crate::scene_editor::project_assets::{script_filename, FileAction, ScriptTemplate};
 use eframe::egui;
 use rot_assets::visual_script::source_digest;
 use rot_assets::{AssetKind, AssetStatus};
@@ -19,6 +19,7 @@ pub(in crate::scene_editor) struct PendingCreate {
     token: String,
     commit: CommitLease,
     source: PathBuf,
+    template: ScriptTemplate,
 }
 
 fn failure(code: &str, message: impl Into<String>) -> CreateError {
@@ -59,19 +60,16 @@ fn creation_folder(value: Option<&Value>) -> Result<PathBuf, CreateError> {
     Ok(path)
 }
 
-/// The template the worker writes, as `visual_script_source_inspect` reports it.
-fn template_digest() -> String {
-    source_digest(crate::scene_editor::project_assets::VISUAL_SCRIPT_TEMPLATE)
-}
-
 impl ComponentWorkspace {
-    pub(in crate::scene_editor) fn dispatch_visual_script_create(
+    pub(in crate::scene_editor) fn dispatch_script_create(
         &mut self,
         token: &str,
+        op: &str,
         args: &Value,
         lease: RequestLease,
     ) {
-        let (action, catalog, source) = match self.prepare_visual_script_create(token, args) {
+        let (action, catalog, source, template) = match self.prepare_script_create(token, op, args)
+        {
             Ok(prepared) => prepared,
             Err(error) => {
                 lease.respond(self.ai_response(token, Err(error)));
@@ -91,10 +89,11 @@ impl ComponentWorkspace {
             Ok(reply) => {
                 self.asset_import = Some(reply);
                 self.asset_import_error = None;
-                self.ai_visual_script_create = Some(PendingCreate {
+                self.ai_script_create = Some(PendingCreate {
                     token: token.into(),
                     commit,
                     source,
+                    template,
                 });
             }
             Err(error) => {
@@ -103,11 +102,20 @@ impl ComponentWorkspace {
         }
     }
 
-    fn prepare_visual_script_create(
+    fn prepare_script_create(
         &self,
         token: &str,
+        op: &str,
         args: &Value,
-    ) -> Result<(FileAction, rot_assets::AssetStateIdentity, PathBuf), CreateError> {
+    ) -> Result<
+        (
+            FileAction,
+            rot_assets::AssetStateIdentity,
+            PathBuf,
+            ScriptTemplate,
+        ),
+        CreateError,
+    > {
         use crate::scene_editor::asset_commands::decimal;
 
         if args["expected_session_token"].as_str() != Some(token) {
@@ -128,7 +136,7 @@ impl ComponentWorkspace {
         if self.asset_import.is_some()
             || self.ai_asset_write.is_some()
             || self.ai_visual_script_write.is_some()
-            || self.ai_visual_script_create.is_some()
+            || self.ai_script_create.is_some()
             || self.terrain_reply.is_some()
             || self.asset_publish_pending()
         {
@@ -156,7 +164,12 @@ impl ComponentWorkspace {
         let name = args["name"]
             .as_str()
             .ok_or_else(|| invalid("name must be a string."))?;
-        let leaf = script_filename(name, true).map_err(|error| invalid(&error))?;
+        let template = match (op, args.get("template").and_then(Value::as_str)) {
+            ("visual_script_create", _) => ScriptTemplate::Visual,
+            ("lua_script_create", Some("walk_controller")) => ScriptTemplate::WalkController,
+            _ => return Err(invalid("Choose the walk_controller Lua template.")),
+        };
+        let leaf = script_filename(name, template).map_err(|error| invalid(&error))?;
         let folder = creation_folder(args.get("folder"))?;
         let source = folder.join(&leaf);
         if self.created_source_present(&source) {
@@ -172,10 +185,11 @@ impl ComponentWorkspace {
             FileAction::CreateScript {
                 parent: folder,
                 name: leaf,
-                visual: true,
+                template,
             },
             store.state_identity(),
             source,
+            template,
         ))
     }
 
@@ -191,10 +205,10 @@ impl ComponentWorkspace {
                 .any(|path| store.root().join(path).symlink_metadata().is_ok())
     }
 
-    /// Answer a waiting `visual_script_create` once the worker has replied.
+    /// Answer a waiting script creation once the worker has replied.
     /// True when the finished job was that request, so the Assets pane leaves
     /// its own selection alone.
-    pub(super) fn finish_visual_script_create(
+    pub(super) fn finish_script_create(
         &mut self,
         ctx: &egui::Context,
         errors: &[String],
@@ -204,7 +218,8 @@ impl ComponentWorkspace {
             token,
             commit,
             source,
-        }) = self.ai_visual_script_create.take()
+            template,
+        }) = self.ai_script_create.take()
         else {
             return false;
         };
@@ -228,7 +243,7 @@ impl ComponentWorkspace {
                     .assets
                     .as_ref()
                     .map(|store| store.revision().to_string()),
-                "source_digest": template_digest(),
+                "source_digest": source_digest(template.source()),
             })),
             None if self.created_source_present(&source) => Err(failure(
                 "create_unconfirmed",
@@ -243,7 +258,7 @@ impl ComponentWorkspace {
                 errors
                     .first()
                     .cloned()
-                    .unwrap_or_else(|| "The Visual Script was not created.".into()),
+                    .unwrap_or_else(|| "The script was not created.".into()),
             )),
         };
         commit.complete(self.ai_response(&token, reply));
@@ -271,16 +286,18 @@ mod tests {
     fn call(editor: &mut ComponentWorkspace, ctx: &egui::Context, args: &Value) -> Value {
         let (lease, mut reply, _authority) =
             crate::bridge::owned_test_lease_from_app(limit(), Some("claude-code"));
-        editor.dispatch_visual_script_create("test-token", args, lease);
+        let op = if args.get("template").is_some() {
+            "lua_script_create"
+        } else {
+            "visual_script_create"
+        };
+        editor.dispatch_script_create("test-token", op, args, lease);
         let deadline = limit();
         loop {
             if let Some(answer) = reply() {
                 break answer;
             }
-            assert!(
-                Instant::now() < deadline,
-                "visual_script_create never answered"
-            );
+            assert!(Instant::now() < deadline, "script creation never answered");
             editor.asset_import_frame(ctx, false);
             editor.poll_assets(ctx);
             std::thread::sleep(Duration::from_millis(5));
@@ -312,6 +329,44 @@ mod tests {
         walk(root, root, &mut out);
         out.sort();
         out
+    }
+
+    #[test]
+    fn walk_controller_creation_confirms_the_selected_lua_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("walk")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        let deadline = limit();
+        while editor.assets_loading() {
+            assert!(Instant::now() < deadline, "assets did not load");
+            editor.poll_assets(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let template = ScriptTemplate::WalkController.source();
+        let mut args = guards(&editor, "Walk");
+        args["template"] = json!("walk_controller");
+        let created = call(&mut editor, &ctx, &args);
+        assert_eq!(created["ok"], true, "{created}");
+        let result = &created["result"];
+        assert_eq!(result["source"], "Assets/Walk.lua");
+        assert_eq!(result["source_digest"], source_digest(template));
+        let id = result["asset_id"].as_str().unwrap();
+        assert_eq!(editor.assets.as_ref().unwrap().script(id), Some(template));
+        assert_eq!(editor.session.revision(), 0);
+
+        args["expected_asset_revision"] = result["asset_revision"].clone();
+        let refused = call(&mut editor, &ctx, &args);
+        assert_eq!(refused["error"]["code"], "asset_exists", "{refused}");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("Assets/Walk.lua")).unwrap(),
+            template
+        );
     }
 
     #[test]
@@ -436,10 +491,10 @@ mod tests {
         let (first, mut first_reply, _a) =
             crate::bridge::owned_test_lease_from_app(limit(), Some("claude-code"));
         let mut twin = guards(&editor, "Twin");
-        editor.dispatch_visual_script_create("test-token", &twin, first);
+        editor.dispatch_script_create("test-token", "visual_script_create", &twin, first);
         let (second, mut second_reply, _b) =
             crate::bridge::owned_test_lease_from_app(limit(), Some("claude-code"));
-        editor.dispatch_visual_script_create("test-token", &twin, second);
+        editor.dispatch_script_create("test-token", "visual_script_create", &twin, second);
         assert_eq!(second_reply().unwrap()["error"]["code"], "asset_busy");
         let deadline = limit();
         let answer = loop {

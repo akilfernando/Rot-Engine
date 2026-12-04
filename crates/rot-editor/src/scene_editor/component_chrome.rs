@@ -130,13 +130,12 @@ impl ComponentWorkspace {
                                     self.asset_browser.open_new_folder();
                                     ui.close();
                                 }
-                                for (label, visual) in [
-                                    (Text::AssetNewLuaScript, false),
-                                    (Text::AssetNewVisualScript, true),
-                                ] {
+                                for (label, template) in
+                                    super::component_assets::SCRIPT_CREATION_ENTRIES
+                                {
                                     if ui.button(label.plain()).clicked() {
                                         let folder = self.asset_browser.import_folder();
-                                        self.asset_browser.open_new_script(folder, visual);
+                                        self.asset_browser.open_new_script(folder, template);
                                         ui.close();
                                     }
                                 }

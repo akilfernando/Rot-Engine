@@ -34,6 +34,11 @@ its **Script** section, then select **Number**, **Boolean**, **Vector3** or
 **Sound Cue**. The dialog creates the property on that attachment. Edit
 existing properties from their rows in the Inspector.
 
+## Make a character walk
+
+Try the [Walk Controller exercise](walk-controller.md) to attach an editable
+Lua starter, bind controls and build a short third-person route.
+
 ## Wire objects, assets and prefabs
 
 Add a field such as `target = "object"` or `projectile = "prefab"` inside

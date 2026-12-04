@@ -200,8 +200,8 @@ pub(super) mod asset_writes;
 pub(super) mod visual_script_source;
 
 #[cfg(target_os = "linux")]
-#[path = "component_visual_script_create.rs"]
-mod visual_script_create;
+#[path = "component_script_create.rs"]
+mod script_create;
 
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_probe_bake.rs"]
@@ -483,9 +483,9 @@ pub(super) struct ComponentWorkspace {
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
     #[cfg(target_os = "linux")]
     terrain_reply: Option<asset_writes::TerrainReply>,
-    /// A `visual_script_create` waiting for the new file to import.
+    /// A script creation waiting for the new file to import.
     #[cfg(target_os = "linux")]
-    ai_visual_script_create: Option<visual_script_create::PendingCreate>,
+    ai_script_create: Option<script_create::PendingCreate>,
     /// Create > 3D Object > Terrain is writing its file: the parent the new
     /// object goes under once the mesh has imported.
     #[cfg(target_os = "linux")]
@@ -880,7 +880,7 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             terrain_reply: None,
             #[cfg(target_os = "linux")]
-            ai_visual_script_create: None,
+            ai_script_create: None,
             #[cfg(target_os = "linux")]
             terrain_placement: None,
             #[cfg(all(target_os = "linux", feature = "inspection"))]
@@ -1198,15 +1198,12 @@ impl ComponentWorkspace {
                 }) => {
                     self.asset_import = None;
                     // An app's creation leaves the Assets pane selection alone.
-                    let created_script = if self.finish_visual_script_create(
-                        ctx,
-                        &errors,
-                        created_script.as_ref(),
-                    ) {
-                        None
-                    } else {
-                        created_script
-                    };
+                    let created_script =
+                        if self.finish_script_create(ctx, &errors, created_script.as_ref()) {
+                            None
+                        } else {
+                            created_script
+                        };
                     self.finish_native_visual_script_save(&errors);
                     self.settle_terrain_stroke(&errors);
                     if let Some(stroke) = terrain_stroke {
@@ -1265,7 +1262,7 @@ impl ComponentWorkspace {
                         "The project asset worker stopped.".into()
                     ]);
                     self.finish_terrain_create(&["The project asset worker stopped.".into()], None);
-                    self.finish_visual_script_create(
+                    self.finish_script_create(
                         ctx,
                         &["The project asset worker stopped.".into()],
                         None,
