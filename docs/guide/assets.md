@@ -127,4 +127,35 @@ model and its thumbnail. Copies already in the scene belong to the scene
 and stay lit, with any edits you made. Place the model again to get the
 Unlit material, or set **Shading** to **Unlit** on the existing copy.
 
+## Working with Git
+
+When the project folder is inside a Git repository, Rot shows what you
+have changed since your last commit. The project may be the repository
+itself or a folder inside one.
+
+- Each changed tile in **Assets** has a letter in its top-left corner:
+  **M** modified, **N** new, **C** in conflict, **D** deleted and **R**
+  renamed. The tooltip names the status. An asset counts as changed when
+  its file or its `.rotmeta` file has changed.
+- The **Project Scenes** list from **File → Open Scene…** marks scene
+  files with the same letters.
+- The current branch appears in parentheses after the project name at the
+  top of the window, or `detached at` and a commit ID.
+
+Rot only reads the repository with your own `git`. Commit, pull and push
+in your usual Git tool; the marks update after you save, when assets
+change and when you return to the editor window. Turn them off with
+**Show Version Control Status** in **Edit → Preferences → General**.
+Nothing is shown when Git is not installed or the folder is not in a
+repository. Status is also switched off for a repository whose own
+configuration (`.git/config`, an include or worktree config) sets a clean
+filter, an fsmonitor program or an include, because reading status could
+then run a program that came with the project. The Console names the
+setting once; filters you install yourself, such as Git LFS in your user
+configuration, are not affected.
+
+**New Project** writes a `.gitignore` listing the editor's local files,
+such as the `.rot-cache/` import cache and lock files. Rot never changes
+an existing project's `.gitignore`.
+
 Next, [set the look](look.md).

@@ -2,6 +2,7 @@
 use super::super::asset_inspection::{import_issue_text, ImportIssue};
 use super::super::asset_thumbnails::{Recipe, TextureRevisions, Thumbnails};
 use super::super::assets_browser::asset_glyph;
+use super::super::version_control::{FileStatus, Status as VersionControl};
 use super::{ComponentWorkspace, Geometry, Transform};
 use crate::ui_kit::tokens::{SPACE_L, SPACE_XS};
 use crate::{editor_theme, strings::Text};
@@ -114,6 +115,7 @@ struct AssetRow {
     warnings: Vec<String>,
     details: String,
     thumbnail: Option<Recipe>,
+    vcs: Option<FileStatus>,
 }
 
 impl AssetRow {
@@ -144,7 +146,18 @@ impl AssetRow {
             warnings: Vec::new(),
             details: String::new(),
             thumbnail: None,
+            vcs: None,
         }
+    }
+
+    /// The tooltip: kind, import status, source and any Git status.
+    fn details_text(&self) -> String {
+        let mut details = format!("{} · {}\n{}", self.kind, self.status_label(), self.source);
+        if let Some(vcs) = self.vcs {
+            details.push('\n');
+            details.push_str(&vcs.tooltip());
+        }
+        details
     }
 
     fn can_place(&self, meshes: &rot_app::MeshMap) -> bool {
@@ -256,6 +269,7 @@ pub(in crate::scene_editor) struct Browser {
     file_dialog: Option<(AssetStateIdentity, FileDialog)>,
     #[cfg(target_os = "linux")]
     focus_file_name: bool,
+    version_control: Option<Arc<VersionControl>>,
 }
 
 impl Default for Browser {
@@ -288,11 +302,24 @@ impl Default for Browser {
             file_dialog: None,
             #[cfg(target_os = "linux")]
             focus_file_name: false,
+            version_control: None,
         }
     }
 }
 
 impl Browser {
+    /// Marks rows changed in Git; `None` clears the marks.
+    pub(super) fn set_version_control(&mut self, status: Option<Arc<VersionControl>>) {
+        self.version_control = status;
+        for row in &mut self.rows {
+            row.vcs = self
+                .version_control
+                .as_ref()
+                .and_then(|status| status.asset(&row.source));
+            row.details = row.details_text();
+        }
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) fn import_folder(&self) -> PathBuf {
         if self.folder.starts_with("Assets") {
@@ -946,7 +973,11 @@ impl Browser {
             *names.entry(row.source.clone()).or_insert(0) += 1;
         }
         for row in &mut self.rows {
-            row.details = format!("{} · {}\n{}", row.kind, row.status_label(), row.source);
+            row.vcs = self
+                .version_control
+                .as_ref()
+                .and_then(|status| status.asset(&row.source));
+            row.details = row.details_text();
             row.can_import_roughness = matches!(
                 rot_assets::TextureSourceFormat::from_path(Path::new(&row.source)),
                 Some(
@@ -1807,6 +1838,18 @@ fn asset_tile(
             colors.secondary,
         );
     }
+    if let Some(vcs) = row.vcs {
+        let center = image.left_top() + egui::vec2(SPACE_L, SPACE_L);
+        ui.painter()
+            .circle_filled(center, SPACE_L / 2.0, vcs.color(colors));
+        ui.painter().text(
+            center,
+            egui::Align2::CENTER_CENTER,
+            vcs.letter(),
+            egui::FontId::proportional(SPACE_L - SPACE_XS),
+            colors.surface,
+        );
+    }
     if row.status != AssetStatus::Ready {
         let center = image.right_top() + egui::vec2(-SPACE_L, SPACE_L);
         ui.painter()
@@ -2296,6 +2339,69 @@ mod tests {
             asset: "missing-mesh".into(),
         };
         assert_eq!(geometry_name(&missing, &browser), "missing-mesh");
+    }
+
+    #[test]
+    fn git_status_marks_tiles_and_tooltips() {
+        let mut browser = Browser {
+            rows: vec![
+                AssetRow::new("gate", "Assets/Gate.lua", "Script", AssetStatus::Ready),
+                AssetRow::new("crate", "Assets/Crate.glb", "Model", AssetStatus::Ready),
+                AssetRow::new("rock", "Assets/Rock é.png", "Texture", AssetStatus::Ready),
+                AssetRow::new("kept", "Assets/Kept.lua", "Script", AssetStatus::Ready),
+            ],
+            ..Browser::default()
+        };
+        let id = "0".repeat(40);
+        let output = format!(
+            "# branch.oid {id}\0# branch.head main\0\
+             1 .M N... 100644 100644 100644 {id} {id} game/Assets/Gate.lua\0\
+             1 .M N... 100644 100644 100644 {id} {id} game/Assets/Crate.glb.rotmeta\0\
+             ? game/Assets/Rock é.png\0"
+        );
+        let status = super::super::super::version_control::parse(output.as_bytes(), "game/");
+        browser.set_version_control(Some(Arc::new(status)));
+        let marks: Vec<_> = browser.rows.iter().map(|row| row.vcs).collect();
+        assert_eq!(
+            marks,
+            [
+                Some(FileStatus::Modified),
+                Some(FileStatus::Modified),
+                Some(FileStatus::New),
+                None
+            ]
+        );
+        assert_eq!(
+            browser.rows[2].details,
+            "Texture · Ready\nAssets/Rock é.png\nVersion control: New"
+        );
+        assert_eq!(browser.rows[3].details, "Script · Ready\nAssets/Kept.lua");
+
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let letters = |row: &AssetRow| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                asset_tile(ui, row, egui::vec2(88.0, 88.0), 64.0, |_| None, false);
+            });
+            output.textures_delta.clear();
+            output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text.len() == 1 => {
+                        Some(text.galley.job.text.clone())
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert!(letters(&browser.rows[0]).contains(&"M".to_owned()));
+        assert!(letters(&browser.rows[2]).contains(&"N".to_owned()));
+        assert!(!letters(&browser.rows[3]).contains(&"M".to_owned()));
+
+        browser.set_version_control(None);
+        assert!(browser.rows.iter().all(|row| row.vcs.is_none()));
+        assert_eq!(browser.rows[0].details, "Script · Ready\nAssets/Gate.lua");
     }
 
     #[test]

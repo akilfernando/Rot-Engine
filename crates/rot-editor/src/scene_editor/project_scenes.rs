@@ -1,5 +1,6 @@
 use super::{
     project_startup::{ProjectDirectory, ScenePin, SceneRow},
+    version_control::{FileStatus, Status as VersionControl},
     OpenedScene,
 };
 use crate::{
@@ -82,6 +83,27 @@ pub(super) struct Picker {
     loading: Option<Job<(ScenePin, Box<OpenedScene>)>>,
     chosen: Option<(ScenePin, Box<OpenedScene>)>,
     error: Option<String>,
+    /// Git status for the rows, refreshed by the workspace each frame.
+    pub version_control: Option<Arc<VersionControl>>,
+}
+
+/// A Project Scenes row: the file name, its markers and any Git letter.
+fn row_text(row: &SceneRow, vcs: Option<FileStatus>) -> String {
+    let mut text = row.filename.clone();
+    for part in [row.markers, vcs.map_or("", FileStatus::letter)] {
+        if !part.is_empty() {
+            text.push_str("  ·  ");
+            text.push_str(part);
+        }
+    }
+    text
+}
+
+fn row_tooltip(row: &SceneRow, vcs: Option<FileStatus>) -> String {
+    match vcs {
+        Some(vcs) => format!("{}\n{}", row.filename, vcs.tooltip()),
+        None => row.filename.clone(),
+    }
 }
 
 impl Picker {
@@ -109,6 +131,7 @@ impl Picker {
             loading: None,
             chosen: None,
             error: None,
+            version_control: None,
         }
     }
 
@@ -307,11 +330,11 @@ impl Picker {
                     list.show_rows(ui, row_height, self.matches.len(), |ui, visible| {
                         for index in visible {
                             let row = &self.rows[self.matches[index]];
-                            let text = if row.markers.is_empty() {
-                                row.filename.clone()
-                            } else {
-                                format!("{}  ·  {}", row.filename, row.markers)
-                            };
+                            let vcs = self
+                                .version_control
+                                .as_ref()
+                                .and_then(|status| status.file(&row.filename));
+                            let text = row_text(row, vcs);
                             let response = ui
                                 .add_enabled(
                                     self.loading.is_none(),
@@ -319,7 +342,7 @@ impl Picker {
                                         .min_size(egui::vec2(ui.available_width(), row_height))
                                         .truncate(),
                                 )
-                                .on_hover_text(&row.filename);
+                                .on_hover_text(row_tooltip(row, vcs));
                             if response.clicked() {
                                 self.selected = index;
                                 activate |= response.double_clicked()
@@ -404,6 +427,46 @@ impl Picker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_scenes_rows_show_the_git_letter_and_tooltip() {
+        let project = tempfile::tempdir().unwrap();
+        for file in ["Harbor.scene.json", "Rail.scene.json", "Yard.scene.json"] {
+            std::fs::write(project.path().join(file), "{}").unwrap();
+        }
+        let directory = ProjectDirectory::capture(project.path()).unwrap();
+        let rows = directory
+            .scene_rows("Yard.scene.json", &AtomicBool::new(false))
+            .unwrap();
+        let id = "0".repeat(40);
+        let output = format!(
+            "# branch.head main\0\
+             1 .M N... 100644 100644 100644 {id} {id} Harbor.scene.json\0\
+             u UU N... 100644 100644 100644 100644 {id} {id} {id} Yard.scene.json\0"
+        );
+        let status = super::super::version_control::parse(output.as_bytes(), "");
+        let texts: Vec<_> = rows
+            .iter()
+            .map(|row| {
+                let vcs = status.file(&row.filename);
+                (row_text(row, vcs), row_tooltip(row, vcs))
+            })
+            .collect();
+        let find = |name: &str| {
+            texts
+                .iter()
+                .find(|(text, _)| text.starts_with(name))
+                .unwrap()
+        };
+        assert_eq!(find("Harbor").0, "Harbor.scene.json  ·  M");
+        assert_eq!(
+            find("Harbor").1,
+            "Harbor.scene.json\nVersion control: Modified"
+        );
+        assert_eq!(find("Rail").0, "Rail.scene.json");
+        assert_eq!(find("Rail").1, "Rail.scene.json");
+        assert_eq!(find("Yard").0, "Yard.scene.json  ·  Open  ·  C");
+    }
 
     #[test]
     fn project_scenes_escape_restores_cached_rows_and_search_focus_before_cancelling() {
