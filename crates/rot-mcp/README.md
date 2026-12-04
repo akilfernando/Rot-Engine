@@ -53,9 +53,12 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
 - Call `project_scene_list` through `rot_tools` with empty arguments to
   list the connected project's saved scenes. Each record includes its
   project-relative `file` and the `open`, `startup`, and
-  `start_destination` markers. When `next_offset` is non-null, pass it as
-  `offset` and pass `listing` as `expected_listing`. Start again with empty
-  arguments after `listing_changed`.
+  `start_destination` markers. `build_position` is the one-based position
+  in **Scenes in Build**. It is null for an unlisted scene and absent when
+  Rot cannot read or validate the list. Build also follows its rules for
+  default start scenes and additive references. When `next_offset` is
+  non-null, pass it as `offset` and pass `listing` as `expected_listing`.
+  Start again with empty arguments after `listing_changed`.
 - On Linux, call `project_scene_open_request` through `rot_tools` with the
   exact listed `file`, `expected_listing`, and the current scene's
   `expected_session_token` and `expected_revision`. The receipt identifies

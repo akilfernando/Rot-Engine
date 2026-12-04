@@ -89,6 +89,37 @@ fn no_physics_generations(generations: &[u32; LAYER_COUNT]) -> bool {
 }
 
 impl Settings {
+    fn from_saved(file: Option<&ObservedFile>) -> Result<Self, String> {
+        match file {
+            Some(file) => serde_json::from_slice(&file.bytes).map_err(error),
+            None => Ok(Self::default()),
+        }
+    }
+
+    fn into_play_scenes(self) -> Result<Vec<Startup>, String> {
+        let scenes = match self.scenes_in_build {
+            Some(scenes) => scenes,
+            None => self
+                .startup_scene
+                .into_iter()
+                .chain(self.startup_transition.map(|route| route.target_scene))
+                .collect(),
+        };
+        if scenes.len() > MAX_BUILD_SCENES {
+            return Err("Scenes in Build can contain at most 4096 scenes.".into());
+        }
+        let mut files = std::collections::HashSet::new();
+        let mut ids = std::collections::HashSet::new();
+        for scene in &scenes {
+            validate_filename(&scene.file)?;
+            rot_scene::validate_id(&scene.scene_id).map_err(error)?;
+            if !files.insert(&scene.file) || !ids.insert(&scene.scene_id) {
+                return Err("Scenes in Build must have unique files and scene IDs.".into());
+            }
+        }
+        Ok(scenes)
+    }
+
     fn physics_generation_high_water(&self) -> [u32; LAYER_COUNT] {
         std::array::from_fn(|index| {
             self.physics_generation_high_water[index].max(self.physics.layer_generations()[index])
@@ -159,6 +190,10 @@ pub(super) struct SceneRow {
     pub open: bool,
     pub startup: bool,
     pub start_destination: bool,
+    // No outer value means the catalog is unavailable. An empty inner value
+    // marks a scene outside the catalog. Positions start at one.
+    #[cfg(any(unix, windows))]
+    pub build_position: Option<Option<usize>>,
     stamp: Stamp,
 }
 
@@ -368,6 +403,8 @@ impl ProjectDirectory {
         active: &str,
         cancelled: &std::sync::atomic::AtomicBool,
     ) -> Result<Vec<SceneRow>, String> {
+        #[cfg(any(unix, windows))]
+        use std::collections::HashMap;
         const MAX_ENTRIES: usize = 32_768;
         const MAX_SCENES: usize = 4_096;
         use std::sync::atomic::Ordering::Relaxed;
@@ -377,19 +414,28 @@ impl ProjectDirectory {
         #[cfg(windows)]
         let _root_pin = rot_support::platform::PinnedDirectory::open(&self.root).map_err(error)?;
         let observed = Observation::rooted(&self.root, Some(&self.identity))?;
-        let settings: Option<Settings> = observed
+        let settings = observed
             .read_settings()
-            .ok()
-            .flatten()
-            .and_then(|file| serde_json::from_slice(&file.bytes).ok());
+            .and_then(|file| Settings::from_saved(file.as_ref()))
+            .ok();
         let startup = settings
             .as_ref()
             .and_then(|settings| settings.startup_scene.as_ref())
-            .map(|startup| startup.file.as_str());
+            .map(|startup| startup.file.clone());
         let destination = settings
             .as_ref()
             .and_then(|settings| settings.startup_transition.as_ref())
-            .map(|route| route.target_scene.file.as_str());
+            .map(|route| route.target_scene.file.clone());
+        #[cfg(any(unix, windows))]
+        let build_positions = settings
+            .and_then(|settings| settings.into_play_scenes().ok())
+            .map(|scenes| {
+                scenes
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, scene)| (scene.file, index + 1))
+                    .collect::<HashMap<_, _>>()
+            });
         let mut rows = Vec::new();
         for (index, entry) in std::fs::read_dir(&self.root).map_err(error)?.enumerate() {
             if cancelled.load(Relaxed) {
@@ -408,8 +454,8 @@ impl ProjectDirectory {
             if validate_filename(&filename).is_err() {
                 continue;
             }
-            let startup = startup == Some(filename.as_str());
-            let destination = destination == Some(filename.as_str());
+            let startup = startup.as_deref() == Some(filename.as_str());
+            let destination = destination.as_deref() == Some(filename.as_str());
             let active = active == filename;
             if !startup && !active && !destination {
                 let folded = filename.to_ascii_lowercase();
@@ -424,6 +470,10 @@ impl ProjectDirectory {
                 continue;
             };
             rows.push(SceneRow {
+                #[cfg(any(unix, windows))]
+                build_position: build_positions
+                    .as_ref()
+                    .map(|positions| positions.get(&filename).copied()),
                 filename,
                 open: active,
                 startup,
@@ -850,32 +900,7 @@ impl Observation {
     }
 
     pub(crate) fn play_scene_list(&self) -> Result<Vec<(String, String)>, String> {
-        let settings = self.settings_value()?;
-        let scenes = match settings.scenes_in_build {
-            Some(scenes) => scenes,
-            None => {
-                let mut scenes = Vec::new();
-                if let Some(startup) = settings.startup_scene {
-                    scenes.push(startup);
-                }
-                if let Some(route) = settings.startup_transition {
-                    scenes.push(route.target_scene);
-                }
-                scenes
-            }
-        };
-        if scenes.len() > MAX_BUILD_SCENES {
-            return Err("Scenes in Build can contain at most 4096 scenes.".into());
-        }
-        let mut files = std::collections::HashSet::new();
-        let mut ids = std::collections::HashSet::new();
-        for scene in &scenes {
-            validate_filename(&scene.file)?;
-            rot_scene::validate_id(&scene.scene_id).map_err(error)?;
-            if !files.insert(&scene.file) || !ids.insert(&scene.scene_id) {
-                return Err("Scenes in Build must have unique files and scene IDs.".into());
-            }
-        }
+        let scenes = self.settings_value()?.into_play_scenes()?;
         self.verify_settings()?;
         Ok(scenes
             .into_iter()
@@ -1973,11 +1998,7 @@ impl Observation {
     }
 
     fn settings_value(&self) -> Result<Settings, String> {
-        self.settings
-            .as_ref()
-            .map_or(Ok(Settings::default()), |file| {
-                serde_json::from_slice::<Settings>(&file.bytes).map_err(error)
-            })
+        Settings::from_saved(self.settings.as_ref())
     }
 
     pub(super) fn build_preferences(&self) -> Result<BuildPreferences, String> {

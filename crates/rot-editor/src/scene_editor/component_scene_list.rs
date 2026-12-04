@@ -78,7 +78,9 @@ impl Listing {
                 u8::from(row.open),
                 u8::from(row.startup),
                 u8::from(row.start_destination),
+                u8::from(row.build_position.is_some()),
             ]);
+            hash.update((row.build_position.flatten().unwrap_or(0) as u64).to_le_bytes());
         }
         Self {
             id: format!("{:x}", hash.finalize()),
@@ -107,12 +109,16 @@ impl Listing {
         let scenes: Vec<_> = self.rows[request.offset..end]
             .iter()
             .map(|row| {
-                json!({
+                let mut scene = json!({
                     "file":row.filename,
                     "open":row.open,
                     "startup":row.startup,
                     "start_destination":row.start_destination,
-                })
+                });
+                if let Some(build_position) = row.build_position {
+                    scene["build_position"] = json!(build_position);
+                }
+                scene
             })
             .collect();
         Ok(json!({
@@ -249,6 +255,7 @@ mod tests {
             .unwrap();
         assert_eq!(first["scenes"].as_array().unwrap().len(), PAGE_SIZE);
         assert_eq!(first["scenes"][1]["open"], true);
+        assert_eq!(first["scenes"][1].get("build_position"), Some(&Value::Null));
         assert_eq!(first["scene_count"], PAGE_SIZE + 1);
         let next = PageRequest::parse(&json!({
             "offset": first["next_offset"],
@@ -288,6 +295,130 @@ mod tests {
                 .0,
             "listing_changed"
         );
+    }
+
+    #[test]
+    fn project_scene_list_rejects_a_continuation_after_build_order_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let settings = directory.path().join(".rot-project.json");
+        let filename = |index| format!("Room {index:02}.scene.json");
+        for index in 0..=PAGE_SIZE {
+            fs::write(directory.path().join(filename(index)), b"{}").unwrap();
+        }
+        let project = ProjectDirectory::capture(directory.path()).unwrap();
+        let inventory = || {
+            Listing::new(
+                "current",
+                project
+                    .scene_rows(&filename(0), &Default::default())
+                    .unwrap(),
+            )
+        };
+        let write_order = |indices: &[usize]| {
+            let scene = |i| json!({"file": filename(i), "scene_id": format!("room-{i}")});
+            fs::write(
+                &settings,
+                json!({
+                    "startup_scene": scene(0),
+                    "scenes_in_build": indices.iter().copied().map(scene).collect::<Vec<_>>(),
+                })
+                .to_string(),
+            )
+            .unwrap();
+        };
+        let start = PageRequest::parse(&json!({})).unwrap();
+        let continuation = |first: &Value| {
+            PageRequest::parse(&json!({
+                "offset": first["next_offset"],
+                "expected_listing": first["listing"],
+            }))
+            .unwrap()
+        };
+        write_order(&[0, PAGE_SIZE, 1]);
+        let first = inventory().page(&start).unwrap();
+        let next = continuation(&first);
+        let last = inventory().page(&next).unwrap();
+        assert_eq!(first["scenes"][0]["build_position"], 1);
+        assert_eq!(first["scenes"][1]["build_position"], 3);
+        assert_eq!(first["scenes"][2].get("build_position"), Some(&Value::Null));
+        assert_eq!(last["scenes"][0]["file"], filename(PAGE_SIZE));
+        assert_eq!(last["scenes"][0]["build_position"], 2);
+
+        // The first room, its Startup marker and all sibling filenames stay
+        // the same. Just the build positions move.
+        write_order(&[0, 1, PAGE_SIZE]);
+        assert_eq!(inventory().page(&next).unwrap_err().0, "listing_changed");
+        let reordered = inventory().page(&start).unwrap();
+        assert_eq!(reordered["scenes"][1]["build_position"], 2);
+        let next = continuation(&reordered);
+        assert_eq!(
+            inventory().page(&next).unwrap()["scenes"][0]["build_position"],
+            3
+        );
+
+        write_order(&[0, 1]);
+        assert_eq!(inventory().page(&next).unwrap_err().0, "listing_changed");
+        let next = continuation(&inventory().page(&start).unwrap());
+        assert_eq!(
+            inventory().page(&next).unwrap()["scenes"][0].get("build_position"),
+            Some(&Value::Null)
+        );
+
+        fs::write(&settings, "invalid settings").unwrap();
+        assert_eq!(inventory().page(&next).unwrap_err().0, "listing_changed");
+        let next = continuation(&inventory().page(&start).unwrap());
+        assert!(inventory().page(&next).unwrap()["scenes"][0]
+            .get("build_position")
+            .is_none());
+    }
+
+    #[test]
+    fn project_scene_list_handles_legacy_and_invalid_build_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let settings = directory.path().join(".rot-project.json");
+        let opening = "Opening.scene.json";
+        let other = "Other.scene.json";
+        for name in [opening, other] {
+            fs::write(directory.path().join(name), b"{}").unwrap();
+        }
+        let project = ProjectDirectory::capture(directory.path()).unwrap();
+        let startup = json!({"file": opening, "scene_id": "opening"});
+        let page = || {
+            Listing::new(
+                "current",
+                project.scene_rows(opening, &Default::default()).unwrap(),
+            )
+            .page(&PageRequest::parse(&json!({})).unwrap())
+            .unwrap()
+        };
+        fs::write(&settings, json!({"startup_scene": startup}).to_string()).unwrap();
+        let legacy = page();
+        assert_eq!(legacy["scenes"][0]["startup"], true);
+        assert_eq!(legacy["scenes"][0]["build_position"], 1);
+        assert_eq!(
+            legacy["scenes"][1].get("build_position"),
+            Some(&Value::Null)
+        );
+
+        for invalid in [
+            json!({"file": "../Other.scene.json", "scene_id": "other"}),
+            json!({"file": other, "scene_id": ""}),
+            json!({"file": other, "scene_id": "opening"}),
+            json!({"file": opening, "scene_id": "other"}),
+        ] {
+            fs::write(
+                &settings,
+                json!({"startup_scene": startup, "scenes_in_build": [startup, invalid]})
+                    .to_string(),
+            )
+            .unwrap();
+            let scenes = page()["scenes"].as_array().unwrap().clone();
+            for (index, name) in [opening, other].into_iter().enumerate() {
+                assert_eq!(scenes[index]["file"], name);
+                assert_eq!(scenes[index]["startup"], index == 0);
+                assert!(scenes[index].get("build_position").is_none());
+            }
+        }
     }
 
     #[cfg(unix)]

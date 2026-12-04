@@ -157,6 +157,11 @@ with `project_scene_list` through `rot_tools`. Choose the next room in
 it to read the current Player and camera before changing either.
 [Place a prefab](scene.md#reuse-the-assembly-as-a-prefab)
 
+Before asking the app to link two rooms in Play, ask it to check the
+destination's position in **Scenes in Build**. Add an unlisted
+destination in **Edit → Project Settings… → Build**, then ask it to read
+the updated order. [Scenes in Build](play-and-build.md#package-the-game-on-linux-or-windows)
+
 A reviewed change to their shared Walk Controller asset applies in both
 rooms. A camera adjustment in one room belongs to that room's scene and
 shares its ordinary Undo. Reopen each scene to check shared changes, or
