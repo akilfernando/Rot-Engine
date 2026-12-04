@@ -337,6 +337,11 @@ pub trait Application: 'static {
     fn network_row(&self) -> Option<String> {
         None
     }
+    /// The quality the game draws with after a script's `host.quality`
+    /// change; `None` uses the project's level.
+    fn quality(&self) -> Option<rot_scene::quality::ResolvedQuality> {
+        None
+    }
     /// Called once per native frame, after any ticks. A game in a session
     /// that did not tick this frame, because it is paused, on a paused
     /// menu or loading, keeps its connections alive here. True while a

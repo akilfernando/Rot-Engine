@@ -74,6 +74,8 @@ pub(super) struct Frame {
     pub net_owners: Option<Arc<std::collections::BTreeMap<String, (u32, bool)>>>,
     /// The Stats overlay's Network row while in a session.
     pub net_row: Option<String>,
+    /// The quality the game draws with, after any `host.quality` change.
+    pub quality: Option<rot_scene::quality::ResolvedQuality>,
     pub resolved_transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
     pub state: Arc<rot_behavior::RuntimeState>,
     pub input: Option<Arc<LastConsumedInput>>,
@@ -1668,6 +1670,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             component_sprite_states: runtime.sprite_states(),
             net_owners: runtime.net_owners().map(Arc::new),
             net_row: runtime.net_stats().row(),
+            quality: Some(runtime.quality()),
             resolved_transform_camera: runtime.transform_camera(),
             input: execution.last_input.clone(),
             cursor: if runtime.ui_session().paused
@@ -2027,7 +2030,14 @@ fn process(
                             scenes.entries.clone(),
                             scenes.initial_file.clone(),
                         )
-                        .with_save_store(scenes.saves.clone());
+                        .with_save_store(scenes.saves.clone())
+                        .with_quality(
+                            scenes
+                                .observation
+                                .player_window()
+                                .map(|player| player.quality_settings())
+                                .unwrap_or_default(),
+                        );
                         match &scenes.strings {
                             Some(table) => session.with_string_table(table.clone()),
                             None => session,

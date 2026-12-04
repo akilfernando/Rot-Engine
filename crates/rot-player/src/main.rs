@@ -440,6 +440,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     app.set_sounds(manifest.load_sounds(&root)?);
     app.set_input_settings(manifest.input);
     app.set_audio_settings(manifest.audio.clone());
+    app.set_quality_settings(manifest.player.quality_settings());
     app.set_physics_settings(manifest.physics.clone());
     {
         use rot_scene::localization::{StringTable, MAX_FILE_BYTES, STRINGS_FILE};
@@ -545,6 +546,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
                 "product_version": manifest.player.product_version,
                 "icon": manifest.player.icon,
                 "quality": manifest.player.effective_quality(),
+                "render_scale": manifest.player.resolved_quality().render_scale,
             });
         }
         println!(

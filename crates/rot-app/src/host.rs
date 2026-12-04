@@ -168,7 +168,8 @@ fn run_host<A: Application>(
         let mut runtime = Runtime::new(app, options.tick_duration)?;
         runtime.set_running(options.start_running);
         let metrics = (!defer_scene_renderer).then(|| {
-            rot_render::install_with_sample_limit(render, options.player_window.effective_quality().samples())
+            let quality = runtime.app().quality().unwrap_or_else(|| options.player_window.resolved_quality());
+            rot_render::install_with_sample_limit(render, quality.anti_aliasing)
         });
         Ok(Box::new(Host {
             development,
@@ -673,6 +674,9 @@ impl<A: Application> Host<A> {
                 }
                 self.navigation.player_view = self.runtime.app().content().has_player_camera()
                     || self.options.player_window_controls && self.options.initial_camera.is_none();
+                // The player's quality choice, else the project's level.
+                self.navigation.quality = self.runtime.app().quality()
+                    .unwrap_or_else(|| self.options.player_window.resolved_quality());
                 let mut surface = {
                     let app = self.runtime.app();
                     let selected = app.selected();
@@ -799,9 +803,7 @@ impl<A: Application> Host<A> {
                     let shader = content.scene().screen_color.as_ref();
                     if shader.is_some() && self.metrics.is_none() {
                         self.metrics = self.render.as_ref().map(|render| {
-                            rot_render::install_with_sample_limit(
-                                render, self.options.player_window.effective_quality().samples(),
-                            )
+                            rot_render::install_with_sample_limit(render, self.navigation.quality.anti_aliasing)
                         });
                     }
                     self.navigation.screen_color = self.screen_color.for_view(
@@ -810,7 +812,6 @@ impl<A: Application> Host<A> {
                     if shader.is_none() && self.defer_scene_renderer {
                         surface.allow_solid_sdr();
                     }
-                    self.navigation.quality = self.options.player_window.resolved_quality();
                     let crate::ContentScene::Behavior(scene) = &content.scene;
                     let split = scene.has_screen_camera_outputs();
                     let viewport = rot_render::render_game_draw_frame(
@@ -829,10 +830,7 @@ impl<A: Application> Host<A> {
                     // Eframe prepares queued callbacks after this UI pass. Use
                     // the current committed scene, including start transitions.
                     self.metrics = self.render.as_ref().map(|render| {
-                        rot_render::install_with_sample_limit(
-                            render,
-                            self.options.player_window.effective_quality().samples(),
-                        )
+                        rot_render::install_with_sample_limit(render, self.navigation.quality.anti_aliasing)
                     });
                 }
                 if self.runtime.app().keyboard_actions().is_some() {

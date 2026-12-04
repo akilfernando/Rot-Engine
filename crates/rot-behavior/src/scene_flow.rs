@@ -8,6 +8,9 @@ use rot_scene::audio_mixer::{AudioBus, AudioMixerSettings, AudioMixerState};
 use rot_scene::input::{ActionMap, BindingChange, BindingCommand, SessionBindings};
 use rot_scene::localization::{self, StringTable};
 use rot_scene::physics_settings::PhysicsSettings;
+use rot_scene::quality::{
+    PlayerQuality, QualityChoice, QualitySettings, RenderScale, ResolvedQuality,
+};
 use rot_support::save_data::{SaveMap, SaveStore};
 use std::{
     cell::RefCell,
@@ -56,6 +59,21 @@ pub struct SceneSession {
     mixer: Arc<AudioMixerState>,
     physics: Arc<PhysicsSettings>,
     locale: Arc<Locale>,
+    quality: Quality,
+}
+
+/// The project's quality levels and the player's choice among them, kept
+/// across scene loads.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Quality {
+    settings: QualitySettings,
+    choice: QualityChoice,
+}
+
+impl Quality {
+    pub(super) fn resolved(&self) -> ResolvedQuality {
+        self.settings.resolve(self.choice)
+    }
 }
 
 impl SceneSession {
@@ -72,6 +90,7 @@ impl SceneSession {
             mixer: Arc::default(),
             physics: Arc::default(),
             locale: Arc::default(),
+            quality: Quality::default(),
         }
     }
 
@@ -117,6 +136,24 @@ impl SceneSession {
             locale.language = language.to_owned();
             locale.refresh();
         }
+        self
+    }
+
+    /// Seed a fresh Play session with the project's quality levels; it
+    /// starts at the project's level until a saved choice says otherwise.
+    pub fn with_quality(mut self, settings: QualitySettings) -> Self {
+        self.quality = Quality {
+            settings,
+            choice: settings.start(),
+        };
+        self
+    }
+
+    /// Start at a quality a previous run chose. A host without a save store
+    /// uses this to keep the player's choice across Reset; a saved choice
+    /// still wins.
+    pub fn with_quality_choice(mut self, choice: QualityChoice) -> Self {
+        self.quality.choice = choice;
         self
     }
 
@@ -176,6 +213,7 @@ impl SceneFlow {
             mixer: self.session.mixer.clone(),
             physics: self.session.physics.clone(),
             locale: self.session.locale.clone(),
+            quality: self.session.quality,
         }
     }
 
@@ -199,6 +237,11 @@ impl SceneFlow {
     /// The language shown now.
     pub(super) fn language(&self) -> &str {
         &self.session.locale.language
+    }
+
+    /// The quality the game draws with and the player's choice.
+    pub(super) fn quality(&self) -> (QualityChoice, ResolvedQuality) {
+        (self.session.quality.choice, self.session.quality.resolved())
     }
 
     pub(super) fn scale(&self) -> f64 {
@@ -225,6 +268,7 @@ impl SceneFlow {
             mixer: self.session.mixer.clone(),
             physics: self.session.physics.clone(),
             locale: self.session.locale.clone(),
+            quality: self.session.quality,
             net: self.net.view(),
             writes: RefCell::default(),
         }
@@ -255,6 +299,9 @@ impl SceneFlow {
                 locale.refresh();
             }
         }
+        if let Some(choice) = save_settings::quality(&settings) {
+            self.session.quality.choice = choice;
+        }
         if let Some(previous) = self.session.previous_bindings.take() {
             bindings.inherit_compatible(&previous);
         }
@@ -267,6 +314,15 @@ impl SceneFlow {
         let saves = Arc::make_mut(&mut saves);
         if save_settings::language(&saves.settings()) != Some(language) {
             saves.update_settings(|settings| save_settings::set_language(settings, language));
+        }
+    }
+
+    /// Remember the quality a script chose, unless it is already saved.
+    fn save_quality(&self, choice: QualityChoice) {
+        let mut saves = self.saves.borrow_mut();
+        let saves = Arc::make_mut(&mut saves);
+        if save_settings::quality(&saves.settings()) != Some(choice) {
+            saves.update_settings(|settings| save_settings::set_quality(settings, choice));
         }
     }
 
@@ -386,6 +442,10 @@ impl SceneFlow {
             }
             locale.refresh();
         }
+        if let Some(choice) = writes.quality {
+            self.save_quality(choice);
+            self.session.quality.choice = choice;
+        }
         if let Some(request) = writes.request {
             if self.request != Some(SceneRequest::Quit) {
                 self.request = Some(request);
@@ -409,6 +469,8 @@ pub(super) struct SceneWrites {
     /// Strings added to a language, in the order they were added.
     locale_tables: Vec<(String, BTreeMap<String, String>)>,
     locale_language: Option<String>,
+    /// A quality level or render scale a script chose.
+    quality: Option<QualityChoice>,
     saves: SaveUpdates,
     net: crate::net::NetWrites,
 }
@@ -424,6 +486,7 @@ pub(super) struct SceneCallback {
     mixer: Arc<AudioMixerState>,
     physics: Arc<PhysicsSettings>,
     locale: Arc<Locale>,
+    quality: Quality,
     net: crate::net::NetView,
     writes: RefCell<SceneWrites>,
 }
@@ -969,6 +1032,47 @@ impl GlobalGraph {
                 table.raw_set(key.lua(lua)?, value)?;
             }
         }
+        Ok(())
+    }
+}
+
+impl SceneCallback {
+    /// The quality now, counting a choice made earlier in this callback.
+    pub(super) fn quality(&self) -> (QualityChoice, ResolvedQuality) {
+        let choice = self.writes.borrow().quality.unwrap_or(self.quality.choice);
+        (choice, self.quality.settings.resolve(choice))
+    }
+
+    /// Stage a quality level by name; its own render scale comes with it.
+    pub(super) fn quality_set(&self, name: Option<&str>) -> mlua::Result<()> {
+        let Some(name) = name else {
+            return Err(mlua::Error::runtime(
+                "host.quality.set takes a level name: Low, Medium, High or Default",
+            ));
+        };
+        let Some(level) = PlayerQuality::parse(name) else {
+            return Err(mlua::Error::runtime(format!(
+                "Unknown quality level {name:?}; use Low, Medium, High or Default"
+            )));
+        };
+        self.writes.borrow_mut().quality = Some(QualityChoice {
+            level,
+            render_scale: None,
+        });
+        Ok(())
+    }
+
+    /// Stage a render scale over the current level's.
+    pub(super) fn quality_set_render_scale(&self, value: Option<f64>) -> mlua::Result<()> {
+        let Some(value) = value else {
+            return Err(mlua::Error::runtime(
+                "host.quality.set_render_scale takes a number from 0.5 to 1",
+            ));
+        };
+        let scale = RenderScale::new(value).map_err(mlua::Error::runtime)?;
+        let (mut choice, _) = self.quality();
+        choice.render_scale = Some(scale);
+        self.writes.borrow_mut().quality = Some(choice);
         Ok(())
     }
 }

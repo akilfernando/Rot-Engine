@@ -86,6 +86,7 @@ mod lua_component;
 mod lua_json;
 mod lua_modules;
 mod lua_net;
+mod lua_quality;
 mod lua_save;
 pub mod net;
 mod save_settings;
@@ -421,6 +422,17 @@ impl Runtime {
 
     pub fn time_scale(&self) -> f64 {
         self.scene_flow.scale()
+    }
+
+    /// What the game draws with: the project's quality level, or one the
+    /// player chose through `host.quality`.
+    pub fn quality(&self) -> rot_scene::quality::ResolvedQuality {
+        self.scene_flow.quality().1
+    }
+
+    /// The level and render scale the player chose, or the project's.
+    pub fn quality_choice(&self) -> rot_scene::quality::QualityChoice {
+        self.scene_flow.quality().0
     }
 
     pub fn adopt_input_bindings(&mut self, keys: &rot_scene::input::KeyEventAccumulator) {

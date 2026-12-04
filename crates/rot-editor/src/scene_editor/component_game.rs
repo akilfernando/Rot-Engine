@@ -312,7 +312,11 @@ impl ComponentWorkspace {
             self.game_view.canvas_design.exit();
         }
         self.game_view.navigation.network = frame.as_ref().and_then(|frame| frame.net_row.clone());
-        self.game_view.navigation.quality = self.game_project_quality();
+        // Play draws at the player's choice; otherwise the project's level.
+        self.game_view.navigation.quality = match frame.as_ref().and_then(|frame| frame.quality) {
+            Some(quality) => quality,
+            None => self.game_project_quality(),
+        };
         let controls = self.game_view_options(ui, pane, size, blocked, design_allowed);
         let designing = self.game_view.canvas_design.active;
         let rect = egui::Rect::from_min_max(
