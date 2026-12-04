@@ -1,5 +1,6 @@
 # Architecture and project decisions
 
+- [Own FBX reader](2026-12-04-own-fbx-reader.md): the user chose a reader written here over a third-party FBX library.
 - [Audit follow-up](2026-12-03-audit-follow-up.md) records the approved recovery and memory policies, deferred browser pilot and immediate repair queue.
 - [Recovery slot lifetime](2026-12-03-recovery-slot-lifetime.md) implements the recovery policy: separate drafts, explicit Accept and the 16-slot bound.
 

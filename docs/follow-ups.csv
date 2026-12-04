@@ -182,3 +182,8 @@ Game view and Play,left out,"Tests written in Lua, several checks per scene, exp
 Game view and Play,not verified,Run All on a large project (copy time); opening a script error from its Console row in the real editor; Windows; hosted CI use of --test,P5B-114,small,open
 Game view and Play,flaw,Comment in rot_yard_saved_gate_check_passes_on_current_content still says the checked-in case is stale after its re-pin,P5B-114,small,open
 Game view and Play,left out,Only Canopy level 1 and Rot Yard lift have a Play Check; other sample scenes report No check,P5B-114,small,open
+Physics,flaw,A fast Kinematic body passes halfway into a ragdoll for a few frames before pushing it (seen in the swinging-log sample),P5B-111,small,open
+Physics,flaw,The ragdoll sample goes limp at a fixed position because Kinematic against Kinematic contacts are not reported to scripts,P5B-111,package,open
+Physics,flaw,"Hinge limits are measured from aligned frames, so knees and elbows may snap slightly when the pose is off-axis at the switch",P5B-111,small,open
+Physics,not verified,Ragdoll skin at hips and shoulders up close; rigs other than Runner and Walker; a ragdoll under a Character Controller; many ragdolls,P5B-111,small,open
+Physics,left out,"Getting up or blending back to animation, partial ragdolls, self-collision control, an MCP Create Ragdoll operation",P5B-111,package,open
