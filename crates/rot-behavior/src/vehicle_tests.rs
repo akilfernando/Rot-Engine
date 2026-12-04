@@ -481,11 +481,12 @@ fn bench_50_vehicles() {
             let mut body = template.objects[car].clone();
             body.id = rename("car");
             body.transform.translation = [
-                (i % 10) as f64 * 7.0 - 31.5,
+                (i % 10) as f32 * 7.0 - 31.5,
                 0.7,
-                (i / 10) as f64 * 7.0 - 14.0,
+                (i / 10) as f32 * 7.0 - 14.0,
             ];
-            body.components.retain(|part| vehicles || !matches!(part.kind, Component::Vehicle(_)));
+            body.components
+                .retain(|part| vehicles || !matches!(part.kind, Component::Vehicle(_)));
             for part in &mut body.components {
                 part.id = rename(&part.id);
                 if let Component::Vehicle(vehicle) = &mut part.kind {
@@ -496,7 +497,12 @@ fn bench_50_vehicles() {
             }
             scene.objects.push(body);
             for wheel in WHEELS {
-                let mut object = template.objects.iter().find(|o| o.id == wheel).unwrap().clone();
+                let mut object = template
+                    .objects
+                    .iter()
+                    .find(|o| o.id == wheel)
+                    .unwrap()
+                    .clone();
                 object.id = rename(wheel);
                 object.parent = Some(rename("car"));
                 scene.objects.push(object);
@@ -539,7 +545,10 @@ fn bench_50_vehicles() {
         if vehicles {
             assert!(speed_of(&runtime, "car-vehicle-00") > 2.0, "driving");
         }
-        (samples[samples.len() / 2], samples[samples.len() * 95 / 100])
+        (
+            samples[samples.len() / 2],
+            samples[samples.len() * 95 / 100],
+        )
     };
     let (bodies_p50, bodies_p95) = measure(false);
     let (cars_p50, cars_p95) = measure(true);

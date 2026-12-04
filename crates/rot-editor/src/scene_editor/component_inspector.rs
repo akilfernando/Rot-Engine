@@ -31,6 +31,7 @@ pub(super) enum AddComponent {
     Water,
     Decal,
     TwoBoneIk,
+    Vehicle,
     UiCanvas,
     UiRect,
     UiText,
@@ -70,6 +71,7 @@ impl AddComponent {
             Self::Water => Text::Water,
             Self::Decal => Text::Decal,
             Self::TwoBoneIk => Text::TwoBoneIk,
+            Self::Vehicle => Text::Vehicle,
             Self::UiCanvas => Text::UiCanvas,
             Self::UiRect => Text::UiRect,
             Self::UiText => Text::UiCaption,
@@ -118,6 +120,7 @@ impl AddComponent {
                 }),
                 Self::Decal => Component::Decal(Default::default()),
                 Self::TwoBoneIk => Component::TwoBoneIk(Default::default()),
+                Self::Vehicle => Component::Vehicle(Default::default()),
                 Self::UiCanvas => Component::UiCanvas(Default::default()),
                 Self::UiRect => Component::UiRect(Default::default()),
                 Self::UiText => Component::UiText(Default::default()),
@@ -386,6 +389,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::Water(_) => Text::Water,
         Component::Decal(_) => Text::Decal,
         Component::TwoBoneIk(_) => Text::TwoBoneIk,
+        Component::Vehicle(_) => Text::Vehicle,
         Component::UiCanvas(_) => Text::UiCanvas,
         Component::UiRect(_) => Text::UiRect,
         Component::UiText(_) => Text::UiCaption,
@@ -590,6 +594,7 @@ pub(super) fn components(
                 | Component::Water(_)
                 | Component::Decal(_)
                 | Component::TwoBoneIk(_)
+                | Component::Vehicle(_)
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)
                 | Component::UiText(_)
@@ -1280,6 +1285,13 @@ pub(super) fn components(
             Component::TwoBoneIk(ik) => super::component_two_bone_ik::fields(
                 ui,
                 ik,
+                &draft_id,
+                &component.id,
+                scene_objects,
+            ),
+            Component::Vehicle(vehicle) => super::component_vehicle::fields(
+                ui,
+                vehicle,
                 &draft_id,
                 &component.id,
                 scene_objects,
@@ -3385,6 +3397,7 @@ impl ComponentPicker {
                 AddComponent::Water,
                 AddComponent::Decal,
                 AddComponent::TwoBoneIk,
+                AddComponent::Vehicle,
                 AddComponent::UiButton,
                 AddComponent::UiSlider,
                 AddComponent::UiToggle,
@@ -3475,6 +3488,28 @@ impl ComponentPicker {
                             .components
                             .iter()
                             .any(|part| matches!(part.kind, Component::TwoBoneIk(_))))
+                {
+                    continue;
+                }
+                // One Vehicle per car, beside its Dynamic Rigid Body.
+                if matches!(kind, AddComponent::Vehicle)
+                    && owner
+                        .components
+                        .iter()
+                        .fold((true, false), |(none, dynamic), part| {
+                            (
+                                none && !matches!(part.kind, Component::Vehicle(_)),
+                                dynamic
+                                    || matches!(
+                                        part.kind,
+                                        Component::RigidBody {
+                                            body_type: RigidBodyType::Dynamic,
+                                            ..
+                                        }
+                                    ),
+                            )
+                        })
+                        != (true, true)
                 {
                     continue;
                 }

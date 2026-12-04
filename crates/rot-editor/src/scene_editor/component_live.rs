@@ -247,6 +247,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::Water(_), Component::Water(_))
             | (Component::Decal(_), Component::Decal(_))
             | (Component::TwoBoneIk(_), Component::TwoBoneIk(_))
+            | (Component::Vehicle(_), Component::Vehicle(_))
             | (Component::AudioSource(_), Component::AudioSource(_))
             | (Component::AudioListener, Component::AudioListener)
             | (Component::UiCanvas(_), Component::UiCanvas(_))
@@ -391,7 +392,7 @@ pub(super) fn show(
                         | Component::CharacterController { .. }
                         | Component::Skin { .. }
                         | Component::ParticleSystem(_)
-                        | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::TwoBoneIk(_) | Component::AudioSource(_) | Component::AudioListener
+                        | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
                 );
                 if !collapsible_open {
@@ -416,7 +417,7 @@ pub(super) fn show(
                                 | Component::CharacterController { .. }
                                 | Component::Skin { .. }
                                 | Component::ParticleSystem(_)
-                                | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::TwoBoneIk(_) | Component::AudioSource(_) | Component::AudioListener
+                                | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
                         );
                         if supports_toggle {
@@ -439,6 +440,13 @@ pub(super) fn show(
                             Component::TwoBoneIk(ik) => super::component_two_bone_ik::fields(
                                 ui,
                                 ik,
+                                &live.id,
+                                &comp_id,
+                                frame.component_scene.as_deref().map_or(&[], |scene| scene.objects.as_slice()),
+                            ),
+                            Component::Vehicle(vehicle) => super::component_vehicle::fields(
+                                ui,
+                                vehicle,
                                 &live.id,
                                 &comp_id,
                                 frame.component_scene.as_deref().map_or(&[], |scene| scene.objects.as_slice()),

@@ -127,6 +127,12 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         ]
         .into_iter()
         .find_map(|(id, field)| id.as_deref().and_then(|id| outside(id, field))),
+        Component::Vehicle(vehicle) => vehicle.wheels.iter().find_map(|wheel| {
+            wheel
+                .object
+                .as_deref()
+                .and_then(|id| outside(id, Text::VehicleWheelObject))
+        }),
         Component::AudioListener
         | Component::UiCanvas(_)
         | Component::UiRect(_)
