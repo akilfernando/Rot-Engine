@@ -31,7 +31,13 @@ project folder contains its working directory, else the only one open.
   connection and reports `disconnect_unconfirmed`.
 - An allowed app may save the open scene. For component projects,
   `creation_export_inspect` reports the current or last build. Start a
-  build in the editor or with `rot-editor --build`.
+  build in the editor or with `rot-editor --build`. On Linux, an approved
+  app can also request the native Build with `creation_build_request`
+  through `rot_tools`. Supply the inspected session, scene and asset
+  guards for a saved scene. The creator reviews the request in **AI
+  Connection** and chooses the destination in the Build card. Use
+  `creation_build_request_inspect` with the returned numeric `request_id`
+  to read that request's progress and published destination.
 - Turning off `allow_ai_connections` in the editor preferences stops
   listening.
 
