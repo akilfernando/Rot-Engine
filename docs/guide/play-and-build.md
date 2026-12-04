@@ -249,8 +249,10 @@ losing progress. See the [Lua save API](../LUA-API.md#save-data).
 2. Choose **File → Build…**. If the open scene has unsaved changes, choose
    **Save and Continue** or **Cancel**. **Build and Run** uses the same prompt.
 3. In **Build Application**, choose **Folder** if the **Output Format**
-   control is shown. Use a new **Build Folder** path in a folder you can
-   write to, outside the project's `Assets` folder: Build refuses a path
+   control is shown. The **Build Folder** starts as a new folder beside
+   the project, named after it with `-build`; nothing is made until you
+   click **Build**. Any new path you can write to works,
+   outside the project's `Assets` folder: Build refuses a path
    inside it, because the editor would import the build as assets. Tick **Development Build** to look into a problem that only
    shows in the built game (see below).
 4. Click **Build** to package the game. A card in the bottom-right corner

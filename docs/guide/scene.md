@@ -12,7 +12,8 @@ Start with the **Basic 3D** project from [Getting started](getting-started.md).
 3. Select the parent again. Use **Frame Selected** from its context menu
    to center the Scene view on the assembly.
 4. To put a primitive directly in the scene, open **Object → 3D Object**
-   and choose a shape. Use the Hierarchy search field to find an object
+   and choose a shape. A new object appears at the center of the Scene
+   view, where it orbits. Use the Hierarchy search field to find an object
    by name when the list grows.
 
 With a Hierarchy object row or the Scene view focused, use **Ctrl+C** to
@@ -273,7 +274,8 @@ refused. `examples/content/additive-scenes` shows a hub with two rooms.
    the same order fall back to their Z position, nearer over farther,
    and then to their order in the Hierarchy. Particles count as order 0.
 4. For a flat view, choose **Object → 2D → 2D Camera**: an orthographic
-   camera 10 units in front of the sprites, showing 10 units of height.
+   camera 10 units in front of the center of the view, showing 10 units
+   of height.
    On any camera, its vertical size is the height of the scene it shows.
 5. Switch the Scene view to **2D** with the **2D** button on its view
    bar. It looks along Z at the XY plane. Orbit and look do nothing; pan

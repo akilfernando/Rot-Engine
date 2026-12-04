@@ -127,6 +127,8 @@ mod component_hud;
 mod component_ragdoll;
 #[path = "component_two_d.rs"]
 mod component_two_d;
+#[path = "component_placement.rs"]
+mod component_placement;
 #[path = "component_version_control.rs"]
 mod component_version_control;
 use component_commands::{Handled, ObjectClipboard};
@@ -2339,6 +2341,7 @@ impl ComponentWorkspace {
             _ => None,
         };
         if let Some((kind, light)) = light {
+            let transform = self.at_view_focus(parent.as_deref(), light.transform, [0.0; 3]);
             let result = self
                 .fresh_object_ids(None, "light")
                 .and_then(|(id, component_id)| {
@@ -2350,7 +2353,7 @@ impl ComponentWorkspace {
                         name: action.label().into(),
                         enabled: true,
                         parent,
-                        transform: light.transform,
+                        transform,
                         components: vec![kind.instance(component_id)],
                     })
                 });
@@ -2393,7 +2396,8 @@ impl ComponentWorkspace {
         } else {
             Text::ComponentEmptyObject.plain()
         };
-        match self.create_object(None, name, geometry, parent, Transform::default()) {
+        let transform = self.at_view_focus(parent.as_deref(), Transform::default(), [0.0; 3]);
+        match self.create_object(None, name, geometry, parent, transform) {
             Ok(_) => self.error = None,
             Err(error) => self.error = Some(error.to_string()),
         }

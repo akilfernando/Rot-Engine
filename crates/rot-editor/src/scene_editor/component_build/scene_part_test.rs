@@ -420,3 +420,41 @@ fn an_ai_app_sets_and_reads_a_scene_reference() {
         "{page}"
     );
 }
+
+/// A Console line from the part's Script names `Assets/Room.lua`, and its
+/// link opens that asset, as a line from the hub's own Script does.
+#[test]
+fn a_scene_part_script_log_names_its_project_file() {
+    let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&temporary).unwrap();
+    let directory = tempfile::Builder::new()
+        .prefix("scene-part-console-")
+        .tempdir_in(temporary.canonicalize().unwrap())
+        .unwrap();
+    let (session, store) = project(directory.path());
+    let (played, sources) =
+        super::super::script_assets::resolved_for_play(session.scene(), Some(&store)).unwrap();
+    let played = played.unwrap();
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
+    let mut run = engine.reset_component(&played, 0).unwrap();
+    let mut logs = Vec::new();
+    for _ in 0..4 {
+        engine.step(&mut run).unwrap();
+        logs.extend(run.take_script_logs());
+    }
+    for (message, file, asset) in [
+        ("room door opened", "Assets/Room.lua", "b-room"),
+        ("loaded room with 2 objects", "Assets/Hub.lua", "a-hub"),
+    ] {
+        let log = logs.iter().find(|log| log.message == message).unwrap();
+        let (source, line) = log.location.clone().unwrap();
+        assert!(line > 0, "{message}");
+        let named = sources
+            .get(&source)
+            .unwrap_or_else(|| panic!("{message}: no project file for {source}"));
+        assert_eq!(
+            (named.source.as_str(), named.asset_id.as_str()),
+            (file, asset)
+        );
+    }
+}

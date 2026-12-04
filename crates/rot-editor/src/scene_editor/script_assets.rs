@@ -240,6 +240,25 @@ fn resolve(
         .collect();
     prefabs.bake(&mut resolved, &all_files)?;
     if let Some(provenance) = provenance {
+        // A part's or prefab's Script runs under its runtime key; name it by
+        // the file it was baked from, as a top-level Script is.
+        for prefab in resolved.runtime_prefabs.values() {
+            for (key, file) in &prefab.scene().script_files {
+                let Some(hash) = store
+                    .asset_info(&file.asset_id)
+                    .and_then(|info| info.hash.clone())
+                else {
+                    continue;
+                };
+                provenance
+                    .entry(key.clone())
+                    .or_insert_with(|| ProjectSource {
+                        asset_id: file.asset_id.clone(),
+                        source: file.path.clone(),
+                        accepted_hash: hash,
+                    });
+            }
+        }
         for (asset_id, variants) in keys {
             let info = store.asset_info(&asset_id).expect("resolved Lua asset");
             let accepted_hash = info.hash.as_ref().expect("accepted Lua hash");

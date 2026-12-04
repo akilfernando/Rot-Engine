@@ -126,6 +126,9 @@ struct ClipNotes {
     resampled: bool,
     tangents_ignored: bool,
     rotation_keys_added: bool,
+    /// A jump between constant keys in a track that also interpolates
+    /// became a short ramp.
+    stepped_in_linear: bool,
 }
 
 fn int64s(node: &Node, name: &str) -> Option<Vec<i64>> {
@@ -261,6 +264,11 @@ impl Reader<'_> {
         if notes.tangents_ignored {
             self.warnings.add(format!(
                 "Animation {clip}: tangent weights and TCB settings ignored."
+            ));
+        }
+        if notes.stepped_in_linear {
+            self.warnings.add(format!(
+                "Animation {clip}: stepped keys in a linear track become 1 ms ramps."
             ));
         }
         if notes.rotation_keys_added {
@@ -572,10 +580,9 @@ fn sample_times(
             match curve.segments[i] {
                 Segment::Linear => {}
                 Segment::Constant { next: to_next } => {
-                    if !step
-                        && curve.values[i] != curve.values[i + 1]
-                        && next - time > 2. * HOLD_SECONDS
-                    {
+                    let jumps = !step && curve.values[i] != curve.values[i + 1];
+                    notes.stepped_in_linear |= jumps;
+                    if jumps && next - time > 2. * HOLD_SECONDS {
                         let edge = if to_next {
                             time + HOLD_SECONDS
                         } else {

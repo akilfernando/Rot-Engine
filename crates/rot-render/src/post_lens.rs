@@ -81,29 +81,39 @@ pub(super) struct Lens {
 #[derive(Default)]
 struct Settle {
     until: Option<Instant>,
-    last_inputs: Option<[f32; 16]>,
-    /// The previous frame asked for this one.
-    asked: bool,
+    last_inputs: Option<([f32; 16], u64)>,
 }
 
 impl Settle {
-    /// Whether to ask for another frame. A frame the window did not ask for
-    /// was drawn for a change the lens cannot see (a material edit alone),
-    /// so it restarts the window like a change it can.
+    /// Whether to ask for another frame. A change of camera, of what is drawn
+    /// or of the exposure settings restarts the window; a redraw for anything
+    /// else, pointer movement included, neither restarts nor extends it.
     fn frame(
         &mut self,
         signature: [f32; 16],
+        content: u64,
         changed: bool,
         now: Instant,
         travel: Duration,
     ) -> bool {
-        if changed || !self.asked || self.last_inputs != Some(signature) {
+        let inputs = Some((signature, content));
+        if changed || self.last_inputs != inputs {
             self.until = Some(now + travel);
         }
-        self.last_inputs = Some(signature);
-        self.asked = self.until.is_some_and(|until| now < until);
-        self.asked
+        self.last_inputs = inputs;
+        self.until.is_some_and(|until| now < until)
     }
+}
+
+/// The exposure settings folded into a frame's content key.
+fn with_settings(content: u64, settings: &rot_scene::AutoExposureSettings) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::hash::DefaultHasher::new();
+    content.hash(&mut hasher);
+    [settings.min_stops, settings.max_stops, settings.speed]
+        .map(f32::to_bits)
+        .hash(&mut hasher);
+    hasher.finish()
 }
 
 /// What this frame's lens passes changed.
@@ -125,6 +135,8 @@ pub(super) struct LensInput<'a> {
     pub auto_exposure: Option<rot_scene::AutoExposureSettings>,
     /// Changes when what the camera sees may have changed.
     pub scene_signature: [f32; 16],
+    /// Changes when what is drawn changes: materials, meshes and textures.
+    pub scene_content: u64,
     pub scene_changed: bool,
 }
 
@@ -731,6 +743,7 @@ impl Lens {
             let travel = (settings.max_stops - settings.min_stops) / settings.speed;
             repaint = self.settle.frame(
                 input.scene_signature,
+                with_settings(input.scene_content, &settings),
                 input.scene_changed,
                 now,
                 Duration::from_secs_f32(travel + 2.0 * MAX_STEP_SECONDS),
@@ -746,35 +759,75 @@ impl Lens {
 
 #[cfg(test)]
 mod tests {
-    use super::Settle;
+    use super::{with_settings, Settle};
     use std::time::{Duration, Instant};
 
     #[test]
-    fn a_redraw_after_auto_exposure_settles_restarts_adaptation() {
+    fn a_change_after_auto_exposure_settles_restarts_adaptation() {
         let travel = Duration::from_secs(4);
         let start = Instant::now();
         let at = |seconds: u64| start + Duration::from_secs(seconds);
         let camera = [1.0; 16];
+        let (scene, edited) = (7, 8);
         let mut settle = Settle::default();
         assert!(
-            settle.frame(camera, false, at(0), travel),
+            settle.frame(camera, scene, false, at(0), travel),
             "the first frame"
         );
-        assert!(settle.frame(camera, false, at(2), travel), "still adapting");
-        assert!(!settle.frame(camera, false, at(5), travel), "settled");
-        // A material edit alone: same camera, nothing the renderer detects,
-        // but the editor drew the view again. Adaptation must resume.
-        assert!(settle.frame(camera, false, at(30), travel));
-        assert!(settle.frame(camera, false, at(33), travel));
+        assert!(settle.frame(camera, scene, false, at(2), travel), "still adapting");
+        assert!(!settle.frame(camera, scene, false, at(5), travel), "settled");
+        // A material edit alone: same camera, nothing uploaded, but what is
+        // drawn changed. Adaptation resumes.
+        assert!(settle.frame(camera, edited, false, at(30), travel));
+        assert!(settle.frame(camera, edited, false, at(33), travel));
         assert!(
-            !settle.frame(camera, false, at(35), travel),
+            !settle.frame(camera, edited, false, at(35), travel),
             "settles again"
         );
+        // So does a camera move.
+        assert!(settle.frame([2.0; 16], edited, false, at(36), travel));
+        assert!(!settle.frame([2.0; 16], edited, false, at(41), travel));
         // A detected change restarts the window inside it, too.
-        assert!(settle.frame(camera, false, at(40), travel));
-        assert!(settle.frame(camera, true, at(43), travel));
-        assert!(settle.frame(camera, false, at(46), travel));
-        assert!(!settle.frame(camera, false, at(48), travel));
+        assert!(settle.frame(camera, edited, true, at(50), travel));
+        assert!(settle.frame(camera, edited, true, at(53), travel));
+        assert!(settle.frame(camera, edited, false, at(56), travel));
+        assert!(!settle.frame(camera, edited, false, at(58), travel));
+    }
+
+    #[test]
+    fn new_exposure_settings_restart_adaptation() {
+        let settings = rot_scene::AutoExposureSettings::default();
+        let slower = rot_scene::AutoExposureSettings {
+            speed: settings.speed / 2.0,
+            ..settings
+        };
+        assert_ne!(with_settings(7, &settings), with_settings(7, &slower));
+        assert_eq!(with_settings(7, &settings), with_settings(7, &settings));
+    }
+
+    /// Pointer movement over a settled Game view: forty redraws with the
+    /// same camera, scene and settings ask for no repaint.
+    #[test]
+    fn a_settled_view_redrawn_for_pointer_movement_asks_for_no_repaints() {
+        let travel = Duration::from_secs(4);
+        let start = Instant::now();
+        let at = |millis: u64| start + Duration::from_millis(millis);
+        let camera = [1.0; 16];
+        let mut settle = Settle::default();
+        let mut requests = 0;
+        let mut time = 0;
+        while settle.frame(camera, 7, false, at(time), travel) {
+            requests += 1;
+            time += 16;
+        }
+        assert_eq!(requests, 250, "adapts for its window, one frame per 16 ms");
+        let mut pointer_requests = 0;
+        for redraw in 0..40 {
+            if settle.frame(camera, 7, false, at(10_000 + 50 * redraw), travel) {
+                pointer_requests += 1;
+            }
+        }
+        assert_eq!(pointer_requests, 0, "pointer redraws restarted adaptation");
     }
 }
 

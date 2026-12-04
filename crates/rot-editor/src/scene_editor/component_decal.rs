@@ -100,6 +100,7 @@ impl ComponentWorkspace {
         if action != Action::CreateDecal {
             return None;
         }
+        let transform = self.at_view_focus(parent.as_deref(), Transform::default(), [0.0; 3]);
         Some(
             self.fresh_object_ids(None, "decal")
                 .and_then(|(id, component_id)| {
@@ -111,7 +112,7 @@ impl ComponentWorkspace {
                         name: action.label().into(),
                         enabled: true,
                         parent,
-                        transform: Transform::default(),
+                        transform,
                         components: vec![AddComponent::Decal.instance(component_id)],
                     })
                 }),

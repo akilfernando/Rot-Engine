@@ -3200,7 +3200,7 @@ impl Text {
             Self::EmptyConsole => Some("All quiet in the undergrowth."),
             Self::OpeningProject => Some("Spreading mycelium…"),
             Self::Building => Some("Fruiting…"),
-            Self::BuildFinished => Some("Fruited in {seconds} s."),
+            Self::BuildFinished => Some("Build finished in {seconds} s. Fruited."),
             Self::NoResults | Self::NoMatchingAssets => Some("Nothing under this log."),
             Self::AboutTagline => Some("Everything grows from rot."),
             _ => None,

@@ -153,6 +153,7 @@ impl ComponentWorkspace {
         if action != Action::CreateWater {
             return None;
         }
+        let transform = self.at_view_focus(parent.as_deref(), Transform::default(), [0.0; 3]);
         Some(
             self.fresh_object_ids(None, "water")
                 .and_then(|(id, component_id)| {
@@ -164,7 +165,7 @@ impl ComponentWorkspace {
                         name: action.label().into(),
                         enabled: true,
                         parent,
-                        transform: Transform::default(),
+                        transform,
                         components: vec![AddComponent::Water.instance(component_id)],
                     })
                 }),

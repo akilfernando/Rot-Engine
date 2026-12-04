@@ -987,6 +987,23 @@ impl Drop for BuildWorker {
     }
 }
 
+/// The Build dialog's first destination: a folder beside the project named
+/// after it, so a build never lands in the project. Without a project, the
+/// open scene's folder stands in for it.
+fn default_destination(project: Option<&Path>, scene: &Path, id: &str) -> PathBuf {
+    let root = project.map_or_else(
+        || scene.parent().unwrap_or_else(|| Path::new(".")).to_owned(),
+        Path::to_owned,
+    );
+    let root = root.canonicalize().unwrap_or(root);
+    match (root.parent(), root.file_name()) {
+        (Some(parent), Some(name)) => {
+            parent.join(format!("{}-build", name.to_string_lossy()))
+        }
+        _ => root.join(format!("{id}-build")),
+    }
+}
+
 impl BuildUi {
     pub(super) fn open(
         &mut self,
@@ -1005,6 +1022,10 @@ impl BuildUi {
             .map_or(id, |(_, id)| id)
             .to_owned();
         self.player_window = None;
+        let project = startup
+            .as_ref()
+            .ok()
+            .map(|observed| observed.project_root().to_owned());
         let remembered = startup
             .as_ref()
             .ok()
@@ -1021,11 +1042,7 @@ impl BuildUi {
             Ok(observed)
         });
         self.startup = Some(StartupSelection::prepare(startup));
-        let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        self.default_path = path
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join(format!("{id}-build"));
+        self.default_path = default_destination(project.as_deref(), path, &id);
         self.format = OutputFormat::remembered(remembered.format);
         self.development = remembered.development;
         let mut path = self.default_path.to_string_lossy().into_owned();
@@ -2035,6 +2052,9 @@ mod tests {
         let base = root.path().join("alternate parent");
         let typed_parent = root.path().join("typed parent");
         let mut build = BuildUi::default();
+        // The default sits beside the scene's folder, named after it.
+        let folder = root.path().canonicalize().unwrap();
+        let default_name = format!("{}-build", folder.file_name().unwrap().to_string_lossy());
         build.open(&scene_path, "demo", Err("fixture".into()));
         let mut path = typed_parent
             .join("Custom Game")
@@ -2061,21 +2081,21 @@ mod tests {
         path.clear();
         deliver(&mut build, Some(base.clone()));
         build.poll_destination(&mut path);
-        assert_eq!(Path::new(&path), base.join("demo-build"));
+        assert_eq!(Path::new(&path), base.join(&default_name));
 
         let (sender, receiver) = mpsc::sync_channel(1);
         build.browse_result = Some(receiver);
         build.format = OutputFormat::LinuxArchive;
         build.change_destination_format(&mut path);
         assert!(sender.send(Ok(Some(typed_parent.clone()))).is_err());
-        assert_eq!(Path::new(&path), base.join("demo-build.tar.gz"));
+        assert_eq!(Path::new(&path), base.join(format!("{default_name}.tar.gz")));
         match build.browse_kind(&path) {
             BrowseKind::BuildArchive {
                 directory,
                 filename,
             } => {
                 assert_eq!(directory, base);
-                assert_eq!(filename, "demo-build.tar.gz");
+                assert_eq!(filename, format!("{default_name}.tar.gz"));
             }
             _ => panic!("expected an archive Save dialog"),
         }
@@ -2092,7 +2112,7 @@ mod tests {
         assert!(sender.send(Ok(Some(base))).is_err());
         assert_eq!(
             Path::new(build.path.as_deref().unwrap()),
-            root.path().join("second-build")
+            folder.parent().unwrap().join(&default_name)
         );
         assert!(!build.poll_destination(&mut path));
         let scene =
@@ -2126,7 +2146,7 @@ mod tests {
         .clear();
         assert_eq!(
             Path::new(build.path.as_deref().unwrap()),
-            typed_parent.join("second-build")
+            typed_parent.join(&default_name)
         );
         assert!(build.browse_result.is_none());
         assert!(ctx.memory(|memory| memory.focused().is_some()));
@@ -3877,3 +3897,7 @@ mod cli_build_test;
 #[cfg(test)]
 #[path = "component_build/development_test.rs"]
 mod development_test;
+
+#[cfg(test)]
+#[path = "component_build/destination_test.rs"]
+mod destination_test;

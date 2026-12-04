@@ -262,6 +262,7 @@ impl ComponentWorkspace {
         if !self.apply() {
             return;
         }
+        let transform = self.at_view_focus(None, Default::default(), [0.0; 3]);
         let result = self
             .fresh_object_ids(None, "camera")
             .and_then(|(id, component_id)| {
@@ -273,7 +274,7 @@ impl ComponentWorkspace {
                     name: Text::ComponentCamera.plain().into(),
                     enabled: true,
                     parent: None,
-                    transform: Default::default(),
+                    transform,
                     components: vec![
                         super::component_inspector::AddComponent::Camera.instance(component_id)
                     ],

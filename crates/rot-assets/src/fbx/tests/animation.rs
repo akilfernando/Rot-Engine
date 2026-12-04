@@ -527,9 +527,14 @@ fn constant_keys_step_and_curved_keys_resample_with_one_warning() {
             format!("Animation \"{clip}\": curved keys resampled at 10 fps. Check the motion: curve shapes are verified only for linear keys.");
         assert!(warnings.contains(&expected), "{warnings:?}");
     }
-    assert!(!warnings
-        .iter()
-        .any(|w| w.contains("\"Step\"") || w.contains("\"Mixed\"")));
+    assert!(!warnings.iter().any(|w| w.contains("\"Step\"")));
+    assert_eq!(
+        warnings
+            .iter()
+            .filter(|w| w.contains("\"Mixed\""))
+            .collect::<Vec<_>>(),
+        ["Animation \"Mixed\": stepped keys in a linear track become 1 ms ramps."]
+    );
 }
 
 #[test]
@@ -932,4 +937,58 @@ fn truncated_and_byte_flipped_blender_animated_file_never_panics() {
         decode_any(&copy);
         copy[index] ^= 0xff;
     }
+}
+
+#[test]
+fn a_step_key_inside_a_linear_track_warns_once_per_clip() {
+    // Constant then linear on two axes: two 1 ms ramps, one warning.
+    let mixed = || Keys {
+        flags: vec![CONSTANT, LINEAR],
+        data: vec![0.; 8],
+        counts: vec![1, 2],
+        ..keys(0, &[0., 0.5, 1.], &[0., 100., 200.], [0.; 4])
+    };
+    // A constant key that holds the same value makes no ramp.
+    let level = Keys {
+        flags: vec![CONSTANT, LINEAR],
+        data: vec![0.; 8],
+        counts: vec![1, 2],
+        ..keys(0, &[0., 0.5, 1.], &[100., 100., 200.], [0.; 4])
+    };
+    let x = |name, axes| stack(name, Some((0., 1.)), vec![channel(2, "Lcl Translation", axes)]);
+    let decoded = decode(&animated(
+        y_up_cm_10_fps(),
+        vec![],
+        vec![],
+        vec![
+            x("Mixed", vec![("X", mixed()), ("Y", mixed())]),
+            x("Level", vec![("X", level)]),
+            x(
+                "Step",
+                vec![(
+                    "X",
+                    keys(CONSTANT, &[0., 0.5, 1.], &[0., 100., 200.], [0.; 4]),
+                )],
+            ),
+            x("Line", vec![("X", linear(&[0., 1.], &[0., 100.]))]),
+        ],
+    ));
+    let warnings = &decoded.info.warnings;
+    let expected = "Animation \"Mixed\": stepped keys in a linear track become 1 ms ramps.";
+    assert_eq!(
+        warnings.iter().filter(|w| *w == expected).count(),
+        1,
+        "{warnings:?}"
+    );
+    assert!(
+        !warnings.iter().any(|w| ["\"Level\"", "\"Step\"", "\"Line\""]
+            .iter()
+            .any(|clip| w.contains(clip))),
+        "{warnings:?}"
+    );
+    // The ramp itself stays.
+    let mixed = &tracks(&decoded, "Mixed")[&("Tri/Bone".to_owned(), "translation".to_owned())];
+    assert_eq!(mixed["interpolation"], "linear");
+    assert!((at(mixed, 0.499)[0] - 0.).abs() < 1e-6);
+    assert!((at(mixed, 0.5)[0] - 1.).abs() < 1e-6);
 }
