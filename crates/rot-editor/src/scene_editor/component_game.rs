@@ -1,5 +1,8 @@
 //! The Game pane presents an authored or running draw frame through the player camera.
 use super::*;
+use crate::behavior_worker::Frame;
+#[cfg(any(unix, windows))]
+use crate::behavior_worker::RunKey;
 use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_S, SPACE_XS};
 use crate::workspace::GameAspect;
 use rot_app::creation::{PlayerWindowSize, DEFAULT_WINDOW_SIZE};
@@ -8,6 +11,8 @@ use rot_scene::{ComponentDrawPlan, Scene, SceneDrawFrame};
 #[path = "component_canvas_design.rs"]
 mod canvas_design;
 
+type GamePreview = (u64, Result<SceneDrawFrame, rot_scene::SceneError>);
+
 pub(super) struct GameView {
     pub(super) navigation: rot_render::NavigationOptions,
     show_stats: bool,
@@ -15,7 +20,7 @@ pub(super) struct GameView {
     canvas_design: canvas_design::CanvasDesign,
     ui_navigation: rot_app::GameUiNavigation,
     ui_source: Option<(u64, Option<u64>, String)>,
-    preview: Option<(u64, Result<SceneDrawFrame, rot_scene::SceneError>)>,
+    preview: Option<GamePreview>,
     pub(super) project_size: Option<PlayerWindowSize>,
     pub(super) was_in_play: bool,
     pub(super) before_play: Option<Pane>,
@@ -23,6 +28,21 @@ pub(super) struct GameView {
 }
 
 impl GameView {
+    fn prepare_preview(&mut self, session: &ComponentSession, needed: bool) {
+        let revision = session.revision();
+        if needed
+            && self
+                .preview
+                .as_ref()
+                .is_none_or(|(seen, _)| *seen != revision)
+        {
+            self.preview = Some((
+                revision,
+                ComponentDrawPlan::build_initial_frame(session.scene(), revision),
+            ));
+        }
+    }
+
     pub(super) fn exit_canvas_design(&mut self) {
         self.canvas_design.exit();
     }
@@ -114,7 +134,134 @@ fn has_game_camera(frame: &SceneDrawFrame) -> bool {
         )
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GameFrameSource {
+    Authored,
+    Timeline,
+    Runtime,
+}
+
+fn game_draw_frame<'a>(
+    frame: Option<&'a Frame>,
+    timeline: Option<&'a SceneDrawFrame>,
+    preview: Option<&'a GamePreview>,
+) -> Option<(&'a SceneDrawFrame, GameFrameSource)> {
+    if let Some(draw) = frame.and_then(|frame| frame.draw_frame.as_ref()) {
+        Some((draw, GameFrameSource::Runtime))
+    } else if let Some(draw) = timeline {
+        Some((draw, GameFrameSource::Timeline))
+    } else {
+        preview
+            .filter(|_| frame.is_none())
+            .and_then(|(_, draw)| draw.as_ref().ok())
+            .map(|draw| (draw, GameFrameSource::Authored))
+    }
+}
+
+fn game_camera(
+    draw: &SceneDrawFrame,
+    ctx: &egui::Context,
+) -> Option<rot_scene::component_scene::TransformCameraPose> {
+    rot_app::blended_game_camera(draw, ctx).or_else(|| draw.transform_camera())
+}
+
+#[cfg(any(unix, windows))]
+pub(super) struct GameCaptureFrame {
+    pub(super) draw: SceneDrawFrame,
+    pub(super) camera: Option<rot_scene::component_scene::TransformCameraPose>,
+    pub(super) size: [u32; 2],
+    pub(super) timeline_preview: bool,
+    pub(super) runtime_frame: Option<(RunKey, u64, u64)>,
+    pub(super) runtime_run_id: Option<String>,
+}
+
+#[cfg(any(unix, windows))]
+fn capture_size(
+    size: PlayerWindowSize,
+    aspect: GameAspect,
+    max_size: [u32; 2],
+) -> Result<[u32; 2], &'static str> {
+    if size.width == 0 || size.height == 0 || max_size.contains(&0) {
+        return Err("invalid_capture_size");
+    }
+    // Free uses the project's window ratio when there is no visible pane.
+    let rect = egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(size.width as f32, size.height as f32),
+    );
+    let output = aspect_rect(rect, 1.0, aspect.ratio(size)).size();
+    let scale = (max_size[0] as f32 / output.x)
+        .min(max_size[1] as f32 / output.y)
+        .min(1.0);
+    let pixels = [
+        (output.x * scale).round() as u32,
+        (output.y * scale).round() as u32,
+    ];
+    if pixels.contains(&0) {
+        return Err("invalid_capture_size");
+    }
+    Ok(pixels)
+}
+
 impl ComponentWorkspace {
+    fn game_project_size(&mut self) -> PlayerWindowSize {
+        *self.game_view.project_size.get_or_insert_with(|| {
+            self.startup_project
+                .as_ref()
+                .ok()
+                .and_then(|project| project.observe().ok())
+                .and_then(|observed| observed.player_window().ok().map(|p| p.effective_size()))
+                .unwrap_or(DEFAULT_WINDOW_SIZE)
+        })
+    }
+
+    #[cfg(any(unix, windows))]
+    pub(super) fn game_capture_size(
+        &mut self,
+        max_size: [u32; 2],
+    ) -> Result<[u32; 2], &'static str> {
+        capture_size(
+            self.game_project_size(),
+            self.workspace.prefs.game_aspect,
+            max_size,
+        )
+    }
+
+    #[cfg(any(unix, windows))]
+    pub(super) fn game_capture_frame(
+        &mut self,
+        ctx: &egui::Context,
+        max_size: [u32; 2],
+    ) -> Result<GameCaptureFrame, &'static str> {
+        if self.prefab_stage.is_some() {
+            return Err("game_unavailable_in_prefab_mode");
+        }
+        let size = self.game_capture_size(max_size)?;
+        let frame = self.runtime.displayed_frame();
+        let in_play = self.runtime.in_play_mode();
+        if in_play && frame.is_none() {
+            return Err("game_frame_unavailable");
+        }
+        let timeline = self.sequencer.frame().filter(|_| !in_play);
+        self.game_view
+            .prepare_preview(&self.session, frame.is_none() && timeline.is_none());
+        let (draw, source) = game_draw_frame(frame, timeline, self.game_view.preview.as_ref())
+            .ok_or("game_frame_unavailable")?;
+        if !draw.has_screen_camera_outputs() && !has_game_camera(draw) {
+            return Err("game_camera_unavailable");
+        }
+        let runtime = frame.filter(|_| source == GameFrameSource::Runtime);
+        Ok(GameCaptureFrame {
+            draw: draw.clone(),
+            camera: game_camera(draw, ctx),
+            size,
+            timeline_preview: source == GameFrameSource::Timeline,
+            runtime_frame: runtime.map(|frame| (frame.key, frame.tick, frame.commit_revision)),
+            runtime_run_id: runtime
+                .map(|frame| self.runtime.reported_run_id(frame.key, Some(frame))),
+        })
+    }
+
     pub(super) fn game_viewport(
         &mut self,
         ui: &mut egui::Ui,
@@ -129,14 +276,7 @@ impl ComponentWorkspace {
         let pane = ui.available_rect_before_wrap();
         let playing = self.runtime.is_playing();
         let frame = self.runtime.displayed_frame().cloned();
-        let size = *self.game_view.project_size.get_or_insert_with(|| {
-            self.startup_project
-                .as_ref()
-                .ok()
-                .and_then(|project| project.observe().ok())
-                .and_then(|observed| observed.player_window().ok().map(|p| p.effective_size()))
-                .unwrap_or(DEFAULT_WINDOW_SIZE)
-        });
+        let size = self.game_project_size();
 
         let directing = self.sequencer.frame().is_some() && !self.runtime.in_play_mode();
         let design_allowed = frame.is_none() && !self.runtime.in_play_mode() && !directing;
@@ -156,40 +296,16 @@ impl ComponentWorkspace {
         let dpi = ctx.pixels_per_point();
         let output = aspect_rect(rect, dpi, self.workspace.prefs.game_aspect.ratio(size));
         ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
-        let revision = self.session.revision();
-        if frame.is_none()
-            && !directing
-            && self
-                .game_view
-                .preview
-                .as_ref()
-                .is_none_or(|(seen, _)| *seen != revision)
-        {
-            self.game_view.preview = Some((
-                revision,
-                ComponentDrawPlan::build_initial_frame(self.session.scene(), revision),
-            ));
-        }
-        let draw = frame
-            .as_ref()
-            .and_then(|frame| frame.draw_frame.as_ref())
-            .or_else(|| {
-                if directing {
-                    self.sequencer.frame()
-                } else {
-                    None
-                }
-            })
-            .or_else(|| {
-                self.game_view
-                    .preview
-                    .as_ref()
-                    .filter(|_| frame.is_none())
-                    .and_then(|(_, result)| result.as_ref().ok())
-            });
-        let camera = draw.and_then(|frame| {
-            rot_app::blended_game_camera(frame, &ctx).or_else(|| frame.transform_camera())
-        });
+        self.game_view
+            .prepare_preview(&self.session, frame.is_none() && !directing);
+        let timeline = if directing {
+            self.sequencer.frame()
+        } else {
+            None
+        };
+        let draw = game_draw_frame(frame.as_ref(), timeline, self.game_view.preview.as_ref())
+            .map(|(draw, _)| draw);
+        let camera = draw.and_then(|draw| game_camera(draw, &ctx));
         let split = draw.is_some_and(SceneDrawFrame::has_screen_camera_outputs);
         let valid =
             draw.is_some_and(|frame| split || has_game_camera(frame)) && output.is_positive();
@@ -629,6 +745,27 @@ impl ComponentWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn game_capture_fits_the_selected_aspect_into_the_size_limit() {
+        assert_eq!(
+            capture_size(DEFAULT_WINDOW_SIZE, GameAspect::Free, [640, 480]),
+            Ok([640, 442]),
+        );
+        assert_eq!(
+            capture_size(DEFAULT_WINDOW_SIZE, GameAspect::Ratio16x9, [640, 480]),
+            Ok([640, 360]),
+        );
+        assert_eq!(
+            capture_size(DEFAULT_WINDOW_SIZE, GameAspect::Ratio4x3, [640, 360]),
+            Ok([480, 360]),
+        );
+        assert_eq!(
+            capture_size(DEFAULT_WINDOW_SIZE, GameAspect::Free, [0, 480]),
+            Err("invalid_capture_size"),
+        );
+    }
 
     #[test]
     fn game_aspect_survives_workspace_restart_and_letterboxes() {

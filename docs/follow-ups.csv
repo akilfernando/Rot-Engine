@@ -255,6 +255,7 @@ Assets and import,not verified,"The second FBX bind-matrix reading (Transform as
 AI workflow,flaw,Vertex weights cannot be read through MCP; asset_inspect lists at most 4 skins and 64 joint names per model,P5B-119,small,open
 AI workflow,flaw,asset_import on a file the watcher already imported refuses with 'already registered; Refresh' instead of saying the model is there and giving its ID,P5B-119,small,done
 AI workflow,left out,Direct provider source edits with reviewable diffs,P5B-AGENT-PANEL,package,open
+AI workflow,left out,Game Canvas and HUD in captures while the Game pane is inactive,P5B-AI-GAME-CAPTURE,package,open
 AI workflow,not verified,Physical keyboard and pointer walkthrough of a hosted turn,P5B-AGENT-PANEL,user,open
 Editor shell,flaw,"The UI driver cannot give its hidden window OS focus, so keyboard shortcuts and Inspector text fields (which need has_focus) cannot be driven; menus, number fields and dialogs can",P5B-122,small,open
 Inspector,flaw,At about 195 px wide the Inspector clips the follow camera's Examples list and its arrows at the panel edge and truncates labels (styling lane),P5B-122,small,open

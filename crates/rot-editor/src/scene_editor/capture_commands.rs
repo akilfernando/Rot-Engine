@@ -166,8 +166,8 @@ pub(super) fn sample_position(value: &Value, u: f64, v: f64) -> Result<egui::Pos
     ))
 }
 
-fn capture_image(
-    image: &Arc<egui::ColorImage>,
+pub(super) fn capture_image(
+    image: &egui::ColorImage,
     rect: egui::Rect,
     ppp: f32,
     full_resolution: bool,

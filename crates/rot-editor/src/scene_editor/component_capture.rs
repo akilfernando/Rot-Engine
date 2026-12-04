@@ -1,4 +1,4 @@
-//! MCP observations of the exact viewport frame painted by the v23 workspace.
+//! Guarded MCP observations of the editor and Game view.
 use super::super::{
     capture_commands::{self, CancelOnDrop, ReadbackFrame, ReadbackPermit, ThumbnailResult},
     view_commands::number,
@@ -11,6 +11,10 @@ use rot_render::ViewKey;
 use serde_json::{json, Value};
 use std::sync::{atomic::AtomicBool, mpsc, Arc};
 use std::time::{Duration, Instant};
+
+#[path = "component_offscreen_capture.rs"]
+mod offscreen;
+use offscreen::{GameCaptureSource, GameCaptureStamp};
 
 type CaptureResult = Result<Value, (String, String)>;
 const CAPTURE_LIFETIME: Duration = Duration::from_secs(5);
@@ -78,6 +82,7 @@ pub(super) struct ComponentCapture {
     pub(super) epoch: u64,
     scene: ViewSlot,
     game: ViewSlot,
+    offscreen_game: Option<(GameCaptureStamp, u64)>,
     next_view_revision: u64,
     input_active: bool,
     camera_pending: bool,
@@ -128,6 +133,7 @@ struct Request {
     revision: u64,
     view_revision: u64,
     view_key: ViewKey,
+    offscreen: Option<GameCaptureSource>,
     started: Instant,
     state: State,
 }
@@ -139,6 +145,11 @@ enum State {
         frame: ReadbackFrame,
         cancel: CancelOnDrop,
     },
+    ReadingGame {
+        receiver: mpsc::Receiver<ThumbnailResult>,
+        cancel: CancelOnDrop,
+    },
+    RetryGame,
     Finished(ThumbnailResult),
 }
 
@@ -164,6 +175,9 @@ impl ComponentWorkspace {
                 && !matches!(request.state, State::Finished(_))
             {
                 request.state = State::Finished(Err("capture_expired".into()));
+                if let Some(game) = &mut request.offscreen {
+                    game.release_frame();
+                }
             }
         }
     }
@@ -172,6 +186,7 @@ impl ComponentWorkspace {
         self.capture.epoch += 1;
         self.capture.update(ViewKey::Scene, None);
         self.capture.update(ViewKey::Game, None);
+        self.capture.offscreen_game = None;
     }
 
     pub(super) fn capture_viewport(
@@ -229,8 +244,19 @@ impl ComponentWorkspace {
             .update(ViewKey::Scene, scene.as_ref().map(|painted| painted.view));
         self.capture
             .update(ViewKey::Game, game.as_ref().map(|painted| painted.view));
+        if game.is_some() || self.live_views.contains(&ViewKey::Game) {
+            self.capture.offscreen_game = None;
+        }
         if scene.is_some() || !self.live_views.contains(&ViewKey::Scene) {
             self.capture.camera_pending = false;
+        }
+        if self
+            .capture
+            .request
+            .as_ref()
+            .is_some_and(|request| request.offscreen.is_some())
+        {
+            return;
         }
         let Some(mut request) = self.capture.request.take() else {
             return;
@@ -410,6 +436,9 @@ impl ComponentWorkspace {
         if request.started.elapsed() >= CAPTURE_LIFETIME {
             return Err("capture_expired");
         }
+        if let Some(source) = &request.offscreen {
+            return self.check_offscreen_game(source);
+        }
         if request.revision != self.session.revision()
             || request.view_revision != self.capture.slot(request.view_key).view_revision
         {
@@ -451,6 +480,11 @@ impl ComponentWorkspace {
                     return Err(fail("invalid_arguments"));
                 }
                 let key = self.requested_view(map).map_err(fail)?;
+                if self.wants_offscreen_game(map) {
+                    let (stamp, view_revision) =
+                        self.offscreen_game_slot().map_err(view_fail(key))?;
+                    return Ok(Value::Object(stamp.describe(view_revision)));
+                }
                 let view = self.capture_view(key).map_err(view_fail(key))?;
                 if key == ViewKey::Scene
                     && (view.animation_preview != self.current_animation_preview().is_some()
@@ -515,11 +549,27 @@ impl ComponentWorkspace {
                     return Err(fail("stale_revision"));
                 }
                 let key = self.requested_view(map).map_err(fail)?;
-                let view_revision = self.capture.slot(key).view_revision;
-                if number(&args["expected_view_revision"]) != Some(view_revision) {
-                    return Err(fail("stale_view"));
-                }
-                self.capture_status(key).map_err(view_fail(key))?;
+                let offscreen = if self.wants_offscreen_game(map) {
+                    let (stamp, view_revision) =
+                        self.offscreen_game_slot().map_err(view_fail(key))?;
+                    if number(&args["expected_view_revision"]) != Some(view_revision) {
+                        return Err(fail("stale_view"));
+                    }
+                    Some(GameCaptureSource::new(stamp, view_revision))
+                } else {
+                    if number(&args["expected_view_revision"])
+                        != Some(self.capture.slot(key).view_revision)
+                    {
+                        return Err(fail("stale_view"));
+                    }
+                    self.capture_status(key).map_err(view_fail(key))?;
+                    None
+                };
+                let view_revision = offscreen
+                    .as_ref()
+                    .map_or(self.capture.slot(key).view_revision, |source| {
+                        source.view_revision
+                    });
                 if self.capture.request.as_ref().is_some_and(|request| {
                     !request.authority.authorized() || request.started.elapsed() >= CAPTURE_LIFETIME
                 }) {
@@ -540,6 +590,7 @@ impl ComponentWorkspace {
                     revision,
                     view_revision,
                     view_key: key,
+                    offscreen,
                     started: Instant::now(),
                     state: State::Queued(permit),
                 });
@@ -577,10 +628,18 @@ impl ComponentWorkspace {
                     self.clear_ai_capture();
                     return Err(fail("capture_expired"));
                 }
+                if picking && request.offscreen.is_some() {
+                    return Err(fail("player_view_grounding_unsupported"));
+                }
                 if picking || !matches!(request.state, State::Finished(Err(_))) {
                     self.check_capture(request).map_err(fail)?;
                 }
                 match &request.state {
+                    State::Finished(Ok(image)) if request.offscreen.is_some() => {
+                        let mut image = image.clone();
+                        image["capture_id"] = json!(id.to_string());
+                        Ok(image)
+                    }
                     State::Finished(Ok(image)) => {
                         let key = request.view_key;
                         let view = self.capture.slot(key).view.expect("checked capture view");
