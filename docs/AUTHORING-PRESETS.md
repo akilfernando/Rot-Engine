@@ -1,5 +1,8 @@
 # Authoring guidance and presets
 
+For implementation, start with the [Sol rollout handoff](GUIDANCE-ROLLOUT.md).
+It connects the [case inventory](guidance-inventory.md) to the live package queue.
+
 The user wants Rot to help creators and agents choose and apply good starting
 points across the engine while preserving each game's identity. This is a
 proposed product design. Today Rot has individual presets, editable samples
