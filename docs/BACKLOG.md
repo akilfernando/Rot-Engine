@@ -79,7 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AI-EXTERNAL-HANDOFF](briefs/P5B-AI-EXTERNAL-HANDOFF.md) | Run the Cart Course handoff through external Claude Code | open |
+| [P5B-AI-EXTERNAL-HANDOFF](briefs/P5B-AI-EXTERNAL-HANDOFF.md) | Run the Cart Course handoff through external Claude Code | in progress — Sol, 2026-12-05 |
 
 ### Authoring guidance rollout
 
