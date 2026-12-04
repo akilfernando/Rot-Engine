@@ -23,11 +23,13 @@ for later edits in the ordinary project.
   exposes speed but also depends on an animator, rig and game events.
 - [Assets creation](../../crates/rot-editor/src/scene_editor/project_assets.rs)
   creates Lua or Visual Script sources and verifies the accepted script
-  text. At this revision it selects expected text by extension. Refresh
-  this fact and reuse the asset worker and guard/receipt patterns from
-  P5B-MCP-BEHAVIOR if merged. The [Visual Script compiler](../../crates/rot-assets/src/visual_script.rs)
-  implements a transform move. Ground and wall behavior here requires
-  the character-controller API.
+  text. At `75f25907` the worker selects the expected text by extension.
+  [Visual Script creation](../../crates/rot-editor/src/scene_editor/component_visual_script_create.rs)
+  already shares the native job and guards and returns a Ready receipt.
+  Carry the selected template through the worker to verify the Lua starter
+  and reuse the bridge path. The [Visual Script compiler](../../crates/rot-assets/src/visual_script.rs)
+  implements a transform move. Ground and wall behavior here requires the
+  character-controller API.
 - Existing [action](../../crates/rot-mcp/src/behavior_tools.rs),
   [component](../../crates/rot-mcp/src/component_tools.rs) and
   [runtime](../../crates/rot-mcp/src/runtime_tools.rs) tools cover binding,
