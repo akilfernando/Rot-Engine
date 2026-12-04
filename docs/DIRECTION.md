@@ -196,6 +196,13 @@ passed the same 13-frame named Play Check in the editor with AI connections
 disabled and from the command line. The trial used app-scoped editor input
 and deterministic replay.
 
+In the Linux Two Rooms trial, docked Codex listed both rooms and
+requested Atrium. The creator chose **Open Requested Scene** in AI
+Connection. A new approved turn found the second room's player. A live
+external adapter lost its old document connection and required fresh
+approval. Cancel preserved unsaved work, and a target changed after
+review was refused. [Saved scene handoff](https://github.com/akilfernando/Rot-Engine/pull/106)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the
