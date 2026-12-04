@@ -82,7 +82,7 @@ Use the [handoff](GUIDANCE-ROLLOUT.md) for dependencies and later work.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-GUIDANCE-LOOK](briefs/P5B-GUIDANCE-LOOK.md) | Try contrasting grounded looks on the same editable material and game camera | open |
+| [P5B-GUIDANCE-LOOK](briefs/P5B-GUIDANCE-LOOK.md) | Try contrasting grounded looks on the same editable material and game camera | in progress — Sol, 2026-12-04 |
 | [P5B-GUIDANCE-WALK](briefs/P5B-GUIDANCE-WALK.md) | Make an editable walk controller playable in fresh Basic 3D by hand or through MCP | open |
 
 - **Phase 6 — High end and reach.**
