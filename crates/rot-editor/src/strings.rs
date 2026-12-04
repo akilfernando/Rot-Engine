@@ -2477,6 +2477,7 @@ editor_text! {
     PlayChecksCancelling => "Cancelling…",
     PlayChecksSavedCheck => "Saved Check",
     PlayChecksRunFailed => "Couldn’t Run the Saved Check",
+    PlayChecksWaitForAssets => "Wait for assets to finish importing, then try again.",
     PlayChecksAssertion => "Assertion",
     PlayChecksAssertCount => "{passed} of {total} assertions passed",
     PlayChecksFrame => "Frame",

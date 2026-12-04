@@ -799,11 +799,14 @@ fn asset_revision(assets: Option<&rot_assets::AssetStore>) -> u64 {
 }
 
 impl ComponentWorkspace {
-    fn check_snapshot(&self) -> Result<Snapshot, String> {
+    fn check_snapshot(&self, needs_assets: bool) -> Result<Snapshot, String> {
         if self.play_check_blocked() {
             return Err(
                 "Wait for content, save, open or close operations before a play check.".into(),
             );
+        }
+        if needs_assets && self.assets_loading() {
+            return Err(Text::PlayChecksWaitForAssets.plain().into());
         }
         let (session, store) = self.play_check_workspace();
         let pin = session
@@ -835,7 +838,7 @@ impl ComponentWorkspace {
             op,
             args,
             (session.revision(), asset_revision(store)),
-            || self.check_snapshot(),
+            || self.check_snapshot(true),
             repaint,
         );
         self.play_checks = host;
@@ -856,9 +859,12 @@ impl ComponentWorkspace {
                 .map(|project| project.root().to_owned())
                 .map_err(|_| Text::PlayChecksNoProject.plain().to_owned())
         });
-        host.show(ctx, session.path(), &session.scene().actions, |_| {
-            self.check_snapshot()
-        });
+        host.show(
+            ctx,
+            session.path(),
+            &session.scene().actions,
+            |needs_assets| self.check_snapshot(needs_assets),
+        );
         self.play_checks = host;
     }
 }
@@ -1130,7 +1136,7 @@ impl Host {
             self.showing_suite = false;
         }
         let result = (|| {
-            let snapshot = snapshot(action == DialogAction::Save)?;
+            let snapshot = snapshot(action != DialogAction::Reopen)?;
             self.draft_path = Some(snapshot.path.clone());
             let work = match action {
                 DialogAction::Reopen => Work::Load,
@@ -1251,11 +1257,11 @@ impl Host {
                         .replace("{total}", &rows.len().to_string());
                     ui.label(egui::RichText::new(counts).small().weak());
                 }
-                if report["status"] == "stale" {
-                    ui.label(Text::PlayChecksRefreshSaved.plain())
-                        .on_hover_text(report["diagnostic"].as_str().unwrap_or_default());
-                } else if let Some(text) = report["diagnostic"].as_str() {
+                if let Some(text) = report["diagnostic"].as_str() {
                     ui.label(text);
+                }
+                if report["status"] == "stale" {
+                    ui.label(Text::PlayChecksRefreshSaved.plain());
                 }
                 if let Some(rows) = rows.filter(|rows| !rows.is_empty()) {
                     ui.add_space(SPACE_XS);
@@ -1967,7 +1973,8 @@ mod tests {
                         let rect = egui::Rect::from_min_size(text.pos, text.galley.size());
                         assert!(
                             shape.clip_rect.contains_rect(rect),
-                            "{prefix} must be fully visible"
+                            "{prefix} must be fully visible: {rect:?} in {:?}",
+                            shape.clip_rect
                         );
                         Some(rect)
                     }
@@ -2163,21 +2170,132 @@ mod tests {
         sender
             .send(Ok(Completion::Refused {
                 status: "stale",
-                diagnostic: "Capture a new identity to run this check.".into(),
+                diagnostic: "Changed resources; re-pin the case explicitly without replacing its expectations.".into(),
             }))
             .unwrap();
         host.poll();
+        // Allow the modal to size the result after the short pending state.
+        paint_host(&mut host, vec![]);
+        paint_host(&mut host, vec![]);
         let stale = paint_host(&mut host, vec![]);
         text_rect(&stale, "Saved Check");
         text_rect(&stale, "Out of date");
+        let detail = text_rect(&stale, "Changed resources;");
+        let recovery = text_rect(&stale, Text::PlayChecksRefreshSaved.plain());
+        assert!(detail.max.y <= recovery.min.y);
         assert!(!has_text(&stale, "Gate travel"));
         host.dialog_action(&ctx, None, DialogAction::Run, |_| {
-            Err("Save the scene first.".into())
+            Err(Text::PlayChecksWaitForAssets.plain().into())
         });
         let failed = paint_host(&mut host, vec![]);
         text_rect(&failed, "Couldn’t Run the Saved Check");
-        text_rect(&failed, "Save the scene first.");
+        text_rect(&failed, Text::PlayChecksWaitForAssets.plain());
         assert!(!has_text(&failed, "Gate travel"));
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn play_checks_wait_for_the_initial_asset_snapshot_and_keep_the_saved_case() {
+        let project = suite::tests::Project::new();
+        project.scene(
+            "room",
+            Some("return {on_update = function(o) return o end}"),
+        );
+        project.check("room", 2, 2.0);
+        let path = project.root.join("room.scene.json");
+        let sidecar = check::sidecar_path(&path);
+        let saved_case = std::fs::read(&sidecar).unwrap();
+        let session = rot_scene::component_scene::ComponentSession::open(&path).unwrap();
+        let mut editor = ComponentWorkspace::new(path.clone(), session);
+        let ctx = egui::Context::default();
+        assert!(editor.assets_loading());
+        editor.play_checks.open(Some(path.clone()));
+        let act = |editor: &mut ComponentWorkspace, action| {
+            let mut host = std::mem::take(&mut editor.play_checks);
+            host.dialog_action(&ctx, Some(&path), action, |needs_assets| {
+                editor.check_snapshot(needs_assets)
+            });
+            editor.play_checks = host;
+        };
+        let guards = |editor: &ComponentWorkspace| {
+            let (session, store) = editor.play_check_workspace();
+            json!({
+                "expected_session_token":"test-token",
+                "expected_revision":session.revision().to_string(),
+                "expected_asset_revision":asset_revision(store).to_string(),
+            })
+        };
+        let wait = Text::PlayChecksWaitForAssets.plain();
+        act(&mut editor, DialogAction::Run);
+        assert_eq!(editor.play_checks.latest_run, Some(Err(wait.into())));
+        let pending = guards(&editor);
+        let mut stale = pending.clone();
+        stale["expected_asset_revision"] = json!("1");
+        assert_eq!(
+            editor
+                .component_play_check_command("test-token", "play_check_start", &stale)
+                .unwrap_err()
+                .0,
+            "stale_asset_revision"
+        );
+        assert_eq!(
+            editor
+                .component_play_check_command("test-token", "play_check_start", &pending)
+                .unwrap_err(),
+            fail("play_check_unavailable", wait)
+        );
+        let inspected = editor
+            .component_play_check_command("test-token", "play_check_inspect", &json!({}))
+            .unwrap();
+        assert_eq!(inspected["active"], Value::Null);
+        assert_eq!(inspected["receipts"], json!([]));
+
+        // Poll only the check worker so Reopen is exercised before any catalog
+        // has been received, without relying on the relative worker timings.
+        let finish_check = |host: &mut Host| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while host.active.is_some() {
+                assert!(Instant::now() < deadline, "check worker did not finish");
+                thread::sleep(Duration::from_millis(2));
+                host.poll();
+            }
+        };
+        act(&mut editor, DialogAction::Reopen);
+        finish_check(&mut editor.play_checks);
+        assert!(editor.assets_loading());
+        assert_eq!(editor.play_checks.receipts.len(), 1);
+        for action in [DialogAction::Capture, DialogAction::Save] {
+            act(&mut editor, action);
+            assert_eq!(editor.play_checks.edit_message, wait);
+            assert!(editor.play_checks.active.is_none());
+            assert_eq!(
+                editor.play_checks.draft.as_ref().unwrap().encode().unwrap(),
+                saved_case
+            );
+        }
+        assert_eq!(std::fs::read(&sidecar).unwrap(), saved_case);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while editor.assets_loading() {
+            assert!(Instant::now() < deadline, "project assets did not load");
+            editor.poll_runtime(&ctx);
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert!(editor.play_check_workspace().1.is_some());
+        let ready = guards(&editor);
+        let run = editor
+            .component_play_check_command("test-token", "play_check_start", &ready)
+            .unwrap();
+        finish_check(&mut editor.play_checks);
+        let inspected = editor
+            .component_play_check_command(
+                "test-token",
+                "play_check_inspect",
+                &json!({"operation_id": run["operation_id"], "details": true}),
+            )
+            .unwrap();
+        assert_eq!(inspected["report"]["status"], "passed", "{inspected}");
+        assert_eq!(std::fs::read(&sidecar).unwrap(), saved_case);
     }
 
     #[test]
@@ -2321,7 +2439,7 @@ mod tests {
         }
         let run = |work| {
             execute(
-                editor.check_snapshot().unwrap(),
+                editor.check_snapshot(true).unwrap(),
                 work,
                 Arc::new(AtomicBool::new(false)),
             )
@@ -2459,7 +2577,7 @@ mod tests {
         }
         let run = |work| {
             execute(
-                editor.check_snapshot().unwrap(),
+                editor.check_snapshot(true).unwrap(),
                 work,
                 Arc::new(AtomicBool::new(false)),
             )
@@ -2728,7 +2846,9 @@ mod tests {
         editor.play_checks.open(Some(path.clone()));
         let act = |editor: &mut ComponentWorkspace, action| {
             let mut host = std::mem::take(&mut editor.play_checks);
-            host.dialog_action(&ctx, Some(&path), action, |_| editor.check_snapshot());
+            host.dialog_action(&ctx, Some(&path), action, |needs_assets| {
+                editor.check_snapshot(needs_assets)
+            });
             editor.play_checks = host;
             let deadline = Instant::now() + Duration::from_secs(60);
             while editor.play_checks.active.is_some() {
