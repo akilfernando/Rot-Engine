@@ -194,6 +194,10 @@ project and is included in builds. Rot uses the first connected controller.
 Left and right stick Y use negative values when pushed up, as Mouse Y does.
 Triggers range from resting at zero to fully pressed at one.
 
+Input actions belong to each scene. **File → New Scene** copies the
+current scene's actions into the new scene, so a second level has the same
+controls; change one scene's actions without affecting the others.
+
 Read actions in Lua with `host.button(id)` and `host.axis(id)`. Mouse axes
 sum movement between fixed ticks. **Play Checks** can save and replay those
 fractional values in their input frames. A check can replay up to 3,600
@@ -228,7 +232,10 @@ losing progress. See the [Lua save API](../LUA-API.md#save-data).
 ## Package the game on Linux or Windows
 
 1. Save each scene. Open **Edit → Project Settings… → Build** and add
-   scenes to **Scenes in Build**. Put the opening scene first. Set the
+   scenes to **Scenes in Build**. Put the opening scene first. Without
+   this list a build holds only the **Startup Scene** and its **Start
+   Transition** target, and the finished build names the project scenes it
+   left out. Set the
    **Display Name**, **Product Version**, **Icon**, initial window size and
    mode, and **Quality** on the same page. These settings are also available
    under **Player** and share **Edit → Undo**.
@@ -323,7 +330,9 @@ the editor first: unsaved changes are not included.
 - When the build ends, it prints the destination, the format, the number of
   scenes and files, their total size, the five largest files and the time
   taken; a development build says `(development)` after the format. `--json` prints the same as one JSON object and nothing else on
-  standard output. Progress and warnings go to standard error.
+  standard output. Progress and warnings go to standard error. When the
+  project has scene files the build leaves out, a warning names them, and
+  `--json` lists it under `warnings`.
 - Ctrl+C stops the build. Like **Cancel Build**, it leaves no destination.
 - The player is the `rot-player` beside `rot-editor`, as for **Build**.
 

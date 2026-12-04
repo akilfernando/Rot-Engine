@@ -748,7 +748,8 @@ impl ComponentWorkspace {
                 std::mem::take(&mut prior.prefab_files),
                 std::mem::take(&mut prior.material_files),
                 std::mem::take(&mut prior.material_resolved),
-                std::mem::take(&mut prior.applied_material_hashes),
+                // What the previous scene's copies matched, not this one's.
+                Default::default(),
             ),
             None => (
                 assets
@@ -1001,6 +1002,8 @@ impl ComponentWorkspace {
                 .refresh(&assets, Vec::new(), &issues, &prefabs, &materials);
             editor.assets = Some(assets);
         }
+        #[cfg(any(target_os = "linux", windows))]
+        editor.reconcile_opened();
         editor.select(
             editor
                 .session

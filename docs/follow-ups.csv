@@ -198,14 +198,14 @@ Assets and import,not verified,"FBX written by Maya, 3ds Max or Mixamo: only Ble
 Assets and import,not verified,"FBX pivots and geometric transforms are tested only with files the tests write; RotationActive, vertex colour space and CullingOff are guesses",P5B-117,small,open
 Assets and import,flaw,"An FBX with a mirrored (negative scale) model, shear or the mixed inherit cases fails to import by name instead of importing",P5B-117,small,open
 Assets and import,not verified,"FBX import through MCP asset_import by a real client, an FBX model drawn in a built game, and import time and memory on a large file",P5B-117,small,open
-Prefabs,flaw,A prefab edit does not reach scenes opened later in the same editor session; the build shows the new version (traced to open_in_project),dry run 2026-12-04,small,planned
+Prefabs,flaw,A prefab edit does not reach scenes opened later in the same editor session; the build shows the new version (traced to open_in_project),dry run 2026-12-04,small,done
 Prefabs,flaw,Save as Prefab is only in the Hierarchy right-click menu; the menus and Ctrl+K do not find it,dry run 2026-12-04,small,open
 Prefabs,flaw,"A prefab root is stored at scale 1, so copies placed later differ in size from a scaled original (by design; surprised the agent)",dry run 2026-12-04,small,open
 Prefabs,left out,No way to list which scenes and objects use a prefab; asset_inspect usage covers textures only,dry run 2026-12-04,package,open
-Scenes and game flow,flaw,Named input actions belong to each scene; New Scene starts with none and Play stops with unknown input action,dry run 2026-12-04,small,planned
+Scenes and game flow,flaw,Named input actions belong to each scene; New Scene starts with none and Play stops with unknown input action,dry run 2026-12-04,small,done
 Scenes and game flow,left out,A project-level input action map shared by every scene,dry run 2026-12-04,user,open
 Scenes and game flow,flaw,A course's next scene is a text field on a script; nothing in the editor shows how scenes lead to each other,dry run 2026-12-04,package,open
-Build and platforms,flaw,A build that leaves out a scene the game loads succeeds with no warning and fails in the player,dry run 2026-12-04,small,planned
+Build and platforms,flaw,A build that leaves out a scene the game loads succeeds with no warning and fails in the player,dry run 2026-12-04,small,done
 Build and platforms,flaw,The built player refuses --play-check for component scenes with a message a creator cannot act on,dry run 2026-12-04,package,open
 Build and platforms,flaw,"The Build dialog's default destination is inside the project, and its result card reads Fruited",dry run 2026-12-04,small,open
 Build and platforms,flaw,A headless replay with one frame after the goal exits 2 with no report; --hud-activations cannot press canvas buttons,dry run 2026-12-04,small,open
@@ -236,3 +236,7 @@ Cameras,not verified,Whether the closer (3) and wider (6) follow-camera framings
 Cameras,not verified,Typing a custom arm and keyboard reach through the framing list in a live window (in-process tests only); a narrow Inspector width,P5B-CAMERA-PRESETS,small,open
 AI workflow,flaw,viewport_screenshot of the Game view fails with viewport_unavailable until a person opens the Game tab; an MCP-only client cannot,P5B-CAMERA-PRESETS,small,open
 AI workflow,flaw,"ui_drive's default staging leaves out Lua files of a sample with no asset catalog, so Play fails until the project is copied whole",P5B-CAMERA-PRESETS,small,open
+Prefabs,not verified,A material file edited while another scene is open reaching a scene opened later; it shares the tested prefab path but has no test of its own,P5B-118,small,open
+Prefabs,flaw,"A scene refreshed on open stays unmodified, so its file keeps the old prefab copy until the next save; a watcher refresh marks it modified",P5B-118,small,open
+Build and platforms,not verified,The left-out-scenes line on the Build result card and the New Scene dialog's input-actions line were never seen on screen,P5B-118,small,open
+Scenes and game flow,flaw,Scenes made before this change still lack another scene's input actions; nothing copies actions between two existing scenes,P5B-118,small,open

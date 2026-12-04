@@ -143,6 +143,9 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         }
     };
     let seconds = started.elapsed().as_secs_f64();
+    if let Some(warning) = crate::scene_editor::left_out_warning(&build.left_out) {
+        eprintln!("warning: {warning}");
+    }
     match report(&build, seconds) {
         Ok(report) if arguments.json => println!("{report}"),
         Ok(report) => print!("{}", text(&report)),
@@ -179,6 +182,9 @@ fn report(
     });
     if build.archive {
         report["archive_bytes"] = std::fs::metadata(&build.path)?.len().into();
+    }
+    if let Some(warning) = crate::scene_editor::left_out_warning(&build.left_out) {
+        report["warnings"] = json!([warning]);
     }
     Ok(report)
 }
@@ -277,6 +283,32 @@ mod tests {
             "largest": [{"path": "application", "bytes": 900}],
         });
         assert!(text(&report).contains("  Format   folder (development)\n"));
+    }
+
+    /// A build that leaves project scenes out says so in `--json` (P5B-118).
+    #[test]
+    fn a_build_that_leaves_scenes_out_reports_one_warning() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("application"), b"player").unwrap();
+        let mut build = crate::scene_editor::ProjectBuild {
+            path: folder.path().to_owned(),
+            archive: false,
+            development: false,
+            scenes: 1,
+            left_out: vec!["Room 2.scene.json".into()],
+        };
+        let report = report(&build, 0.5).unwrap();
+        let warnings = report["warnings"].as_array().expect("a warnings list");
+        assert_eq!(warnings.len(), 1);
+        let warning = warnings[0].as_str().unwrap();
+        assert!(warning.contains("Room 2.scene.json"), "{warning}");
+        assert!(warning.contains("Scenes in Build"), "{warning}");
+        build.left_out.clear();
+        assert!(report_of(&build).get("warnings").is_none());
+    }
+
+    fn report_of(build: &crate::scene_editor::ProjectBuild) -> serde_json::Value {
+        report(build, 0.5).unwrap()
     }
 
     #[test]
