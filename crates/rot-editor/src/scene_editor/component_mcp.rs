@@ -2659,6 +2659,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Water(_) => "water",
         Component::Decal(_) => "decal",
         Component::TwoBoneIk(_) => "two_bone_ik",
+        Component::Vehicle(_) => "vehicle",
         Component::UiCanvas(_) => "ui_canvas",
         Component::UiRect(_) => "ui_rect",
         Component::UiText(_) => "ui_text",

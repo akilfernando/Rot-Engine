@@ -16,6 +16,7 @@ pub(in crate::scene_editor::component_workspace) struct Overlay {
     normals: bool,
     sensors: bool,
     joints: bool,
+    wheels: bool,
     walkable: bool,
     selected_only: bool,
     layer: Option<LayerAssignment>,
@@ -46,7 +47,7 @@ impl Overlay {
 
     /// Whether anything is ticked, so Play should sample diagnostics.
     fn any(&self) -> bool {
-        self.contacts || self.normals || self.sensors || self.joints || self.walkable
+        self.contacts || self.normals || self.sensors || self.joints || self.wheels || self.walkable
     }
 
     pub(in crate::scene_editor::component_workspace) fn menu(
@@ -66,6 +67,8 @@ impl Overlay {
                 .on_hover_text("Diamonds show the center of an overlapping sensor.");
             ui.checkbox(&mut self.joints, Text::PhysicsDebugJoints.plain())
                 .on_hover_text("Squares mark the world anchors. A line through the anchor shows the hinge or slider axis.");
+            ui.checkbox(&mut self.wheels, Text::PhysicsDebugWheels.plain())
+                .on_hover_text(Text::PhysicsDebugWheelsHint.plain());
             ui.checkbox(&mut self.walkable, Text::PhysicsDebugWalkable.plain())
                 .on_hover_text(Text::PhysicsDebugWalkableHint.plain());
             if was_off && self.any() {
@@ -109,7 +112,7 @@ impl Overlay {
                     {
                         ui.label(Text::PhysicsDebugTruncated.plain());
                     }
-                    if self.contacts || self.normals || self.sensors || self.joints {
+                    if self.contacts || self.normals || self.sensors || self.joints || self.wheels {
                         ui.label(Text::PhysicsDebugPlay.plain());
                     }
                 }
@@ -298,6 +301,29 @@ impl Overlay {
                             );
                         }
                     }
+                }
+            }
+        }
+        if self.wheels {
+            for wheel in &sample.wheels {
+                if !self.matches_endpoints(
+                    &[(Some(&wheel.object), Some(wheel.layer))],
+                    selection,
+                    settings,
+                ) {
+                    continue;
+                }
+                let [top, bottom] = [wheel.top, wheel.bottom].map(DVec3::from_array);
+                // Solid on the ground, faint in the air.
+                let color = if wheel.grounded {
+                    palette.success
+                } else {
+                    palette.text.gamma_multiply(0.5)
+                };
+                line(top, bottom, color);
+                if let Some((pixel, _)) = projector.screen(bottom) {
+                    painter.circle_filled(pixel, 4.5, egui::Color32::BLACK);
+                    painter.circle_filled(pixel, 3.0, color);
                 }
             }
         }

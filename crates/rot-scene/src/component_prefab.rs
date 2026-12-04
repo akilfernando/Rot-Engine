@@ -814,6 +814,11 @@ impl PrefabSource {
                             *id = scene_id(id)?;
                         }
                     }
+                    Component::Vehicle(vehicle) => {
+                        for id in crate::vehicle::wheel_objects_mut(vehicle) {
+                            *id = scene_id(id)?;
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -1122,6 +1127,18 @@ impl PrefabSource {
                 {
                     return Err(invalid(format!(
                         "Two Bone IK {} reaches for an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::Vehicle(vehicle)
+                    if vehicle
+                        .wheels
+                        .iter()
+                        .filter_map(|wheel| wheel.object.as_deref())
+                        .any(|id| !ids.contains(id)) =>
+                {
+                    return Err(invalid(format!(
+                        "Vehicle {} shows a wheel on an object outside the prefab.",
                         component.id
                     )));
                 }

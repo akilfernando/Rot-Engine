@@ -2353,6 +2353,8 @@ mod timeline_tests;
 #[cfg(test)]
 mod two_bone_ik_tests;
 #[cfg(test)]
+mod vehicle_tests;
+#[cfg(test)]
 mod visual_script_tests;
 #[cfg(test)]
 mod water_tests;

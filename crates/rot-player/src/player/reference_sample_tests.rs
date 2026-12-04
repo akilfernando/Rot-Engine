@@ -608,3 +608,37 @@ fn ragdoll_sample_runner_goes_limp_and_comes_to_rest_on_the_track() {
         .unwrap();
     assert!(!animator.enabled, "the Animator is off");
 }
+
+#[test]
+fn vehicle_sample_buggy_drives_over_the_bumps_and_ramp_to_the_finish() {
+    let mut run = play("vehicle", "buggy-course.scene.json");
+    step(&mut run, ticks(1.0));
+    // Parked on its springs, its wheels on the ground.
+    let parked = at(&run, "buggy");
+    // Radius 0.38 plus rest length 0.3, less 0.07 m of spring under 900 kg.
+    assert!((parked[1] - 0.61).abs() < 0.01, "{parked:?}");
+    assert!(!enabled(&run, "finish-flag"));
+    // Recorded input: full throttle, wheels straight. The bumps are at
+    // z 30, 26 and 22, the 15° ramp runs from z 12 up to z 2.3, 2.6 m
+    // high, and the finish box spans z -13.66 to -17.66 on the platform.
+    let mut climbed = false;
+    let mut finished = None;
+    while run.tick() < ticks(13.0) {
+        step_input(&mut run, axes(&[("throttle", 1.0)]));
+        let buggy = at(&run, "buggy");
+        assert!(buggy[0].abs() < 1.0, "stays in its lane: {buggy:?}");
+        climbed |= buggy[2] < 2.0 && buggy[1] > 2.6 + 0.4;
+        if enabled(&run, "finish-flag") {
+            finished = Some((run.tick(), buggy));
+            break;
+        }
+    }
+    let (tick, buggy) = finished.expect("the banner goes up");
+    assert!(climbed, "up the ramp and onto the platform");
+    assert!(tick < ticks(12.0), "finished at tick {tick}");
+    // The buggy's 3.1 m box reaches into the finish box.
+    assert!(
+        (-19.3..-12.1).contains(&buggy[2]),
+        "at the finish box: {buggy:?}"
+    );
+}

@@ -47,6 +47,7 @@ had none before.
 | `content/terrain` | `terrain_sample_holds_a_ball_and_a_walking_agent_on_its_hills`; `terrain_sample_buoy_rises_and_falls_on_the_pond_waves` | |
 | `content/timeline` | `timeline_sample_raises_its_lift_and_door_and_carries_the_ball` | Editor Timeline tests (`rot-editor`) |
 | `content/two-bone-ik` | ★ `two_bone_ik_sample_keeps_the_hand_on_the_swinging_lever` | Runtime: `two_bone_ik_tests.rs` (`rot-behavior`). Skinned appearance: manual |
+| `content/vehicle` | ★ `vehicle_sample_buggy_drives_over_the_bumps_and_ramp_to_the_finish` | Runtime: `vehicle_tests.rs` (`rot-behavior`). Wheel look and keys/gamepad feel: manual |
 | `content/ui-input` | `input_sample_greets_the_typed_name_and_welcomes_on_enter` | |
 | `content/ui-layout` | `layout_sample_stacks_its_menu_and_its_icons` | |
 | `content/ui-scroll` | `scroll_sample_lists_twelve_saves_in_a_box_that_shows_five` | |

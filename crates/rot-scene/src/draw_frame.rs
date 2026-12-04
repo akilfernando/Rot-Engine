@@ -1180,6 +1180,7 @@ impl ComponentDrawPlan {
                     | Component::NavAgent(_)
                     | Component::NavLink(_)
                     | Component::TwoBoneIk(_)
+                    | Component::Vehicle(_)
                     | Component::AiController(_)
                     | Component::NetSync(_)
                     | Component::Timeline(_)

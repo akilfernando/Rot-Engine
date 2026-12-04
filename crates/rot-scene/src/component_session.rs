@@ -1442,6 +1442,9 @@ impl ComponentSession {
                             .iter_mut()
                             .chain(ik.pole.iter_mut())
                             .for_each(remap),
+                        Component::Vehicle(vehicle) => {
+                            crate::vehicle::wheel_objects_mut(vehicle).for_each(remap)
+                        }
                         _ => {}
                     }
                 }

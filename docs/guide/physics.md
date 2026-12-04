@@ -102,6 +102,48 @@ runner runs into a swinging log and goes limp. There is no getting up or
 blending back to the animation yet, and the colliders keep the bone's
 rotation.
 
+## Drive a car with a Vehicle
+
+A **Vehicle** turns a Dynamic Rigid Body into a car that rolls on ray-cast
+wheels with springs. The car's forward is the object's forward, `-Z`, and
+its up is `+Y`, so model or turn the body to face `-Z`.
+
+1. Give the car's object a **Rigid Body** (Dynamic, with its real mass)
+   and a box **Collider** for the body, then choose
+   **Add Component → Vehicle**. It starts with four wheels for a car about
+   1.6 m wide with a 2.6 m wheelbase: the front pair steers and the rear
+   pair drives.
+2. Each wheel's **Position** is the top of its spring, in the object's own
+   space. The tyre hangs **Rest Length** below it. **Stiffness** (N/m) and
+   **Damping** (N·s/m) set the spring; the defaults suit a 1,000 kg car.
+   **Grip** is how hard the tyre can push before it slides, as a share of
+   its load. **Add Wheel** and **Remove** change the list, up to eight.
+3. To show a wheel, make a child object of the car (a cylinder, or a
+   wheel from your model) at the wheel's centre and pick it as the wheel's
+   **Object**. In Play it rides the spring, steers and spins. A wheel
+   object cannot hold a Rigid Body or a blocking Collider: the wheels are
+   rays, not colliders.
+4. Drive it from a [script](scripting.md) with the
+   [Vehicle API](../LUA-API.md#vehicle):
+
+   ```lua
+   local car = host.self:component("Vehicle")
+   car.throttle = host.axis("drive")  -- -1 reverse .. 1 forward
+   car.steer = host.axis("steer")     -- positive turns right
+   car.brake = host.button("brake").held and 1 or 0
+   ```
+
+**Max Engine Force** is shared between the driving wheels; with nothing to
+hold it back the car speeds up for as long as you press. The Rigid Body's
+**Linear Damping** gives the car a top speed: the engine force divided by
+mass times damping, 6 m/s for the defaults with damping 1. A parked car
+falls asleep, and any throttle wakes it.
+
+Open the [vehicle sample](../../examples/content/vehicle/README.md): a
+buggy on a course with a ramp and bumps, driven with the keys or a
+gamepad, with a camera that follows it. There are no gears, engine curve,
+differentials, anti-roll bars or tyre models yet.
+
 ## Set up a character or a sensor
 
 1. For a character, select an object without a Rigid Body and choose
@@ -346,6 +388,9 @@ instead. Enable the overlays you need.
   overlap is active.
 - **Joint Anchors** shows a square at each world-space anchor and a line
   along a hinge or slider axis.
+- **Wheels** draws a line for each Vehicle wheel from the top of its
+  spring to where the tyre touches, solid while the wheel is on the
+  ground.
 
 Choose a **Layer** or turn on **Selection Only** to limit the overlay to
 pairs with a matching endpoint. You can pause Play, read **Physics tick**
@@ -356,6 +401,6 @@ the new rules. A capture limit message means the tick contained more
 physics detail than the overlay could retain.
 
 These overlays are drawn only in the editor's **Scene** view. Turn off
-all four overlays to pause collection.
+all five overlays to pause collection.
 
 Next, [animate a model](animation.md).
