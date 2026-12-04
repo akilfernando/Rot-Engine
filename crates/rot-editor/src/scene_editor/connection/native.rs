@@ -188,6 +188,7 @@ impl Host {
                                 #[cfg(target_os = "linux")]
                                 if let Some(component) = &mut self.editor.component {
                                     component.show_lua_review_entry(ui);
+                                    component.show_build_review_entry(ui);
                                 }
                                 self.connection_status_ui(ui);
                                 self.binding_controls_ui(ui, &mut state);

@@ -36,6 +36,8 @@ Play started by an AI app keeps the current pane and dock layout.
 On Linux, review and apply an app’s runtime Lua proposal in AI Connection.
 Approved apps can list saved project scenes and their Open, Startup and Start
 destination markers through `rot_tools`.
+On Linux, an approved app can request a standalone build. The creator
+reviews it in AI Connection and chooses the destination in the Build card.
 `rot_tools` has [Lua](LUA-API.md) and component docs. Help → Documentation
 opens the [guide](guide/README.md). Compare two skies and sun settings at fixed exposure in the
 [Harbor Bell exercise](guide/harbor-bell-lighting.md), also available in `rot_tools`.

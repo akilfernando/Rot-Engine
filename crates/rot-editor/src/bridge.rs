@@ -331,7 +331,7 @@ impl Authority {
             .is_ok_and(|state| state.review_origin_valid())
     }
 
-    /// Order local source admission against explicit revocation of the origin.
+    /// Order local review admission against explicit revocation of the origin.
     /// Normal peer EOF leaves an already admitted proposal available for review.
     #[cfg(target_os = "linux")]
     pub(crate) fn admit_local_review<T>(&self, admit: impl FnOnce() -> T) -> Option<T> {

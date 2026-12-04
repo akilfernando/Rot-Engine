@@ -12,6 +12,7 @@ entry points for a connected agent working on a component project.
 | “Did the dodge actually move the player?” | `behavior_runtime_inspect` reports the run, committed tick, transforms and operation receipts. `behavior_runtime_state` can read captured fields from an individual script binding. For a script stopped at a breakpoint, `script_debugger_inspect` can show the stack and locals. |
 | “Does the silhouette read from the player's camera?” | Ask `viewport_screenshot` for the Game view. The Scene view can help with placement. Pick a view that reveals the detail the creator cares about. |
 | “What made it to disk or into the build?” | `scene_persistence_inspect` shows the open scene's save association, blockers and last save receipt. `creation_export_inspect` reads build status and destination. Asset imports have their own persistence. |
+| “Can we package this project?” | On Linux, `creation_build_request` under `rot_tools` asks the creator to start the normal Build. Keep the numeric ID and call `creation_build_request_inspect` for that build's exact outcome. The creator chooses the destination in the editor. |
 
 Request `viewport_screenshot` with `{"view":"game"}` while Play is paused
 or stopped. With Game inactive, Rot renders the Game camera on demand and
