@@ -49,8 +49,8 @@
         "parent": null,
         "transform": {
           "translation": [
-            -6.0,
-            -1.9,
+            -6.5,
+            -0.25,
             0.0
           ],
           "rotation": [
@@ -180,6 +180,179 @@
           }
         ],
         "parent": null
+      },
+      {
+        "id": "ledge",
+        "name": "Ledge",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -6.5,
+            -0.95,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "ledge-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "color": [
+              0.55,
+              0.36,
+              0.2,
+              1.0
+            ],
+            "size": [
+              2.0,
+              0.2
+            ],
+            "flip_x": false,
+            "flip_y": false
+          },
+          {
+            "id": "ledge-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                1.0,
+                0.1,
+                0.5
+              ]
+            },
+            "one_way": "up"
+          }
+        ]
+      },
+      {
+        "id": "switch",
+        "name": "Switch",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -6.5,
+            -0.7,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "switch-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ],
+            "size": [
+              0.6,
+              0.1
+            ],
+            "flip_x": false,
+            "flip_y": false
+          },
+          {
+            "id": "switch-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.3,
+                0.15,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "switch-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "switch",
+              "source_id": "asset-2d00a1b2c3d4e5f607182934",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "gate",
+        "name": "Gate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            5.0,
+            -2.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "gate-tiles",
+            "enabled": true,
+            "type": "tilemap",
+            "texture": "asset-7f3a2c19d84e6b05a1c97e42",
+            "columns": 4,
+            "rows": 2,
+            "cell_size": 0.5,
+            "width": 2,
+            "height": 4,
+            "cells": "AgACAAIAAgACAAIAAgACAA==",
+            "collision": true
+          }
+        ]
       },
       {
         "id": "coin-1",
@@ -408,6 +581,50 @@
         "tags": [
           "coin"
         ]
+      },
+      {
+        "id": "backdrop",
+        "name": "Backdrop",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "backdrop-sprite",
+            "enabled": true,
+            "type": "sprite_renderer",
+            "color": [
+              0.36,
+              0.55,
+              0.42,
+              1.0
+            ],
+            "size": [
+              18.0,
+              3.0
+            ],
+            "flip_x": false,
+            "flip_y": false,
+            "sorting_order": 10,
+            "sorting_layer": 1
+          }
+        ]
       }
     ],
     "background": [
@@ -440,6 +657,16 @@
           ],
           "gamepad_buttons": [
             "south"
+          ]
+        }
+      },
+      "drop": {
+        "label": "Drop",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "s",
+            "arrow_down"
           ]
         }
       }

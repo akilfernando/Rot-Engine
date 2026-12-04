@@ -857,6 +857,10 @@ const SAMPLE_OBJECTS: &[(&str, &str)] = &[
     ("Floor", "particle-collision/fountain.scene.json"),
     ("Level", "platformer-2d/platformer.scene.json"),
     ("Runner", "platformer-2d/platformer.scene.json"),
+    ("Ledge", "platformer-2d/platformer.scene.json"),
+    ("Switch", "platformer-2d/platformer.scene.json"),
+    ("Gate", "platformer-2d/platformer.scene.json"),
+    ("Backdrop", "platformer-2d/platformer.scene.json"),
     ("Director", "timeline/lift-and-door.scene.json"),
 ];
 
