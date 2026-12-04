@@ -2429,6 +2429,7 @@ editor_text! {
     VersionControlDetached => "detached at {id}",
     VersionControlTimedOut => "Git took longer than 5 seconds.",
     VersionControlFailed => "Couldn't read Git status. {error}",
+    VersionControlRefused => "Git status is off here: this repository's config runs programs ({key}).",
     NoActiveGameCamera => "No active Game Camera",
     CreateGameCamera => "Create Camera",
     CreateGameCameraHint => "Create and designate a Camera for this scene",

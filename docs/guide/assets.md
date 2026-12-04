@@ -147,7 +147,12 @@ in your usual Git tool; the marks update after you save, when assets
 change and when you return to the editor window. Turn them off with
 **Show Version Control Status** in **Edit → Preferences → General**.
 Nothing is shown when Git is not installed or the folder is not in a
-repository.
+repository. Status is also switched off for a repository whose own
+configuration (`.git/config`, an include or worktree config) sets a clean
+filter, an fsmonitor program or an include, because reading status could
+then run a program that came with the project. The Console names the
+setting once; filters you install yourself, such as Git LFS in your user
+configuration, are not affected.
 
 **New Project** writes a `.gitignore` listing the editor's local files,
 such as the `.rot-cache/` import cache and lock files. Rot never changes

@@ -189,7 +189,32 @@ pub(crate) enum Failure {
     /// `git` is not installed or not on `PATH`.
     Missing,
     NotRepository,
+    /// The repository's own configuration names this key, which could make
+    /// `git status` start a program, so status is not read.
+    Refused(String),
     Failed(String),
+}
+
+/// The first repository-level config key (from `git config --name-only
+/// --list -z`) that could make `git status` start a program. Filters in
+/// the user's global or system configuration are the user's own.
+pub(crate) fn executing_key(names: &[u8]) -> Option<String> {
+    names
+        .split(|byte| *byte == 0)
+        .map(|name| String::from_utf8_lossy(name).trim().to_owned())
+        .find(|name| {
+            let lower = name.to_ascii_lowercase();
+            let section = lower.split('.').next().unwrap_or_default();
+            let variable = lower.rsplit('.').next().unwrap_or_default();
+            match section {
+                // An include can pull in any of the keys below.
+                "include" | "includeif" => true,
+                "filter" => matches!(variable, "clean" | "process"),
+                // `virtualfilesystem` is a hook in the VFS for Git fork.
+                "core" => matches!(variable, "fsmonitor" | "virtualfilesystem"),
+                _ => false,
+            }
+        })
 }
 
 /// How the editor starts `git`. Tests point it at an isolated configuration.
@@ -213,8 +238,43 @@ impl Default for Git {
 impl Git {
     /// Reads the branch and changed files for `project`. Read-only.
     pub fn status(&self, project: &Path, cancelled: &AtomicBool) -> Result<Status, Failure> {
-        let prefix = self.output(project, &["rev-parse", "--show-prefix"], cancelled)?;
-        let prefix = String::from_utf8_lossy(&prefix).trim_end().to_owned();
+        let paths = self.output(
+            project,
+            &[
+                "rev-parse",
+                "--show-prefix",
+                "--git-path",
+                "config.worktree",
+            ],
+            cancelled,
+        )?;
+        let paths = String::from_utf8(paths)
+            .map_err(|_| Failure::Failed("The repository path is not UTF-8.".into()))?;
+        let mut lines = paths.lines();
+        let prefix = lines.next().unwrap_or_default().to_owned();
+        let worktree_file = project.join(lines.next().unwrap_or("config.worktree"));
+        // Repository-level config only: `--local` and `--file` do not follow
+        // includes, so an include shows up as a key instead of being read.
+        let local = self.output(
+            project,
+            &["config", "--local", "--name-only", "--list", "-z"],
+            cancelled,
+        )?;
+        let worktree_config = local
+            .split(|byte| *byte == 0)
+            .any(|name| name.eq_ignore_ascii_case(b"extensions.worktreeconfig"));
+        // `config --worktree` fails when the file does not exist yet.
+        let worktree = match worktree_file.to_str() {
+            Some(file) if worktree_config && worktree_file.is_file() => self.output(
+                project,
+                &["config", "--file", file, "--name-only", "--list", "-z"],
+                cancelled,
+            )?,
+            _ => Vec::new(),
+        };
+        if let Some(key) = executing_key(&local).or_else(|| executing_key(&worktree)) {
+            return Err(Failure::Refused(key));
+        }
         let output = self.output(
             project,
             &[
@@ -223,6 +283,8 @@ impl Git {
                 "-z",
                 "--branch",
                 "--untracked-files=all",
+                // A submodule's own config could run a filter.
+                "--ignore-submodules=all",
                 "--",
                 ".",
             ],
@@ -373,6 +435,7 @@ pub(crate) struct Tracker {
     job: Option<Job>,
     wanted: bool,
     noted: bool,
+    refusal_noted: bool,
     project: Option<PathBuf>,
     dirty: bool,
     settings_open: bool,
@@ -386,6 +449,7 @@ impl Default for Tracker {
             job: None,
             wanted: false,
             noted: false,
+            refusal_noted: false,
             project: None,
             dirty: false,
             settings_open: false,
@@ -431,6 +495,7 @@ impl Tracker {
         *self = Self {
             git: self.git.take(),
             noted: self.noted,
+            refusal_noted: self.refusal_noted,
             ..Self::default()
         };
         had
@@ -454,14 +519,22 @@ impl Tracker {
                     if had {
                         update = Some(Update::Status);
                     }
-                    if let Failure::Failed(error) = failure {
-                        if !std::mem::replace(&mut self.noted, true) {
+                    match failure {
+                        Failure::Failed(error) if !std::mem::replace(&mut self.noted, true) => {
                             update = Some(Update::Note(
                                 Text::VersionControlFailed
                                     .plain()
                                     .replace("{error}", &error),
                             ));
                         }
+                        Failure::Refused(key)
+                            if !std::mem::replace(&mut self.refusal_noted, true) =>
+                        {
+                            update = Some(Update::Note(
+                                Text::VersionControlRefused.plain().replace("{key}", &key),
+                            ));
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -684,35 +757,243 @@ pub(crate) mod tests {
         );
     }
 
+    /// A harmless program that records that it ran, then copies stdin to
+    /// stdout (so it also works as a clean filter).
+    #[cfg(unix)]
+    fn marker_program(root: &Path, name: &str) -> (PathBuf, String) {
+        use std::os::unix::fs::PermissionsExt;
+        let marker = root.join(format!("{name}-ran"));
+        let program = root.join(format!("{name}.sh"));
+        std::fs::write(
+            &program,
+            format!("#!/bin/sh\necho ran > '{}'\ncat\n", marker.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (marker, program.to_str().unwrap().to_owned())
+    }
+
+    /// Shows the fixture is live: plain `git status` runs the marker. Then
+    /// removes the marker for the editor's read.
+    #[cfg(unix)]
+    fn assert_plain_status_runs(git: &Git, repo: &Path, marker: &Path) {
+        assert!(setup(git, repo, &["status", "--porcelain"]));
+        assert!(marker.exists(), "the fixture's program did not run");
+        std::fs::remove_file(marker).unwrap();
+    }
+
+    #[test]
+    fn executing_keys_are_found_in_repository_config_names() {
+        let names = |text: &str| executing_key(text.replace('|', "\0").as_bytes());
+        assert_eq!(
+            names("core.bare|user.name|remote.origin.url|branch.main.remote|"),
+            None
+        );
+        assert_eq!(names("filter.lfs.smudge|filter.lfs.required|"), None);
+        assert_eq!(
+            names("user.name|filter.Mark.Clean|"),
+            Some("filter.Mark.Clean".into())
+        );
+        assert_eq!(
+            names("filter.lfs.process|"),
+            Some("filter.lfs.process".into())
+        );
+        assert_eq!(names("core.fsmonitor|"), Some("core.fsmonitor".into()));
+        assert_eq!(
+            names("core.virtualfilesystem|"),
+            Some("core.virtualfilesystem".into())
+        );
+        assert_eq!(names("include.path|"), Some("include.path".into()));
+        assert_eq!(
+            names("includeif.gitdir:~/work/.path|"),
+            Some("includeif.gitdir:~/work/.path".into())
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_repository_fsmonitor_program_never_runs() {
-        use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
         let Some(git) = isolated_git(root.path()) else {
             return;
         };
         let project = repository(root.path(), &git);
         let repo = root.path().join("repo");
-        let marker = root.path().join("fsmonitor-ran");
-        let program = root.path().join("fsmonitor.sh");
-        std::fs::write(
-            &program,
-            format!("#!/bin/sh\necho ran > '{}'\nexit 1\n", marker.display()),
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let program = program.to_str().unwrap();
-        assert!(setup(&git, &repo, &["config", "core.fsmonitor", program]));
+        let (marker, program) = marker_program(root.path(), "fsmonitor");
+        assert!(setup(&git, &repo, &["config", "core.fsmonitor", &program]));
         std::fs::write(project.join("Assets/kept.lua"), "return { 2 }\n").unwrap();
-        // The marker program is live: plain `git status` runs it.
-        assert!(setup(&git, &repo, &["status", "--porcelain"]));
-        assert!(marker.exists(), "the fixture's fsmonitor did not run");
-        std::fs::remove_file(&marker).unwrap();
+        assert_plain_status_runs(&git, &repo, &marker);
+
+        assert_eq!(
+            git.status(&project, &AtomicBool::new(false)),
+            Err(Failure::Refused("core.fsmonitor".into()))
+        );
+        assert!(!marker.exists(), "the repository's fsmonitor ran");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_user_fsmonitor_is_switched_off_for_the_read() {
+        let root = tempfile::tempdir().unwrap();
+        let Some(mut git) = isolated_git(root.path()) else {
+            return;
+        };
+        let project = repository(root.path(), &git);
+        let repo = root.path().join("repo");
+        let (marker, program) = marker_program(root.path(), "fsmonitor");
+        let global = root.path().join("global.gitconfig");
+        std::fs::write(&global, format!("[core]\n\tfsmonitor = {program}\n")).unwrap();
+        for (key, value) in &mut git.env {
+            if key == "GIT_CONFIG_GLOBAL" {
+                *value = global.clone().into();
+            }
+        }
+        std::fs::write(project.join("Assets/kept.lua"), "return { 2 }\n").unwrap();
+        assert_plain_status_runs(&git, &repo, &marker);
 
         let status = git.status(&project, &AtomicBool::new(false)).unwrap();
         assert_eq!(status.file("Assets/kept.lua"), Some(FileStatus::Modified));
-        assert!(!marker.exists(), "the repository's fsmonitor ran");
+        assert!(!marker.exists(), "-c core.fsmonitor=false did not hold");
+    }
+
+    /// Rewrites a committed file at the same size, so status must hash it
+    /// through the clean filter instead of trusting a size change.
+    #[cfg(unix)]
+    fn touch_kept_script(project: &Path) {
+        let path = project.join("Assets/kept.lua");
+        let before = std::fs::read(&path).unwrap().len() as u64;
+        std::fs::write(&path, "return ()\n").unwrap();
+        assert_eq!(before, std::fs::metadata(&path).unwrap().len());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_repository_clean_filter_turns_status_off() {
+        let root = tempfile::tempdir().unwrap();
+        let Some(git) = isolated_git(root.path()) else {
+            return;
+        };
+        let project = repository(root.path(), &git);
+        let repo = root.path().join("repo");
+        let (marker, program) = marker_program(root.path(), "clean");
+        std::fs::write(repo.join(".gitattributes"), "*.lua filter=mark\n").unwrap();
+        assert!(setup(
+            &git,
+            &repo,
+            &["config", "filter.mark.clean", &program]
+        ));
+        touch_kept_script(&project);
+        assert_plain_status_runs(&git, &repo, &marker);
+
+        let refused = Err(Failure::Refused("filter.mark.clean".into()));
+        assert_eq!(git.status(&project, &AtomicBool::new(false)), refused);
+        assert!(!marker.exists(), "the repository's clean filter ran");
+
+        // The editor shows nothing and says why, once.
+        let ctx = egui::Context::default();
+        let mut tracker = Tracker {
+            git: Some(git),
+            ..Tracker::default()
+        };
+        tracker.observe(&project, false, false);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let note = loop {
+            assert!(Instant::now() < deadline, "no note");
+            if let Some(Update::Note(note)) = tracker.poll(&ctx) {
+                break note;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert!(note.contains("filter.mark.clean"), "{note}");
+        assert!(tracker.status().is_none());
+        tracker.request();
+        tracker.poll(&ctx);
+        while tracker.in_flight() {
+            assert!(Instant::now() < deadline, "second read");
+            std::thread::sleep(Duration::from_millis(10));
+            assert!(tracker.poll(&ctx).is_none(), "the note repeated");
+        }
+        assert!(tracker.status().is_none());
+        assert!(!marker.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_included_filter_turns_status_off() {
+        let root = tempfile::tempdir().unwrap();
+        let Some(git) = isolated_git(root.path()) else {
+            return;
+        };
+        let project = repository(root.path(), &git);
+        let repo = root.path().join("repo");
+        let (marker, program) = marker_program(root.path(), "clean");
+        std::fs::write(repo.join(".gitattributes"), "*.lua filter=mark\n").unwrap();
+        std::fs::write(
+            repo.join(".git/extra.cfg"),
+            format!("[filter \"mark\"]\n\tclean = {program}\n"),
+        )
+        .unwrap();
+        assert!(setup(&git, &repo, &["config", "include.path", "extra.cfg"]));
+        touch_kept_script(&project);
+        assert_plain_status_runs(&git, &repo, &marker);
+
+        assert_eq!(
+            git.status(&project, &AtomicBool::new(false)),
+            Err(Failure::Refused("include.path".into()))
+        );
+        assert!(!marker.exists(), "the included clean filter ran");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_worktree_config_fsmonitor_turns_status_off() {
+        let root = tempfile::tempdir().unwrap();
+        let Some(git) = isolated_git(root.path()) else {
+            return;
+        };
+        let project = repository(root.path(), &git);
+        let repo = root.path().join("repo");
+        let (marker, program) = marker_program(root.path(), "fsmonitor");
+        assert!(setup(
+            &git,
+            &repo,
+            &["config", "extensions.worktreeConfig", "true"]
+        ));
+        assert!(git.status(&project, &AtomicBool::new(false)).is_ok());
+        assert!(setup(
+            &git,
+            &repo,
+            &["config", "--worktree", "core.fsmonitor", &program]
+        ));
+        assert_eq!(
+            git.status(&project, &AtomicBool::new(false)),
+            Err(Failure::Refused("core.fsmonitor".into()))
+        );
+        assert!(!marker.exists(), "the worktree fsmonitor ran");
+    }
+
+    #[test]
+    fn ordinary_repository_config_still_gets_status() {
+        let root = tempfile::tempdir().unwrap();
+        let Some(git) = isolated_git(root.path()) else {
+            return;
+        };
+        let project = repository(root.path(), &git);
+        let repo = root.path().join("repo");
+        for (key, value) in [
+            ("user.name", "Rot Creator"),
+            ("remote.origin.url", "https://example.invalid/game.git"),
+            ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
+            ("branch.main.remote", "origin"),
+            ("branch.main.merge", "refs/heads/main"),
+            ("core.autocrlf", "input"),
+        ] {
+            assert!(setup(&git, &repo, &["config", key, value]));
+        }
+        std::fs::write(project.join("Assets/kept.lua"), "return { 3 }\n").unwrap();
+        let status = git.status(&project, &AtomicBool::new(false)).unwrap();
+        assert_eq!(status.branch, "main");
+        assert_eq!(status.file("Assets/kept.lua"), Some(FileStatus::Modified));
     }
 
     #[test]
