@@ -144,6 +144,21 @@ shares its ordinary Undo. Reopen each scene to check shared changes, or
 run saved Play Checks for both through **Window → Run All Play Checks**.
 [Play Checks](play-and-build.md#run-every-play-check)
 
+## Diagnose a saved Play Check
+
+Save the scene and let Assets finish importing. Ask your approved app to
+run the named check and report the completed tick plus the expected and
+actual values for any failed assertion. It can call `play_check_start`
+with the current scene and asset guards, then use `play_check_inspect`
+with the returned operation ID and details enabled.
+
+After reviewing and applying a repair, open **Window → Play Checks… →
+Edit Check**. If the saved check is out of date, choose **Reopen Check**,
+**Capture Saved Scene** and **Save Check**. This records the repaired
+scene or source identity. Keep the input frames and assertions when the
+same behavior is still required. Run the saved check again in the editor
+or ask the app to rerun it. [Rot Yard example](../../examples/rot-yard/README.md)
+
 ## Make a first mechanic
 
 Ask the app to make the Basic 3D cube turn while you hold a button. With
