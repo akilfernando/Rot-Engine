@@ -79,7 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AI-BUILD-REQUEST](briefs/P5B-AI-BUILD-REQUEST.md) | Let an approved app request a creator-controlled standalone build | open |
+| [P5B-AI-BUILD-REQUEST](briefs/P5B-AI-BUILD-REQUEST.md) | Let an approved app request a creator-controlled standalone build | in progress — Sol, 2026-12-04 |
 
 ### Authoring guidance rollout
 
