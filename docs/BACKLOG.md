@@ -71,6 +71,14 @@ All former Codex lanes are open to Claude.
 | Package | Outcome | Status |
 | --- | --- | --- |
 
+### AI authoring
+
+Sol leads this lane through the [AI authoring rollout](PARITY-PLAN.md#ai-authoring-rollout).
+
+| Package | Outcome | Status |
+| --- | --- | --- |
+| [P5B-AI-GAME-CAPTURE](briefs/P5B-AI-GAME-CAPTURE.md) | Inspect a Game frame through MCP while Scene stays active | in progress — Sol, 2026-12-04 |
+
 ### Authoring guidance rollout
 
 Phase 5B. The creator assigned rollout leadership to a separate Sol session.
