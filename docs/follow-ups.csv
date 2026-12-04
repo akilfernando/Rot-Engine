@@ -287,3 +287,7 @@ Extensibility,flaw,"If a prefab refresh cleared history during an editor-script 
 Editor shell,flaw,"A new object lands at the Scene view's focus: a Point Light in a fresh scene sits at the origin, not 2 up, and one made while fitted on an object lands inside it",P5B-128,small,open
 Editor shell,left out,"Assets or prefabs dropped into the view, paste and MCP creation still place at the origin or their own point, not the view focus",P5B-128,small,open
 Post-processing,not verified,"Auto exposure's settle rule counts repaint requests in a logic test, not a live view; its per-frame content hash is unmeasured; a change the hash misses would not restart adaptation",P5B-128,small,open
+Documentation,not verified,"Open Help and Help → Documentation were never clicked in a real window, and GitHub's rendering of the generated component anchors is only simulated in tests",P5B-131,user,open
+Documentation,flaw,"Ten links to headings that do not exist were found across docs by P5B-131's anchor check, in files it did not touch; the gate checks files, not anchors",P5B-131,small,open
+Documentation,left out,"No guide page for localization or for input actions; the new pages' sculpt drag, audio Preview and Inspector text steps were not driven",P5B-131,small,open
+Inspector,flaw,Animator and Skin cannot be added from Add Component; the Timeline's Speed and the Decal's size labels reuse other components' strings,P5B-131,small,open

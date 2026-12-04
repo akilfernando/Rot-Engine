@@ -535,11 +535,11 @@ AI workflow,Let an AI start a build,,,common,none,No MCP build tool
 AI workflow,Chat with an assistant inside the editor,Unity AI Assistant,,common,partial,"Window → Agent hosts Codex and Claude Code (pilot, P5B-AGENT-PANEL); no source diffs yet"
 AI workflow,"Generate textures, sprites or sounds with AI",Unity AI Generators,,advanced,none,
 Documentation,Follow a getting-started guide to a first project,Unity Learn,Quick Start guides,common,done,docs/guide/getting-started.md
-Documentation,Read a manual page for each editor workflow,Unity Manual,Unreal Engine documentation,common,partial,"13 guide pages; none for UI, audio, particles, terrain, 2D or timeline"
+Documentation,Read a manual page for each editor workflow,Unity Manual,Unreal Engine documentation,common,partial,23 guide pages; none for localization or input actions (P5B-131)
 Documentation,Look up every scripting function,Scripting API reference,Blueprint and C++ API reference,common,done,docs/LUA-API.md
-Documentation,Look up each component's settings,Manual component reference,,common,partial,No creator component reference; topic:components serves AI apps only
+Documentation,Look up each component's settings,Manual component reference,,common,done,"docs/guide/components.md, generated from the catalog and checked by a test (P5B-131)"
 Documentation,Open the docs from the editor's Help menu,Help > Unity Manual,Help > Documentation,common,done,Help → Documentation opens the guide on GitHub (component_commands.rs)
-Documentation,Open a component's help page from its Inspector header,Open Reference help button,,common,none,
+Documentation,Open a component's help page from its Inspector header,Open Reference help button,,common,done,Open Help in each component header's menu (P5B-131)
 Documentation,Hover a control to see what it does,Tooltips,Tooltips,common,partial,Many editor controls have tooltips; coverage not audited
 Documentation,Open and run sample projects,Package Manager samples,Content Examples,common,done,43 samples in examples/content plus rot-platformer and rot-yard
 Documentation,Search the documentation,Manual search,Documentation search,common,partial,Only GitHub repository search over Markdown; no docs site

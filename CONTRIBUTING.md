@@ -1,6 +1,6 @@
 # Contributing to Rot Engine
 
-Rot Engine is an early Rust/Vulkan engine project. Issues, reproducible bug reports, documentation fixes and focused code contributions are welcome at [akilfernando/Ruster](https://github.com/akilfernando/Ruster).
+Rot Engine is an early Rust/Vulkan engine project. Issues, reproducible bug reports, documentation fixes and focused code contributions are welcome at [akilfernando/Rot-Engine](https://github.com/akilfernando/Rot-Engine).
 
 Before starting a large change, discuss it in an issue and read the [parity plan](docs/PARITY-PLAN.md), the [backlog](docs/BACKLOG.md), [current status](docs/STATUS.md) and relevant [architecture decisions](docs/decisions/README.md). Keep proposals distinct from accepted decisions. Do not expand several later milestones at once.
 
