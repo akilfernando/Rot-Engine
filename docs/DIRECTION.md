@@ -107,7 +107,51 @@ to playable feedback, and the wait for a requested build. Compare like
 workloads against the [existing performance budgets](PARITY-PLAN.md#5-performance-budgets).
 Independently start, edit, play and build by hand with AI disconnected.
 The trials establish how much setup and boilerplate Rot actually removes.
-[MCP development priorities](PARITY-PLAN.md#agent-access-through-mcp)
+[MCP development priorities](#agent-access-through-mcp)
+
+### Choosing work from creator friction
+
+Moved from the parity plan on 2026-12-04, when the user kept that plan to
+parity with Unity and Unreal.
+
+For each breadth-first pass, look for where creators get stuck making a
+first playable, finding the game's look and feel, adding content, or
+shipping it. Within the current phase and among equally ready gaps, favor
+the one that lets someone take the next step in the same project. For
+example, if newcomers can open Basic 3D but cannot get a first interaction
+working, address that obstacle. If creators have a good level but must
+rebuild its pickups for every course, prioritize reuse. Use the manual and
+assisted routes to locate the friction and the scorecard and budgets to
+bound the work. A reproducible gameplay check is one way to earn trust
+when reliability is the obstacle.
+[Product positioning](#product-positioning)
+
+### Agent access through MCP
+
+Plan for a client that has Rot's MCP connection and no terminal or local
+filesystem of its own. As each area comes up in the breadth-first queue,
+follow a creator task through discovery, inspection, authoring, Play and
+readback wherever they apply. This includes project and level setup,
+code and reusable assets, input, physics and animation, terrain and
+rendering, UI and audio, debugging, profiling and delivery. Reuse the
+same editor services and native project formats. A shell shortcut can
+help a coding agent today, but leaves a gap for a chat-only client.
+For rapid iteration, return the IDs and revisions a follow-up needs, page
+large reads, and group related scene edits into the same Undo step a
+creator would expect by hand. Measure round trips and time spent waiting
+on the editor before expanding the API.
+
+| Route | Starting point on 2026-12-04 | Proposed next work |
+| --- | --- | --- |
+| Connect and start | The native stdio adapter discovers an open editor. In discovery mode, `project_connect` can launch an existing project or scene. | Trial the actual ChatGPT connection from a fresh session, including project selection, approval and reconnect. Track new-project creation separately. Native client success covers the native route. A browser view of the editor is a separate, deferred pilot. [Connection guide](../crates/rot-mcp/README.md#connecting) · [Pairing decision](decisions/2026-11-15-browser-project-pairing.md) |
+| Author the foundation | The catalog describes components and Lua. An agent can edit hierarchies, materials and prefabs, attach an accepted Script, and create, inspect or replace a Visual Script (`visual_script_create`, Linux, landed in `P5B-MCP-BEHAVIOR`: a headless Claude Code client made a cube turn on a held button in new Basic 3D with MCP alone). | Address creating and editing Lua modules, preserving references through refactoring, and authoring another level from the same project. [Script tools](../crates/rot-mcp/src/visual_script_tools.rs) |
+| Iterate in Play | MCP can reset, play, pause, step with named input, inspect committed state, use the Lua debugger and request a Game capture. | Exercise a tuning edit and a recoverable script error. Expose any missing diagnostic or profiling measurement through the shared service. Time the warm loop and count handoffs. [Runtime tools](../crates/rot-mcp/src/runtime_tools.rs) |
+| Hand over a build | The editor and CLI start builds. MCP can edit Player settings and inspect build status and destination. | Give approved clients a project-scoped way to start the ordinary build and follow progress, errors and output. Exercise a relocated build after a gameplay change. [Build tools](../crates/rot-mcp/src/export_tools.rs) · [CLI builder](../crates/rot-editor/src/cli_build.rs) |
+
+Use the [fantasy-game exercise](#from-a-creative-brief-to-a-playable-foundation)
+to find the next missing operation. The agent should be able to resume
+after a human edit from current project state, and the creator can take
+over at any point in the conventional editor.
 
 ### Work with an agent inside the editor
 

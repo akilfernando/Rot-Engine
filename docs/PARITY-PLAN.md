@@ -24,44 +24,13 @@ and textures as core scope with LOD and ray tracing later
 
 The user's December 2 [rendering direction](RENDERING.md) gives the renderer its product criteria. Unity and Unreal are workflow and capability references. A Rot game keeps its creator's visual identity. Near-term work protects authored looks across quality settings and establishes an SDR display reference. Comparative display-transform research and HDR qualification proceed alongside the breadth-first queue.
 
-For each breadth-first pass, look for where creators get stuck making a
-first playable, finding the game's look and feel, adding content, or
-shipping it. Within the current phase and among equally ready gaps, favor
-the one that lets someone take the next step in the same project. For
-example, if newcomers can open Basic 3D but cannot get a first interaction
-working, address that obstacle. If creators have a good level but must
-rebuild its pickups for every course, prioritize reuse. Use the manual and
-assisted routes to locate the friction and the scorecard and budgets to
-bound the work. A reproducible gameplay check is one way to earn trust
-when reliability is the obstacle.
-[Product positioning](DIRECTION.md#product-positioning)
-
-### Agent access through MCP
-
-Plan for a client that has Rot's MCP connection and no terminal or local
-filesystem of its own. As each area comes up in the breadth-first queue,
-follow a creator task through discovery, inspection, authoring, Play and
-readback wherever they apply. This includes project and level setup,
-code and reusable assets, input, physics and animation, terrain and
-rendering, UI and audio, debugging, profiling and delivery. Reuse the
-same editor services and native project formats. A shell shortcut can
-help a coding agent today, but leaves a gap for a chat-only client.
-For rapid iteration, return the IDs and revisions a follow-up needs, page
-large reads, and group related scene edits into the same Undo step a
-creator would expect by hand. Measure round trips and time spent waiting
-on the editor before expanding the API.
-
-| Route | Starting point on 2026-12-04 | Proposed next work |
-| --- | --- | --- |
-| Connect and start | The native stdio adapter discovers an open editor. In discovery mode, `project_connect` can launch an existing project or scene. | Trial the actual ChatGPT connection from a fresh session, including project selection, approval and reconnect. Track new-project creation separately. Native client success covers the native route. A browser view of the editor is a separate, deferred pilot. [Connection guide](../crates/rot-mcp/README.md#connecting) · [Pairing decision](decisions/2026-11-15-browser-project-pairing.md) |
-| Author the foundation | The catalog describes components and Lua. An agent can edit hierarchies, materials and prefabs, attach an accepted Script, and create, inspect or replace a Visual Script (`visual_script_create`, Linux, landed in `P5B-MCP-BEHAVIOR`: a headless Claude Code client made a cube turn on a held button in new Basic 3D with MCP alone). | Address creating and editing Lua modules, preserving references through refactoring, and authoring another level from the same project. [Script tools](../crates/rot-mcp/src/visual_script_tools.rs) |
-| Iterate in Play | MCP can reset, play, pause, step with named input, inspect committed state, use the Lua debugger and request a Game capture. | Exercise a tuning edit and a recoverable script error. Expose any missing diagnostic or profiling measurement through the shared service. Time the warm loop and count handoffs. [Runtime tools](../crates/rot-mcp/src/runtime_tools.rs) |
-| Hand over a build | The editor and CLI start builds. MCP can edit Player settings and inspect build status and destination. | Give approved clients a project-scoped way to start the ordinary build and follow progress, errors and output. Exercise a relocated build after a gameplay change. [Build tools](../crates/rot-mcp/src/export_tools.rs) · [CLI builder](../crates/rot-editor/src/cli_build.rs) |
-
-Use the [fantasy-game exercise](DIRECTION.md#from-a-creative-brief-to-a-playable-foundation)
-to find the next missing operation. The agent should be able to resume
-after a human edit from current project state, and the creator can take
-over at any point in the conventional editor.
+**Scope (user, 2026-12-04).** "For parity, it will always be gaining parity
+with Unity and Unreal." Other considerations for Rot as a whole, such as
+where creators get stuck and how agents reach the editor through MCP, are
+led by the Sol session and live in
+[DIRECTION](DIRECTION.md#choosing-work-from-creator-friction). This plan
+holds only what steers parity; per-job detail is in [parity.csv](parity.csv)
+and leftovers are in [follow-ups.csv](follow-ups.csv).
 
 ## 1. What parity means
 
@@ -206,158 +175,23 @@ scenes.
 
 ## 4. Architecture decisions
 
-These remove the structural reasons the prototype could not reach parity.
-Each is the default unless the user objects. There are no external users
-yet, and on 2026-11-17 the user chose a rename with no backward
-compatibility, so these favor a clean result over compatibility with old
-files. [ARCHITECTURE](ARCHITECTURE.md) maps them onto the code.
-
-**A1. Objects with components.** A scene is a tree of objects. Every object
-has an id, a name, an enabled flag, a parent, a local transform and a list
-of components. Use a closed Rust enum of component types with serde tags,
-not a general ECS; the runtime keeps its own flat arrays for speed.
-
-**A2. One evolving text format.** Scene, prefab and material files are
-readable, diff-friendly text with stable ordering. One format with a version
-number that the editor upgrades in place on open. Features add optional
-fields; they do not add versions. Undo history is never written into scene
-files.
-
-**A3. Files-first projects.** A project is a folder. Its `Assets/` folder is
-the source of truth. Each asset gets a stable id and import settings in a
-small sidecar file. Imported data goes to a rebuildable cache. The editor
-watches the folder and reimports on change.
-
-**A4. One command layer.** Every editor action is a registered command with
-an id, a label, a default shortcut, an enabled test and an Undo label. Menus,
-context menus, toolbar buttons, the command palette, the Shortcuts editor
-and MCP tools all call the same commands. A registered command with no
-handler is a defect.
-
-**A5. UI kit, docking crate, string table.** Panels are built only from the
-[standard components](UX-STANDARDS.md#5-components) with design tokens.
-Docking uses `egui_tiles`. All text comes from one string table with Plain
-and Rot wording.
-
-**A6. The editor carries its player.** Build writes a runnable folder from a
-player binary shipped with the editor. Build and Run is one command.
-
-**A7. Renderer.** wgpu with the Vulkan backend. Clustered forward shading
-with a standard PBR material; instancing and culling are the default path.
-Add techniques when a reference scene needs them and a measurement supports
-them.
-
-**A8. Scripting.** Lua script components with one API that grows. Scripts
-are files, edited in the creator's own code editor, reloaded on save.
-
-**A9. Physics.** Rapier.
-
-**A10. AI connection.** The editor always listens on a local per-user
-endpoint while a project is open. The MCP adapter finds the running editor
-with no configuration. The user connects an AI app once and is never
-prompted again; trust is a per-app token that survives rebuilds. AI edits
-interleave with human edits on one Undo history. Tools are few and general.
-The AI is limited to the open project's folder.
-
-**A11. Platform seams.** Code that touches sockets, processes, file dialogs,
-file watching, OS directories or audio devices goes behind a small per-OS
-module.
-
-**A12. Limits.** No fixed caps on objects, assets, lights, scripts or file
-sizes beyond generous safety limits on untrusted input. Scale is governed by
-the performance budgets. Unsupported content imports with a warning.
-
-**A13. Game UI is objects and components** (agent, 2026-11-27). Canvas, Rect,
-Text, Image and Button components on objects in the Hierarchy, as in Unity.
-The separate HUD dialog is legacy.
-
-**A14. Scripts are modules that declare their properties** (agent,
-2026-11-27). Scripts share code with `require`. A script lists its
-properties and the Inspector shows them. The older `update()` script model
-with numbered host versions gets no new features.
-
-**A15. Sound is components and buses** (agent, 2026-11-27). Audio Source and
-Audio Listener components, mixer buses, one output path for every platform.
-
-**A16. Reference projects are tests** (agent, 2026-11-27). Each playable
-project in `examples/` has a headless Play test in the gate that checks its
-behaviour at a known tick. Render-only samples rely on the GPU route or a
-manual look, and import fixtures on their importer tests.
-[Reference projects](REFERENCE-PROJECTS.md) names each project's route and
-the stated exceptions. The sample of the active phase gains something from
-every package of that phase.
+Decisions A1 to A16 remove the structural reasons the prototype could not
+reach parity. They are in [ARCHITECTURE](ARCHITECTURE.md#7-decisions). Each
+is the default unless the user objects.
 
 ## 5. Performance budgets
 
-Performance is a requirement, not a later pass. These are targets on the
-development machine (laptop RTX 4060, release builds), set by an agent. The
-Measured column holds the latest number and where it came from; older
-measurements are in `git log`. Do not present them as comparisons with other
-engines.
-
-| What | Budget | Measured |
-| --- | --- | --- |
-| Editor idle, nothing changing | No frames, under 1% of a core | Hub 0 frames. Open scene 3 frames per 10 s, 0.2% (`P-01`) |
-| Cold start to the project hub | 1.5 s | 306 ms median (`P-01`) |
-| Open a small project | 2 s | 319 ms median (`P-01`) |
-| Gizmo drag or field scrub | Visible on the next frame | Checked in app-scoped tests. Physical latency not measured |
-| Enter Play, small scene | 300 ms | Canopy Level 1, five private focused release runs: 48.5–66.5 ms from the Play request to a Wayland buffer (P4-EXIT review) |
-| AI edit of one object, round trip | 30 ms at p95 | 3.8 ms p50, 6.6 ms p95 (`P-01`) |
-| AI screenshot | 250 ms | 58 ms median (`P-01`) |
-| MCP tool list | 15 KB | 14,982 bytes for a compact native JSON-RPC tools/list response with 34 tools (P4-EXIT review) |
-| Editor memory, empty project | 300 MB | [Memory baseline](#memory-figures) (`R-MEM`): peak RSS, median (range) of five trials. Hub: cold 302.2 MiB (300.4–303.1), **over**; warm 259.1 (258.1–259.4). Basic 3D project open: cold 319.7 (317.5–320.2), **over**; warm 279.1 (278.8–279.2). PSS at the end, cold/warm: hub 220.6/180.4, Basic 3D 233.8/196.1. The older `P-01` and `P5B-08` figures used unrecorded or mixed metrics |
-| Editor UI frame, 5,000 objects, without 3D | 4 ms at p95 | 0.49 to 1.35 ms with docked panels. Active scrubbing across 5,000 objects measured 1.462–1.484 ms p95 (`U-04`, 2026-11-29) |
-| Scene view, 5,000 objects, 1 M triangles, 1080p | 60 fps | 190 to 218 fps on the desktop (`C-EXIT`); offscreen 1.45 ms p50, 1.90 ms p95 (`L-3B-EXIT`) |
-| Lit interior, gallery scene, 1080p, 4× MSAA | 60 fps | 3.32 ms p50, 3.87 ms p95 offscreen (2026-11-27) |
-| Scene view, 50,000 instanced objects | 60 fps; 16.67 ms whole-frame work at p95 | [Native editor benchmark](decisions/2026-11-30-native-editor-benchmark.md), three 30 s runs each (`P5A-23`, 2026-11-30). Stock scene, 600,000 triangles: 90.4–99.0 fps presented, whole-frame work p95 15.07 ms (15.57 ms counting unpaired frames as slow), within target. Mixed scene, 3.7 M base triangles with LODs and an imported mesh: 60.3–64.9 fps, p95 20.37 ms (20.76 ms), **over** target. `rot-render --write-scene PATH --objects 50000` writes the stock scene; the mixed fixture and the frame observer are not in the repository. The mixed tail is not yet attributed |
-| Changed asset file to visible | 1 s | 507 ms, one fixture |
-| Import a 50 MB model | 3 s, editor responsive | 251 to 314 ms (`C-EXIT`) |
-| Build a small project | 10 s | Folder 1.3 ms, archive 232 ms (`C-09`) |
-| Built game, empty scene | Starts in 1 s, under 150 MB | First frame 156 ms warm, 365 ms cold (`C-EXIT`). [Memory baseline](#memory-figures) (`R-MEM`): peak RSS cold 163.8 MiB (162.6–164.5), **over**; warm 125.9 (125.5–126.2). PSS 106.5 cold, 80.7 warm |
-| Built game, Basic 3D template | No budget; baseline for clip and mesh work | [Memory baseline](#memory-figures) (`R-MEM`): peak RSS cold 314.7 MiB (313.9–314.9), warm 271.1 (271.0–310.7; one warm trial at 310.7). PSS 188.7 cold, 158.8 warm |
-| Built game, 16 animation clips, 38.0 MiB encoded, 68.5 MiB decoded heap | No budget; per-file limit only | `R-CLIPS`, [memory method](#memory-figures), cold peak RSS median (range) of five trials, before → after decoding once and sharing unchanged clips. Startup 230.6 (227.1–231.5) → 228.6 (227.2–229.0). Switch to a scene with the same clips 333.7 (331.9–334.9) → 231.7 (231.0–232.5). Switch to 16 different clips 334.2 (332.6–334.9) → 294.2 (293.6–296.4). PSS medians 172.4 → 171.3, 277.5 → 175.7, 276.3 → 237.4. Synthetic package, 2026-12-03, machine busy |
-| Built Canopy, Level 1 at 1920×1080 | 60 fps | Focused private Wayland on RTX 4060, three release runs: Stats CPU p50/p95 medians 2.822/3.202 ms, 301 frames per run. These are CPU work times. Title first buffer at authored size: 778.6 ms fresh profile and 166.0–166.6 ms warm (P4-EXIT review) |
-| 10,000 script updates per frame | 2 ms | Five CPU-pinned release runs, shipping limits. Independent median p50/p95: logic 1.596/1.654 ms, transform writes 1.760/1.870 ms (P4-EXIT) |
-| 1,000 active rigid bodies | 4 ms per step | Full step 0.646 ms p50, 1.555 ms p95 in the same five runs (P4-EXIT) |
-| 100,000 mesh triangles with 1,000 resting and sliding boxes | 4 ms per steady step | Full step 2.456–2.575 ms p50, 3.703–3.842 ms p95 on the integrated editor and player, five pinned runs. Settling p95 reached 4.203 ms (`P4-11`) |
-| 100,000 live particles | 2 ms CPU, 1 ms GPU | Release p50/p95 CPU step and extraction 1.125/1.346 ms. Offscreen Vulkan GPU scene pass 0.160/0.160 ms across three runs, 1080p at 1× MSAA on RTX 4060 Laptop GPU, one system with two-pixel billboards (`P4-10b`) |
-| 1,000 colliding particles | 0.5 ms CPU | Whole tick with 1,000 particles bouncing on a floor, one ray each: median 0.111 to 0.147 ms, p95 0.183 to 0.230 ms over two runs, against 0.013 to 0.019 ms without collision (release, 2026-12-02) |
-| 100 timelines | 0.2 ms CPU | Whole tick with 100 looping timelines of 4 tracks moving 400 objects: median 0.030 ms, p99 0.034 ms (release, 2026-12-01) |
-| One chase camera among 1,000 static colliders | Measure rig cost | Five paired Linux release trials on one core, 10,000 ticks each. Median tick p95 was 0.196 µs with an ordinary camera and 1.607 µs with the chase rig. The rig performed one sweep per tick, the ordinary camera zero. |
-| 100 Nav Agents | 0.5 ms CPU median | Release, 2026-12-03. On the 40-box floor, whole tick median 0.438 ms and p99 0.687 ms; first bake/path 28.97 ms (base median 0.432 ms, p99 0.709 ms, first 29.85 ms). On two banks with 64 links, median 0.365 ms, p99 4.033 ms, first 10.52 ms and 500 completed crossings per run. Each figure is the median of three runs. |
-| 500 game UI elements | 0.5 ms CPU | 0.156 ms p95 with tessellation for 250 labels and 250 images. For a separate grid of 500 buttons, input, layout and paint during keyboard navigation took 0.135 ms p95 before tessellation (release, 1920×1080, 2026-11-29) |
+Performance is a requirement, not a later pass. The budgets and the latest
+measurement of each are rows in [budgets.csv](budgets.csv): targets on the
+development machine (laptop RTX 4060, release builds), set by an agent.
+Older measurements are in `git log`. Do not present them as comparisons with
+other engines. Of 29 rows: 22 within, 3 mixed, 3 no budget, 1 not measured. Over or mixed:
+Editor memory, empty project; Scene view, 50,000 instanced objects; Built game, empty scene.
 
 ### Memory figures
 
-Memory rows use cold peak process RSS as the primary figure, with Linux PSS
-alongside (decided 2026-12-03). Reproduce with
-`python3 scripts/measure_memory.py --trials 5` after
-`cargo build --release --locked -p rot-editor -p rot-player --features rot-editor/inspection`.
-The script's docstring has the full definition.
-
-- **Units.** MiB (2^20 bytes). The budgets say MB; 300 MB is 286.1 MiB and
-  150 MB is 143.1 MiB. Every exceedance marked above holds under either
-  reading, and every figure not marked is under both.
-- **Scope.** The editor or game process and its descendants (none were seen).
-  The compositor, gamescope and the harness are excluded.
-- **Peak RSS.** The kernel high-water mark `VmHWM`, read at the end of the
-  trial, or the highest whole-tree `VmRSS` sampled every 0.1 s if that is
-  larger (they differed by at most 0.3 MiB). **PSS** is `Pss` from
-  `smaps_rollup` at the end of the trial; it shifts with whatever else maps
-  the same libraries, so its range is wider.
-- **Trial.** Launch, wait for the hub's New Project… or the Basic 3D Cube
-  label, or for the game process, then settle 10 s (editor) or 15 s (game).
-  The editor ran on hidden workspace 2 at 1280×800 through `ui_drive.py`;
-  games ran in a private headless gamescope at 1280×720.
-- **Cold** is a fresh private HOME, XDG directories, driver shader cache and
-  project copy, with the OS page cache as found (never dropped). **Warm**
-  reuses one primed profile and shader cache. Cold and warm trials
-  alternate. Content: the Basic 3D and Empty New Project templates, built
-  with `rot-editor --build`.
-- **Machine.** 2026-12-03, `1547e40c` sources, release build with the
-  editor's inspection feature; i9-13900H, 31.0 GiB, RTX 4060 Laptop GPU
-  with NVIDIA 620.73.04, kernel 7.3.6, gamescope 3.17.0. Other agents were
-  compiling; no timing is reported.
+Memory rows use cold peak process RSS with Linux PSS alongside (decided
+2026-12-03). The method is in [PERFORMANCE](PERFORMANCE.md#memory-figures).
 
 How to stay inside them:
 

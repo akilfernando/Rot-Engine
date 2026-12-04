@@ -4,7 +4,7 @@
     cargo build --release --locked -p rot-editor -p rot-player --features rot-editor/inspection
     python3 scripts/measure_memory.py --trials 5
 
-What it measures (docs/PARITY-PLAN.md section 5 uses these figures):
+What it measures (docs/budgets.csv holds these figures; the method is in docs/PERFORMANCE.md):
 
 - Process scope. The editor or game process itself plus every descendant it
   starts. The test harness, the compositor and gamescope are not counted. The
