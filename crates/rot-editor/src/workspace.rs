@@ -112,6 +112,7 @@ pub(super) enum Action {
     CreateUiInputField,
     GroupSelection,
     PlaceSelectionOnGround,
+    SaveAsPrefab,
     CreateRagdoll,
     SnapSelectionToSurface,
     SculptTerrain,
@@ -180,7 +181,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 126] = [
+    pub const ALL: [Self; 127] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -254,6 +255,7 @@ impl Action {
         Self::CreateUiInputField,
         Self::GroupSelection,
         Self::PlaceSelectionOnGround,
+        Self::SaveAsPrefab,
         Self::CreateRagdoll,
         Self::SnapSelectionToSurface,
         Self::SculptTerrain,
@@ -384,6 +386,7 @@ impl Action {
             Self::CreateUiInputField => Text::UiInputField.plain(),
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
+            Self::SaveAsPrefab => Text::SaveAsPrefab.plain(),
             Self::CreateRagdoll => Text::LabelCreateRagdoll.plain(),
             Self::SnapSelectionToSurface => Text::SnapSelectionToSurface.plain(),
             Self::SculptTerrain => Text::TerrainSculpt.plain(),
@@ -514,6 +517,7 @@ impl Action {
             Self::CreateUiInputField => "Create UI Input Field",
             Self::GroupSelection => "Group selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
+            Self::SaveAsPrefab => "Save as prefab",
             Self::CreateRagdoll => "Create ragdoll",
             Self::SnapSelectionToSurface => "Snap selection to surface",
             Self::SculptTerrain => "Sculpt the selected terrain with a brush",
@@ -801,6 +805,7 @@ impl Default for Preferences {
                         Action::BuildAndRun,
                         Action::RefreshAssets,
                         Action::PlaceSelectionOnGround,
+                        Action::SaveAsPrefab,
                         Action::CreateRagdoll,
                         Action::SculptTerrain,
                         Action::CreateFoliage,

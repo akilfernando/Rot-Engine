@@ -532,6 +532,14 @@ pub(super) fn drag_value<'a, N: FieldNumber>(
                             accepted.contains(&N::from_f64(*value))
                         }
                 });
+            if parsed.is_none() {
+                let message = limits_text(
+                    bound::<N>(accepted.start().to_f64()),
+                    bound::<N>(accepted.end().to_f64()),
+                    N::INTEGRAL,
+                );
+                ctx.data_mut(|data| data.insert_temp(id.with(NUMBER_LIMITS), message));
+            }
             typed_invalid.set(Some(parsed.is_none()));
             parsed
         })
@@ -607,7 +615,50 @@ pub(super) fn number_feedback(
         .data(|data| data.get_temp::<bool>(id))
         .unwrap_or_default()
     {
-        warn(ui, Text::ComponentInvalidNumber);
+        match ui.data(|data| data.get_temp::<String>(response.id.with(NUMBER_LIMITS))) {
+            Some(message) => {
+                ui_kit::status_warning(ui, &message);
+            }
+            None => warn(ui, Text::ComponentInvalidNumber),
+        }
+    }
+}
+
+const NUMBER_LIMITS: &str = "number-limits";
+
+/// Remember the limits of a number field that does not use `drag_value`,
+/// so its refusal names them.
+pub(super) fn remember_limits(ui: &egui::Ui, id: egui::Id, low: f64, high: f64, whole: bool) {
+    let message = limits_text(bound::<f64>(low), bound::<f64>(high), whole);
+    ui.data_mut(|data| data.insert_temp(id.with(NUMBER_LIMITS), message));
+}
+
+/// A limit as the creator would type it. Safety limits a normal project
+/// never reaches (A12) are not limits worth naming.
+fn bound<N: FieldNumber>(value: f64) -> Option<String> {
+    (value.abs() < 1e9).then(|| N::from_f64(value).to_string())
+}
+
+/// "Enter 0 to 16." for a field that knows its limits, and
+/// the general refusal for one that does not.
+pub(super) fn limits_text(low: Option<String>, high: Option<String>, whole: bool) -> String {
+    let key = match (&low, &high, whole) {
+        (Some(_), Some(_), false) => Text::ComponentNumberRange,
+        (Some(_), None, false) => Text::ComponentNumberAtLeast,
+        (None, Some(_), false) => Text::ComponentNumberAtMost,
+        (Some(_), Some(_), true) => Text::ComponentWholeNumberRange,
+        (Some(_), None, true) => Text::ComponentWholeNumberAtLeast,
+        (None, Some(_), true) => Text::ComponentWholeNumberAtMost,
+        (None, None, _) => return Text::ComponentInvalidNumber.plain().into(),
+    };
+    let text = key
+        .plain()
+        .replace("{min}", low.as_deref().unwrap_or_default())
+        .replace("{max}", high.as_deref().unwrap_or_default());
+    if text.chars().count() <= 80 {
+        text
+    } else {
+        Text::ComponentInvalidNumber.plain().into()
     }
 }
 
@@ -642,4 +693,27 @@ pub(super) fn remember_test_field(ui: &egui::Ui, label: Text, id: egui::Id) {
             id,
         )
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_names_limits_a_creator_would_type_and_keeps_the_old_text_otherwise() {
+        let text =
+            |low: f64, high: f64, whole| limits_text(bound::<f32>(low), bound::<f32>(high), whole);
+        assert_eq!(text(0.0, 16.0, false), "Enter 0 to 16.");
+        assert_eq!(text(0.08, 1.0, false), "Enter 0.08 to 1.");
+        let open_top = text(0.0, f64::from(f32::MAX), false);
+        assert_eq!(open_top, "Enter 0 or more.");
+        assert_eq!(text(-1e12, 5.0, false), "Enter 5 or less.");
+        assert_eq!(text(1.0, 64.0, true), "Enter 1 to 64, no decimals.");
+        let unbounded = text(f64::from(f32::MIN), f64::from(f32::MAX), false);
+        assert_eq!(unbounded, "Enter a number in the allowed range.");
+        assert_eq!(
+            limits_text(Some("1".repeat(40)), Some("2".repeat(40)), false),
+            "Enter a number in the allowed range."
+        );
+    }
 }

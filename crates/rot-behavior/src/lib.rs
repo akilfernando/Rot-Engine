@@ -466,6 +466,17 @@ impl Runtime {
             .find(|object| object.id == object_id)
             .map(|object| object.transform.translation)
     }
+    /// An object's world position: its world matrix in a component scene,
+    /// its translation in a flat scene.
+    pub fn object_world_position(&self, object_id: &str) -> Option<[f64; 3]> {
+        if let Some(world) = &self.component_world {
+            let &index = world.object_indices.get(object_id)?;
+            let matrix = world.world_matrices.get(index)?;
+            return Some(matrix.w_axis.truncate().to_array());
+        }
+        self.object_translation(object_id)
+            .map(|translation| translation.map(f64::from))
+    }
     fn object_enabled(&self, object_id: &str) -> Option<bool> {
         let world = self.component_world.as_ref()?;
         let &index = world.object_indices.get(object_id)?;

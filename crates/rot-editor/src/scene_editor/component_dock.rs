@@ -1620,17 +1620,13 @@ impl ComponentWorkspace {
                             ) {
                                 rename = Some(index);
                             }
-                            if ui
-                                .add_enabled(
-                                    !blocked
-                                        && !self.runtime.in_play_mode()
-                                        && self.prefab_stage.is_none(),
-                                    egui::Button::new(Text::SaveAsPrefab.plain()),
-                                )
-                                .clicked()
-                            {
+                            if action_menu_item(
+                                ui,
+                                &self.workspace,
+                                Action::SaveAsPrefab,
+                                self.can_save_as_prefab(blocked),
+                            ) {
                                 prefab = Some(object.id.clone());
-                                ui.close();
                             }
                             ui.menu_button(Text::ComponentCreateChild.plain(), |ui| {
                                 for action in [
