@@ -117,10 +117,15 @@ fn input_modes_sample_walks_jumps_opens_the_menu_and_replays_the_same() {
     // One jump, which asked for one short rumble.
     assert_eq!(path[61][1], 1.0);
     assert_eq!(rumble.len(), 1, "{rumble:?}");
-    assert!(matches!(rumble[0], (62, RumbleCommand::Start(r)) if r.seconds > 0.0 && r.seconds <= 1.0));
+    assert!(
+        matches!(rumble[0], (62, RumbleCommand::Start(r)) if r.seconds > 0.0 && r.seconds <= 1.0)
+    );
     // The menu is open: 30 ticks of a diagonal push move nothing.
     let menu = path[93];
-    assert!(close(menu[0], walked[0]) && close(menu[2], walked[2]), "{menu:?}");
+    assert!(
+        close(menu[0], walked[0]) && close(menu[2], walked[2]),
+        "{menu:?}"
+    );
     // Space closes the menu. Held on, it never jumps, while moving works
     // again from the next tick: a diagonal as fast as a straight line.
     let after = *path.last().unwrap();
