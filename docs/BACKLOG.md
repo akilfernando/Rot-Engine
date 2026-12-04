@@ -75,7 +75,7 @@ All former Codex lanes are open to Claude.
 
 ### AI authoring
 
-Sol leads this lane through the [AI authoring rollout](PARITY-PLAN.md#ai-authoring-rollout).
+Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring-rollout).
 
 | Package | Outcome | Status |
 | --- | --- | --- |

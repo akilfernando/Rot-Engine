@@ -1,6 +1,42 @@
 # Performance learning and improvement
 
-> **2026-11-17.** Current performance budgets are in the [parity plan](PARITY-PLAN.md#5-performance-budgets). The measurements below are history from the prototype.
+> **2026-12-04.** Current budgets and the latest measurement of each are rows in
+> [budgets.csv](budgets.csv); the rules are in the
+> [parity plan](PARITY-PLAN.md#5-performance-budgets). How memory is measured is
+> [below](#memory-figures). The rest of this page is history from the prototype.
+
+## Memory figures
+
+Memory rows use cold peak process RSS as the primary figure, with Linux PSS
+alongside (decided 2026-12-03). Reproduce with
+`python3 scripts/measure_memory.py --trials 5` after
+`cargo build --release --locked -p rot-editor -p rot-player --features rot-editor/inspection`.
+The script's docstring has the full definition.
+
+- **Units.** MiB (2^20 bytes). The budgets say MB; 300 MB is 286.1 MiB and
+  150 MB is 143.1 MiB. Every exceedance marked `over` or `mixed` in budgets.csv holds under either
+  reading, and every figure not marked is under both.
+- **Scope.** The editor or game process and its descendants (none were seen).
+  The compositor, gamescope and the harness are excluded.
+- **Peak RSS.** The kernel high-water mark `VmHWM`, read at the end of the
+  trial, or the highest whole-tree `VmRSS` sampled every 0.1 s if that is
+  larger (they differed by at most 0.3 MiB). **PSS** is `Pss` from
+  `smaps_rollup` at the end of the trial; it shifts with whatever else maps
+  the same libraries, so its range is wider.
+- **Trial.** Launch, wait for the hub's New Project… or the Basic 3D Cube
+  label, or for the game process, then settle 10 s (editor) or 15 s (game).
+  The editor ran on hidden workspace 2 at 1280×800 through `ui_drive.py`;
+  games ran in a private headless gamescope at 1280×720.
+- **Cold** is a fresh private HOME, XDG directories, driver shader cache and
+  project copy, with the OS page cache as found (never dropped). **Warm**
+  reuses one primed profile and shader cache. Cold and warm trials
+  alternate. Content: the Basic 3D and Empty New Project templates, built
+  with `rot-editor --build`.
+- **Machine.** 2026-12-03, `1547e40c` sources, release build with the
+  editor's inspection feature; i9-13900H, 31.0 GiB, RTX 4060 Laptop GPU
+  with NVIDIA 620.73.04, kernel 7.3.6, gamescope 3.17.0. Other agents were
+  compiling; no timing is reported.
+
 
 Updated2026-11-05. The user explicitly wants ongoing learning from established engines, documented findings and willingness to redesign early foundations. Competitive performance is an objective, not an established result.
 

@@ -256,6 +256,59 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "first row"):
             check.validate_follow_ups(self.root)
 
+
+    def test_parity_rows_are_valid_and_the_plan_count_matches(self):
+        header = "area,job,unity,unreal,tier,state,note\n"
+        plan = "| Area | Level | Common jobs |\n| --- | --- | --- |\n| Audio | 2 | {} | gaps |\n| Input | 2 | not listed yet | gaps |\n"
+        self.write("docs/PARITY-PLAN.md", plan.format("1 of 2 done, 1 partial"))
+        self.assertEqual(check.validate_parity(self.root), {})
+        good = (
+            header
+            + "Audio,Play a sound,AudioSource,Audio Component,common,done,\n"
+            + "Audio,Mix buses,Audio Mixer,Sound Mix,common,partial,No panel\n"
+            + "Audio,Convolution reverb,,Convolution Reverb,advanced,none,\n"
+        )
+        self.write(check.PARITY, good)
+        self.assertEqual(check.validate_parity(self.root), {"Audio": (1, 1, 2)})
+        self.assertEqual(check.choose_plan(self.root, [check.PARITY]).scope, "docs")
+        self.write("docs/PARITY-PLAN.md", plan.format("2 of 2 done, 0 partial"))
+        with self.assertRaisesRegex(RuntimeError, "Audio should read '1 of 2 done, 1 partial'"):
+            check.validate_parity(self.root)
+        self.write("docs/PARITY-PLAN.md", plan.format("1 of 2 done, 1 partial").replace("not listed yet", "3 of 3 done, 0 partial"))
+        with self.assertRaisesRegex(RuntimeError, "Input should read 'not listed yet'"):
+            check.validate_parity(self.root)
+        self.write("docs/PARITY-PLAN.md", plan.format("1 of 2 done, 1 partial"))
+        bad = (
+            "Sound,Play a sound,,,common,done,\n",
+            "Audio,Play a sound,,,usual,done,\n",
+            "Audio,Play a sound,,,common,maybe,\n",
+            "Audio,,,,common,done,\n",
+            "Audio," + "x" * (check.PARITY_JOB_LIMIT + 1) + ",,,common,done,\n",
+            "Audio,Play a sound," + "x" * (check.PARITY_NAME_LIMIT + 1) + ",,common,done,\n",
+            "Audio,Play a sound,,common,done,\n",
+            "Audio,Mix buses,,,advanced,none,\n",
+        )
+        for row in bad:
+            with self.subTest(row=row[:30]):
+                self.write(check.PARITY, good + row)
+                with self.assertRaises(RuntimeError):
+                    check.validate_parity(self.root)
+        self.write(check.PARITY, "area,job\n")
+        with self.assertRaisesRegex(RuntimeError, "first row"):
+            check.validate_parity(self.root)
+
+    def test_budget_rows_are_valid(self):
+        header = "what,budget,status,measured\n"
+        self.assertEqual(check.validate_budgets(self.root), {})
+        self.write(check.BUDGETS, header + "Cold start,1.5 s,within,306 ms\nIdle,No frames,over,3 frames\n")
+        self.assertEqual(check.validate_budgets(self.root), {"within": 1, "over": 1})
+        self.assertEqual(check.choose_plan(self.root, [check.BUDGETS]).scope, "docs")
+        for row in ("Cold start,1.5 s,fine,306 ms\n", "Cold start,,within,306 ms\n", "Cold start,1.5 s,within\n"):
+            with self.subTest(row=row[:30]):
+                self.write(check.BUDGETS, header + row)
+                with self.assertRaises(RuntimeError):
+                    check.validate_budgets(self.root)
+
     def test_code_commits_need_a_message_body(self):
         base = self.git("rev-parse", "HEAD").decode().strip()
         self.write("docs/note.md", "# Note\n")
