@@ -186,6 +186,14 @@ editor trials used app-scoped input and the replays ran headlessly.
 [Play Check trial](https://github.com/akilfernando/Rot-Engine/pull/101) ·
 [Build request trial](https://github.com/akilfernando/Rot-Engine/pull/102)
 
+In a disposable Linux copy of Basalt Pass, a misspelled Lua method stopped
+the first fixed step and left tick 0 committed. Given the symptom, docked
+Codex found Wayfarer and the failing line in `Assets/Walk.lua` with one
+one-time approval. The creator reviewed and applied the one-line repair.
+The same Grounded Dodge check passed both assertions at tick 13 in the
+editor with AI disabled and from the command line. The saved scene and
+check matched the originals.
+
 In the Linux first-playable trial, docked Codex turned a fresh Basic 3D
 project into a provisional basalt pass with a walkable player and a
 follow camera. The creator reviewed a Lua diff for a single-press dodge.
