@@ -299,78 +299,85 @@ impl AgentPanel {
             });
 
         let prompt_id = ui.make_persistent_id("agent_prompt");
-        ui.horizontal(|ui| {
-            let prompt_width =
-                (ui.available_width() - ACTION_WIDTH - ui.spacing().item_spacing.x).max(1.0);
-            let enter = egui::ScrollArea::vertical()
-                .id_salt("agent_prompt_scroll")
-                .max_width(prompt_width)
-                .max_height(COMPOSER_HEIGHT)
-                .min_scrolled_height(0.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    crate::focus::scroll_focus_into_view(ui);
-                    let prompt = ui.add_enabled(
-                        !busy,
-                        egui::TextEdit::multiline(&mut self.draft)
-                            .id(prompt_id)
-                            .hint_text(Text::AgentPanelPrompt.plain())
-                            .desired_rows(2)
-                            .desired_width(f32::INFINITY)
-                            .char_limit(PROMPT_CHARS)
-                            .return_key(egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
-                    );
-                    let enter = prompt.has_focus()
-                        && ui.input_mut(|input| {
-                            let mut enter = false;
-                            input.events.retain(|event| {
-                                let plain_enter = matches!(
-                                    event,
-                                    egui::Event::Key {
-                                        key: Key::Enter,
-                                        modifiers: Modifiers::NONE,
-                                        pressed: true,
-                                        ..
-                                    }
-                                );
-                                enter |= plain_enter;
-                                !plain_enter
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), COMPOSER_HEIGHT),
+            egui::Layout::left_to_right(egui::Align::Min),
+            |ui| {
+                let prompt_width =
+                    (ui.available_width() - ACTION_WIDTH - ui.spacing().item_spacing.x).max(1.0);
+                let enter = egui::ScrollArea::vertical()
+                    .id_salt("agent_prompt_scroll")
+                    .max_width(prompt_width)
+                    .max_height(COMPOSER_HEIGHT)
+                    .min_scrolled_height(0.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        crate::focus::scroll_focus_into_view(ui);
+                        let prompt = ui.add_enabled(
+                            !busy,
+                            egui::TextEdit::multiline(&mut self.draft)
+                                .id(prompt_id)
+                                .hint_text(Text::AgentPanelPrompt.plain())
+                                .desired_rows(2)
+                                .desired_width(f32::INFINITY)
+                                .char_limit(PROMPT_CHARS)
+                                .return_key(egui::KeyboardShortcut::new(
+                                    Modifiers::SHIFT,
+                                    Key::Enter,
+                                )),
+                        );
+                        let enter = prompt.has_focus()
+                            && ui.input_mut(|input| {
+                                let mut enter = false;
+                                input.events.retain(|event| {
+                                    let plain_enter = matches!(
+                                        event,
+                                        egui::Event::Key {
+                                            key: Key::Enter,
+                                            modifiers: Modifiers::NONE,
+                                            pressed: true,
+                                            ..
+                                        }
+                                    );
+                                    enter |= plain_enter;
+                                    !plain_enter
+                                });
+                                enter
                             });
-                            enter
-                        });
-                    prompt.on_hover_text(Text::AgentPanelSendHint.plain());
-                    enter
-                })
-                .inner;
+                        prompt.on_hover_text(Text::AgentPanelSendHint.plain());
+                        enter
+                    })
+                    .inner;
 
-            if let Some(active) = &self.active {
-                if ui
-                    .add_enabled(
-                        !active.stopping,
-                        egui::Button::new(Text::StopPlay.plain())
-                            .min_size(egui::vec2(ACTION_WIDTH, 0.0)),
-                    )
-                    .clicked()
-                {
-                    self.request = Some(Request::Stop);
+                if let Some(active) = &self.active {
+                    if ui
+                        .add_enabled(
+                            !active.stopping,
+                            egui::Button::new(Text::StopPlay.plain())
+                                .min_size(egui::vec2(ACTION_WIDTH, 0.0)),
+                        )
+                        .clicked()
+                    {
+                        self.request = Some(Request::Stop);
+                    }
+                } else {
+                    let can_send = can_send && installed && !self.draft.trim().is_empty();
+                    let send = ui
+                        .add_enabled(
+                            can_send,
+                            egui::Button::new(Text::AgentPanelSend.plain())
+                                .min_size(egui::vec2(ACTION_WIDTH, 0.0)),
+                        )
+                        .on_hover_text(Text::AgentPanelSendHint.plain());
+                    if can_send && (enter || send.clicked()) {
+                        self.request = Some(Request::Send {
+                            provider: self.provider,
+                            prompt: self.context(scene, selection),
+                        });
+                    }
                 }
-            } else {
-                let can_send = can_send && installed && !self.draft.trim().is_empty();
-                let send = ui
-                    .add_enabled(
-                        can_send,
-                        egui::Button::new(Text::AgentPanelSend.plain())
-                            .min_size(egui::vec2(ACTION_WIDTH, 0.0)),
-                    )
-                    .on_hover_text(Text::AgentPanelSendHint.plain());
-                if can_send && (enter || send.clicked()) {
-                    self.request = Some(Request::Send {
-                        provider: self.provider,
-                        prompt: self.context(scene, selection),
-                    });
-                }
-            }
-        });
+            },
+        );
     }
 }
 
