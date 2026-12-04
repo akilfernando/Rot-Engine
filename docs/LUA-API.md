@@ -896,6 +896,8 @@ A Timeline's Activation ranges switch objects in the same tick that shows the ti
 
 A Timeline's Animations entries start an Animator's state as `Animator:play(state, crossfade)` does, when playback passes their time, under the same rules as events. They are staged before scripts run, so in that tick a script reads the new `Animator.state`, and a script's own `Animator:play` is applied after and wins. Two entries for one Animator in one tick: the later wins. A disabled Animator, or a state name the Animator does not have, is skipped.
 
+A Timeline's Property Tracks write a keyed value each tick it plays, in the same tick that shows its time and before scripts run, where the matching setter writes: `Light:set_intensity` and `set_color`, `MeshRenderer:set_tint`, `Camera:set_fov`, `AudioSource:set_volume`, `set_pitch` and `set_looping`, `SpriteRenderer:set_frame`, and `UiText:set_color`, `UiImage:set_color` and `set_fill`. A script that calls the same setter in that tick wins for that tick; the track writes again on the next tick while it plays. A paused or finished timeline leaves the last value in place, `stop` shows the value at 0 s, and the end of Play returns the saved values.
+
 | Signature | Behavior and limits |
 | --- | --- |
 | `Timeline.time` | Current time in seconds, from 0 to the duration. |

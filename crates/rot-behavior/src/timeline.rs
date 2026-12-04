@@ -16,6 +16,7 @@ use super::animator::{AnimatorWrite, ResolvedAnimatorMode, ResolvedComponentAnim
 use super::lua_component::CallbackWrites;
 use super::runtime_camera::{raise_camera, CameraSwitch};
 use super::same_transform;
+use super::timeline_property::{self, Present, PropertySlot, PropertyWrites};
 
 /// What playing timelines ask of the scene in a tick, beyond poses. Staged
 /// like a script's writes and committed only with the tick.
@@ -29,6 +30,8 @@ pub(crate) struct TimelineWrites {
     pub(crate) camera: Option<(String, f64)>,
     /// Animator states started, one per Animator: the last reached wins.
     pub(crate) animator: Vec<AnimatorWrite>,
+    /// Values of property tracks that differ from what shows.
+    pub(crate) properties: PropertyWrites,
 }
 
 impl TimelineWrites {
@@ -43,6 +46,7 @@ impl TimelineWrites {
         parents: &[Option<usize>],
     ) -> bool {
         let toggled = !self.object_enabled.is_empty() || !self.animator.is_empty();
+        let toggled = self.properties.stage(writes) | toggled;
         // Ahead of any script's write in this tick, so the script's wins.
         writes.animator_writes.splice(0..0, self.animator.drain(..));
         writes.object_enabled.append(&mut self.object_enabled);
@@ -102,7 +106,11 @@ impl TimelineWrites {
         scene: &ComponentScene,
         parents: &[Option<usize>],
     ) -> Option<CallbackWrites> {
-        if self.object_enabled.is_empty() && self.camera.is_none() && self.animator.is_empty() {
+        if self.object_enabled.is_empty()
+            && self.camera.is_none()
+            && self.animator.is_empty()
+            && self.properties.is_empty()
+        {
             return None;
         }
         let mut writes = CallbackWrites::default();
@@ -220,6 +228,8 @@ struct Slot {
     id: String,
     owner: usize,
     component: usize,
+    /// Property tracks Play can follow; empty for most Timelines.
+    properties: Vec<PropertySlot>,
 }
 
 pub(crate) type TimelineStates = HashMap<String, TimelineState>;
@@ -271,6 +281,7 @@ impl TimelineRuntime {
         self.scene = Arc::downgrade(scene);
         let mut slots = Vec::new();
         let mut states = TimelineStates::new();
+        let mut indices: Option<HashMap<&str, usize>> = None;
         for (owner, object) in scene.objects.iter().enumerate() {
             for (component, instance) in object.components.iter().enumerate() {
                 let Component::Timeline(timeline) = &instance.kind else {
@@ -289,10 +300,24 @@ impl TimelineRuntime {
                         wrapped: false,
                     });
                 states.insert(instance.id.clone(), state);
+                let properties = if timeline.property_tracks.is_empty() {
+                    Vec::new()
+                } else {
+                    let indices = indices.get_or_insert_with(|| {
+                        scene
+                            .objects
+                            .iter()
+                            .enumerate()
+                            .map(|(index, object)| (object.id.as_str(), index))
+                            .collect()
+                    });
+                    timeline_property::resolve(scene, timeline, indices)
+                };
                 slots.push(Slot {
                     id: instance.id.clone(),
                     owner,
                     component,
+                    properties,
                 });
             }
         }
@@ -330,6 +355,7 @@ impl TimelineRuntime {
         fire: bool,
         fired: &mut Vec<FiredEvent>,
         writes: &mut TimelineWrites,
+        present: &Present<'_>,
     ) -> Option<Self> {
         let synced = std::ptr::eq(self.scene.as_ptr(), Arc::as_ptr(scene));
         if synced && (self.slots.is_empty() || (self.active == 0 && self.pending.is_empty())) {
@@ -388,6 +414,18 @@ impl TimelineRuntime {
                 if !same_transform(current, &pose) {
                     staged.get_or_insert_with(|| committed.to_vec())[target] = pose;
                 }
+            }
+            // Keyed fields follow, written where a script's setter writes.
+            if !slot.properties.is_empty() {
+                writes.properties.sample(
+                    scene,
+                    timeline,
+                    &slot.properties,
+                    state.time as f32,
+                    present,
+                    &enabled,
+                );
+                writes.audio.append(&mut writes.properties.audio);
             }
             // Activation follows the pose: on inside a range, off outside.
             for (number, range) in timeline.activations.iter().enumerate() {
