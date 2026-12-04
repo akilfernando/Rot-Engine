@@ -79,7 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AI-REQUEST-FEEDBACK](briefs/P5B-AI-REQUEST-FEEDBACK.md) | Distinguish pending reviews from authored edits in viewport feedback | open |
+| [P5B-AI-REQUEST-FEEDBACK](briefs/P5B-AI-REQUEST-FEEDBACK.md) | Distinguish pending reviews from authored edits in viewport feedback | in progress — Sol, 2026-12-05 |
 
 ### Authoring guidance rollout
 
