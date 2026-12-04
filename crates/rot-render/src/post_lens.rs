@@ -69,11 +69,41 @@ pub(super) struct Lens {
     dof_binds: Option<DofBinds>,
     exposure_uniform: wgpu::Buffer,
     exposure: Option<ExposureState>,
-    settle_until: Option<Instant>,
-    last_inputs: Option<[f32; 16]>,
+    settle: Settle,
     /// Probes step adaptation by a fixed time instead of the wall clock.
     #[cfg(test)]
     pub(super) fixed_step: Option<f32>,
+}
+
+/// How long auto exposure keeps the view drawing. Without reading the result
+/// back, it draws for as long as the widest adaptation the settings allow
+/// could take after a change.
+#[derive(Default)]
+struct Settle {
+    until: Option<Instant>,
+    last_inputs: Option<[f32; 16]>,
+    /// The previous frame asked for this one.
+    asked: bool,
+}
+
+impl Settle {
+    /// Whether to ask for another frame. A frame the window did not ask for
+    /// was drawn for a change the lens cannot see (a material edit alone),
+    /// so it restarts the window like a change it can.
+    fn frame(
+        &mut self,
+        signature: [f32; 16],
+        changed: bool,
+        now: Instant,
+        travel: Duration,
+    ) -> bool {
+        if changed || !self.asked || self.last_inputs != Some(signature) {
+            self.until = Some(now + travel);
+        }
+        self.last_inputs = Some(signature);
+        self.asked = self.until.is_some_and(|until| now < until);
+        self.asked
+    }
 }
 
 /// What this frame's lens passes changed.
@@ -367,8 +397,7 @@ impl Lens {
                 size_of::<ExposureUniform>() as u64,
             ),
             exposure: None,
-            settle_until: None,
-            last_inputs: None,
+            settle: Settle::default(),
             #[cfg(test)]
             fixed_step: None,
         }
@@ -699,25 +728,53 @@ impl Lens {
                 event.dispatch = Some([1, 1, 1]);
                 debugger.event(event);
             }
-            // Without reading the result back, keep drawing for as long as the
-            // widest adaptation the settings allow could take after a change.
-            let changed = input.scene_changed
-                || self.last_inputs != Some(input.scene_signature)
-                || self.settle_until.is_none();
-            self.last_inputs = Some(input.scene_signature);
-            if changed {
-                let travel = (settings.max_stops - settings.min_stops) / settings.speed;
-                self.settle_until =
-                    Some(now + Duration::from_secs_f32(travel + 2.0 * MAX_STEP_SECONDS));
-            }
-            repaint = self.settle_until.is_some_and(|until| now < until);
+            let travel = (settings.max_stops - settings.min_stops) / settings.speed;
+            repaint = self.settle.frame(
+                input.scene_signature,
+                input.scene_changed,
+                now,
+                Duration::from_secs_f32(travel + 2.0 * MAX_STEP_SECONDS),
+            );
         } else if self.exposure.take().is_some() {
-            self.settle_until = None;
-            self.last_inputs = None;
+            self.settle = Settle::default();
             rebind = true;
         }
 
         LensFrame { repaint, rebind }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Settle;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_redraw_after_auto_exposure_settles_restarts_adaptation() {
+        let travel = Duration::from_secs(4);
+        let start = Instant::now();
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let camera = [1.0; 16];
+        let mut settle = Settle::default();
+        assert!(
+            settle.frame(camera, false, at(0), travel),
+            "the first frame"
+        );
+        assert!(settle.frame(camera, false, at(2), travel), "still adapting");
+        assert!(!settle.frame(camera, false, at(5), travel), "settled");
+        // A material edit alone: same camera, nothing the renderer detects,
+        // but the editor drew the view again. Adaptation must resume.
+        assert!(settle.frame(camera, false, at(30), travel));
+        assert!(settle.frame(camera, false, at(33), travel));
+        assert!(
+            !settle.frame(camera, false, at(35), travel),
+            "settles again"
+        );
+        // A detected change restarts the window inside it, too.
+        assert!(settle.frame(camera, false, at(40), travel));
+        assert!(settle.frame(camera, true, at(43), travel));
+        assert!(settle.frame(camera, false, at(46), travel));
+        assert!(!settle.frame(camera, false, at(48), travel));
     }
 }
 
