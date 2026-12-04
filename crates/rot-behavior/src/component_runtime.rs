@@ -143,6 +143,11 @@ pub(crate) struct ComponentWorld {
 }
 
 impl Runtime {
+    /// Each enabled Sprite Renderer's live cell, as of the last tick.
+    pub fn sprite_states(&self) -> Option<Arc<crate::SpriteStates>> {
+        self.component_world.as_ref()?.sprites.states()
+    }
+
     /// Current local state IDs of the active AI Controllers in Play.
     pub fn ai_controller_states(&self) -> BTreeMap<String, String> {
         self.component_world

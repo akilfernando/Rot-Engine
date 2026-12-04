@@ -31,6 +31,7 @@ mod audio;
 mod particles;
 mod sprite_animation;
 pub use particles::ParticlePreview;
+pub use sprite_animation::{SpriteState, SpriteStates};
 mod source_audio;
 pub use source_audio::{AudioSourceSnapshot, SoundDurations};
 #[cfg(test)]

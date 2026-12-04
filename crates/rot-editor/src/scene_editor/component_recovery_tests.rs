@@ -214,6 +214,82 @@ fn committed_edit_recovers_as_a_sibling_and_the_slot_waits_for_accept() {
     drop(fixture.folder);
 }
 
+/// One Recovery frame, as the window draws it, with `events`; returns the
+/// accessibility tree.
+fn recovery_frame(
+    host: &mut Host,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> egui::accesskit::TreeUpdate {
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            focused: true,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            events,
+            ..Default::default()
+        },
+        |ui| host.editor.recovery_frame(ui.ctx()),
+    );
+    output.textures_delta.clear();
+    output.platform_output.accesskit_update.unwrap()
+}
+
+// The dry run of 2026-12-04: after Discard on the only recovery copy the
+// dialog stayed open over the editor. It closes once nothing is left
+// (P5B-125).
+#[test]
+fn discarding_the_last_recovery_copy_closes_the_dialog() {
+    use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+    let fixture = Fixture::new();
+    let ctx = egui::Context::default();
+    crate::editor_theme::configure(&ctx);
+    ctx.enable_accesskit();
+    let mut first = fixture.window(&fixture.scene);
+    commit_and_checkpoint(&mut first, &ctx, "Committed before the crash");
+    crash(first);
+
+    let mut second = fixture.window(&fixture.scene);
+    assert_eq!(second.editor.recovery.candidates.len(), 1);
+    second.editor.recovery.show_picker();
+    // A new window is sized on its first frame and drawn on the next.
+    recovery_frame(&mut second, &ctx, Vec::new());
+    let tree = recovery_frame(&mut second, &ctx, Vec::new());
+    let discard = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| {
+            node.role() == Role::Button && node.label() == Some(Text::RecoveryDiscard.plain())
+        })
+        .expect("a Discard button")
+        .0;
+    recovery_frame(
+        &mut second,
+        &ctx,
+        vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node: discard,
+            data: None,
+        })],
+    );
+    assert!(fixture.store.scan().unwrap().is_empty(), "discarded");
+    let tree = recovery_frame(&mut second, &ctx, Vec::new());
+    assert!(
+        !second.editor.recovery.open,
+        "the dialog closes after the last Discard"
+    );
+    assert!(
+        !tree
+            .nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some(Text::RecoveryHeading.plain())),
+        "nothing of the dialog is drawn"
+    );
+}
+
 // Unique risk: once typing stops and the scene is still clean, the window's
 // slot must retire so a stale draft is not offered after a later crash.
 #[test]

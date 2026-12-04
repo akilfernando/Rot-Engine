@@ -208,6 +208,15 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
             }
         }
     }
+    if let Some(sprites) = frame.component_sprite_states.as_deref() {
+        for component in &mut object.components {
+            if let Component::SpriteRenderer(sprite) = &mut component.kind {
+                if let Some(live) = sprites.get(&component.id) {
+                    sprite.frame = live.frame;
+                }
+            }
+        }
+    }
     if let Some(sources) = &frame.audio_sources {
         for component in &mut object.components {
             if let Component::AudioSource(source) = &mut component.kind {
@@ -242,7 +251,6 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::CharacterController { .. }, Component::CharacterController { .. })
             | (Component::Skin { .. }, Component::Skin { .. })
             | (Component::ParticleSystem(_), Component::ParticleSystem(_))
-            | (Component::SpriteRenderer(_), Component::SpriteRenderer(_))
             | (Component::Tilemap(_), Component::Tilemap(_))
             | (Component::Water(_), Component::Water(_))
             | (Component::Decal(_), Component::Decal(_))
@@ -265,6 +273,14 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::UiImage(_), Component::UiImage(_)) => {
                 auth_comp.enabled = live_comp.enabled;
                 auth_comp.kind = live_comp.kind.clone();
+            }
+            // The live cell is where an animation happens to be; Apply keeps
+            // the authored Frame, the cell shown before Play starts.
+            (Component::SpriteRenderer(auth), Component::SpriteRenderer(live)) => {
+                let frame = auth.frame;
+                auth_comp.enabled = live_comp.enabled;
+                *auth = live.clone();
+                auth.frame = frame;
             }
             (
                 Component::Script {
@@ -812,6 +828,23 @@ pub(super) fn show(
                             source.pitch = authored.pitch;
                             source.looping = authored.looping;
                         }
+                    }
+                }
+                // Play Values show the live cell. Unless it was edited, a
+                // patch for another field carries the running scene's Frame.
+                if let (Component::SpriteRenderer(before), Component::SpriteRenderer(after)) =
+                    (&mut before_comp.kind, &mut component.kind)
+                {
+                    let running = frame.component_scene.as_ref().and_then(|scene| {
+                        scene.objects.iter().find(|object| object.id == live.id)
+                    }).and_then(|object| object.components.iter().find(|item| item.id == component.id))
+                    .and_then(|item| match &item.kind {
+                        Component::SpriteRenderer(sprite) => Some(sprite.frame),
+                        _ => None,
+                    });
+                    if let Some(running) = running.filter(|_| before.frame == after.frame) {
+                        before.frame = running;
+                        after.frame = running;
                     }
                 }
                 if *component != before_comp {

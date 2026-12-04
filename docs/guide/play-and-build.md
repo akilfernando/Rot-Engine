@@ -237,7 +237,8 @@ losing progress. See the [Lua save API](../LUA-API.md#save-data).
    scenes to **Scenes in Build**. Put the opening scene first. Without
    this list a build holds only the **Startup Scene** and its **Start
    Transition** target, and the finished build names the project scenes it
-   left out. Set the
+   left out. A scene that a built scene loads with `host.load_additive`
+   ships inside it and is not named. Set the
    **Display Name**, **Product Version**, **Icon**, initial window size and
    mode, and **Quality** on the same page. These settings are also available
    under **Player** and share **Edit → Undo**.
@@ -245,14 +246,17 @@ losing progress. See the [Lua save API](../LUA-API.md#save-data).
    **Save and Continue** or **Cancel**. **Build and Run** uses the same prompt.
 3. In **Build Application**, choose **Folder** if the **Output Format**
    control is shown. Use a new **Build Folder** path in a folder you can
-   write to. Tick **Development Build** to look into a problem that only
+   write to, outside the project's `Assets` folder: Build refuses a path
+   inside it, because the editor would import the build as assets. Tick **Development Build** to look into a problem that only
    shows in the built game (see below).
 4. Click **Build** to package the game. A card in the bottom-right corner
    shows the current step and the seconds so far; **Cancel Build** stops
    it. When it ends the card says **Build finished in N s**, shows where
    the build went, how many files it has and their total size, lists the
    five largest files and offers **Open Build Folder** (**Show Archive**
-   for an archive). A development build is marked **Development Build**
+   for an archive). Warnings follow in yellow: project scenes left out and
+   each missing prefab inside a placed prefab, named with its scene. The
+   build still uses the prefab's saved objects. A development build is marked **Development Build**
    on the card. The Console keeps the same line with the path. Close the
    card with its **×** button. Keep the whole folder together. Start it
    with `application.exe` on Windows or `application` on Linux.
@@ -333,8 +337,9 @@ the editor first: unsaved changes are not included.
   scenes and files, their total size, the five largest files and the time
   taken; a development build says `(development)` after the format. `--json` prints the same as one JSON object and nothing else on
   standard output. Progress and warnings go to standard error. When the
-  project has scene files the build leaves out, a warning names them, and
-  `--json` lists it under `warnings`.
+  project has scene files the build leaves out, a warning names them; a
+  missing prefab inside a placed prefab gets a warning naming both and the
+  scene. `--json` lists each under `warnings`.
 - Ctrl+C stops the build. Like **Cancel Build**, it leaves no destination.
 - The player is the `rot-player` beside `rot-editor`, as for **Build**.
 

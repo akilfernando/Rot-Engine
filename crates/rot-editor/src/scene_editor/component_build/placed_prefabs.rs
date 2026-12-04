@@ -12,6 +12,8 @@ use std::path::Path;
 pub(super) struct PlacedPrefabs {
     sources: BTreeMap<String, ResolvedPrefab>,
     files: BTreeMap<String, PrefabFile>,
+    /// Inner prefabs that are missing; their saved objects stay.
+    warnings: Vec<String>,
 }
 
 impl PlacedPrefabs {
@@ -50,6 +52,7 @@ impl PlacedPrefabs {
                 BuildFailureKind::AssetUnavailable
                     .detail(format!("Prefab {}: {error}", file.source))
             })?;
+            placed.warnings.extend(resolved.warnings.iter().cloned());
             for read in &resolved.files {
                 placed
                     .files
@@ -78,6 +81,10 @@ impl PlacedPrefabs {
 
     pub(super) fn files(&self) -> impl Iterator<Item = &PrefabFile> {
         self.files.values()
+    }
+
+    pub(super) fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 }
 
