@@ -3,7 +3,6 @@ use super::*;
 use crate::behavior_worker::Operation;
 use crate::console::Level;
 #[cfg(any(target_os = "linux", windows))]
-use crate::strings::tr;
 use crate::ui_kit::tokens::*;
 
 const COMPACT_WIDTH: f32 = 1_100.0;
@@ -859,5 +858,5 @@ pub(super) fn viewport_shortcut(
 #[cfg(any(target_os = "linux", windows))]
 fn status_progress(ui: &mut egui::Ui, status: Text) {
     ui.add(egui::Spinner::new().size(ICON));
-    ui.add(egui::Label::new(egui::RichText::new(tr(ui.ctx(), status)).small()).truncate());
+    ui.add(egui::Label::new(egui::RichText::new(status.plain()).small()).truncate());
 }

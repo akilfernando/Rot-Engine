@@ -4,6 +4,7 @@
 - [Audit follow-up](2026-12-03-audit-follow-up.md) records the approved recovery and memory policies, deferred browser pilot and immediate repair queue.
 - [Recovery slot lifetime](2026-12-03-recovery-slot-lifetime.md) implements the recovery policy: separate drafts, explicit Accept and the 16-slot bound.
 
+- [The Rot style is visual only](2026-12-04-rot-style-is-visual-only.md): the user removed themed wording; copy is the same in every style.
 - [Plan document owners](2026-12-04-plan-document-owners.md): the parity plan holds Unity and Unreal parity only; who owns which plan document.
 - [Agent in the editor](2026-12-04-in-editor-agent.md) records the Linux docked provider pilot and its approval lifetime.
 - [Independent local AI sessions](2026-11-30-independent-ai-sessions.md) records the reviewed P5A-22 design.

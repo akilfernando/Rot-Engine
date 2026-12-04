@@ -694,7 +694,6 @@ pub(super) struct Preferences {
     /// Rot or Plain. `None` until the creator picks one at first launch.
     pub style: Option<crate::editor_theme::Style>,
     /// Playful Rot lines where the wording table has them (UX-STANDARDS §9).
-    pub themed_wording: bool,
     pub animate_rot_logo: bool,
     /// Let AI apps find this editor and ask to connect. Approval still applies.
     pub allow_ai_connections: bool,
@@ -765,7 +764,6 @@ impl Default for Preferences {
             content_visible: true,
             theme: Default::default(),
             style: None,
-            themed_wording: true,
             animate_rot_logo: true,
             allow_ai_connections: true,
             switch_to_game_on_play: true,
@@ -919,7 +917,7 @@ impl Preferences {
         self.json()
     }
     fn json(&self) -> Value {
-        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"themed_wording":self.themed_wording,"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_aspect,"maximize_on_play":self.maximize_on_play,"show_scene_icons":self.show_scene_icons,"show_version_control":self.show_version_control,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
+        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_aspect,"maximize_on_play":self.maximize_on_play,"show_scene_icons":self.show_scene_icons,"show_version_control":self.show_version_control,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
     }
     pub(super) fn parse(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_WORKSPACE_BYTES {
@@ -972,8 +970,10 @@ impl Preferences {
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
-        // style, themed_wording, animate_rot_logo, Scene and Game view
-        // preferences and show_version_control are optional later fields.
+        // style, animate_rot_logo, Scene and Game view preferences and
+        // show_version_control are optional later fields. themed_wording
+        // is accepted and ignored: files saved before wording became the
+        // same in every style still carry it.
         if !(keys.len() - 13..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
@@ -1202,12 +1202,6 @@ impl Preferences {
                         .and_then(crate::editor_theme::Style::from_name)
                         .ok_or("Invalid style preference.")?,
                 ),
-            },
-            themed_wording: match v.get("themed_wording") {
-                None => true,
-                Some(value) => value
-                    .as_bool()
-                    .ok_or("Invalid themed wording preference.")?,
             },
             animate_rot_logo: v.get("animate_rot_logo").map_or(Ok(true), |value| {
                 value
@@ -1526,9 +1520,6 @@ impl Workspace {
                     }
                 }
             });
-            if chosen == Style::Rot {
-                ui.checkbox(&mut self.prefs.themed_wording, Text::ThemedWording.plain());
-            }
             keep |= crate::ui_kit::dialog_footer(ui, &[Text::Continue.plain()], |ui| {
                 crate::ui_kit::primary_button(ui, Text::Continue.plain()).clicked()
             });
@@ -2033,7 +2024,6 @@ impl Workspace {
             SettingsPage::Appearance => {
                 self.prefs.style = defaults.style;
                 self.prefs.theme = defaults.theme;
-                self.prefs.themed_wording = defaults.themed_wording;
                 self.prefs.animate_rot_logo = defaults.animate_rot_logo;
             }
             SettingsPage::Viewport => self.prefs.movement_speed = defaults.movement_speed,
@@ -2082,8 +2072,6 @@ impl Workspace {
                 }
             });
         });
-        ui.checkbox(&mut self.prefs.themed_wording, Text::ThemedWording.plain())
-            .on_hover_text(Text::WorkspaceOccasionalRotFlavoredLines.plain());
         ui.checkbox(
             &mut self.prefs.animate_rot_logo,
             Text::WorkspaceAnimateRotLogo.plain(),
@@ -3243,6 +3231,18 @@ mod tests {
         );
         w.reset_page(SettingsPage::Ai);
         assert!(w.prefs.allow_ai_connections);
+    }
+
+    #[test]
+    fn preferences_saved_with_themed_wording_still_load() {
+        let mut saved = Preferences::default().json_for_test();
+        assert!(saved.get("themed_wording").is_none(), "no longer written");
+        saved["themed_wording"] = json!(false);
+        let parsed = Preferences::parse(&serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert_eq!(
+            parsed.json_for_test(),
+            Preferences::default().json_for_test()
+        );
     }
 
     #[test]

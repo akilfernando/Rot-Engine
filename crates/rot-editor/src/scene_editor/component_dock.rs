@@ -1344,7 +1344,7 @@ impl ComponentWorkspace {
         let mut rename = None;
         let root = ui.selectable_label(self.selection.is_empty(), Text::ComponentSceneRoot.plain());
         if self.rows.is_empty() {
-            ui.weak(crate::strings::tr(ui.ctx(), Text::EmptyHierarchy));
+            ui.weak(Text::EmptyHierarchy.plain());
         }
         let mut selected = root.clicked().then_some(None);
         let mut placed = AssetDrag::released(ui, &root).map(|asset| (asset, None));

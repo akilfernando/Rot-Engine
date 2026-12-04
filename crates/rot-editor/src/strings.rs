@@ -1,10 +1,7 @@
-//! The editor's string table (UX-STANDARDS §8–§9, S-08). Each key has Plain
-//! wording and, for the few moments where it fits, a Rot line. Themed
-//! wording shows only with the Rot style and Themed Wording both on, and
-//! never in menus, buttons, errors, warnings, saving or AI permissions.
+//! The editor's string table (UX-STANDARDS §8, S-08). Wording is the same in
+//! every style: the Rot style is visual only.
 //!
 //! Commands resolve their labels here alongside the rest of the editor wording.
-use eframe::egui;
 
 // Keep each key and its Plain wording together. Tests use the same list.
 macro_rules! editor_text {
@@ -69,7 +66,6 @@ editor_text! {
     BuildFinished => "Build finished in {seconds} s",
     BuildFinishedConsole => "Build finished in {seconds} s: {path}",
     NoResults => "No results",
-    AboutTagline => "",
     NoMatchingCommands => "No matching commands",
     GameCameraNeeded => "Set up the game camera to see what the player sees.",
     EditsRestartPlay => "Edits apply to the scene and restart Play.",
@@ -2714,12 +2710,10 @@ editor_text! {
     ResetToDefaults => "Reset to Defaults",
     Revert => "Revert",
     Style => "Style",
-    ThemedWording => "Themed Wording",
     UiScale => "UI Scale",
     UnitsS => " units/s",
     WorkspaceAlsoRepairsAnUnreadable => "Also repairs an unreadable preferences file",
     WorkspaceClickThenPressThe => "Click, then press the new keys. Escape cancels.",
-    WorkspaceOccasionalRotFlavoredLines => "Occasional Rot-flavored lines in empty states and messages",
     WorkspaceAnimateRotLogo => "Animate Rot Logo",
     WorkspaceRunsWithoutAShell => "Runs without a shell. Placeholders: {workspace}, {file}, {line}.",
     WorkspaceScrollWhileFlyingWith => "Scroll while flying with the right mouse button to change it",
@@ -3195,84 +3189,9 @@ pub static VIEWPORT: rot_render::ViewportWording = rot_render::ViewportWording {
     ],
 };
 
-impl Text {
-    pub fn rot(self) -> Option<&'static str> {
-        match self {
-            Self::Welcome => Some("Welcome to Rot Engine. Let's grow something."),
-            Self::NoRecentProjects => Some("Nothing planted yet."),
-            Self::EmptyHierarchy => Some("Nothing growing here yet. Add an object with Create."),
-            Self::EmptyAssets => Some("Bare soil. Drop files here to import."),
-            Self::EmptyConsole => Some("All quiet in the undergrowth."),
-            Self::OpeningProject => Some("Spreading mycelium…"),
-            Self::Building => Some("Fruiting…"),
-            Self::BuildFinished => Some("Fruited in {seconds} s."),
-            Self::NoResults | Self::NoMatchingAssets => Some("Nothing under this log."),
-            Self::AboutTagline => Some("Everything grows from rot."),
-            _ => None,
-        }
-    }
-}
-
-fn themed_id() -> egui::Id {
-    egui::Id::unique("rot_themed_wording")
-}
-
-/// Called when the style or the Themed Wording preference changes.
-pub fn set_themed(ctx: &egui::Context, themed: bool) {
-    ctx.data_mut(|data| data.insert_temp(themed_id(), themed));
-}
-
-pub fn themed(ctx: &egui::Context) -> bool {
-    ctx.data(|data| data.get_temp::<bool>(themed_id()))
-        .unwrap_or(false)
-}
-
-fn shown_id() -> egui::Id {
-    egui::Id::unique("rot_themed_line_frame")
-}
-
-/// The words for `key` in the current style. At most one themed line shows
-/// per screen (UX-STANDARDS §9): after the first in a frame, the rest of
-/// that frame gets Plain wording.
-pub fn tr(ctx: &egui::Context, key: Text) -> &'static str {
-    let Some(rot) = key.rot().filter(|_| themed(ctx)) else {
-        return key.plain();
-    };
-    let frame = ctx.cumulative_frame_nr();
-    let owner = ctx.data(|data| data.get_temp::<(u64, Text)>(shown_id()));
-    match owner {
-        // Another line already took this frame; the same key may repeat
-        // (egui can lay a frame out twice).
-        Some((shown, other)) if shown == frame && other != key => key.plain(),
-        _ => {
-            ctx.data_mut(|data| data.insert_temp(shown_id(), (frame, key)));
-            rot
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn themed_wording_changes_only_lines_with_a_rot_variant() {
-        let ctx = egui::Context::default();
-        assert_eq!(tr(&ctx, Text::EmptyConsole), "No messages");
-        set_themed(&ctx, true);
-        assert_eq!(
-            tr(&ctx, Text::EmptyConsole),
-            "All quiet in the undergrowth."
-        );
-        assert_eq!(
-            tr(&ctx, Text::EmptyAssets),
-            Text::EmptyAssets.plain(),
-            "one themed line per screen"
-        );
-        assert_eq!(tr(&ctx, Text::LoadingContent), "Loading project content…");
-        set_themed(&ctx, false);
-        assert_eq!(tr(&ctx, Text::EmptyConsole), "No messages");
-    }
 
     #[test]
     fn table_uses_short_creator_wording() {
@@ -3295,13 +3214,12 @@ mod tests {
             "enrollment",
         ];
         for key in Text::ALL {
-            for line in std::iter::once(key.plain()).chain(key.rot()) {
-                assert!(line.chars().count() <= 80, "{key:?}: {line}");
-                for word in line.split(|c: char| !c.is_ascii_alphabetic()) {
-                    let lower = word.to_ascii_lowercase();
-                    let singular = lower.strip_suffix('s').unwrap_or(&lower);
-                    assert!(!internal.contains(&singular), "{key:?}: {word}");
-                }
+            let line = key.plain();
+            assert!(line.chars().count() <= 80, "{key:?}: {line}");
+            for word in line.split(|c: char| !c.is_ascii_alphabetic()) {
+                let lower = word.to_ascii_lowercase();
+                let singular = lower.strip_suffix('s').unwrap_or(&lower);
+                assert!(!internal.contains(&singular), "{key:?}: {word}");
             }
         }
     }

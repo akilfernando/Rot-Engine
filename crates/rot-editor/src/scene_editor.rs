@@ -242,11 +242,7 @@ pub struct SceneEditor {
     component: Option<Box<component_workspace::ComponentWorkspace>>,
     project_picker: Option<project_picker::ProjectPicker>,
     workspace: Workspace,
-    theme_applied: Option<(
-        crate::editor_theme::ThemeChoice,
-        crate::editor_theme::Style,
-        bool,
-    )>,
+    theme_applied: Option<(crate::editor_theme::ThemeChoice, crate::editor_theme::Style)>,
     scale_applied: Option<f32>,
     render: Option<eframe::egui_wgpu::RenderState>,
     metrics: Option<rot_render::MetricsHandle>,
@@ -385,14 +381,9 @@ impl SceneEditor {
             .previewed_style()
             .or(workspace.prefs.style)
             .unwrap_or_default();
-        let theme = (
-            workspace.prefs.theme,
-            style,
-            style == crate::editor_theme::Style::Rot && workspace.prefs.themed_wording,
-        );
+        let theme = (workspace.prefs.theme, style);
         if self.theme_applied != Some(theme) {
             crate::editor_theme::apply(ctx, theme.0, theme.1);
-            crate::strings::set_themed(ctx, theme.2);
             if self.theme_applied.is_some() {
                 ctx.request_repaint();
             }
@@ -1247,7 +1238,6 @@ mod tests {
         let mut workspace = component.take_workspace();
         workspace.prefs.style = Some(crate::editor_theme::Style::Plain);
         workspace.prefs.theme = crate::editor_theme::ThemeChoice::Light;
-        workspace.prefs.themed_wording = false;
         workspace.prefs.scale = 1.25;
         component.adopt_workspace(workspace);
         editor.apply_theme(&ctx);
