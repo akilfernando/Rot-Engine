@@ -183,7 +183,7 @@ shared Undo history. Use **Refresh Table** after editing the CSV elsewhere.
 
 Play and Build use the first language by default. Choose another with
 `host.locale.set("fr")`. The game remembers the choice for the next
-launch. A Text with an empty or missing translation displays its authored
+launch; a built game that cannot save keeps it across Reset only. A Text with an empty or missing translation displays its authored
 text, which is also what you see while editing the scene. Use **Clear**
 beside a translation to restore that fallback. Read a string in Lua with
 `host.locale.text("menu.play")`. The
@@ -196,7 +196,9 @@ Choose **Object → UI → Input Field** for a name, a seed or a search box.
 Set **Placeholder** for the hint shown while it is empty and **Max
 Length** for the most characters a player may type. In Play, click the
 field or move focus to it, type, remove the last character with Backspace
-and press Enter to submit; Up, Down and Tab move focus on. Attach a Script
+and press Enter to submit; Up, Down and Tab move focus on. On a gamepad,
+South submits and Up and Down move focus; no other button or stick
+reaches the game while the field has focus. Attach a Script
 with `on_value_changed` and `on_submit` callbacks and read
 `host.self:component("UiInputField").text`, as the
 [Lua API](../LUA-API.md#canvas-input-fields) describes. The caret stays at
@@ -219,9 +221,11 @@ an inventory or a keypad. Children fill equal cells of **Cell Width** by
 them to its padded box and scrolls with the mouse wheel, or as focus moves
 to a control that is out of view. A player can also drag the list itself:
 a press that moves more than a few pixels along the list scrolls it instead
-of clicking what was under it. The bar on the trailing edge appears when
-there is more to see; drag its thumb, or press above or below it to move a
-whole page. A script reads and sets the position as
+of clicking what was under it. A list of Text alone scrolls the same way.
+The bar on the trailing edge appears when there is more to see; drag its
+thumb, or press above or below it to move a whole page. Give the group 6 or
+more Right Padding, or Bottom Padding for a row, to keep the bar clear of
+the children; the Inspector warns when it is less. A script reads and sets the position as
 `object:component("UiLayout").scroll`, from 0 at the top to 1 at the end,
 and hears `ui_scrolled` when a player moves it, as the
 [Lua API](../LUA-API.md#scrolling-layout-groups) describes. Open the

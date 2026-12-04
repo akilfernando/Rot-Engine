@@ -400,6 +400,12 @@ impl Runtime {
         self.scene_flow.mixer()
     }
 
+    /// The language shown now: the string table's first, a saved choice or
+    /// the last `host.locale.set`.
+    pub fn locale_language(&self) -> &str {
+        self.scene_flow.language()
+    }
+
     pub fn time_scale(&self) -> f64 {
         self.scene_flow.scale()
     }

@@ -520,7 +520,8 @@ current language shows that string; a Text set with `set_text` keeps the
 script's text, and a key the language lacks keeps the authored text. The
 languages and the choice last across scene loads. A language chosen with
 `host.locale.set` is saved with the game's settings and shown again at the
-next launch, when its strings are still known.
+next launch, when its strings are still known. A built game that has no
+save store keeps the choice across Reset only.
 
 | Signature | Behavior |
 | --- | --- |
@@ -718,6 +719,9 @@ field's Object. Enter runs `on_submit` and emits `ui_submit`. Each shares
 one commit and does not advance the simulation tick. While a field has
 focus, keys without Ctrl, Alt or Command are text and do not reach
 gameplay, and neither do Shift, Ctrl or Alt presses or keys held down.
+The gamepad follows the same rule: South submits as Enter does, D-pad and
+left stick Up and Down move focus, Start opens the menu, and no other
+button press or stick reaches gameplay.
 
 | Signature | Behavior |
 | --- | --- |
@@ -736,7 +740,9 @@ text; selection, copy and paste and IME composition are not supported.
 Access a Layout Group through `object:component("UiLayout")`. When **Scroll**
 is on, a player moves it with the mouse wheel, by dragging the list or its
 bar's thumb, by pressing the bar above or below the thumb, or by moving
-focus to a control out of view. Each move stores the new position and emits
+focus to a control out of view, whether or not its children are controls.
+When its content or size changes, the position stays within the new end.
+Each move stores the new position and emits
 `ui_scrolled` with the group's Object, in one commit that does not advance
 the simulation tick. A script's own change does not emit it.
 

@@ -108,6 +108,18 @@ impl SceneSession {
         self
     }
 
+    /// Start in a language a previous run chose, when the session's table
+    /// has it. A host without a save store uses this to keep the player's
+    /// choice across Reset; a saved choice still wins.
+    pub fn with_language(mut self, language: &str) -> Self {
+        let locale = Arc::make_mut(&mut self.locale);
+        if locale.tables.contains_key(language) {
+            locale.language = language.to_owned();
+            locale.refresh();
+        }
+        self
+    }
+
     /// Seed a fresh Play session from authored mixer settings.
     pub fn with_audio_settings(mut self, settings: AudioMixerSettings) -> Self {
         self.mixer = Arc::new(AudioMixerState {
@@ -182,6 +194,11 @@ impl SceneFlow {
     /// The current language's strings, for the Canvas to show.
     pub(super) fn ui_strings(&self) -> &Arc<BTreeMap<String, String>> {
         &self.session.locale.current
+    }
+
+    /// The language shown now.
+    pub(super) fn language(&self) -> &str {
+        &self.session.locale.language
     }
 
     pub(super) fn scale(&self) -> f64 {

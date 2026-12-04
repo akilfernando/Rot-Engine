@@ -118,6 +118,31 @@ pub struct FramingExample {
     pub trade_off: &'static str,
 }
 
+/// The tick a unit of mouse look is measured against: the default 60 ticks
+/// a second, so scenes made at that rate keep their feel at any other.
+pub const MOUSE_LOOK_TICK: f64 = 1.0 / 60.0;
+
+/// One look axis for a tick: `rate` from keys or a stick, from -1 to 1 of
+/// Look Speed per second, and `moved`, the mouse's movement times its
+/// Sensitivity, a distance delivered once.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LookAxis {
+    pub rate: f64,
+    pub moved: f64,
+}
+
+impl LookAxis {
+    pub fn rate(rate: f64) -> Self {
+        Self { rate, moved: 0.0 }
+    }
+
+    /// Degrees this axis turns in a tick of `dt` at `speed` degrees a second.
+    fn turn(self, speed: f64, dt: f64) -> f64 {
+        let finite = |value: f64| if value.is_finite() { value } else { 0.0 };
+        finite(finite(self.rate) * (speed * dt) + finite(self.moved) * (speed * MOUSE_LOOK_TICK))
+    }
+}
+
 impl ThirdPersonFollowView {
     /// Framings to try on the Cart Course, whose sample authors a 4.5-unit
     /// arm. These are proposed experiments, not validated presets.
@@ -254,10 +279,8 @@ impl ThirdPersonFollowView {
         next
     }
 
-    /// Advance the look by one tick of `dt` seconds. An axis value of 1
-    /// turns `look_speed_degrees` per second. A mouse axis carries the
-    /// motion since the previous tick and is delivered once, so its turn
-    /// is the same at any render rate.
+    /// Advance the look by one tick of `dt` seconds from keys or a stick.
+    /// An axis value of 1 turns `look_speed_degrees` per second.
     pub fn advance_look(
         &self,
         look: ChaseLook,
@@ -265,17 +288,35 @@ impl ThirdPersonFollowView {
         pitch_axis: f64,
         dt: f64,
     ) -> ChaseLook {
+        self.advance_look_moved(
+            look,
+            LookAxis::rate(yaw_axis),
+            LookAxis::rate(pitch_axis),
+            dt,
+        )
+    }
+
+    /// Advance the look by one tick of `dt` seconds. A rate of 1 turns
+    /// `look_speed_degrees` per second. Mouse movement is a distance, not a
+    /// rate: each unit turns `look_speed_degrees × MOUSE_LOOK_TICK`, as it
+    /// did at the default 60 ticks a second, whatever the tick rate.
+    pub fn advance_look_moved(
+        &self,
+        look: ChaseLook,
+        yaw: LookAxis,
+        pitch: LookAxis,
+        dt: f64,
+    ) -> ChaseLook {
         if !self.has_look_actions() || dt.is_nan() || dt <= 0.0 {
             return look;
         }
-        let finite = |value: f64| if value.is_finite() { value } else { 0.0 };
-        let (yaw_axis, pitch_axis) = (finite(yaw_axis), finite(pitch_axis));
+        let speed = f64::from(self.look_speed_degrees);
+        let (yaw_turn, pitch_turn) = (yaw.turn(speed, dt), pitch.turn(speed, dt));
         let mut next = look;
-        if yaw_axis != 0.0 || pitch_axis != 0.0 {
-            let turn = f64::from(self.look_speed_degrees) * dt;
-            next.yaw_degrees = wrap_degrees(look.yaw_degrees + yaw_axis * turn);
-            if pitch_axis != 0.0 {
-                let pitch = (self.look_pitch(look) + pitch_axis * turn).clamp(
+        if yaw_turn != 0.0 || pitch_turn != 0.0 {
+            next.yaw_degrees = wrap_degrees(look.yaw_degrees + yaw_turn);
+            if pitch_turn != 0.0 {
+                let pitch = (self.look_pitch(look) + pitch_turn).clamp(
                     f64::from(self.pitch_min_degrees),
                     f64::from(self.pitch_max_degrees),
                 );

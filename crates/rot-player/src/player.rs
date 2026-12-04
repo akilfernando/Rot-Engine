@@ -951,6 +951,13 @@ impl Application for PlayerApp {
             });
             self.engine = Some(self.report(result)?);
         }
+        // Without a save store nothing remembers the player's language, so
+        // Reset carries it over from the run it replaces.
+        let kept_language = self
+            .runtime
+            .as_ref()
+            .filter(|_| self.save_store.is_none())
+            .map(|runtime| runtime.locale_language().to_owned());
         let session = self.initial_session.take().unwrap_or_else(|| {
             let entries = self.catalog.as_ref().map_or_else(Vec::new, |(_, catalog)| {
                 catalog
@@ -967,6 +974,9 @@ impl Application for PlayerApp {
                 .with_physics_settings(self.physics_settings.clone());
             if let Some(table) = &self.string_table {
                 session = session.with_string_table(table.clone());
+            }
+            if let Some(language) = &kept_language {
+                session = session.with_language(language);
             }
             match &self.save_store {
                 Some(store) => session.with_save_store(store.clone()),
@@ -1105,6 +1115,13 @@ impl Application for PlayerApp {
             .is_some_and(|ui| ui.has_buttons())
     }
 
+    fn game_ui_takes_pointer(&self) -> bool {
+        self.content
+            .draw_frame()
+            .ui()
+            .is_some_and(|ui| ui.takes_pointer())
+    }
+
     fn game_ui_owns_pointer(&self) -> bool {
         self.ui_navigation.owns_pointer()
     }
@@ -1138,6 +1155,7 @@ impl Application for PlayerApp {
                 rot_scene::input::InputDevices {
                     gamepad_connected: self.gamepad_connected,
                     binding_change: None,
+                    mouse_motion: [0.0; 3],
                 },
             )?;
         }
@@ -1339,7 +1357,11 @@ impl Application for PlayerApp {
         let mouse_position = self.action_keys.mouse_position();
         let mut devices = self.action_keys.take_devices();
         devices.gamepad_connected = self.gamepad_connected;
-        let mut input = supplied.unwrap_or_else(|| self.action_keys.take_snapshot().into_frame());
+        let mut input = supplied.unwrap_or_else(|| {
+            let snapshot = self.action_keys.take_snapshot();
+            devices.mouse_motion = snapshot.mouse_motion();
+            snapshot.into_frame()
+        });
         if let Some(runtime) = &mut self.runtime {
             runtime.merge_hud_action(&mut input);
         }
@@ -1938,6 +1960,127 @@ mod tests {
             localization_shown(&runtime),
             ["Rot Yard", "Play", "Quit", "French"]
         );
+    }
+
+    #[test]
+    fn localization_reset_keeps_the_chosen_language_without_a_save_store() {
+        let temp = tempfile::tempdir().unwrap();
+        let scene = localization_menu(temp.path());
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let mut app = PlayerApp::from_component_scene(
+            "Menu".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        // No set_save_store: the data directory was unavailable.
+        app.set_string_table(localization_strings());
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        choose_french(&mut runtime, true);
+        let french = ["Rot Yard", "Jouer", "Quitter", "Français"];
+        assert_eq!(localization_shown(&runtime), french);
+        runtime.reset().unwrap();
+        assert_eq!(localization_shown(&runtime), french);
+        runtime.step().unwrap();
+        assert_eq!(localization_shown(&runtime), french);
+    }
+
+    /// How far the Cart Course's follow camera has turned after `frames`
+    /// display frames that each move the mouse `per_frame` pixels right and
+    /// run `ticks_per_frame` fixed ticks of `tick`, with the right stick held
+    /// at `stick`.
+    fn cart_course_turn(
+        tick: Duration,
+        frames: usize,
+        ticks_per_frame: usize,
+        per_frame: f64,
+        stick: f32,
+    ) -> f64 {
+        use rot_scene::input::{GamepadAxis, GamepadEvent};
+        let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/chase-camera");
+        let mut scene = ComponentScene::read_json(
+            std::fs::File::open(example.join("cart-course.scene.json")).unwrap(),
+        )
+        .unwrap();
+        let id = "chase-cursor-lock".to_owned();
+        let file = ScriptFile {
+            asset_id: id.clone(),
+            path: "Assets/look.lua".into(),
+            text: std::fs::read_to_string(example.join("Assets/look.lua")).unwrap(),
+        };
+        scene
+            .bake_script_assets(std::collections::BTreeMap::from([(id, file)]))
+            .unwrap();
+        let app = PlayerApp::from_component_scene(
+            "Cart Course".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            tick,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, tick).unwrap();
+        runtime.reset().unwrap();
+        runtime
+            .app_mut()
+            .action_native_frame(&NativeInputFrame {
+                gamepad: Some(GamepadFrame {
+                    connected: true,
+                    events: vec![GamepadEvent::Axis(GamepadAxis::RightX, stick)],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        for _ in 0..frames {
+            runtime
+                .app_mut()
+                .action_native_frame(&NativeInputFrame {
+                    motion: [per_frame, 0.0],
+                    ..Default::default()
+                })
+                .unwrap();
+            for _ in 0..ticks_per_frame {
+                runtime.step().unwrap();
+            }
+        }
+        let samples = runtime
+            .app()
+            .content()
+            .draw_frame()
+            .chase_camera_samples()
+            .unwrap();
+        rot_scene::chase_sample(samples, "chase-view")
+            .unwrap()
+            .look
+            .yaw_degrees
+    }
+
+    #[test]
+    fn mouse_look_turns_by_the_distance_moved_at_any_tick_rate() {
+        let sixty = rot_behavior::DEFAULT_FIXED_TICK;
+        let one_twenty = Duration::from_nanos(8_333_333);
+        // 60 pixels × 0.075 × 120°/s ÷ 60 = 9°: six frames of 10 pixels.
+        let at_60 = cart_course_turn(sixty, 6, 1, 10.0, 0.0);
+        let at_120 = cart_course_turn(one_twenty, 6, 2, 10.0, 0.0);
+        let at_120_each_tick = cart_course_turn(one_twenty, 12, 1, 5.0, 0.0);
+        println!("mouse 60 px: {at_60}° at 60 Hz, {at_120}° and {at_120_each_tick}° at 120 Hz");
+        assert!((at_60 - 9.0).abs() < 1e-4, "{at_60}");
+        assert!((at_120 - at_60).abs() < 1e-4, "{at_60} {at_120}");
+        assert!(
+            (at_120_each_tick - at_60).abs() < 1e-4,
+            "{at_120_each_tick}"
+        );
+        // A stick is a rate: full right for a tenth of a second is 12°.
+        let stick_60 = cart_course_turn(sixty, 6, 1, 0.0, 1.0);
+        let stick_120 = cart_course_turn(one_twenty, 12, 1, 0.0, 1.0);
+        println!("stick 0.1 s: {stick_60}° at 60 Hz, {stick_120}° at 120 Hz");
+        assert!((stick_60 - 12.0).abs() < 1e-3, "{stick_60}");
+        assert!((stick_120 - 12.0).abs() < 1e-3, "{stick_120}");
     }
 
     #[test]

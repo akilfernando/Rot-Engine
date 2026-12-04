@@ -736,6 +736,17 @@ pub(in crate::scene_editor) fn layout_fields(
     {
         component_field::note(ui, Text::UiLayoutScroll);
     }
+    if value.scroll_bar_covers_children() {
+        let warning = if value.horizontal() {
+            Text::UiLayoutBarCoversBottom
+        } else {
+            Text::UiLayoutBarCoversRight
+        };
+        ui.horizontal_top(|ui| {
+            ui.colored_label(ui.visuals().warn_fg_color, "⚠");
+            ui.colored_label(ui.visuals().warn_fg_color, warning.plain());
+        });
+    }
     // Every grid cell is the same size, so there is nothing to align.
     if !grid {
         selection(
@@ -1103,6 +1114,50 @@ mod tests {
         let animation = sprite.animation.as_ref().unwrap();
         assert_eq!((animation.first, animation.last), (2, Some(3)));
         sprite.validate("s").unwrap();
+    }
+
+    #[test]
+    fn a_scrolling_layout_warns_when_its_bar_would_cover_the_children() {
+        use rot_scene::game_ui::{UiLayout, UiLayoutDirection};
+        fn texts(shape: &egui::Shape, out: &mut String) {
+            match shape {
+                egui::Shape::Text(text) => {
+                    out.push_str(text.galley.text());
+                    out.push('\n');
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, out)),
+                _ => {}
+            }
+        }
+        let ctx = egui::Context::default();
+        let mut shown = |layout: &mut UiLayout| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| layout_fields(ui, layout));
+            output.textures_delta.clear();
+            let mut out = String::new();
+            for clipped in &output.shapes {
+                texts(&clipped.shape, &mut out);
+            }
+            out
+        };
+        let mut layout = UiLayout {
+            scroll: true,
+            padding: [10.0, 10.0, 4.0, 10.0],
+            ..UiLayout::default()
+        };
+        let text = shown(&mut layout);
+        assert!(text.contains("set Right Padding to 6 or more"), "{text}");
+        layout.padding[2] = 6.0;
+        let text = shown(&mut layout);
+        assert!(!text.contains("Padding to 6"), "{text}");
+        // A row's bar runs along the bottom.
+        layout.direction = UiLayoutDirection::Horizontal;
+        layout.padding[3] = 5.0;
+        let text = shown(&mut layout);
+        assert!(text.contains("set Bottom Padding to 6 or more"), "{text}");
+        // Without Scroll there is no bar.
+        layout.scroll = false;
+        let text = shown(&mut layout);
+        assert!(!text.contains("Padding to 6"), "{text}");
     }
 
     #[test]

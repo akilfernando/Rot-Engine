@@ -557,7 +557,7 @@ impl GameUiNavigation {
         self.views.clear();
         let mut canvases = HashSet::new();
         let mut newly_enabled = None;
-        if let Some(frame) = frame.filter(|frame| frame.plan.has_buttons) {
+        if let Some(frame) = frame.filter(|frame| frame.takes_pointer()) {
             for layer in &frame.plan.layers {
                 self.rows.clear();
                 self.row_views.clear();
@@ -675,7 +675,22 @@ impl GameUiNavigation {
         }
         self.sync_typing();
         self.sync_scroll();
+        self.clamp_scroll();
         self.show_focus();
+    }
+
+    /// Hold each group within its range when its content or size changed:
+    /// a shorter list stays at its new end, not past it. A group with no
+    /// area this frame, as in a minimized window, keeps its position.
+    fn clamp_scroll(&mut self) {
+        for view in &self.views {
+            if !view.area.is_positive() {
+                continue;
+            }
+            if let Some(position) = self.scroll.get_mut(&view.id) {
+                *position = position.clamp(0.0, view.limit);
+            }
+        }
     }
 
     fn valid(&self, owner: &str) -> bool {
@@ -791,6 +806,38 @@ impl GameUiNavigation {
                 UiInput::ValueChanged(owner, f32::from(u8::from(*shown)))
             }
             None => UiInput::Click(owner),
+        });
+    }
+
+    /// The pad while an input field has focus follows the keyboard's rule:
+    /// South submits as Enter does, Up and Down still move focus, Start
+    /// still opens the menu, and nothing else reaches gameplay. Presses stop
+    /// here, releases pass so a control held before typing lets go, and the
+    /// right stick and triggers read as centred.
+    fn pad_in_field(
+        &mut self,
+        owner: String,
+        pad: &mut GamepadFrame,
+        session: &UiSession,
+        input: &mut GameUiInput,
+    ) {
+        pad.events.retain_mut(|event| match event {
+            GamepadEvent::Button(GamepadButton::Start, _) if session.menu_enabled => true,
+            GamepadEvent::Button(GamepadButton::DpadUp | GamepadButton::DpadDown, _) => true,
+            GamepadEvent::Button(GamepadButton::South, pressed) => {
+                if *pressed && !self.submit_pad {
+                    input.events.push(UiInput::Submit(owner.clone()));
+                }
+                self.submit_pad = *pressed;
+                false
+            }
+            GamepadEvent::Button(_, pressed) => !*pressed,
+            // Sideways on the left stick is the caret's, not focus.
+            GamepadEvent::Axis(GamepadAxis::LeftY, _) => true,
+            GamepadEvent::Axis(_, value) => {
+                *value = 0.0;
+                true
+            }
         });
     }
 
@@ -1075,6 +1122,9 @@ impl GameUiNavigation {
                 self.axes = [0.0; 2];
                 self.direction = None;
                 self.submit_pad = false;
+            }
+            if let Some(owner) = self.field().map(|(owner, _)| owner.to_owned()) {
+                self.pad_in_field(owner, pad, session, &mut result);
             }
             pad.events.retain(|event| match *event {
                 GamepadEvent::Button(GamepadButton::Start, pressed) if session.menu_enabled => {
@@ -2855,5 +2905,178 @@ mod tests {
         assert_eq!(nav.scroll_position("list"), 65.0);
         pass(&ctx, &mut nav, &frame, Vec::new(), None);
         assert_eq!(top_of(&nav, "item-0"), 50.0 - 65.0, "the items follow");
+    }
+
+    #[test]
+    fn a_focused_field_keeps_the_gamepad_from_gameplay_but_submits_and_moves_on() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = input_frame(UiInputField::default(), None);
+        pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        assert_eq!(nav.focus.as_deref(), Some("name"));
+        // Face buttons, shoulders, the right stick and the triggers are the
+        // game's controls; sideways on the D-pad or stick stays in the field.
+        let mut pad = GamepadFrame {
+            connected: true,
+            events: vec![
+                GamepadEvent::Button(GamepadButton::East, true),
+                GamepadEvent::Button(GamepadButton::West, true),
+                GamepadEvent::Button(GamepadButton::North, true),
+                GamepadEvent::Button(GamepadButton::RightShoulder, true),
+                GamepadEvent::Button(GamepadButton::DpadLeft, true),
+                GamepadEvent::Axis(GamepadAxis::RightX, 0.9),
+                GamepadEvent::Axis(GamepadAxis::RightTrigger, 1.0),
+                GamepadEvent::Axis(GamepadAxis::LeftX, -0.9),
+                GamepadEvent::Button(GamepadButton::South, true),
+            ],
+            ..Default::default()
+        };
+        let (typing, _) = pass(&ctx, &mut nav, &frame, Vec::new(), Some(&mut pad));
+        assert_eq!(nav.focus.as_deref(), Some("name"));
+        // South submits the field, as Enter does.
+        assert_eq!(typing.events, [UiInput::Submit("name".into())]);
+        let button = |buttons: Vec<GamepadButton>| ActionKind::Button {
+            keys: Vec::new(),
+            mouse_buttons: Vec::new(),
+            gamepad_buttons: buttons,
+        };
+        let axis = |axis| ActionKind::Axis1d {
+            negative: Vec::new(),
+            positive: Vec::new(),
+            mouse: None,
+            gamepad: Some(axis),
+            sensitivity: 1.0,
+        };
+        let mut actions = KeyEventAccumulator::new(
+            [
+                (
+                    "jump",
+                    button(vec![
+                        GamepadButton::East,
+                        GamepadButton::West,
+                        GamepadButton::North,
+                        GamepadButton::RightShoulder,
+                        GamepadButton::DpadLeft,
+                        GamepadButton::South,
+                    ]),
+                ),
+                ("look", axis(GamepadAxis::RightX)),
+                ("throttle", axis(GamepadAxis::RightTrigger)),
+                ("steer", axis(GamepadAxis::LeftX)),
+            ]
+            .into_iter()
+            .map(|(id, kind)| {
+                (
+                    id.to_owned(),
+                    rot_scene::input::ActionDefinition { label: None, kind },
+                )
+            })
+            .collect(),
+        )
+        .unwrap();
+        actions.gamepad_frame(&pad);
+        let gameplay = actions.take_snapshot();
+        assert_eq!(
+            gameplay.get("jump"),
+            Some(&rot_scene::input::ActionValue::Button(
+                rot_scene::input::ButtonState::default()
+            )),
+            "{:?}",
+            pad.events
+        );
+        for id in ["look", "throttle", "steer"] {
+            assert_eq!(
+                gameplay.get(id),
+                Some(&rot_scene::input::ActionValue::Axis1d { value: 0.0 }),
+                "{id}: {:?}",
+                pad.events
+            );
+        }
+        // The D-pad's Down still moves focus on, as the Down arrow does.
+        let mut down = GamepadFrame {
+            connected: true,
+            events: vec![GamepadEvent::Button(GamepadButton::DpadDown, true)],
+            ..Default::default()
+        };
+        pass(&ctx, &mut nav, &frame, Vec::new(), Some(&mut down));
+        assert_eq!(nav.focus.as_deref(), Some("ok"));
+        assert!(down.events.is_empty());
+    }
+
+    /// The same frame with the list's content this long.
+    fn with_content(frame: &UiFrame, content: f32) -> UiFrame {
+        let mut frame = frame.clone();
+        let plan = Arc::make_mut(&mut frame.plan);
+        plan.layers[0].rows[0].scroll.as_mut().unwrap().content = content;
+        frame
+    }
+
+    #[test]
+    fn a_shorter_list_clamps_its_scroll_position_to_the_new_end() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let frame = list_frame(true);
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 100.0)], None);
+        pass(&ctx, &mut nav, &frame, vec![wheel(-10.0)], None);
+        assert_eq!(nav.scroll_position("list"), 130.0);
+        // A Layout edit in Play leaves 110 of content in the 100-high viewport.
+        let shorter = with_content(&frame, 110.0);
+        pass(&ctx, &mut nav, &shorter, Vec::new(), None);
+        assert_eq!(nav.scroll_position("list"), 10.0, "held at the new end");
+        // One line up moves it at once, back to the start.
+        pass(&ctx, &mut nav, &shorter, vec![wheel(1.0)], None);
+        assert_eq!(nav.scroll_position("list"), 0.0);
+        // Grown again, it stays where it was shown.
+        pass(&ctx, &mut nav, &shorter, vec![wheel(-1.0)], None);
+        pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        assert_eq!(nav.scroll_position("list"), 10.0);
+    }
+
+    /// The list with text rows and nothing a player can click or focus.
+    fn text_list_frame() -> UiFrame {
+        let mut frame = list_frame(true);
+        let plan = Arc::make_mut(&mut frame.plan);
+        plan.has_buttons = false;
+        for row in &mut plan.layers[0].rows {
+            row.button = None;
+        }
+        frame
+    }
+
+    #[test]
+    fn a_list_of_text_alone_scrolls_with_the_wheel_a_drag_and_a_script() {
+        let ctx = egui::Context::default();
+        let mut nav = GameUiNavigation::default();
+        let mut frame = text_list_frame();
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 100.0)], None);
+        let (turned, native) = pass(&ctx, &mut nav, &frame, vec![wheel(-1.0)], None);
+        assert!(turned.pointer);
+        assert_eq!(nav.scroll_position("list"), 40.0);
+        assert_eq!(native.scroll, 0.0, "the wheel did not reach gameplay");
+        // A drag up the list shows what is below.
+        let at = egui::pos2(100.0, 60.0);
+        pass(&ctx, &mut nav, &frame, vec![mouse(at, true)], None);
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 40.0)], None);
+        pass(&ctx, &mut nav, &frame, vec![moved(100.0, 10.0)], None);
+        // The drag starts at y 40, so 30 more pixels on from 40.
+        assert_eq!(nav.scroll_position("list"), 70.0);
+        let (released, _) = pass(
+            &ctx,
+            &mut nav,
+            &frame,
+            vec![mouse(egui::pos2(100.0, 10.0), false)],
+            None,
+        );
+        assert!(clicks(&released.events).is_empty());
+        // A script's position shows too.
+        Arc::make_mut(&mut frame.overrides).insert(
+            "list-layout".into(),
+            rot_scene::game_ui::UiOverride {
+                value: Some(0.5),
+                ..Default::default()
+            },
+        );
+        pass(&ctx, &mut nav, &frame, Vec::new(), None);
+        assert_eq!(nav.scroll_position("list"), 65.0);
     }
 }

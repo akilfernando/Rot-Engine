@@ -127,7 +127,9 @@ to see the camera pass a wall and follow the cart through a turn.
 Under **Player Look**, pick an **Axis** action for **Yaw Action** and
 another for **Pitch Action**. An action that binds both the mouse and a
 gamepad stick turns the view with either; set the mouse's **Sensitivity**
-on the action. **Look Speed** is degrees per second at full stick.
+on the action. **Look Speed** is degrees per second at full stick. The
+mouse turns by how far it moves: each pixel times Sensitivity turns Look
+Speed ÷ 60 degrees, the same at any tick rate.
 **Pitch Min** and **Pitch Max** limit how far the view tilts. After
 **Recenter Delay** seconds without look input the view returns behind
 the target at **Recenter Speed**; a delay of 0 leaves it where the player

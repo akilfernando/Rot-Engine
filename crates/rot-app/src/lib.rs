@@ -441,6 +441,11 @@ pub trait Application: 'static {
     fn has_game_ui_buttons(&self) -> bool {
         false
     }
+    /// Whether the Game UI takes pointer input: a control, or a scrolling
+    /// group whatever its children are.
+    fn game_ui_takes_pointer(&self) -> bool {
+        self.has_game_ui_buttons()
+    }
     fn game_ui_owns_pointer(&self) -> bool {
         false
     }

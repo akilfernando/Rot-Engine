@@ -200,6 +200,10 @@ impl ComponentWorkspace {
         let buttons = canvas
             .as_ref()
             .is_some_and(rot_scene::game_ui::UiFrame::has_buttons);
+        // A scrolling group takes the wheel and drags without any controls.
+        let takes_pointer = canvas
+            .as_ref()
+            .is_some_and(rot_scene::game_ui::UiFrame::takes_pointer);
         self.game_view.navigation.focusable = playing || frame.is_some() && buttons;
         let mut viewport_ui = ui.new_child(
             egui::UiBuilder::new()
@@ -283,7 +287,9 @@ impl ComponentWorkspace {
         let mut game_input = rot_app::GameUiInput::default();
         let mut claim_game_ui = false;
         if let Some(frame) = frame.as_ref().filter(|frame| {
-            buttons || frame.ui_session.menu_enabled || self.game_view.ui_navigation.owns_pointer()
+            takes_pointer
+                || frame.ui_session.menu_enabled
+                || self.game_view.ui_navigation.owns_pointer()
         }) {
             let active =
                 !blocked && !egui::Popup::is_any_open(&ctx) && ctx.input(|input| input.focused);
