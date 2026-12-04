@@ -33,6 +33,7 @@ mod component_multi;
 mod component_reflection_probe;
 mod component_root_motion;
 mod component_two_bone_ik;
+mod component_vehicle;
 mod component_view;
 mod component_workspace;
 mod connection;

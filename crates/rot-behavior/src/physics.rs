@@ -311,6 +311,9 @@ pub(crate) struct PhysicsState {
     /// Objects with an enabled Water whose Buoyancy is above 0. See
     /// `physics_water.rs`.
     waters: Vec<usize>,
+    /// One per enabled Vehicle on a Dynamic body. See `physics_vehicle.rs`.
+    vehicles: Vec<vehicle::VehicleSlot>,
+    component_to_vehicle: HashMap<String, usize>,
 }
 
 impl Clone for PhysicsState {
@@ -359,6 +362,8 @@ impl Clone for PhysicsState {
             driven_count: self.driven_count,
             chained_dynamic: self.chained_dynamic,
             waters: self.waters.clone(),
+            vehicles: self.vehicles.clone(),
+            component_to_vehicle: self.component_to_vehicle.clone(),
         }
     }
 }
@@ -512,6 +517,7 @@ impl PhysicsState {
         let mut authored_joints = Vec::new();
         let mut authored_ccs = Vec::new();
         let mut waters = Vec::new();
+        let mut authored_vehicles = Vec::new();
         let mut owner_to_body = vec![None; scene.objects.len()];
         let mut owner_id_to_index = HashMap::with_capacity(scene.objects.len());
         for (idx, obj) in scene.objects.iter().enumerate() {
@@ -606,6 +612,13 @@ impl PhysicsState {
                         });
                     }
                     Component::Water(water) if water.buoyancy > 0.0 => waters.push(owner_index),
+                    Component::Vehicle(vehicle) => {
+                        authored_vehicles.push(vehicle::VehicleAuthoring {
+                            owner_index,
+                            component_id: component.id.clone(),
+                            vehicle: vehicle.clone(),
+                        });
+                    }
                     _ => {}
                 }
             }
@@ -993,7 +1006,7 @@ impl PhysicsState {
             physics_world.detect_collisions(&(), &());
             None
         };
-        Ok(Some(Self {
+        let mut state = Self {
             world: physics_world,
             initial_queries,
             body_slots,
@@ -1013,7 +1026,13 @@ impl PhysicsState {
             driven_count: 0,
             chained_dynamic,
             waters,
-        }))
+            vehicles: Vec::new(),
+            component_to_vehicle: HashMap::new(),
+        };
+        if !authored_vehicles.is_empty() {
+            state.build_vehicles(authored_vehicles, scene, world_matrices, layers);
+        }
+        Ok(Some(state))
     }
 
     pub(crate) fn sync_collision_layers(
@@ -1027,6 +1046,7 @@ impl PhysicsState {
                 self.world.colliders[handle].set_collision_groups(groups);
             }
         }
+        self.sync_vehicle_layers(scene, layers);
         self.retain_allowed_events(scene, layers);
     }
 
@@ -1506,6 +1526,7 @@ impl PhysicsState {
                 }
             }
             next.adopt_driven(prev);
+            next.adopt_vehicles(prev);
             next.pending_events = prev.pending_events.clone();
             next.retain_allowed_events(scene, layers);
         }
@@ -1987,6 +2008,9 @@ impl PhysicsState {
                     .then(|| (*a.rotation() * joint.data.local_axis1()).to_array()),
             });
         }
+        if self.debug_wheels(scene, &mut snapshot.wheels) {
+            snapshot.truncated = true;
+        }
     }
 
     pub(crate) fn step(&mut self, dt: f64) {
@@ -2257,6 +2281,8 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
 mod net;
 #[path = "physics_ragdoll.rs"]
 pub(crate) mod ragdoll;
+#[path = "physics_vehicle.rs"]
+pub(crate) mod vehicle;
 #[path = "physics_water.rs"]
 mod water;
 pub(crate) use net::BodyVelocity;

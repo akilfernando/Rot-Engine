@@ -122,10 +122,10 @@ If you catch yourself doing one of these, stop and do the thing on the right.
 Every authoring feature serves both of these:
 
 - **By hand.** The creator uses the editor directly.
-- **Side by side with an AI app.** The editor is open next to Claude, Codex,
-  ChatGPT, Cursor or similar. The creator prompts; the AI edits the open
-  project through MCP; the creator tweaks by hand in between. Both see the
-  same scene, share one Undo history and never need to "sync".
+- **With an AI app.** A creator prompts an external client or, in the
+  [planned panel](DIRECTION.md#work-with-an-agent-inside-the-editor), a supported
+  local agent. Both routes use MCP to edit the open project. The creator can
+  tweak the same scene by hand in between and use the same scene Undo history.
 
 Rules that keep the second workflow good:
 

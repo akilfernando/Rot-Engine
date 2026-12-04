@@ -428,7 +428,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -899,6 +899,25 @@ does nothing and scripts may move the bones.
 | --- | --- |
 | `TwoBoneIk.weight` | How far the bones reach for the target: `0` keeps the animated pose, `1` reaches it. Reads include a weight set earlier in the same tick. Assign a number in `[0, 1]`; it lasts for the Play session. |
 | `TwoBoneIk.target` | The Object the end bone reaches for, or `nil` when none is set. Read only. |
+
+### Vehicle
+
+Use `host.self:component("Vehicle")` on a car that carries a
+[Vehicle](guide/physics.md#drive-a-car-with-a-vehicle). Inputs a script sets
+are staged and reach the car at the tick's commit, just before the physics
+step; a rejected tick discards them. They last until changed, and Reset
+clears them. Throttle drives the car's forward, `-Z`, and wakes a sleeping
+car. Brake overrides throttle on every wheel. Scripts cannot set the
+transform of a wheel object; `Object:set_transform` on one raises an error
+that names the Vehicle.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Vehicle.throttle` | Engine force as a share of Max Engine Force, in `[-1, 1]`; negative drives in reverse. Assign a finite number; it is clamped to the range. Reads include a value set earlier in the same tick. |
+| `Vehicle.brake` | Brake force as a share of Max Brake Force, in `[0, 1]`. Assign a finite number; it is clamped. |
+| `Vehicle.steer` | Steering as a share of Max Steer, in `[-1, 1]`; positive turns right. Assign a finite number; it is clamped. |
+| `Vehicle.speed` | Signed speed along the car's forward in metres per second, as the last physics step left it; negative when reversing. Read only. |
+| `Vehicle:wheel(index)` | Wheel `index`, from `1`, as the last physics step left it: a table with `grounded` (Boolean), `compression` (metres the spring is shorter than its rest length) and `ground` (the Object the wheel stands on, or `nil`). Returns `nil` for an index out of range. |
 
 ## Attach a file through MCP
 

@@ -2086,3 +2086,164 @@ fn two_bone_ik_mcp_set_then_inspect_and_a_chain_target_is_refused() {
     rig.editor.command(Action::Undo);
     assert_eq!(rig.editor.session.scene(), &before);
 }
+
+/// Left is a car with a Dynamic Rigid Body and a Vehicle; Center is its
+/// child, offered as a wheel object; Right is not.
+fn vehicle_rig() -> Rig {
+    use rot_scene::component_scene::RigidBodyType;
+    Rig::new(|scene| {
+        scene.objects[1].parent = Some(scene.objects[0].id.clone());
+        scene.objects[0].components.extend([
+            ComponentInstance {
+                id: "car-body".into(),
+                enabled: true,
+                kind: Component::RigidBody {
+                    body_type: RigidBodyType::Dynamic,
+                    mass: 1000.0,
+                    linear_damping: 0.0,
+                    angular_damping: 0.05,
+                    gravity_scale: 1.0,
+                    lock_translation: [false; 3],
+                    lock_rotation: [false; 3],
+                    ccd: false,
+                },
+            },
+            ComponentInstance {
+                id: "car-vehicle".into(),
+                enabled: true,
+                kind: Component::Vehicle(Default::default()),
+            },
+        ]);
+    })
+}
+
+#[test]
+fn vehicle_rows_and_wheel_list_commit_one_undo_step_per_edit() {
+    let mut rig = vehicle_rig();
+    let vehicle = |rig: &Rig| match &rig.editor.session.scene().objects[0].components[1].kind {
+        Component::Vehicle(vehicle) => vehicle.clone(),
+        _ => unreachable!(),
+    };
+    let press = |rig: &mut Rig, field: Text| {
+        let id = component_field::test_field(&rig.ctx, field)
+            .unwrap_or_else(|| panic!("Missing {}", field.plain()));
+        rig.ctx.memory_mut(|memory| memory.request_focus(id));
+        rig.frame(vec![]);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+    };
+    let steps = |rig: &Rig, count, label: Text| {
+        assert_eq!(rig.editor.session.history_position(), (count, count));
+        assert_eq!(rig.editor.session.history_label(true), Some(label.plain()));
+    };
+    let mut history = vec![rig.editor.session.scene().clone()];
+
+    rig.type_in(Text::VehicleEngineForce, "8000");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(vehicle(&rig).max_engine_force, 8000.0);
+    steps(&rig, 1, Text::VehicleEngineForce);
+    history.push(rig.editor.session.scene().clone());
+
+    // Wheel 1 is open: its Radius and its Object.
+    rig.type_in(Text::VehicleWheelRadius, "0.4");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(vehicle(&rig).wheels[0].radius, 0.4);
+    steps(&rig, 2, Text::VehicleWheelRadius);
+    history.push(rig.editor.session.scene().clone());
+
+    press(&mut rig, Text::VehicleWheelObject);
+    let child = rig.editor.session.scene().objects[1].clone();
+    let other = rig.editor.session.scene().objects[2].name.clone();
+    assert!(
+        crate::scene_editor::component_vehicle::test_item(&rig.ctx, &other).is_none(),
+        "only the car's children are offered"
+    );
+    let item = crate::scene_editor::component_vehicle::test_item(&rig.ctx, &child.name);
+    rig.ctx
+        .memory_mut(|memory| memory.request_focus(item.unwrap()));
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(
+        vehicle(&rig).wheels[0].object.as_deref(),
+        Some(child.id.as_str())
+    );
+    steps(&rig, 3, Text::VehicleWheelObject);
+    history.push(rig.editor.session.scene().clone());
+
+    press(&mut rig, Text::VehicleAddWheel);
+    let wheels = vehicle(&rig).wheels;
+    assert_eq!(wheels.len(), 5);
+    assert!(wheels[4].drives && !wheels[4].steers && wheels[4].object.is_none());
+    steps(&rig, 4, Text::VehicleAddWheel);
+    history.push(rig.editor.session.scene().clone());
+
+    // Remove Wheel 1, the open one.
+    press(&mut rig, Text::VehicleRemoveWheel);
+    let wheels = vehicle(&rig).wheels;
+    assert_eq!(wheels.len(), 4);
+    assert!(wheels.iter().all(|wheel| wheel.object.is_none()));
+    steps(&rig, 5, Text::VehicleRemoveWheel);
+
+    assert!(rig.editor.save());
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        rig.editor.session.scene()
+    );
+    while let Some(expected) = history.pop() {
+        rig.editor.command(Action::Undo);
+        assert_eq!(rig.editor.session.scene(), &expected);
+    }
+}
+
+#[test]
+fn vehicle_mcp_set_then_inspect_and_a_wheel_outside_the_car_is_refused() {
+    use serde_json::json;
+    let mut rig = vehicle_rig();
+    let car = rig.editor.session.scene().objects[0].id.clone();
+    let child = rig.editor.session.scene().objects[1].id.clone();
+    let other = rig.editor.session.scene().objects[2].id.clone();
+    let before = rig.editor.session.scene().clone();
+    let edit = |rig: &mut Rig, component: serde_json::Value| {
+        rig.editor.ai_command(
+            "scene",
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"scene","expected_revision":"0","edits":[
+                    {"operation":"replace","object_id":car,"component":component}
+                ]
+            }),
+        )
+    };
+    let rejected = edit(
+        &mut rig,
+        json!({"id":"car-vehicle","enabled":true,"type":"vehicle",
+            "wheels":[{"object":other,"position":[0.0,0.0,0.0]}]}),
+    );
+    assert!(
+        rejected["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("must be a child of")),
+        "{rejected}"
+    );
+    assert_eq!(rig.editor.session.scene(), &before);
+    let component = json!({
+        "id":"car-vehicle","enabled":true,"type":"vehicle",
+        "max_engine_force":9000.0,"max_steer_degrees":20.0,
+        "wheels":[
+            {"object":child,"position":[-0.75,0.0,-1.25],"radius":0.375,"steers":true},
+            {"position":[0.75,0.0,1.25],"grip":0.875,"drives":true}
+        ]
+    });
+    let reply = edit(&mut rig, component.clone());
+    assert_eq!(reply["ok"], true, "{reply}");
+    let inspected = rig.editor.ai_command(
+        "scene",
+        "scene_components_inspect",
+        &json!({"object_id":car,"component_id":"car-vehicle"}),
+    );
+    assert_eq!(inspected["result"]["component"], component, "{inspected}");
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+}
