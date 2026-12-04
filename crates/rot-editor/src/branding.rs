@@ -1,32 +1,18 @@
 //! Shared application mark and About dialog.
 use crate::strings::Text;
-use std::sync::{Arc, OnceLock};
 #[cfg(any(unix, windows))]
 use std::time::Duration;
 
-use eframe::egui::{self, ColorImage, IconData, TextureHandle, TextureOptions};
+use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
 
 use crate::editor_theme;
 
-const ICON: &[u8] = include_bytes!("../assets/org.rot.editor.png");
 const MUSHROOM: &[u8] = include_bytes!("../assets/rot-mushroom.png");
 const ABOUT: &str = "rot_engine_about";
 const THIRD_PARTY_NOTICES: &str = concat!(
     env!("CARGO_PKG_REPOSITORY"),
     "/blob/main/THIRD_PARTY_NOTICES.txt"
 );
-
-/// The dark app tile, also installed as the Linux launcher icon.
-pub fn window_icon() -> Arc<IconData> {
-    static DECODED: OnceLock<Arc<IconData>> = OnceLock::new();
-    DECODED
-        .get_or_init(|| {
-            Arc::new(
-                eframe::icon_data::from_png_bytes(ICON).expect("bundled Rot Engine icon is PNG"),
-            )
-        })
-        .clone()
-}
 
 /// Upload the supplied artwork once per context.
 fn texture(ctx: &egui::Context, monochrome: bool) -> TextureHandle {

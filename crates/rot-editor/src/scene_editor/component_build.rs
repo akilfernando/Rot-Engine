@@ -2465,7 +2465,7 @@ mod tests {
             .set_transition("start", "Rail.scene.json")
             .unwrap();
         fs::create_dir(root.join("Assets")).unwrap();
-        let icon = include_bytes!("../../../rot-render/assets/rot-dark-128.png");
+        let icon = include_bytes!("../../../rot-render/assets/rot-mushroom-128.png");
         let icon_source = root.join("Assets/launcher.png");
         fs::write(&icon_source, icon).unwrap();
         let window = PlayerWindow {
