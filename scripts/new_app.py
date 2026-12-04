@@ -44,6 +44,7 @@ TEST_INPUTS = (
     "examples/content/material-shader/dissolve.wgsl",
     "examples/content/material-shader/flow.wgsl",
     "examples/content/material-shader/painted-stripes.wgsl",
+    "examples/content/material-shader/rim.wgsl",
     "examples/content/material-shader/ripples.wgsl",
     "examples/content/material-shader/stripes.wgsl",
     "examples/content/scene.json",

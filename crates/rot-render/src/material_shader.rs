@@ -399,7 +399,7 @@ fn checked(source: &str) -> Result<Checked, String> {
         |mut error| {
             for (name, usage) in VIEW_USAGE {
                 if error.contains(name) {
-                    error.push_str("\n");
+                    error.push('\n');
                     error.push_str(usage);
                 }
             }
