@@ -79,7 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| — | Next package follows the rollout evidence | open |
+| [P5B-AI-ROOM-TRANSITION](briefs/P5B-AI-ROOM-TRANSITION.md) | Author a playable route between two saved rooms and replay it after export | open |
 
 ### Authoring guidance rollout
 
