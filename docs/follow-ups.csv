@@ -281,3 +281,4 @@ Game view and Play,not verified,The first Run after Save Check showing the old r
 Prefabs,flaw,"The refused inner-prefab save reads 'invalid scene: Not saved: <outer> would break…': a noise prefix, and it does not say the open prefab's edit caused it",P5B-127,small,open
 Materials,flaw,Decal picking: a decal over empty space cannot be clicked; transparent texels inside its box still select it; of two overlapping decals the first wins; MCP pick is unchanged,P5B-127,small,open
 Materials,flaw,"After a broken material instance is repaired, the status bar's 'Some asset imports need attention' stays until the next asset refresh",P5B-127,small,open
+AI workflow,flaw,The Agent transcript shows raw inline Markdown markers around tool names and emphasized values in a completed Codex reply,P5B-AI-SHARED-PLAYER,small,open
