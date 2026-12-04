@@ -27,7 +27,7 @@ use std::io::{self, BufRead, Write};
 
 const PROTOCOL: &str = "2025-06-18";
 /// The server instructions every client reads once. Keep them short.
-const INSTRUCTIONS: &str = "Rot Engine edits the scene open in the editor; the creator sees every change and shares Undo. Use scene_inspect to find object IDs. Pass expected_session_token and expected_revision from an inspect to pin edits to that scene state. viewport_screenshot shows the result. Use scene_persistence_inspect for scene_save guards. v23 saves the active scene in place. If the save outcome is unknown, inspect the receipt before taking further action. Use rot_tools to discover additional editor commands and describe topic:components, topic:lua_api and topic:visual_script. If several editors are open, call project_list and project_connect first.";
+const INSTRUCTIONS: &str = "Rot Engine edits the open scene. The creator sees scene changes and shares Undo. Use scene_inspect to find object IDs. Pin edits with expected_session_token and expected_revision from the read. After a stale edit, reread the affected state. viewport_screenshot shows the result. Use scene_persistence_inspect for scene_save guards. v23 saves the active scene in place. If the save outcome is unknown, inspect the receipt before taking further action. rot_tools lists additional commands and topics. Describe topic:editor_context for ways to inspect shared work. Reference topics include topic:components, topic:lua_api and topic:visual_script. If several editors are open, call project_list and project_connect first.";
 const MAX_FRAME: usize = 64 * 1024;
 const MAX_OUTPUT: usize = 256 * 1024;
 

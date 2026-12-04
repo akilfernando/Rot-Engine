@@ -109,6 +109,47 @@ Independently start, edit, play and build by hand with AI disconnected.
 The trials establish how much setup and boilerplate Rot actually removes.
 [MCP development priorities](PARITY-PLAN.md#agent-access-through-mcp)
 
+### Shared editing and agent visibility
+
+On 2026-12-04 the user asked for low friction, rapid iteration and the
+freedom to move between manual and AI-driven work at any time. Agents
+should have as much visibility into the approved project as possible.
+Engine guidance should help them choose their own way to do the work.
+Apply this direction from the first playable through release.
+
+The creator supplies the intent, grants access to the chosen project and
+decides what ships. They can reserve the plot or art direction and return
+to it when ready. In between, an authorized agent can run builds and
+playtests, inspect failures and try repairs. Bring the creator back when
+their taste, a decision they reserved, or new authority is needed. They
+can also take over simply because they want to work on the game themselves.
+
+- **Pick up where the other developer left off.** Say the creator moves a
+  gate while an agent is tuning how far it opens. The agent can find the
+  gate by ID, read the latest values and change just the opening angle.
+  The creator can play it, tune the same property in the Inspector, or
+  continue alone. Shared edits belong in the ordinary project and follow
+  its usual Undo and save rules. A fresh agent can inspect what exists
+  even when it has no previous conversation.
+- **Make the work visible.** For each feature, expose what a developer
+  would look at to make a decision. That may be a selection, a reference
+  and its uses, a live value, a rendered frame, a script diagnostic, a
+  performance measurement or a build receipt. Identify which scene,
+  revision or run produced it. Give a small answer first and let clients
+  request detail. When evidence is unavailable, say why and identify any
+  way to obtain it.
+- **Keep advice optional.** State engine constraints precisely. Offer a
+  suggestion when the current state gives it a reason, such as checking a
+  silhouette from the side before reusing a mesh. A creator's style,
+  genre, project layout and choice of implementation remain theirs.
+  Supported alternatives must work even if the agent skips the suggestion.
+- **Shorten the next experiment.** A tuning request should end with a
+  result the creator can play, see or hear. Use the quickest feedback
+  that answers the question. In trials, count the wait from a warm edit
+  to that result, the calls it took, and each time the creator had to
+  relay information, approve routine work again or rebuild by hand.
+  Bring the observed obstruction into the next breadth-first planning pass.
+
 ### What to try with creators
 
 **Follow one original project.** Basic 3D starts with ground, a cube, a sun
