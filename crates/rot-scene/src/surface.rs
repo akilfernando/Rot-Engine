@@ -518,6 +518,112 @@ impl ColorGradingSettings {
     }
 }
 
+fn default_focus_distance() -> f32 {
+    10.0
+}
+fn default_focus_range() -> f32 {
+    4.0
+}
+fn default_half() -> f32 {
+    0.5
+}
+fn default_min_stops() -> f32 {
+    -2.0
+}
+fn default_max_stops() -> f32 {
+    2.0
+}
+fn default_adaptation_speed() -> f32 {
+    2.0
+}
+
+/// Lens blur by distance: `focus_distance` +/- half of `focus_range` stays
+/// sharp; `blur` 1 is a radius of 1.5% of the view height.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DepthOfFieldSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_focus_distance")]
+    pub focus_distance: f32,
+    #[serde(default = "default_focus_range")]
+    pub focus_range: f32,
+    #[serde(default = "default_half")]
+    pub blur: f32,
+}
+
+impl Default for DepthOfFieldSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            focus_distance: 10.0,
+            focus_range: 4.0,
+            blur: 0.5,
+        }
+    }
+}
+
+impl DepthOfFieldSettings {
+    pub fn validate(&self) -> Result<(), SceneError> {
+        check_post_range(
+            self.focus_distance,
+            0.1,
+            1000.0,
+            "depth_of_field.focus_distance",
+        )?;
+        check_post_range(self.focus_range, 0.0, 1000.0, "depth_of_field.focus_range")?;
+        check_post_range(self.blur, 0.0, 1.0, "depth_of_field.blur")
+    }
+
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Eye adaptation toward mid grey, in stops added to the manual exposure.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutoExposureSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_min_stops")]
+    pub min_stops: f32,
+    #[serde(default = "default_max_stops")]
+    pub max_stops: f32,
+    /// Stops per second.
+    #[serde(default = "default_adaptation_speed")]
+    pub speed: f32,
+}
+
+impl Default for AutoExposureSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            min_stops: -2.0,
+            max_stops: 2.0,
+            speed: 2.0,
+        }
+    }
+}
+
+impl AutoExposureSettings {
+    pub fn validate(&self) -> Result<(), SceneError> {
+        check_post_range(self.min_stops, -8.0, 8.0, "auto_exposure.min_stops")?;
+        check_post_range(self.max_stops, -8.0, 8.0, "auto_exposure.max_stops")?;
+        check_post_range(self.speed, 0.1, 20.0, "auto_exposure.speed")?;
+        if self.min_stops > self.max_stops {
+            return Err(SceneError::Invalid(
+                "post_process auto_exposure.min_stops must not exceed max_stops".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Scene-wide HDR post-processing and anti-aliasing settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -530,6 +636,10 @@ pub struct PostProcess {
     pub grading: ColorGradingSettings,
     #[serde(default)]
     pub anti_aliasing: AntiAliasing,
+    #[serde(default, skip_serializing_if = "DepthOfFieldSettings::is_default")]
+    pub depth_of_field: DepthOfFieldSettings,
+    #[serde(default, skip_serializing_if = "AutoExposureSettings::is_default")]
+    pub auto_exposure: AutoExposureSettings,
 }
 
 impl PostProcess {
@@ -556,6 +666,8 @@ impl PostProcess {
                 vignette: 0.18,
             },
             anti_aliasing: AntiAliasing::Msaa4x,
+            depth_of_field: DepthOfFieldSettings::default(),
+            auto_exposure: AutoExposureSettings::default(),
         }
     }
 
@@ -565,13 +677,17 @@ impl PostProcess {
             bloom: BloomSettings::default(),
             grading: ColorGradingSettings::default(),
             anti_aliasing: AntiAliasing::Fxaa,
+            depth_of_field: DepthOfFieldSettings::default(),
+            auto_exposure: AutoExposureSettings::default(),
         }
     }
 
     pub fn validate(&self) -> Result<(), SceneError> {
         self.ssao.validate()?;
         self.bloom.validate()?;
-        self.grading.validate()
+        self.grading.validate()?;
+        self.depth_of_field.validate()?;
+        self.auto_exposure.validate()
     }
 }
 
@@ -934,11 +1050,105 @@ mod tests {
                 },
                 ..Default::default()
             },
+            PostProcess {
+                depth_of_field: DepthOfFieldSettings {
+                    focus_distance: 0.05,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            PostProcess {
+                depth_of_field: DepthOfFieldSettings {
+                    focus_range: -1.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            PostProcess {
+                depth_of_field: DepthOfFieldSettings {
+                    blur: f32::NAN,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            PostProcess {
+                auto_exposure: AutoExposureSettings {
+                    min_stops: 1.0,
+                    max_stops: 0.5,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            PostProcess {
+                auto_exposure: AutoExposureSettings {
+                    max_stops: 9.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            PostProcess {
+                auto_exposure: AutoExposureSettings {
+                    speed: 0.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
         ] {
             assert!(bad.validate().is_err());
         }
         assert!(serde_json::from_value::<PostProcess>(json!({
             "extra": true
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn depth_of_field_and_auto_exposure_default_off_round_trip_and_stay_unwritten() {
+        let plain = PostProcess::default();
+        assert!(!plain.depth_of_field.enabled && !plain.auto_exposure.enabled);
+        assert!(!PostProcess::cinematic().depth_of_field.enabled);
+        assert!(!PostProcess::cinematic().auto_exposure.enabled);
+        let wire = serde_json::to_value(plain).unwrap();
+        assert!(wire.get("depth_of_field").is_none() && wire.get("auto_exposure").is_none());
+
+        let lens = PostProcess {
+            depth_of_field: DepthOfFieldSettings {
+                enabled: true,
+                focus_distance: 3.5,
+                focus_range: 0.0,
+                blur: 1.0,
+            },
+            auto_exposure: AutoExposureSettings {
+                enabled: true,
+                min_stops: -8.0,
+                max_stops: -8.0,
+                speed: 20.0,
+            },
+            ..Default::default()
+        };
+        lens.validate().unwrap();
+        let back: PostProcess =
+            serde_json::from_value(serde_json::to_value(lens).unwrap()).unwrap();
+        assert_eq!(back, lens);
+
+        let partial: PostProcess = serde_json::from_value(json!({
+            "depth_of_field": { "enabled": true },
+            "auto_exposure": { "speed": 4.0 }
+        }))
+        .unwrap();
+        assert_eq!(partial.depth_of_field.focus_distance, 10.0);
+        assert_eq!(partial.depth_of_field.focus_range, 4.0);
+        assert_eq!(partial.depth_of_field.blur, 0.5);
+        assert!(!partial.auto_exposure.enabled);
+        assert_eq!(
+            (
+                partial.auto_exposure.min_stops,
+                partial.auto_exposure.max_stops
+            ),
+            (-2.0, 2.0)
+        );
+        assert!(serde_json::from_value::<PostProcess>(json!({
+            "depth_of_field": { "aperture": 2.8 }
         }))
         .is_err());
     }

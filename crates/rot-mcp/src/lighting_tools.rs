@@ -93,6 +93,18 @@ fn post_process_schema() -> Value {
                     "temperature":{"type":"number","minimum":-1.0,"maximum":1.0},
                     "tint":{"type":"number","minimum":-1.0,"maximum":1.0},
                     "vignette":{"type":"number","minimum":0.0,"maximum":1.0}
+                }), vec![]),
+                "depth_of_field":super::object_schema(json!({
+                    "enabled":{"type":"boolean"},
+                    "focus_distance":{"type":"number","minimum":0.1,"maximum":1000.0},
+                    "focus_range":{"type":"number","minimum":0.0,"maximum":1000.0},
+                    "blur":{"type":"number","minimum":0.0,"maximum":1.0}
+                }), vec![]),
+                "auto_exposure":super::object_schema(json!({
+                    "enabled":{"type":"boolean"},
+                    "min_stops":{"type":"number","minimum":-8.0,"maximum":8.0},
+                    "max_stops":{"type":"number","minimum":-8.0,"maximum":8.0},
+                    "speed":{"type":"number","minimum":0.1,"maximum":20.0}
                 }), vec![])
             }),
             vec![]
@@ -260,7 +272,18 @@ fn valid_post_process(value: &Value) -> bool {
     let Some(post) = value.as_object() else {
         return false;
     };
-    if !super::exact_keys(post, &[], &["ssao", "bloom", "grading", "anti_aliasing"]) {
+    if !super::exact_keys(
+        post,
+        &[],
+        &[
+            "ssao",
+            "bloom",
+            "grading",
+            "anti_aliasing",
+            "depth_of_field",
+            "auto_exposure",
+        ],
+    ) {
         return false;
     }
     let aa_ok = post.get("anti_aliasing").is_none_or(|v| {
@@ -309,7 +332,33 @@ fn valid_post_process(value: &Value) -> bool {
                 && m.get("vignette").is_none_or(|x| number(x, 0.0, 1.0))
         })
     });
-    aa_ok && ssao_ok && bloom_ok && grading_ok
+    let dof_ok = post.get("depth_of_field").is_none_or(|v| {
+        v.as_object().is_some_and(|m| {
+            super::exact_keys(
+                m,
+                &[],
+                &["enabled", "focus_distance", "focus_range", "blur"],
+            ) && m.get("enabled").is_none_or(Value::is_boolean)
+                && m.get("focus_distance")
+                    .is_none_or(|x| number(x, 0.1, 1000.0))
+                && m.get("focus_range").is_none_or(|x| number(x, 0.0, 1000.0))
+                && m.get("blur").is_none_or(|x| number(x, 0.0, 1.0))
+        })
+    });
+    let exposure_ok = post.get("auto_exposure").is_none_or(|v| {
+        v.as_object().is_some_and(|m| {
+            let stops = |key, default: f64| m.get(key).map_or(Some(default), Value::as_f64);
+            super::exact_keys(m, &[], &["enabled", "min_stops", "max_stops", "speed"])
+                && m.get("enabled").is_none_or(Value::is_boolean)
+                && m.get("min_stops").is_none_or(|x| number(x, -8.0, 8.0))
+                && m.get("max_stops").is_none_or(|x| number(x, -8.0, 8.0))
+                && m.get("speed").is_none_or(|x| number(x, 0.1, 20.0))
+                && stops("min_stops", -2.0)
+                    .zip(stops("max_stops", 2.0))
+                    .is_some_and(|(min, max)| min <= max)
+        })
+    });
+    aa_ok && ssao_ok && bloom_ok && grading_ok && dof_ok && exposure_ok
 }
 
 pub fn valid(name: &str, arguments: &Value) -> bool {
@@ -518,6 +567,8 @@ mod tests {
         for post in [
             json!({"anti_aliasing":"fxaa"}),
             json!({"ssao":{"enabled":true,"radius":0.6,"intensity":1.2,"bias":0.03},"bloom":{"enabled":true,"threshold":1.0,"soft_knee":0.5,"intensity":0.2},"grading":{"tonemapper":"aces_fitted","saturation":1.1,"contrast":1.05,"temperature":0.1,"tint":0.0,"vignette":0.2},"anti_aliasing":"msaa4x"}),
+            json!({"depth_of_field":{"enabled":true,"focus_distance":3.0,"focus_range":1.5,"blur":0.8},"auto_exposure":{"enabled":true,"min_stops":-3.0,"max_stops":1.0,"speed":4.0}}),
+            json!({"auto_exposure":{"min_stops":1.5}}),
             Value::Null,
         ] {
             let args = json!({"expected_session_token":"scene","expected_revision":"0","post_process":post});
@@ -528,6 +579,12 @@ mod tests {
             json!({"ssao":{"radius":0.01}}),
             json!({"bloom":{"intensity":3.0}}),
             json!({"grading":{"tonemapper":"unknown"}}),
+            json!({"depth_of_field":{"focus_distance":0.0}}),
+            json!({"depth_of_field":{"blur":1.5}}),
+            json!({"depth_of_field":{"aperture":2.8}}),
+            json!({"auto_exposure":{"speed":0.0}}),
+            json!({"auto_exposure":{"min_stops":2.0,"max_stops":1.0}}),
+            json!({"auto_exposure":{"min_stops":3.0}}),
             json!({"extra":1}),
         ] {
             let args = json!({"expected_session_token":"scene","expected_revision":"0","post_process":bad_post});

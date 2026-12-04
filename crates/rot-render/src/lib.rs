@@ -33,6 +33,7 @@ mod occlusion_probe;
 mod particle_probe;
 mod particles;
 mod post_gpu;
+mod post_lens;
 mod primitives;
 pub mod probe_capture;
 pub mod profiler;
@@ -4224,7 +4225,9 @@ impl Target {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&self.color),
+                    resource: wgpu::BindingResource::TextureView(
+                        post.scene_view.unwrap_or(&self.color),
+                    ),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -4245,6 +4248,10 @@ impl Target {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(post.ao_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(post.exposure_view),
                 },
             ],
         });
@@ -4508,6 +4515,17 @@ impl SharedResources {
                 tex_entry(3),
                 tex_entry(4),
                 tex_entry(5),
+                // The adapted auto exposure in stops: one R32Float texel.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let composite_pipeline_layout =
@@ -5464,6 +5482,11 @@ impl SceneCallback {
         let ssao_active = applied_hdr
             && post.ssao.enabled
             && matches!(effective_mode, ShadingMode::Lit | ShadingMode::Ao);
+        let dof_active = applied_hdr
+            && post.depth_of_field.enabled
+            && post.depth_of_field.blur > 0.0
+            && effective_mode == ShadingMode::Lit;
+        let depth_read = ssao_active || dof_active;
         let bloom_intensity =
             if applied_hdr && post.bloom.enabled && effective_mode == ShadingMode::Lit {
                 post.bloom.intensity
@@ -5514,7 +5537,8 @@ impl SceneCallback {
                 debug_bypass,
             ],
         ];
-        if display_packet != view.display_packet {
+        let display_changed = display_packet != view.display_packet;
+        if display_changed {
             view.invalidate_image();
             queue.write_buffer(
                 &view.display_uniform,
@@ -5812,7 +5836,7 @@ impl SceneCallback {
             }
             let depth_ops = opaque_pass.then_some(wgpu::Operations {
                 load: wgpu::LoadOp::Clear(1.0),
-                store: if split || selection || ssao_active {
+                store: if split || selection || depth_read {
                     wgpu::StoreOp::Store
                 } else {
                     wgpu::StoreOp::Discard
@@ -5936,7 +5960,7 @@ impl SceneCallback {
                     view: &target.depth,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
-                        store: if ssao_active {
+                        store: if depth_read {
                             wgpu::StoreOp::Store
                         } else {
                             wgpu::StoreOp::Discard
@@ -6013,6 +6037,8 @@ impl SceneCallback {
                 ShadingMode::Lit => self.post_process,
                 ShadingMode::Ao => self.post_process.map(|mut p| {
                     p.bloom.enabled = false;
+                    p.depth_of_field.enabled = false;
+                    p.auto_exposure.enabled = false;
                     p
                 }),
                 _ => None,
@@ -6029,8 +6055,19 @@ impl SceneCallback {
                 &target.depth,
                 Mat4::from_cols_array(&self.camera_projection),
                 effective_post,
+                post_gpu::SceneChange {
+                    signature: self.camera,
+                    changed: instance_uploads > 0
+                        || lighting_uploaded
+                        || sky_bind_changed
+                        || display_changed
+                        || self.particles.is_some(),
+                },
                 debugger.as_mut(),
             );
+            if post_out.repaint {
+                self.context.request_repaint();
+            }
             if post_out.view_generation != target.post_generation {
                 target.rebuild_composite_bind(
                     device,
@@ -6808,6 +6845,8 @@ mod tests {
             ("ibl_bake", include_str!("ibl_bake.wgsl")),
             ("post_ssao", include_str!("post_ssao.wgsl")),
             ("post_bloom", include_str!("post_bloom.wgsl")),
+            ("post_dof", include_str!("post_dof.wgsl")),
+            ("post_exposure", include_str!("post_exposure.wgsl")),
         ] {
             let module = wgpu::naga::front::wgsl::parse_str(source)
                 .unwrap_or_else(|e| panic!("{name} WGSL parses: {e:?}"));
@@ -6819,7 +6858,13 @@ mod tests {
             .unwrap_or_else(|e| panic!("{name} WGSL validates: {e:?}"));
             if !matches!(
                 name,
-                "composite" | "sky" | "ibl_bake" | "post_ssao" | "post_bloom"
+                "composite"
+                    | "sky"
+                    | "ibl_bake"
+                    | "post_ssao"
+                    | "post_bloom"
+                    | "post_dof"
+                    | "post_exposure"
             ) {
                 let (_, instance_ty) = module
                     .types

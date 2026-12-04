@@ -47,7 +47,18 @@ edit shared properties on a selection of **Point Lights**.
    read the full `post_process` in `material_inspect`, set `anti_aliasing`
    to `fxaa`, and send the complete value with the inspected scene guards
    through `scene_display_set`.
-5. Use the scrollbar or press Tab through the later controls. **Done** stays
+5. Turn on **Depth of Field** to blur what is nearer or farther than the
+   subject. **Focus Distance** is the sharp distance from the camera in
+   metres, **Focus Range** is how deep the sharp zone is around it, and
+   **Blur** is the strongest blur (1 is a radius of 1.5% of the view
+   height). Turn on **Auto Exposure** to let the view brighten in dark
+   rooms and dim in sunlight, at **Adaptation Speed** EV per second.
+   **Min Exposure (EV)** and **Max Exposure (EV)** limit how far it goes;
+   **Exposure (EV)** is added on top. Both are off by default, apply to
+   Surface HDR only, and are named `depth_of_field` and `auto_exposure`
+   inside `post_process` for AI apps. Open the
+   [lens sample](../../examples/content/lens/lens.scene.json) to try them.
+6. Use the scrollbar or press Tab through the later controls. **Done** stays
    below the form. Select **Done**, then choose **File → Save** to keep the
    display settings.
 

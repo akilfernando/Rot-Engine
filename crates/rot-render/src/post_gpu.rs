@@ -3,6 +3,8 @@ use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
 use wgpu::util::DeviceExt;
 
+use super::post_lens;
+
 const BLOOM_MIPS: usize = 5;
 const BLOOM_SLOTS: usize = BLOOM_MIPS * 2;
 const SSAO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
@@ -41,7 +43,19 @@ struct BloomTargets {
 pub(super) struct PostOutputs<'a> {
     pub bloom_view: &'a wgpu::TextureView,
     pub ao_view: &'a wgpu::TextureView,
+    /// The scene colour after depth of field, when it ran.
+    pub scene_view: Option<&'a wgpu::TextureView>,
+    pub exposure_view: &'a wgpu::TextureView,
     pub view_generation: u64,
+    /// Auto exposure is still adapting; draw the view again.
+    pub repaint: bool,
+}
+
+/// Whether what the camera sees may have changed since the last frame, for
+/// how long auto exposure keeps the view drawing.
+pub(super) struct SceneChange {
+    pub signature: [f32; 16],
+    pub changed: bool,
 }
 
 pub(super) struct PostGpuShared {
@@ -58,6 +72,7 @@ pub(super) struct PostGpuShared {
     bloom_prefilter_pipeline: wgpu::RenderPipeline,
     bloom_down_pipeline: wgpu::RenderPipeline,
     bloom_up_pipeline: wgpu::RenderPipeline,
+    lens: post_lens::LensShared,
 }
 
 pub(super) struct PostGpu {
@@ -85,6 +100,8 @@ pub(super) struct PostGpu {
     bloom_binds: Vec<wgpu::BindGroup>,
     bloom_cached_color_id: Option<(usize, [u32; 2])>,
 
+    lens_shared: post_lens::LensShared,
+    lens: post_lens::Lens,
     view_generation: u64,
     bound_ssao_live: bool,
     bound_bloom_live: bool,
@@ -367,6 +384,7 @@ impl PostGpu {
             bloom_prefilter_pipeline,
             bloom_down_pipeline,
             bloom_up_pipeline,
+            lens: post_lens::LensShared::new(device, queue),
         }
     }
     pub fn new_view(device: &wgpu::Device, shared: &PostGpuShared) -> Self {
@@ -398,6 +416,8 @@ impl PostGpu {
             mapped_at_creation: false,
         });
         Self {
+            lens_shared: shared.lens.clone(),
+            lens: post_lens::Lens::new(device, linear_sampler.clone()),
             linear_sampler,
             neutral_ao_view,
             neutral_bloom_view,
@@ -430,11 +450,20 @@ impl PostGpu {
         PostOutputs {
             bloom_view: &self.neutral_bloom_view,
             ao_view: &self.neutral_ao_view,
+            scene_view: None,
+            exposure_view: self.lens.exposure(&self.lens_shared),
             view_generation: 0,
+            repaint: false,
         }
     }
 
+    #[cfg(test)]
+    pub fn lens(&mut self) -> &mut post_lens::Lens {
+        &mut self.lens
+    }
+
     pub fn invalidate_views(&mut self) {
+        self.lens.invalidate_views();
         self.ssao_cached_depth_id = None;
         self.ssao_depth_bind = None;
         self.bloom_cached_color_id = None;
@@ -454,6 +483,7 @@ impl PostGpu {
         depth_view: &wgpu::TextureView,
         projection: Mat4,
         post: Option<rot_scene::PostProcess>,
+        scene: SceneChange,
         mut debugger: Option<&mut crate::frame_debugger::Builder>,
     ) -> PostOutputs<'a> {
         use crate::frame_debugger::{Pass, Preview};
@@ -631,6 +661,32 @@ impl PostGpu {
             self.view_generation += 1;
         }
         self.bound_ssao_live = ssao_live;
+
+        // --- DEPTH OF FIELD and AUTO EXPOSURE, before bloom ---
+        let lens = self.lens.run(
+            &self.lens_shared,
+            device,
+            queue,
+            encoder,
+            post_lens::LensInput {
+                size: target_size,
+                samples,
+                color: color_view,
+                depth: depth_view,
+                projection,
+                depth_of_field: post.filter(|_| applied_hdr).map(|p| p.depth_of_field),
+                auto_exposure: post.filter(|_| applied_hdr).map(|p| p.auto_exposure),
+                scene_signature: scene.signature,
+                scene_changed: scene.changed,
+            },
+            debugger.as_deref_mut(),
+        );
+        if lens.rebind {
+            self.bloom_cached_color_id = None;
+            self.bloom_binds.clear();
+            self.view_generation += 1;
+        }
+        let color_view = self.lens.color().unwrap_or(color_view);
 
         // --- BLOOM ---
         let mut bloom_live = false;
@@ -828,7 +884,10 @@ impl PostGpu {
             } else {
                 &self.neutral_ao_view
             },
+            scene_view: self.lens.color(),
+            exposure_view: self.lens.exposure(&self.lens_shared),
             view_generation: self.view_generation,
+            repaint: lens.repaint,
         }
     }
 }
@@ -843,8 +902,9 @@ mod tests {
         use crate::material_gpu::BindingKey;
         use glam::{Mat4, Quat, Vec3};
         use rot_scene::{
-            AlphaMode, Ambient, AntiAliasing, BackgroundColor, BloomSettings, ColorGradingSettings,
-            DisplayProfile, Lighting, PostProcess, SsaoSettings, Tonemapper,
+            AlphaMode, Ambient, AntiAliasing, AutoExposureSettings, BackgroundColor, BloomSettings,
+            ColorGradingSettings, DepthOfFieldSettings, DisplayProfile, Lighting, PostProcess,
+            SsaoSettings, Tonemapper,
         };
         use std::collections::BTreeMap;
         use std::sync::atomic::AtomicBool;
@@ -1224,6 +1284,286 @@ mod tests {
             "FXAA must differ from unsmoothed Off on diagonal geometry"
         );
 
+        // --- F. Depth of field, one sample and four ---
+        let lens_size = [480_u32, 360_u32];
+        let lens_proj = Mat4::perspective_rh(40.0_f32.to_radians(), 480.0 / 360.0, 0.1, 200.0);
+        let lens_view = Mat4::look_at_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
+        let px_per_metre = |d: f32| 360.0 / (2.0 * d * 20.0_f32.to_radians().tan());
+        // A 4-pixel emissive checker on a black plate, centred `d` metres away.
+        let checker = |d: f32| {
+            let cell = 4.0 / px_per_metre(d);
+            let mut cells = vec![make_instance(
+                Mat4::from_scale_rotation_translation(
+                    Vec3::new(cell * 40.0, cell * 40.0, cell),
+                    Quat::IDENTITY,
+                    Vec3::new(0.0, 0.0, -d - cell),
+                ),
+                [0.0; 4],
+                [0.0; 4],
+            )];
+            for y in -12..12_i32 {
+                for x in -12..12_i32 {
+                    if (x + y).rem_euclid(2) == 0 {
+                        cells.push(make_instance(
+                            Mat4::from_scale_rotation_translation(
+                                Vec3::new(cell, cell, cell * 0.5),
+                                Quat::IDENTITY,
+                                Vec3::new((x as f32 + 0.5) * cell, (y as f32 + 0.5) * cell, -d),
+                            ),
+                            [0.0; 4],
+                            [1.0, 1.0, 1.0, 0.0],
+                        ));
+                    }
+                }
+            }
+            vec![opaque_group(cells)]
+        };
+        // Standard deviation of red over a 40 x 40 window at the centre.
+        let contrast = |img: &[u8]| {
+            let [w, h] = lens_size.map(|v| v as usize);
+            let values: Vec<f64> = (h / 2 - 20..h / 2 + 20)
+                .flat_map(|y| (w / 2 - 20..w / 2 + 20).map(move |x| (y, x)))
+                .map(|(y, x)| f64::from(img[(y * w + x) * 4]))
+                .collect();
+            let mean = values.iter().sum::<f64>() / values.len() as f64;
+            (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / values.len() as f64).sqrt()
+        };
+        let dof = |aa, enabled| PostProcess {
+            anti_aliasing: aa,
+            depth_of_field: DepthOfFieldSettings {
+                enabled,
+                focus_distance: 5.0,
+                focus_range: 1.0,
+                blur: 1.0,
+            },
+            ..Default::default()
+        };
+        let lens_render = |resources: &mut egui_wgpu::CallbackResources,
+                           post: Option<PostProcess>,
+                           groups: Vec<DrawGroup>| {
+            render_sized(
+                resources,
+                lens_size,
+                [0.0; 3],
+                lens_view,
+                lens_proj,
+                Vec3::ZERO,
+                post,
+                groups,
+            )
+        };
+        let mut dof_report = Vec::new();
+        for aa in [AntiAliasing::Off, AntiAliasing::Msaa4x] {
+            let default_frame = lens_render(
+                &mut resources,
+                Some(PostProcess {
+                    anti_aliasing: aa,
+                    ..Default::default()
+                }),
+                checker(40.0),
+            );
+            let off_frame = lens_render(&mut resources, Some(dof(aa, false)), checker(40.0));
+            assert!(
+                default_frame == off_frame,
+                "{aa:?}: depth of field off must not change a pixel"
+            );
+            let mut stds = Vec::new();
+            for d in [5.0, 40.0, 1.2] {
+                let sharp = contrast(&lens_render(
+                    &mut resources,
+                    Some(dof(aa, false)),
+                    checker(d),
+                ));
+                let lens = contrast(&lens_render(
+                    &mut resources,
+                    Some(dof(aa, true)),
+                    checker(d),
+                ));
+                assert!(
+                    sharp > 60.0,
+                    "{aa:?} checker at {d} m must start sharp: {sharp}"
+                );
+                stds.push((d, sharp.round(), lens.round()));
+            }
+            let (_, focus_off, focus_on) = stds[0];
+            assert!(
+                focus_on >= 0.9 * focus_off,
+                "{aa:?}: the checker at the focus distance must keep its contrast: {stds:?}"
+            );
+            for &(d, off, on) in &stds[1..] {
+                assert!(
+                    on < 0.35 * off,
+                    "{aa:?}: the checker at {d} m must lose most of its contrast: {stds:?}"
+                );
+            }
+            dof_report.push(stds);
+
+            // A sharp surface keeps its edge against a blurred background, in
+            // both depth orders, beyond a soft edge of 3 pixels.
+            let half_quad = |emission: [f32; 4]| {
+                make_instance(
+                    Mat4::from_scale_rotation_translation(
+                        Vec3::new(10.0, 10.0, 0.05),
+                        Quat::IDENTITY,
+                        Vec3::new(-5.0, 0.0, -5.0),
+                    ),
+                    [0.0; 4],
+                    emission,
+                )
+            };
+            let far_plate = make_instance(
+                Mat4::from_scale_rotation_translation(
+                    Vec3::new(200.0, 200.0, 0.5),
+                    Quat::IDENTITY,
+                    Vec3::new(0.0, 0.0, -40.0),
+                ),
+                [0.0; 4],
+                [1.0, 1.0, 1.0, 0.0],
+            );
+            for (name, instances) in [
+                (
+                    "bright sharp quad over a dark far field",
+                    vec![half_quad([1.0, 1.0, 1.0, 0.0])],
+                ),
+                (
+                    "dark sharp quad over a bright far field",
+                    vec![half_quad([0.0; 4]), far_plate],
+                ),
+            ] {
+                let off = lens_render(
+                    &mut resources,
+                    Some(dof(aa, false)),
+                    vec![opaque_group(instances.clone())],
+                );
+                let on = lens_render(
+                    &mut resources,
+                    Some(dof(aa, true)),
+                    vec![opaque_group(instances)],
+                );
+                let [w, h] = lens_size.map(|v| v as usize);
+                let row = h / 2;
+                for x in (0..w).filter(|x| x.abs_diff(w / 2) > 3) {
+                    let off_px = i32::from(off[(row * w + x) * 4]);
+                    let on_px = i32::from(on[(row * w + x) * 4]);
+                    assert!(
+                        (off_px - on_px).abs() <= 12,
+                        "{aa:?} {name}: column {x} changed from {off_px} to {on_px}"
+                    );
+                }
+            }
+        }
+
+        // --- G. Auto exposure: adapts both ways to one grey, clamps, rate ---
+        let plate = |emission: f32| {
+            vec![opaque_group(vec![make_instance(
+                Mat4::from_scale_rotation_translation(
+                    Vec3::new(200.0, 200.0, 0.5),
+                    Quat::IDENTITY,
+                    Vec3::new(0.0, 0.0, -10.0),
+                ),
+                [0.0; 4],
+                [emission, emission, emission, 0.0],
+            )])]
+        };
+        let exposure = |min_stops, max_stops, speed| PostProcess {
+            auto_exposure: AutoExposureSettings {
+                enabled: true,
+                min_stops,
+                max_stops,
+                speed,
+            },
+            ..Default::default()
+        };
+        let centre = |img: &[u8]| {
+            let [w, h] = lens_size.map(|v| v as usize);
+            i32::from(img[((h / 2) * w + w / 2) * 4])
+        };
+        let set_step = |resources: &mut egui_wgpu::CallbackResources, step: f32| {
+            let r = resources.get_mut::<Resources>().unwrap();
+            for view in r.views.iter_mut().flatten() {
+                view.post.lens().fixed_step = Some(step);
+            }
+        };
+        let (dark, bright) = (0.045, 0.72);
+        let off_plain = lens_render(&mut resources, Some(PostProcess::default()), plate(bright));
+        let off_set = lens_render(
+            &mut resources,
+            Some(PostProcess {
+                auto_exposure: AutoExposureSettings {
+                    enabled: false,
+                    min_stops: -5.0,
+                    max_stops: 7.0,
+                    speed: 9.0,
+                },
+                ..Default::default()
+            }),
+            plate(bright),
+        );
+        assert!(
+            off_plain == off_set,
+            "auto exposure off must not change a pixel"
+        );
+        let grey = centre(&lens_render(&mut resources, None, plate(0.18)));
+        set_step(&mut resources, 0.25);
+        let first_dark = centre(&lens_render(
+            &mut resources,
+            Some(exposure(-8.0, 8.0, 1.0)),
+            plate(dark),
+        ));
+        assert!(
+            (first_dark - grey).abs() <= 3,
+            "the first frame starts adapted: grey={grey} dark={first_dark}"
+        );
+        let settle = |resources: &mut egui_wgpu::CallbackResources, emission, speed| {
+            let mut trace = Vec::new();
+            for _ in 0..40 {
+                let px = centre(&lens_render(
+                    resources,
+                    Some(exposure(-8.0, 8.0, speed)),
+                    plate(emission),
+                ));
+                trace.push(px);
+                if (px - first_dark).abs() <= 1 {
+                    break;
+                }
+            }
+            trace
+        };
+        // 4 stops brighter at 1 stop/s in 0.25 s steps: 16 frames.
+        let dimming = settle(&mut resources, bright, 1.0);
+        assert!(
+            dimming[0] > grey + 40 && dimming.windows(2).all(|p| p[1] <= p[0]),
+            "a bright scene dims step by step: grey={grey} {dimming:?}"
+        );
+        assert!(
+            (15..=17).contains(&dimming.len()),
+            "1 stop per second takes 16 quarter-second frames for 4 stops: {dimming:?}"
+        );
+        // Back to dark at twice the speed: 8 frames.
+        let brightening = settle(&mut resources, dark, 2.0);
+        assert!(
+            brightening[0] < grey - 20 && brightening.windows(2).all(|p| p[1] >= p[0]),
+            "a dark scene brightens step by step: grey={grey} {brightening:?}"
+        );
+        assert!(
+            (7..=9).contains(&brightening.len()),
+            "2 stops per second takes 8 quarter-second frames: {brightening:?}"
+        );
+        // Limits: one frame off forgets the adaptation; the next starts adapted
+        // but cannot pass +1 stop, the same picture as twice the light.
+        let _ = lens_render(&mut resources, None, plate(dark));
+        set_step(&mut resources, 0.25);
+        let clamped = centre(&lens_render(
+            &mut resources,
+            Some(exposure(-1.0, 1.0, 1.0)),
+            plate(dark),
+        ));
+        let doubled = centre(&lens_render(&mut resources, None, plate(dark * 2.0)));
+        assert!(
+            (clamped - doubled).abs() <= 2 && clamped < grey - 20,
+            "max stops clamps the adaptation: clamped={clamped} doubled={doubled} grey={grey}"
+        );
+
         // --- E. 1280x720 60-frame timing pass with Cinematic (SSAO + Bloom + ACES + MSAA4x) ---
         let cine = PostProcess::cinematic();
         let size_720 = [1280_u32, 720_u32];
@@ -1257,7 +1597,7 @@ mod tests {
         let p50 = frame_ms[frame_ms.len() / 2];
         let p95 = frame_ms[((frame_ms.len() * 95) / 100).min(frame_ms.len() - 1)];
         eprintln!(
-            "GPU probe: post_processing_stack_gpu_probe passed (Bloom halo={halo_on:?}; SSAO corner={corner_ssao:?} open={open_ssao:?}; FXAA edge texels={fxaa_mid}; 1280x720 Cinematic 60f p50={p50:.3} ms p95={p95:.3} ms)"
+            "GPU probe: post_processing_stack_gpu_probe passed (Bloom halo={halo_on:?}; SSAO corner={corner_ssao:?} open={open_ssao:?}; FXAA edge texels={fxaa_mid}; DoF (distance, off, on) contrast={dof_report:?}; exposure grey={grey} dimming={dimming:?} brightening={brightening:?} clamped={clamped}; 1280x720 Cinematic 60f p50={p50:.3} ms p95={p95:.3} ms)"
         );
     }
 }

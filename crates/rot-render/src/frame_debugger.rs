@@ -27,6 +27,10 @@ pub enum Pass {
     OcclusionBlur,
     BloomDown(usize),
     BloomUp(usize),
+    DofPrefilter,
+    DofBlur,
+    DofComposite,
+    Exposure,
     Composite,
 }
 
