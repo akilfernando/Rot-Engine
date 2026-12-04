@@ -47,6 +47,7 @@ mod palette;
 #[cfg(unix)]
 mod persistence_commands;
 mod play_checks;
+pub(crate) use play_checks::suite as play_check_suite;
 mod player_view;
 mod profiler;
 #[cfg(any(target_os = "linux", windows))]

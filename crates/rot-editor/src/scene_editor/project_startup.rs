@@ -220,6 +220,10 @@ impl ProjectDirectory {
         Ok(Self { root, identity })
     }
 
+    pub(super) fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub(super) fn verify(&self) -> Result<(), String> {
         if directory(&self.root)?.1 != self.identity {
             return Err("The project folder moved or was replaced. Reopen the project.".into());

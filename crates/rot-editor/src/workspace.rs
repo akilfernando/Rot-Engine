@@ -137,6 +137,7 @@ pub(super) enum Action {
     ToggleUndoHistory,
     AiConnection,
     PlayChecks,
+    RunAllPlayChecks,
     ScriptDebugger,
     DebugContinue,
     DebugStep,
@@ -177,7 +178,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 123] = [
+    pub const ALL: [Self; 124] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -276,6 +277,7 @@ impl Action {
         Self::ToggleUndoHistory,
         Self::AiConnection,
         Self::PlayChecks,
+        Self::RunAllPlayChecks,
         Self::ScriptDebugger,
         Self::DebugContinue,
         Self::DebugStep,
@@ -403,6 +405,7 @@ impl Action {
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => Text::LabelAiConnection.plain(),
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
+            Self::RunAllPlayChecks => Text::LabelRunAllPlayChecks.plain(),
             Self::ScriptDebugger => Text::ScriptDebugger.plain(),
             Self::DebugContinue => Text::DebuggerContinueCommand.plain(),
             Self::DebugStep => Text::DebuggerStepCommand.plain(),
@@ -530,6 +533,7 @@ impl Action {
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => "AI connection",
             Self::PlayChecks => "Play checks",
+            Self::RunAllPlayChecks => "Run all play checks",
             Self::ScriptDebugger => "Script debugger",
             Self::DebugContinue => "Continue Script",
             Self::DebugStep => "Step Script",
@@ -844,6 +848,7 @@ impl Default for Preferences {
                         Action::ToggleUndoHistory,
                         Action::AiConnection,
                         Action::PlayChecks,
+                        Action::RunAllPlayChecks,
                         Action::ScriptDebugger,
                         Action::RecoveryCheckpoints,
                         Action::ReloadEditorScripts,
