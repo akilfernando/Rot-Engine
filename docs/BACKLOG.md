@@ -79,6 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-FIRST-PLAYABLE](briefs/P5B-AI-FIRST-PLAYABLE.md) | Author and tune a first playable traversal from a creative brief | open |
 
 ### Authoring guidance rollout
 
