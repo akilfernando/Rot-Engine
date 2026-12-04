@@ -145,7 +145,14 @@ fn serve(
                 drop(state);
                 return connection::send(stream, &denied("trust_revoked"));
             }
-            state.approved && state.open()
+            let open = state.open();
+            // A bind may arrive after the loop's live check but after the
+            // editor has denied or stopped this peer.
+            if request == bind && !open {
+                drop(state);
+                return connection::send(stream, &denied("bridge_unavailable"));
+            }
+            state.approved && open
         };
         if request == bind {
             let reply = if authorized {
