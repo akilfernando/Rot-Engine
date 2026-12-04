@@ -27,6 +27,8 @@ capsule and mesh colliders, collision layers and a character controller.
 Layer a gesture over locomotion. Create an editable [Walk Controller](guide/walk-controller.md)
 in the Linux editor or through MCP, then bind inputs and tune speed and framing.
 Export for Windows and Linux.
+On Linux, [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs
+installed Codex or Claude Code in the editor with per-turn approval.
 Scene identifies the active AI app. Undo History attributes edits.
 `rot_tools` has [Lua](LUA-API.md) and component docs. Help → Documentation
 opens the [guide](guide/README.md). Compare two skies and sun settings at fixed exposure in the

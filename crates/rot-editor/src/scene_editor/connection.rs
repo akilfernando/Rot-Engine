@@ -1,6 +1,8 @@
 //! Exact-owner native binding UI; client registration remains separately fail-closed.
 #[cfg(any(unix, windows))]
 mod native;
+#[cfg(target_os = "linux")]
+mod panel;
 #[cfg(any(unix, windows))]
 mod prompt;
 use super::*;
@@ -168,6 +170,8 @@ impl Host {
     }
 
     pub(super) fn disconnect_adapter(&mut self) {
+        #[cfg(target_os = "linux")]
+        self.stop_panel_turn();
         self.editor.revoke_connection();
         if let Some(bridge) = &mut self.bridge {
             bridge.disconnect();

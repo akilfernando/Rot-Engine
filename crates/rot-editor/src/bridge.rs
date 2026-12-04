@@ -34,6 +34,20 @@ struct Generation {
     retired: AtomicBool,
     requests: AtomicUsize,
     consent: Arc<ConsentRules>,
+    panel: Mutex<Option<(String, String)>>,
+}
+
+impl Generation {
+    // Call while holding the consent policy lock, before taking a peer state.
+    fn panel_permits(&self, name: &str, token: &str) -> bool {
+        !crate::trust::is_panel_name(name)
+            || self
+                .panel
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|(app, secret)| app == name && secret == token)
+    }
 }
 
 pub(crate) type PeerKey = (String, u32);
@@ -224,7 +238,9 @@ impl Authority {
         }
         // A pending peer has only claimed its name and cannot change admission.
         if let Some((name, _)) = state.client.as_ref().filter(|_| state.approved) {
-            policy.ask_again.insert(name.clone());
+            if !crate::trust::is_panel_name(name) {
+                policy.ask_again.insert(name.clone());
+            }
         }
         state.live = false;
         true
@@ -993,6 +1009,42 @@ impl Bridge {
         #[cfg(windows)]
         self.locator_path.clone()
     }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn begin_panel_turn(&self, name: String, token: String) -> Option<Value> {
+        let generation = self.authority.generation.as_ref()?;
+        let _policy = generation.consent.0.lock().ok()?;
+        let mut panel = generation.panel.lock().ok()?;
+        if !self.authority.live() || panel.is_some() || !crate::trust::is_panel_name(&name) {
+            return None;
+        }
+        let binding = self.locator.as_ref()?.binding();
+        *panel = Some((name, token));
+        Some(binding)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn end_panel_turn(&self, name: &str) {
+        let generation = self.authority.generation.as_ref().unwrap();
+        let _policy = generation.consent.0.lock().unwrap();
+        let mut panel = generation.panel.lock().unwrap();
+        if panel.as_ref().is_none_or(|(app, _)| app != name) {
+            return;
+        }
+        *panel = None;
+        drop(panel);
+        self.retire_panel_peers(name);
+    }
+
+    fn retire_panel_peers(&self, name: &str) {
+        for peer in self.peer_authorities() {
+            if let Ok(mut state) = peer.state.lock() {
+                if state.client.as_ref().is_some_and(|(app, _)| app == name) {
+                    state.live = false;
+                }
+            }
+        }
+    }
+
     pub(crate) fn peer_for(&self, key: &PeerKey) -> Option<Authority> {
         self.peer_authorities().into_iter().find(|peer| {
             peer.state
@@ -1035,10 +1087,10 @@ impl Bridge {
             return None;
         }
         let (name, token) = state.client.as_ref()?;
-        if policy.denied.contains(name) {
+        if policy.denied.contains(name) || !group.panel_permits(name, token) {
             return None;
         }
-        let stored = remember.then(|| {
+        let stored = (remember && !crate::trust::is_panel_name(name)).then(|| {
             let path = state
                 .trust
                 .as_deref()
@@ -1099,6 +1151,11 @@ impl Bridge {
         state.live = false;
         drop(state);
         if let Some(name) = name {
+            if crate::trust::is_panel_name(&name) {
+                *group.panel.lock().unwrap() = None;
+                self.retire_panel_peers(&name);
+                return true;
+            }
             policy.denied.insert(name.clone());
             for peer in self.peer_authorities() {
                 if let Ok(mut state) = peer.state.lock() {
@@ -1857,6 +1914,88 @@ pub(crate) mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         (worker.join().unwrap(), calls)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn panel_stop_fences_queued_edit_and_leaves_external_peer_live() {
+        let mut bridge = Bridge::start(egui::Context::default()).unwrap();
+        let (external, handshake) = approved(&bridge);
+        let name = "rot-panel-codex-0123456789abcdef01234567";
+        let secret = connection::unpredictable().unwrap();
+        let locator = bridge.locator_path();
+        let client = |token: &str| {
+            let mut client = connection::Client::open(locator.clone()).unwrap();
+            client.identify(json!({"name": name, "token": token}));
+            client
+        };
+        let binding = bridge
+            .begin_panel_turn(name.into(), secret.clone())
+            .unwrap();
+        assert_eq!(binding, client(&secret).binding());
+        assert!(client(&"0".repeat(64)).poll_approval().is_err());
+        let mut panel = client(&secret);
+        assert!(!panel.poll_approval().unwrap());
+        assert!(
+            bridge.waiting().is_none(),
+            "approval must not dispatch a scene read"
+        );
+        let (peer, _) = bridge.pending_peer(true).unwrap();
+        bridge.approve_named(&peer.key, true).unwrap().unwrap();
+        assert!(
+            !bridge
+                .peer_for(&peer.key)
+                .unwrap()
+                .state
+                .lock()
+                .unwrap()
+                .remembered
+        );
+        assert!(panel.poll_approval().unwrap());
+
+        let edit = std::thread::spawn(move || panel.call("scene_components_edit", &json!({})));
+        let deadline = Instant::now() + Duration::from_secs(1);
+        assert_eq!(
+            bridge.wait_for_request(deadline).as_deref(),
+            Some("scene_components_edit")
+        );
+        bridge.end_panel_turn(name);
+        bridge.dispatch_command(|_, _, _| panic!("stopped turn applied a queued edit"));
+        assert_eq!(edit.join().unwrap()["ok"], false);
+        assert!(client(&secret).poll_approval().is_err());
+
+        let (reply, calls) = roundtrip(
+            &mut bridge,
+            &external,
+            frame(&handshake, "scene_inspect", json!({})),
+        );
+        assert_eq!(reply["ok"], true);
+        assert_eq!(calls, 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn panel_denial_retires_existing_and_late_connections() {
+        let bridge = Bridge::start(egui::Context::default()).unwrap();
+        let name = "rot-panel-claude-code-0123456789abcdef01234567";
+        let secret = connection::unpredictable().unwrap();
+        let binding = bridge
+            .begin_panel_turn(name.into(), secret.clone())
+            .unwrap();
+        let client = || {
+            let mut client = connection::Client::open(bridge.locator_path()).unwrap();
+            assert_eq!(client.binding(), binding);
+            client.identify(json!({"name": name, "token": secret}));
+            client
+        };
+        let mut first = client();
+        assert!(!first.poll_approval().unwrap());
+        let (pending, _) = bridge.pending_peer(true).unwrap();
+        assert!(bridge.deny_peer(&pending.key));
+        assert!(first.poll_approval().is_err());
+        assert!(bridge.approve_named(&pending.key, false).is_none());
+        assert!(client().poll_approval().is_err());
+        assert!(bridge.pending_peer(true).is_none());
     }
 
     #[test]

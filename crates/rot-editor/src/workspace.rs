@@ -136,6 +136,8 @@ pub(super) enum Action {
     ToggleFrameDebugger,
     ToggleTimeline,
     ToggleScriptPanels,
+    #[cfg(target_os = "linux")]
+    ToggleAgent,
     ToggleUndoHistory,
     AiConnection,
     PlayChecks,
@@ -181,7 +183,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 127] = [
+    pub const ALL: [Self; 127 + cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -279,6 +281,8 @@ impl Action {
         Self::ToggleFrameDebugger,
         Self::ToggleTimeline,
         Self::ToggleScriptPanels,
+        #[cfg(target_os = "linux")]
+        Self::ToggleAgent,
         Self::ToggleUndoHistory,
         Self::AiConnection,
         Self::PlayChecks,
@@ -410,6 +414,8 @@ impl Action {
             Self::ToggleFrameDebugger => Text::LabelToggleFrameDebugger.plain(),
             Self::ToggleTimeline => Text::SequencerTitle.plain(),
             Self::ToggleScriptPanels => Text::ScriptPanelsTitle.plain(),
+            #[cfg(target_os = "linux")]
+            Self::ToggleAgent => Text::AgentPanelTitle.plain(),
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => Text::LabelAiConnection.plain(),
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
@@ -541,6 +547,8 @@ impl Action {
             Self::ToggleFrameDebugger => "Toggle Frame Debugger",
             Self::ToggleTimeline => "Toggle Timeline",
             Self::ToggleScriptPanels => "Toggle Script Panels",
+            #[cfg(target_os = "linux")]
+            Self::ToggleAgent => "Toggle Agent",
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => "AI connection",
             Self::PlayChecks => "Play checks",
@@ -859,6 +867,8 @@ impl Default for Preferences {
                         Action::ToggleFrameDebugger,
                         Action::ToggleTimeline,
                         Action::ToggleScriptPanels,
+                        #[cfg(target_os = "linux")]
+                        Action::ToggleAgent,
                         Action::ToggleUndoHistory,
                         Action::AiConnection,
                         Action::PlayChecks,

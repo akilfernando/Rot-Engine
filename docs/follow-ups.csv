@@ -254,3 +254,5 @@ Assets and import,left out,FBX skins in Additive link mode or with negative weig
 Assets and import,not verified,"The second FBX bind-matrix reading (Transform as the mesh's world matrix) has only a file the tests write behind it; no Maya, 3ds Max or Mixamo skin was tried",P5B-119,user,open
 AI workflow,flaw,"asset_inspect says nothing about a model's skin or skeleton, and vertex weights cannot be read through MCP",P5B-119,small,open
 AI workflow,flaw,asset_import on a file the watcher already imported refuses with 'already registered; Refresh' instead of saying the model is there and giving its ID,P5B-119,small,open
+AI workflow,left out,Direct provider source edits with reviewable diffs,P5B-AGENT-PANEL,package,open
+AI workflow,not verified,Physical keyboard and pointer walkthrough of a hosted turn,P5B-AGENT-PANEL,user,open

@@ -1,0 +1,169 @@
+//! Route editor-hosted turns through the same named approval and request queue.
+use super::*;
+use crate::scene_editor::agent_panel::{Provider, Request, TurnConfig};
+
+impl Host {
+    pub(in crate::scene_editor) fn tick_agent_panel(&mut self, ctx: &egui::Context) {
+        let Some(component) = &mut self.editor.component else {
+            return;
+        };
+        if let Some(finished) = component.agent_panel.poll() {
+            self.editor.agent_panel_document = None;
+            if let Some(bridge) = &self.bridge {
+                bridge.end_panel_turn(&finished);
+            }
+        }
+        self.fence_panel_document();
+
+        let Some(component) = &mut self.editor.component else {
+            return;
+        };
+        match component.agent_panel.take_request() {
+            Some(Request::Stop) => self.stop_panel_turn(),
+            Some(Request::Send { provider, prompt }) if component.agent_panel_visible() => {
+                if let Err(error) = self.start_panel_turn(ctx, provider, prompt) {
+                    self.editor
+                        .component
+                        .as_mut()
+                        .unwrap()
+                        .agent_panel
+                        .fail(error);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(in crate::scene_editor) fn fence_panel_document(&mut self) {
+        let Some(pinned) = self.editor.agent_panel_document else {
+            return;
+        };
+        let current = self
+            .editor
+            .component
+            .as_ref()
+            .map(|component| (self.editor.generation, component.document_epoch));
+        let visible_and_allowed = self.editor.component.as_ref().is_some_and(|component| {
+            component.agent_panel_visible() && component.ai_listening_allowed()
+        });
+        if current != Some(pinned)
+            || !visible_and_allowed
+            || self.editor.recovery_transition.is_some()
+            || self.editor.component_recovery_close.is_some()
+            || self
+                .bridge
+                .as_ref()
+                .is_none_or(|bridge| !bridge.authority().live())
+        {
+            self.stop_panel_turn();
+        }
+    }
+
+    fn start_panel_turn(
+        &mut self,
+        ctx: &egui::Context,
+        provider: Provider,
+        prompt: String,
+    ) -> Result<(), String> {
+        let component = self.editor.component.as_ref().unwrap();
+        if !component.ai_listening_allowed() {
+            return Err(Text::AiAccessDisabled.plain().into());
+        }
+        if !self.editor.ai_listen {
+            return Err("Choose Start Listening in AI Connection first.".into());
+        }
+        if self.editor.recovery_transition.is_some() || self.editor.close_in_progress() {
+            return Err("Wait for the editor to finish changing documents.".into());
+        }
+        let executable = component
+            .agent_panel
+            .provider_path(provider)
+            .ok_or_else(|| format!("Install {} and sign in first.", provider.label()))?
+            .to_path_buf();
+        let mcp = std::env::current_exe()
+            .ok()
+            .map(|editor| editor.with_file_name("rot-mcp"))
+            .filter(|adapter| adapter.is_file())
+            .or_else(|| crate::scene_editor::agent_panel::find_executable("rot-mcp"))
+            .ok_or_else(|| "Install the Rot MCP adapter with the editor.".to_owned())?;
+        let nonce = crate::connection::unpredictable().map_err(|error| error.to_string())?;
+        let token = crate::connection::unpredictable().map_err(|error| error.to_string())?;
+        let provider_id = match provider {
+            Provider::Codex => "codex",
+            Provider::ClaudeCode => "claude-code",
+        };
+        let app = format!(
+            "{}{provider_id}-{}",
+            crate::trust::PANEL_PREFIX,
+            &nonce[..24]
+        );
+
+        if self.bridge.is_none() {
+            self.connect_adapter(ctx)?;
+        }
+        let bridge = self
+            .bridge
+            .as_ref()
+            .filter(|_| self.editor.ai_listen_scene.as_deref() == self.editor.ai_scene_path())
+            .ok_or_else(|| {
+                "Wait for the editor to finish connecting to this document.".to_owned()
+            })?;
+        let binding = bridge
+            .begin_panel_turn(app.clone(), token.clone())
+            .ok_or_else(|| "Wait for the previous Agent turn to disconnect.".to_owned())?;
+        let config = TurnConfig {
+            provider,
+            executable,
+            mcp,
+            // Keep provider project configuration and instructions out of the turn.
+            cwd: PathBuf::from("/"),
+            locator: bridge.locator_path(),
+            binding,
+            app: app.clone(),
+            token,
+            prompt,
+        };
+        let component = self.editor.component.as_mut().unwrap();
+        if let Err(error) = component.agent_panel.start(config, ctx.clone()) {
+            bridge.end_panel_turn(&app);
+            return Err(error);
+        }
+        self.editor.agent_panel_document = Some((self.editor.generation, component.document_epoch));
+        Ok(())
+    }
+
+    pub(super) fn stop_panel_turn(&mut self) {
+        self.editor.agent_panel_document = None;
+        let Some(panel) = self.editor.component.as_mut().map(|c| &mut c.agent_panel) else {
+            return;
+        };
+        if let (Some(bridge), Some(app)) = (&self.bridge, panel.active_app()) {
+            bridge.end_panel_turn(app);
+        }
+        panel.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sending_cannot_reenable_external_listening() {
+        let mut host = super::super::tests::host("panel-off");
+        host.editor.ai_listen = false;
+        host.editor
+            .component
+            .as_mut()
+            .unwrap()
+            .ai_workspace()
+            .prefs
+            .allow_ai_connections = true;
+        assert_eq!(
+            host.start_panel_turn(&egui::Context::default(), Provider::Codex, "Test".into()),
+            Err("Choose Start Listening in AI Connection first.".into())
+        );
+        assert!(host.bridge.is_none());
+        assert!(host.editor.agent_panel_document.is_none());
+    }
+}
