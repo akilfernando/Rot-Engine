@@ -48,9 +48,32 @@ pub fn valid_name(name: &str) -> bool {
             .all(|c| c.is_alphanumeric() || c == ' ' || c.is_ascii_punctuation())
 }
 
+/// Names in this namespace require a live editor-owned Agent turn.
+pub const PANEL_PREFIX: &str = "rot-panel-";
+
+const PANEL_PROVIDERS: [(&str, &str); 2] = [
+    ("codex-", "Codex in Agent"),
+    ("claude-code-", "Claude Code in Agent"),
+];
+
+fn panel_display_name(name: &str) -> Option<&'static str> {
+    let name = name.strip_prefix(PANEL_PREFIX)?;
+    PANEL_PROVIDERS.iter().find_map(|(provider, label)| {
+        let nonce = name.strip_prefix(*provider)?;
+        (nonce.len() == 24 && nonce.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(*label)
+    })
+}
+
+pub fn is_panel_name(name: &str) -> bool {
+    panel_display_name(name).is_some()
+}
+
 /// The name a creator recognizes for common MCP client names; any other name
 /// is shown as the app reported it.
 pub fn display_name(name: &str) -> String {
+    if let Some(label) = panel_display_name(name) {
+        return label.into();
+    }
     match name {
         "claude-code" => "Claude Code".into(),
         "claude-ai" | "claude-desktop" => "Claude".into(),

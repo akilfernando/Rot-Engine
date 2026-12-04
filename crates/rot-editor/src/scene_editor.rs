@@ -1,4 +1,6 @@
 //! v23 scene authoring shell and Project Hub host; Vulkan via eframe/wgpu.
+#[cfg(target_os = "linux")]
+mod agent_panel;
 mod ai_indicator;
 mod asset_commands;
 mod asset_inspection;
@@ -253,6 +255,8 @@ pub struct SceneEditor {
     ai_listen: bool,
     ai_listen_retry: Option<Instant>,
     ai_listen_scene: Option<PathBuf>,
+    #[cfg(target_os = "linux")]
+    agent_panel_document: Option<(u64, u64)>,
     #[cfg(any(unix, windows))]
     ai_trust: connection::TrustUi,
     #[cfg(any(unix, windows))]
@@ -293,6 +297,8 @@ impl SceneEditor {
             ai_listen: false,
             ai_listen_retry: None,
             ai_listen_scene: None,
+            #[cfg(target_os = "linux")]
+            agent_panel_document: None,
             #[cfg(any(unix, windows))]
             ai_trust: Default::default(),
             #[cfg(any(unix, windows))]

@@ -100,10 +100,9 @@ fn serve(
         if !state.open() {
             return Ok(());
         }
-        if client
-            .as_ref()
-            .is_some_and(|(name, _)| policy.denied.contains(name))
-        {
+        if client.as_ref().is_some_and(|(name, token)| {
+            policy.denied.contains(name) || !group.panel_permits(name, token)
+        }) {
             drop(state);
             drop(policy);
             return connection::send(stream, &denied("trust_denied"));
@@ -113,7 +112,8 @@ fn serve(
                 .as_ref()
                 .zip(state.trust.as_ref())
                 .is_some_and(|((name, token), store)| {
-                    !policy.ask_again.contains(name)
+                    !crate::trust::is_panel_name(name)
+                        && !policy.ask_again.contains(name)
                         && crate::trust::Store::load(store).allowed(name, token)
                 });
         state.approved = state.remembered;

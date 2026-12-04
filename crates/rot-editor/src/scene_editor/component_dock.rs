@@ -21,10 +21,12 @@ pub(super) enum Pane {
     UndoHistory,
     Timeline,
     ScriptPanels,
+    #[cfg(target_os = "linux")]
+    Agent,
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 12] = [
+    pub(super) const ALL: [Self; 12 + cfg!(target_os = "linux") as usize] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -37,6 +39,8 @@ impl Pane {
         Self::UndoHistory,
         Self::Timeline,
         Self::ScriptPanels,
+        #[cfg(target_os = "linux")]
+        Self::Agent,
     ];
 
     pub(super) fn title(self) -> &'static str {
@@ -52,6 +56,8 @@ impl Pane {
             Self::FrameDebugger => Action::ToggleFrameDebugger.label(),
             Self::Timeline => Text::SequencerTitle.plain(),
             Self::ScriptPanels => Text::ScriptPanelsTitle.plain(),
+            #[cfg(target_os = "linux")]
+            Self::Agent => Text::AgentPanelTitle.plain(),
             Self::UndoHistory => Action::ToggleUndoHistory.label(),
         }
     }
@@ -106,6 +112,8 @@ pub(super) fn default_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::UndoHistory);
     insert_hidden_pane(&mut tree, Pane::Timeline);
     insert_hidden_pane(&mut tree, Pane::ScriptPanels);
+    #[cfg(target_os = "linux")]
+    insert_hidden_pane(&mut tree, Pane::Agent);
     tree
 }
 
@@ -179,6 +187,8 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::UndoHistory);
     insert_hidden_pane(&mut tree, Pane::Timeline);
     insert_hidden_pane(&mut tree, Pane::ScriptPanels);
+    #[cfg(target_os = "linux")]
+    insert_hidden_pane(&mut tree, Pane::Agent);
     tree
 }
 
@@ -246,6 +256,8 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
                         Pane::UndoHistory,
                         Pane::Timeline,
                         Pane::ScriptPanels,
+                        #[cfg(target_os = "linux")]
+                        Pane::Agent,
                     ] {
                         if tile_of(&tree, pane).is_none() {
                             insert_hidden_pane(&mut tree, pane);
@@ -470,6 +482,12 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
             Pane::ScriptPanels => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                     editor.script_panels_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            #[cfg(target_os = "linux")]
+            Pane::Agent => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    editor.agent_pane(ui, env);
                 });
             }
             Pane::UndoHistory => {
@@ -996,6 +1014,14 @@ impl ComponentWorkspace {
             .is_some_and(|tile| tree.active_tiles().contains(&tile))
     }
 
+    #[cfg(target_os = "linux")]
+    pub(in crate::scene_editor) fn agent_panel_visible(&self) -> bool {
+        self.dock.as_ref().is_some_and(|tree| {
+            tile_of(tree, Pane::Agent)
+                .is_some_and(|id| tree.is_visible(id) && !self.closing_tabs.contains(&id))
+        })
+    }
+
     pub(super) fn game_view_active(&self) -> bool {
         self.dock.as_ref().is_some_and(|tree| {
             self.game_should_maximize(tree) || focused_view(tree, self.focused_view) == Pane::Game
@@ -1203,18 +1229,15 @@ impl ComponentWorkspace {
             (Action::ToggleUndoHistory, Pane::UndoHistory),
             (Action::ToggleTimeline, Pane::Timeline),
             (Action::ToggleScriptPanels, Pane::ScriptPanels),
+            #[cfg(target_os = "linux")]
+            (Action::ToggleAgent, Pane::Agent),
         ] {
             let mut shown = self.pane_visible(pane);
             let before = shown;
             let item = ui.checkbox(&mut shown, action.label());
-            if matches!(
-                pane,
-                Pane::Scene | Pane::Game | Pane::Profiler | Pane::FrameDebugger | Pane::UndoHistory
-            ) {
-                let shortcut = self.workspace.shortcut_hint(action);
-                if !shortcut.is_empty() {
-                    item.on_hover_text(shortcut);
-                }
+            let shortcut = self.workspace.shortcut_hint(action);
+            if !shortcut.is_empty() {
+                item.on_hover_text(shortcut);
             }
             if shown != before {
                 if matches!(
@@ -3006,7 +3029,12 @@ mod tests {
         let mut default = default_tree();
         let mut side_by_side = side_by_side_tree();
         for tree in [&mut default, &mut side_by_side] {
-            for pane in [Pane::Profiler, Pane::UndoHistory] {
+            for pane in [
+                Pane::Profiler,
+                Pane::UndoHistory,
+                #[cfg(target_os = "linux")]
+                Pane::Agent,
+            ] {
                 let tile = tile_of(tree, pane).unwrap();
                 tree.remove_recursively(tile);
             }
@@ -3025,12 +3053,41 @@ mod tests {
         for tree in [layouts.default, layouts.side_by_side] {
             let console = tile_of(&tree, Pane::Console).unwrap();
             assert!(!tree.is_visible(console));
-            for pane in [Pane::Profiler, Pane::UndoHistory] {
+            for pane in [
+                Pane::Profiler,
+                Pane::UndoHistory,
+                #[cfg(target_os = "linux")]
+                Pane::Agent,
+            ] {
                 let tile = tile_of(&tree, pane).unwrap();
                 assert!(!tree.is_visible(tile));
                 assert_eq!(tree.tiles.parent_of(tile), tree.tiles.parent_of(console));
             }
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn agent_panel_visibility_follows_window_toggle_and_survives_tab_switch() {
+        let rig = Rig::new();
+        let mut editor = rig.editor();
+        assert!(!editor.agent_panel_visible());
+
+        editor.command(Action::ToggleAgent);
+        assert!(editor.agent_panel_visible());
+        assert!(editor.pane_active(Pane::Agent));
+        assert_eq!(editor.pane_focus, Some((Pane::Agent, None)));
+
+        let tile = tile_of(editor.dock.as_ref().unwrap(), Pane::Agent).unwrap();
+        editor.closing_tabs.push(tile);
+        assert!(!editor.agent_panel_visible());
+        editor.closing_tabs.clear();
+
+        editor.show_pane(Pane::Assets, false);
+        assert!(!editor.pane_active(Pane::Agent));
+        assert!(editor.agent_panel_visible());
+        editor.command(Action::ToggleAgent);
+        assert!(!editor.agent_panel_visible());
     }
 
     /// F6 visits each visible dock once in reading order and wraps; Shift+F6
