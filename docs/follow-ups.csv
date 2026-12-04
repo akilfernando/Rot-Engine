@@ -73,7 +73,7 @@ Physics,flaw,Scripts that set a motor velocity reversed in P5B-61; only files we
 Timeline and cinematics,left out,"Curves, multi-select, Animator state previews, clips without states, event parameters, reusable sequence assets",,package,open
 "Terrain, foliage, water",left out,Water sun glint and vertex waves,,package,open
 "Terrain, foliage, water",flaw,Water looks quilted from above,,small,open
-"Terrain, foliage, water",not verified,Water was never run in a built game (also buoyancy and foam),"P5B-80, 97, 100",small,open
+"Terrain, foliage, water",not verified,Water was never run in a built game (also buoyancy and foam),"P5B-80, 97, 100",small,done
 "Terrain, foliage, water",not verified,Water in a second camera or render texture is unprobed,R-CAM-TIME,small,open
 "Terrain, foliage, water",not verified,P5B-88 measured the frame about 3% slower without water in a noisy run,P5B-88,small,open
 "Terrain, foliage, water",flaw,"Foam reads as a thin stylised band with a regular scalloped edge, not lacy foam",P5B-100,small,open
@@ -83,7 +83,7 @@ Timeline and cinematics,left out,"Curves, multi-select, Animator state previews,
 "Terrain, foliage, water",left out,"Large worlds: a grid above 257 × 257 with chunks and level of detail (LOD alone buys little at 131,072 triangles)",,package,open
 "Terrain, foliage, water",left out,Per-layer normal maps and a height field collider,,package,open
 "Terrain, foliage, water",not verified,Shift-click and the menu-bar Terrain from Selected Image in a focused window,,user,open
-"Terrain, foliage, water",not verified,Painted layers in a standalone build,P5B-66,small,open
+"Terrain, foliage, water",not verified,Painted layers in a standalone build,P5B-66,small,done
 "Terrain, foliage, water",not verified,Sculpt and paint drags were injected events only,P5B-83,user,open
 "Terrain, foliage, water",not verified,Sculpt preview cost at 257 × 257 is unmeasured,,small,open
 "Terrain, foliage, water",flaw,"The default `ui_drive.py` copy omits `.rotmeta` assets, so terrain samples need `--in-place`",,small,open
@@ -134,7 +134,7 @@ Cameras,not verified,"Follow camera look was never turned with a real mouse or g
 Cameras,flaw,"`bench_chase_camera_1000_static_colliders` is about 8% slower (1549 to 1675 ns a tick); cause not found, no quiet re-run",P5B-102,small,open
 Cameras,flaw,Mouse look speed depends on the fixed tick rate (axis value × Look Speed × tick),P5B-102,small,open
 Cameras,flaw,"A missing or Button look action is caught at Play start, not by scene validation or MCP edits",P5B-102,small,open
-Cameras,not verified,The Yaw Action picker's list was not opened; follow camera look not run in a built player or by a real AI client,P5B-102,small,open
+Cameras,not verified,The Yaw Action picker's list was not opened; follow camera look was not turned by input in a built game (neutral input only) or by a real AI client,P5B-102,small,open
 "Terrain, foliage, water",flaw,"Undo history has no cap and a terrain stroke entry holds the file twice (about 0.9 MB at 257 × 257 with layers, computed not measured)",P5B-103,small,open
 "Terrain, foliage, water",not verified,"A scene with a created terrain saved, closed and reopened; terrain undo with a real AI client",P5B-103,small,open
 "Terrain, foliage, water",left out,"Resizing or resampling a terrain, and terrain settings in the Inspector",P5B-103,package,open
@@ -143,12 +143,12 @@ Prefabs,left out,"Apply from inside Prefab Mode, and scene overrides on an inner
 Prefabs,flaw,A prefab two levels up that becomes too deep after an inner edit is not caught at save; it surfaces later as a refresh error,P5B-104,small,open
 Prefabs,flaw,A build with a missing inner prefab goes ahead with the saved objects and only a Console warning,P5B-104,small,open
 Prefabs,flaw,The nested-prefabs sample is rough: the awning floats above the counter and the second lantern sits at the stall origin,P5B-104,small,open
-Prefabs,not verified,Nested prefabs with a real AI client and in a built player run (covered by tests only),P5B-104,small,open
+Prefabs,not verified,Nested prefabs with a real AI client (a built game was seen in P5B-121),P5B-104,small,open
 Prefabs,left out,A Hierarchy icon for prefab instances,,small,open
 Materials,left out,"Decals: normal-map and roughness decals, decals on blended surfaces, receiving layers, Legacy SDR",P5B-105,package,open
 Materials,flaw,"Clicking inside a decal's box in the Scene view selects the decal, not the surface under it",P5B-105,small,open
 Materials,not verified,Decal cost: every scene pipeline's fragment stage now reads the instance buffer and each decal pixel does 8 depth reads; the render benchmark was not run,P5B-105,small,open
-Materials,not verified,The decal probe catches large wrong-mip jumps only; no packaged game or real AI client was run,P5B-105,small,open
+Materials,not verified,The decal probe catches large wrong-mip jumps only; no real AI client was run,P5B-105,small,open
 Animation,left out,"Root motion: vertical travel, a script callback for the change, layers, networked root motion",P5B-106,package,open
 Animation,not verified,"Root motion on a skinned mesh, in a blend-tree state in a sample, and onto a Kinematic body",P5B-106,small,open
 Animation,not verified,"Root motion costs about 1.9 µs per Animator per tick (0.105 to 0.291 ms for 100), measured on a busy machine",P5B-106,small,open
@@ -157,7 +157,7 @@ Scenes and game flow,flaw,A scene with a UI Canvas cannot be loaded additively (
 Scenes and game flow,flaw,"A Timeline inside an additive part or a spawned prefab keeps authored object ids, so it is refused in a part",P5B-108,package,open
 Scenes and game flow,left out,Streaming: loading a part's assets on demand or in the background; objects that survive `load_scene`,P5B-108,package,open
 Scenes and game flow,flaw,"Loading a 1,001-object part into a 5,001-object scene took about 50 ms in one tick (busy machine); every spawn rebuilds the population",P5B-108,package,open
-Scenes and game flow,not verified,"Additive parts with animated or skinned characters, reflection probes or decals; a real player binary run; a real AI client",P5B-108,small,open
+Scenes and game flow,not verified,"Additive parts with animated or skinned characters, reflection probes or decals; a real AI client",P5B-108,small,open
 Scenes and game flow,flaw,"The Console names a part's scripts by an internal prefab id, and the Hierarchy does not list runtime-loaded objects in Play",P5B-108,small,open
 Materials,flaw,The plain material editor's colour button may drift a colour by a rounding step when only drawn (fixed for instance rows only),P5B-110,small,done
 Materials,flaw,MCP cannot override a map to no texture on an instance (null means revert); creating an instance file is not an Undo step,P5B-110,small,open
@@ -166,7 +166,7 @@ Materials,left out,"Material instances created or changed from Lua at runtime; o
 Materials,flaw,"An instance whose parent is missing or broken disappears from the material list with a file issue, instead of staying visible as broken",P5B-110,small,open
 Post-processing,flaw,"Depth of field and auto exposure also apply to the editor Scene view, grid included, which makes editing awkward",P5B-107,small,done
 Post-processing,flaw,Auto exposure stops repainting when it believes it has settled; a change it does not detect (a material edit alone) leaves it stale,P5B-107,small,done
-Post-processing,not verified,"Cost of depth of field and auto exposure on a quiet machine; orthographic cameras; save, reopen and a built player through the editor",P5B-107,small,open
+Post-processing,not verified,Cost of depth of field and auto exposure on a quiet machine; orthographic cameras; save and reopen through the editor,P5B-107,small,open
 Post-processing,left out,"Bokeh shapes, physical aperture and focal length, metering modes, exposure compensation curves, per-camera lens settings",P5B-107,package,open
 Animation,flaw,Two Bone IK is approximate under non-uniform ancestor scale,P5B-109,small,open
 Animation,not verified,Two Bone IK cost on a quiet machine (about 1.8 us per chain on a busy one); pole on the other side in the real editor; a human look,P5B-109,small,open
@@ -190,14 +190,14 @@ Physics,left out,"Getting up or blending back to animation, partial ragdolls, se
 Post-processing,flaw,"With auto exposure on, any redraw after it settles (pointer movement included) keeps the view repainting for the adaptation window",P5B-116,small,open
 Post-processing,not verified,Auto exposure after a real material edit in the editor (the restart rule is unit-tested only); its idle cost on a quiet machine,P5B-116,small,open
 Lighting and shadows,flaw,The Beacon Workshop kiln probe changes the cart's light only modestly because the room is open to the sky; no sample shows a strong case,P5B-113,small,open
-Lighting and shadows,not verified,A Light Probe in editor Play and in a built game; MCP scene_light_probe_bake against a live editor; probe CPU cost on a quiet machine,P5B-113,small,open
+Lighting and shadows,not verified,A Light Probe in editor Play; an object moving through a probe in a built game (seen at two fixed spots only); MCP bake against a live editor; CPU cost on a quiet machine,P5B-113,small,open
 Lighting and shadows,left out,"Probe grids or volumes, per-pixel sampling, more than one bounce, baked lightmaps, probes lighting particles and foliage",P5B-113,package,open
 Lighting and shadows,flaw,"A large object is lit as a whole from its centre, so it changes light in one step when it crosses a probe's edge",P5B-113,package,open
 Assets and import,left out,"FBX skinning, animation, blend shapes, lights and cameras (warned and skipped today); text FBX and versions before 7.0 are refused by name",P5B-117,package,open
 Assets and import,not verified,"FBX written by Maya, 3ds Max or Mixamo: only Blender 5.3 exports were compared with GLB twins. Needs sample files from the user",P5B-117,user,open
 Assets and import,not verified,"FBX pivots and geometric transforms are tested only with files the tests write; RotationActive, vertex colour space and CullingOff are guesses",P5B-117,small,open
 Assets and import,flaw,"An FBX with a mirrored (negative scale) model, shear or the mixed inherit cases fails to import by name instead of importing",P5B-117,small,open
-Assets and import,not verified,"FBX import through MCP asset_import by a real client, an FBX model drawn in a built game, and import time and memory on a large file",P5B-117,small,open
+Assets and import,not verified,"FBX import through MCP asset_import by a real client, and import time and memory on a large file",P5B-117,small,open
 Prefabs,flaw,A prefab edit does not reach scenes opened later in the same editor session; the build shows the new version (traced to open_in_project),dry run 2026-12-04,small,done
 Prefabs,flaw,Save as Prefab is only in the Hierarchy right-click menu; the menus and Ctrl+K do not find it,dry run 2026-12-04,small,done
 Prefabs,flaw,"A prefab root is stored at scale 1, so copies placed later differ in size from a scaled original (by design; surprised the agent)",dry run 2026-12-04,small,open
@@ -246,3 +246,6 @@ Inspector,flaw,"The Inspector status line cuts a long refusal at 1280 px, so ran
 Prefabs,left out,Save as Prefab takes exactly one selected object; Unity saves several roots at once,P5B-120,small,open
 AI workflow,not verified,"The new refusal texts with a real AI client; the five malformed calls were rebuilt from the brief, not replayed from the dry-run transcripts",P5B-120,small,open
 Game view and Play,left out,"A failed check on a script's state reports its tick but no position, because it names no object",P5B-120,small,open
+Build and platforms,flaw,"The build warns 'Not in this build' for scenes that a built scene loads as additive parts, although those parts do ship and load (scenes_left_out ignores scene_ref)",P5B-121,small,open
+Build and platforms,not verified,"No Vulkan validation layer is installed on this machine, so built-game log checks cover only what the driver and wgpu print",P5B-121,small,open
+Build and platforms,not verified,"Headless gamescope crashes at its own shutdown after the game's summary line, so a built game's own exit code was not read",P5B-121,small,open
