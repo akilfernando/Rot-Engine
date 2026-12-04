@@ -214,8 +214,7 @@ impl Host {
     ) {
         if let Some(bridge) = &mut self.bridge {
             bridge.dispatch_request(|nonce, op, args, mut lease| {
-                let editing = !ai_indicator::read_only(op);
-                if self.editor.ai_status.paused && editing {
+                if self.editor.ai_status.paused && !ai_indicator::read_only(op) {
                     // rot-mcp holds the call and asks again until resumed.
                     lease.respond(json!({"ok":false,"error":{"code":"ai_paused","message":"The creator paused AI edits."}}));
                     return;
@@ -226,7 +225,7 @@ impl Host {
                     lease.respond(json!({"ok":false,"error":{"code":"scene_unavailable","message":"Open a scene before sending scene commands."}}));
                     return;
                 };
-                lease.track_work(editing);
+                lease.track_work(ai_indicator::reports_edit(op));
                 let authority = lease.authority();
                 if op == "project_scene_list" {
                     component.dispatch_ai_scene_list(ctx, &token, &args, lease);
