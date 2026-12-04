@@ -179,7 +179,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 124] = [
+    pub const ALL: [Self; 125] = [
         Self::New,
         Self::Open,
         Self::Save,
