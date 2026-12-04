@@ -98,25 +98,29 @@ only its Rot connection it can:
    the file has imported. It never replaces a file: a taken name returns
    `asset_exists`. After `create_unconfirmed`, call `asset_inspect` to
    find the file before choosing a new name.
-2. **Bind.** `behavior_action_set` adds a named button, such as `Turn`.
+2. **Bind.** `behavior_action_set` adds a button action, such as `turn`
+   on the T key.
 3. **Write the graph.** `visual_script_source_replace` sends the whole
-   graph with the guards from step 1. For a 15-degree step each tick
-   while the button is held, an `update` event runs
-   `{"do":"if","condition":{"get":"button","name":"Turn"},"then":[{"do":"rotate","by":[0,15,0],"per_second":false}]}`.
+   graph with the `asset_revision` and `source_digest` from step 1 and
+   the latest scene revision. For a 15-degree step each tick while the
+   button is held, an `update` event runs
+   `{"do":"if","condition":{"get":"button","name":"turn"},"then":[{"do":"rotate","by":[0,15,0],"per_second":false}]}`.
 4. **Attach.** `scene_components_edit` adds a Script component with
-   `source_kind: "asset"` and the new `asset_id`. **Edit → Undo** removes
-   the component and leaves the file in Assets.
+   `source_kind: "asset"`, the new `asset_id` as the binding's
+   `source_id` and the replacement's `asset_revision`. **Edit → Undo**
+   removes the component and leaves the file in Assets.
 5. **Play.** `behavior_runtime_reset`, `behavior_runtime_play`,
    `behavior_runtime_pause` and `behavior_runtime_step` with an
-   `input_frame` that holds `Turn`. `behavior_runtime_inspect` reads the
+   `input_frame` that holds `turn`. `behavior_runtime_inspect` reads the
    cube's committed rotation.
 
-The file is an ordinary Visual Script. Open it from Assets to change the
-angle by hand. If you save while the app holds an older read, its next
-replacement is refused with `source_changed` and your value stays. The
-app reads the graph again with `visual_script_source_inspect` before
-changing it. `visual_script_create` is available in the Linux editor;
-other platforms refuse it with `unsupported_platform`.
+The file is an ordinary Visual Script. Select it in Assets and choose
+**Edit Visual Script…** to change the angle by hand. If you save while
+the app holds an older read, its next replacement is refused with
+`source_changed` and your value stays. The app reads the graph again
+with `visual_script_source_inspect` before changing it.
+`visual_script_create` is available in the Linux editor; other platforms
+refuse it with `unsupported_platform`.
 
 ## Put a prefab inside a prefab
 
