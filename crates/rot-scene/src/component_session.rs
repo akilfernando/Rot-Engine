@@ -1390,8 +1390,17 @@ impl ComponentSession {
                                 }
                             }
                         }
-                        Component::Animator { binding, .. } => {
-                            binding.targets.values_mut().for_each(remap)
+                        Component::Animator {
+                            binding,
+                            root_motion,
+                            ..
+                        } => {
+                            binding.targets.values_mut().for_each(remap);
+                            if let Some(id) =
+                                root_motion.as_mut().and_then(|root| root.target.as_mut())
+                            {
+                                remap(id);
+                            }
                         }
                         Component::Skin { joints, .. } => {
                             joints.iter_mut().for_each(remap);
@@ -1400,6 +1409,11 @@ impl ComponentSession {
                             connected_body: Some(id),
                             ..
                         } => remap(id),
+                        Component::TwoBoneIk(ik) => ik
+                            .target
+                            .iter_mut()
+                            .chain(ik.pole.iter_mut())
+                            .for_each(remap),
                         _ => {}
                     }
                 }

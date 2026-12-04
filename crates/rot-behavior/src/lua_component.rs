@@ -2765,6 +2765,7 @@ pub(super) struct CallbackWrites {
     pub(super) audio: Vec<rot_scene::component_audio::AudioCommand>,
     pub(super) particles: Vec<crate::particles::Command>,
     pub(super) sprites: Vec<crate::sprite_animation::Command>,
+    pub(super) two_bone_ik_weights: crate::two_bone_ik::Weights,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -2809,6 +2810,7 @@ pub(super) struct CallbackSnapshot {
     audio_sources: Arc<crate::source_audio::SourceStates>,
     playing_particles: Option<Arc<BTreeSet<String>>>,
     sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
+    two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
     events: Option<Rc<RefCell<EventBus>>>,
     coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     host_per_slot: Option<Rc<Vec<Option<Table>>>>,
@@ -2975,6 +2977,8 @@ pub(super) struct CallbackContext<'a> {
     pub(super) audio_sources: Arc<crate::source_audio::SourceStates>,
     pub(super) playing_particles: Option<Arc<BTreeSet<String>>>,
     pub(super) sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
+    /// Committed weights scripts gave Two Bone IK components.
+    pub(super) two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
     pub(super) events: Option<Rc<RefCell<EventBus>>>,
     pub(super) coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     pub(super) host_per_slot: Option<Rc<Vec<Option<Table>>>>,
@@ -3011,6 +3015,7 @@ impl CurrentCallback {
             audio_sources: ctx.audio_sources,
             playing_particles: ctx.playing_particles,
             sprite_states: ctx.sprite_states,
+            two_bone_ik_weights: ctx.two_bone_ik_weights,
             events: ctx.events,
             coroutines: ctx.coroutines,
             host_per_slot: ctx.host_per_slot,
@@ -3266,7 +3271,8 @@ impl CurrentCallback {
             || !writes.animator_writes.is_empty()
             || !writes.audio.is_empty()
             || !writes.particles.is_empty()
-            || !writes.sprites.is_empty();
+            || !writes.sprites.is_empty()
+            || !writes.two_bone_ik_weights.is_empty();
         has_other.then_some(writes)
     }
 
@@ -3762,6 +3768,7 @@ impl UserData for ObjectHandle {
                     b"SpriteRenderer" => sprites::component(lua, &snapshot, owner, id),
                     b"Tilemap" => tilemap::component(lua, &snapshot, owner, id),
                     b"Water" => water::component(lua, &snapshot, owner, id),
+                    b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
                     b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" | b"UiToggle"
                     | b"UiInputField" | b"UiLayout" => {
                         game_ui::component(lua, &snapshot, owner, kind.as_bytes().as_ref(), id)
@@ -3783,6 +3790,9 @@ mod tilemap;
 
 #[path = "lua_water.rs"]
 mod water;
+
+#[path = "lua_two_bone_ik.rs"]
+mod two_bone_ik;
 
 #[path = "lua_source_audio.rs"]
 mod source_audio;

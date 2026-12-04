@@ -1958,3 +1958,131 @@ fn unfinished_typing_is_recorded_apart_and_never_applied() {
     assert_eq!(rig.editor.session.revision(), 0);
     assert_eq!(std::fs::read(&rig.editor.path).unwrap(), saved);
 }
+
+/// Hand (left) > Forearm (center) > Upper (right), with a Lever to reach.
+fn two_bone_ik_rig() -> Rig {
+    Rig::new(|scene| {
+        let mut lever = scene.objects[1].clone();
+        lever.id = "lever".into();
+        lever.name = "Lever".into();
+        lever.parent = None;
+        lever.components.clear();
+        scene.objects.push(lever);
+        scene.objects[0].parent = Some("center".into());
+        scene.objects[1].parent = Some("right".into());
+        scene.objects[0].components.push(ComponentInstance {
+            id: "hand-ik".into(),
+            enabled: true,
+            kind: Component::TwoBoneIk(Default::default()),
+        });
+    })
+}
+
+#[test]
+fn two_bone_ik_rows_commit_one_undo_step_per_edit() {
+    let mut rig = two_bone_ik_rig();
+    let ik = |rig: &Rig| match &rig.editor.session.scene().objects[0].components[0].kind {
+        Component::TwoBoneIk(ik) => ik.clone(),
+        _ => unreachable!(),
+    };
+    let focus = |rig: &mut Rig, id: Option<egui::Id>| {
+        rig.ctx
+            .memory_mut(|memory| memory.request_focus(id.unwrap()));
+    };
+    let steps = |rig: &Rig, count, label: Text| {
+        assert_eq!(rig.editor.session.history_position(), (count, count));
+        assert_eq!(rig.editor.session.history_label(true), Some(label.plain()));
+    };
+    let before = rig.editor.session.scene().clone();
+
+    // The chain's own bones are not offered as the target.
+    let id = component_field::test_field(&rig.ctx, Text::TwoBoneIkTarget);
+    focus(&mut rig, id);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let item = |rig: &Rig, name: &str| {
+        let label = format!("{}/{name}", Text::TwoBoneIkTarget.plain());
+        crate::scene_editor::component_two_bone_ik::test_item(&rig.ctx, &label)
+    };
+    let center = rig.editor.session.scene().objects[1].name.clone();
+    assert!(item(&rig, &center).is_none(), "the forearm is in the chain");
+    let lever = item(&rig, "Lever");
+    focus(&mut rig, lever);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(ik(&rig).target.as_deref(), Some("lever"));
+    steps(&rig, 1, Text::TwoBoneIkTarget);
+    let targeted = rig.editor.session.scene().clone();
+
+    rig.type_in(Text::TwoBoneIkWeight, "0.5");
+    assert_eq!(
+        rig.editor.session.revision(),
+        1,
+        "typing stays in the field"
+    );
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(ik(&rig).weight, 0.5);
+    steps(&rig, 2, Text::TwoBoneIkWeight);
+    let weighted = rig.editor.session.scene().clone();
+
+    let tick = component_field::test_field(&rig.ctx, Text::TwoBoneIkMatchRotation);
+    focus(&mut rig, tick);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert!(ik(&rig).match_rotation);
+    steps(&rig, 3, Text::TwoBoneIkMatchRotation);
+    assert!(rig.editor.save());
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        rig.editor.session.scene()
+    );
+
+    for expected in [&weighted, &targeted, &before] {
+        rig.editor.command(Action::Undo);
+        assert_eq!(rig.editor.session.scene(), expected);
+    }
+}
+
+#[test]
+fn two_bone_ik_mcp_set_then_inspect_and_a_chain_target_is_refused() {
+    use serde_json::json;
+    let mut rig = two_bone_ik_rig();
+    let before = rig.editor.session.scene().clone();
+    let edit = |rig: &mut Rig, component: serde_json::Value| {
+        rig.editor.ai_command(
+            "scene",
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"scene","expected_revision":"0","edits":[
+                    {"operation":"replace","object_id":"left","component":component}
+                ]
+            }),
+        )
+    };
+    let rejected = edit(
+        &mut rig,
+        json!({"id":"hand-ik","enabled":true,"type":"two_bone_ik","target":"right"}),
+    );
+    assert!(
+        rejected["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("cannot be one of the chain's three bones")),
+        "{rejected}"
+    );
+    assert_eq!(rig.editor.session.scene(), &before);
+    let component = json!({
+        "id":"hand-ik","enabled":true,"type":"two_bone_ik",
+        "target":"lever","pole":"lever","weight":0.25,"match_rotation":true
+    });
+    let reply = edit(&mut rig, component.clone());
+    assert_eq!(reply["ok"], true, "{reply}");
+    let inspected = rig.editor.ai_command(
+        "scene",
+        "scene_components_inspect",
+        &json!({"object_id":"left","component_id":"hand-ik"}),
+    );
+    assert_eq!(inspected["result"]["component"], component, "{inspected}");
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+}

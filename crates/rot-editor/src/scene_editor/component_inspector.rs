@@ -30,6 +30,7 @@ pub(super) enum AddComponent {
     Tilemap,
     Water,
     Decal,
+    TwoBoneIk,
     UiCanvas,
     UiRect,
     UiText,
@@ -68,6 +69,7 @@ impl AddComponent {
             Self::Tilemap => Text::Tilemap,
             Self::Water => Text::Water,
             Self::Decal => Text::Decal,
+            Self::TwoBoneIk => Text::TwoBoneIk,
             Self::UiCanvas => Text::UiCanvas,
             Self::UiRect => Text::UiRect,
             Self::UiText => Text::UiCaption,
@@ -115,6 +117,7 @@ impl AddComponent {
                     ..Default::default()
                 }),
                 Self::Decal => Component::Decal(Default::default()),
+                Self::TwoBoneIk => Component::TwoBoneIk(Default::default()),
                 Self::UiCanvas => Component::UiCanvas(Default::default()),
                 Self::UiRect => Component::UiRect(Default::default()),
                 Self::UiText => Component::UiText(Default::default()),
@@ -382,6 +385,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::Tilemap(_) => Text::Tilemap,
         Component::Water(_) => Text::Water,
         Component::Decal(_) => Text::Decal,
+        Component::TwoBoneIk(_) => Text::TwoBoneIk,
         Component::UiCanvas(_) => Text::UiCanvas,
         Component::UiRect(_) => Text::UiRect,
         Component::UiText(_) => Text::UiCaption,
@@ -585,6 +589,7 @@ pub(super) fn components(
                 | Component::Tilemap(_)
                 | Component::Water(_)
                 | Component::Decal(_)
+                | Component::TwoBoneIk(_)
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)
                 | Component::UiText(_)
@@ -1271,6 +1276,13 @@ pub(super) fn components(
                 decal,
                 assets,
                 legacy_display,
+            ),
+            Component::TwoBoneIk(ik) => super::component_two_bone_ik::fields(
+                ui,
+                ik,
+                &draft_id,
+                &component.id,
+                scene_objects,
             ),
             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
             Component::UiRect(value) => {
@@ -3365,6 +3377,7 @@ impl ComponentPicker {
                 AddComponent::Tilemap,
                 AddComponent::Water,
                 AddComponent::Decal,
+                AddComponent::TwoBoneIk,
                 AddComponent::UiButton,
                 AddComponent::UiSlider,
                 AddComponent::UiToggle,
@@ -3446,6 +3459,16 @@ impl ComponentPicker {
                     continue;
                 }
                 if matches!(kind, AddComponent::CharacterController) && (has_cc || has_rigid_body) {
+                    continue;
+                }
+                // One Two Bone IK per end bone, which needs bones above it.
+                if matches!(kind, AddComponent::TwoBoneIk)
+                    && (owner.parent.is_none()
+                        || owner
+                            .components
+                            .iter()
+                            .any(|part| matches!(part.kind, Component::TwoBoneIk(_))))
+                {
                     continue;
                 }
                 if !super::component_workspace::component_water::can_add(&kind, owner)

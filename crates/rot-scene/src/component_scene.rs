@@ -646,6 +646,12 @@ impl ComponentScene {
             crate::net_sync::validate_net_sync(&object.id, &object.components)?;
             crate::water::validate_water(&object.id, &object.components)?;
             crate::decal::validate_decal(&object.id, &object.components)?;
+            crate::two_bone_ik::validate_two_bone_ik(
+                owner,
+                &self.objects,
+                &hierarchy.parents,
+                &object_indices,
+            )?;
 
             let mut rigid_body_count = 0usize;
             let mut cc_count = 0usize;
@@ -679,6 +685,7 @@ impl ComponentScene {
                     | Component::NetSync(_)
                     | Component::Water(_)
                     | Component::Decal(_)
+                    | Component::TwoBoneIk(_)
                     | Component::UiImage(_) => {}
                     Component::ReflectionProbe(probe) => probe.validate()?,
                     Component::Timeline(timeline) => timeline.validate(
@@ -2240,6 +2247,7 @@ pub enum Component {
     NetSync(crate::net_sync::NetSync),
     Timeline(crate::timeline::Timeline),
     Foliage(crate::foliage::Foliage),
+    TwoBoneIk(crate::two_bone_ik::TwoBoneIk),
 
     Camera {
         view: CameraView,

@@ -121,6 +121,12 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         Component::Skin { joints, .. } => joints
             .iter()
             .find_map(|id| outside(id, Text::ComponentSkin)),
+        Component::TwoBoneIk(ik) => [
+            (&ik.target, Text::TwoBoneIkTarget),
+            (&ik.pole, Text::TwoBoneIkPole),
+        ]
+        .into_iter()
+        .find_map(|(id, field)| id.as_deref().and_then(|id| outside(id, field))),
         Component::AudioListener
         | Component::UiCanvas(_)
         | Component::UiRect(_)

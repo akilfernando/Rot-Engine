@@ -27,6 +27,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "sprite_renderer",
     "tilemap",
     "timeline",
+    "two_bone_ik",
     "ui_button",
     "ui_canvas",
     "ui_image",
@@ -358,6 +359,12 @@ pub fn catalog() -> Value {
         "fade": optional("number", decal.fade, "0..1, the share of the box depth over which it fades out at the far (-Y) side, and of the turn away over which it fades on surfaces not facing +Y; 0 is a hard edge."),
         "sorting_order": optional("integer", decal.sorting_order, "-32768..32767, as sprite_renderer: a higher order draws over a lower one where decals overlap")
     });
+    catalog["two_bone_ik"] = json!({
+        "target": optional("ID or null", Value::Null, "Object the end bone reaches for: this object (a hand or foot) is the end, its parent the middle bone (forearm, shin) and its grandparent the upper bone. Solved in Play after animation, root motion, scripts and Nav Agents. Not one of the three bones; null does nothing. Scripts cannot move the three bones while it is on."),
+        "pole": optional("ID or null", Value::Null, "Object the middle joint (elbow, knee) bends toward; null keeps the bend of the animated pose. Not one of the three bones."),
+        "weight": optional("number", 1.0, "0..1: 0 keeps the animated pose, 1 reaches the target. Lua TwoBoneIk.weight reads and writes it."),
+        "match_rotation": optional("boolean", false, "The end bone also takes the target's world rotation.")
+    });
     let water = crate::water::Water::default();
     catalog["water"] = json!({
         "size": optional("number[2]", water.size, "Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A flat, lit, see-through surface over the object's XZ plane; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only."),
@@ -495,6 +502,7 @@ mod tests {
             Component::NavLink(_) => "nav_link",
             Component::NetSync(_) => "net_sync",
             Component::Timeline(_) => "timeline",
+            Component::TwoBoneIk(_) => "two_bone_ik",
             Component::UiLayout(_) => "ui_layout",
         };
         ComponentInstance {
@@ -595,6 +603,12 @@ mod tests {
             Component::NavLink(Default::default()),
             Component::NetSync(Default::default()),
             Component::Timeline(Default::default()),
+            Component::TwoBoneIk(crate::two_bone_ik::TwoBoneIk {
+                target: Some("lever".into()),
+                pole: Some("elbow".into()),
+                weight: 0.5,
+                match_rotation: true,
+            }),
             Component::UiLayout(Default::default()),
             Component::UiCanvas(Default::default()),
             Component::UiRect(Default::default()),

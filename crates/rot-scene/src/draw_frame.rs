@@ -1160,6 +1160,7 @@ impl ComponentDrawPlan {
                     | Component::UiInputField(_)
                     | Component::NavAgent(_)
                     | Component::NavLink(_)
+                    | Component::TwoBoneIk(_)
                     | Component::AiController(_)
                     | Component::NetSync(_)
                     | Component::Timeline(_)

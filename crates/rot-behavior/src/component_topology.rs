@@ -201,6 +201,7 @@ impl ObjectSession {
                     Component::Camera { .. } => "Camera",
                     Component::Animator { .. } => "Animator",
                     Component::Joint { .. } => "Joint",
+                    Component::TwoBoneIk(_) => "TwoBoneIk",
                     Component::CharacterController { .. } => "CharacterController",
                     Component::MeshRenderer { .. }
                     | Component::Foliage(_)
@@ -526,6 +527,14 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 Component::Skin { joints, .. } => {
                     if joints.iter().any(|joint| !live.contains(joint)) {
                         return false;
+                    }
+                }
+                Component::TwoBoneIk(ik) => {
+                    // A destroyed target or pole leaves the chain as animated.
+                    for id in [&mut ik.target, &mut ik.pole] {
+                        if id.as_ref().is_some_and(|id| !live.contains(id)) {
+                            *id = None;
+                        }
                     }
                 }
                 Component::Animator {
