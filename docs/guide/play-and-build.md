@@ -208,6 +208,15 @@ long as a straight push, and the stick's dead zone is a circle, so the
 value from keys and the stick together is never longer than 1. Mouse
 Motion adds this tick's movement times the sensitivity on top.
 
+A script can also read any key directly, bound to an action or not, with
+`host.key_down(name)`, `host.key_pressed(name)` and
+`host.key_released(name)`. The name is the key's ID, such as `"w"`,
+`"space"`, `"arrow_up"` or `"left_shift"`; an unknown name stops the
+script with an error. Raw keys are recorded with the rest of the input, so
+a replay reads them the same way. While a game Input Field has the
+keyboard, keys typed into it are not raw keys either. Ctrl and Alt reach
+scripts only when an action in the scene binds that key.
+
 Input actions belong to each scene. **File → New Scene** copies the
 current scene's actions into the new scene, so a second level has the same
 controls; change one scene's actions without affecting the others.

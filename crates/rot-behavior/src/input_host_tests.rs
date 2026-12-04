@@ -102,3 +102,61 @@ fn reading_an_action_as_the_wrong_kind_is_a_named_error() {
         );
     }
 }
+
+#[test]
+fn raw_keys_replay_the_same_way_they_were_recorded() {
+    // Q is bound to no action; the script reads it as a raw key.
+    let scene = scene(
+        move_actions(),
+        r#"return {on_update=function(t, _, _, h)
+            if h.key_pressed("q") then t.translation[1] = t.translation[1] + 1 end
+            if h.key_down("q") then t.translation[2] = t.translation[2] + 1 end
+            if h.key_released("q") then t.translation[3] = t.translation[3] + 1 end
+        end}"#,
+    );
+    let mut keys = KeyEventAccumulator::new(scene.actions.clone()).unwrap();
+    let mut recorded = Vec::new();
+    for (tick, event) in [Some(true), None, None, Some(false), None]
+        .into_iter()
+        .enumerate()
+    {
+        if let Some(pressed) = event {
+            keys.key_event(InputKey::Q, pressed);
+        }
+        if tick == 4 {
+            // A tap inside one tick.
+            keys.key_event(InputKey::Q, true);
+            keys.key_event(InputKey::Q, false);
+        }
+        recorded.push(keys.take_snapshot().into_frame());
+    }
+    let text = serde_json::to_string(&recorded).unwrap();
+    let run = |frames: &[ActionFrame]| {
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        for frame in frames {
+            engine.step_with_input(&mut runtime, frame).unwrap();
+        }
+        runtime.object_translation("subject").unwrap()
+    };
+    let live = run(&recorded);
+    assert_eq!(live, [2.0, 3.0, 2.0], "presses, ticks held, releases");
+    let replayed: Vec<ActionFrame> = serde_json::from_str(&text).unwrap();
+    assert_eq!(run(&replayed), live);
+}
+
+#[test]
+fn an_unknown_key_name_is_a_named_error() {
+    let scene = scene(
+        move_actions(),
+        "return {on_update=function(t, _, _, h) h.key_down('banana') end}",
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let error = engine.step(&mut runtime).unwrap_err();
+    assert!(
+        error.message.contains("unknown key 'banana'"),
+        "{}",
+        error.message
+    );
+}

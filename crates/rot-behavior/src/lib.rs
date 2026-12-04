@@ -2253,8 +2253,38 @@ fn action_button(
         Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis2d, not a button; read it with host.axis2d"
         ))),
-        None => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
+        None | Some(ActionValue::Keys(_)) => {
+            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
+        }
     }
+}
+
+#[derive(Clone, Copy)]
+enum RawKeyPart {
+    Held,
+    Pressed,
+    Released,
+}
+
+/// One key's raw state by its stable ID, such as `"w"` or `"left_shift"`.
+fn raw_key(
+    frame: &ValidatedActionFrame,
+    name: &mlua::LuaString,
+    part: RawKeyPart,
+) -> mlua::Result<bool> {
+    let name = name.to_str()?;
+    let key = rot_scene::input::InputKey::from_id(name.as_ref()).ok_or_else(|| {
+        let shown: String = name.chars().take(32).collect();
+        mlua::Error::runtime(format!(
+            "unknown key '{shown}'; use a key ID such as \"w\", \"space\" or \"left_shift\""
+        ))
+    })?;
+    let keys = frame.raw_keys();
+    Ok(match part {
+        RawKeyPart::Held => keys.held.contains(key),
+        RawKeyPart::Pressed => keys.pressed.contains(key),
+        RawKeyPart::Released => keys.released.contains(key),
+    })
 }
 
 /// `x, y` of a 2D action: x to the right, y up.
@@ -2271,7 +2301,9 @@ fn action_axis2d(frame: &ValidatedActionFrame, id: &mlua::LuaString) -> mlua::Re
         Some(ActionValue::Axis1d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis1d, not an axis2d; read it with host.axis"
         ))),
-        None => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
+        None | Some(ActionValue::Keys(_)) => {
+            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
+        }
     }
 }
 
@@ -2288,7 +2320,9 @@ fn action_axis(frame: &ValidatedActionFrame, id: &mlua::LuaString) -> mlua::Resu
         Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis2d, not an axis1d; read it with host.axis2d"
         ))),
-        None => Err(mlua::Error::runtime(format!("unknown input action '{id}'"))),
+        None | Some(ActionValue::Keys(_)) => {
+            Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
+        }
     }
 }
 fn transform_table(lua: &Lua, transform: &Transform) -> mlua::Result<Table> {

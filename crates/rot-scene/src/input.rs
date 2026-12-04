@@ -9,6 +9,8 @@ mod rebinding;
 pub use rebinding::*;
 #[cfg(test)]
 mod axis2d_tests;
+#[cfg(test)]
+mod raw_keys_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -347,6 +349,10 @@ macro_rules! logical_keys {
             pub fn from_logical_name(name: &str) -> Option<Self> {
                 match name { $($name => Some(Self::$variant),)* _ => None }
             }
+            /// The key with this stable ID, such as `"w"` or `"left_shift"`.
+            pub fn from_id(id: &str) -> Option<Self> {
+                match id { $($wire => Some(Self::$variant),)* _ => None }
+            }
         }
     };
 }
@@ -508,6 +514,109 @@ pub enum ActionValue {
         #[serde(serialize_with = "serialize_axis_value")]
         y: f64,
     },
+    /// Raw keyboard state, only under [`RAW_KEYS_ID`] in a frame.
+    Keys(KeyStates),
+}
+
+/// The frame entry that carries raw key states. `$` cannot start an action
+/// ID, so it never names an action and frames without it are unchanged.
+pub const RAW_KEYS_ID: &str = "$keys";
+
+const _: () = assert!(InputKey::ALL.len() <= 128);
+
+/// A set of keys, written as a list of key IDs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeySet(u128);
+
+impl KeySet {
+    fn bit(key: InputKey) -> u128 {
+        1 << key as u32
+    }
+    pub fn contains(self, key: InputKey) -> bool {
+        self.0 & Self::bit(key) != 0
+    }
+    pub fn insert(&mut self, key: InputKey) {
+        self.0 |= Self::bit(key);
+    }
+    pub fn remove(&mut self, key: InputKey) {
+        self.0 &= !Self::bit(key);
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0 == 0
+    }
+    pub fn iter(self) -> impl Iterator<Item = InputKey> {
+        InputKey::ALL
+            .iter()
+            .copied()
+            .filter(move |key| self.contains(*key))
+    }
+}
+
+impl Serialize for KeySet {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.iter())
+    }
+}
+
+impl<'de> Deserialize<'de> for KeySet {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let keys = Vec::<InputKey>::deserialize(deserializer)?;
+        if keys.len() > InputKey::ALL.len() {
+            return Err(D::Error::custom("a key list repeats keys"));
+        }
+        let mut set = Self::default();
+        for key in keys {
+            set.insert(key);
+        }
+        Ok(set)
+    }
+}
+
+/// Which keys are held this tick and which went down or up since the last
+/// one. A short tap has both edges with the key not held.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct KeyStates {
+    #[serde(skip_serializing_if = "KeySet::is_empty")]
+    pub held: KeySet,
+    #[serde(skip_serializing_if = "KeySet::is_empty")]
+    pub pressed: KeySet,
+    #[serde(skip_serializing_if = "KeySet::is_empty")]
+    pub released: KeySet,
+}
+
+impl KeyStates {
+    pub fn is_empty(&self) -> bool {
+        self.held.is_empty() && self.pressed.is_empty() && self.released.is_empty()
+    }
+
+    /// Plain text for a debug view, such as "Held w, space · Pressed space".
+    pub fn describe(&self) -> String {
+        let list = |set: KeySet| set.iter().map(InputKey::id).collect::<Vec<_>>().join(", ");
+        [
+            ("Held", self.held),
+            ("Pressed", self.pressed),
+            ("Released", self.released),
+        ]
+        .into_iter()
+        .filter(|(_, set)| !set.is_empty())
+        .map(|(name, set)| format!("{name} {}", list(set)))
+        .collect::<Vec<_>>()
+        .join(" · ")
+    }
+
+    fn event(&mut self, key: InputKey, pressed: bool) {
+        if self.held.contains(key) == pressed {
+            return;
+        }
+        if pressed {
+            self.held.insert(key);
+            self.pressed.insert(key);
+        } else {
+            self.held.remove(key);
+            self.released.insert(key);
+        }
+    }
 }
 
 fn serialize_axis_value<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
@@ -536,20 +645,23 @@ impl<'de> Deserialize<'de> for ActionFrame {
                 )
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                if map.size_hint().is_some_and(|count| count > MAX_ACTIONS) {
+                if map.size_hint().is_some_and(|count| count > MAX_ACTIONS + 1) {
                     return Err(A::Error::custom(format_args!(
                         "input frame exceeds {MAX_ACTIONS} actions"
                     )));
                 }
                 let mut values = BTreeMap::new();
                 while let Some(id) = map.next_key::<String>()? {
-                    validate_id(&id).map_err(A::Error::custom)?;
+                    if id != RAW_KEYS_ID {
+                        validate_id(&id).map_err(A::Error::custom)?;
+                    }
                     if values.contains_key(&id) {
                         return Err(A::Error::custom(format!(
                             "duplicate input frame action '{id}'"
                         )));
                     }
-                    if values.len() == MAX_ACTIONS {
+                    let actions = values.len() - usize::from(values.contains_key(RAW_KEYS_ID));
+                    if id != RAW_KEYS_ID && actions == MAX_ACTIONS {
                         return Err(A::Error::custom(format_args!(
                             "input frame exceeds {MAX_ACTIONS} actions"
                         )));
@@ -568,12 +680,20 @@ impl ActionFrame {
     /// normalized frame. This carries no execution or ownership authority.
     pub fn validate_only_against(&self, actions: &ActionMap) -> Result<(), SceneError> {
         validate_action_map(actions)?;
-        if self.0.len() > MAX_ACTIONS {
+        if self.0.len() - usize::from(self.0.contains_key(RAW_KEYS_ID)) > MAX_ACTIONS {
             return Err(SceneError::Invalid(format!(
                 "input frame permits at most {MAX_ACTIONS} actions (MAX_ACTIONS)"
             )));
         }
         for (id, value) in &self.0 {
+            if id == RAW_KEYS_ID {
+                if !matches!(value, ActionValue::Keys(_)) {
+                    return Err(SceneError::Invalid(format!(
+                        "input frame entry '{RAW_KEYS_ID}' must hold key states"
+                    )));
+                }
+                continue;
+            }
             validate_id(id)?;
             let definition = actions.get(id).ok_or_else(|| {
                 SceneError::Invalid(format!("input frame contains unknown action '{id}'"))
@@ -628,6 +748,10 @@ impl ActionFrame {
     ) -> Result<ValidatedActionFrame, SceneError> {
         self.validate_only_against(actions)?;
         Ok(ValidatedActionFrame {
+            raw_keys: match self.0.get(RAW_KEYS_ID) {
+                Some(ActionValue::Keys(keys)) => *keys,
+                _ => KeyStates::default(),
+            },
             mouse_position: None,
             mouse_motion: [0.0; 3],
             binding_view: None,
@@ -650,20 +774,32 @@ impl ActionFrame {
 
 /// Complete immutable input for one admitted tick. There is deliberately no
 /// Deserialize or public unchecked constructor; runtime boundaries must validate.
-#[derive(Clone, Debug, Serialize)]
-#[serde(transparent)]
+#[derive(Clone, Debug)]
 pub struct ValidatedActionFrame {
     values: BTreeMap<String, ActionValue>,
-    #[serde(skip)]
+    /// Raw keyboard state, recorded under [`RAW_KEYS_ID`] when not empty.
+    raw_keys: KeyStates,
     mouse_position: Option<MousePosition>,
     /// The raw mouse X, Y and wheel movement this tick, before Sensitivity,
     /// when a native snapshot supplied it. Supplied frames carry none.
-    #[serde(skip)]
     mouse_motion: [f64; 3],
-    #[serde(skip)]
     binding_view: Option<std::sync::Arc<SessionBindings>>,
-    #[serde(skip)]
     gamepad_connected: bool,
+}
+
+impl Serialize for ValidatedActionFrame {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let raw = !self.raw_keys.is_empty();
+        let mut map = serializer.serialize_map(Some(self.values.len() + usize::from(raw)))?;
+        if raw {
+            map.serialize_entry(RAW_KEYS_ID, &ActionValue::Keys(self.raw_keys))?;
+        }
+        for (id, value) in &self.values {
+            map.serialize_entry(id, value)?;
+        }
+        map.end()
+    }
 }
 
 impl PartialEq for ValidatedActionFrame {
@@ -682,7 +818,16 @@ impl ValidatedActionFrame {
     /// Move values into a supplied frame for validation at a different runtime
     /// boundary, without cloning IDs. This does not carry map/run authority.
     pub fn into_frame(self) -> ActionFrame {
-        ActionFrame(self.values)
+        let mut values = self.values;
+        if !self.raw_keys.is_empty() {
+            values.insert(RAW_KEYS_ID.into(), ActionValue::Keys(self.raw_keys));
+        }
+        ActionFrame(values)
+    }
+
+    /// Raw keyboard state this tick; empty for frames that carry none.
+    pub fn raw_keys(&self) -> KeyStates {
+        self.raw_keys
     }
 
     pub fn with_mouse_position(mut self, position: Option<MousePosition>) -> Self {
@@ -862,6 +1007,8 @@ pub struct KeyEventAccumulator {
     axes_suppressed: [bool; gamepad::AXES],
     capture: Option<CaptureTarget>,
     candidate: Option<BindingChange>,
+    /// Every key, bound or not, for host.key_down and friends.
+    raw: KeyStates,
 }
 
 impl KeyEventAccumulator {
@@ -891,6 +1038,7 @@ impl KeyEventAccumulator {
             axes_suppressed: [false; gamepad::AXES],
             capture: None,
             candidate: None,
+            raw: KeyStates::default(),
         })
     }
 
@@ -927,15 +1075,25 @@ impl KeyEventAccumulator {
         if self.suppress_until_release.contains(&input) {
             if !pressed {
                 self.suppress_until_release.remove(&input);
+                if let PhysicalInput::Key(key) = input {
+                    self.raw.event(key, false);
+                }
             }
             return;
         }
         if self.held.contains(&input) == pressed {
+            // Unbound keys are never in `held`; their releases land here.
+            if let PhysicalInput::Key(key) = input {
+                self.raw.event(key, pressed);
+            }
             return;
         }
         if pressed && self.offer_capture(BindingSource::from(input)) {
             self.suppress_until_release.insert(input);
             return;
+        }
+        if let PhysicalInput::Key(key) = input {
+            self.raw.event(key, pressed);
         }
         let bound = !matches!(input, PhysicalInput::Key(_))
             || self.bindings.actions().values().any(|action| {
@@ -1229,8 +1387,12 @@ impl KeyEventAccumulator {
             })
             .collect();
         debug_assert!(edge_entries.next().is_none());
+        let raw_keys = self.raw;
+        self.raw.pressed = KeySet::default();
+        self.raw.released = KeySet::default();
         ValidatedActionFrame {
             values,
+            raw_keys,
             mouse_position: self.position,
             mouse_motion: [x, y, scroll],
             binding_view: None,
@@ -1241,6 +1403,7 @@ impl KeyEventAccumulator {
     /// Drop held state, position and pending edges without synthesizing releases.
     pub fn cancel(&mut self) {
         self.held.clear();
+        self.raw = KeyStates::default();
         self.capture = None;
         self.candidate = None;
         self.gamepad_axes.fill(0.0);

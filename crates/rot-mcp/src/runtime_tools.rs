@@ -48,47 +48,71 @@ fn optional(name: &str) -> &'static [&'static str] {
 }
 fn input_frame_schema() -> Value {
     json!({"type":"object","maxProperties":rot_scene::input::MAX_ACTIONS,
-        "propertyNames":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9_.-]+$"},
+        "propertyNames":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[$A-Za-z0-9_.-]+$"},
+        "properties":{"$keys":{}},
         "additionalProperties":{"oneOf":[
             super::object_schema(json!({"type":{"const":"button"},"held":{"type":"boolean"},"pressed":{"type":"boolean"},"released":{"type":"boolean"}}), vec!["type","held","pressed","released"]),
             super::object_schema(json!({"type":{"const":"axis1d"},"value":{"type":"number","description":"Keyboard-only axes use -1, 0 or 1. Gamepad axes accept fractional values between -1 and 1. Mouse axes accept fractional deltas."}}), vec!["type","value"]),
             super::object_schema(json!({"type":{"const":"axis2d"},"x":{"type":"number"},"y":{"type":"number"}}), vec!["type","x","y"])
         ]},"description":"Sparse stable action-ID map, at most 256 entries. Omitted actions are neutral. Button edges may both be true for a short tap. The editor validates IDs and value kinds against the immutable accepted map before enqueue and again at tick admission."})
 }
+fn valid_raw_keys(value: &Value) -> bool {
+    value.as_object().is_some_and(|keys| {
+        keys.get("type").and_then(Value::as_str) == Some("keys")
+            && super::exact_keys(keys, &["type"], &["held", "pressed", "released"])
+            && ["held", "pressed", "released"].iter().all(|field| {
+                keys.get(*field).is_none_or(|list| {
+                    list.as_array().is_some_and(|list| {
+                        list.iter().all(|key| {
+                            key.as_str().is_some_and(|key| {
+                                rot_scene::input::InputKey::from_id(key).is_some()
+                            })
+                        })
+                    })
+                })
+            })
+    })
+}
+
 fn valid_input_frame(value: &Value) -> bool {
     value.as_object().is_some_and(|frame| {
-        frame.len() <= rot_scene::input::MAX_ACTIONS
-            && frame.iter().all(|(id, value)| {
-                !id.is_empty()
-                    && id.len() <= 128
-                    && id
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
-                    && value.as_object().is_some_and(|value| {
-                        match value.get("type").and_then(Value::as_str) {
-                            Some("button") => {
-                                super::exact_keys(
-                                    value,
-                                    &["type", "held", "pressed", "released"],
-                                    &[],
-                                ) && ["held", "pressed", "released"]
-                                    .iter()
-                                    .all(|field| value[*field].is_boolean())
+        let raw = frame.get(rot_scene::input::RAW_KEYS_ID);
+        frame.len() - usize::from(raw.is_some()) <= rot_scene::input::MAX_ACTIONS
+            && raw.is_none_or(valid_raw_keys)
+            && frame
+                .iter()
+                .filter(|(id, _)| *id != rot_scene::input::RAW_KEYS_ID)
+                .all(|(id, value)| {
+                    !id.is_empty()
+                        && id.len() <= 128
+                        && id
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+                        && value.as_object().is_some_and(|value| {
+                            match value.get("type").and_then(Value::as_str) {
+                                Some("button") => {
+                                    super::exact_keys(
+                                        value,
+                                        &["type", "held", "pressed", "released"],
+                                        &[],
+                                    ) && ["held", "pressed", "released"]
+                                        .iter()
+                                        .all(|field| value[*field].is_boolean())
+                                }
+                                Some("axis1d") => {
+                                    super::exact_keys(value, &["type", "value"], &[])
+                                        && value["value"].as_f64().is_some_and(f64::is_finite)
+                                }
+                                Some("axis2d") => {
+                                    super::exact_keys(value, &["type", "x", "y"], &[])
+                                        && ["x", "y"].iter().all(|axis| {
+                                            value[*axis].as_f64().is_some_and(f64::is_finite)
+                                        })
+                                }
+                                _ => false,
                             }
-                            Some("axis1d") => {
-                                super::exact_keys(value, &["type", "value"], &[])
-                                    && value["value"].as_f64().is_some_and(f64::is_finite)
-                            }
-                            Some("axis2d") => {
-                                super::exact_keys(value, &["type", "x", "y"], &[])
-                                    && ["x", "y"].iter().all(|axis| {
-                                        value[*axis].as_f64().is_some_and(f64::is_finite)
-                                    })
-                            }
-                            _ => false,
-                        }
-                    })
-            })
+                        })
+                })
     })
 }
 fn shape(field: &str) -> Value {
@@ -286,6 +310,29 @@ mod tests {
 
     // Unique adapter boundary: input pins are all-or-none, frames are bounded
     // before forwarding, and neutral legacy Step is not silently rewritten.
+    #[test]
+    fn a_supplied_step_may_carry_raw_keys_by_key_id() {
+        let mut args = json!({"expected_session_token":"session","expected_revision":"3",
+            "expected_run_id":"1:2:3","expected_tick":"4","expected_map_identity":"ab".repeat(32),
+            "expected_input_epoch":"1"});
+        for frame in [
+            json!({"$keys":{"type":"keys","held":["w","left_shift"],"pressed":["space"]}}),
+            json!({"$keys":{"type":"keys"},"move":{"type":"axis2d","x":0.5,"y":0}}),
+        ] {
+            args["input_frame"] = frame;
+            assert!(valid("behavior_runtime_step", &args), "{args}");
+        }
+        for frame in [
+            json!({"$keys":{"type":"keys","held":["not-a-key"]}}),
+            json!({"$keys":{"type":"keys","down":["w"]}}),
+            json!({"$keys":{"type":"button","held":false,"pressed":false,"released":false}}),
+            json!({"$other":{"type":"keys"}}),
+        ] {
+            args["input_frame"] = frame;
+            assert!(!valid("behavior_runtime_step", &args), "{args}");
+        }
+    }
+
     #[test]
     fn supplied_step_pins_and_sparse_frames_forward_without_rewriting() {
         let neutral = json!({"expected_session_token":"session","expected_revision":"3","expected_run_id":"1:2:3"});

@@ -37,9 +37,9 @@ use super::script_profile::{
 };
 use super::spatial_host::QueryInvocation;
 use super::{
-    action_axis, action_axis2d, action_button, property_value, read_transform, same_transform,
-    transform_table, Diagnostic, DiagnosticCode, Engine, Phase, ScriptLog, ScriptLogLevel,
-    INPUT_HOST_API_VERSION, LANGUAGE_ID,
+    action_axis, action_axis2d, action_button, property_value, raw_key, read_transform,
+    same_transform, transform_table, Diagnostic, DiagnosticCode, Engine, Phase, RawKeyPart,
+    ScriptLog, ScriptLogLevel, INPUT_HOST_API_VERSION, LANGUAGE_ID,
 };
 
 const MAX_EVENT_NAME_BYTES: usize = 128;
@@ -508,6 +508,18 @@ fn build_host_table(
             action_axis2d(&current_callback(lua)?.input, &id)
         })?,
     )?;
+    for (name, part) in [
+        ("key_down", RawKeyPart::Held),
+        ("key_pressed", RawKeyPart::Pressed),
+        ("key_released", RawKeyPart::Released),
+    ] {
+        host.raw_set(
+            name,
+            lua.create_function(move |lua, key: LuaString| {
+                raw_key(&current_callback(lua)?.input, &key, part)
+            })?,
+        )?;
+    }
     host.raw_set(
         "active_camera",
         lua.create_function(|lua, ()| {

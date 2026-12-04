@@ -713,6 +713,7 @@ impl PlayerApp {
                                 ),
                                 ActionValue::Axis1d { value } => format!("Value {value}"),
                                 ActionValue::Axis2d { x, y } => format!("X {x:.3} · Y {y:.3}"),
+                                ActionValue::Keys(keys) => keys.describe(),
                             };
                             ui.label(text);
                         }

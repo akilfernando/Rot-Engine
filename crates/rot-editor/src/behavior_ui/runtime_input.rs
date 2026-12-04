@@ -449,7 +449,7 @@ impl RuntimeUi {
                         ui.label(format!("Committed preview tick {}", frame.tick));
                         if let Some(input) = frame.input.as_deref().filter(|input| {
                             input.receipt.tick == frame.tick
-                                && input.frame.0.keys().eq(actions.keys())
+                                && input.frame.0.keys().filter(|id| *id != rot_scene::input::RAW_KEYS_ID).eq(actions.keys())
                         }) {
                             let origin = match input.receipt.origin {
                                 InputOrigin::Neutral => "neutral",
@@ -463,6 +463,7 @@ impl RuntimeUi {
                                     ActionValue::Button(value) => format!("{id} · Held {} · Pressed {} · Released {}", value.held, value.pressed, value.released),
                                     ActionValue::Axis1d { value } => format!("{id} · Axis {value}"),
                                     ActionValue::Axis2d { x, y } => format!("{id} · X {x:.3} · Y {y:.3}"),
+                                    ActionValue::Keys(keys) => format!("{id} · {}", keys.describe()),
                                 });
                             }
                         } else {

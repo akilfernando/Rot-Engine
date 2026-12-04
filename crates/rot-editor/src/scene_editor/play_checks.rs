@@ -1501,6 +1501,9 @@ fn edit_frame_action(
                         ui.add(if mouse { field } else { field.range(-1..=1) });
                     }
                 }
+                ActionValue::Keys(keys) => {
+                    ui.label(keys.describe());
+                }
             }
             !Icon::Remove
                 .button(ui, true, None, Text::RemoveAction.plain(), "")
