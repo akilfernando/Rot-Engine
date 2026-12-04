@@ -41,7 +41,9 @@ pub(super) use notice::{notice_id, notice_rect};
 pub(crate) use project_request::build_project;
 #[cfg(test)]
 use project_request::ProjectBuildError;
-pub(crate) use project_request::{build_project_with, installed_player, ProjectBuild};
+pub(crate) use project_request::{
+    build_project_with, installed_player, left_out_warning, ProjectBuild,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum OutputFormat {
@@ -917,6 +919,10 @@ pub(super) struct BuildUi {
     outcome: Option<BuildOutcome>,
     ended: Option<BuildEnd>,
     finished_line: String,
+    /// Project scene files the last finished build left out.
+    left_out: Vec<String>,
+    /// Project scene files the running build leaves out.
+    building_left_out: Vec<String>,
     notice_closed: bool,
     show_failure: bool,
     details_open: bool,
@@ -1202,6 +1208,9 @@ impl BuildUi {
                 result["elapsed_ms"] = (ended.elapsed.as_millis() as u64).into();
             }
             result["development"] = self.built_development.into();
+            if let Some(warning) = left_out_warning(&self.left_out) {
+                result["warnings"] = json!([warning]);
+            }
             if let Some(report) = &self.size_report {
                 // Byte counts are decimal strings, as archive_bytes is.
                 result["files"] = report.files.into();
@@ -1243,6 +1252,7 @@ impl BuildUi {
             at: Instant::now(),
         });
         self.worker = None;
+        let left_out = std::mem::take(&mut self.building_left_out);
         self.folder = None;
         self.size_report = None;
         let outcome = match result {
@@ -1281,6 +1291,11 @@ impl BuildUi {
             self.startup = None;
         }
         self.finished_line.clear();
+        self.left_out = if matches!(outcome, BuildOutcome::Built | BuildOutcome::Launched) {
+            left_out
+        } else {
+            Vec::new()
+        };
         if let (BuildOutcome::Built, Some(destination), Some(ended)) =
             (&outcome, self.destination(), &self.ended)
         {
@@ -1643,6 +1658,7 @@ impl BuildUi {
             match self.start(ctx, session, assets, PathBuf::from(path), run) {
                 Ok(worker) => {
                     self.worker = Some(worker);
+                    self.building_left_out = self.scenes_left_out(session);
                     self.focus = true;
                     self.built_development = self.development;
                     self.size_report = None;
@@ -1716,6 +1732,18 @@ impl BuildUi {
             .as_ref()
             .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?
             .capture_request(session, assets)
+    }
+
+    /// The project's scene files a build from `session` leaves out.
+    fn scenes_left_out(&self, session: &ComponentSession) -> Vec<String> {
+        let Some(StartupSelection::Ready(Ok(startup))) = &self.startup else {
+            return Vec::new();
+        };
+        let open = session
+            .path()
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str());
+        startup.scenes_left_out(open)
     }
 
     fn start(

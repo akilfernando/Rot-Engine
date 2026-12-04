@@ -186,7 +186,8 @@ together. Your scene's previous edits and Undo history are still available.
 If the asset changed on disk or a removed part still has instance overrides,
 Save keeps the draft open and reports the conflict. Build resolves the
 latest prefab assets for every included saved scene without changing the
-scene files.
+scene files. Other scenes show the saved prefab when you open them; the
+update does not mark them modified or add an Undo step.
 
 ### Put a prefab inside a prefab
 

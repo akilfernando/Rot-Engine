@@ -19,7 +19,9 @@ mod component_animator_motion;
 #[cfg(any(target_os = "linux", windows))]
 mod component_build;
 #[cfg(any(target_os = "linux", windows))]
-pub(crate) use component_build::{build_project_with, installed_player, ProjectBuild};
+pub(crate) use component_build::{
+    build_project_with, installed_player, left_out_warning, ProjectBuild,
+};
 mod component_chase_camera;
 mod component_field;
 mod component_history_label;

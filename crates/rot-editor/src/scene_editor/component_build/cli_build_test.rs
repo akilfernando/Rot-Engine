@@ -236,3 +236,80 @@ fn command_line_archive_build_publishes_one_tar_gz() {
         "{entries:?}"
     );
 }
+
+/// Room 1 as the Startup Scene, Room 2 beside it when `second`, and both in
+/// Scenes in Build when `listed`.
+fn rooms(scratch: &Path, name: &str, second: bool, listed: bool) -> PathBuf {
+    let project = scratch.join(name);
+    fs::create_dir_all(project.join("Assets")).unwrap();
+    let mut entries = Vec::new();
+    let count = 1 + usize::from(second);
+    for (file, id) in [
+        ("Room 1.scene.json", "room-1"),
+        ("Room 2.scene.json", "room-2"),
+    ]
+    .into_iter()
+    .take(count)
+    {
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.id = id.into();
+        scene.save_new(project.join(file)).unwrap();
+        entries.push(serde_json::json!({"file": file, "scene_id": id}));
+    }
+    let mut settings = serde_json::json!({"startup_scene": entries[0]});
+    if listed {
+        settings["scenes_in_build"] = entries.into();
+    }
+    fs::write(
+        project.join(".rot-project.json"),
+        serde_json::to_vec_pretty(&settings).unwrap(),
+    )
+    .unwrap();
+    project
+}
+
+/// The Canopy dry run: a second room built without being listed (P5B-118).
+#[test]
+fn a_build_names_the_project_scenes_it_leaves_out() {
+    let scratch = tempfile::tempdir().unwrap();
+    let player = player_fixture(scratch.path());
+
+    let alone = rooms(scratch.path(), "Alone", false, false);
+    let alone_out = scratch.path().join("Alone Out");
+    let built = headless(&alone, &alone_out, false, &player).unwrap();
+    assert!(built.left_out.is_empty());
+
+    let two = rooms(scratch.path(), "Two Rooms", true, false);
+    let two_out = scratch.path().join("Two Rooms Out");
+    let built = headless(&two, &two_out, false, &player).unwrap();
+    assert_eq!(built.scenes, 1);
+    assert_eq!(built.left_out, ["Room 2.scene.json"]);
+    let warning = left_out_warning(&built.left_out).expect("a warning");
+    assert!(warning.contains("Room 2.scene.json"), "{warning}");
+    assert!(
+        warning.contains("Project Settings → Build → Scenes in Build"),
+        "{warning}"
+    );
+    assert_eq!(
+        tree(&two_out).keys().collect::<Vec<_>>(),
+        tree(&alone_out).keys().collect::<Vec<_>>(),
+        "the extra scene file does not change what is built"
+    );
+
+    let listed = rooms(scratch.path(), "Listed", true, true);
+    let built = headless(&listed, &scratch.path().join("Listed Out"), false, &player).unwrap();
+    assert_eq!(built.scenes, 2);
+    assert!(built.left_out.is_empty());
+    assert_eq!(left_out_warning(&built.left_out), None);
+}
+
+#[test]
+fn the_left_out_warning_names_at_most_five_scenes() {
+    let scenes: Vec<String> = (1..=7).map(|n| format!("Room {n}.scene.json")).collect();
+    let warning = left_out_warning(&scenes).unwrap();
+    for named in &scenes[..5] {
+        assert!(warning.contains(named.as_str()), "{warning}");
+    }
+    assert!(!warning.contains("Room 6.scene.json"), "{warning}");
+    assert!(warning.contains("2 more"), "{warning}");
+}
