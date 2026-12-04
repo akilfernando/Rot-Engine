@@ -64,6 +64,11 @@ edit shared properties on a selection of **Point Lights**.
    below the form. Select **Done**, then choose **File → Save** to keep the
    display settings.
 
+## Compare looks at fixed exposure
+
+Try [two looks in Harbor Bell](harbor-bell-lighting.md) with the same stone
+and Game camera. The guide includes both the editor and MCP steps.
+
 ## Author a Screen Color Shader
 
 Open **Edit → Scene Display → Screen Color Shader**. The WGSL function
