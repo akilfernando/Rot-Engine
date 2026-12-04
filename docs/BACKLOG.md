@@ -20,7 +20,6 @@ Anyone may add a line that needs ordering or action. The user or planner orders 
 - Next planning pass, per the user's request to cover “the first playable prototype through release, both with and without AI.” Follow one Basic 3D project to a player handoff and a separate Canopy update in both workflows. Use observed obstacles to choose among ready gaps. [Creator trials](DIRECTION.md#what-to-try-with-creators) Claude ran both as an agent dry run on 2026-12-04 (injected events and MCP; not a creator trial); its obstacles are the `dry run 2026-12-04` rows in [follow-ups](follow-ups.csv).
 - The user wants agents to “interface with all aspects of it easily via MCP and iterate rapidly.” Use the [first-draft exercise](DIRECTION.md#from-a-creative-brief-to-a-playable-foundation) to order the remaining connection, Lua, level, profiling and build gaps alongside the breadth queue.
 - The user wants a “comprehensive collection of all best-practices and presets” with room for distinct games. The [Sol handoff](GUIDANCE-ROLLOUT.md) links the investigation to the [rollout lane](#authoring-guidance-rollout).
-- The user wants to prompt installed agents “directly within the editor itself.” Brief the [dockable agent panel and camera playtest](DIRECTION.md#work-with-an-agent-inside-the-editor) as a separate editor integration pilot. The user told Claude on 2026-12-04 that Sol takes this panel.
 - Shipping candidate: package saved component Play Checks per scene in native development builds, verify identity from the cooked content and reproduce Rot Yard's gate failure after moving the build. [Verification example](DIRECTION.md#verification-example)
 - Motion Lab: the notice check passes since the gilrs and rapier3d-f64 texts were fetched (2026-12-03), but no binary archive has been built since. In the exported kit (R-EXPORT) 14 tests fail at run time because they read example projects that are not exported; the kit run was by hand, on a warm registry cache.
 - Music Composer follow-up requested by the user: import external MIDI and turn a hummed or played melody into editable notes, with pitch and rhythm correction.
@@ -74,6 +73,12 @@ All former Codex lanes are open to Claude.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+
+### In-editor creation
+
+| Package | Outcome | Status |
+| --- | --- | --- |
+| [P5B-AGENT-PANEL](briefs/P5B-AGENT-PANEL.md) | Prompt a local agent beside the viewport and share the editor’s Undo | in progress — Sol, 2026-12-04 |
 
 ### Authoring guidance rollout
 
