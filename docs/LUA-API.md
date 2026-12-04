@@ -598,12 +598,22 @@ read the state at callback start.
 ### Tilemap
 
 Use `host.self:component("Tilemap")`, or pass its component ID as the second
-argument. Cells count from 0 at the map's bottom-left corner. Scripts read
-cells; they paint in the editor or through MCP.
+argument. Cells count from 0 at the map's bottom-left corner.
+
+Cells a script sets in Play or in a built game are applied after the tick's
+callbacks: the picture and the colliders change together, and every Tilemap
+the tick changed is rebuilt once. Scripts may set at most 4096 cells per
+tick across all Tilemaps. A cell or tile off the map raises an error that
+names the call, the cell or tile and the map. Changed cells are not saved:
+like moved objects, Play and a built game start again from the scene's
+cells. A script that wants them kept stores them with
+`host.save` and sets them again in `on_start`.
 
 | Signature | Behavior |
 | --- | --- |
-| `Tilemap:get_cell(x, y)` | The tile in a cell: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. |
+| `Tilemap:get_cell(x, y)` | The tile in a cell, including a change set earlier in this tick: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. |
+| `Tilemap:set_cell(x, y, tile)` | Sets one cell to `tile`, from 0 (empty) to the sheet's Columns × Rows. `x`, `y` and `tile` are whole numbers. |
+| `Tilemap:set_cells(x0, y0, x1, y1, tile)` | Sets every cell of the rectangle with corners (x0, y0) and (x1, y1), both inside the map, to `tile`. |
 
 ### Water
 

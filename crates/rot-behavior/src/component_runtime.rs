@@ -950,7 +950,8 @@ fn scene_with_write_toggles(
         || !writes.cameras.enabled.is_empty()
         || !writes.cameras.priorities.is_empty()
         || !writes.body_types.is_empty()
-        || !writes.animators_enabled.is_empty();
+        || !writes.animators_enabled.is_empty()
+        || !writes.tiles.is_empty();
     if !has_scene_edits {
         return None;
     }
@@ -984,6 +985,14 @@ fn scene_with_write_toggles(
                 Component::Animator { .. } => {
                     if let Some(&enabled) = writes.animators_enabled.get(&comp.id) {
                         comp.enabled = enabled;
+                    }
+                }
+                // Checked when staged; the whole tick's cells land at once.
+                Component::Tilemap(tilemap) => {
+                    if let Some(edits) = writes.tiles.get(&comp.id) {
+                        if let Ok(cells) = tilemap.painted(edits.iter().copied()) {
+                            tilemap.cells = cells;
+                        }
                     }
                 }
                 _ => {}

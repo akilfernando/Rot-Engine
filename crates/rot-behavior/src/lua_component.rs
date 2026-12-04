@@ -2818,6 +2818,9 @@ pub(super) struct CallbackWrites {
     /// Rigid Bodies and Character Controllers scripts dropped through
     /// one-way platforms, by component ID, with the seconds.
     pub(super) drops: BTreeMap<String, f64>,
+    /// Tilemap cells scripts set this tick, by component ID, in order:
+    /// `(x, y, tile)`. At most `lua_tilemap::MAX_SCRIPT_TILES` in all.
+    pub(super) tiles: BTreeMap<String, Vec<(u32, u32, u16)>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -3301,7 +3304,8 @@ impl CurrentCallback {
             || !writes.body_types.is_empty()
             || !writes.vehicle_inputs.is_empty()
             || !writes.animators_enabled.is_empty()
-            || !writes.drops.is_empty();
+            || !writes.drops.is_empty()
+            || !writes.tiles.is_empty();
         has_other.then_some(writes)
     }
 
