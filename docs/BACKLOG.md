@@ -79,6 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-LUA-DIAGNOSTIC](briefs/P5B-AI-LUA-DIAGNOSTIC.md) | Diagnose a runtime Lua fault and replay the repaired behavior | open |
 
 ### Authoring guidance rollout
 
