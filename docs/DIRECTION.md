@@ -55,13 +55,16 @@ has to hold even as those products improve. [Spark release notes](https://docs.u
 
 Use the sliding gate in Rot Yard. From the checkout, run
 `rot-editor --test examples/rot-yard --scene lift.scene.json --json`. The
-saved check requires the panel to reach local X = 3 at tick 120.
-In a disposable copy, have an agent move Gate Beacon
-to X = 2 and save. The check should flag the changed scene. Explicitly
-recapture its identity, keeping the input and expectations, and the check
-should now report the short travel. A creator should be able to find the
-attributed edit, Undo it, save, recapture the restored identity and recover
-the original pass. [Rot Yard](../examples/rot-yard/README.md) · [Play Checks](guide/play-and-build.md#run-every-play-check)
+saved check requires the panel to reach local X = 3 at tick 120. On Linux
+at `1f59dc0f`, the agent moved Gate Beacon to X = 2 in a disposable copy
+of the scene file. The check flagged the changed scene as stale. After
+updating only the scene identity, the same input and expectations produced
+a failure at tick 120 with expected X = 3 and actual X = 2. Restoring the
+original files passed. [Rot Yard](../examples/rot-yard/README.md) · [Play Checks](guide/play-and-build.md#run-every-play-check)
+
+For the creator trial, make that edit with a connected agent, then find it
+in the editor's attributed history, Undo, save and recapture the restored
+identity. Observe whether the creator can diagnose and recover unaided.
 
 The next product gap is to run the same inputs and assertions after moving
 a native development build away from the project. The player should use its
