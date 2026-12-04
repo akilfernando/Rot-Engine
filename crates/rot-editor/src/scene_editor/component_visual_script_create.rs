@@ -261,6 +261,9 @@ mod tests {
     use std::fs;
     use std::time::{Duration, Instant};
 
+    /// A change to otherwise valid arguments.
+    type Edit<'a> = dyn Fn(&mut Value) + 'a;
+
     fn limit() -> Instant {
         Instant::now() + Duration::from_secs(10)
     }
@@ -337,7 +340,7 @@ mod tests {
         let before = files(dir.path());
 
         // Refusals answer before anything is written.
-        let refusals: [(&dyn Fn(&mut Value), &str); 12] = [
+        let refusals: [(&Edit<'_>, &str); 12] = [
             (
                 &|a| a["expected_session_token"] = json!("old"),
                 "stale_session",
