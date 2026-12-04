@@ -494,7 +494,7 @@ Build and platforms,Ship for Linux,Linux Build Support,Linux packaging,common,do
 Build and platforms,Ship for Windows,Windows Build Support,Windows packaging,common,partial,Needs the Windows editor; no cross build from Linux
 Build and platforms,Ship for macOS,Mac Build Support,Mac packaging,common,none,
 Build and platforms,Let players change resolution and fullscreen in a menu,Screen.SetResolution,Game User Settings,common,partial,F11 toggles fullscreen; no Lua call for resolution or mode
-Build and platforms,Let players pick a graphics quality in a menu,QualitySettings.SetQualityLevel,Scalability settings,common,none,Quality is set at build time only
+Build and platforms,Let players pick a graphics quality in a menu,QualitySettings.SetQualityLevel,Scalability settings,common,done,host.quality.set from a menu; graphics-settings sample (P5B-135)
 Build and platforms,Read the shipped game's log file,Player.log,Saved/Logs,common,none,Open follow-up: messages reach only a terminal (P5B-94)
 Build and platforms,Ship for Android,Android Build Support,Android packaging,common,none,
 Build and platforms,Ship for iOS,iOS Build Support,iOS packaging,advanced,none,
@@ -551,10 +551,10 @@ Extensibility,Ask for values in a dialog before a command runs,ScriptableWizard,
 Extensibility,Give a custom command a keyboard shortcut,Shortcut attribute,,common,done,P5B-86; shown in Preferences and Help → Keyboard Shortcuts
 Extensibility,Add buttons to an object's Inspector that run editor code,ContextMenu attribute,CallInEditor,common,done,Only on objects carrying a named Script; editor-scripts.md
 Extensibility,Open a dockable custom tool window,EditorWindow,Editor Utility Widget,common,partial,"Script Panels show fields, buttons and report lines only; no free layout"
-Extensibility,Reload editor scripts after editing them,Domain reload,,common,partial,Tools → Reload Editor Scripts by hand; no file watcher
+Extensibility,Reload editor scripts after editing them,Domain reload,,common,done,Reloads about a second after a save; a broken save keeps the last version (P5B-136)
 Extensibility,Draw a custom Inspector layout for a component,Custom Editor,Details Customization,common,none,
 Extensibility,Draw handles and gizmos in the Scene view from editor code,Handles and OnDrawGizmos,Component Visualizer,common,none,
-Extensibility,Create or change asset files from an editor script,AssetDatabase,Editor Asset Library,common,none,"Scripts cannot open files; save, import and build calls are refused"
+Extensibility,Create or change asset files from an editor script,AssetDatabase,Editor Asset Library,common,partial,"Text files and prefabs only; no materials, binary files, delete or move (P5B-136)"
 Extensibility,Export a folder of assets as one package file,Export Package,Migrate,common,partial,Assets used from outside the folder are left out; Linux only (P5B-54)
 Extensibility,Import a package into another project with references intact,Import Package,Migrate,common,done,P5B-54; asset_packages.rs; a package imports into a project once
 Extensibility,Install and update packages from a registry or store,Package Manager,Fab,common,none,

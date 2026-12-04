@@ -1,6 +1,6 @@
 # V2b: Sun shadows for an authored daylight study
 
-Approved2026-11-06 by the user: “Set the goal and get started.” **Completed and accepted2026-11-06 by root/Astra; [final requirement audit](../evidence/V2B-readiness.md) and [quality evaluation](../ROADMAP-REVIEW.md#v2b-sun-shadow-quality-evaluation--2026-11-06) close this bounded goal.** Root/Astra defined this after accepted [V2a](V2A-AUTHORED-LIGHTING.md). The approved slice serves creator-first/manual-MCP/lean-quality requirements; numerical ceilings and concrete architecture remain agent-selected choices evaluated at the feasibility gate.
+Approved2026-11-06 by the user: “Set the goal and get started.” **Completed and accepted2026-11-06 by root/Astra; [final requirement audit](../evidence/V2B-readiness.md) and [quality evaluation](../archive/ROADMAP-REVIEW.md#v2b-sun-shadow-quality-evaluation--2026-11-06) close this bounded goal.** Root/Astra defined this after accepted [V2a](V2A-AUTHORED-LIGHTING.md). The approved slice serves creator-first/manual-MCP/lean-quality requirements; numerical ceilings and concrete architecture remain agent-selected choices evaluated at the feasibility gate.
 
 ## Concrete goal
 

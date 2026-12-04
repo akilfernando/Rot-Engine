@@ -5,7 +5,7 @@ Prepared2026-11-09 after the user directs work on the remaining significant gaps
 
 ## Current scheduling overlay — 2026-11-16
 
-The [canonical post-GLB roadmap](../ROADMAP.md#post-glb-priority-and-next-capabilities--2026-11-16)
+The [canonical post-GLB roadmap](../archive/ROADMAP.md#post-glb-priority-and-next-capabilities--2026-11-16)
 now owns next-slice scheduling. Articulated assembly/runtime delivery, authored
 player view and static GLB import/reimport are locally integrated and qualified
 within their linked STATUS evidence. They partially advance F4/F5; they do not
@@ -50,4 +50,4 @@ The working minimum customer baseline is a small supported3D game or interactive
 
 Start with [F1 creator-defined runtime state](F1-RUNTIME-STATE.md). F1 is accepted after source/native/recovery/exact delivery/cost qualification. Creator state names, values and rules remain authored data. A score or inventory is one possible use of those facilities.
 
-The [F1 evaluation](../ROADMAP-REVIEW.md#f1-runtime-state-evaluation--2026-11-09) recommends a bounded lifecycle/paused-command proposal before runtime UI. Initial export views already exist. General persisted camera components/tracking/aspect/presentation ownership should be assessed as a separate dependency alongside F2/F3. Select the first lifecycle/UI slice separately. Independent source research/preparation may run concurrently. Root serializes integration, builds, benchmarks and native testing, and documents each meaningful decision in the same session.
+The [F1 evaluation](../archive/ROADMAP-REVIEW.md#f1-runtime-state-evaluation--2026-11-09) recommends a bounded lifecycle/paused-command proposal before runtime UI. Initial export views already exist. General persisted camera components/tracking/aspect/presentation ownership should be assessed as a separate dependency alongside F2/F3. Select the first lifecycle/UI slice separately. Independent source research/preparation may run concurrently. Root serializes integration, builds, benchmarks and native testing, and documents each meaningful decision in the same session.

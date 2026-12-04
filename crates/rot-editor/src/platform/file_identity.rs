@@ -53,6 +53,42 @@ pub(crate) fn is_direct(metadata: &std::fs::Metadata) -> bool {
     !metadata.is_symlink()
 }
 
+/// Open the regular file at `path` only if it is not a symlink, and is still
+/// the entry that was checked when it opens.
+#[cfg(unix)]
+pub(crate) fn open_regular(path: &std::path::Path) -> io::Result<File> {
+    let checked = path.symlink_metadata()?;
+    let refused = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Expected a regular file without symlinks.",
+        )
+    };
+    if !checked.is_file() || !is_direct(&checked) {
+        return Err(refused());
+    }
+    let file = File::open(path)?;
+    if Identity::from_file(&file)? != Identity::from_metadata(&checked) {
+        return Err(refused());
+    }
+    Ok(file)
+}
+
+/// Whether another directory entry names the same file (a hard link), so
+/// reading it could read a file kept elsewhere.
+pub(crate) fn has_other_links(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        metadata.nlink() > 1
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        false
+    }
+}
+
 #[cfg(windows)]
 fn open_entry(path: &std::path::Path, directory: bool) -> io::Result<File> {
     use std::os::windows::fs::OpenOptionsExt;

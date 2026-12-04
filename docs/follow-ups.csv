@@ -47,7 +47,7 @@ Game UI,left out,"Layout: fixed row count and fill direction for grids, wrapping
 Game UI,not verified,"Slider drag and keys, Input Field typing and Toggle clicks in the Game view and a built game (focused window)","P5B-13, 36, 46",user,open
 Extensibility,left out,"Packages: an MCP tool, picking single assets, dependencies outside the folder, Windows",,package,open
 Extensibility,not verified,Package dialogs were not driven natively,,user,open
-Extensibility,left out,"Editor scripts: rebinding shortcuts, one pane per script, a file watcher, MCP access",,package,open
+Extensibility,left out,"Editor scripts: rebinding shortcuts, one pane per script, MCP access",,package,open
 Extensibility,not verified,No native key press was sent to an editor-script shortcut,P5B-86,user,open
 Extensibility,not verified,"Script Panels: keyboard reach, scale 1.5 and the palette entry not checked natively; tooltips in egui tests only",,user,open
 Extensibility,not verified,`refresh_prefab` inside a rollback is untested,,small,done
@@ -317,3 +317,7 @@ Rendering at scale,left out,"A level's Shadow Resolution caps only the Sun's map
 Rendering at scale,not verified,"At reduced scale the Screen Color Shader, water scene depth, decals and soft particles were checked by reading only; faint rings on the sample's ball at Low were not investigated",P5B-135,small,open
 Rendering at scale,flaw,"Projects already set to Low or Medium now also get a lower render scale, Sun shadow size and LOD bias (0.7/512/0.5 and 0.85/1024/0.75); these defaults are the helper's choices",P5B-135,user,open
 Rendering at scale,flaw,Project Render Scale applies only when Quality is Default (the field is disabled otherwise); scene_inspect shows 0.6 as 0.6000000238418579,P5B-135,small,open
+Extensibility,not verified,"Editor-script file writes and the Editor/ watcher were never compiled or run on Windows: reserved names, drive letters, case-insensitive paths and the watch that is re-added on each rebuild",P5B-136,hardware,open
+Extensibility,flaw,"A crash during an editor-script run can leave hidden .rot-script-*.tmp files in Assets; nothing sweeps them. Containment uses canonical paths and a final check, not directory handles",P5B-136,small,open
+Extensibility,left out,"Editor scripts cannot create materials or binary assets, or delete or move files; the Console's wrote line lists text files, not prefabs",P5B-136,package,open
+Extensibility,flaw,Opening the Tools menu still rescans Editor/ during Play or an open dialog (it did before); only reload on save waits. The P5B-136 tests were not checked by breaking the code,P5B-136,small,open

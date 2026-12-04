@@ -1,6 +1,6 @@
 # Post-M3 roadmap review
 
-> **Superseded 2026-11-17.** This decision log belongs to the earlier roadmap. Kept as history; do not use it to choose or plan work. See [PARITY-PLAN](PARITY-PLAN.md).
+> **Superseded 2026-11-17.** This decision log belongs to the earlier roadmap. Kept as history; do not use it to choose or plan work. See [PARITY-PLAN](../PARITY-PLAN.md).
 
 ## Post-assembly goal selection — 2026-11-16
 
@@ -10,8 +10,8 @@ deterministic subject follow. Existing keyboard actions and asset workflows
 are enough to demonstrate the outcome. Rich import offers more visual variety
 but currently requires a larger subresource identity and publication contract.
 Audio, prefab reuse and additional device input remain separate. The
-[execution plan](plans/AUTHORED-PLAYER-VIEW.md) defines scope and acceptance.
-The [implementation decision](decisions/2026-11-16-authored-player-view.md)
+[execution plan](../plans/AUTHORED-PLAYER-VIEW.md) defines scope and acceptance.
+The [implementation decision](../decisions/2026-11-16-authored-player-view.md)
 records the contracts verified by the tracer.
 
 ## Mature engine parity research — 2026-11-16
@@ -26,8 +26,8 @@ would obscure those creator outcomes. Use a baseline walkthrough to evaluate
 editor familiarity and use completed creator workflows to qualify parity.
 No individual priority, subsystem architecture or implementation milestone
 was approved by this research.
-[Capabilities](research/MATURE-ENGINE-PARITY.md)
-[Editor workflow](research/EDITOR-WORKFLOW-COMPARISON.md)
+[Capabilities](../research/MATURE-ENGINE-PARITY.md)
+[Editor workflow](../research/EDITOR-WORKFLOW-COMPARISON.md)
 
 
 ## Local matched promotion — 2026-11-16
@@ -41,7 +41,7 @@ process was running. The qualified optimized editor/MCP pair was staged, hashed,
 installed and scoped-smoked; the old editor was backed up. The frozen trial and
 client configuration were deliberately not migrated, preserving working feedback
 and executable-bound trust. No real project was implicitly enrolled.
-[Observed promotion and limits](verification/2026-11-16-local-native-mcp-promotion.md).
+[Observed promotion and limits](../verification/2026-11-16-local-native-mcp-promotion.md).
 This closes local binary promotion only, not public release, canonical merge,
 ordinary installed GUI acceptance or broader engine/runtime milestones. Revisit
 normal project onboarding when an intended real project/executable is selected.
@@ -130,7 +130,7 @@ Keep existing adoption gates visible: external human usability before major UI e
 
 ## Post-M6 creator-outcome review — 2026-11-04
 
-**Status:** user-confirmed ethos, recorded in [DIRECTION.md](DIRECTION.md#project-ethos-serve-the-creator); root assessment and recommendations below. The active root is Astra and performs the strategic review directly under the development skill. No milestone reorder, new subsystem commitment or M7 implementation is authorized by this review itself. M0–M6 completion remains bounded by the recorded prototype scopes, not a measure of overall engine completeness.
+**Status:** user-confirmed ethos, recorded in [DIRECTION.md](../DIRECTION.md#project-ethos-serve-the-creator); root assessment and recommendations below. The active root is Astra and performs the strategic review directly under the development skill. No milestone reorder, new subsystem commitment or M7 implementation is authorized by this review itself. M0–M6 completion remains bounded by the recorded prototype scopes, not a measure of overall engine completeness.
 
 ### Current state against the creation journey
 
@@ -223,9 +223,9 @@ Reviewed current `docs/STATUS.md`, roadmap/direction/experience allocation, deci
 
 The supported journey connects blank-scene construction, grouped manipulation, content finding/assignment, unfinished behavior/property editing, save/reopen and recoverable drafts with explicit working-copy editing and runtime debugging. The Unity user's AA, Enter-rename and projection feedback led to delivered fixes. Remappable Rename/Select all, degree precision and legacy-unit recovery close the remaining bounded keyboard/units audit. This demonstrates the implemented workflow; it does not establish that the revised editor feels familiar to an experienced human.
 
-The reuse proof answers the original M8 question. Yard owns delivery rules and a win condition; Motion owns non-game motion comparison, runtime property overrides and displacement presentation. Its complete Scene5 consumer uses the shared host, renderer and optional behavior backend without copying engine internals or introducing a competing source editor. An independent agent changed only application-owned code/data, rebuilt both exported workspaces, observed different outcomes and ran relocated packages. This supports two independent applications on the recorded Linux workstation with cached dependencies, not universal application breadth or fresh-machine adoption. [Reuse evidence](evidence/M8-independent-reuse.md), [native Motion](evidence/M8-motion-native.md), [decision0022](decisions/0022-independent-scene5-consumer.md).
+The reuse proof answers the original M8 question. Yard owns delivery rules and a win condition; Motion owns non-game motion comparison, runtime property overrides and displacement presentation. Its complete Scene5 consumer uses the shared host, renderer and optional behavior backend without copying engine internals or introducing a competing source editor. An independent agent changed only application-owned code/data, rebuilt both exported workspaces, observed different outcomes and ran relocated packages. This supports two independent applications on the recorded Linux workstation with cached dependencies, not universal application breadth or fresh-machine adoption. [Reuse evidence](../evidence/M8-independent-reuse.md), [native Motion](../evidence/M8-motion-native.md), [decision0022](../decisions/0022-independent-scene5-consumer.md).
 
-Actual Zed launch and its LuaLS startup are observed. A separate real LuaLS process verified the actual regenerated types: clean valid-source diagnostics, completion, generated-type definitions, intentional type-error reporting and normal exit0. Working-copy conflict/Undo and unsaved-export Discard/restart/import/Save promotion passed. The native debugger displayed owned locals, stepped over a call, resumed the same execution, retained the last committed viewport and survived Stop→Reset. The final SDK journey verified discoverable runtime/debug tools, asynchronous completion receipts, stale-resume rejection, Play/Pause and cancellation without changing authored transforms/history. Final Enter→immediate Escape and normal shutdown passed. [Working-copy evidence](evidence/M8-integrated-tooling.md), [debugger evidence](evidence/M8-debugger-native.md).
+Actual Zed launch and its LuaLS startup are observed. A separate real LuaLS process verified the actual regenerated types: clean valid-source diagnostics, completion, generated-type definitions, intentional type-error reporting and normal exit0. Working-copy conflict/Undo and unsaved-export Discard/restart/import/Save promotion passed. The native debugger displayed owned locals, stepped over a call, resumed the same execution, retained the last committed viewport and survived Stop→Reset. The final SDK journey verified discoverable runtime/debug tools, asynchronous completion receipts, stale-resume rejection, Play/Pause and cancellation without changing authored transforms/history. Final Enter→immediate Escape and normal shutdown passed. [Working-copy evidence](../evidence/M8-integrated-tooling.md), [debugger evidence](../evidence/M8-debugger-native.md).
 
 ### Architecture and efficiency assessment
 
@@ -261,7 +261,7 @@ Deliver a bounded Linux creator workflow through both direct editor use and nati
 1. After normal unlock, finish the preserved recovery → GUI repair → SaveAs → normal close → reopen journey, with observed menu state and process lifetime. Combine the relevant focused keyboard/idle checks into that bounded session. Stop on success or a reproducible defect; no further focus probes while locked.
 2. Independently of that access dependency, follow one distinctly named creator-owned scene with an imported OBJ, Lua behavior and editable property through edit → preview → repair → save → package → relocated run. Inspect the concrete journey first, then fix only demonstrated friction using existing Scene5, resource resolution, consumer and packaging code. A narrow selected-input option or launch configuration is a candidate, not an accepted architecture. Success means the same authored scene/behavior/asset run outside the checkout without engine-source edits or undocumented sample surgery.
 3. Close demonstrated manual/MCP capability gaps in this journey. Use the shared revision-aware operations and explicit destination/project authority for persistence and delivery; do not add arbitrary shell/file access or bypass drafts/conflicts. Existing MCP editing/runtime tools alone do not establish full save/package parity.
-4. Freeze the resulting engineering evaluation snapshot, with changed-source checks, affected cost evidence and one short guide. Preserve external first-run, Unity/Unreal familiarity, another-machine, focused/resource and exact hosted-CI gaps in the [single candidate matrix](ALPHA-CANDIDATE.md). Engineering readiness is a separate state from externally validated alpha; neither automatically completes M9.
+4. Freeze the resulting engineering evaluation snapshot, with changed-source checks, affected cost evidence and one short guide. Preserve external first-run, Unity/Unreal familiarity, another-machine, focused/resource and exact hosted-CI gaps in the [single candidate matrix](../ALPHA-CANDIDATE.md). Engineering readiness is a separate state from externally validated alpha; neither automatically completes M9.
 
 No new engine subsystem, project/publishing framework, replacement language or speculative optimization is selected. No M10 expansion is authorized by this working-goal revision. Evaluate each slice by the creator obstacle removed, keep implementation and documentation concise, and reassess after a failed focused repair rather than repeating automation. Historical source/native measurements remain reusable within their exact scope.
 
@@ -282,7 +282,7 @@ The following delivery slice reuses the Scene5 consumer, confined asset resolver
 
 ## Creator delivery engineering checkpoint — 2026-11-05
 
-The accepted creator goal now connects an independently created blank scene/OBJ/Lua/property through preview, repair, recovery and standalone delivery using either editor or native MCP. This closes the sample-only delivery gap without adding a project manager, VM, general shell tool or build on every export. One bounded shared controller preserves drafts, identities and receipt inspection; a reproduced cross-root save race was repaired rather than hidden by the happy workflow. [Requirement audit](evidence/CREATOR-readiness.md), [actual evidence](evidence/CREATOR-export.md). Final immutable artifact/source/manifest and extracted-bundle runtime verification now pass; [engineering handoff](evidence/CREATOR-handoff.md) owns the frozen identities.
+The accepted creator goal now connects an independently created blank scene/OBJ/Lua/property through preview, repair, recovery and standalone delivery using either editor or native MCP. This closes the sample-only delivery gap without adding a project manager, VM, general shell tool or build on every export. One bounded shared controller preserves drafts, identities and receipt inspection; a reproduced cross-root save race was repaired rather than hidden by the happy workflow. [Requirement audit](../evidence/CREATOR-readiness.md), [actual evidence](../evidence/CREATOR-export.md). Final immutable artifact/source/manifest and extracted-bundle runtime verification now pass; [engineering handoff](../evidence/CREATOR-handoff.md) owns the frozen identities.
 
 Evaluation: this serves the creator's intended output and gives the next review a finite reproducible task. Actual per-creation export cost is measured; it is not competitive superiority or a whole-editor budget pass. Keep the roadmap focused on the existing M9 human/focus/accessibility/hardware/adoption gates after engineering handoff. Do not add unrelated subsystems or infer human approval from agent-driven UI. This is a bounded checkpoint assessment under the already accepted direction, not a new roadmap strategy or M9 acceptance.
 
@@ -297,7 +297,7 @@ Replace finish-M9-first scheduling with bounded capability development alongside
 
 The [canonical roadmap](ROADMAP.md#quality-first-capability-sequence) allocates textured materials, authored lights/shadows, deeper materials/shaders, reusable composition, input/runtime UI/audio, physics/animation/navigation, runtime saves/settings, rich content/delivery, measured culling/LOD/streaming and later ray tracing. Platform/API/script/debugging/profiling and editor/MCP quality accompany the consuming slice. Proper2D, networking, terrain, VFX and cinematics remain named application-dependent scope gates. No single goal covers this entire list; no speculative ECS, renderer replacement or importer framework is selected.
 
-The first goal is [V1 opaque textured materials](plans/V1-TEXTURED-MATERIALS.md). It proves one real UV/base-color/material workflow through authoring, correction, recoverable persistence and identical relocated output. The early asset→render→export checkpoint must settle bounded identity/sharing, color/sampling, compatibility and lifetime choices before broad implementation. OBJ+PNG is a candidate route, not a user-selected universal format. Focused native acceptance stays required after normal unlock; an engineering candidate is not final acceptance. PumpBench's old keyboard gap stays separate.
+The first goal is [V1 opaque textured materials](../plans/V1-TEXTURED-MATERIALS.md). It proves one real UV/base-color/material workflow through authoring, correction, recoverable persistence and identical relocated output. The early asset→render→export checkpoint must settle bounded identity/sharing, color/sampling, compatibility and lifetime choices before broad implementation. OBJ+PNG is a candidate route, not a user-selected universal format. Focused native acceptance stays required after normal unlock; an engineering candidate is not final acceptance. PumpBench's old keyboard gap stays separate.
 
 Checkpoints bound scope and expose quality problems; they are not shipping deadlines. If feasibility exposes a consequential new dependency, stop and replan explicitly rather than rush, widen the objective or silently lower acceptance. At each slice close evaluate creator value, usability/visual quality, correctness/recovery, manual/MCP parity, compatibility and measured costs. Reuse valid evidence and avoid harness/documentation churn that cannot resolve an external gate. This addresses the user's planning correction while retaining their lean-code requirement.
 
@@ -306,7 +306,7 @@ Alternatives rejected: finish prototype qualification first while neglecting new
 
 ## Next bounded goal after V1 — 2026-11-05
 
-At the user's explicit request, Astra reviews accepted V1, actual source and the remaining capability inventory. Recommend [V2a authored diffuse lighting](plans/V2A-AUTHORED-LIGHTING.md), proposed for scope review rather than silently starting the V2 stage. One directional plus a small bounded point-light set and ambient provides global and localized creator control; directional-only would mainly expose current constants. Shadows add views/passes, bias/coverage/filtering and lifetime work and therefore require a separate bounded goal after light identity/authoring is usable.
+At the user's explicit request, Astra reviews accepted V1, actual source and the remaining capability inventory. Recommend [V2a authored diffuse lighting](../plans/V2A-AUTHORED-LIGHTING.md), proposed for scope review rather than silently starting the V2 stage. One directional plus a small bounded point-light set and ambient provides global and localized creator control; directional-only would mainly expose current constants. Shadows add views/passes, bias/coverage/filtering and lifetime work and therefore require a separate bounded goal after light identity/authoring is usable.
 
 The early gate must confront real dependencies: objects without meshes currently draw cubes, old scenes need preserved appearance while explicit zero-light authored scenes must not receive a hidden sun, custom WGSL needs truthful support/failure policy, and scene/history/runtime-profile changes must work together. Relative intensity and four point lights are conservative proposed defaults, not photometric support or benchmark conclusions. No general component/ECS framework, shadow subsystem, HDR or PBR is selected by this plan. The plan owns the goal wording, acceptance matrix and measurement/review/stopping rules.
 
@@ -315,7 +315,7 @@ Root corrects stale DIRECTION/ROADMAP/capability statements that still called V1
 
 ## V2a authored diffuse lighting evaluation — 2026-11-06
 
-Root/Astra accept the unchanged bounded [V2a plan](plans/V2A-AUTHORED-LIGHTING.md), with each requirement mapped to owning source/Vulkan/native/artifact evidence in the [final audit](evidence/V2A-readiness.md). A creator can now use ordinary keyboard-oriented controls or actual native MCP to build an original textured exhibit, place and tune Sun/points/ambient, compare neutral inspection with warm/cool exhibition lighting, recover unfinished work and deliver the selected arrangement as an exact standalone application. This is meaningful authored lighting beyond fixed shader constants, not a complete modern rendering feature set.
+Root/Astra accept the unchanged bounded [V2a plan](../plans/V2A-AUTHORED-LIGHTING.md), with each requirement mapped to owning source/Vulkan/native/artifact evidence in the [final audit](../evidence/V2A-readiness.md). A creator can now use ordinary keyboard-oriented controls or actual native MCP to build an original textured exhibit, place and tune Sun/points/ambient, compare neutral inspection with warm/cool exhibition lighting, recover unfinished work and deliver the selected arrangement as an exact standalone application. This is meaningful authored lighting beyond fixed shader constants, not a complete modern rendering feature set.
 
 Both creator paths remain first-class: identical validation/history/permissions, reliable glyph/geometry selection and live transforms, scoped focus/Enter/Tab/Escape, pending-human/stale/invalid/capacity rejections, mixed atomic clipboard/history, shader last-good and real invalid-draft crash recovery. All four exact default exports run visibly and headlessly without source/cache/tools. Current default fresh reopens verify both MCP arrangements. Injected focused input is carefully scoped evidence, not external-human familiarity or aesthetic approval.
 
@@ -328,7 +328,7 @@ Quality verdict: the defined creator outcome is usable, reversible, recoverable,
 
 ## V2b Sun-shadow quality evaluation — 2026-11-06
 
-Root/Astra's final audit finds the bounded [V2b creator outcome](plans/V2B-SUN-SHADOWS.md) satisfied, with completed independent inventory/index closure recorded in the [requirement audit](evidence/V2B-readiness.md). Daylight Study now communicates height, floor contact and separation through useful contrasting Sun shadows. Ordinary keyboard-oriented editor controls and actual native MCP each produce two saved/reopened arrangements and two faithful standalone outputs. The shared model, history, migration, invalid-draft crash recovery and runtime capability contract serve the creation rather than an exhibit-specific rendering workaround.
+Root/Astra's final audit finds the bounded [V2b creator outcome](../plans/V2B-SUN-SHADOWS.md) satisfied, with completed independent inventory/index closure recorded in the [requirement audit](../evidence/V2B-readiness.md). Daylight Study now communicates height, floor contact and separation through useful contrasting Sun shadows. Ordinary keyboard-oriented editor controls and actual native MCP each produce two saved/reopened arrangements and two faithful standalone outputs. The shared model, history, migration, invalid-draft crash recovery and runtime capability contract serve the creation rather than an exhibit-specific rendering workaround.
 
 Quality work changed the implementation where evidence justified it: native boolean/quality friction led to immediate clean transactions while raw numeric edits keep grouped Enter/Escape; an actual keyboard popup defect has red→green owning coverage and native dismissal proof. Contact review distinguishes the reference bevel's unlit underside from filtered floor shadows. Actual runtime lift/Reset, mesh refresh and off-camera casters update correctly. Twenty-nine captured orbit/pan/Sun/caster samples support bounded sampled coherence; they are not continuous footage or universal temporal certification. Standard exposes texel structure at magnification; High refines it. One whole-scene map remains a bounded-exhibit solution, with explicit coverage/detail warnings.
 
@@ -341,7 +341,7 @@ Stop after the exact d163569 source/build/runtime pins, Review-d163569 editable/
 
 ## Post-V2b next-goal recommendation — 2026-11-06
 
-At the user's request, Astra/root recommend [V3a Surface Study](plans/V3A-SURFACE-STUDY.md): direct-lit roughness for opaque nonmetallic materials. Current surfaces share a relative diffuse response even with authored lights/shadows; matte-versus-polished ceramic/plastic gives the next slice a clear creation outcome. Necessary authored normals, view direction and linear HDR/manual exposure/display handling belong inside its early feasibility gate. Metals/environment/maps remain explicit later slices; a specular slider alone would not meet the outcome.
+At the user's request, Astra/root recommend [V3a Surface Study](../plans/V3A-SURFACE-STUDY.md): direct-lit roughness for opaque nonmetallic materials. Current surfaces share a relative diffuse response even with authored lights/shadows; matte-versus-polished ceramic/plastic gives the next slice a clear creation outcome. Necessary authored normals, view direction and linear HDR/manual exposure/display handling belong inside its early feasibility gate. Metals/environment/maps remain explicit later slices; a specular slider alone would not meet the outcome.
 
 Reusable composition remains valuable, but does not unblock this visual limitation and needs its own parent/local-world/shear/manipulation/runtime contract. Choosing material depth now follows the capability sequence without bundling either full V3 or C1. The plan confronts old OBJ imports silently changing from flat to authored normals, legacy image compatibility, shadowed highlights, low-roughness aliasing and honest custom-shader support. Two complementary editor/MCP journeys and two exact exports cover changed risks; V2b's four-export matrix is not repeated mechanically.
 
@@ -350,7 +350,7 @@ Proposed cost ceilings and selected implementation details remain unmeasured pro
 
 ## V3a Surface Study quality evaluation — 2026-11-06
 
-Root and Astra find the bounded creator outcome substantively ready: ordinary keyboard controls and actual native MCP produce useful smooth matte, satin and polished nonmetallic forms, reversible explicit exposure, real invalid-material recovery, saved projects and two faithful standalone applications. Exact final apps pass source-hidden read-only headless and native resize/normal-close qualification; minimum-size keyboard paths and no-MCP default launcher are exercised. [Requirement audit](evidence/V3A-readiness.md) and [chronological evidence](evidence/V3A-feasibility.md) own commands, failures, reuse and limits. The actual93-file source/editable/binary/evidence integrity handoff passes, resolving Astra’s acceptance conditions. V3a is accepted; stop here.
+Root and Astra find the bounded creator outcome substantively ready: ordinary keyboard controls and actual native MCP produce useful smooth matte, satin and polished nonmetallic forms, reversible explicit exposure, real invalid-material recovery, saved projects and two faithful standalone applications. Exact final apps pass source-hidden read-only headless and native resize/normal-close qualification; minimum-size keyboard paths and no-MCP default launcher are exercised. [Requirement audit](../evidence/V3A-readiness.md) and [chronological evidence](../evidence/V3A-feasibility.md) own commands, failures, reuse and limits. The actual93-file source/editable/binary/evidence integrity handoff passes, resolving Astra’s acceptance conditions. V3a is accepted; stop here.
 
 The renderer added a finite direct-light response and compatible display path without a general graph/ECS/property framework. Fixed pipelines and retained resources avoid scalar-edit uploads/allocations; frozen matched costs and current focused/resource cohorts pass their investigation references. Variable clocks, pre-encoder queued writes,498MiB sampled driver residency and no peak-memory guarantee prevent broader efficiency claims. No repeat cohort is requested for unchanged inputs.
 
@@ -359,7 +359,7 @@ Creator familiarity improves through Enter/Tab/Escape ownership, explicit shared
 
 ## Post-V3a next-goal recommendation — 2026-11-06
 
-At the user's request, Astra/root recommend [V3b Finish Patterns](plans/V3B-FINISH-PATTERNS.md), a bounded spatial roughness-image workflow for opaque nonmetallic surfaces. V3a distinguishes whole-material finishes; the next creator limitation is expressing different finishes across one object without splitting it into separately assigned geometry. A glazed ceramic emblem against a matte field and a worn coated panel provide concrete same-color roughness outcomes under existing lights.
+At the user's request, Astra/root recommend [V3b Finish Patterns](../plans/V3B-FINISH-PATTERNS.md), a bounded spatial roughness-image workflow for opaque nonmetallic surfaces. V3a distinguishes whole-material finishes; the next creator limitation is expressing different finishes across one object without splitting it into separately assigned geometry. A glazed ceramic emblem against a matte field and a worn coated panel provide concrete same-color roughness outcomes under existing lights.
 
 Actual source inspection confirms OpaqueMaterial currently has only a base-color texture and scalar response, while texture.rs implements an explicit opaque sRGB decode/linear-light color-mip policy. A roughness map therefore requires explicit immutable data-image interpretation and cache/render/export identity; adding an extra inspector slot alone is insufficient. Preserve existing accepted base-color imports and the actual Legacy/V3a lanes. Exact sampling, mip reduction, scalar/map combination and boundaries remain proposed choices for an early shared-renderer→save→runtime feasibility gate, not accepted architecture or verified behavior.
 
@@ -368,7 +368,7 @@ Environment lighting/metallic surfaces would address another genuine product gap
 
 ## V3b Finish Patterns quality evaluation — 2026-11-07
 
-The bounded creator outcome now works through both ordinary keyboard controls and native MCP: vary gloss within one material, retain base color/geometry, share and make unique, iterate safely, recover an unfinished new-map draft and deliver two faithful standalone applications. Root and Astra accept this outcome after the [requirement and handoff audit](evidence/V3B-readiness.md). The exact review copy, committed source archive and actual integrity audit complete the handoff. V3b is accepted; stop here.
+The bounded creator outcome now works through both ordinary keyboard controls and native MCP: vary gloss within one material, retain base color/geometry, share and make unique, iterate safely, recover an unfinished new-map draft and deliver two faithful standalone applications. Root and Astra accept this outcome after the [requirement and handoff audit](../evidence/V3B-readiness.md). The exact review copy, committed source archive and actual integrity audit complete the handoff. V3b is accepted; stop here.
 
 The consequential finding was resource admission, not another surface feature. Current-cache limits did not bound displaced GPU assets/staging through repeated failed surface acquisition. The explicit0036 replan fixes both mesh and image paths with one completion-driven admission epoch, one bounded retired generation, no intermediate queue and no unconditional idle loop. Genuine Vulkan adversarial cases and current native replacement/resource/runtime checks support that boundary. Captures require their exact matching fresh paint; changed configurations without a valid retained image report unavailable. Fixed pipelines and shared uploads avoid unnecessary work on scalar/map edits. Frozen measured cost references pass, while logical payloads, staging, queued-copy timing and physical memory remain separately qualified.
 
@@ -377,7 +377,7 @@ Quality improves through actual Enter/focus/compact/export/error-row repairs and
 
 ## Post-V3b next-goal recommendation — 2026-11-07
 
-At the user’s planning request, Astra/root recommend [C1a Assembly Study](plans/C1A-ASSEMBLY-STUDY.md): create an articulated task-light assembly, organize base/arms/head/light into nested transform-only Groups, move/duplicate it and animate a hinge through existing Lua, through both ordinary keyboard controls and native MCP. This removes independent-part bookkeeping and prepares a deliberate composition foundation after several rendering milestones. Normal maps and environment/metals remain valuable separate goals with real tangent/filtering/derived-lighting dependencies; they are not bundled here.
+At the user’s planning request, Astra/root recommend [C1a Assembly Study](../plans/C1A-ASSEMBLY-STUDY.md): create an articulated task-light assembly, organize base/arms/head/light into nested transform-only Groups, move/duplicate it and animate a hinge through existing Lua, through both ordinary keyboard controls and native MCP. This removes independent-part bookkeeping and prepares a deliberate composition foundation after several rendering milestones. Normal maps and environment/metals remain valuable separate goals with real tangent/filtering/derived-lighting dependencies; they are not bundled here.
 
 Actual scene/renderer/editor/behavior code assumes flat positive Euler TRS. General nonuniform parent transforms can shear; merely adding a parent ID would make render/picking/gizmo/light/runtime interpretation disagree. The proposed finite boundary is explicit Group-only parenting with positive uniform Group scale, preserving nonuniform mesh leaves; attached point-light position follows but authored range/intensity do not scale. Sun stays scene-root-only. This is useful assembly grouping, not complete Unity/Godot hierarchy or prefabs. An early actual author→render→save→runtime gate must reject the proposal if ordinary grouping needs arbitrary affine parents or approximation. Stable identity/local pose/parent relation/renderable payload stay distinct so this slice does not encode an invisible-cube dead end.
 
@@ -401,7 +401,7 @@ Primary input guidance accessed2026-11-07: [Godot input examples/InputMap](https
 
 ## I1a selected recommendation — 2026-11-07
 
-At the user’s request to identify the highest-contribution next goal and define it properly, Astra/root select [I1a Creator Input Actions / Jog Bench](plans/I1A-CREATOR-INPUT.md). The concrete boundary is creator-defined keyboard Buttons/digital1D Axes→Lua→focused preview→faithful standalone. This lets a scene author deliver an operable machine-control creation without writing a new Rust host. Composition improves assembly authoring but does not cross that interaction boundary; physics is not needed by this creation, while current visual capabilities support it. This remains a source-informed product judgment rather than measured demand or a universal ordering.
+At the user’s request to identify the highest-contribution next goal and define it properly, Astra/root select [I1a Creator Input Actions / Jog Bench](../plans/I1A-CREATOR-INPUT.md). The concrete boundary is creator-defined keyboard Buttons/digital1D Axes→Lua→focused preview→faithful standalone. This lets a scene author deliver an operable machine-control creation without writing a new Rust host. Composition improves assembly authoring but does not cross that interaction boundary; physics is not needed by this creation, while current visual capabilities support it. This remains a source-informed product judgment rather than measured demand or a universal ordering.
 
 Jog Bench uses Traverse/Lift/Fine/Home and existing returned TRS, so it needs no hidden mutable Lua globals, collision solver, hierarchy or general player-UI designer. The complementary MCP rotation/lift variant proves generic reuse.32actions/four key entries, stable IDs, shared history/strict schema, opt-in action-capable behavior API with API1 preservation, fixed-tick immutable snapshots, bounded edge latches, focus/capture/reset cancellation, mapped Space/legacy lifecycle compatibility and early runnable export are explicit dependencies. Source review confirms editor-worker and standalone catch-up policies differ; latest-UI-event forwarding alone would be incorrect.
 
@@ -412,7 +412,7 @@ The contract freezes pre-result cost/resource references and an early author→p
 
 ## I1a creator-input evaluation — 2026-11-07
 
-Root/Astra accept the bounded creator outcome after the [requirement audit](evidence/I1A-readiness.md). Ordinary editor and native MCP users can define/remap keyboard actions, write action-aware Lua, recover invalid drafts and deliver two independently operable creations. Jog Bench translates/lifts a tool, while Index Table rotates/lifts an arm using the same API and generic runtime. This expands what scene authors can create without introducing a custom Rust host, physics, an event bus or a general mutable-script-state system.
+Root/Astra accept the bounded creator outcome after the [requirement audit](../evidence/I1A-readiness.md). Ordinary editor and native MCP users can define/remap keyboard actions, write action-aware Lua, recover invalid drafts and deliver two independently operable creations. Jog Bench translates/lifts a tool, while Index Table rotates/lifts an arm using the same API and generic runtime. This expands what scene authors can create without introducing a custom Rust host, physics, an event bus or a general mutable-script-state system.
 
 The early gate found concrete focus, key-repeat, coalesced blur and timing-parity failures, and later ordinary work found help scrolling, compact error visibility and layout instability. Their owning regressions and native repairs are retained. Root/Astra explicitly froze logical keys/API2/Scene11/content7/recovery9/Descriptor5/16666667ns after the runnable checkpoint. Ordinary authoring/recovery and the independent MCP path pass with fresh reopens and two exact current-kit headless/native deliveries.
 
@@ -427,7 +427,7 @@ Stop at I1a. This outcome strengthens creator-authored interaction while the roa
 
 ## Post-I1a next-goal selection — 2026-11-07
 
-At the user's request to plan the next goal, root/Astra recommend [P2a Spatial Queries / Clearance Bench](plans/P2A-SPATIAL-QUERIES.md). The input bottleneck is resolved within I1a. Actual owning code still provides flat TRS and immutable staged Lua updates without runtime collision queries. A sphere probe that stops against authored barriers and detects a dock expands usable interaction for games, machines and inspection. This priority is an agent judgment from observed capability boundaries, without market-demand claims.
+At the user's request to plan the next goal, root/Astra recommend [P2a Spatial Queries / Clearance Bench](../plans/P2A-SPATIAL-QUERIES.md). The input bottleneck is resolved within I1a. Actual owning code still provides flat TRS and immutable staged Lua updates without runtime collision queries. A sphere probe that stops against authored barriers and detects a dock expands usable interaction for games, machines and inspection. This priority is an agent judgment from observed capability boundaries, without market-demand claims.
 
 C1a remains a strong connected-assembly candidate. Its broad transform/light/selection/reference consequences offer less immediate spatial response than this query slice. Player UI introduces layout/data binding, and full dynamics/controllers introduce a larger physical/state contract. Animation/audio and richer rendering/import should lead when a concrete creation needs those capabilities. P2a's stationary blockers, fixed-orientation sphere translation and explicit sensor queries give a finite next boundary.
 
@@ -436,7 +436,7 @@ The proposal requires visible collider/contact feedback, manual/MCP/history/reco
 
 ## P2a spatial interaction evaluation — 2026-11-08
 
-Root/Astra accept the bounded creator outcome after the [requirement audit](evidence/P2a-readiness.md). Ordinary editing and independently native MCP produce complementary inspection/docking courses using the same sphere sweeps, sensor queries, input and Lua facilities. Moving authored obstacles changes behavior. Complete history, real invalid-draft recovery, independent reopens and exact standalone delivery make that interaction usable beyond a temporary demonstration.
+Root/Astra accept the bounded creator outcome after the [requirement audit](../evidence/P2a-readiness.md). Ordinary editing and independently native MCP produce complementary inspection/docking courses using the same sphere sweeps, sensor queries, input and Lua facilities. Moving authored obstacles changes behavior. Complete history, real invalid-draft recovery, independent reopens and exact standalone delivery make that interaction usable beyond a temporary demonstration.
 
 The implementation keeps query state within a bounded invocation, shares immutable tick-start geometry and publishes complete results atomically. It adds no persistent physics world, query cache or worker. Parry0.31.1-f64 supplies maintained primitive narrow phase. Static blockers, fixed-orientation sphere translation and query-selected returned transforms define the accepted boundary. Numerical allowances remain engineering choices with finite analytic/native evidence.
 
@@ -449,7 +449,7 @@ The portable review preserves both editable histories, assigned resources, curre
 
 ## Engineering first-phase reliability evaluation — 2026-11-08
 
-Root and Astra accept 1R recovery integrity and the independently scoped 1D editable-source repair. Creators can repair the supported old compound/stale checkpoints, retain exact unfinished text and units across another crash, use keyboard controls, undo the repair, save a fresh scene and reopen it. Original scenes and source journals stay preserved. Both real source templates now build and test after relocation with the original checkout hidden. [First-phase evidence](evidence/ENGINEERING-FIRST-PHASE.md)
+Root and Astra accept 1R recovery integrity and the independently scoped 1D editable-source repair. Creators can repair the supported old compound/stale checkpoints, retain exact unfinished text and units across another crash, use keyboard controls, undo the repair, save a fresh scene and reopen it. Original scenes and source journals stay preserved. Both real source templates now build and test after relocation with the original checkout hidden. [First-phase evidence](../evidence/ENGINEERING-FIRST-PHASE.md)
 
 The recovery change reuses the existing checkpoint format, worker, history and transaction authority. One bounded deferred action and source lease resolve the evidenced ownership defect. A native walkthrough also catches scrolling and clean-window keyboard gaps, which receive owning tests and native verification. No new general draft framework is introduced. Restore consumes an available journal slot, explicit reconciliation supports unchanged action baselines, and physical-human/power-loss qualifications remain documented.
 
@@ -458,7 +458,7 @@ At this earlier checkpoint,1P attribution remained active. Its completed bounded
 
 ## Engineering first-phase attribution evaluation — 2026-11-08
 
-Root/Astra accept the bounded first phase after the independent Save artifact review finds no blocker. Creators retain supported unfinished work through recovery and can edit, save and reopen with exact content/history and a restored camera. Both real editable-source templates build after relocation. Existing native MCP authority and ordinary keyboard workflows remain verified within the recorded exposed-state and owning-test contracts. [Evidence and final disposition](evidence/ENGINEERING-FIRST-PHASE.md#final-disposition--2026-11-08).
+Root/Astra accept the bounded first phase after the independent Save artifact review finds no blocker. Creators retain supported unfinished work through recovery and can edit, save and reopen with exact content/history and a restored camera. Both real editable-source templates build after relocation. Existing native MCP authority and ordinary keyboard workflows remain verified within the recorded exposed-state and owning-test contracts. [Evidence and final disposition](../evidence/ENGINEERING-FIRST-PHASE.md#final-disposition--2026-11-08).
 
 The work reuses checkpoint/worker/history authority and existing measurement owners. A two-assignment camera handoff repair follows a native failure and an extended five-case red→green owner test. The final affected125editor checks and strict default/inspection lint pass. Exact Build5 ordinary SaveAs/edit/Save/Open/fresh default and matched Save off/on lifecycle checks pass. Documentation distinguishes compatibility, original journals, private fixtures and canonical expectations.
 
@@ -468,12 +468,12 @@ The original Intel control labels were corrected after actual adapter inspection
 
 Root/Astra revise the numerical-budget deliverable under the approved stop/revise rule. Observed named references and exact-endpoint gate prerequisites are the supported result. Practical benefit/regression margins and suitable variability evidence must precede a candidate. Near-admission B lifecycle/loading/overlap evidence belongs in the selected experiment's baseline before implementation. Those obligations remain explicit for the resource-lifecycle experiment.
 
-Cumulative asset admission AUD-005is the next decision-ready [proposal](plans/ASSET-ADMISSION-EXPERIMENT.md). Its source-supported resource/renderability boundary and measured loading/memory contract should determine the bounded implementation after review. The current phase stops with that proposal. Other audit findings, broader engine capabilities, hardware-tier qualification, M9 and publication retain their separate acceptance boundaries.
+Cumulative asset admission AUD-005is the next decision-ready [proposal](../plans/ASSET-ADMISSION-EXPERIMENT.md). Its source-supported resource/renderability boundary and measured loading/memory contract should determine the bounded implementation after review. The current phase stops with that proposal. Other audit findings, broader engine capabilities, hardware-tier qualification, M9 and publication retain their separate acceptance boundaries.
 
 
 ## Asset-admission evaluation — 2026-11-08
 
-Root/Astra retain the user-authorized bounded AUD-005 repair after the unmodified baseline, frozen criteria, owning red→green checks and independent raw-artifact review. A supported creation produces the same Content. An over-budget descriptor stops at the crossing asset with a stable-ID/budget diagnostic and avoids later resources. Direct Content validation retains its existing ordering. [Final evidence](evidence/ASSET-ADMISSION.md#final-disposition--2026-11-08).
+Root/Astra retain the user-authorized bounded AUD-005 repair after the unmodified baseline, frozen criteria, owning red→green checks and independent raw-artifact review. A supported creation produces the same Content. An over-budget descriptor stops at the crossing asset with a stable-ID/budget diagnostic and avoids later resources. Direct Content validation retains its existing ordering. [Final evidence](../evidence/ASSET-ADMISSION.md#final-disposition--2026-11-08).
 
 Two private application policies and sequential admission reuse existing owners. ResourceRoot keeps decoding/confinement responsibility, Content remains an independent final defense, and replacement-aware AssetStore accounting stays separate. No new retained payload owner, registry, worker or scheduler is required. A dev-only PNG encoder supports real-loader regression coverage through existing test owners. The full 283 Rust/28 Python gate and strict checks pass, with three GPU cases ignored under the recorded unchanged rendering scope.
 
@@ -487,7 +487,7 @@ The result serves creator reliability and lean loading within a local ownership 
 
 ## Reliability milestone evaluations — 2026-11-09
 
-Root/Astra separately retain AUD-006, AUD-008/016 and AUD-007. Product source is `cc6aed6`. The hybrid schedule keeps independent source work concurrent while root serializes builds, measurements and native actions. [Evidence](evidence/RELIABILITY-MILESTONES.md) owns the reproducible records and limitations.
+Root/Astra separately retain AUD-006, AUD-008/016 and AUD-007. Product source is `cc6aed6`. The hybrid schedule keeps independent source work concurrent while root serializes builds, measurements and native actions. [Evidence](../evidence/RELIABILITY-MILESTONES.md) owns the reproducible records and limitations.
 
 ### Renderable geometry admission — AUD-006
 
@@ -514,7 +514,7 @@ These milestones make visible content, interaction and delivery more dependable 
 
 ## F1 runtime state evaluation — 2026-11-09
 
-Root/Astra retain source `3c8fc8f` under [decision0044](decisions/0044-owned-creator-runtime-state.md). Creators author typed defaults through Rust/editor/MCP, execute API4 own-state patches and inspect immutable committed values. One nonvisual Application owner supports creator-defined application rules. Existing Rust Application state remains separately owned. The selected64-field/16KiB-owner/1MiB-committed logical guards and shared snapshot representation are agent choices serving predictable ownership and measured cost. [Detailed evidence](evidence/F1-RUNTIME-STATE.md).
+Root/Astra retain source `3c8fc8f` under [decision0044](../decisions/0044-owned-creator-runtime-state.md). Creators author typed defaults through Rust/editor/MCP, execute API4 own-state patches and inspect immutable committed values. One nonvisual Application owner supports creator-defined application rules. Existing Rust Application state remains separately owned. The selected64-field/16KiB-owner/1MiB-committed logical guards and shared snapshot representation are agent choices serving predictable ownership and measured cost. [Detailed evidence](../evidence/F1-RUNTIME-STATE.md).
 
 Ordinary keyboard authoring, actual raw-name/invalid-value crash recovery, shared history, pending-draft rejection, save/reopen and normal working-copy/tooling/export pass. Native qualification exposes and repairs real name-focus loss and the APIs2–4 working-copy suffix gap, while preserving older external text copies through explicit conflicts. Independent MCP completes112acknowledged calls with exact receipts, state/source/schema pins, stale-page rejection and SaveAs identity handoff. Six fresh source-hidden exact-package runs verify complete Scene and typed state at ticks0/1/2. Separate NVIDIA Vulkan4×MSAA apps and the default no-MCP editor close normally, preserve payloads and restore the protected desktop. Original failures remain retained.
 
@@ -543,7 +543,7 @@ Historical qualification state, superseded by the user retention decision below 
 
 Source6e44269 supplies opt-in API5 computed initialization and typed paused Application commands through ordinary editing, native MCP and generic standalone delivery. Creators declare the fields, commands and rules. Runtime commit revision makes non-ticking state changes observable independently of simulation tick. One existing execution worker, captured immutable authoring and shared typed state preserve failure atomicity and historical observation authority. API1–4 and Descriptor5 compatibility remain explicit. This completes the functional contract for reusable lifecycle/command facilities. Creator-authored menus/layout remain a separately selected dependency.
 
-Ordinary and independent MCP workflows author/save/export complete projects. Actual raw command-definition crash/Restore/repair produces a fresh saved scene byte-identical to its original. Small and near-cap full-state observation, genuine focused keyboard behavior and working-copy LuaLS qualification pass with documented virtual/human boundaries. Both exact final archives pass ten source-hidden headless prefixes and separate default native popup/receipt/Noop/Step checks, normal shutdown, captured Vulkan scans and immutable payloads. Root/Sol independently verify the recorded artifacts. The final native full typed-override sequence reuses unchanged owners from the preceding runtime, complemented by full final-binary headless oracles. [Evidence and retained failures](evidence/F2A-APPLICATION-LIFECYCLE.md).
+Ordinary and independent MCP workflows author/save/export complete projects. Actual raw command-definition crash/Restore/repair produces a fresh saved scene byte-identical to its original. Small and near-cap full-state observation, genuine focused keyboard behavior and working-copy LuaLS qualification pass with documented virtual/human boundaries. Both exact final archives pass ten source-hidden headless prefixes and separate default native popup/receipt/Noop/Step checks, normal shutdown, captured Vulkan scans and immutable payloads. Root/Sol independently verify the recorded artifacts. The final native full typed-override sequence reuses unchanged owners from the preceding runtime, complemented by full final-binary headless oracles. [Evidence and retained failures](../evidence/F2A-APPLICATION-LIFECYCLE.md).
 
 ### Efficiency and acceptance
 
@@ -551,18 +551,18 @@ The full294Rust/28Python gate,140inspection cases and strict affected checks pas
 
 Original108compatibility records and48affinity records preserve sustained high-state Step increases. A finite instrumented eight-process diagnostic shows little instruction-count increase but changes the baseline VM regime and exhibits a baseline slow band. Root/Sol/Astra retain cost HOLD. A separately frozen exact-original-binary investigation stops at its first actual environment capability guard, without a complete report, qualified recorder wait or comparative profile. Its failed record is retained with no replacement or remaining-seven continuation. The preparation failure supplies no evidence for accepting or rejecting product performance.
 
-Overall F2a acceptance remains held. The separately sealed three-record non-Engine full-environment/failure-wait qualification now passes independent review. Root/Astra select and freeze v2 as a separate finite investigation. Its first record passes correctness/environment/normal cleanup but fails actual callchain ancestry, with0qualifying Step samples. The remaining seven are undispatched. Both failures stay preserved, with no replacement. Astra completes the frozen twelve-sample audit, and one Root offline trace reproduces the exact wrong memory request associated with a one-page ELF lookup discrepancy. This diagnoses the selected profiler continuation at the mapping/CFI-memory-request level. Internal module/FDE objects and the earlier A/B timing cause remain unobserved. The next proposal is an isolated profiler-side repair or alternative offline capability on unchanged data, before selecting further Engine records. The failed v1 has no replacement or continuation. No numerical reference is relaxed, no speculative product rewrite follows, and F3/runtime UI or a substantial integration project is not activated. Broader scene/content/physics/audio/animation/platform foundations retain their own scope. [Selected lifecycle plan](plans/F2A-APPLICATION-LIFECYCLE.md).
+Overall F2a acceptance remains held. The separately sealed three-record non-Engine full-environment/failure-wait qualification now passes independent review. Root/Astra select and freeze v2 as a separate finite investigation. Its first record passes correctness/environment/normal cleanup but fails actual callchain ancestry, with0qualifying Step samples. The remaining seven are undispatched. Both failures stay preserved, with no replacement. Astra completes the frozen twelve-sample audit, and one Root offline trace reproduces the exact wrong memory request associated with a one-page ELF lookup discrepancy. This diagnoses the selected profiler continuation at the mapping/CFI-memory-request level. Internal module/FDE objects and the earlier A/B timing cause remain unobserved. The next proposal is an isolated profiler-side repair or alternative offline capability on unchanged data, before selecting further Engine records. The failed v1 has no replacement or continuation. No numerical reference is relaxed, no speculative product rewrite follows, and F3/runtime UI or a substantial integration project is not activated. Broader scene/content/physics/audio/animation/platform foundations retain their own scope. [Selected lifecycle plan](../plans/F2A-APPLICATION-LIFECYCLE.md).
 
 
 ## F2a retention evaluation — 2026-11-10
 
-The final bounded four-record comparison completes correctly but selects no consistent additional source-supported Step path. Its smaller descriptive differences do not erase the original approximately4percent/+0.49millisecond dense changed-state cost. Root/Astra recommend explicit retention of the functionally qualified creator lifecycle facilities. After receiving the workload, measurement and uncertainty explanation, the user says “Let's accept it then and make note of it”. [Decision0046](decisions/0046-f2a-measured-performance-tradeoff.md) records accepted retention, unresolved cause and preserved evidence.
+The final bounded four-record comparison completes correctly but selects no consistent additional source-supported Step path. Its smaller descriptive differences do not erase the original approximately4percent/+0.49millisecond dense changed-state cost. Root/Astra recommend explicit retention of the functionally qualified creator lifecycle facilities. After receiving the workload, measurement and uncertainty explanation, the user says “Let's accept it then and make note of it”. [Decision0046](../decisions/0046-f2a-measured-performance-tradeoff.md) records accepted retention, unresolved cause and preserved evidence.
 
 F2a is accepted within its recorded scope. The profiling investigation is closed. Runtime UI is the next candidate for a separately scoped F3 proposal, enabling creator-authored feedback and controls using the accepted state/command foundation. No implementation goal, M9 qualification or release is activated by this decision.
 
 ## F3a live HUD evaluation — 2026-11-10
 
-The initial pre-reboot Root/Astra evaluation retained implementation and held milestone acceptance on exact-export visual qualification. The post-reboot acceptance below supersedes that hold. Creators can author static and typed live labels through ordinary editor controls or native MCP, recover unfinished drafts, use shared history, save/reopen and export matching definitions and source-hidden runtime values. Native editor checks substantiate compact/scaled editing, Enter/Escape/Tab ownership, stable reorder focus and passive picking/camera behavior. Final default-off reopen closes0/scanner0 with zero owned listeners. [Requirement disposition and complete evidence](evidence/F3A-LIVE-HUD.md#requirement-disposition).
+The initial pre-reboot Root/Astra evaluation retained implementation and held milestone acceptance on exact-export visual qualification. The post-reboot acceptance below supersedes that hold. Creators can author static and typed live labels through ordinary editor controls or native MCP, recover unfinished drafts, use shared history, save/reopen and export matching definitions and source-hidden runtime values. Native editor checks substantiate compact/scaled editing, Enter/Escape/Tab ownership, stable reorder focus and passive picking/camera behavior. Final default-off reopen closes0/scanner0 with zero owned listeners. [Requirement disposition and complete evidence](../evidence/F3A-LIVE-HUD.md#requirement-disposition).
 
 The selected one-group/32-label/typed-reference boundary remains proportionate. Existing bundled font/egui avoids a parallel UI framework. Visible-row shaping preserves resolution of every label and meets frozen CPU references after the first cap result fails. Paused idle and equal-history disposal retain their named measured scope. Authored edits return to labelled defaults until Reset. Interactive controls, running-command ordering, world-space UI and a general-purpose layout system remain separately scoped product gaps.
 
@@ -570,7 +570,7 @@ The single remaining gate is trustworthy appearance confirmation for both exact 
 
 ### Post-reboot F3a acceptance
 
-2026-11-10. Root/Astra accept bounded F3a after both unchanged exact exports pass NVIDIA Vulkan/4×MSAA native appearance and resize qualification. All six actual captures show readable expected labels within the scene viewport, correct top-left/bottom-right anchoring and visible cubes. Both parents record normal0/scanner0/zero listeners/immutable payloads/restored protected desktop. A separately recorded Root restore returns original workspace1/cursor/configuration/protected windows with clipboard untouched. [Post-reboot acceptance and limits](evidence/F3A-LIVE-HUD.md#post-reboot-acceptance).
+2026-11-10. Root/Astra accept bounded F3a after both unchanged exact exports pass NVIDIA Vulkan/4×MSAA native appearance and resize qualification. All six actual captures show readable expected labels within the scene viewport, correct top-left/bottom-right anchoring and visible cubes. Both parents record normal0/scanner0/zero listeners/immutable payloads/restored protected desktop. A separately recorded Root restore returns original workspace1/cursor/configuration/protected windows with clipboard untouched. [Post-reboot acceptance and limits](../evidence/F3A-LIVE-HUD.md#post-reboot-acceptance).
 
 The earlier sole appearance hold is closed. Kernel/driver matching and capture success are observed after the user-authorized reboot; the earlier Intel black-capture cause remains unresolved. Failed interpreter/setup and GPU-name harness preparations are preserved, and the separate corrected helper copies change no product or acceptance reference. Earlier source-hidden, creator, recovery and finite cost evidence retain their distinct scopes. Physical-human evaluation, broader hardware/DPI, interactive controls and running-command ordering require separate work. Stop at accepted F3a, with no automatic next goal, M9 or release.
 
@@ -586,7 +586,7 @@ Historical proposal state, superseded by the approved and completed F3b evaluati
 
 ## F3b interactive controls evaluation — 2026-11-10
 
-Root/Astra accept the user-approved bounded button→creator command→state/HUD workflow. Ordinary editor and native MCP each author complete typed constants, preserve and repair broken references, recover/save and export operable content. Rules remain creator Lua/data. The engine provides reusable command delivery, input ownership and coherent presentation. Distinct action intents operate against the current VM owner commit during Play/Pause while preserving earlier paused exact-commit callers. [Accepted contract and complete requirement matrix](evidence/F3B-INTERACTIVE-CONTROLS.md#rootastra-acceptance-and-handoff).
+Root/Astra accept the user-approved bounded button→creator command→state/HUD workflow. Ordinary editor and native MCP each author complete typed constants, preserve and repair broken references, recover/save and export operable content. Rules remain creator Lua/data. The engine provides reusable command delivery, input ownership and coherent presentation. Distinct action intents operate against the current VM owner commit during Play/Pause while preserving earlier paused exact-commit callers. [Accepted contract and complete requirement matrix](../evidence/F3B-INTERACTIVE-CONTROLS.md#rootastra-acceptance-and-handoff).
 
 The foundation reuses existing worker FIFO/acknowledgments, immutable snapshots, validation/history and command transactions. Preparation/interaction/painting share the actual viewport geometry before camera/picking. The renderer seam avoids a whole-scene clone. One outstanding activation, one terminal observation, bounded text/arguments and explicit run/schema/button identity control accumulation and replay. Source review, owning regressions and actual native focus/gesture/lifecycle tests support retaining this structure.
 
@@ -600,7 +600,7 @@ The chronology preserves failed source checks, fixture expectations, interpreter
 
 ## Post-F3b next milestone recommendation — 2026-11-10
 
-At “Next?”, Root/Astra inspect the current HUD representation/resolver, owner activation and foundation inventory. Recommend [F3c state-driven screens](plans/F3C-STATE-DRIVEN-SCREENS.md). Creator-owned state can already change text and commands can already execute during Play/Pause. Panel visibility and usable controls are still fixed by captured authoring. A welcome→live HUD→results/retry flow addresses that specific remaining creation bottleneck.
+At “Next?”, Root/Astra inspect the current HUD representation/resolver, owner activation and foundation inventory. Recommend [F3c state-driven screens](../plans/F3C-STATE-DRIVEN-SCREENS.md). Creator-owned state can already change text and commands can already execute during Play/Pause. Panel visibility and usable controls are still fixed by captured authoring. A welcome→live HUD→results/retry flow addresses that specific remaining creation bottleneck.
 
 The proposed small flat panel set supports independent placement. Row-only conditions in the current one-group layout could demonstrate transitions in one fixed corner, but centered menus and a corner HUD would require layout workarounds. Propose up to four panels with32shared rows/budgets and five preset anchors, explicitly adding Center. Use typed Boolean visibility/availability references with expected true/false values. Existing labels/buttons/constants and command transactions remain the foundation. These limits are agent-selected proposals pending approval.
 
@@ -614,7 +614,7 @@ The approved bounded screen workflow is implemented on01fe8f9. Ordinary editing 
 
 The final foundation/affected tests, both complete creator journeys,24source-hidden exact-export cases and separate native running/paused/input/resize checks pass. Thirty fixed component processes meet frozen references. The finite resource cohort observes settled PSS+64KiB with equal bounded history and stable FD/thread counts. These measurements qualify their workloads and environments. They leave physical-human familiarity, resource peaks and broad hardware/general-project performance open. The unavailable Lua global error leaves custom creator rejection text as a recorded ergonomics gap.
 
-**Hold final F3c acceptance.** A common preference file did not provide a common actual camera because saved cameras use exact scene paths. Root rejects the attempted idle pair, preserves its individual observation and prepares a seed containing both paths. Two fresh matched10second observations remain under the unchanged investigation reference. All test windows are closed at the user's request to resume computer use. Source/copy/syntax-checked preview delivery is available, with its copied launcher execution deferred. This hold preserves the original acceptance requirement. After completing and evaluating that gate, reassess composition, audio and other recorded creator gaps before selecting another bounded goal. No next implementation starts automatically. [Evidence and remaining gate](evidence/F3C-STATE-DRIVEN-SCREENS.md).
+**Hold final F3c acceptance.** A common preference file did not provide a common actual camera because saved cameras use exact scene paths. Root rejects the attempted idle pair, preserves its individual observation and prepares a seed containing both paths. Two fresh matched10second observations remain under the unchanged investigation reference. All test windows are closed at the user's request to resume computer use. Source/copy/syntax-checked preview delivery is available, with its copied launcher execution deferred. This hold preserves the original acceptance requirement. After completing and evaluating that gate, reassess composition, audio and other recorded creator gaps before selecting another bounded goal. No next implementation starts automatically. [Evidence and remaining gate](../evidence/F3C-STATE-DRIVEN-SCREENS.md).
 
 ## F3c acceptance evaluation — 2026-11-10
 
@@ -622,11 +622,11 @@ Root/Astra accept bounded F3c after the user-authorized final idle pair closes t
 
 The corrected two-path preferences produce matching actual cube framing and1600×1100geometry on the same NVIDIA/Vulkan/4×MSAA configuration. Two fresh stopped default-editor intervals, with MCP/inspection/timing disabled, observe zero additional100Hzprocess-counter ticks over10.095479/10.094777seconds. The observed added difference0percentage points meets the unchanged+1point investigation reference. These N1counter-quantized observations close the bounded idle gate. Both parents close0/scanner0and restore the original workspace/window/cursor/protected clients. This leaves broader hardware, running workloads, energy/GPU/resource peaks and physical-human familiarity separately qualified.
 
-The milestone removes the fixed-visibility bottleneck for creator-owned simple screens. General nested/freeform layout, additional widgets and custom rejection diagnostics remain gaps. Composition/hierarchy, audio and other major engine foundations retain their recorded importance. Stop at accepted F3c and reassess those dependencies before selecting the next goal. No subsequent implementation, M9 or publication begins automatically. [Final matched evidence](evidence/F3C-STATE-DRIVEN-SCREENS.md#final-matched-idle-comparison--2026-11-10).
+The milestone removes the fixed-visibility bottleneck for creator-owned simple screens. General nested/freeform layout, additional widgets and custom rejection diagnostics remain gaps. Composition/hierarchy, audio and other major engine foundations retain their recorded importance. Stop at accepted F3c and reassess those dependencies before selecting the next goal. No subsequent implementation, M9 or publication begins automatically. [Final matched evidence](../evidence/F3C-STATE-DRIVEN-SCREENS.md#final-matched-idle-comparison--2026-11-10).
 
 ## Post-F3c next-goal proposal — 2026-11-10
 
-At the user’s request, Astra reassesses accepted F3c and actual flat scene/render/spatial/manipulation owners. Recommend [F4a Assembly Groups](plans/F4A-ASSEMBLY-GROUPS.md), superseding C1a’s obsolete execution baseline. Input, queries, state, commands and screens now support creator interaction, while connected parts still require manual coordination. A shared bounded hierarchy unlocks assemblies and supplies transform/reference foundations for richer import, animation and attached cameras. Audio is a valuable independent foundation. Existing optional export framing serves this small qualification fixture, so general camera ownership can remain separate.
+At the user’s request, Astra reassesses accepted F3c and actual flat scene/render/spatial/manipulation owners. Recommend [F4a Assembly Groups](../plans/F4A-ASSEMBLY-GROUPS.md), superseding C1a’s obsolete execution baseline. Input, queries, state, commands and screens now support creator interaction, while connected parts still require manual coordination. A shared bounded hierarchy unlocks assemblies and supplies transform/reference foundations for richer import, animation and attached cameras. Audio is a valuable independent foundation. Existing optional export framing serves this small qualification fixture, so general camera ownership can remain separate.
 
 Select nested transform-only Groups with uniform parent scale, geometry/point-light leaves, shared render/picking/spatial semantics and local hinge animation as the proposed finite scope. Root/Astra must settle compatibility, references, reparenting, resolved bounds and scale behavior at an early runnable gate. Complete both creator paths, keyboard UX, history/recovery, exact delivery and predeclared measured quality checks before acceptance. Numerical references must be grounded in a fresh baseline. No inherited C1a budgets are silently adopted.
 
@@ -637,7 +637,7 @@ The user requests pausing development after planning to conserve weekly usage. S
 ### Reading and maintenance contract
 
 This is a dated decision history, not a second task board. [ROADMAP](ROADMAP.md#current-delivery-roadmap--2026-11-15)
-owns current delivery priorities; [STATUS](STATUS.md) owns executed state and
+owns current delivery priorities; [STATUS](../STATUS.md) owns executed state and
 linked evidence; architectural specifications remain in `docs/decisions/`.
 Keep earlier reviews intact and append superseding decisions rather than
 rewriting past reasoning to look correct in hindsight. Record meaningful changes
@@ -669,13 +669,13 @@ unknown where evidence does not establish them.
 | November15: human trial | User operates actual ChatGPT/native approvals, guarded edit and Undo, browser observation and revocation | Same session and revisions0→1→2 visibly agree; access is refused after Disconnect. Browser lacks earlier demo interactions; initial startup was diagnostic, not ChatGPT success | State preview-only scope prominently. Connection convenience and shared-state correctness do not establish interactive viewport parity. |
 | November15: latency | Root chooses a measured coherent native-frame repair, preserving quality/authority rather than changing transport speculatively | Same-build hidden-workspace median527.05→329.00ms; identical lossless pixels and safety pass, usability still held | Quantify the actual service seam and input age. Do not equate a relative improvement with accepted responsiveness or attribute unsplit capture time to GPU/encoding. |
 
-Sources: prior sections of this review, [direction](DIRECTION.md),
-[foundation sequence](plans/CREATOR-FOUNDATIONS.md),
-[bounded hierarchy contract](decisions/2026-11-15-bounded-assembly-hierarchy.md),
-[hierarchy evidence](evidence/ASSEMBLY-HIERARCHY-2026-11-15.md),
-[project startup](evidence/PROJECT-STARTUP-2026-11-15.md),
-[frame transaction](evidence/WORKSPACE-FRAME-TRANSACTION-2026-11-15.md), and
-[cumulative qualification](evidence/CUMULATIVE-EDITOR-2026-11-15.md).
+Sources: prior sections of this review, [direction](../DIRECTION.md),
+[foundation sequence](../plans/CREATOR-FOUNDATIONS.md),
+[bounded hierarchy contract](../decisions/2026-11-15-bounded-assembly-hierarchy.md),
+[hierarchy evidence](../evidence/ASSEMBLY-HIERARCHY-2026-11-15.md),
+[project startup](../evidence/PROJECT-STARTUP-2026-11-15.md),
+[frame transaction](../evidence/WORKSPACE-FRAME-TRANSACTION-2026-11-15.md), and
+[cumulative qualification](../evidence/CUMULATIVE-EDITOR-2026-11-15.md).
 Human-operated trial reports are preserved in the local startup audit's
 `human-trial/actual-chatgpt-{edit-undo,revocation,close}-user-receipt.json` files;
 they are user-reported client evidence, not independently replayed production
@@ -745,7 +745,7 @@ identical persistence/screenshots can reproduce an identical visual defect. Fres
 UI labels include shortcut suffixes, so copied semantic stems alone do not qualify
 a normal-close route. Parent changed-risk review, actual managed ChatGPT startup,
 329ms browser usability, human acceptance and installation remain separate gates.
-[Repair, changed proof and retained failure](evidence/CUMULATIVE-EDITOR-2026-11-15.md#grouped-collider-guide-repair-and-changed-native-proof--2026-11-15).
+[Repair, changed proof and retained failure](../evidence/CUMULATIVE-EDITOR-2026-11-15.md#grouped-collider-guide-repair-and-changed-native-proof--2026-11-15).
 
 ### Decision 2026-11-15-02: partial native promotion, not full convergence
 
@@ -982,7 +982,7 @@ Authored grounding is accepted; runtime explicitly remains unsupported. Projecte
 bounds, annotations and runtime grounding remain follow-ons under the existing
 plan, not silent blockers or newly activated work.
 
-**Evidence/uncertainty:** [dated receipt](verification/2026-11-16-human-qualified-visual-grounding-integration.md)
+**Evidence/uncertainty:** [dated receipt](../verification/2026-11-16-human-qualified-visual-grounding-integration.md)
 links original package and repaired focused checks, RED→GREEN failures and private
 user receipts. Overlapping cohorts are not summed. Historical asset-retirement
 failure remains causally unresolved. Source-matched evidence is reused; no build,
@@ -1007,7 +1007,7 @@ a new goal, installation or release. Starting cumulative source is `b012e50`.
 
 **Trigger/evidence:** static GLB follows assembly and authored player view. The
 report argues for reliable agent workflows but assumes a greenfield engine and
-makes unsupported competitor-absence claims. The [research assessment](research/AGENT-WORKFLOW-STRATEGY.md)
+makes unsupported competitor-absence claims. The [research assessment](../research/AGENT-WORKFLOW-STRATEGY.md)
 retains the exact report/hash, primary-source corrections and inspected owners.
 Unity already documents shared command IDs/MCP mappings and token-efficiency
 claims; Bevy already has scenes/assets/headless facilities. No exclusivity,
@@ -1016,7 +1016,7 @@ market demand, deterministic physics or comparative speedup is established.
 **Alternatives/rationale:** immediately adding audio/animation/physics gives
 obvious missing capability. A framework migration or broad agent-platform
 investment would interrupt qualified foundations without demonstrated benefit.
-Select one small [repeatable play check proposal](plans/REPEATABLE-PLAY-CHECKS.md)
+Select one small [repeatable play check proposal](../plans/REPEATABLE-PLAY-CHECKS.md)
 only if its early complete-path probe reuses existing runtime/input/export cheaply.
 This gives creators a saved expected-result loop and supports the next interaction
 slice. The root's two equal Scene21 receipts support one-fixture feasibility,

@@ -26,8 +26,8 @@ change the product, not on supporting process.**
 7. Claim the package: set its status to `in progress — <model>, <date>` and
    commit that one line on the trunk, so other agents see it.
 
-Do not read `docs/archive/`, `docs/evidence/`, `docs/HISTORY.md`, old plans or
-the old roadmap unless your brief links to a specific section. They are
+Do not read `docs/archive/` (old plans, the old roadmap and the project
+history) or `docs/evidence/` unless your brief links to a specific section. They are
 history and cost tens of thousands of tokens.
 
 ## 2. The loop for one package

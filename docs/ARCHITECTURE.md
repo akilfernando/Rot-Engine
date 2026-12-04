@@ -252,7 +252,14 @@ without `note_ai_edit`), then joins the run into one Undo step with
 once per file text; `editor_script_dialog.rs` and `editor_script_buttons.rs`
 draw from that data, and a chosen run starts at the next frame. To
 let scripts use another operation, add it to the list only if it changes
-nothing outside the open scene. See
+nothing outside the open scene. The exceptions are `scene_prefab` (save
+and apply, checked in `Host::check_prefab_call`; its file edits travel in
+the joined history entry) and `editor.write_asset`/`read_asset`, which go
+through `editor_script_files.rs`: path checks on the real folder, writes
+staged as hidden temporary files and renamed into place only when the run
+succeeds, and rolled back otherwise. Undo does not touch those text files.
+`editor_script_reload.rs` reloads scripts after the Assets watcher
+(`platform/watcher.rs`, which also watches `Editor/`) counts a save. See
 [the decision](decisions/2026-12-02-editor-scripts.md).
 
 ### 4.3b Run a hosted agent turn

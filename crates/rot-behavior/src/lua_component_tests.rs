@@ -2492,6 +2492,47 @@ fn component_sandbox_blocks_unsafe_globals_and_library_mutation() {
     }
 }
 
+/// P5B-136: editor scripts can write and read Assets files; a game script
+/// gets none of it. Neither the `editor` table nor any file call on `host`
+/// reaches a game script's environment.
+#[test]
+fn game_scripts_have_no_editor_table_or_file_calls() {
+    let mut scene = empty_component_scene("no-files");
+    scene.objects.push(simple_object("actor", None));
+    attach_file_script(
+        &mut scene,
+        "actor",
+        "actor-script",
+        "actor-src",
+        "Scripts/no_files.lua",
+        r#"
+        return {
+            on_start = function(t, p, host)
+                local found = {}
+                if editor ~= nil then found[#found + 1] = "editor" end
+                for _, name in ipairs({ "write_asset", "read_asset", "write", "read",
+                    "open", "file", "files", "execute" }) do
+                    if host[name] ~= nil then found[#found + 1] = "host." .. name end
+                end
+                if io or os or package or load or dofile or loadfile then
+                    found[#found + 1] = "library"
+                end
+                if #found == 0 then host.log("none") else host.warn(table.concat(found, " ")) end
+            end,
+        }
+        "#,
+        BTreeMap::new(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let runtime = engine.reset_component(&scene, 0).unwrap();
+    let logs: Vec<_> = runtime
+        .script_logs()
+        .iter()
+        .map(|log| (log.level, log.message.as_str()))
+        .collect();
+    assert_eq!(logs, [(ScriptLogLevel::Info, "none")]);
+}
+
 fn build_10k_script_scene(mutate_transforms: bool) -> ComponentScene {
     let mut scene = empty_component_scene("bench-10k");
     scene.script_files.insert(

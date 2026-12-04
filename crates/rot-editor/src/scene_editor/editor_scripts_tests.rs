@@ -54,11 +54,11 @@ fn project(scripts: &[(&str, &str)]) -> (tempfile::TempDir, ComponentWorkspace) 
     (folder, editor)
 }
 
-fn scene_bytes(editor: &ComponentWorkspace) -> Vec<u8> {
+pub(super) fn scene_bytes(editor: &ComponentWorkspace) -> Vec<u8> {
     serde_json::to_vec(editor.session.scene()).unwrap()
 }
 
-fn errors(editor: &ComponentWorkspace) -> Vec<String> {
+pub(super) fn errors(editor: &ComponentWorkspace) -> Vec<String> {
     editor
         .console
         .entries()
@@ -67,7 +67,7 @@ fn errors(editor: &ComponentWorkspace) -> Vec<String> {
         .collect()
 }
 
-fn index_of(editor: &ComponentWorkspace, name: &str) -> usize {
+pub(super) fn index_of(editor: &ComponentWorkspace, name: &str) -> usize {
     editor
         .editor_scripts
         .names()
@@ -77,7 +77,7 @@ fn index_of(editor: &ComponentWorkspace, name: &str) -> usize {
 }
 
 /// Choose a command as the Tools menu does, then start the next frame.
-fn choose(editor: &mut ComponentWorkspace, name: &str) {
+pub(super) fn choose(editor: &mut ComponentWorkspace, name: &str) {
     editor.choose_editor_script(index_of(editor, name), &egui::Context::default());
     editor.run_queued_editor_script();
 }
@@ -790,19 +790,19 @@ fn door_project() -> (tempfile::TempDir, ComponentWorkspace, String) {
     (folder, editor, door)
 }
 
-struct TallWorkspace {
+pub(super) struct TallWorkspace {
     ctx: egui::Context,
     time: f64,
 }
 
 impl TallWorkspace {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let ctx = egui::Context::default();
         crate::editor_theme::configure(&ctx);
         Self { ctx, time: 0.0 }
     }
 
-    fn frame(&mut self, editor: &mut ComponentWorkspace, events: Vec<egui::Event>) {
+    pub(super) fn frame(&mut self, editor: &mut ComponentWorkspace, events: Vec<egui::Event>) {
         self.time += 1.0 / 60.0;
         self.ctx
             .run_ui(
@@ -913,14 +913,14 @@ fn inspector_buttons_are_disabled_in_play() {
     assert_eq!(scene_bytes(&editor), before);
 }
 
-const RIVERSIDE: &str = "prefab-18ea72b6abf728b3";
-const RIVERSIDE_SOURCE: &str = "Assets/Riverside.prefab";
-const RIVERSIDE_BYTES: &[u8] =
+pub(super) const RIVERSIDE: &str = "prefab-18ea72b6abf728b3";
+pub(super) const RIVERSIDE_SOURCE: &str = "Assets/Riverside.prefab";
+pub(super) const RIVERSIDE_BYTES: &[u8] =
     include_bytes!("../../../../examples/rot-yard/Assets/Riverside.prefab");
 
 /// A project under `target/tmp` holding the Riverside prefab and `scripts`
 /// in `Editor/`, with the demo scene open.
-fn prefab_project(scripts: &[(&str, &str)]) -> (tempfile::TempDir, ComponentWorkspace) {
+pub(super) fn prefab_project(scripts: &[(&str, &str)]) -> (tempfile::TempDir, ComponentWorkspace) {
     let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     std::fs::create_dir_all(&temporary).unwrap();
     let folder = tempfile::Builder::new()

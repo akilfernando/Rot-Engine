@@ -1,6 +1,6 @@
 # V1: opaque textured materials
 
-Updated2026-11-05. **Accepted complete2026-11-05 after source, actual direct/native-MCP, recovery, relocated native delivery and named cost gates.** First bounded implementation goal under the user's quality-first roadmap realignment, selected by root/Astra. The user requires lighting/shaders/textures; this slice delivers the texture/material dependency before authored lights. [Roadmap](../ROADMAP.md) owns the broader sequence. Selected storage/API decisions and early checkpoints are retained below; the [final audit](../evidence/V1-readiness.md) records acceptance and limitations.
+Updated2026-11-05. **Accepted complete2026-11-05 after source, actual direct/native-MCP, recovery, relocated native delivery and named cost gates.** First bounded implementation goal under the user's quality-first roadmap realignment, selected by root/Astra. The user requires lighting/shaders/textures; this slice delivers the texture/material dependency before authored lights. [Roadmap](../archive/ROADMAP.md) owns the broader sequence. Selected storage/API decisions and early checkpoints are retained below; the [final audit](../evidence/V1-readiness.md) records acceptance and limitations.
 
 ## Creator outcome and goal
 

@@ -24,7 +24,7 @@ use std::io::{Read, Write};
 use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{self, Receiver, SyncSender},
     Arc, Mutex,
 };
@@ -238,6 +238,8 @@ pub(super) struct ProjectAssets {
     active: Arc<AtomicBool>,
     latest: Mailbox,
     worker: Option<JoinHandle<()>>,
+    /// How many times `Editor/*.lua` changed on disk since the start.
+    editor_changes: Arc<AtomicU64>,
 }
 
 impl ProjectAssets {
@@ -248,6 +250,8 @@ impl ProjectAssets {
         let latest = Mailbox::default();
         let worker_active = active.clone();
         let worker_latest = latest.clone();
+        let editor_changes = Arc::new(AtomicU64::new(0));
+        let worker_editor_changes = editor_changes.clone();
         let ctx = context.clone();
         let worker = std::thread::Builder::new()
             .name("rot-project-assets".into())
@@ -258,7 +262,8 @@ impl ProjectAssets {
                         ctx.request_repaint();
                     }
                 };
-                if let Err(err) = run(&root, &wake, &worker_active, &queued, &ctx, &mut send) {
+                let editor = (&*worker_editor_changes, &ctx);
+                if let Err(err) = run(&root, &wake, &worker_active, &queued, editor, &mut send) {
                     send(Err(err));
                 }
             })?;
@@ -268,7 +273,14 @@ impl ProjectAssets {
             active,
             latest,
             worker: Some(worker),
+            editor_changes,
         })
+    }
+
+    /// How many times a script in `Editor/` changed on disk. Each change
+    /// also repaints the editor, which compares this count.
+    pub(super) fn editor_script_changes(&self) -> u64 {
+        self.editor_changes.load(Ordering::Acquire)
     }
 
     pub(super) fn refresh(&self) -> Result<(), String> {
@@ -394,12 +406,29 @@ impl ProjectAssets {
     }
 }
 
+/// Wait for changes under Assets. Changes to editor scripts are counted
+/// for the editor, which reloads them; they are not asset changes.
+fn wait(
+    watcher: &mut AssetWatcher,
+    wake: &WakeReceiver,
+    editor_changes: &AtomicU64,
+    context: &Context,
+) -> Result<Option<BTreeSet<PathBuf>>, String> {
+    let changed = watcher.wait(wake).map_err(|err| err.to_string())?;
+    let events = watcher.take_editor_events();
+    if events > 0 {
+        editor_changes.fetch_add(events as u64, Ordering::AcqRel);
+        context.request_repaint();
+    }
+    Ok(changed)
+}
+
 fn run(
     root: &Path,
     wake: &WakeReceiver,
     active: &AtomicBool,
     queued: &Receiver<Job>,
-    _context: &Context,
+    (editor_changes, _context): (&AtomicU64, &Context),
     send: &mut impl FnMut(Update),
 ) -> Result<(), String> {
     let root = fs::canonicalize(root).map_err(|err| err.to_string())?;
@@ -645,7 +674,7 @@ fn run(
         #[cfg(target_os = "linux")]
         let operation_pending = operation_pending || import.is_some() || lua_source_write.is_some();
         if paths.is_empty() && delivered.is_some() && warning.is_none() && !operation_pending {
-            let Some(changed) = watcher.wait(wake).map_err(|err| err.to_string())? else {
+            let Some(changed) = wait(&mut watcher, wake, editor_changes, _context)? else {
                 break;
             };
             paths = changed;
@@ -848,7 +877,7 @@ fn run(
             }));
             _context.request_repaint();
         }
-        let Some(changed) = watcher.wait(wake).map_err(|err| err.to_string())? else {
+        let Some(changed) = wait(&mut watcher, wake, editor_changes, _context)? else {
             break;
         };
         paths = changed;

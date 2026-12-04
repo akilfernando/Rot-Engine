@@ -23,7 +23,7 @@ Research date: 2026-11-04. Sources below were consulted during the initial conve
 
 ## Relationship to current implementation
 
-This is the initial dated survey, not the current design specification or proof of competitor behavior today. [DIRECTION.md](DIRECTION.md), [ROADMAP.md](ROADMAP.md) and the [decision index](decisions/README.md) own current choices. Implemented MCP pins protocol2025-06-18 under decision0005; the different specification linked above was research context. Familiarity research should now inspect concrete Unity/Unreal interaction conventions and validate them with experienced users under [EDITOR-EXPERIENCE.md](EDITOR-EXPERIENCE.md), before selecting exact control defaults.
+This is the initial dated survey, not the current design specification or proof of competitor behavior today. [DIRECTION.md](DIRECTION.md), [ROADMAP.md](archive/ROADMAP.md) and the [decision index](decisions/README.md) own current choices. Implemented MCP pins protocol2025-06-18 under decision0005; the different specification linked above was research context. Familiarity research should now inspect concrete Unity/Unreal interaction conventions and validate them with experienced users under [EDITOR-EXPERIENCE.md](EDITOR-EXPERIENCE.md), before selecting exact control defaults.
 
 ## Further research
 

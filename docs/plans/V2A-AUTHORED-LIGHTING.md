@@ -1,6 +1,6 @@
 # V2a: authored diffuse lighting
 
-Approved2026-11-05 by the user after Astra/root mapping and accepted V1. **Completed2026-11-06: bounded creator/runtime/interaction/recovery/cost acceptance passes under the [final audit](../evidence/V2A-readiness.md). Stop at this slice.** The user confirms lighting as core scope, direct-editor/native-MCP parity, controlled milestones and quality over completion speed. Counts, light types, units and implementation choices below are agent-selected defaults, retained or revised at the explicit feasibility checkpoint. [Roadmap](../ROADMAP.md#quality-first-capability-sequence) owns the wider sequence; [V1 acceptance](../evidence/V1-readiness.md) owns the starting material/content capability.
+Approved2026-11-05 by the user after Astra/root mapping and accepted V1. **Completed2026-11-06: bounded creator/runtime/interaction/recovery/cost acceptance passes under the [final audit](../evidence/V2A-readiness.md). Stop at this slice.** The user confirms lighting as core scope, direct-editor/native-MCP parity, controlled milestones and quality over completion speed. Counts, light types, units and implementation choices below are agent-selected defaults, retained or revised at the explicit feasibility checkpoint. [Roadmap](../archive/ROADMAP.md#quality-first-capability-sequence) owns the wider sequence; [V1 acceptance](../evidence/V1-readiness.md) owns the starting material/content capability.
 
 ## Accepted goal
 
