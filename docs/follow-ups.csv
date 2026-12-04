@@ -177,3 +177,8 @@ Editor shell,not verified,Git status on Windows and macOS; the 5 s kill; refresh
 Editor shell,left out,"Changes inside Git submodules are not shown; folders carry no status; no .git watcher, so an outside commit shows on the next refresh",P5B-112,small,open
 Editor shell,left out,"Commit, stage, revert, diff and history from the editor; Perforce and file locking",P5B-112,package,open
 Editor shell,flaw,Git status badges are small at the default 64 px thumbnail size,P5B-112,small,open
+Game view and Play,flaw,Run All copies the whole Assets folder to a temporary folder on every run because opening a project writes lock and catalog files,P5B-114,package,open
+Game view and Play,left out,"Tests written in Lua, several checks per scene, expectations before the final tick (needs the user to revisit the Play Check decision)",P5B-114,user,open
+Game view and Play,not verified,Run All on a large project (copy time); opening a script error from its Console row in the real editor; Windows; hosted CI use of --test,P5B-114,small,open
+Game view and Play,flaw,Comment in rot_yard_saved_gate_check_passes_on_current_content still says the checked-in case is stale after its re-pin,P5B-114,small,open
+Game view and Play,left out,Only Canopy level 1 and Rot Yard lift have a Play Check; other sample scenes report No check,P5B-114,small,open

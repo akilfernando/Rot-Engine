@@ -245,6 +245,17 @@ The app can discover `script_debugger_inspect`,
 from `asset_inspect`. Inspecting a stopped stack and resuming both use
 the run and stop IDs from `script_debugger_inspect`.
 
+## Run every Play Check
+
+The app can run the open scene's saved Play Check with `play_check_start`
+and read the result with `play_check_inspect`. To check every scene in the
+project, an app that can run commands uses the command line instead:
+`rot-editor --test <project> --json` prints each scene's status, failed
+expectations and script error location, and exits 1 when a check failed.
+See [Run every Play Check](play-and-build.md#run-every-play-check). It
+reads the saved files, so ask the app to save the scene first. There is no
+MCP tool for a project-wide run.
+
 ## See what changed in Git
 
 When the project is in a Git repository, each `asset_inspect` asset and
