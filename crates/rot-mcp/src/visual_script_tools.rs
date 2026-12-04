@@ -47,7 +47,8 @@ fn create_schema(lua: bool) -> Value {
         json!({
             "expected_session_token":{"type":"string","minLength":1,"maxLength":256},
             "expected_revision":decimal,
-            "expected_asset_revision":decimal,
+            "expected_asset_revision":{"type":"string","pattern":"^(0|[1-9][0-9]*)$","maxLength":20,
+                "description":"asset_revision from asset_inspect."},
             "name":{"type":"string","minLength":1,"maxLength":MAX_NAME_BYTES,
                 "description":"File name, such as Spin or Spin.vscript. No folders."},
             "folder":{"type":"string","minLength":1,"maxLength":MAX_FOLDER_BYTES,

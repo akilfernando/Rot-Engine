@@ -204,6 +204,10 @@ impl ComponentWorkspace {
                     ui.add_enabled_ui(!self.selection.is_empty(), |ui| {
                         self.menu_action(ui, Action::PlaceSelectionOnGround);
                     });
+                    ui.add_enabled_ui(
+                        self.can_save_as_prefab(blocked) && self.selected_index.is_some(),
+                        |ui| self.menu_action(ui, Action::SaveAsPrefab),
+                    );
                     self.menu_action(ui, Action::SetGameCameraFromView);
                     let objects = &self.session.scene().objects;
                     if let Some(index) = objects

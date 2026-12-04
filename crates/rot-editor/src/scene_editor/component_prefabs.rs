@@ -406,6 +406,29 @@ impl ComponentWorkspace {
         Ok(revision)
     }
 
+    /// Whether Save as Prefab can run. The Hierarchy context menu item, the
+    /// Object menu and the command palette share this test.
+    pub(super) fn can_save_as_prefab(&self, blocked: bool) -> bool {
+        !blocked && !self.runtime.in_play_mode() && self.prefab_stage.is_none()
+    }
+
+    /// Save as Prefab from the Object menu or the palette: the one selected
+    /// object, as the Hierarchy context menu item does it.
+    pub(super) fn save_selection_as_prefab(&mut self) {
+        let Some(id) = self
+            .selected_index
+            .and_then(|index| self.session.scene().objects.get(index))
+            .map(|object| object.id.clone())
+        else {
+            return;
+        };
+        if !self.can_save_as_prefab(false) || !self.apply() {
+            return;
+        }
+        let result = self.save_prefab(&id, None);
+        self.report_prefab_result(Text::PrefabSave, result);
+    }
+
     pub(super) fn save_prefab(
         &mut self,
         object: &str,

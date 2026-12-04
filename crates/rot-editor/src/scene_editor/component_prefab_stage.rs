@@ -1065,9 +1065,11 @@ mod tests {
         assert_eq!(call(&mut host, "scene_create", edit)["ok"], true);
         let close =
             json!({"action":"close","expected_session_token":stage_token,"expected_revision":"1"});
+        let unsaved = call(&mut host, "scene_prefab", close.clone());
+        assert_eq!(unsaved["error"]["code"], "prefab_unsaved");
         assert_eq!(
-            call(&mut host, "scene_prefab", close.clone())["error"]["code"],
-            "prefab_unsaved"
+            unsaved["error"]["message"],
+            "The open prefab has changes. Pass disposition save or discard."
         );
         let saved = call(
             &mut host,

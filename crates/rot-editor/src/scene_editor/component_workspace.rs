@@ -3313,6 +3313,10 @@ impl ComponentWorkspace {
                 self.ground_from_ui(None);
                 return Handled::Done;
             }
+            Action::SaveAsPrefab => {
+                self.save_selection_as_prefab();
+                return Handled::Done;
+            }
             Action::CreateRagdoll => {
                 self.create_ragdoll_from_ui();
                 return Handled::Done;
@@ -4867,6 +4871,7 @@ impl ComponentWorkspace {
                             | Action::CreateSpotLight
                             | Action::GroupSelection
                             | Action::PlaceSelectionOnGround
+                            | Action::SaveAsPrefab
                             | Action::CreateRagdoll
                             | Action::SnapSelectionToSurface
                             | Action::SculptTerrain
@@ -4944,6 +4949,8 @@ impl ComponentWorkspace {
                             || self.can_paint_tiles())
                         && (action != Action::Rename || self.selected_index.is_some())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
+                        && (action != Action::SaveAsPrefab
+                            || self.can_save_as_prefab(false) && self.selected_index.is_some())
                         && (action != Action::ClearPlaySaveData || self.can_clear_play_save_data())
                         && (!matches!(
                             action,
@@ -5403,6 +5410,41 @@ mod tests {
         assert_eq!(reply["result"]["object_count"], 2);
         assert_eq!(editor.selection, HashSet::from([copied_root]));
         editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &scene);
+    }
+
+    /// Save as Prefab was only in the Hierarchy context menu; the dry run
+    /// looked for it in the Object menu and in the command palette.
+    #[test]
+    fn save_as_prefab_is_a_registered_command_with_the_context_menu_undo() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let object = scene.objects[0].id.clone();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
+        let action = Action::ALL
+            .into_iter()
+            .find(|action| action.label() == Text::SaveAsPrefab.plain())
+            .expect("Save as Prefab is not a registered command");
+        assert!(crate::scene_editor::palette::matches("save as prefab").contains(&action));
+        editor.select(None);
+        editor.command(action);
+        assert!(
+            editor.session.scene().prefabs.is_empty(),
+            "nothing selected"
+        );
+        editor.select(Some(object.clone()));
+        editor.command(action);
+        assert_eq!(
+            editor.session.history_label(true),
+            Some(Text::SaveAsPrefab.plain())
+        );
+        assert_eq!(editor.session.scene().prefabs.len(), 1);
+        editor.command(Action::Undo);
+        assert!(editor.session.scene().prefabs.is_empty());
         assert_eq!(editor.session.scene(), &scene);
     }
 

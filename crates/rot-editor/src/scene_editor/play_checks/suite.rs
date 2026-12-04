@@ -74,11 +74,17 @@ pub(crate) struct Failure {
     pub selection: String,
     pub expected: String,
     pub actual: String,
+    /// The tick the assertion was evaluated at.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tick: Option<u64>,
+    /// The named object's world position, for an assertion on an object.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub world_position: Option<[f64; 3]>,
 }
 
 impl Failure {
     pub(crate) fn text(&self) -> String {
-        format!(
+        let mut text = format!(
             "{} {} · {}: {} {}, {} {}",
             Text::PlayChecksAssertion.plain(),
             self.assertion,
@@ -87,7 +93,23 @@ impl Failure {
             self.expected,
             Text::PlayCheckActual.plain().to_lowercase(),
             self.actual
-        )
+        );
+        for (label, value) in self.where_seen() {
+            text.push_str(&format!(", {} {value}", label.plain().to_lowercase()));
+        }
+        text
+    }
+
+    /// The tick and world position rows a failure adds, as label and value.
+    pub(crate) fn where_seen(&self) -> Vec<(Text, String)> {
+        let tick = self
+            .tick
+            .map(|tick| (Text::ComponentPlayTick, tick.to_string()));
+        let position = self.world_position.map(|position| {
+            let value = state_label(&rot_scene::StateValue::Vec3(position));
+            (Text::PlayCheckWorldPosition, value)
+        });
+        tick.into_iter().chain(position).collect()
     }
 }
 
@@ -534,6 +556,8 @@ fn from_report(
                 selection,
                 expected,
                 actual,
+                tick: row.tick,
+                world_position: row.world_position,
             }
         })
         .collect();
@@ -786,10 +810,11 @@ fn show_scene(ui: &mut egui::Ui, scene: &SceneResult) {
             failure.selection,
             Text::PlayChecksFail.plain()
         ));
-        for (label, value) in [
-            (Text::Expected, &failure.expected),
-            (Text::PlayCheckActual, &failure.actual),
-        ] {
+        let values = [
+            (Text::Expected, failure.expected.clone()),
+            (Text::PlayCheckActual, failure.actual.clone()),
+        ];
+        for (label, value) in values.into_iter().chain(failure.where_seen()) {
             ui.label(format!("{}  {value}", label.plain()));
         }
     }

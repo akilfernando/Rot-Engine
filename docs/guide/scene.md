@@ -172,8 +172,9 @@ sample its own image, directly or through another camera.
 ## Reuse the assembly as a prefab
 
 1. Right-click the assembly's root in **Hierarchy** and choose **Save as
-   Prefab**. The file appears in **Assets** and the assembly becomes its
-   first linked instance.
+   Prefab**, or select it and choose **Object → Save as Prefab** or find
+   it with Ctrl+K. The file appears in **Assets** and the assembly becomes
+   its first linked instance.
 2. Select the prefab in **Assets** and choose **Place in Scene** in the
    Inspector to add another instance.
 3. Select a linked child. In its **Prefab** section, click **Select
