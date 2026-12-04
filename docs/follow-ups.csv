@@ -310,3 +310,4 @@ Input,not verified,"Rumble has never run on a real controller: tests use a recor
 Input,flaw,"An off control set still lets a Chase Camera's look action take mouse motion (the camera reads it separately); set changes are refused outside a tick, so on_start cannot switch sets",P5B-134,small,open
 Input,flaw,"Raw Ctrl and Alt keys reach scripts only when some action in the scene binds them; the MCP frame schema caps entries at 256, so 256 actions plus raw keys fail a schema-checking client",P5B-134,small,open
 Input,not verified,"2D Axis, raw keys and control sets were proved with supplied frames, not a real keyboard or stick; a Control Set name was never typed into its field (the driver cannot focus it)",P5B-134,user,open
+AI workflow,left out,Fenced code in a completed Agent reply displays literal backticks in the dock,P5B-AI-BUILD-SCENES,small,open
