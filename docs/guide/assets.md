@@ -42,6 +42,31 @@ referenced texture. Adjust **Thumbnail Size** to make the previews larger
 or fit more assets in the panel. Each tile shows its asset icon while its
 preview is loading or when a preview is unavailable.
 
+## Bring in an FBX model
+
+Copy a binary `.fbx` file into `Assets/` and place it like a GLB. Rot
+reads FBX with its own importer and turns the file the right way up and
+into metres, whichever axes and units it was exported with.
+
+- **Verified sources.** Files exported by Blender's FBX exporter are
+  checked against Blender's GLB export of the same scene. Files from Maya,
+  3ds Max, Mixamo and other tools are not yet verified. If one imports
+  wrongly, export it as GLB instead and report the file.
+- **What imports.** The object hierarchy, polygon meshes with normals,
+  the first UV set, vertex colors and per-face materials, and Lambert and
+  Phong materials: diffuse color, opacity, emission, and a diffuse and a
+  normal map that are embedded or stored beside the model as PNG or JPEG.
+  Rot sets roughness from Phong shininess as `1 - sqrt(shininess / 100)`,
+  which round-trips Blender exports.
+- **What does not import yet.** Skinning, animation, blend shapes, lights
+  and cameras. Each one is named in **Import Warnings**; light and camera
+  objects stay as empty objects. Text (ASCII) FBX and files older than FBX
+  7.0 are refused with a message. Re-export them as binary FBX 7.4 or
+  later.
+- **What fails by name.** A mirrored (negative-scale) object, or a
+  transform Rot cannot hold, fails with the object's name. Apply scale in
+  the source tool and export again.
+
 ## Share assets between projects
 
 1. In the **Assets** panel, open the folder you want to share, then choose

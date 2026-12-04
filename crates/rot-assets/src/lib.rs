@@ -27,6 +27,7 @@ pub mod audio_cook;
 pub mod cook_cache;
 pub mod music;
 use audio::SOUND_CACHE_VERSION;
+mod fbx;
 mod glb;
 mod glb_catalog;
 mod mutations;

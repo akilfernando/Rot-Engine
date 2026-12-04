@@ -103,7 +103,7 @@ enum Reconcile {
 
 impl Importer {
     fn from_path(path: &str) -> Option<Self> {
-        if path.ends_with(".glb") || path.ends_with(".gltf") {
+        if path.ends_with(".glb") || path.ends_with(".gltf") || path.ends_with(".fbx") {
             Some(Self::Model)
         } else {
             AssetKind::from_source(path).ok().map(Self::Asset)
@@ -279,7 +279,7 @@ impl AssetStore {
         validate_project_relative(source)?;
         project_source_limit(source).ok_or_else(|| {
             error(
-                "Rot imports OBJ, PNG, JPEG, TGA, HDR, WAV, OGG, MP3, FLAC, GLB, glTF, prefab, and material files.",
+                "Rot imports OBJ, FBX, PNG, JPEG, TGA, HDR, WAV, OGG, MP3, FLAC, GLB, glTF, prefab, and material files.",
             )
         })
     }

@@ -3805,6 +3805,10 @@ f 1 2 3
 mod canopy_test;
 
 #[cfg(test)]
+#[path = "component_build/fbx_build_test.rs"]
+mod fbx_build_test;
+
+#[cfg(test)]
 #[path = "component_build/cook_test.rs"]
 mod cook_test;
 
