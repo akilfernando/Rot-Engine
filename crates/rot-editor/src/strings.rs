@@ -315,6 +315,7 @@ editor_text! {
     ScriptNoneObject => "None (Object)",
     ScriptNoneAsset => "None (Asset)",
     ScriptNonePrefab => "None (Prefab)",
+    ScriptNoneScene => "None (Scene)",
     ScriptNoneSound => "None (Sound)",
     ScriptEditCue => "Edit Sound Cue",
     ScriptSearchReferences => "Search",

@@ -799,6 +799,9 @@ impl BuildRequest {
         for (id, hash) in self.script_prefabs.identities() {
             cook_dependencies.source("prefab", id, "", hash.as_bytes());
         }
+        for (file, hash) in self.script_prefabs.scene_identities() {
+            cook_dependencies.source("scene part", file, "", hash.as_bytes());
+        }
         for file in self.placed_prefabs.files() {
             cook_dependencies.source("linked prefab", &file.id, "", file.hash.as_bytes());
         }
@@ -3804,6 +3807,10 @@ mod canopy_test;
 #[cfg(test)]
 #[path = "component_build/cook_test.rs"]
 mod cook_test;
+
+#[cfg(test)]
+#[path = "component_build/scene_part_test.rs"]
+mod scene_part_test;
 
 #[cfg(test)]
 #[path = "component_build/editor_scripts_test.rs"]

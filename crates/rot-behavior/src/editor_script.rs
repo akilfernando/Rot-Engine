@@ -452,6 +452,7 @@ fn argument_value(lua: &mlua::Lua, value: &PropertyValue) -> mlua::Result<Value>
         PropertyValue::ObjectRef(_)
         | PropertyValue::AssetRef(_)
         | PropertyValue::PrefabRef(_)
+        | PropertyValue::SceneRef(_)
         | PropertyValue::SoundRef(_) => {
             Value::String(lua.create_string(value.reference_id().unwrap_or_default())?)
         }

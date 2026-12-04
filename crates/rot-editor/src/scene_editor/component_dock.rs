@@ -1774,6 +1774,10 @@ impl ComponentWorkspace {
 
     pub(super) fn inspector_panel(&mut self, ui: &mut egui::Ui, env: PaneEnv) {
         let ctx = ui.ctx().clone();
+        self.scene_files.refresh(
+            self.assets.as_ref().map(rot_assets::AssetStore::root),
+            false,
+        );
         let PaneEnv {
             blocked,
             transform_active,
@@ -2094,6 +2098,7 @@ impl ComponentWorkspace {
                                 assets: self.assets.as_ref(),
                                 prefabs: &self.prefab_files,
                                 materials: &self.material_files,
+                                scenes: self.scene_files.files(),
                             };
                             #[cfg(any(target_os = "linux", windows))]
                             let probe =

@@ -1150,7 +1150,9 @@ impl LiveComponentPatch {
                         if b_next.properties.iter().any(|(name, value)| {
                             matches!(
                                 value,
-                                PropertyValue::PrefabRef(Some(_)) | PropertyValue::SoundRef(_)
+                                PropertyValue::PrefabRef(Some(_))
+                                    | PropertyValue::SceneRef(Some(_))
+                                    | PropertyValue::SoundRef(_)
                             ) && b_prev.properties.get(name) != Some(value)
                         }) {
                             return None;

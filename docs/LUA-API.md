@@ -93,6 +93,7 @@ return {
         target = "object",
         model = "asset",
         projectile = "prefab",
+        room = "scene",
         hit = "sound",
     },
     on_start = function(transform, props, host)
@@ -106,8 +107,8 @@ return {
 A number, Boolean, string, or three-number table declares the corresponding
 type and default. A table of one or more strings declares a list of text:
 the Inspector shows a row per entry with Add Entry, Remove Entry, Move Up
-and Move Down, and Lua receives an array of strings, up to 64 entries. The strings `"object"`, `"asset"`, `"prefab"`, and
-`"sound"` declare empty references. The Inspector shows literal fields in
+and Move Down, and Lua receives an array of strings, up to 64 entries. The strings `"object"`, `"asset"`, `"prefab"`,
+`"scene"` and `"sound"` declare empty references. The Inspector shows literal fields in
 declaration order and sorts keys constructed at runtime by name. Values
 you change in the Inspector override the defaults for that attachment.
 Removed or retyped declarations leave their saved values under **Unused**.
@@ -115,7 +116,8 @@ Lua receives the matching declared defaults and overrides on each callback.
 Treat the properties table as input and use module locals for mutable state.
 
 An assigned object becomes an Object handle. An assigned asset becomes
-its stable ID string. An assigned prefab becomes a handle for `host.spawn`.
+its stable ID string. An assigned prefab becomes a handle for `host.spawn`. An assigned scene
+becomes a handle for `host.load_additive`.
 An assigned sound becomes a table with `asset_id` and `gain`. To play it, call
 `host.play_sound("hit")` with the property name. Empty references return
 `nil`. Kinematic Sphere Sensor References remain available to
@@ -200,6 +202,7 @@ fresh session.
 
 | Signature | Behavior and limits |
 | --- | --- |
+| `host.load_additive(scene [, pose [, parent]])` | Queues the objects of the saved scene a `"scene"` property names, under one new root object named after the file, and returns that pending root. The pose defaults to the origin. The same scene can be loaded more than once; `host.destroy(root)` unloads it. The running scene keeps its own sky, lighting, camera choice, gravity and input; the loaded scene's are ignored. The scene and its assets are packed with the scene that refers to it, so loading is not streaming. A loaded scene cannot hold an Application script, Net Sync, a UI Canvas or a Timeline. |
 | `host.load_scene(name)` | Stages a scene load. Exact file paths are accepted. An unknown or ambiguous name errors with the configured names and files. |
 | `host.reload_scene()` | Stages a fresh copy of the running scene, keeping session time scale, audio mixer settings and globals. |
 | `host.audio` | Read-only access to the Play session mixer. |

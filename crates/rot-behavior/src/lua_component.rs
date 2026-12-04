@@ -957,6 +957,7 @@ fn build_host_table(
         })?,
     )?;
     host.raw_set("spawn", lua.create_function(spawn_object)?)?;
+    host.raw_set("load_additive", lua.create_function(load_additive)?)?;
     host.raw_set("destroy", lua.create_function(destroy_object)?)?;
     host.raw_set(
         "layer_mask",
@@ -5605,56 +5606,116 @@ pub(super) fn spawn_object(
     lua: &Lua,
     (template, pose, parent): (AnyUserData, Table, Option<AnyUserData>),
 ) -> mlua::Result<AnyUserData> {
+    if let Ok(prefab) = template.borrow::<PrefabHandle>() {
+        let pose = read_transform(&pose)?;
+        return spawn_group(lua, &prefab.session, &prefab.asset, pose, parent, "prefab");
+    }
     let snapshot = current_callback(lua)?;
     let session = &snapshot.lookup.session;
-    let parent = parent
-        .as_ref()
-        .map(AnyUserData::borrow::<ObjectHandle>)
-        .transpose()?;
+    let parent = checked_parent(&snapshot, parent.as_ref())?;
+    let binding_id = snapshot.active_binding_id().to_owned();
+    let pose = read_transform(&pose)?;
     let mut topology = snapshot.topology.borrow_mut();
-    if parent.as_ref().is_some_and(|parent| {
-        !snapshot.owns(&parent.session)
-            || (!snapshot.lookup.ids.contains_key(&parent.id) && !topology.is_pending(&parent.id))
-    }) {
+    let remaining = topology.remaining_queue_rows();
+    let template = template.borrow::<ObjectHandle>()?;
+    let index = template
+        .index_in(&snapshot)
+        .and_then(|_| session.template_index(&template.id))
+        .ok_or_else(|| {
+            mlua::Error::runtime(
+                "spawn requires an authored template from the current Play session",
+            )
+        })?;
+    let objects = session
+        .spawn(index, pose, parent.as_deref(), remaining)
+        .map_err(mlua::Error::runtime)?;
+    let id = objects[0].id.clone();
+    topology.spawn(objects);
+    finish_spawn(lua, &snapshot, &mut topology, binding_id, id)
+}
+
+/// `host.load_additive(scene, [pose, [parent]])`: queue the scene a Script
+/// property names, baked into this scene as a group, and return its root.
+pub(super) fn load_additive(
+    lua: &Lua,
+    (scene, pose, parent): (AnyUserData, Option<Table>, Option<AnyUserData>),
+) -> mlua::Result<AnyUserData> {
+    let scene = scene
+        .borrow::<SceneHandle>()
+        .map_err(|_| mlua::Error::runtime("load_additive requires a scene reference property"))?;
+    let pose = pose
+        .as_ref()
+        .map(read_transform)
+        .transpose()?
+        .unwrap_or_default();
+    spawn_group(lua, &scene.session, &scene.asset, pose, parent, "scene").map_err(|error| {
+        if error.to_string().contains("is unavailable") {
+            mlua::Error::runtime(format!(
+                "Scene {} is not part of this game: only scenes a Script property names when Play starts can be loaded",
+                scene.file
+            ))
+        } else {
+            error
+        }
+    })
+}
+
+fn checked_parent(
+    snapshot: &CallbackSnapshot,
+    parent: Option<&AnyUserData>,
+) -> mlua::Result<Option<String>> {
+    let Some(parent) = parent else {
+        return Ok(None);
+    };
+    let parent = parent.borrow::<ObjectHandle>()?;
+    let topology = snapshot.topology.borrow();
+    if !snapshot.owns(&parent.session)
+        || (!snapshot.lookup.ids.contains_key(&parent.id) && !topology.is_pending(&parent.id))
+    {
         return Err(mlua::Error::runtime(
             "spawn parent must be a live or pending object from the current Play session",
         ));
     }
+    Ok(Some(parent.id.clone()))
+}
+
+/// Queue one baked group (a prefab or a scene) and return its root object.
+fn spawn_group(
+    lua: &Lua,
+    owner: &Weak<ObjectSession>,
+    asset: &str,
+    pose: Transform,
+    parent: Option<AnyUserData>,
+    noun: &str,
+) -> mlua::Result<AnyUserData> {
+    let snapshot = current_callback(lua)?;
+    let session = &snapshot.lookup.session;
+    if !snapshot.owns(owner) {
+        return Err(mlua::Error::runtime(format!(
+            "spawn requires a {noun} from the current Play session"
+        )));
+    }
+    let parent = checked_parent(&snapshot, parent.as_ref())?;
     let binding_id = snapshot.active_binding_id().to_owned();
-    let pose = read_transform(&pose)?;
-    let parent = parent.as_ref().map(|parent| parent.id.as_str());
+    let mut topology = snapshot.topology.borrow_mut();
     let remaining = topology.remaining_queue_rows();
-    let id = if let Ok(prefab) = template.borrow::<PrefabHandle>() {
-        if !snapshot.owns(&prefab.session) {
-            return Err(mlua::Error::runtime(
-                "spawn requires a prefab from the current Play session",
-            ));
-        }
-        let instance = session
-            .spawn_prefab(&prefab.asset, pose, parent, remaining)
-            .map_err(mlua::Error::runtime)?;
-        let id = instance.objects[0].id.clone();
-        topology.spawn_prefab(instance);
-        id
-    } else {
-        let template = template.borrow::<ObjectHandle>()?;
-        let index = template
-            .index_in(&snapshot)
-            .and_then(|_| session.template_index(&template.id))
-            .ok_or_else(|| {
-                mlua::Error::runtime(
-                    "spawn requires an authored template from the current Play session",
-                )
-            })?;
-        let objects = session
-            .spawn(index, pose, parent, remaining)
-            .map_err(mlua::Error::runtime)?;
-        let id = objects[0].id.clone();
-        topology.spawn(objects);
-        id
-    };
+    let instance = session
+        .spawn_prefab(asset, pose, parent.as_deref(), remaining)
+        .map_err(mlua::Error::runtime)?;
+    let id = instance.objects[0].id.clone();
+    topology.spawn_prefab(instance);
+    finish_spawn(lua, &snapshot, &mut topology, binding_id, id)
+}
+
+fn finish_spawn(
+    lua: &Lua,
+    snapshot: &CallbackSnapshot,
+    topology: &mut TopologyEdits,
+    binding_id: String,
+    id: String,
+) -> mlua::Result<AnyUserData> {
     let handle = lua.create_userdata(ObjectHandle {
-        session: Rc::downgrade(session),
+        session: Rc::downgrade(&snapshot.lookup.session),
         id,
     })?;
     snapshot.topology_dirty.set(true);
@@ -5709,6 +5770,13 @@ pub(super) fn build_props_table(
                     asset: asset.clone(),
                 })?)
             }
+            PropertyValue::SceneRef(Some(file)) => {
+                Value::UserData(lua.create_userdata(SceneHandle {
+                    session: Rc::downgrade(session),
+                    asset: rot_scene::component_scene::scene_part_key(file),
+                    file: file.clone(),
+                })?)
+            }
             PropertyValue::SoundRef(sound) if sound.asset_id.is_none() => Value::Nil,
             _ => property_value(lua, value)?,
         };
@@ -5722,6 +5790,15 @@ pub(super) struct PrefabHandle {
     pub(super) asset: String,
 }
 impl UserData for PrefabHandle {}
+
+/// A scene named by a Script property: the key its baked group has in
+/// `runtime_prefabs`.
+pub(super) struct SceneHandle {
+    pub(super) session: Weak<ObjectSession>,
+    pub(super) asset: String,
+    pub(super) file: String,
+}
+impl UserData for SceneHandle {}
 
 impl Engine {
     pub(super) fn component_module(

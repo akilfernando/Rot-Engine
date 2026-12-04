@@ -1,0 +1,16 @@
+{
+  "startup_scene": {
+    "file": "hub.scene.json",
+    "scene_id": "additive-hub"
+  },
+  "scenes_in_build": [
+    {
+      "file": "hub.scene.json",
+      "scene_id": "additive-hub"
+    }
+  ],
+  "player": {
+    "title": "Additive Scenes",
+    "product_version": "1.0.0"
+  }
+}

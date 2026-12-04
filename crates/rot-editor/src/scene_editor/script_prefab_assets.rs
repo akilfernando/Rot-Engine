@@ -7,15 +7,18 @@ use rot_scene::component_scene::{
 };
 use rot_scene::PropertyValue;
 
-/// Prefab files reachable by saved Script references. Pin the sidecars and
-/// bytes alongside the other resources used by a build or a Play Check.
-/// Each source is flat: the prefabs inside it are resolved and their files
-/// pinned too.
+/// Prefab files and saved scenes reachable by saved Script references. Pin
+/// the sidecars and bytes alongside the other resources used by a build or a
+/// Play Check. Each source is flat: the prefabs inside it are resolved and
+/// their files pinned too. A scene named by a `SceneRef` is read from its
+/// saved file, as `host.load_scene` reads it, and baked as a group.
 #[derive(Default)]
 pub(super) struct ScriptPrefabs {
     root: Option<PathBuf>,
     sources: BTreeMap<String, (PrefabFile, PrefabSource)>,
     inner: BTreeMap<String, PrefabFile>,
+    /// Scene parts by file name: the content hash and the saved scene.
+    scenes: BTreeMap<String, (String, ComponentScene)>,
 }
 
 impl ScriptPrefabs {
@@ -26,48 +29,87 @@ impl ScriptPrefabs {
         if references(scene, |_| None).is_empty() {
             return Ok(Self::default());
         }
-        let store = assets.ok_or("Prefab references need the project Assets.")?;
+        let store = assets.ok_or("Prefab and scene references need the project Assets.")?;
         let mut declarations = Declarations::new(store);
-        let mut pending = declarations.references(scene);
-        if pending.is_empty() {
+        let top = declarations.references(scene);
+        if top.is_empty() {
             return Ok(Self::default());
         }
-        let (files, _) = store.read_project_prefabs();
-        let files: BTreeMap<_, _> = files
-            .into_iter()
-            .map(|file| (file.id.clone(), file))
-            .collect();
+        let mut pending = top.prefabs.clone();
+        let mut pending_scenes = top.scenes.clone();
+        let mut files: Option<BTreeMap<String, PrefabFile>> = None;
         let mut library = PrefabLibrary::default();
-        for file in files.values() {
-            library.insert(file.id.clone(), file.source.clone(), file.bytes.clone());
-        }
         let mut sources = BTreeMap::new();
         let mut inner = BTreeMap::new();
-        while let Some(id) = pending.pop_first() {
-            if sources.contains_key(&id) {
-                continue;
+        let mut scenes = BTreeMap::new();
+        let mut links = BTreeMap::new();
+        let mut project = None;
+        loop {
+            if let Some(id) = pending.pop_first() {
+                if sources.contains_key(&id) {
+                    continue;
+                }
+                let files = files.get_or_insert_with(|| {
+                    let (files, _) = store.read_project_prefabs();
+                    let files: BTreeMap<_, _> = files
+                        .into_iter()
+                        .map(|file| (file.id.clone(), file))
+                        .collect();
+                    for file in files.values() {
+                        library.insert(file.id.clone(), file.source.clone(), file.bytes.clone());
+                    }
+                    files
+                });
+                let file = files
+                    .get(&id)
+                    .ok_or_else(|| format!("Prefab asset {id:?} is unavailable."))?;
+                let resolved = library
+                    .resolve(&id)
+                    .map_err(|error| format!("Prefab {}: {error}", file.source))?;
+                let found = declarations.references(resolved.source.scene());
+                pending.extend(found.prefabs);
+                pending_scenes.extend(found.scenes);
+                for read in resolved.files.iter().filter(|read| **read != id) {
+                    inner.insert(read.clone(), files[read].clone());
+                }
+                sources.insert(id, (file.clone(), resolved.source));
+            } else if let Some(file) = pending_scenes.pop_first() {
+                if scenes.contains_key(&file) {
+                    continue;
+                }
+                if project.is_none() {
+                    project = Some(super::project_startup::ProjectDirectory::capture(
+                        store.root(),
+                    )?);
+                }
+                let project = project.as_ref().expect("project directory");
+                let (part, hash) = project.load_part_scene(&file)?;
+                let found = declarations.references(&part);
+                pending.extend(found.prefabs);
+                pending_scenes.extend(found.scenes.iter().cloned());
+                links.insert(file.clone(), (part.id.clone(), found.scenes));
+                scenes.insert(file, (hash, part));
+            } else {
+                break;
             }
-            let file = files
-                .get(&id)
-                .ok_or_else(|| format!("Prefab asset {id:?} is unavailable."))?;
-            let resolved = library
-                .resolve(&id)
-                .map_err(|error| format!("Prefab {}: {error}", file.source))?;
-            pending.extend(declarations.references(resolved.source.scene()));
-            for read in resolved.files.iter().filter(|read| **read != id) {
-                inner.insert(read.clone(), files[read].clone());
-            }
-            sources.insert(id, (file.clone(), resolved.source));
+        }
+        rot_scene::component_scene::check_scene_part_chains((&scene.id, &top.scenes), &links)
+            .map_err(|error| error.to_string())?;
+        for (file, (_, part)) in &scenes {
+            // Refuse what a part cannot hold before Play or a build starts.
+            rot_scene::component_scene::scene_part_document(file, part.clone())
+                .map_err(|error| error.to_string())?;
         }
         Ok(Self {
             root: Some(store.root().into()),
             sources,
             inner,
+            scenes,
         })
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.sources.is_empty()
+        self.sources.is_empty() && self.scenes.is_empty()
     }
 
     pub(super) fn verify(&self) -> Result<(), String> {
@@ -77,12 +119,27 @@ impl ScriptPrefabs {
         for file in self.files() {
             verify(root, file)?;
         }
+        if !self.scenes.is_empty() {
+            let project = super::project_startup::ProjectDirectory::capture(root)?;
+            for (file, (hash, _)) in &self.scenes {
+                if project.load_part_scene(file)?.1 != *hash {
+                    return Err(format!("Scene {file} changed while preparing to run."));
+                }
+            }
+        }
         Ok(())
     }
 
     pub(super) fn identities(&self) -> impl Iterator<Item = (&str, &str)> {
         self.files()
             .map(|file| (file.id.as_str(), file.hash.as_str()))
+    }
+
+    /// Scene parts as (file name, content hash).
+    pub(super) fn scene_identities(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.scenes
+            .iter()
+            .map(|(file, (hash, _))| (file.as_str(), hash.as_str()))
     }
 
     pub(super) fn files(&self) -> impl Iterator<Item = &PrefabFile> {
@@ -95,7 +152,9 @@ impl ScriptPrefabs {
     pub(super) fn scripts(&self) -> impl Iterator<Item = &str> {
         self.sources
             .values()
-            .flat_map(|(_, source)| source.scene().script_asset_ids())
+            .map(|(_, source)| source.scene())
+            .chain(self.scenes.values().map(|(_, scene)| scene))
+            .flat_map(ComponentScene::script_asset_ids)
     }
 
     pub(super) fn authored(&self, scene: &ComponentScene) -> Result<ComponentScene, String> {
@@ -105,6 +164,13 @@ impl ScriptPrefabs {
                 .map_err(|error| error.to_string())?;
             scene.runtime_prefabs.insert(id.clone(), prefab);
         }
+        for (file, (_, part)) in &self.scenes {
+            let prefab = rot_scene::component_scene::scene_part(file, part.clone())
+                .map_err(|error| error.to_string())?;
+            scene
+                .runtime_prefabs
+                .insert(rot_scene::component_scene::scene_part_key(file), prefab);
+        }
         Ok(scene)
     }
 
@@ -113,8 +179,7 @@ impl ScriptPrefabs {
         scene: &mut ComponentScene,
         files: &BTreeMap<String, ScriptFile>,
     ) -> Result<(), String> {
-        for (id, (file, source)) in &self.sources {
-            let mut document = source.scene().clone();
+        let bake_files = |document: &mut ComponentScene, owner: &str| {
             let scripts = document
                 .script_asset_ids()
                 .into_iter()
@@ -123,18 +188,41 @@ impl ScriptPrefabs {
                         .get(script)
                         .cloned()
                         .map(|file| (script.to_owned(), file))
-                        .ok_or_else(|| {
-                            format!("Lua asset {script} is unavailable in {}.", file.source)
-                        })
+                        .ok_or_else(|| format!("Lua asset {script} is unavailable in {owner}."))
                 })
                 .collect::<Result<_, _>>()?;
             document
                 .bake_script_assets(scripts)
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| error.to_string())
+        };
+        for (id, (file, source)) in &self.sources {
+            let mut document = source.scene().clone();
+            bake_files(&mut document, &file.source)?;
             let prefab = RuntimePrefab::new(id, document).map_err(|error| error.to_string())?;
             scene.runtime_prefabs.insert(id.clone(), prefab);
         }
+        for (file, (_, part)) in &self.scenes {
+            let mut document = rot_scene::component_scene::scene_part_document(file, part.clone())
+                .map_err(|error| error.to_string())?;
+            bake_files(&mut document, file)?;
+            let key = rot_scene::component_scene::scene_part_key(file);
+            let prefab = RuntimePrefab::new(&key, document).map_err(|error| error.to_string())?;
+            scene.runtime_prefabs.insert(key, prefab);
+        }
         Ok(())
+    }
+}
+
+/// The prefab asset IDs and scene file names a scene's Scripts refer to.
+#[derive(Default)]
+struct Refs {
+    prefabs: BTreeSet<String>,
+    scenes: BTreeSet<String>,
+}
+
+impl Refs {
+    fn is_empty(&self) -> bool {
+        self.prefabs.is_empty() && self.scenes.is_empty()
     }
 }
 
@@ -154,7 +242,7 @@ impl<'a> Declarations<'a> {
         }
     }
 
-    fn references(&mut self, scene: &ComponentScene) -> BTreeSet<String> {
+    fn references(&mut self, scene: &ComponentScene) -> Refs {
         references(scene, |id| {
             self.names
                 .entry(id.to_owned())
@@ -183,7 +271,11 @@ impl<'a> Declarations<'a> {
                             fields
                                 .into_iter()
                                 .filter_map(|(name, value)| {
-                                    matches!(value, PropertyValue::PrefabRef(_)).then_some(name)
+                                    matches!(
+                                        value,
+                                        PropertyValue::PrefabRef(_) | PropertyValue::SceneRef(_)
+                                    )
+                                    .then_some(name)
                                 })
                                 .collect()
                         })
@@ -197,8 +289,8 @@ impl<'a> Declarations<'a> {
 fn references(
     scene: &ComponentScene,
     mut declared: impl FnMut(&str) -> Option<BTreeSet<String>>,
-) -> BTreeSet<String> {
-    let mut refs = BTreeSet::new();
+) -> Refs {
+    let mut refs = Refs::default();
     for component in scene.objects.iter().flat_map(|object| &object.components) {
         let Component::Script {
             binding,
@@ -208,27 +300,33 @@ fn references(
         else {
             continue;
         };
-        let values = binding
+        let mut values = binding
             .properties
             .iter()
-            .filter_map(|(name, value)| match value {
-                PropertyValue::PrefabRef(Some(id)) => Some((name, id)),
-                _ => None,
-            });
-        let mut values = values.peekable();
+            .filter(|(_, value)| {
+                matches!(
+                    value,
+                    PropertyValue::PrefabRef(Some(_)) | PropertyValue::SceneRef(Some(_))
+                )
+            })
+            .peekable();
         if values.peek().is_none() {
             continue;
         }
         let names = source_kind.and_then(|_| declared(&binding.source_id));
-        refs.extend(
-            values
-                .filter(|(name, _)| {
-                    names
-                        .as_ref()
-                        .is_none_or(|names| names.contains(name.as_str()))
-                })
-                .map(|(_, id)| id.clone()),
-        );
+        for (name, value) in values {
+            if names
+                .as_ref()
+                .is_some_and(|names| !names.contains(name.as_str()))
+            {
+                continue;
+            }
+            match value {
+                PropertyValue::PrefabRef(Some(id)) => refs.prefabs.insert(id.clone()),
+                PropertyValue::SceneRef(Some(file)) => refs.scenes.insert(file.clone()),
+                _ => false,
+            };
+        }
     }
     refs
 }

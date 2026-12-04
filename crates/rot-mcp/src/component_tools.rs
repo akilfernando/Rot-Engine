@@ -195,7 +195,7 @@ pub(super) fn list() -> [Value; 2] {
         object_schema(json!({"operation":{"const":"set_script_vec3"},"object_id":id,"component_id":id,"name":id,"value":{"type":["array","null"],"items":{"type":"number"},"minItems":3,"maxItems":3}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_text"},"object_id":id,"component_id":id,"name":id,"value":{"type":["string","null"],"maxLength":1024}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_text_list"},"object_id":id,"component_id":id,"name":id,"value":{"type":["array","null"],"items":{"type":"string","maxLength":1024},"maxItems":64}}),vec!["operation","object_id","component_id","name","value"]),
-        object_schema(json!({"operation":{"const":"set_script_reference"},"object_id":id,"component_id":id,"name":id,"reference_kind":{"enum":["object","asset","prefab","sound"]},"value":{"anyOf":[id,{"type":"null"}]}}),vec!["operation","object_id","component_id","name","reference_kind","value"]),
+        object_schema(json!({"operation":{"const":"set_script_reference"},"object_id":id,"component_id":id,"name":id,"reference_kind":{"enum":["object","asset","prefab","scene","sound"]},"value":{"anyOf":[id,{"type":"string","minLength":1,"maxLength":255,"description":"A scene reference names a saved scene file, such as room.scene.json."},{"type":"null"}]}}),vec!["operation","object_id","component_id","name","reference_kind","value"]),
         object_schema(json!({"operation":{"const":"set_tags"},"object_id":id,"tags":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":128}}}),vec!["operation","object_id","tags"]),
         object_schema(json!({"operation":{"const":"set_layer"},"object_id":id,"layer":{"type":"string","minLength":1,"maxLength":128,"description":"Exact layer name from scene_inspect project_physics."}}),vec!["operation","object_id","layer"]),
         object_schema(json!({"operation":{"const":"set_enabled"},"object_id":id,"component_id":id,"enabled":{"type":"boolean"}}),vec!["operation","object_id","component_id","enabled"])
@@ -409,9 +409,14 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                         && id(&edit["name"])
                                         && matches!(
                                             edit["reference_kind"].as_str(),
-                                            Some("object" | "asset" | "prefab" | "sound")
+                                            Some("object" | "asset" | "prefab" | "scene" | "sound")
                                         )
-                                        && (edit["value"].is_null() || id(&edit["value"]))
+                                        && (edit["value"].is_null()
+                                            || id(&edit["value"])
+                                            || (edit["reference_kind"] == "scene"
+                                                && edit["value"].as_str().is_some_and(|file| {
+                                                    rot_scene::validate_scene_file(file).is_ok()
+                                                })))
                                 }
                                 Some("set_tags") => {
                                     exact_keys(op, &["operation", "object_id", "tags"], &[])
