@@ -79,6 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-PLAY-CHECK](briefs/P5B-AI-PLAY-CHECK.md) | Verify a named gameplay failure, review the fix and pass the same check | open |
 
 ### Authoring guidance rollout
 
