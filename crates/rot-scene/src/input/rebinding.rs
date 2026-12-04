@@ -343,4 +343,7 @@ pub struct BindingChange {
 pub struct InputDevices {
     pub gamepad_connected: bool,
     pub binding_change: Option<BindingChange>,
+    /// The admitted snapshot's raw mouse X, Y and wheel movement, so mouse
+    /// look turns by distance at any tick rate. Zero for supplied frames.
+    pub mouse_motion: [f64; 3],
 }

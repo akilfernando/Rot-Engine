@@ -145,6 +145,18 @@ impl UiLayout {
         self.direction == UiLayoutDirection::Horizontal
     }
 
+    /// Trailing padding, in reference units, that holds the scroll bar
+    /// clear of the children: its 4-unit width and a unit either side.
+    pub const SCROLL_BAR_SPACE: f32 = 6.0;
+
+    /// Whether a scroll bar would sit over the children's trailing edge:
+    /// Scroll is on and the right padding of a column or grid, or the bottom
+    /// padding of a row, is under `SCROLL_BAR_SPACE`.
+    pub fn scroll_bar_covers_children(&self) -> bool {
+        let trailing = self.padding[if self.horizontal() { 3 } else { 2 }];
+        self.scroll && trailing < Self::SCROLL_BAR_SPACE
+    }
+
     /// How long the children run along the direction, without padding, given
     /// the offset `place` returned after the last one.
     pub fn content_length(&self, offset: f32) -> f32 {
@@ -1017,6 +1029,20 @@ impl UiFrame {
 
     pub fn has_buttons(&self) -> bool {
         self.plan.has_buttons
+    }
+
+    /// Whether a scrolling Layout Group is shown. It takes the wheel and
+    /// drags whatever its children are.
+    pub fn has_scroll_views(&self) -> bool {
+        self.plan
+            .layers
+            .iter()
+            .any(|layer| layer.rows.iter().any(|row| row.scroll.is_some()))
+    }
+
+    /// Whether the Game UI takes pointer input: a control or a scrolling group.
+    pub fn takes_pointer(&self) -> bool {
+        self.has_buttons() || self.has_scroll_views()
     }
 
     /// An interactable Button on this object. Sliders, input fields and

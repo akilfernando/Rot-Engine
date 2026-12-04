@@ -527,7 +527,7 @@ pub(crate) fn scroll_bar(
     let start = (length - thumb) * moved / (limit * scale);
     // Past the viewport's trailing edge by this much: centred in the padding
     // when it fits there with a unit to spare each side, else just inside.
-    let across = if padding >= thick + 2.0 * scale {
+    let across = if padding >= rot_scene::game_ui::UiLayout::SCROLL_BAR_SPACE * scale {
         (padding - thick) * 0.5
     } else {
         -thick

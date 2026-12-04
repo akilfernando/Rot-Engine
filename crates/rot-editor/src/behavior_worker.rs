@@ -2339,6 +2339,7 @@ fn process(
             let devices = InputDevices {
                 gamepad_connected: shared.gamepad_connected.load(Ordering::Relaxed),
                 binding_change: None,
+                mouse_motion: [0.0; 3],
             };
             dispatch_game_ui(execution, shared, repaint, input, devices)
         }
@@ -2586,6 +2587,7 @@ fn step(
             devices: InputDevices {
                 gamepad_connected: shared.gamepad_connected.load(Ordering::Relaxed),
                 binding_change: slot.keys.take_devices().binding_change,
+                mouse_motion: snapshot.mouse_motion(),
             },
             frame: snapshot.into_frame(),
             map_identity: slot.map_identity,
