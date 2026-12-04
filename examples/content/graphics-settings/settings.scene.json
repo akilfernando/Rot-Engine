@@ -1,0 +1,1353 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "graphics-settings",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            2.4,
+            9.0
+          ],
+          "rotation": [
+            -0.18,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.85,
+            -0.55,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.95,
+              0.86
+            ],
+            "intensity": 1.6,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "high",
+                "depth_bias_texels": 0.8,
+                "normal_bias_texels": 0.7
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            16.0,
+            0.2,
+            10.0
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.45,
+              0.48,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ball",
+        "name": "Ball",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.2,
+            0.8,
+            0.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.6,
+            1.6,
+            1.6
+          ]
+        },
+        "components": [
+          {
+            "id": "ball-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.85,
+              0.22,
+              0.2,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "post-0",
+        "name": "Post 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -5.0,
+            0.9,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.12
+          ],
+          "scale": [
+            0.06,
+            1.8,
+            0.06
+          ]
+        },
+        "components": [
+          {
+            "id": "post-0-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.92,
+              0.9,
+              0.84,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "post-1",
+        "name": "Post 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -4.3,
+            0.9,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.12
+          ],
+          "scale": [
+            0.06,
+            1.8,
+            0.06
+          ]
+        },
+        "components": [
+          {
+            "id": "post-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.92,
+              0.9,
+              0.84,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "post-2",
+        "name": "Post 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.6,
+            0.9,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.12
+          ],
+          "scale": [
+            0.06,
+            1.8,
+            0.06
+          ]
+        },
+        "components": [
+          {
+            "id": "post-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.92,
+              0.9,
+              0.84,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "post-3",
+        "name": "Post 4",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.9000000000000004,
+            0.9,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.12
+          ],
+          "scale": [
+            0.06,
+            1.8,
+            0.06
+          ]
+        },
+        "components": [
+          {
+            "id": "post-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.92,
+              0.9,
+              0.84,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "post-4",
+        "name": "Post 5",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.2,
+            0.9,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.12
+          ],
+          "scale": [
+            0.06,
+            1.8,
+            0.06
+          ]
+        },
+        "components": [
+          {
+            "id": "post-4-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.92,
+              0.9,
+              0.84,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "post-5",
+        "name": "Post 6",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.5,
+            0.9,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.12
+          ],
+          "scale": [
+            0.06,
+            1.8,
+            0.06
+          ]
+        },
+        "components": [
+          {
+            "id": "post-5-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.92,
+              0.9,
+              0.84,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "post-6",
+        "name": "Post 7",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -0.8000000000000007,
+            0.9,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.12
+          ],
+          "scale": [
+            0.06,
+            1.8,
+            0.06
+          ]
+        },
+        "components": [
+          {
+            "id": "post-6-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.92,
+              0.9,
+              0.84,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "post-7",
+        "name": "Post 8",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -0.10000000000000053,
+            0.9,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.12
+          ],
+          "scale": [
+            0.06,
+            1.8,
+            0.06
+          ]
+        },
+        "components": [
+          {
+            "id": "post-7-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.92,
+              0.9,
+              0.84,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "post-8",
+        "name": "Post 9",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.5999999999999996,
+            0.9,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.12
+          ],
+          "scale": [
+            0.06,
+            1.8,
+            0.06
+          ]
+        },
+        "components": [
+          {
+            "id": "post-8-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.92,
+              0.9,
+              0.84,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "post-9",
+        "name": "Post 10",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.2999999999999998,
+            0.9,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.12
+          ],
+          "scale": [
+            0.06,
+            1.8,
+            0.06
+          ]
+        },
+        "components": [
+          {
+            "id": "post-9-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.92,
+              0.9,
+              0.84,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "post-10",
+        "name": "Post 11",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.0,
+            0.9,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.12
+          ],
+          "scale": [
+            0.06,
+            1.8,
+            0.06
+          ]
+        },
+        "components": [
+          {
+            "id": "post-10-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.92,
+              0.9,
+              0.84,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "rail",
+        "name": "Rail",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.5,
+            1.5,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.03
+          ],
+          "scale": [
+            7.6,
+            0.05,
+            0.05
+          ]
+        },
+        "components": [
+          {
+            "id": "rail-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.92,
+              0.9,
+              0.84,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "menu",
+        "name": "Menu",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "menu-canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "sort_order": 0,
+            "reference_height": 1080.0
+          }
+        ]
+      },
+      {
+        "id": "panel",
+        "name": "Panel",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "panel-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              -560.0,
+              -250.0
+            ],
+            "offset_max": [
+              560.0,
+              -30.0
+            ]
+          },
+          {
+            "id": "panel-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.08,
+              0.09,
+              0.11,
+              0.86
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          }
+        ]
+      },
+      {
+        "id": "title",
+        "name": "Title",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              -520.0,
+              -90.0
+            ],
+            "offset_max": [
+              520.0,
+              -45.0
+            ]
+          },
+          {
+            "id": "title-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Graphics",
+            "key": "",
+            "font_size": 34.0,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "low",
+        "name": "Low",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "low-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              -430.0,
+              -150.0
+            ],
+            "offset_max": [
+              -230.0,
+              -100.0
+            ]
+          },
+          {
+            "id": "low-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.2,
+              0.36,
+              0.62,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "low-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Low",
+            "key": "",
+            "font_size": 24.0,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          },
+          {
+            "id": "low-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "low",
+              "source_id": "asset-graphics-settings-menu",
+              "enabled": true,
+              "properties": {
+                "level": {
+                  "type": "text",
+                  "value": "Low"
+                }
+              }
+            }
+          },
+          {
+            "id": "low-button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true
+          }
+        ]
+      },
+      {
+        "id": "medium",
+        "name": "Medium",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "medium-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              -200.0,
+              -150.0
+            ],
+            "offset_max": [
+              0.0,
+              -100.0
+            ]
+          },
+          {
+            "id": "medium-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.2,
+              0.36,
+              0.62,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "medium-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Medium",
+            "key": "",
+            "font_size": 24.0,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          },
+          {
+            "id": "medium-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "medium",
+              "source_id": "asset-graphics-settings-menu",
+              "enabled": true,
+              "properties": {
+                "level": {
+                  "type": "text",
+                  "value": "Medium"
+                }
+              }
+            }
+          },
+          {
+            "id": "medium-button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true
+          }
+        ]
+      },
+      {
+        "id": "high",
+        "name": "High",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "high-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              30.0,
+              -150.0
+            ],
+            "offset_max": [
+              230.0,
+              -100.0
+            ]
+          },
+          {
+            "id": "high-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.2,
+              0.36,
+              0.62,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "high-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "High",
+            "key": "",
+            "font_size": 24.0,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          },
+          {
+            "id": "high-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "high",
+              "source_id": "asset-graphics-settings-menu",
+              "enabled": true,
+              "properties": {
+                "level": {
+                  "type": "text",
+                  "value": "High"
+                }
+              }
+            }
+          },
+          {
+            "id": "high-button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true
+          }
+        ]
+      },
+      {
+        "id": "scale-label",
+        "name": "Render Scale Label",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "scale-label-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              270.0,
+              -150.0
+            ],
+            "offset_max": [
+              520.0,
+              -100.0
+            ]
+          },
+          {
+            "id": "scale-label-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Render Scale",
+            "key": "",
+            "font_size": 22.0,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "scale",
+        "name": "Render Scale",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "scale-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              270.0,
+              -190.0
+            ],
+            "offset_max": [
+              520.0,
+              -162.0
+            ]
+          },
+          {
+            "id": "scale-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.2,
+              0.24,
+              0.28,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "scale-slider",
+            "enabled": true,
+            "type": "ui_slider",
+            "interactable": true,
+            "min_value": 0.5,
+            "max_value": 1.0,
+            "value": 1.0,
+            "whole_numbers": false,
+            "direction": "right",
+            "fill_color": [
+              0.25,
+              0.55,
+              0.95,
+              1.0
+            ],
+            "handle_color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "normal": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "highlighted": [
+              0.9607843,
+              0.9607843,
+              0.9607843,
+              1.0
+            ],
+            "pressed": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              1.0
+            ],
+            "disabled": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              0.5019608
+            ]
+          },
+          {
+            "id": "scale-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "scale",
+              "source_id": "asset-graphics-settings-menu",
+              "enabled": true,
+              "properties": {
+                "level": {
+                  "type": "text",
+                  "value": ""
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "status",
+        "name": "Status",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "status-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              -520.0,
+              -240.0
+            ],
+            "offset_max": [
+              520.0,
+              -200.0
+            ]
+          },
+          {
+            "id": "status-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "",
+            "key": "",
+            "font_size": 22.0,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      }
+    ],
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0.0
+    },
+    "background": [
+      0.36,
+      0.5,
+      0.66
+    ],
+    "ambient": {
+      "color": [
+        0.8,
+        0.88,
+        1.0
+      ],
+      "intensity": 0.35
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

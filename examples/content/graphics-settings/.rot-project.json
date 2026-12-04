@@ -1,0 +1,17 @@
+{
+  "startup_scene": {
+    "file": "settings.scene.json",
+    "scene_id": "graphics-settings"
+  },
+  "scenes_in_build": [
+    {
+      "file": "settings.scene.json",
+      "scene_id": "graphics-settings"
+    }
+  ],
+  "player": {
+    "title": "Graphics Settings",
+    "product_version": "1.0.0",
+    "quality": "high"
+  }
+}

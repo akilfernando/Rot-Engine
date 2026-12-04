@@ -297,8 +297,37 @@ release refuses a development build's `app.json` with "unknown field
 borderless fullscreen in either mode. If
 Escape releases gameplay controls, click the game to resume input.
 Your game's authored Escape menu can also manage focus and cursor capture.
-**Quality** sets the ceiling for scene anti-aliasing. Low uses one sample,
-Medium two, and High up to four where supported.
+**Quality** is the level a game starts at. Low, Medium and High each set
+four values, shown under **Low Quality**, **Medium Quality** and **High
+Quality** on the **Player** page:
+
+| Level | **Anti-Aliasing** | **Render Scale** | **Shadow Resolution** | **LOD Bias** |
+| --- | --- | --- | --- | --- |
+| Low | Off | 0.7 | 512 | 0.5 |
+| Medium | MSAA 2× | 0.85 | 1024 | 0.75 |
+| High | MSAA 4× | 1.0 | 2048 | 1.0 |
+
+Anti-aliasing is the most samples a scene may use; a scene's own
+**Anti-Aliasing** setting can ask for fewer. **Shadow Resolution** is the
+largest Sun shadow map. Below 1, **LOD Bias** changes meshes with LOD levels
+to simpler ones sooner; above 1 it keeps detail further away. Each value
+can be edited; a changed value is saved in the project and the rest keep
+the defaults. Default leaves anti-aliasing, shadows and LODs to the scene
+and its lights and uses **Render Scale**.
+
+**Render Scale** draws the 3D scene and its post-processing at a fraction
+of the window, from 0.5 to 1, and scales the image up. Game UI, the HUD
+and **Stats** stay at full resolution, and clicks land where they did. At
+0.5 the scene shades a quarter of the pixels. The Game view, a built game,
+split-screen views and render textures use it; the Scene view does not.
+
+A game can offer a graphics menu: `host.quality.set("Low")` and
+`host.quality.set_render_scale(0.75)` change the level or the scale while
+it runs, and the player's choice is saved like rebinding (see
+[Graphics quality](../LUA-API.md#graphics-quality) and the
+[graphics settings sample](../../examples/content/graphics-settings/README.md)).
+A scene with the legacy display profile keeps the anti-aliasing it started
+with until the game restarts.
 
 Build cooks the scenes and meshes into the output folder. Later builds can
 reuse matching results from the project's `.rot-cache/cook/` folder. You can
