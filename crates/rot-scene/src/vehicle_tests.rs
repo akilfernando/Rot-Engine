@@ -165,15 +165,20 @@ fn vehicle_validation_names_what_is_wrong() {
     let mut none = wheeled();
     none.wheels.clear();
     assert!(error(car_scene(none)).contains("1 to 8 wheels"));
-    let mut nine = Vehicle::default();
-    nine.wheels = vec![Wheel::default(); 9];
+    let nine = Vehicle {
+        wheels: vec![Wheel::default(); 9],
+        ..Vehicle::default()
+    };
     assert!(error(car_scene(nine)).contains("1 to 8 wheels"));
-    let mut eight = Vehicle::default();
-    eight.wheels = vec![Wheel::default(); 8];
+    let eight = Vehicle {
+        wheels: vec![Wheel::default(); 8],
+        ..Vehicle::default()
+    };
     car_scene(eight).validate().unwrap();
 
     // Ranges.
-    let cases: [(&str, fn(&mut Vehicle)); 9] = [
+    type Edit = fn(&mut Vehicle);
+    let cases: [(&str, Edit); 9] = [
         ("max_engine_force", |v| v.max_engine_force = -1.0),
         ("max_brake_force", |v| v.max_brake_force = f32::NAN),
         ("max_steer_degrees", |v| v.max_steer_degrees = 90.0),
