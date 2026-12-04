@@ -34,8 +34,8 @@ pub(super) struct Draft {
     fit: bool,
     search: String,
     gesture: Option<Gesture>,
-    /// Whether the material's Alpha Mode is Blend, so Opacity applies.
-    blend: bool,
+    /// Whether the material's Alpha Mode is Blend or Mask, so Opacity applies.
+    opacity_applies: bool,
 }
 
 impl Draft {
@@ -54,7 +54,7 @@ impl Draft {
             fit: true,
             search: String::new(),
             gesture: None,
-            blend: false,
+            opacity_applies: false,
         }
     }
 
@@ -69,9 +69,9 @@ impl Draft {
         self.error = Some(error.to_string());
     }
 
-    /// `blend` is whether the material's Alpha Mode is Blend.
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, blend: bool) -> Option<Action> {
-        self.blend = blend;
+    /// `opacity_applies` is whether the material's Alpha Mode is Blend or Mask.
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, opacity_applies: bool) -> Option<Action> {
+        self.opacity_applies = opacity_applies;
         ui.set_width((ui.ctx().content_rect().width() - 6.0 * SPACE_L).clamp(360.0, 1160.0));
         ui.heading(Text::MaterialGraphTitle.plain());
         ui.horizontal(|ui| {
@@ -158,38 +158,55 @@ impl Draft {
                     .iter()
                     .any(|node| matches!(node.kind, MaterialNodeKind::Output { .. }));
                 let mut first = None;
-                for (group, kinds) in kind_groups() {
-                    let shown: Vec<_> = kinds
-                        .into_iter()
-                        .filter(|kind| {
-                            kind_name(kind).to_lowercase().contains(&query)
-                                && !(has_output && matches!(kind, MaterialNodeKind::Output { .. }))
-                        })
-                        .collect();
-                    if shown.is_empty() {
-                        continue;
-                    }
-                    if let Some(group) = group {
-                        ui.add(
-                            egui::Label::new(egui::RichText::new(group.plain()).weak())
-                                .selectable(false),
-                        );
-                    } else {
-                        ui.separator();
-                    }
-                    for kind in shown {
-                        let mut button = ui_kit::button(ui, kind_name(&kind));
-                        if matches!(kind, MaterialNodeKind::Sine { .. }) {
-                            button = button.on_hover_text(Text::MaterialGraphSineTip.plain());
+                // The list scrolls when it is taller than most of the window.
+                let height = (ui.ctx().content_rect().height() * 0.6).max(160.0);
+                let chosen = egui::ScrollArea::vertical()
+                    .max_height(height)
+                    .min_scrolled_height(height)
+                    .show(ui, |ui| {
+                        for (group, kinds) in kind_groups() {
+                            let shown: Vec<_> = kinds
+                                .into_iter()
+                                .filter(|kind| {
+                                    kind_name(kind).to_lowercase().contains(&query)
+                                        && !(has_output
+                                            && matches!(kind, MaterialNodeKind::Output { .. }))
+                                })
+                                .collect();
+                            if shown.is_empty() {
+                                continue;
+                            }
+                            if let Some(group) = group {
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(group.plain()).weak())
+                                        .selectable(false),
+                                );
+                            } else {
+                                ui.separator();
+                            }
+                            for kind in shown {
+                                let mut button = ui_kit::button(ui, kind_name(&kind));
+                                if matches!(kind, MaterialNodeKind::Sine { .. }) {
+                                    button =
+                                        button.on_hover_text(Text::MaterialGraphSineTip.plain());
+                                }
+                                if matches!(kind, MaterialNodeKind::Fresnel { .. }) {
+                                    button =
+                                        button.on_hover_text(Text::MaterialGraphFresnelTip.plain());
+                                }
+                                if button.clicked() {
+                                    ui.close();
+                                    return Some(kind);
+                                }
+                                first.get_or_insert(kind);
+                            }
                         }
-                        if button.clicked() {
-                            ui.close();
-                            return Some(kind);
-                        }
-                        first.get_or_insert(kind);
-                    }
-                }
-                if accept && first.is_some() {
+                        None
+                    })
+                    .inner;
+                if chosen.is_some() {
+                    chosen
+                } else if accept && first.is_some() {
                     ui.close();
                     first
                 } else {
@@ -258,6 +275,9 @@ impl Draft {
                 MaterialNodeKind::Power { exponent, .. } => {
                     number_row(ui, Text::MaterialGraphExponent, exponent)
                 }
+                MaterialNodeKind::Fresnel { default_power, .. } => {
+                    number_row(ui, Text::MaterialGraphDefaultPower, default_power)
+                }
                 MaterialNodeKind::Clamp { min, max, .. } => {
                     number_row(ui, Text::MaterialGraphMin, min)
                         | number_row(ui, Text::MaterialGraphMax, max)
@@ -316,6 +336,7 @@ impl Draft {
         let disconnected = match kind {
             _ if !kind.input_is_optional(port) => Text::MaterialGraphNoSource,
             MaterialNodeKind::Output { .. } => Text::MaterialGraphMaterialValue,
+            MaterialNodeKind::Fresnel { .. } => Text::MaterialGraphDefaultPower,
             _ => Text::MaterialGraphMeshUv,
         }
         .plain();
@@ -762,6 +783,10 @@ fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 4] {
                 WorldY,
                 WorldZ,
                 Time,
+                Fresnel {
+                    power: None,
+                    default_power: rot_scene::DEFAULT_FRESNEL_POWER,
+                },
                 Float {
                     value: 0.5,
                     parameter: None,
@@ -856,6 +881,7 @@ fn kind_name(kind: &MaterialNodeKind) -> &'static str {
         WorldX => Text::MaterialGraphWorldX,
         WorldY => Text::MaterialGraphWorldY,
         WorldZ => Text::MaterialGraphWorldZ,
+        Fresnel { .. } => Text::MaterialGraphFresnel,
         Output { .. } => Text::MaterialGraphOutput,
     }
     .plain()
@@ -883,6 +909,7 @@ fn port_name(port: MaterialPort) -> &'static str {
         MaterialPort::Roughness => Text::MaterialGraphPortRoughness,
         MaterialPort::Metallic => Text::MaterialGraphPortMetallic,
         MaterialPort::Opacity => Text::MaterialGraphPortOpacity,
+        MaterialPort::Power => Text::MaterialGraphPortPower,
     }
     .plain()
 }
@@ -903,16 +930,16 @@ impl Draft {
         }
     }
 
-    /// A port's name and type, or for Opacity on a material that is not
-    /// Blend, that it has no effect there.
+    /// A port's name and type, or for Opacity on an Opaque material, that
+    /// it has no effect there.
     fn port_label(
         &self,
         types: &[Option<MaterialValueType>],
         index: usize,
         port: MaterialPort,
     ) -> String {
-        let detail = if port == MaterialPort::Opacity && !self.blend {
-            Text::MaterialGraphBlendOnly.plain()
+        let detail = if port == MaterialPort::Opacity && !self.opacity_applies {
+            Text::MaterialGraphBlendOrMaskOnly.plain()
         } else {
             self.type_detail(index, self.graph.port_type(types, index, port))
         };

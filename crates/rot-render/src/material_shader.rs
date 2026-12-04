@@ -147,11 +147,18 @@ pub const SCENE_DEPTH: &str = "scene_depth";
 pub const SCENE_POSITION: &str = "scene_position";
 /// The builtin that reads `texture_a` with explicit UV gradients.
 const TEXTURE_A_GRAD: &str = "texture_a_grad";
+/// The builtins that read the direction to the camera. They come last in
+/// [`BUILTINS`], and a source that does not mention them is checked with
+/// the others only, so it emits the same text as before they existed.
+pub const VIEW_DIRECTION: &str = "view_direction";
+pub const FRESNEL: &str = "fresnel";
+/// How many of [`BUILTINS`] come before the view builtins.
+const PLAIN_BUILTINS: usize = 12;
 
 /// The material's maps, read at any UV, the shader's own two textures and
 /// the depth of the opaque scene behind a point. `surface.wgsl` defines
 /// each emitted function; the stubs only give the checker their shapes.
-const BUILTINS: [Builtin; 12] = [
+const BUILTINS: [Builtin; 14] = [
     // Base Color.
     Builtin {
         name: "base_texture",
@@ -228,16 +235,53 @@ const BUILTINS: [Builtin; 12] = [
         emitted: "rot_texture_a_grad",
         stub: "fn texture_a_grad(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, dx.x, dy.y); }",
     },
+    // The unit vector from `world` to the camera; for an orthographic view
+    // its backward axis. In a shadow pass, toward the light.
+    Builtin {
+        name: VIEW_DIRECTION,
+        emitted: "rot_view_direction",
+        stub: "fn view_direction(world: vec3<f32>) -> vec3<f32> { return world; }",
+    },
+    // 0 where the shading normal faces the camera, 1 edge-on, to `power`.
+    Builtin {
+        name: FRESNEL,
+        emitted: "rot_fresnel",
+        stub: "fn fresnel(world: vec3<f32>, power: f32) -> f32 { return world.x * power; }",
+    },
 ];
 
 /// Named parameters one material shader may declare: one uniform lane each.
 pub const MAX_SHADER_PARAMETERS: usize = 4;
 
-/// What a material source may use besides its contracts.
-const EXTRAS: Extras<'static> = Extras {
-    builtins: &BUILTINS,
-    max_parameters: MAX_SHADER_PARAMETERS,
-};
+/// What a material source may use besides its contracts: the view
+/// builtins only when the source mentions one, so other sources check and
+/// emit exactly as they did before those builtins existed.
+fn extras(source: &str) -> Extras<'static> {
+    let mentions_view = [VIEW_DIRECTION, FRESNEL]
+        .iter()
+        .any(|name| source.contains(name));
+    Extras {
+        builtins: if mentions_view {
+            &BUILTINS
+        } else {
+            BUILTINS.split_at(PLAIN_BUILTINS).0
+        },
+        max_parameters: MAX_SHADER_PARAMETERS,
+    }
+}
+
+/// The signature and use of each view builtin, added to a refusal that
+/// names it, so the message says how to call it.
+const VIEW_USAGE: [(&str, &str); 2] = [
+    (
+        FRESNEL,
+        "fresnel takes (world: vec3<f32>, power: f32) and returns f32: pass the point and a number, such as fresnel(world, 3.0)",
+    ),
+    (
+        VIEW_DIRECTION,
+        "view_direction takes (world: vec3<f32>) and returns vec3<f32>: pass the point, such as view_direction(world)",
+    ),
+];
 
 /// The type of a material shader's named parameter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -351,7 +395,17 @@ fn parameters_of(checked: &Checked) -> Vec<ShaderParameter> {
 
 fn checked(source: &str) -> Result<Checked, String> {
     rot_scene::validate_surface_shader_size(source).map_err(|error| error.to_string())?;
-    on_compiler_stack(|| validated_set_with(source, LABEL, &CONTRACTS, &EXTRAS))
+    on_compiler_stack(|| validated_set_with(source, LABEL, &CONTRACTS, &extras(source))).map_err(
+        |mut error| {
+            for (name, usage) in VIEW_USAGE {
+                if error.contains(name) {
+                    error.push('\n');
+                    error.push_str(usage);
+                }
+            }
+            error
+        },
+    )
 }
 
 /// What happens to a function's result before the shader uses it.
@@ -404,48 +458,182 @@ pub(crate) fn composed_for_tests(source: &str) -> Result<String, String> {
 
 fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> {
     let checked = checked(source)?;
-    let parameters = parameters_of(&checked);
     // Each hook becomes a call to the function the source declares for it,
     // or nothing. The renderer keeps the seconds of Play in the ambient
     // colour's spare lane, and the parameters in the material's uniform.
+    let calls = contract_calls(&checked, "lighting.ambient.w");
+    let fresnel = checked.called.contains(&FRESNEL);
+    let views = fresnel || checked.called.contains(&VIEW_DIRECTION);
+    // The shading normal as the surface shader computes it, for fresnel in
+    // functions called before that point. Taken from the surface itself so
+    // the two cannot drift apart.
+    let mapped_normal = fresnel.then(|| {
+        let start = surface
+            .find(MAPPED_NORMAL_START)
+            .expect("the surface shader computes the shading normal");
+        let end = surface[start..]
+            .find(NORMAL_HOOK)
+            .expect("the normal hook follows the normal map");
+        format!(
+            "fn rot_mapped_normal(v: Output, normal: vec3<f32>, uv_dx: vec2<f32>, uv_dy: vec2<f32>) -> vec3<f32> {{\n{}    return n;\n}}\n",
+            &surface[start..start + end]
+        )
+    });
     let mut shader = surface.to_owned();
     for (index, (hook, value, keep)) in HOOKS.into_iter().enumerate() {
-        let call = checked.forms[index].map_or_else(String::new, |form| {
-            let time = if form == 1 {
-                ", lighting.ambient.w"
-            } else {
-                ""
-            };
-            let lanes: String = checked.slots[index]
-                .iter()
-                .map(|&slot| {
-                    format!(
-                        ", material_parameters[{slot}]{}",
-                        parameters[slot].kind.swizzle()
-                    )
-                })
-                .collect();
-            let result = format!(
-                "{}({value}, v.uv, v.world_position{time}{lanes})",
-                CONTRACTS[index].emitted
-            );
-            match keep {
+        let mut call = calls[index]
+            .as_ref()
+            .map_or_else(String::new, |result| match keep {
                 Keep::Within(low, high) => format!("{value} = clamp({result}, {low}, {high});"),
                 Keep::Direction => format!(
                     "let authored_{value} = {result}; \
-                     if dot(authored_{value}, authored_{value}) > 1e-12 \
-                     {{ {value} = safe_unit(authored_{value}); }}"
+                 if dot(authored_{value}, authored_{value}) > 1e-12 \
+                 {{ {value} = safe_unit(authored_{value}); }}"
                 ),
                 Keep::Point => format!("{value} = {result};"),
-            }
-        });
+            });
+        if fresnel && hook == POSITION_HOOK {
+            // Before the normal map is read, fresnel sees the mesh's normal.
+            call.insert_str(0, "material_shading_normal = safe_unit(normal); ");
+        }
+        if fresnel && hook == NORMAL_HOOK {
+            // Already computed, with the normal function, before any other
+            // function ran: the same normal for every function.
+            call = "n = material_shading_normal;".into();
+        }
         assert!(shader.contains(hook), "the surface shader has every hook");
         shader = shader.replacen(hook, &call, 1);
     }
+    if fresnel {
+        let mut normal = String::from(
+            "    material_shading_normal = rot_mapped_normal(v, normal, uv_dx, uv_dy);\n",
+        );
+        if let Some(result) = &calls[NORMAL_CONTRACT] {
+            // Inside `normal`, fresnel reads the normal before it.
+            let result = result.replacen("(n,", "(material_shading_normal,", 1);
+            normal.push_str(&format!(
+                "    let authored_shading = {result};\n    if dot(authored_shading, authored_shading) > 1e-12 {{ material_shading_normal = safe_unit(authored_shading); }}\n"
+            ));
+        }
+        insert_after(&mut shader, SHADING_ANCHOR, &normal);
+    }
+    if let Some(result) = &calls[ALPHA_CONTRACT] {
+        // Mask tests the alpha function's result against Alpha Cutoff,
+        // given the same coverage the Blend call gets.
+        let result = result.replacen("(out_alpha,", "(alpha,", 1);
+        assert!(shader.contains(MASK_ANCHOR), "the surface shader masks");
+        shader = shader.replacen(
+            MASK_ANCHOR,
+            &format!(
+                "    var masked_alpha = alpha;\n    if v.pbr_maps.w >= 0.0 {{\n        masked_alpha = clamp({result}, 0.0, 1.0);\n    }}\n    if v.pbr_maps.w >= 0.0 && masked_alpha < v.pbr_maps.w {{\n"
+            ),
+            1,
+        );
+    }
     shader.push('\n');
     shader.push_str(&checked.functions);
+    if views {
+        shader.push_str(VIEW_FUNCTIONS);
+    }
+    if let Some(mapped_normal) = mapped_normal {
+        shader.push_str(FRESNEL_FUNCTIONS);
+        shader.push_str(&mapped_normal);
+    }
     Ok(shader)
 }
+
+/// Each contract's call with its arguments, or `None` where the source does
+/// not declare it; `time` is the expression for the seconds of Play.
+fn contract_calls(checked: &Checked, time: &str) -> Vec<Option<String>> {
+    let parameters = parameters_of(checked);
+    HOOKS
+        .iter()
+        .enumerate()
+        .map(|(index, &(_, value, _))| {
+            checked.forms[index].map(|form| {
+                let time = if form == 1 {
+                    format!(", {time}")
+                } else {
+                    String::new()
+                };
+                let lanes: String = checked.slots[index]
+                    .iter()
+                    .map(|&slot| {
+                        format!(
+                            ", material_parameters[{slot}]{}",
+                            parameters[slot].kind.swizzle()
+                        )
+                    })
+                    .collect();
+                format!(
+                    "{}({value}, v.uv, v.world_position{time}{lanes})",
+                    CONTRACTS[index].emitted
+                )
+            })
+        })
+        .collect()
+}
+
+fn insert_after(shader: &mut String, anchor: &str, text: &str) {
+    let at = shader
+        .find(anchor)
+        .expect("the surface shader has the anchor")
+        + anchor.len();
+    shader.insert_str(at, text);
+}
+
+/// The indexes of the `normal` and `alpha` contracts.
+const NORMAL_CONTRACT: usize = 4;
+const ALPHA_CONTRACT: usize = 5;
+/// Lines of the surface shader that view builtins and Mask alpha extend.
+/// Each is code, not a hook, so a material that uses neither composes to
+/// the same text as before they existed.
+const SHADING_ANCHOR: &str = "    material_normal_map = v.pbr_maps.y;\n";
+const MASK_ANCHOR: &str = "    if v.pbr_maps.w >= 0.0 && alpha < v.pbr_maps.w {\n";
+const MAPPED_NORMAL_START: &str = "    var n = safe_unit(normal);\n";
+
+/// `view_direction`, as the shader's own `view` is computed: `eye_mode.w`
+/// is 1 with the eye position in xyz, or 0 with the orthographic
+/// direction to the camera.
+const VIEW_FUNCTIONS: &str = "
+fn rot_view_direction(world: vec3<f32>) -> vec3<f32> {
+    return safe_unit(camera.eye_mode.xyz - world * camera.eye_mode.w);
+}
+";
+
+/// `fresnel` reads the shading normal the shader sets before any material
+/// function runs.
+const FRESNEL_FUNCTIONS: &str = "
+var<private> material_shading_normal: vec3<f32>;
+fn rot_fresnel(world: vec3<f32>, power: f32) -> f32 {
+    let facing = clamp(dot(material_shading_normal, rot_view_direction(world)), 0.0, 1.0);
+    return pow(1.0 - facing, select(0.001, power, power > 0.001));
+}
+";
+
+/// The shadow pass of a Mask material whose shader declares `alpha`: the
+/// cutoff tests that function, as the surface does. `None` for a source
+/// without one, which casts with the built-in cutout, or that fails.
+pub(crate) fn shadow_mask_shader(source: &str) -> Option<String> {
+    let checked = checked(source).ok()?;
+    let call = contract_calls(&checked, "shadow_time")[ALPHA_CONTRACT]
+        .take()?
+        .replace("(out_alpha,", "(alpha,");
+    let template = include_str!("shadow_material_mask.wgsl");
+    assert!(template.contains(SHADOW_ALPHA_HOOK));
+    let mut shader = template.replacen(
+        SHADOW_ALPHA_HOOK,
+        &format!(
+            "if v.alpha_params.y >= 0.0 && clamp({call}, 0.0, 1.0) < v.alpha_params.y {{\n        discard;\n    }}"
+        ),
+        1,
+    );
+    shader.push('\n');
+    shader.push_str(&checked.functions);
+    Some(shader)
+}
+
+const SHADOW_ALPHA_HOOK: &str = "// Material shadow alpha hook";
 
 /// Sources whose declared parameters were looked up for a draw, so a frame
 /// checks each source once. A failed source declares none.
@@ -696,6 +884,10 @@ impl SurfaceBanks {
 }
 
 #[cfg(test)]
+#[path = "material_view_tests.rs"]
+mod view_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -743,7 +935,7 @@ mod tests {
             .values()
             .filter_map(|material| material.surface_shader.as_deref())
             .collect();
-        assert_eq!(sources.len(), 4, "four crates are shaded, one is plain");
+        assert_eq!(sources.len(), 5, "four crates and the ball are shaded");
         for source in &sources {
             validate_surface_shader(source).unwrap();
         }
@@ -756,6 +948,27 @@ mod tests {
             ))
         );
         assert!(dissolve.shader_textures[0].linear);
+        // It burns through by time: Mask cuts where its alpha is 0, and the
+        // shadow pass calls the same function.
+        assert_eq!(dissolve.alpha_mode, rot_scene::AlphaMode::Mask);
+        assert!(dissolve.double_sided);
+        let source = dissolve.surface_shader.as_deref().unwrap();
+        assert!(composed(source)
+            .unwrap()
+            .contains("masked_alpha = clamp(rot_material_alpha(alpha,"));
+        assert!(shadow_mask_shader(source).is_some());
+        // The ball's rim comes from fresnel.
+        let rim = &scene.materials["rim-paint"];
+        assert_eq!(
+            rim.surface_shader.as_deref(),
+            Some(include_str!(
+                "../../../examples/content/material-shader/rim.wgsl"
+            ))
+        );
+        assert_eq!(
+            surface_shader_builtins(rim.surface_shader.as_deref().unwrap()).unwrap(),
+            [FRESNEL]
+        );
         assert_eq!(
             surface_shader_texture_uses(dissolve.surface_shader.as_deref()),
             [true, false]

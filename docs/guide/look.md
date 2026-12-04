@@ -190,6 +190,16 @@ height where it starts and **Edge 1** where it ends, and pass that through
 Divide, One Minus and Clamp work on two Floats or two Colors; their
 inputs read **Float or Color** until one is connected.
 
+For a rim light, add **Fresnel** from **Sources**. It is 0 where the
+surface faces the camera and 1 where it turns edge-on. Its **Power**
+input narrows the rim as it rises; left unconnected it uses the node's
+**Default Power**, 5. Multiply it by a bright **Color** and connect that
+to **Output** **Emission**. For a dissolve, set **Alpha Mode** to
+**Mask**, connect a **Sample Texture** of a noise map's **R** to a
+**Step** whose **Edge** rises with **Time**, and connect that to
+**Opacity**. The **Add Node…** list scrolls when it is taller than the
+window.
+
 To scroll a texture, add **Sample Texture**. In its settings, **Slot**
 chooses the material's **Texture A** or **Texture B**. **Channel**
 chooses **RGB** for a Color, or **R**, **G**, **B** or **A** for one Float.
@@ -206,8 +216,9 @@ cannot sample a texture, because the layers use the same slots.
 connected. **Emission** takes a Color of light added on top of the lit
 surface; **Roughness**, **Metallic** and **Opacity** take Floats. An input
 left on **Material value** keeps what the material's own settings give.
-Opacity applies only when **Alpha Mode** is **Blend**; otherwise its label
-reads **Blend only**. Each input gets only the nodes it uses, so a node
+Opacity fades the surface when **Alpha Mode** is **Blend** and cuts holes
+below **Alpha Cutoff** when it is **Mask**, in the surface and its shadow;
+on an **Opaque** material its label reads **Blend or Mask only**. Each input gets only the nodes it uses, so a node
 can feed several inputs. On the Emission path, **Base Color** reads the
 material's own emission. The Eastbound belt in Belt Crossing connects a
 **Mix** of black and the arrow by its alpha to **Emission**, so its arrows
@@ -290,8 +301,10 @@ stripes, checks, gradients or a grid in world space.
     same slots.
 11. To fade a see-through material, add a function named `alpha`. It takes
     `base: f32`, the material's Opacity times the Base Color texture's
-    alpha, with `uv` and `world`, and returns the coverage, 0 to 1. Only
-    materials whose **Alpha Mode** is **Blend** use it.
+    alpha, with `uv` and `world`, and returns the coverage, 0 to 1. With
+    **Alpha Mode** **Blend** it fades the surface. With **Mask** it cuts
+    holes: where it returns less than **Alpha Cutoff** nothing is drawn,
+    and the hole casts no shadow. **Opaque** ignores it.
 12. To shade by what lies behind the surface, call `scene_depth(world)`.
     It returns the metres from that point to the opaque surface behind it
     along the view ray, and 1,000 where there is none, such as over the
@@ -307,12 +320,32 @@ stripes, checks, gradients or a grid in world space.
     world point into the mesh's own space, and `texture_a_grad(uv, dx, dy)`
     reads `texture_a` with the UV's change per pixel given. Decals are
     built this way.
+14. To shade by the angle you see a surface from, call
+    `view_direction(world)`. It returns the unit vector from that point
+    to the camera. With an orthographic camera every point gets the same
+    one, the view's backward axis. `fresnel(world, power)` returns 0 where
+    the surface faces the camera and rises to 1 where it turns edge-on.
+    It uses the shading normal after the Normal map and your `normal`
+    function. A higher `power` makes the rim thinner; a power of 0 or
+    below counts as 0.001, which lights almost the whole surface. Both
+    work in every function and in the Scene view, Game view, every camera
+    and render textures. In `normal`, `fresnel` uses the normal before
+    that function, and in `position` the mesh's own normal.
+15. For a rim light, add the rim to the emission: `return base + rim *
+    fresnel(world, 3.0);` with a `rim: vec3<f32>` parameter. The
+    [rim sample](../../examples/content/material-shader/rim.wgsl) is ready
+    to paste.
+
+In a shadow the light takes the camera's place: `view_direction` points
+to the light and `fresnel` uses the mesh's normal. A Mask `alpha` that
+uses neither cuts the same holes in the shadow as on screen. One that
+uses them cuts its shadow as the light sees it, so those holes can
+differ from the ones the camera sees.
 
 The rules are those of the screen color shader: one straight-line
 `surface` function of `let` statements and a `return`, at most 8 KiB.
-It may call the texture functions and `scene_depth` and nothing else. It
-cannot change shape, and only Blend materials change transparency, so
-shadows and cutouts stay correct. It shows with the **Surface HDR** display; Legacy SDR draws
+It may call the functions above and nothing else. It cannot change
+shape. It shows with the **Surface HDR** display; Legacy SDR draws
 the plain material. A new function compiles in the background: for a
 moment the material shows without it, then switches.
 
@@ -322,9 +355,15 @@ for a crate whose stripes scroll and glow in Play beside a plain one. Its source
 Behind them, two crates share
 [painted-stripes.wgsl](../../examples/content/material-shader/painted-stripes.wgsl)
 with red and blue stripe colours and different band counts. The crate in
-front burns away by a noise texture with
-[dissolve.wgsl](../../examples/content/material-shader/dissolve.wgsl):
-change its `amount` from 0 to 1.
+front burns through by a noise texture with
+[dissolve.wgsl](../../examples/content/material-shader/dissolve.wgsl).
+Its Alpha Mode is Mask and its `alpha` function returns 0 where the
+noise is below the burn level, so those parts are holes, in the crate
+and in its shadow on the floor. Stopped, `amount` sets how far it has
+burnt; in Play it burns and heals over time. The dark ball on the left
+glows blue at its edges with
+[rim.wgsl](../../examples/content/material-shader/rim.wgsl): raise its
+`sharpness` for a thinner rim.
 
 ## Add water
 

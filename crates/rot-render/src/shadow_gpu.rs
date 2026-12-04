@@ -10,6 +10,7 @@ use crate::shadow_math::{
 };
 use rot_scene::SunShadow;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 
 pub(super) const UNIFORM_BYTES: u64 = 80;
 pub(super) const CSM_UNIFORM_BYTES: u64 = size_of::<CsmShadowUniform>() as u64;
@@ -191,6 +192,8 @@ pub(super) struct Geometry<'a> {
     pub zero_uv: &'a wgpu::Buffer,
     pub default_skin: &'a wgpu::Buffer,
     pub skin_matrices: &'a [Mat4],
+    /// Cutout pipelines of Mask materials whose shader declares `alpha`.
+    pub masks: Option<&'a MaskBanks>,
 }
 
 impl Geometry<'_> {
@@ -309,6 +312,8 @@ pub(super) struct Request<'a> {
     pub local_casters: &'a [LocalShadowCaster],
     pub context: &'a egui::Context,
     pub timestamps: Option<&'a wgpu::QuerySet>,
+    /// The seconds of Play the frame's material shaders see.
+    pub shader_time: f32,
 }
 
 pub(super) struct ShadowGpuShared {
@@ -320,6 +325,7 @@ pub(super) struct ShadowGpuShared {
     neutral_atlas: AtlasMap,
     pipelines: [wgpu::RenderPipeline; 2],
     mask_pipelines: [[wgpu::RenderPipeline; 2]; 2],
+    mask_layout: wgpu::PipelineLayout,
 }
 
 pub(super) struct ShadowGpu {
@@ -352,6 +358,8 @@ pub(super) struct ShadowGpu {
     allocations: u64,
     passes: u64,
     uniform_uploads: u64,
+    /// The seconds of Play written with each depth slot.
+    shader_time: f32,
     #[cfg(test)]
     last_frame: Option<u64>,
     frame: Frame,
@@ -548,56 +556,7 @@ impl ShadowGpu {
         });
         let mask_shader =
             device.create_shader_module(wgpu::include_wgsl!("shadow_depth_mask.wgsl"));
-        let mask_pipelines = [0_u64, size_of::<[f32; 2]>() as u64].map(|uv_stride| {
-            [0_u64, size_of::<SkinVertex>() as u64].map(|skin_stride| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("retained cutout Sun depth pipeline"),
-                    layout: Some(&mask_pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &mask_shader,
-                        entry_point: Some("vs"),
-                        compilation_options: Default::default(),
-                        buffers: &[
-                            Some(wgpu::VertexBufferLayout {
-                                array_stride: size_of::<Vertex>() as u64,
-                                step_mode: wgpu::VertexStepMode::Vertex,
-                                attributes: &[MESH_POSITION_ATTRIBUTE, MESH_COLOR_ATTRIBUTE],
-                            }),
-                            Some(wgpu::VertexBufferLayout {
-                                array_stride: uv_stride,
-                                step_mode: wgpu::VertexStepMode::Vertex,
-                                attributes: &wgpu::vertex_attr_array![2=>Float32x2],
-                            }),
-                            Some(wgpu::VertexBufferLayout {
-                                array_stride: skin_stride,
-                                step_mode: wgpu::VertexStepMode::Vertex,
-                                attributes: &skin_attributes,
-                            }),
-                        ],
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &mask_shader,
-                        entry_point: Some("fs"),
-                        compilation_options: Default::default(),
-                        targets: &[],
-                    }),
-                    primitive: wgpu::PrimitiveState {
-                        cull_mode: None,
-                        ..Default::default()
-                    },
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: DEPTH,
-                        depth_write_enabled: Some(true),
-                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                        stencil: Default::default(),
-                        bias: Default::default(),
-                    }),
-                    multisample: Default::default(),
-                    multiview_mask: None,
-                    cache: None,
-                })
-            })
-        });
+        let mask_pipelines = mask_pipelines(device, &mask_pipeline_layout, &mask_shader, false);
 
         ShadowGpuShared {
             layout,
@@ -608,6 +567,7 @@ impl ShadowGpu {
             neutral_atlas,
             pipelines,
             mask_pipelines,
+            mask_layout: mask_pipeline_layout,
         }
     }
     pub fn new_view(device: &wgpu::Device, queue: &wgpu::Queue, shared: &ShadowGpuShared) -> Self {
@@ -710,6 +670,7 @@ impl ShadowGpu {
             allocations: 0,
             passes: 0,
             uniform_uploads: 1,
+            shader_time: 0.0,
             #[cfg(test)]
             last_frame: None,
             frame: Frame::default(),
@@ -872,9 +833,10 @@ impl ShadowGpu {
     }
 
     fn write_slot(&self, queue: &wgpu::Queue, slot: usize, matrix: Mat4) {
+        // A material's alpha function reads the seconds of Play from w.
         let packet = Packet {
             matrix: matrix.to_cols_array(),
-            parameters: [0.; 4],
+            parameters: [0., 0., 0., self.shader_time],
         };
         queue.write_buffer(
             &self.dynamic_uniform,
@@ -921,9 +883,15 @@ impl ShadowGpu {
     ) {
         let has_skin = mesh.skin.is_some();
         if group.alpha_mode == rot_scene::AlphaMode::Mask {
-            pass.set_pipeline(
-                &self.mask_pipelines[usize::from(mesh.uvs.is_some())][usize::from(has_skin)],
-            );
+            // A shader's alpha function cuts the shadow once it has compiled;
+            // until then, and without one, the texture's alpha does.
+            let pipelines = group
+                .binding
+                .surface
+                .as_deref()
+                .and_then(|source| geometry.masks?.get(source))
+                .unwrap_or(&self.mask_pipelines);
+            pass.set_pipeline(&pipelines[usize::from(mesh.uvs.is_some())][usize::from(has_skin)]);
             pass.set_bind_group(2, geometry.materials.bind(&group.binding), &[]);
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_vertex_buffer(1, mesh.uvs.as_ref().unwrap_or(geometry.zero_uv).slice(..));
@@ -1073,6 +1041,7 @@ impl ShadowGpu {
         reap_slot(&mut self.atlas_retiring);
 
         self.enabled = false;
+        self.shader_time = request.shader_time;
         let mut frame = Frame::default();
         let requested = request.settings.filter(|s| s.enabled);
         frame.requested_size = requested.map_or(0, |s| s.quality.map_size());
@@ -2443,4 +2412,202 @@ mod tests {
             "GPU skinning probe HDR passed: posed={posed_rgb:?}, bind_floor={bind_floor_rgb:?}, posed_shadow={posed_shadow_rgb:?}"
         );
     }
+}
+
+/// The four cutout depth pipelines of one mask shader, by whether the mesh
+/// has UVs and whether it is skinned. `normal` adds the mesh normal, which
+/// a material's shadow pass reads.
+fn mask_pipelines(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    normal: bool,
+) -> [[wgpu::RenderPipeline; 2]; 2] {
+    let skin_attributes = wgpu::vertex_attr_array![4 => Uint16x4, 5 => Float32x4];
+    let with_normal = [
+        MESH_POSITION_ATTRIBUTE,
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x3,
+            offset: std::mem::offset_of!(Vertex, normal) as u64,
+            shader_location: 1,
+        },
+        MESH_COLOR_ATTRIBUTE,
+    ];
+    let without_normal = [MESH_POSITION_ATTRIBUTE, MESH_COLOR_ATTRIBUTE];
+    let mesh_attributes: &[wgpu::VertexAttribute] = if normal {
+        &with_normal
+    } else {
+        &without_normal
+    };
+    [0_u64, size_of::<[f32; 2]>() as u64].map(|uv_stride| {
+        [0_u64, size_of::<SkinVertex>() as u64].map(|skin_stride| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("retained cutout Sun depth pipeline"),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: size_of::<Vertex>() as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: mesh_attributes,
+                        }),
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: uv_stride,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![2=>Float32x2],
+                        }),
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: skin_stride,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &skin_attributes,
+                        }),
+                    ],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
+    })
+}
+
+/// A mask shader's pipelines: compiling on a worker, or settled. `None`
+/// marks a source without an alpha function or one that failed, which
+/// casts with the built-in cutout.
+enum MaskSlot {
+    Pending(Arc<OnceLock<Option<[[wgpu::RenderPipeline; 2]; 2]>>>),
+    Ready(Option<[[wgpu::RenderPipeline; 2]; 2]>),
+}
+
+/// Shadow cutout pipelines for Mask materials whose shader declares
+/// `alpha`, by source, shared by every view. Like the surface banks, a new
+/// source compiles on a worker so no frame waits for it.
+#[derive(Default)]
+pub(super) struct MaskBanks(BTreeMap<String, MaskSlot>);
+
+impl MaskBanks {
+    /// Start compiling `source`'s shadow pipelines if it is new, and
+    /// collect them once they are done. Returns whether it is still pending.
+    pub fn ensure(
+        &mut self,
+        device: &wgpu::Device,
+        shared: &ShadowGpuShared,
+        source: &str,
+        repaint: &egui::Context,
+    ) -> bool {
+        if let Some(slot) = self.0.get_mut(source) {
+            if let MaskSlot::Pending(cell) = slot {
+                if let Some(pipelines) = cell.get() {
+                    *slot = MaskSlot::Ready(pipelines.clone());
+                } else if Arc::strong_count(cell) == 1 {
+                    *slot = MaskSlot::Ready(None);
+                }
+            }
+            return matches!(slot, MaskSlot::Pending(_));
+        }
+        if self.0.len() >= 64 {
+            self.0.clear();
+        }
+        let Some(shader) = crate::material_shader::shadow_mask_shader(source) else {
+            self.0.insert(source.to_owned(), MaskSlot::Ready(None));
+            return false;
+        };
+        let cell = Arc::new(OnceLock::new());
+        let worker = {
+            let cell = Arc::clone(&cell);
+            let (device, layout, repaint) =
+                (device.clone(), shared.mask_layout.clone(), repaint.clone());
+            std::thread::Builder::new()
+                .name("rot-shadow-mask".into())
+                .spawn(move || {
+                    let _ = cell.set(compile_mask(&device, &layout, &shader));
+                    drop(cell);
+                    repaint.request_repaint();
+                })
+        };
+        let slot = match worker {
+            Ok(_) => MaskSlot::Pending(cell),
+            Err(_) => MaskSlot::Ready(
+                crate::material_shader::shadow_mask_shader(source)
+                    .and_then(|shader| compile_mask(device, &shared.mask_layout, &shader)),
+            ),
+        };
+        let pending = matches!(slot, MaskSlot::Pending(_));
+        self.0.insert(source.to_owned(), slot);
+        pending
+    }
+
+    /// The pipelines for `source`, once compiled.
+    pub fn get(&self, source: &str) -> Option<&[[wgpu::RenderPipeline; 2]; 2]> {
+        match self.0.get(source)? {
+            MaskSlot::Ready(pipelines) => pipelines.as_ref(),
+            MaskSlot::Pending(_) => None,
+        }
+    }
+
+    /// Wait for every worker. Returns whether any was still compiling.
+    #[cfg(test)]
+    pub fn finish_pending(&mut self) -> bool {
+        let mut waited = false;
+        for slot in self.0.values_mut() {
+            if let MaskSlot::Pending(cell) = slot {
+                while cell.get().is_none() && Arc::strong_count(cell) > 1 {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                *slot = MaskSlot::Ready(cell.get().cloned().flatten());
+                waited = true;
+            }
+        }
+        waited
+    }
+}
+
+/// Check the composed module with Naga first, so a shader the checks
+/// missed is logged and casts with the built-in cutout instead of raising
+/// a device error.
+fn compile_mask(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &str,
+) -> Option<[[wgpu::RenderPipeline; 2]; 2]> {
+    let module = wgpu::naga::front::wgsl::parse_str(shader)
+        .map_err(|error| error.emit_to_string(shader))
+        .and_then(|module| {
+            wgpu::naga::valid::Validator::new(
+                wgpu::naga::valid::ValidationFlags::all(),
+                wgpu::naga::valid::Capabilities::empty(),
+            )
+            .validate(&module)
+            .map(drop)
+            .map_err(|error| error.emit_to_string(shader))
+        });
+    if let Err(error) = module {
+        log::warn!("material shadow cutout: {error}");
+        return None;
+    }
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("material shadow cutout"),
+        source: wgpu::ShaderSource::Wgsl(shader.into()),
+    });
+    Some(mask_pipelines(device, layout, &module, true))
 }

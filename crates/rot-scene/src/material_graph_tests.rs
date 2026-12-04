@@ -1154,3 +1154,110 @@ fn material_graph_maths_chain_still_reports_the_code_budget_by_name() {
     assert_eq!(error.node, None);
     assert!(error.message.contains("8 KiB of WGSL"), "{error}");
 }
+
+#[test]
+fn material_graph_fresnel_emits_the_builtin_with_its_power() {
+    // Unconnected, the node's Default Power; connected, the wire.
+    let unconnected = maths(one(json!({"type":"fresnel"})), false);
+    assert_eq!(
+        lets(&unconnected, false),
+        [
+            "graph_node_0: f32 = fresnel(world, 5.0);",
+            "graph_node_1: f32 = graph_node_0;"
+        ]
+    );
+    assert_eq!(
+        unconnected.nodes[4].kind,
+        MaterialNodeKind::Fresnel {
+            power: None,
+            default_power: DEFAULT_FRESNEL_POWER
+        }
+    );
+    let wired = maths(
+        one(json!({"type":"fresnel","power":"half","default_power":2.0})),
+        false,
+    );
+    assert_eq!(
+        lets(&wired, false),
+        [
+            "graph_node_0: f32 = 0.5;",
+            "graph_node_1: f32 = fresnel(world, graph_node_0);",
+            "graph_node_2: f32 = graph_node_1;"
+        ]
+    );
+    let set = maths(one(json!({"type":"fresnel","default_power":1.5})), false);
+    assert_eq!(
+        lets(&set, false),
+        [
+            "graph_node_0: f32 = fresnel(world, 1.5);",
+            "graph_node_1: f32 = graph_node_0;"
+        ]
+    );
+    // Its output is a Float and its Power takes a Float only.
+    let colour = maths(one(json!({"type":"fresnel","power":"tint"})), false);
+    let error = colour.emit_wgsl().unwrap_err();
+    assert_eq!(error.port, Some(MaterialPort::Power));
+    assert!(error.message.contains("needs a Float"), "{error}");
+    let as_colour = maths(one(json!({"type":"fresnel"})), true);
+    assert!(as_colour.emit_wgsl().is_err());
+    // Default Power must be a finite number above 0, named by node.
+    for power in [0.0, -1.0, f32::INFINITY, f32::NAN] {
+        let mut graph = maths(one(json!({"type":"fresnel"})), false);
+        graph.nodes[4].kind = MaterialNodeKind::Fresnel {
+            power: None,
+            default_power: power,
+        };
+        let error = graph.emit_wgsl().unwrap_err();
+        assert_eq!(error.node.as_deref(), Some("node"), "{power}");
+        assert!(
+            error
+                .message
+                .contains("Default Power must be a finite number above 0"),
+            "{power}: {error}"
+        );
+    }
+    // A parameter cannot shadow the builtins.
+    for name in ["fresnel", "view_direction"] {
+        let graph = maths(
+            one(json!({"type":"float","value":1.0,"parameter":name})),
+            false,
+        );
+        assert!(graph.emit_wgsl().is_err(), "{name}");
+    }
+}
+
+#[test]
+fn material_graph_fresnel_round_trips_and_opacity_feeds_alpha() {
+    let mut graph = maths(
+        json!([
+            {"id":"node","position":[200,0],"kind":{"type":"fresnel","power":"half"}}
+        ]),
+        false,
+    );
+    let output = graph.nodes.last_mut().unwrap();
+    output
+        .kind
+        .set_input(MaterialPort::Opacity, Some("node".into()));
+    let mut material = OpaqueMaterial {
+        alpha_mode: crate::AlphaMode::Mask,
+        ..Default::default()
+    };
+    material.set_material_graph(graph).unwrap();
+    let source = material.surface_shader.clone().unwrap();
+    assert!(
+        function(&source, "alpha").contains("fresnel(world, graph_node_"),
+        "{source}"
+    );
+    let bytes = MaterialSource::new(material.clone())
+        .unwrap()
+        .write_json()
+        .unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        saved["material"]["material_graph"]["nodes"][4]["kind"],
+        json!({"type":"fresnel","power":"half","default_power":5.0})
+    );
+    let reopened = MaterialSource::read_json(&bytes).unwrap();
+    assert_eq!(reopened.material(), &material);
+    assert_eq!(reopened.write_json().unwrap(), bytes);
+}

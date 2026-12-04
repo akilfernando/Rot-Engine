@@ -1,0 +1,178 @@
+// The shadow and depth pass of a Mask material whose shader declares an
+// `alpha` function: the same cutoff test as shadow_depth_mask.wgsl, on the
+// function's result. material_shader.rs appends the checked functions and
+// replaces the hook with the call. The pass's "camera" is the light: its
+// view_direction points to the light, and fresnel uses the mesh's normal.
+struct SunShadow { view_projection: mat4x4<f32>, parameters: vec4<f32> };
+struct Instance {
+    model0: vec4<f32>,
+    model1: vec4<f32>,
+    model2: vec4<f32>,
+    model3: vec4<f32>,
+    normal0: vec4<f32>,
+    normal1: vec4<f32>,
+    normal2: vec4<f32>,
+    color: vec4<f32>,
+    base_color: vec4<f32>,
+    response: vec4<f32>,
+    emission_color: vec4<f32>,
+    uv_transform: vec4<f32>,
+    pbr_params: vec4<f32>,
+    pbr_maps: vec4<f32>,
+};
+// parameters.w holds the seconds of Play for this pass.
+@group(0) @binding(0) var<uniform> sun_shadow: SunShadow;
+@group(1) @binding(0) var<storage, read> instances: array<Instance>;
+@group(1) @binding(1) var<storage, read> skin_matrices: array<mat4x4<f32>>;
+@group(2) @binding(0) var base_color_texture: texture_2d<f32>;
+@group(2) @binding(1) var base_color_sampler: sampler;
+@group(2) @binding(2) var roughness_texture: texture_2d<f32>;
+@group(2) @binding(3) var metallic_texture: texture_2d<f32>;
+@group(2) @binding(4) var normal_texture: texture_2d<f32>;
+@group(2) @binding(5) var emissive_texture: texture_2d<f32>;
+@group(2) @binding(6) var occlusion_texture: texture_2d<f32>;
+@group(2) @binding(7) var terrain_layer1: texture_2d<f32>;
+@group(2) @binding(8) var terrain_layer2: texture_2d<f32>;
+@group(2) @binding(10) var<uniform> material_parameters: array<vec4<f32>, 5>;
+struct Vertex {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(4) joints: vec4<u32>,
+    @location(5) weights: vec4<f32>,
+    @location(6) vertex_color: vec4<f32>,
+};
+struct Output {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) @interpolate(flat) alpha_params: vec2<f32>,
+    @location(2) vertex_alpha: f32,
+    @location(3) world_position: vec3<f32>,
+    @location(4) normal: vec3<f32>,
+    @location(5) @interpolate(flat) instance: u32,
+    // The light's view-projection, by column, and the seconds of Play.
+    @location(6) @interpolate(flat) light0: vec4<f32>,
+    @location(7) @interpolate(flat) light1: vec4<f32>,
+    @location(8) @interpolate(flat) light2: vec4<f32>,
+    @location(9) @interpolate(flat) light3: vec4<f32>,
+    @location(10) @interpolate(flat) time: f32,
+};
+@vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32) -> Output {
+    let inst = instances[instance_index];
+    let skin_count = bitcast<u32>(inst.normal1.w);
+    var out: Output;
+    var world = vec3<f32>(0.0);
+    var normal = vec3<f32>(0.0);
+    if skin_count > 0u {
+        let base = bitcast<u32>(inst.normal0.w);
+        let limit = skin_count - 1u;
+        let skin_mat = skin_matrices[base + min(v.joints.x, limit)] * v.weights.x
+            + skin_matrices[base + min(v.joints.y, limit)] * v.weights.y
+            + skin_matrices[base + min(v.joints.z, limit)] * v.weights.z
+            + skin_matrices[base + min(v.joints.w, limit)] * v.weights.w;
+        world = (skin_mat * vec4<f32>(v.position, 1.0)).xyz;
+        let c0 = skin_mat[0].xyz;
+        let c1 = skin_mat[1].xyz;
+        let c2 = skin_mat[2].xyz;
+        normal = mat3x3<f32>(cross(c1, c2), cross(c2, c0), cross(c0, c1)) * v.normal;
+    } else {
+        let model = mat4x4<f32>(inst.model0, inst.model1, inst.model2, inst.model3);
+        world = (model * vec4<f32>(v.position, 1.0)).xyz;
+        normal = mat3x3<f32>(inst.normal0.xyz, inst.normal1.xyz, inst.normal2.xyz) * v.normal;
+    }
+    out.position = sun_shadow.view_projection * vec4<f32>(world, 1.0);
+    out.uv = vec2<f32>(v.uv.x, 1.0 - v.uv.y) * inst.uv_transform.xy + inst.uv_transform.zw;
+    out.alpha_params = vec2<f32>(inst.pbr_params.w, inst.pbr_maps.w);
+    out.vertex_alpha = v.vertex_color.a;
+    out.world_position = world;
+    out.normal = normal;
+    out.instance = instance_index;
+    out.light0 = sun_shadow.view_projection[0];
+    out.light1 = sun_shadow.view_projection[1];
+    out.light2 = sun_shadow.view_projection[2];
+    out.light3 = sun_shadow.view_projection[3];
+    out.time = sun_shadow.parameters.w;
+    return out;
+}
+fn safe_unit(value: vec3<f32>) -> vec3<f32> {
+    return value * inverseSqrt(max(dot(value, value), 1e-20));
+}
+var<private> material_uv_dx: vec2<f32>;
+var<private> material_uv_dy: vec2<f32>;
+var<private> material_instance: u32;
+var<private> material_shading_normal: vec3<f32>;
+var<private> light_view_projection: mat4x4<f32>;
+fn rot_base_texture(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(base_color_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+fn rot_roughness_texture(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(roughness_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+fn rot_metallic_texture(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(metallic_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+fn rot_emissive_texture(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(emissive_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+fn rot_occlusion_texture(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(occlusion_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+fn rot_texture_a(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(terrain_layer1, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+fn rot_texture_b(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(terrain_layer2, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+fn rot_texture_a_grad(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(terrain_layer1, base_color_sampler, uv, dx, dy);
+}
+fn rot_normal_texture(uv: vec2<f32>) -> vec3<f32> {
+    let map = instances[material_instance].pbr_maps.y;
+    if map < 0.5 {
+        return vec3<f32>(0.0, 0.0, 1.0);
+    }
+    var n = textureSampleGrad(normal_texture, base_color_sampler, uv, material_uv_dx, material_uv_dy).xyz * 2.0 - vec3<f32>(1.0);
+    if map > 1.5 {
+        n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0));
+    }
+    return n;
+}
+fn rot_object_position(world: vec3<f32>) -> vec3<f32> {
+    let inst = instances[material_instance];
+    let offset = world - inst.model3.xyz;
+    return vec3<f32>(dot(inst.normal0.xyz, offset), dot(inst.normal1.xyz, offset), dot(inst.normal2.xyz, offset));
+}
+// The unit vector from `world` toward the light, along the line of points
+// that fall on the same shadow-map texel: toward a spot or point light's
+// position, or against a sun's direction.
+fn rot_view_direction(world: vec3<f32>) -> vec3<f32> {
+    let rows = transpose(light_view_projection);
+    let h = vec4<f32>(world, 1.0);
+    let ndc = vec3<f32>(dot(rows[0], h), dot(rows[1], h), dot(rows[2], h)) / dot(rows[3], h);
+    let along = cross(rows[0].xyz - ndc.x * rows[3].xyz, rows[1].xyz - ndc.y * rows[3].xyz);
+    // The light is where the depth falls.
+    let deeper = dot(rows[2].xyz - ndc.z * rows[3].xyz, along) > 0.0;
+    return safe_unit(select(along, -along, deeper));
+}
+fn rot_fresnel(world: vec3<f32>, power: f32) -> f32 {
+    let facing = clamp(dot(material_shading_normal, rot_view_direction(world)), 0.0, 1.0);
+    return pow(1.0 - facing, select(0.001, power, power > 0.001));
+}
+// No scene is drawn yet in a shadow pass.
+fn rot_scene_depth(world: vec3<f32>) -> f32 {
+    return 1000.0;
+}
+fn rot_scene_position(world: vec3<f32>, offset: vec2<f32>) -> vec3<f32> {
+    return world - rot_view_direction(world) * 1000.0;
+}
+@fragment fn fs(v: Output, @builtin(front_facing) front: bool) {
+    material_uv_dx = dpdx(v.uv);
+    material_uv_dy = dpdy(v.uv);
+    material_instance = v.instance;
+    // Either face may cast; each is read as facing the side it is seen from.
+    material_shading_normal = safe_unit(select(-v.normal, v.normal, front));
+    light_view_projection = mat4x4<f32>(v.light0, v.light1, v.light2, v.light3);
+    let shadow_time = v.time;
+    let alpha = clamp(textureSample(base_color_texture, base_color_sampler, v.uv).a * v.alpha_params.x * v.vertex_alpha, 0.0, 1.0);
+    // Material shadow alpha hook
+}

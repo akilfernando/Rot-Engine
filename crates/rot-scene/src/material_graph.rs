@@ -11,6 +11,12 @@ use std::sync::Arc;
 
 pub const MAX_MATERIAL_GRAPH_NODES: usize = 128;
 pub const MAX_MATERIAL_GRAPH_PARAMETERS: usize = 4;
+/// The Power a Fresnel node uses while its Power input is unconnected.
+pub const DEFAULT_FRESNEL_POWER: f32 = 5.0;
+
+fn default_fresnel_power() -> f32 {
+    DEFAULT_FRESNEL_POWER
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,6 +88,14 @@ pub enum MaterialNodeKind {
     WorldZ,
     #[serde(deserialize_with = "crate::surface::deserialize_empty_variant")]
     Time,
+    /// 0 where the surface faces the camera, rising to 1 edge-on, raised to
+    /// the Power input, or to `default_power` while it is unconnected.
+    Fresnel {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        power: Option<String>,
+        #[serde(default = "default_fresnel_power")]
+        default_power: f32,
+    },
     Float {
         value: f32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -267,6 +281,7 @@ pub enum MaterialPort {
     Roughness,
     Metallic,
     Opacity,
+    Power,
 }
 
 impl MaterialPort {
@@ -284,6 +299,7 @@ impl MaterialPort {
             Self::Roughness => "Roughness",
             Self::Metallic => "Metallic",
             Self::Opacity => "Opacity",
+            Self::Power => "Power",
         }
     }
 }
@@ -350,6 +366,7 @@ macro_rules! input_slot {
             (Self::Output { opacity, .. }, MaterialPort::Opacity) => opacity,
             (Self::SampleTexture { u, .. }, MaterialPort::U) => u,
             (Self::SampleTexture { v, .. }, MaterialPort::V) => v,
+            (Self::Fresnel { power, .. }, MaterialPort::Power) => power,
             _ => return $missing,
         }
     };
@@ -358,7 +375,7 @@ macro_rules! input_slot {
 impl MaterialNodeKind {
     pub fn ports(&self) -> &'static [(MaterialPort, MaterialValueType)] {
         use MaterialPort::{
-            Color, Edge, Emission, Metallic, Opacity, Roughness, Value, Weight, A, B, U, V,
+            Color, Edge, Emission, Metallic, Opacity, Power, Roughness, Value, Weight, A, B, U, V,
         };
         use MaterialValueType::{Color as Rgb, Float};
         match self {
@@ -382,6 +399,7 @@ impl MaterialNodeKind {
                 (Opacity, Float),
             ],
             Self::SampleTexture { .. } => &[(U, Float), (V, Float)],
+            Self::Fresnel { .. } => &[(Power, Float)],
             Self::UvU
             | Self::UvV
             | Self::WorldX
@@ -443,20 +461,22 @@ impl MaterialNodeKind {
     }
 
     /// Whether an unconnected `port` has a default instead of being an error:
-    /// the mesh UV for Sample Texture, the material's own value for Output.
+    /// the mesh UV for Sample Texture, the material's own value for Output,
+    /// the node's Default Power for Fresnel.
     pub fn input_is_optional(&self, port: MaterialPort) -> bool {
         matches!(
             (self, port),
             (
                 Self::SampleTexture { .. },
                 MaterialPort::U | MaterialPort::V
-            ) | (
-                Self::Output { .. },
-                MaterialPort::Emission
-                    | MaterialPort::Roughness
-                    | MaterialPort::Metallic
-                    | MaterialPort::Opacity
-            )
+            ) | (Self::Fresnel { .. }, MaterialPort::Power)
+                | (
+                    Self::Output { .. },
+                    MaterialPort::Emission
+                        | MaterialPort::Roughness
+                        | MaterialPort::Metallic
+                        | MaterialPort::Opacity
+                )
         )
     }
 }
@@ -606,6 +626,11 @@ impl MaterialGraph {
                     if !(exponent.is_finite() && *exponent > 0.0) =>
                 {
                     return Err(error("Exponent must be a finite number above 0."));
+                }
+                MaterialNodeKind::Fresnel { default_power, .. }
+                    if !(default_power.is_finite() && *default_power > 0.0) =>
+                {
+                    return Err(error("Default Power must be a finite number above 0."));
                 }
                 MaterialNodeKind::Clamp { min, max, .. }
                     if !(min.is_finite() && max.is_finite()) =>
@@ -924,8 +949,17 @@ impl MaterialGraph {
             .unwrap();
         }
         write!(source, "    let graph_node_{number}: {} = ", kind.wgsl()).unwrap();
-        use MaterialPort::{Edge, Value, Weight, A, B, U, V};
+        use MaterialPort::{Edge, Power, Value, Weight, A, B, U, V};
         match &node.kind {
+            // The engine's fresnel(world, power); a power at or below 0
+            // from a wire counts as 0.001 there.
+            MaterialNodeKind::Fresnel { default_power, .. } => {
+                let power = node.kind.input(Power).map_or_else(
+                    || format!("{default_power:?}"),
+                    |source| format!("graph_node_{}", ordinal[by_id[source]]),
+                );
+                write!(source, "fresnel(world, {power})").unwrap();
+            }
             MaterialNodeKind::UvU => source.push_str("uv.x"),
             MaterialNodeKind::UvV => source.push_str("uv.y"),
             MaterialNodeKind::WorldX => source.push_str("world.x"),
@@ -1200,6 +1234,8 @@ fn valid_parameter(name: &str) -> bool {
                 | "occlusion_texture"
                 | "texture_a"
                 | "texture_b"
+                | "view_direction"
+                | "fresnel"
                 | "f32"
                 | "vec2"
                 | "vec3"
