@@ -154,6 +154,39 @@ pub(crate) struct ProjectBuild {
     pub(crate) archive: bool,
     pub(crate) development: bool,
     pub(crate) scenes: usize,
+    /// The project's scene files this build does not include.
+    pub(crate) left_out: Vec<String>,
+}
+
+/// Scene files named in a left-out warning before "and N more".
+const LEFT_OUT_NAMED: usize = 5;
+
+/// The warning for scene files a build leaves out, if any.
+pub(crate) fn left_out_warning(scenes: &[String]) -> Option<String> {
+    if scenes.is_empty() {
+        return None;
+    }
+    let mut names = scenes[..scenes.len().min(LEFT_OUT_NAMED)].join(", ");
+    if scenes.len() > LEFT_OUT_NAMED {
+        let more = Text::BuildScenesLeftOutMore
+            .plain()
+            .replace("{count}", &(scenes.len() - LEFT_OUT_NAMED).to_string());
+        names.push_str(&more);
+    }
+    Some(format!(
+        "{} {}",
+        Text::BuildScenesLeftOut.plain().replace("{scenes}", &names),
+        Text::BuildScenesLeftOutHint.plain()
+    ))
+}
+
+impl BuildStartup {
+    /// The project's scene files this build leaves out. `open` is the scene
+    /// built when the project names no Startup Scene.
+    pub(super) fn scenes_left_out(&self, open: Option<&str>) -> Vec<String> {
+        let built = if self.saved.is_none() { open } else { None };
+        self.observed.scenes_left_out(built)
+    }
 }
 
 /// Why a command-line build stopped, with the process exit code for it.
@@ -262,6 +295,7 @@ pub(crate) fn build_project_with(
         progress(&format!("warning: {issue}"));
     }
     let mut request = startup.capture_request(session, Some(&assets))?;
+    let left_out = startup.scenes_left_out(Some("scene.json"));
     request.development = development;
     let scenes = match &request.catalog {
         Some((catalog, _)) => catalog.scenes.len(),
@@ -300,6 +334,7 @@ pub(crate) fn build_project_with(
         archive: format.is_archive(),
         development,
         scenes,
+        left_out,
     })
 }
 
