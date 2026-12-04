@@ -6,6 +6,7 @@
 
 - [The Rot style is visual only](2026-12-04-rot-style-is-visual-only.md): the user removed themed wording; copy is the same in every style.
 - [Plan document owners](2026-12-04-plan-document-owners.md): the parity plan holds Unity and Unreal parity only; who owns which plan document.
+- [2026-12-05 — Ask the creator to open a saved scene](2026-12-05-ai-scene-open-request.md).
 - [Agent in the editor](2026-12-04-in-editor-agent.md) records the Linux docked provider pilot and its approval lifetime.
 - [Independent local AI sessions](2026-11-30-independent-ai-sessions.md) records the reviewed P5A-22 design.
 - [Windows local AI transport](2026-11-30-windows-local-ai-transport.md) extends the local approval flow to Windows.
