@@ -79,7 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AI-SCENE-CREATE](briefs/P5B-AI-SCENE-CREATE.md) | Review and create a named scene proposed by an approved app | open |
+| [P5B-AI-SCENE-CREATE](briefs/P5B-AI-SCENE-CREATE.md) | Review and create a named scene proposed by an approved app | in progress — Sol, 2026-12-05 |
 
 ### Authoring guidance rollout
 
