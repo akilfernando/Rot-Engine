@@ -875,6 +875,8 @@ editor_text! {
     AssetNewFolder => "New Folder",
     AssetCreateFolder => "Create Folder",
     AssetNewLuaScript => "Lua Script…",
+    AssetNewWalkController => "Walk Controller…",
+    AssetCreateWalkController => "Create Walk Controller",
     AssetCreateLuaScript => "Create Lua Script",
     AssetNewVisualScript => "Visual Script…",
     AssetCreateVisualScript => "Create Visual Script",

@@ -896,6 +896,202 @@ mod tests {
         assert_eq!(input.frame.0["move"], ActionValue::Axis1d { value: 0.0 });
     }
 
+    #[test]
+    fn walk_starter_moves_for_a_held_game_key_and_stops_on_release() {
+        use rot_scene::component_scene::{
+            Component, ComponentInstance, ComponentScene, ComponentSession, ScriptSourceKind,
+        };
+        use rot_scene::{BehaviorBinding, BindingTarget, Collider, Object};
+
+        let temp_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        std::fs::create_dir_all(&temp_root).unwrap();
+        let project = tempfile::tempdir_in(temp_root).unwrap();
+        let source = "Assets/Walk Controller.lua";
+        std::fs::create_dir(project.path().join("Assets")).unwrap();
+        std::fs::write(
+            project.path().join(source),
+            include_str!("../../assets/walk_controller.lua"),
+        )
+        .unwrap();
+        let mut assets = rot_assets::AssetStore::open(project.path()).unwrap();
+        assets.import("walk-controller", source).unwrap();
+
+        let mut ground = Object::cube("ground", None);
+        ground.transform.translation = [0.0, -0.05, 0.0];
+        ground.transform.scale = [20.0, 0.1, 20.0];
+        ground.collider = Some(Collider {
+            enabled: true,
+            ..Collider::default()
+        });
+        let mut player = Object::cube("player", None);
+        player.transform.translation = [0.0, 0.55, 0.0];
+        player.transform.scale = [0.4, 1.0, 0.4];
+        let mut legacy = rot_scene::Scene::empty("walk-controls");
+        legacy.objects = vec![ground, player];
+        let mut scene = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+        for (id, negative, positive) in [
+            ("move_x", InputKey::A, InputKey::D),
+            ("move_z", InputKey::W, InputKey::S),
+        ] {
+            scene.actions.insert(
+                id.into(),
+                ActionDefinition {
+                    label: None,
+                    kind: ActionKind::Axis1d {
+                        negative: vec![negative],
+                        positive: vec![positive],
+                        mouse: None,
+                        gamepad: None,
+                        sensitivity: 1.0,
+                    },
+                },
+            );
+        }
+        let player_index = scene.objects.iter().position(|o| o.id == "player").unwrap();
+        scene.objects[player_index].components.extend([
+            ComponentInstance {
+                id: "player-controller".into(),
+                enabled: true,
+                kind: Component::CharacterController {
+                    radius: 0.30,
+                    height: 1.0,
+                    offset: [0.; 3],
+                    slope_limit_degrees: 45.0,
+                    step_height: 0.25,
+                    skin_width: 0.02,
+                    snap_to_ground: 0.2,
+                },
+            },
+            ComponentInstance {
+                id: "player-walk".into(),
+                enabled: true,
+                kind: Component::Script {
+                    source_kind: Some(ScriptSourceKind::Asset),
+                    movement: Default::default(),
+                    binding: BehaviorBinding {
+                        target: BindingTarget::Object("player".into()),
+                        source_id: "walk-controller".into(),
+                        enabled: true,
+                        properties: Default::default(),
+                        state_defaults: Default::default(),
+                        commands: Default::default(),
+                    },
+                },
+            },
+        ]);
+        let scene = ComponentSession::new(scene).unwrap();
+
+        let ctx = egui::Context::default();
+        let mut runtime = RuntimeUi::default();
+        let key = runtime
+            .reset_source(
+                &ctx,
+                RuntimeSource::Components(&scene, None),
+                1,
+                Some(&assets),
+            )
+            .unwrap();
+        let wait = |runtime: &mut RuntimeUi, ready: fn(&RuntimeUi) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !ready(runtime) {
+                assert!(Instant::now() < deadline, "{}", runtime.status);
+                runtime.poll(&ctx);
+                std::thread::yield_now();
+            }
+        };
+        wait(&mut runtime, |r| r.ready);
+        let gate = |r: &RuntimeUi| r.worker.as_ref().unwrap().gate_input_tick_for_test();
+        let (first, release_first) = gate(&runtime);
+        runtime.queue_control(Operation::Play).unwrap();
+        wait(&mut runtime, |r| r.playing);
+        first.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        let draw = |runtime: &mut RuntimeUi, events| {
+            let mut raw = egui::RawInput {
+                focused: true,
+                events,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(640., 480.),
+                )),
+                ..Default::default()
+            };
+            runtime.input_raw_focus(&ctx, &mut raw);
+            let mut center = egui::Pos2::ZERO;
+            ctx.run_ui(raw, |ui| {
+                runtime.input_begin(&ctx, false);
+                let (_, surface) =
+                    ui.allocate_exact_size(egui::vec2(400., 300.), egui::Sense::click_and_drag());
+                center = surface.rect.center();
+                runtime.input_control_click(&ctx, false, true, surface.clicked());
+                runtime.input_finish(&ctx, &surface, false, true, Some(surface.rect));
+            })
+            .textures_delta
+            .clear();
+            center
+        };
+        let mut center = egui::Pos2::ZERO;
+        for _ in 0..3 {
+            center = draw(&mut runtime, vec![]);
+        }
+        let pointer = |pressed| egui::Event::PointerButton {
+            pos: center,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        draw(
+            &mut runtime,
+            vec![
+                egui::Event::PointerMoved(center),
+                pointer(true),
+                pointer(false),
+            ],
+        );
+        assert!(runtime.input_owned(), "{}", runtime.status);
+        let walk_key = |pressed| egui::Event::Key {
+            key: egui::Key::W,
+            physical_key: Some(egui::Key::W),
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        draw(&mut runtime, vec![walk_key(true)]);
+        assert!(runtime.input_owned(), "{}", runtime.status);
+        let step = (3.0 * rot_behavior::Limits::default().fixed_dt) as f32;
+        let inspect = |runtime: &RuntimeUi, tick: u64, z: f32, axis: f64| {
+            let frame = runtime.worker.as_ref().unwrap().last_good_frame().unwrap();
+            assert_eq!(frame.key, key);
+            assert_eq!(frame.tick, tick);
+            let input = frame.input.as_ref().unwrap();
+            assert_eq!(input.receipt.origin, InputOrigin::Native);
+            assert_eq!(input.frame.0["move_z"], ActionValue::Axis1d { value: axis });
+            let [x, _, actual_z] =
+                frame.component_transforms.as_ref().unwrap()[player_index].translation;
+            assert!(
+                x.abs() < 0.001 && (actual_z - z).abs() < 0.001,
+                "{x}, {actual_z} vs {z}"
+            );
+        };
+
+        let (second, release_second) = gate(&runtime);
+        release_first.send(()).unwrap();
+        second.recv_timeout(Duration::from_secs(5)).unwrap();
+        inspect(&runtime, 1, -step, -1.);
+        let (third, release_third) = gate(&runtime);
+        release_second.send(()).unwrap();
+        third.recv_timeout(Duration::from_secs(5)).unwrap();
+        // One key event stays held across fixed ticks until the real input path releases it.
+        inspect(&runtime, 2, -2. * step, -1.);
+        draw(&mut runtime, vec![walk_key(false)]);
+        assert!(runtime.input_owned(), "{}", runtime.status);
+        let (fourth, release_fourth) = gate(&runtime);
+        release_third.send(()).unwrap();
+        fourth.recv_timeout(Duration::from_secs(5)).unwrap();
+        inspect(&runtime, 3, -2. * step, 0.);
+        release_fourth.send(()).unwrap();
+    }
+
     // This is the distinct editor boundary: its worker runs independently and
     // early outside cancellation must not turn a Release click into a new claim.
     #[test]

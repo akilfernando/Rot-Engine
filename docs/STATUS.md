@@ -24,7 +24,9 @@ Bake local HDR reflections from scene geometry. Edit prefabs in isolation and up
 Multi-edit Point and Spot Lights. Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
-Layer a gesture over locomotion. Export for Windows and Linux.
+Layer a gesture over locomotion. Create an editable [Walk Controller](guide/walk-controller.md)
+in the Linux editor or through MCP, then bind inputs and tune speed and framing.
+Export for Windows and Linux.
 Scene identifies the active AI app. Undo History attributes edits.
 `rot_tools` has [Lua](LUA-API.md) and component docs. Help → Documentation
 opens the [guide](guide/README.md). Compare two skies and sun settings at fixed exposure in the

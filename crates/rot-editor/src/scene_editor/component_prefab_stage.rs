@@ -136,7 +136,7 @@ impl ComponentWorkspace {
             return false;
         }
         #[cfg(target_os = "linux")]
-        if self.terrain_reply.is_some() || self.ai_visual_script_create.is_some() {
+        if self.terrain_reply.is_some() || self.ai_script_create.is_some() {
             return false;
         }
         self.prefab_stage.is_none()

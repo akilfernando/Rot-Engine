@@ -232,13 +232,13 @@ impl Host {
                     return;
                 }
                 #[cfg(target_os = "linux")]
-                if op == "visual_script_create" {
-                    component.dispatch_visual_script_create(&token, &args, lease);
+                if matches!(op, "lua_script_create" | "visual_script_create") {
+                    component.dispatch_script_create(&token, op, &args, lease);
                     return;
                 }
                 #[cfg(not(target_os = "linux"))]
-                if op == "visual_script_create" {
-                    lease.respond(json!({"ok":false,"error":{"code":"unsupported_platform","message":"Creating a Visual Script needs the Linux editor's asset worker."}}));
+                if matches!(op, "lua_script_create" | "visual_script_create") {
+                    lease.respond(json!({"ok":false,"error":{"code":"unsupported_platform","message":"Creating a script needs the Linux editor's asset worker."}}));
                     return;
                 }
                 #[cfg(target_os = "linux")]

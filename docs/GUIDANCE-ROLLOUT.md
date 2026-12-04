@@ -17,11 +17,11 @@ and sample values give the agent options; the creator decides what fits the game
    IDs on current trunk. If merged, read the landing commit for results,
    limits and the implementation to reuse. If still owned, leave their
    edits with their owners.
-3. **P5B-GUIDANCE-LOOK** is complete. The [Harbor Bell exercise](guide/harbor-bell-lighting.md)
-   compares two art briefs through the editor or MCP. Next, use
-   **P5B-GUIDANCE-WALK** to make a fresh Basic 3D player controllable
-   using an optional project-owned script. Check the asset worker against
-   the latest MCP behavior change before touching it.
+3. Both initial packages are complete. The [Harbor Bell exercise](guide/harbor-bell-lighting.md)
+   compares two art briefs through the editor or MCP. The
+   [Walk Controller exercise](guide/walk-controller.md) builds an editable
+   route from fresh Basic 3D. Review both trials and the camera result before
+   briefing a shared searchable index.
 
 The creator also endorsed an [in-editor agent panel](DIRECTION.md#work-with-an-agent-inside-the-editor).
 Its proposed camera playtest can reuse Cart Course and its shared-edit checks.
