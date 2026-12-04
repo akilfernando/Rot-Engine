@@ -809,6 +809,11 @@ impl PrefabSource {
                             *id = scene_id(id)?;
                         }
                     }
+                    Component::TwoBoneIk(ik) => {
+                        for id in ik.target.iter_mut().chain(ik.pole.iter_mut()) {
+                            *id = scene_id(id)?;
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -1109,6 +1114,14 @@ impl PrefabSource {
                 {
                     return Err(SceneError::Invalid(format!(
                         "Camera {} follows an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::TwoBoneIk(ik)
+                    if ik.target.iter().chain(&ik.pole).any(|id| !ids.contains(id.as_str())) =>
+                {
+                    return Err(invalid(format!(
+                        "Two Bone IK {} reaches for an object outside the prefab.",
                         component.id
                     )));
                 }

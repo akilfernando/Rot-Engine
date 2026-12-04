@@ -1399,6 +1399,11 @@ impl ComponentSession {
                             connected_body: Some(id),
                             ..
                         } => remap(id),
+                        Component::TwoBoneIk(ik) => ik
+                            .target
+                            .iter_mut()
+                            .chain(ik.pole.iter_mut())
+                            .for_each(remap),
                         _ => {}
                     }
                 }

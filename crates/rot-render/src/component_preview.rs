@@ -863,6 +863,7 @@ pub fn project_editor_with_world(
                 | Component::Joint { .. }
                 | Component::CharacterController { .. }
                 | Component::Animator { .. }
+                | Component::TwoBoneIk(_)
                 | Component::Skin { .. }
                 | Component::AudioSource(_)
                 | Component::AudioListener
