@@ -3,6 +3,7 @@
 pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("rot_tools", "List commands and topics, describe either, or call an additional command."),
     ("project_list", "List the open Rot Engine editors with their project folder and scene."),
+    ("project_scene_list", "List the current project's saved scenes with open, startup and start destination markers. Continue with next_offset and listing. Start with empty arguments after listing_changed."),
     ("project_connect", "Connect by project name, folder, scene or project_list ID. Opens it if needed."),
     ("project_disconnect", "Disconnect from the current editor. Use project_connect to reconnect."),
     ("visual_script_source_inspect", "Read original Visual Script JSON by asset ID. Follow next_offset with expected_source_digest to read the remaining UTF-8 bytes."),

@@ -44,6 +44,12 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   and reference topics. Use `describe` with `topic:components` for component
   fields, defaults and ranges, or `topic:lua_api` for the Lua reference.
 - `scene_inspect` lists objects 16 at a time; follow `next_offset`.
+- Call `project_scene_list` through `rot_tools` with empty arguments to
+  list the connected project's saved scenes. Each record includes its
+  project-relative `file` and the `open`, `startup`, and
+  `start_destination` markers. When `next_offset` is non-null, pass it as
+  `offset` and pass `listing` as `expected_listing`. Start again with empty
+  arguments after `listing_changed`.
 - `scene_create`, `scene_transform`, `scene_color`, `scene_delete` and the
   other `scene_*` tools change the scene. They apply to the current scene.
   To make an edit fail if the scene changed since you read it, pass the

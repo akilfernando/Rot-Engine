@@ -28,7 +28,7 @@ pub(super) enum Outcome {
     Choose(ScenePin, String),
 }
 
-struct Job<T> {
+pub(super) struct Job<T> {
     result: Receiver<Result<T, String>>,
     cancelled: Arc<AtomicBool>,
 }
@@ -38,7 +38,7 @@ impl<T> Drop for Job<T> {
     }
 }
 impl<T: Send + 'static> Job<T> {
-    fn start(
+    pub(super) fn start(
         ctx: &egui::Context,
         work: impl FnOnce(&AtomicBool) -> Result<T, String> + Send + 'static,
     ) -> Result<Self, String> {
@@ -59,7 +59,7 @@ impl<T: Send + 'static> Job<T> {
         Ok(Self { result, cancelled })
     }
 
-    fn poll(&self) -> Option<Result<T, String>> {
+    pub(super) fn poll(&self) -> Option<Result<T, String>> {
         match self.result.try_recv() {
             Ok(value) => Some(value),
             Err(TryRecvError::Empty) => None,
@@ -90,7 +90,7 @@ pub(super) struct Picker {
 /// A Project Scenes row: the file name, its markers and any Git letter.
 fn row_text(row: &SceneRow, vcs: Option<FileStatus>) -> String {
     let mut text = row.filename.clone();
-    for part in [row.markers, vcs.map_or("", FileStatus::letter)] {
+    for part in [row.markers(), vcs.map_or("", FileStatus::letter)] {
         if !part.is_empty() {
             text.push_str("  ·  ");
             text.push_str(part);
