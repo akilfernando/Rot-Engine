@@ -156,8 +156,23 @@ pub(crate) struct ProjectDirectory {
 
 pub(super) struct SceneRow {
     pub filename: String,
-    pub markers: &'static str,
+    pub open: bool,
+    pub startup: bool,
+    pub start_destination: bool,
     stamp: Stamp,
+}
+
+impl SceneRow {
+    pub(super) fn markers(&self) -> &'static str {
+        match (self.open, self.startup, self.start_destination) {
+            (true, true, _) => "Open · Startup",
+            (true, _, true) => "Open · Start destination",
+            (true, _, _) => "Open",
+            (_, true, _) => "Startup",
+            (_, _, true) => "Start destination",
+            _ => "",
+        }
+    }
 }
 
 pub(super) struct ScenePin {
@@ -373,17 +388,11 @@ impl ProjectDirectory {
             let Ok(stamp) = observed.child_stamp(&filename) else {
                 continue;
             };
-            let markers = match (active, startup, destination) {
-                (true, true, _) => "Open · Startup",
-                (true, _, true) => "Open · Start destination",
-                (true, _, _) => "Open",
-                (_, true, _) => "Startup",
-                (_, _, true) => "Start destination",
-                _ => "",
-            };
             rows.push(SceneRow {
                 filename,
-                markers,
+                open: active,
+                startup,
+                start_destination: destination,
                 stamp,
             });
         }
@@ -2625,7 +2634,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             rows.iter()
-                .map(|row| (row.filename.as_str(), row.markers))
+                .map(|row| (row.filename.as_str(), row.markers()))
                 .collect::<Vec<_>>(),
             [
                 ("Broken.scene.json", ""),

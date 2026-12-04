@@ -203,6 +203,10 @@ pub(super) mod visual_script_source;
 #[path = "component_lua_review.rs"]
 mod lua_review;
 
+#[cfg(any(unix, windows))]
+#[path = "component_scene_list.rs"]
+mod scene_list;
+
 #[cfg(target_os = "linux")]
 #[path = "component_script_create.rs"]
 mod script_create;
@@ -490,6 +494,8 @@ pub(super) struct ComponentWorkspace {
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
     #[cfg(target_os = "linux")]
     lua_review: lua_review::LuaReview,
+    #[cfg(any(unix, windows))]
+    ai_scene_list: Option<scene_list::PendingSceneList>,
     #[cfg(target_os = "linux")]
     terrain_reply: Option<asset_writes::TerrainReply>,
     /// A script creation waiting for the new file to import.
@@ -898,6 +904,8 @@ impl ComponentWorkspace {
             ai_visual_script_write: None,
             #[cfg(target_os = "linux")]
             lua_review: Default::default(),
+            #[cfg(any(unix, windows))]
+            ai_scene_list: None,
             #[cfg(target_os = "linux")]
             terrain_reply: None,
             #[cfg(target_os = "linux")]

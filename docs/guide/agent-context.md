@@ -6,6 +6,7 @@ entry points for a connected agent working on a component project.
 | What do you need to know? | Where to look |
 | --- | --- |
 | “Which gate do I have selected?” | The first page of `scene_inspect` identifies the active document, selection and object IDs. It also accepts a name or ID search. Use `scene_components_inspect` for the selected object's authored fields. |
+| “What other levels are saved in this project?” | `project_scene_list` under `rot_tools` lists saved files and marks the open scene, startup scene and start destination. Continue with its next offset and listing token. If the listing changes, start again from the first page. |
 | “Where else in this scene does this texture or script appear?” | `asset_inspect` shows the asset catalog and import issues. Its `usage_asset_id` query finds uses of a texture in materials or attachments of a registered Lua script. Follow the returned page offsets for more matches. |
 | “Can we change how this Lua Script works?” | In the Linux editor, use `lua_script_source_inspect` for the attached asset's current text and guards. Use `lua_script_source_propose` to send a change for the creator to review in AI Connection. |
 | “Did the dodge actually move the player?” | `behavior_runtime_inspect` reports the run, committed tick, transforms and operation receipts. `behavior_runtime_state` can read captured fields from an individual script binding. For a script stopped at a breakpoint, `script_debugger_inspect` can show the stack and locals. |

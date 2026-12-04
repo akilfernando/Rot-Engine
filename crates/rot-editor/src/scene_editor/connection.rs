@@ -47,6 +47,7 @@ impl SceneEditor {
         #[cfg(any(unix, windows))]
         if let Some(component) = &mut self.component {
             component.clear_ai_capture();
+            component.clear_ai_scene_list();
             #[cfg(target_os = "linux")]
             component.clear_lua_review();
         }
