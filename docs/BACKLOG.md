@@ -18,6 +18,7 @@ Anyone may add a line that needs ordering or action. The user or planner orders 
 
 - P5A-04 still needs Windows hardware Vulkan, Windows.Gaming.Input controller and stereo device or loopback evidence. Hosted Windows verified native release startup, relocated gameplay and saves, and software Vulkan. [Hosted native release verification](https://github.com/akilfernando/Ruster/actions/runs/46451674906)
 - Next planning pass, per the user's request to cover “the first playable prototype through release, both with and without AI.” Follow one Basic 3D project to a player handoff and a separate Canopy update in both workflows. Use observed obstacles to choose among ready gaps. [Creator trials](DIRECTION.md#what-to-try-with-creators) Claude is running both journeys as an agent dry run (2026-12-04): injected events for the manual route, MCP for the assisted one. It is not a creator trial.
+- The user wants agents to “interface with all aspects of it easily via MCP and iterate rapidly.” Use the [first-draft exercise](DIRECTION.md#from-a-creative-brief-to-a-playable-foundation) to order the remaining connection, Lua, level, profiling and build gaps alongside the breadth queue.
 - Shipping candidate: package saved component Play Checks per scene in native development builds, verify identity from the cooked content and reproduce Rot Yard's gate failure after moving the build. [Verification example](DIRECTION.md#verification-example)
 - Motion Lab: the notice check passes since the gilrs and rapier3d-f64 texts were fetched (2026-12-03), but no binary archive has been built since. In the exported kit (R-EXPORT) 14 tests fail at run time because they read example projects that are not exported; the kit run was by hand, on a warm registry cache.
 - Music Composer follow-up requested by the user: import external MIDI and turn a hummed or played melody into editable notes, with pitch and rhythm correction.
@@ -71,6 +72,7 @@ All former Codex lanes are open to Claude.
 | [P5B-113](briefs/P5B-113.md) | Diffuse light probes: objects take a room's baked ambient light | in progress — Opus helper, 2026-12-04 |
 | [P5B-115](briefs/P5B-115.md) | Vehicles: a drivable car with suspension, steering and brakes | in progress — Opus helper, 2026-12-04 |
 | [P5B-117](briefs/P5B-117.md) | Own FBX reader, step 1: static models from binary FBX | in progress — Opus helper, 2026-12-04 |
+| [P5B-MCP-BEHAVIOR](briefs/P5B-MCP-BEHAVIOR.md) | Create the first input-driven behavior in Basic 3D using only MCP | open |
 
 - **Phase 6 — High end and reach.**
 

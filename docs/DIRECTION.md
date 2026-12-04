@@ -57,6 +57,58 @@ readable files and the authored look as the project grows. Browser creation,
 a marketplace, hosted generation and embedded chat remain proposals to
 revisit when a creator task justifies them. [Rendering direction](RENDERING.md) · [Performance budgets](PARITY-PLAN.md#5-performance-budgets)
 
+### From a creative brief to a playable foundation
+
+On 2026-12-04 the user asked for agents to work throughout Rot through MCP.
+Their target experience starts in ChatGPT. The creator connects it to the
+intended Rot project, describes the game in ordinary language, and gets a
+playable first draft. The external agent interprets the brief and chooses
+how to organize the game. Rot supplies discoverable operations, useful
+defaults and feedback from the running game. Both the creator and agent
+work on the ordinary scenes, assets and code that ship.
+
+Use the user's **third-person, story-driven action game** as a design
+exercise. They specified Norse mythology, Icelandic geography and grounded
+materials with a sense of fantasy. They reserved the plot, scenes and set
+pieces for a later conversation. The following draft and iteration are
+agent proposals for testing the experience.
+
+1. **Translate the brief into a small playable space.** Keep a short,
+   creator-editable note in the project with the agreed direction,
+   assumptions and open story decisions. Inspect the available assets and
+   use the project's art and performance settings. Block out a basalt pass
+   with moss, glacial light and one distant landmark. Identify placeholder
+   art so the creator knows what they are judging in Game. Build a
+   controllable character, a follow camera and one provisional action such
+   as a dodge. Leave authored encounters and narrative beats for the
+   creator. They should be able to pick up the controls at handoff.
+2. **Leave a foundation another person can extend.** Keep movement and the
+   provisional action in small project-owned behaviors, bind named inputs,
+   expose tuning values in the Inspector, and reuse a player prefab between
+   levels. Follow the project's conventions when extending an existing game.
+   Let a future story scene use the player and signal game events without
+   putting plot logic in the movement script. Preserve stable references
+   when reorganizing files or hierarchy. Give the creator a short account
+   of what runs, where to change it and which choices are provisional.
+3. **Make the second request cheap.** Try “shorten the dodge and give me
+   another area with the same player.” The creator first moves the landmark
+   by hand. The agent reads that edit, tunes the exposed parameter, reuses
+   the prefab and runs the changed behavior. The creator can play either
+   area, tune it again without AI and see that their landmark stayed put.
+   Use live reload or a Play restart for ordinary tuning. Let the agent
+   capture the view, inspect a script error, repair it and rerun. Build
+   when the creator needs a standalone playtest or the question concerns
+   packaged content.
+
+Try this from the named chat client with a fresh project and **only the MCP
+connection**. Record which steps require a person, filesystem access or a
+shell. Measure connection to first controllable frame, a warm tuning edit
+to playable feedback, and the wait for a requested build. Compare like
+workloads against the [existing performance budgets](PARITY-PLAN.md#5-performance-budgets).
+Independently start, edit, play and build by hand with AI disconnected.
+The trials establish how much setup and boilerplate Rot actually removes.
+[MCP development priorities](PARITY-PLAN.md#agent-access-through-mcp)
+
 ### What to try with creators
 
 **Follow one original project.** Basic 3D starts with ground, a cube, a sun

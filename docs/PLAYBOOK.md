@@ -136,6 +136,14 @@ Rules that keep the second workflow good:
   that `rot_tools` serves.
 - Project data lives in readable files that an AI coding tool can also edit
   directly; the editor reloads them.
+- For each creator-facing capability, try the job from a client that has
+  only MCP. Can it discover the operation, supply the right project or
+  revision, act, and tell from the result what to do next? That applies
+  to imports, diagnostics, profiling and builds as well as scene edits.
+  Return progress for long jobs and useful locations or IDs on failure.
+  Reuse the ordinary editor path, its Undo semantics and its existing
+  approval scope. Run the manual path with the agent disconnected. Record
+  any step that still requires file access, a terminal or a human handoff.
 - Test the AI route with a real client once per package that adds authoring
   surface. Use a throwaway project with a project-level MCP config. Do not
   edit the user's own AI app configuration without asking.
