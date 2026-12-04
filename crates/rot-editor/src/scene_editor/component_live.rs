@@ -313,6 +313,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
     merged
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     ui: &mut egui::Ui,
     frame: Option<&Frame>,

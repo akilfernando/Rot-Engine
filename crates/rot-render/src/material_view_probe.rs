@@ -64,7 +64,7 @@ fn frame(pitch: f32, objects: &[String], materials: &[(&str, String)]) -> SceneD
         materials.join(",")
     );
     let scene = ComponentScene::read_json(file.as_bytes()).unwrap();
-    ComponentDrawPlan::build_initial_frame(&scene, 1).unwrap()
+    ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap()
 }
 
 fn material(tint: [f32; 3], extra: &str, shader: Option<&str>) -> String {
