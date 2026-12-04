@@ -12,6 +12,7 @@ mod lighting_tools;
 mod localization_tools;
 mod material_tools;
 mod music_tools;
+mod panel;
 mod persistence_tools;
 mod play_check_tools;
 mod player_view_tools;
@@ -2039,6 +2040,7 @@ struct Adapter {
     disconnected: bool,
     /// The AI app's name, presented with its trust token.
     client_name: Option<String>,
+    panel: Option<panel::Session>,
 }
 impl Adapter {
     fn configured() -> Self {
@@ -2051,6 +2053,9 @@ impl Adapter {
         }
     }
     fn call(&mut self, name: &str, arguments: &Value) -> Value {
+        if let Some(panel) = &mut self.panel {
+            return panel.call(name, arguments);
+        }
         if let Some(directory) = self.discovery.clone() {
             return self.call_discovered(&directory, name, arguments);
         }
@@ -2076,9 +2081,9 @@ fn run(
     reader: &mut impl BufRead,
     writer: &mut impl Write,
     client: Option<String>,
+    mut adapter: Adapter,
 ) -> io::Result<()> {
     let mut server = Server::default();
-    let mut adapter = Adapter::configured();
     while let Some(frame) = read_frame(reader, MAX_FRAME)? {
         adapter.client_name = client.clone().or_else(|| server.client_name.clone());
         if let Some(response) = server.handle(&frame, |op, args| adapter.call(op, args)) {
@@ -2096,19 +2101,37 @@ fn run(
     Ok(())
 }
 
-/// `rot-mcp [--client NAME]`. NAME identifies the AI app to the editor;
-/// without it, the MCP client's own name is used.
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let client = match args.as_slice() {
-        [] => None,
-        [flag, name] if flag == "--client" && trust::valid_name(name) => Some(name.clone()),
+    let (client, adapter) = match args.as_slice() {
+        [] if !panel::configured() => (None, Adapter::configured()),
+        [flag, name] if flag == "--client" && trust::valid_name(name) && !panel::configured() => {
+            (Some(name.clone()), Adapter::configured())
+        }
+        [flag, name] if flag == "--panel" => match panel::Session::from_env(name) {
+            Some(panel) => (
+                None,
+                Adapter {
+                    panel: Some(panel),
+                    ..Adapter::default()
+                },
+            ),
+            None => {
+                eprintln!("rot-mcp: missing or invalid Agent turn configuration");
+                std::process::exit(2);
+            }
+        },
         _ => {
-            eprintln!("usage: rot-mcp [--client NAME]");
+            eprintln!("usage: rot-mcp [--client NAME | --panel NAME]");
             std::process::exit(2);
         }
     };
-    if let Err(error) = run(&mut io::stdin().lock(), &mut io::stdout().lock(), client) {
+    if let Err(error) = run(
+        &mut io::stdin().lock(),
+        &mut io::stdout().lock(),
+        client,
+        adapter,
+    ) {
         eprintln!("rot-mcp: {error}");
         std::process::exit(1);
     }

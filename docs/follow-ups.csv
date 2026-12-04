@@ -249,3 +249,5 @@ Game view and Play,left out,"A failed check on a script's state reports its tick
 Build and platforms,flaw,"The build warns 'Not in this build' for scenes that a built scene loads as additive parts, although those parts do ship and load (scenes_left_out ignores scene_ref)",P5B-121,small,open
 Build and platforms,not verified,"No Vulkan validation layer is installed on this machine, so built-game log checks cover only what the driver and wgpu print",P5B-121,small,open
 Build and platforms,not verified,"Headless gamescope crashes at its own shutdown after the game's summary line, so a built game's own exit code was not read",P5B-121,small,open
+AI workflow,left out,Direct provider source edits with reviewable diffs,P5B-AGENT-PANEL,package,open
+AI workflow,not verified,Physical keyboard and pointer walkthrough of a hosted turn,P5B-AGENT-PANEL,user,open

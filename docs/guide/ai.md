@@ -3,7 +3,31 @@
 Open the scene you want to work on in Rot Engine. Editor actions and AI
 edits can be used together in the same scene.
 
-## Connect and approve an app
+## Prompt an agent inside Rot
+
+On Linux, install and sign in to Codex or Claude Code in a terminal. Enable
+**Allow AI Apps to Connect** and start listening under **AI Connection**.
+Open **Window → Agent** and choose a provider. The panel shows the open scene.
+Select an object in Hierarchy and enable **Attach selection** to include it.
+
+Type a request and press Enter or choose **Send**. Shift+Enter adds a line.
+When Rot asks for project access, choose **Allow Once** or **Deny**. Each
+turn uses the selected provider's existing sign-in and talks to the scene
+through Rot MCP. The panel passes a short recent conversation to follow-up
+turns while the scene stays open.
+
+Try the [Cart Course](../../examples/content/chase-camera/README.md). Select
+**Chase Camera** and ask the agent to keep the cart in view through the turn
+while keeping the field of view. Play the course, then use **Edit → Undo**
+and **Redo** to compare. Change **Arm Distance** in the Inspector and ask
+the agent to tune the camera again from the new value.
+
+**Stop**, closing the panel or switching documents ends the turn's access.
+Completed edits stay in the project's ordinary Undo history. Use
+**File → Save** to keep changes. Sign in through each provider’s CLI. The
+provider may include its global instructions in the turn.
+
+## Connect and approve an external app
 
 1. Click the **AI Connection** indicator or choose **Window → AI
    Connection…**. Check **Allow AI Apps to Connect**.

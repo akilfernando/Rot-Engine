@@ -255,6 +255,17 @@ let scripts use another operation, add it to the list only if it changes
 nothing outside the open scene. See
 [the decision](decisions/2026-12-02-editor-scripts.md).
 
+### 4.3b Run a hosted agent turn
+
+On Linux, `scene_editor/agent_panel.rs` owns the docked conversation and
+`agent_panel/process.rs` supervises one provider CLI process group per turn.
+`scene_editor/connection/panel.rs` registers an ephemeral named peer with
+the resident bridge and passes the current locator and frozen binding to
+`rot-mcp --panel`. This mode has no discovery path. The adapter waits for
+the standard editor approval before sending any operation. Closing the
+panel, Stop or changing documents revokes this peer before new dispatch.
+See [the decision](decisions/2026-12-04-in-editor-agent.md).
+
 ### 4.4 Add user-facing text
 
 Every string is a key in `enum Text` in `rot-editor/src/strings.rs` with Plain

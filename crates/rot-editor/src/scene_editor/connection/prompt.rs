@@ -96,8 +96,11 @@ impl Host {
         if !settled {
             ctx.request_repaint_after(SETTLE - since.elapsed());
         }
-        let store = self.editor.ai_trust.current();
-        let new_key = store.known(&name) && !store.allowed(&name, &token);
+        let panel = crate::trust::is_panel_name(&name);
+        let new_key = !panel && {
+            let store = self.editor.ai_trust.current();
+            store.known(&name) && !store.allowed(&name, &token)
+        };
         let app = crate::trust::display_name(&name);
         let mut answer = None;
         egui::Window::new(Text::AiPrompt.plain())
@@ -119,20 +122,25 @@ impl Host {
                             .replace("{project}", &self.editor.document_label()),
                     );
                 }
-                if app != name {
+                if !panel && app != name {
                     ui.weak(Text::AiReportedName.plain().replace("{name}", &name));
                 }
                 ui.add_space(8.0);
                 ui.add_enabled_ui(settled, |ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::editor_theme::primary_button(ui, Text::AiAllowAlways.plain())
-                            .on_hover_text(Text::PromptTrustThisAppFrom.plain())
-                            .clicked()
+                        if !panel
+                            && crate::editor_theme::primary_button(ui, Text::AiAllowAlways.plain())
+                                .on_hover_text(Text::PromptTrustThisAppFrom.plain())
+                                .clicked()
                         {
                             answer = Some(Answer::Always);
                         }
-                        if ui
-                            .button(Text::AllowOnce.plain())
+                        let once = if panel {
+                            crate::editor_theme::primary_button(ui, Text::AllowOnce.plain())
+                        } else {
+                            ui.button(Text::AllowOnce.plain())
+                        };
+                        if once
                             .on_hover_text(Text::TrustItUntilItDisconnects.plain())
                             .clicked()
                         {

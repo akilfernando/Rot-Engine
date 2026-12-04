@@ -445,7 +445,7 @@ impl Client {
             "response deadline; outcome may be unknown, never replay automatically",
         ))
     }
-    fn call_inner(&mut self, operation: &str, arguments: &Value) -> io::Result<Value> {
+    fn bind(&mut self) -> io::Result<bool> {
         if self.failed {
             return Err(io::Error::other(
                 "owner transport retired; explicit reconnection required",
@@ -481,17 +481,36 @@ impl Client {
         if self.capability.is_none() {
             let reply = Self::exchange(stream, json!({"wire":WIRE,"bind":self.owner}))?;
             if reply["state"] == "approval_required" {
-                return Ok(
-                    json!({"ok":false,"error":{"code":"approval_required","message":"Approve this adapter owner in the selected editor before project access."}}),
-                );
+                return Ok(false);
             }
             if reply["binding"] != self.locator.binding() || !reply["capability"].is_string() {
                 return Err(io::Error::other("unapproved handshake"));
             }
             self.capability = reply["capability"].as_str().map(str::to_owned);
         }
+        Ok(true)
+    }
+
+    /// Poll the exact session's approval without sending a project operation.
+    /// A transport failure retires the session, including before approval.
+    pub fn poll_approval(&mut self) -> io::Result<bool> {
+        self.bind().inspect_err(|_| self.retire())
+    }
+
+    fn retire(&mut self) {
+        self.failed = true;
+        self.stream.take();
+        self.capability.take();
+    }
+
+    fn call_inner(&mut self, operation: &str, arguments: &Value) -> io::Result<Value> {
+        if !self.bind()? {
+            return Ok(
+                json!({"ok":false,"error":{"code":"approval_required","message":"Approve this adapter owner in the selected editor before project access."}}),
+            );
+        }
         Self::exchange(
-            stream,
+            self.stream.as_mut().expect("bound owner stream"),
             json!({"wire":WIRE,"binding":self.locator.binding(),"capability":self.capability,"operation":operation,"arguments":arguments}),
         )
     }
@@ -499,9 +518,7 @@ impl Client {
         match self.call_inner(operation, arguments) {
             Ok(value) => value,
             Err(_) => {
-                self.failed = true;
-                self.stream.take();
-                self.capability.take();
+                self.retire();
                 json!({"ok":false,"error":{"code":"bridge_unavailable","message":"Selected owner transport unavailable or retired. Outcome may be unknown; do not replay. New explicit editor consent is required."}})
             }
         }
@@ -529,6 +546,9 @@ impl Client {
         Value::Null
     }
     pub fn open(_path: PathBuf) -> io::Result<Self> {
+        Err(crate::platform::ipc::unsupported())
+    }
+    pub fn poll_approval(&mut self) -> io::Result<bool> {
         Err(crate::platform::ipc::unsupported())
     }
     pub fn call(&mut self, _operation: &str, _arguments: &Value) -> Value {

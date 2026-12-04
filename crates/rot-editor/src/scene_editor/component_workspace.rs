@@ -500,6 +500,8 @@ pub(super) struct ComponentWorkspace {
     workspace: Workspace,
     palette: Option<palette::Palette>,
     editor_scripts: editor_scripts::EditorScripts,
+    #[cfg(target_os = "linux")]
+    pub(in crate::scene_editor) agent_panel: super::agent_panel::AgentPanel,
     project_settings: Option<ProjectPage>,
     startup_settings: Option<Result<super::project_startup::Observation, String>>,
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
@@ -941,6 +943,8 @@ impl ComponentWorkspace {
             profiler: Default::default(),
             frame_debugger: Default::default(),
             undo_history: Default::default(),
+            #[cfg(target_os = "linux")]
+            agent_panel: super::agent_panel::AgentPanel::default(),
             dock: None,
             other_dock: None,
             active_layout: LayoutKind::Default,
@@ -1014,6 +1018,33 @@ impl ComponentWorkspace {
         );
         editor.load_editor_scripts();
         editor
+    }
+
+    #[cfg(target_os = "linux")]
+    fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv) {
+        let scene = self
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(&self.session.scene().id);
+        let objects = &self.session.scene().objects;
+        let selection = self
+            .selected_index
+            .filter(|&index| !self.view_flags.get(index).is_some_and(|flags| flags.hidden))
+            .filter(|&index| {
+                std::iter::successors(Some(index), |&ancestor| self.parents[ancestor])
+                    .all(|ancestor| objects[ancestor].enabled)
+            })
+            .and_then(|index| objects.get(index))
+            .map(|object| super::agent_panel::Selection {
+                id: &object.id,
+                name: &object.name,
+            });
+        let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
+        let can_send = enabled && !env.transform_active && self.prefab_stage.is_none();
+        ui.add_enabled_ui(enabled, |ui| {
+            self.agent_panel.show(ui, scene, selection, can_send);
+        });
     }
 
     pub(super) fn adopt_screen_color_cache(&mut self, previous: &mut Self) {
@@ -3212,6 +3243,11 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::Timeline);
                 return Handled::Done;
             }
+            #[cfg(target_os = "linux")]
+            Action::ToggleAgent => {
+                self.toggle_pane(Pane::Agent);
+                return Handled::Done;
+            }
             Action::ToggleScriptPanels => {
                 self.toggle_pane(Pane::ScriptPanels);
                 return Handled::Done;
@@ -4792,6 +4828,10 @@ impl ComponentWorkspace {
                 },
                 tools_enabled,
                 |action| {
+                    #[cfg(target_os = "linux")]
+                    if action == Action::ToggleAgent {
+                        return true;
+                    }
                     matches!(
                         action,
                         Action::New
