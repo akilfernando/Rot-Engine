@@ -2320,7 +2320,7 @@ pub(super) struct ObjectLookup {
     tags: HashMap<String, Vec<usize>>,
     parents: Vec<Option<usize>>,
     children: Vec<Vec<usize>>,
-    raw_protections: HashMap<usize, &'static str>,
+    raw_protections: Protections,
     protected: HashMap<usize, String>,
     lights: Vec<LightSlot>,
     light_indices: HashMap<String, usize>,
@@ -2449,7 +2449,7 @@ impl ObjectLookup {
         scene: Arc<ComponentScene>,
         hierarchy: &rot_scene::component_scene::ObjectHierarchy,
         ids: Arc<HashMap<String, usize>>,
-        protections: HashMap<usize, &'static str>,
+        protections: Protections,
         slots: Arc<Vec<SlotMeta>>,
     ) -> Self {
         let objects = &scene.objects;
@@ -2708,7 +2708,7 @@ impl ObjectLookup {
         }
     }
 
-    pub(super) fn raw_protections(&self) -> HashMap<usize, &'static str> {
+    pub(super) fn raw_protections(&self) -> Protections {
         self.raw_protections.clone()
     }
 
@@ -2740,6 +2740,9 @@ impl ObjectLookup {
     }
 }
 
+/// Objects whose Transform scripts may not set, with the reason they are told.
+pub(super) type Protections = HashMap<usize, std::borrow::Cow<'static, str>>;
+
 /// Retained host functions and object handles read the active snapshot. The
 /// guard shares its flat transform array without retaining it in the VM.
 pub(super) struct CurrentCallback(Lua);
@@ -2766,6 +2769,8 @@ pub(super) struct CallbackWrites {
     pub(super) particles: Vec<crate::particles::Command>,
     pub(super) sprites: Vec<crate::sprite_animation::Command>,
     pub(super) two_bone_ik_weights: crate::two_bone_ik::Weights,
+    /// Throttle, brake and steer scripts gave Vehicles, by component ID.
+    pub(super) vehicle_inputs: BTreeMap<String, crate::physics::vehicle::VehicleInputWrite>,
     /// Rigid Body types scripts switched, by component ID; applied with one
     /// rebuild at the commit.
     pub(super) body_types: BTreeMap<String, RigidBodyType>,
@@ -3279,6 +3284,7 @@ impl CurrentCallback {
             || !writes.sprites.is_empty()
             || !writes.two_bone_ik_weights.is_empty()
             || !writes.body_types.is_empty()
+            || !writes.vehicle_inputs.is_empty()
             || !writes.animators_enabled.is_empty();
         has_other.then_some(writes)
     }
@@ -3776,6 +3782,7 @@ impl UserData for ObjectHandle {
                     b"Tilemap" => tilemap::component(lua, &snapshot, owner, id),
                     b"Water" => water::component(lua, &snapshot, owner, id),
                     b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
+                    b"Vehicle" => vehicle::component(lua, &snapshot, owner, id),
                     b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" | b"UiToggle"
                     | b"UiInputField" | b"UiLayout" => {
                         game_ui::component(lua, &snapshot, owner, kind.as_bytes().as_ref(), id)
@@ -3800,6 +3807,9 @@ mod water;
 
 #[path = "lua_two_bone_ik.rs"]
 mod two_bone_ik;
+
+#[path = "lua_vehicle.rs"]
+pub(super) mod vehicle;
 
 #[path = "lua_source_audio.rs"]
 mod source_audio;
