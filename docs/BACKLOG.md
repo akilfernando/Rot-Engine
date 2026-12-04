@@ -64,6 +64,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-134](briefs/P5B-134.md) | Input: raw keys, 2D values, control sets and rumble | Play | in progress — Opus helper, 2026-12-05 |
+| [P5B-135](briefs/P5B-135.md) | Rendering at scale: render scale and quality levels a player can choose | Look | in progress — Opus helper, 2026-12-05 |
 
 ### Phase 5B — Production tools
 
