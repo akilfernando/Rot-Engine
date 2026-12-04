@@ -167,6 +167,8 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "visual_script_source_inspect",
     #[cfg(any(target_os = "linux", windows))]
     "visual_script_source_replace",
+    #[cfg(target_os = "linux")]
+    "visual_script_create",
     "asset_import",
     "asset_refresh",
     "scene_mesh",

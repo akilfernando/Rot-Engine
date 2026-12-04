@@ -17,6 +17,7 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
             | "project_player_edit"
             | "project_localization_edit"
             | "visual_script_source_replace"
+            | super::visual_script_tools::CREATE
     ) || super::music_tools::mutates(name)
         || name == super::timeline_tools::SHOT_INSPECT
         || name == super::reflection_tools::BAKE
