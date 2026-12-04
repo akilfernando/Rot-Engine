@@ -37,6 +37,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ui_slider",
     "ui_text",
     "ui_toggle",
+    "vehicle",
     "water",
 ];
 const PARTICLE_SHAPES: &[&str] = &["cone", "sphere", "box"];
@@ -365,6 +366,14 @@ pub fn catalog() -> Value {
         "weight": optional("number", 1.0, "0..1: 0 keeps the animated pose, 1 reaches the target. Lua TwoBoneIk.weight reads and writes it."),
         "match_rotation": optional("boolean", false, "The end bone also takes the target's world rotation.")
     });
+    let vehicle = crate::vehicle::Vehicle::default();
+    let wheel = crate::vehicle::Wheel::default();
+    catalog["vehicle"] = json!({
+        "max_engine_force": optional("number", vehicle.max_engine_force, "0..1e9 newtons at full throttle, shared between the wheels that drive. Needs a Dynamic rigid_body on the same object; its forward is the object's -Z. Lua Vehicle.throttle (-1..1, negative reverses), brake (0..1) and steer (-1..1, positive right) drive it. Top speed comes from the rigid_body's linear_damping."),
+        "max_brake_force": optional("number", vehicle.max_brake_force, "0..1e9 newtons at full brake, shared between all wheels. Braking wins over throttle on a wheel."),
+        "max_steer_degrees": optional("number", vehicle.max_steer_degrees, "0..89 degrees the steering wheels turn at full lock."),
+        "wheels": optional("array", &vehicle.wheels, format!("1..8 wheels {{object, position, radius, rest_length, stiffness, damping, grip, steers, drives}}. object: ID or null, a child of this object shown as the wheel; in Play it rides the suspension, steers and spins, and scripts cannot move it; it and its children hold no rigid_body or blocker collider. position: [x,y,z] top of the suspension in this object's space, default [0,0,0]. radius: 0.001..1000 m, default {}. rest_length: 0..1000 m from position down to the wheel centre at rest, default {}. stiffness: spring N/m, default {}. damping: N*s/m, default {}. grip: 0..1000 share of the load the tyre can push with before sliding, default {}. steers, drives: booleans, default false. The default is four wheels: front pair steers, rear pair drives.", wheel.radius, wheel.rest_length, wheel.stiffness, wheel.damping, wheel.grip).as_str())
+    });
     let water = crate::water::Water::default();
     catalog["water"] = json!({
         "size": optional("number[2]", water.size, "Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A flat, lit, see-through surface over the object's XZ plane; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only."),
@@ -503,6 +512,7 @@ mod tests {
             Component::NetSync(_) => "net_sync",
             Component::Timeline(_) => "timeline",
             Component::TwoBoneIk(_) => "two_bone_ik",
+            Component::Vehicle(_) => "vehicle",
             Component::UiLayout(_) => "ui_layout",
         };
         ComponentInstance {
@@ -608,6 +618,22 @@ mod tests {
                 pole: Some("elbow".into()),
                 weight: 0.5,
                 match_rotation: true,
+            }),
+            Component::Vehicle(crate::vehicle::Vehicle {
+                max_engine_force: 1.0,
+                max_brake_force: 2.0,
+                max_steer_degrees: 3.0,
+                wheels: vec![crate::vehicle::Wheel {
+                    object: Some("tyre".into()),
+                    position: [1.0, 2.0, 3.0],
+                    radius: 0.5,
+                    rest_length: 0.2,
+                    stiffness: 10.0,
+                    damping: 1.0,
+                    grip: 2.0,
+                    steers: true,
+                    drives: true,
+                }],
             }),
             Component::UiLayout(Default::default()),
             Component::UiCanvas(Default::default()),

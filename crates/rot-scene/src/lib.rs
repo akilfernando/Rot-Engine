@@ -84,6 +84,7 @@ pub mod tilemap;
 pub mod timeline;
 pub mod timeline_preview;
 pub mod two_bone_ik;
+pub mod vehicle;
 pub mod water;
 pub use animation::{
     apply_blended_motion_poses, apply_blended_poses, apply_layered_motion_poses, AnimationBinding,

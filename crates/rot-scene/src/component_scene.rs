@@ -652,6 +652,12 @@ impl ComponentScene {
                 &hierarchy.parents,
                 &object_indices,
             )?;
+            crate::vehicle::validate_vehicle(
+                owner,
+                &self.objects,
+                &hierarchy.parents,
+                &object_indices,
+            )?;
 
             let mut rigid_body_count = 0usize;
             let mut cc_count = 0usize;
@@ -686,6 +692,7 @@ impl ComponentScene {
                     | Component::Water(_)
                     | Component::Decal(_)
                     | Component::TwoBoneIk(_)
+                    | Component::Vehicle(_)
                     | Component::UiImage(_) => {}
                     Component::ReflectionProbe(probe) => probe.validate()?,
                     Component::Timeline(timeline) => timeline.validate(
@@ -2248,6 +2255,7 @@ pub enum Component {
     Timeline(crate::timeline::Timeline),
     Foliage(crate::foliage::Foliage),
     TwoBoneIk(crate::two_bone_ik::TwoBoneIk),
+    Vehicle(crate::vehicle::Vehicle),
 
     Camera {
         view: CameraView,
