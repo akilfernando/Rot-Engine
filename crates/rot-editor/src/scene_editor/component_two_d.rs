@@ -126,11 +126,21 @@ impl ComponentWorkspace {
         Some(
             self.fresh_object_ids(None, suffix)
                 .and_then(|(id, component_id)| {
+                    let transform =
+                        self.at_view_focus(parent.as_deref(), Transform::default(), [0.0; 3]);
                     let object = match action {
-                        Action::Create2dCamera => ObjectNode {
-                            parent,
-                            ..camera_2d_object(id, component_id, action.label())
-                        },
+                        Action::Create2dCamera => {
+                            let camera = camera_2d_object(id, component_id, action.label());
+                            ObjectNode {
+                                transform: self.at_view_focus(
+                                    parent.as_deref(),
+                                    camera.transform.clone(),
+                                    [0.0, 0.0, CAMERA_DISTANCE],
+                                ),
+                                parent,
+                                ..camera
+                            }
+                        }
                         _ => {
                             let components = match action {
                                 Action::CreatePhysicsSprite => {
@@ -149,7 +159,7 @@ impl ComponentWorkspace {
                                 name: action.label().into(),
                                 enabled: true,
                                 parent,
-                                transform: Transform::default(),
+                                transform,
                                 components,
                             }
                         }

@@ -55,6 +55,8 @@ pub(super) struct PostOutputs<'a> {
 /// how long auto exposure keeps the view drawing.
 pub(super) struct SceneChange {
     pub signature: [f32; 16],
+    /// What is drawn, by identity: materials, meshes and textures.
+    pub content: u64,
     pub changed: bool,
 }
 
@@ -677,6 +679,7 @@ impl PostGpu {
                 depth_of_field: post.filter(|_| applied_hdr).map(|p| p.depth_of_field),
                 auto_exposure: post.filter(|_| applied_hdr).map(|p| p.auto_exposure),
                 scene_signature: scene.signature,
+                scene_content: scene.content,
                 scene_changed: scene.changed,
             },
             debugger.as_deref_mut(),

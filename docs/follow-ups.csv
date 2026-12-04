@@ -122,7 +122,7 @@ Rendering at scale,not verified,The mixed 50k scene and the frame observer are n
 Rendering at scale,not verified,R-BULK timings came from a busy machine,R-BULK,small,open
 Assets and import,left out,Optional mesh colour storage was only sketched (docs/decisions/2026-12-03-optional-mesh-colour-storage.md),R-MESH,package,open
 Profiling and debugging,not verified,The Profiler's mesh memory hover breakdown is unseen,R-MESH,small,done
-Animation,flaw,Editor Play decodes the catalog's clips on every Play start,R-CLIPS,small,open
+Animation,flaw,Scene switches on the worker and Play Checks still decode clips on their own; the editor's Play start now reuses them (P5B-128),R-CLIPS,small,open
 Animation,flaw,Decoded clips take about 1.8 times their file size; no total clip cap exists,R-CLIPS,package,open
 Animation,not verified,Clip memory was measured with synthetic 16-clip packages on a busy machine,R-CLIPS,small,open
 Game UI,not verified,A list drag and thumb hover have never been seen on screen: the editor routes Game UI pointer input only to a focused window,P5B-101,user,open
@@ -158,7 +158,7 @@ Scenes and game flow,flaw,"A Timeline inside an additive part or a spawned prefa
 Scenes and game flow,left out,Streaming: loading a part's assets on demand or in the background; objects that survive `load_scene`,P5B-108,package,open
 Scenes and game flow,flaw,"Loading a 1,001-object part into a 5,001-object scene took about 50 ms in one tick (busy machine); every spawn rebuilds the population",P5B-108,package,open
 Scenes and game flow,not verified,Additive parts with a real AI client; loading the same part twice with a skinned character in it (joint ids remapped) has no test,P5B-108,small,open
-Scenes and game flow,flaw,"The Console names a part's scripts by an internal prefab id, and the Hierarchy does not list runtime-loaded objects in Play",P5B-108,small,open
+Scenes and game flow,flaw,The Hierarchy does not list runtime-loaded objects in Play; an inline script inside a placed prefab still shows an internal id in the Console,P5B-108,small,open
 Materials,flaw,The plain material editor's colour button may drift a colour by a rounding step when only drawn (fixed for instance rows only),P5B-110,small,done
 Materials,flaw,MCP cannot override a map to no texture on an instance (null means revert); creating an instance file is not an Undo step,P5B-110,small,open
 Materials,not verified,Assets > Create > Material Instance and Open Parent were not driven in the real editor; only tests cover them,P5B-110,small,done
@@ -187,7 +187,7 @@ Physics,flaw,The ragdoll sample goes limp at a fixed position because Kinematic 
 Physics,flaw,"Hinge limits are measured from aligned frames, so knees and elbows may snap slightly when the pose is off-axis at the switch",P5B-111,small,open
 Physics,not verified,Ragdoll skin at hips and shoulders up close; rigs other than Runner and Walker; a ragdoll under a Character Controller; many ragdolls,P5B-111,small,open
 Physics,left out,"Getting up or blending back to animation, partial ragdolls, self-collision control, an MCP Create Ragdoll operation",P5B-111,package,open
-Post-processing,flaw,"With auto exposure on, any redraw after it settles (pointer movement included) keeps the view repainting for the adaptation window",P5B-116,small,open
+Post-processing,flaw,"With auto exposure on, any redraw after it settles (pointer movement included) keeps the view repainting for the adaptation window",P5B-116,small,done
 Post-processing,not verified,Auto exposure after a real material edit in the editor (the restart rule is unit-tested only); its idle cost on a quiet machine,P5B-116,small,open
 Lighting and shadows,flaw,The Beacon Workshop kiln probe changes the cart's light only modestly because the room is open to the sky; no sample shows a strong case,P5B-113,small,open
 Lighting and shadows,not verified,An object moving through a Light Probe in a built game (seen at two fixed spots only); MCP bake against a live editor; CPU cost on a quiet machine,P5B-113,small,open
@@ -207,7 +207,7 @@ Scenes and game flow,left out,A project-level input action map shared by every s
 Scenes and game flow,flaw,A course's next scene is a text field on a script; nothing in the editor shows how scenes lead to each other,dry run 2026-12-04,package,open
 Build and platforms,flaw,A build that leaves out a scene the game loads succeeds with no warning and fails in the player,dry run 2026-12-04,small,done
 Build and platforms,flaw,The built player refuses --play-check for component scenes with a message a creator cannot act on,dry run 2026-12-04,package,open
-Build and platforms,flaw,"The Build dialog's default destination is inside the project, and its result card reads Fruited",dry run 2026-12-04,small,open
+Build and platforms,left out,"The Rot style's build line 'Fruited in 12 s.' replaces the functional word, against the wording rule in UX-STANDARDS; the Rot column is the user's to refine",dry run 2026-12-04,user,open
 Build and platforms,flaw,--hud-activations cannot press canvas buttons in a headless replay,dry run 2026-12-04,small,open
 Game view and Play,flaw,"A Play Check goes Out of date after any scene edit, even a light or tint, and will not run until re-pinned in the editor",dry run 2026-12-04,package,open
 Game view and Play,flaw,"A failed Play Check assertion gives no position or tick, so it cannot be used to tune a jump",dry run 2026-12-04,small,done
@@ -220,7 +220,7 @@ AI workflow,not verified,Whether Redo of an AI's Player settings entry overwrite
 Inspector,flaw,A refused number does not show the allowed range (a light intensity of 30 against 0 to 16),dry run 2026-12-04,small,done
 Inspector,not verified,"Injected text was ignored in Inspector name, Display Name and Product Version fields; harness limit or product fault is undetermined",dry run 2026-12-04,small,done
 Editor shell,left out,"Crash recovery offers Recover as New Scene but no Restore into the original scene with the edits unsaved, as Unreal's Restore Packages does (design choice)",P5B-125,user,open
-Lighting and shadows,flaw,"A new light is created at the origin, not near the selection; Quality only changes anti-aliasing and has no editor preview",dry run 2026-12-04,small,open
+Lighting and shadows,flaw,Quality only changes anti-aliasing and has no editor preview,dry run 2026-12-04,small,open
 Physics,not verified,"Vehicle wheels from the side (steer angle, spin, suspension travel) and the Wheels debug overlay were never seen on screen; tests only",P5B-115,small,done
 Physics,not verified,How the buggy sample feels with real keys or a gamepad; it was driven by a script and by tests,P5B-115,user,open
 Physics,left out,"Vehicle gears and an engine curve, anti-roll bars, handbrake and drift tuning, wheel particles and skid sounds, tracked or two-wheeled vehicles",P5B-115,package,open
@@ -268,7 +268,7 @@ Editor shell,flaw,With several recovery copies the dialog stays open after one D
 Game UI,flaw,"A script can no longer turn every Toggle of a group off: set_on(false) on a grouped Toggle does nothing, following the click rule; there is no allow-none option",P5B-124,small,open
 AI workflow,not verified,"The new skin listing, already-imported reply, Play order text and Game tab message with a real AI client; tools/list is 14,962 bytes of its 15,000 cap",P5B-124,small,open
 Assets and import,not verified,FBX curved keys: tangent slopes are read as value per second with no real file behind it (Blender writes linear keys); frame-rate modes other than 30 fps are also unverified,P5B-123,user,open
-Assets and import,flaw,In an FBX clip a step key inside a linear track becomes a 1 ms ramp with no warning; extrapolation is ignored and curves hold their end values,P5B-123,small,open
+Assets and import,flaw,"In an FBX clip extrapolation is ignored and curves hold their end values; a step key in a linear track is a 1 ms ramp, now warned (P5B-128)",P5B-123,small,open
 Assets and import,left out,"FBX animation layers beyond the first, animated material values, visibility, lights and cameras are skipped with a warning; inherited-scale types 0 and 2 under animated scale are refused",P5B-123,package,open
 Assets and import,flaw,"Two error texts state old limits: glb.rs says 'at most 8 animation clips' (limit 256) and Clip::decode says '1..96 tracks, at most 8192 keys' (768 and 65,536)",P5B-123,small,done
 AI workflow,flaw,scene_animation_set is not among the advertised tools; an MCP client reaches it only through rot_tools describe and call,P5B-123,small,open
@@ -284,3 +284,6 @@ Materials,flaw,"After a broken material instance is repaired, the status bar's '
 AI workflow,flaw,The Agent transcript shows raw inline Markdown markers around tool names and emphasized values in a completed Codex reply,P5B-AI-SHARED-PLAYER,small,open
 Game view and Play,flaw,Running a stock Play Check during first asset import reports Out of date even though the same saved case passes once import settles,P5B-AI-PLAY-CHECK,small,open
 Extensibility,flaw,"If a prefab refresh cleared history during an editor-script run that began above step 0, its later edit would stay while the Console says 'changed nothing'; a synchronous run cannot reach it",P5B-129,small,open
+Editor shell,flaw,"A new object lands at the Scene view's focus: a Point Light in a fresh scene sits at the origin, not 2 up, and one made while fitted on an object lands inside it",P5B-128,small,open
+Editor shell,left out,"Assets or prefabs dropped into the view, paste and MCP creation still place at the origin or their own point, not the view focus",P5B-128,small,open
+Post-processing,not verified,"Auto exposure's settle rule counts repaint requests in a logic test, not a live view; its per-frame content hash is unmeasured; a change the hash misses would not restart adaptation",P5B-128,small,open

@@ -12,7 +12,8 @@ Use the **Basic 3D** project so you have a cube, ground and a sun to light.
    Shadows** and adjust **Depth Bias** and **Normal Offset** if the shadow
    has speckles or separates from its object.
 3. For a local light, use **Object → Light → Point Light** or **Spot
-   Light** and position the new object with **Move**.
+   Light**. It appears at the center of the Scene view; position it with
+   **Move**.
 
 In [Rot Yard’s Gallery](../../examples/rot-yard/README.md), select **Hero
 Spot Light** in the Hierarchy, then Ctrl-click **Alcove Spot Light** to

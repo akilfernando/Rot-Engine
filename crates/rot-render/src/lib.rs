@@ -5428,6 +5428,37 @@ struct SceneCallback {
     prepared: std::sync::atomic::AtomicBool,
 }
 impl SceneCallback {
+    /// What the view draws, by identity: each group's material binding,
+    /// mesh, textures and render state. Auto exposure restarts its
+    /// adaptation when this changes.
+    fn drawn_content(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::hash::DefaultHasher::new();
+        for group in &self.groups {
+            group.binding.hash(&mut hasher);
+            group.key.hash(&mut hasher);
+            group.primitive.hash(&mut hasher);
+            group.alpha_mode.hash(&mut hasher);
+            group.double_sided.hash(&mut hasher);
+            group.mesh.as_ref().map(Arc::as_ptr).hash(&mut hasher);
+            for texture in [
+                &group.texture,
+                &group.roughness,
+                &group.metallic,
+                &group.normal,
+                &group.emissive,
+                &group.occlusion,
+            ]
+            .into_iter()
+            .chain(&group.layers)
+            {
+                texture.as_ref().map(Arc::as_ptr).hash(&mut hasher);
+            }
+        }
+        self.receipt.0.view_content_epoch.hash(&mut hasher);
+        hasher.finish()
+    }
+
     fn screen_color(&self) -> Option<&PreparedScreenColor> {
         screen_color::for_lit(self.shading_mode, self.screen_color.as_ref())
     }
@@ -6218,6 +6249,9 @@ impl SceneCallback {
                 effective_post,
                 post_gpu::SceneChange {
                     signature: self.camera,
+                    content: effective_post
+                        .filter(|post| post.auto_exposure.enabled)
+                        .map_or(0, |_| self.drawn_content()),
                     changed: instance_uploads > 0
                         || lighting_uploaded
                         || sky_bind_changed

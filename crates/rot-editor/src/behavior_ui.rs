@@ -1,4 +1,5 @@
 //! Bounded embedded source/property working copies. Session owns authored data.
+mod clip_cache;
 #[cfg(test)]
 mod command_catalog;
 mod hud_activation;
@@ -2166,6 +2167,8 @@ pub(super) struct RuntimeUi {
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     transition_source: Option<String>,
     project_sources: crate::scene_editor::script_assets::ProjectSources,
+    /// Clips decoded for Play, kept until their assets change.
+    clip_cache: clip_cache::ClipCache,
 
     reload_asset_revision: Option<u64>,
     reload_observed: BTreeMap<String, String>,
@@ -2809,12 +2812,9 @@ impl RuntimeUi {
         let sounds = assets
             .map(rot_assets::AssetStore::sound_snapshots)
             .unwrap_or_default();
-        let decode_clips = |has_animations: bool| -> Result<Arc<rot_behavior::Clips>, String> {
+        let mut decode_clips = |has_animations: bool| -> Result<Arc<rot_behavior::Clips>, String> {
             match assets {
-                Some(store) if has_animations => {
-                    let accepted = store.clip_snapshots();
-                    Ok(Arc::new(rot_behavior::decode_clips(&accepted)?))
-                }
+                Some(store) if has_animations => self.clip_cache.decoded(store),
                 _ => Ok(Arc::default()),
             }
         };

@@ -3,10 +3,10 @@ use rot_assets::{cooked_texture, Texture, TextureFormat};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct RenderTargetId<Id>(pub Id);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct BindingKey<Id = String> {
     pub texture: Option<Id>,
     pub render_texture: Option<RenderTargetId<Id>>,
