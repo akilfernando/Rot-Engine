@@ -28,6 +28,10 @@ OUT = os.path.join(
     "fbx",
 )
 LIMIT = 60 * 1024
+# Blender writes translation, rotation and scale curves for every bone in
+# every stack: about 60 KB for the animated arm's two short clips, keyed at
+# every frame.
+ANIMATED_LIMIT = 96 * 1024
 
 # Y up in metres: FBX unit scale 100 (metres) with no scaling on the roots.
 FBX_Y_UP_METRES = dict(
@@ -58,6 +62,25 @@ GLB_COMMON = dict(
     export_apply=False,
     export_animations=False,
     export_materials="EXPORT",
+)
+# Animated scenes: every NLA track becomes one FBX stack and one glTF
+# animation of the same name, both sampled at every frame with linear keys.
+FBX_ANIMATION = dict(
+    bake_anim=True,
+    bake_anim_use_all_bones=False,
+    bake_anim_use_nla_strips=True,
+    bake_anim_use_all_actions=False,
+    bake_anim_force_startend_keying=True,
+    bake_anim_step=1.0,
+    bake_anim_simplify_factor=0.0,
+)
+GLB_ANIMATION = dict(
+    export_animations=True,
+    export_animation_mode="NLA_TRACKS",
+    export_force_sampling=True,
+    export_frame_step=1,
+    export_optimize_animation_size=False,
+    export_anim_slide_to_zero=True,
 )
 
 
@@ -272,20 +295,100 @@ def skinned_arm():
                 group.add([index], weight / total, "REPLACE")
     modifier = arm.modifiers.new("Armature", "ARMATURE")
     modifier.object = rig
+    return rig
 
 
-def export(stem, fbx_settings, glb=True):
+def nla_clip(rig, name, keys):
+    """One action pushed to an NLA track named `name`, starting at frame 1.
+
+    `keys` maps a frame to (data path, value) pairs keyed on the rig.
+    """
+    rig.animation_data_create()
+    action = bpy.data.actions.new(name)
+    rig.animation_data.action = action
+    for frame, values in sorted(keys.items()):
+        for path, value in values:
+            owner, prop = rig, path
+            if path.startswith("pose.bones"):
+                bone, prop = path[len('pose.bones["'):].split('"].')
+                owner = rig.pose.bones[bone]
+            setattr(owner, prop, value)
+            owner.keyframe_insert(prop, frame=frame)
+    track = rig.animation_data.nla_tracks.new()
+    track.name = name
+    track.strips.new(name, 1, action)
+    rig.animation_data.action = None
+
+
+def animated_arm():
+    """The skinned arm with two clips: a bend and a wave."""
+    rig = skinned_arm()
+    bpy.context.scene.render.fps = 30
+    bpy.context.preferences.edit.keyframe_new_interpolation_type = "LINEAR"
+    for bone in rig.pose.bones:
+        bone.rotation_mode = "XYZ"
+    rest = mathutils.Vector((0.5, -0.25, 0.3))
+    deg = math.radians
+    nla_clip(
+        rig,
+        "Bend",
+        {
+            # Blender resets properties another track animates, so the
+            # object's location is keyed in both clips.
+            1: [("location", rest),
+                ('pose.bones["Upper"].rotation_euler', (0.0, 0.0, 0.0)),
+                ('pose.bones["Fore"].rotation_euler', (0.0, 0.0, 0.0))],
+            9: [('pose.bones["Upper"].rotation_euler', (deg(20), 0.0, deg(35))),
+                 ('pose.bones["Fore"].rotation_euler', (0.0, deg(10), deg(80)))],
+            25: [("location", rest),
+                 ('pose.bones["Upper"].rotation_euler', (deg(-10), deg(15), deg(5))),
+                 ('pose.bones["Fore"].rotation_euler', (0.0, 0.0, deg(20)))],
+        },
+    )
+    nla_clip(
+        rig,
+        "Wave",
+        {
+            1: [("location", rest),
+                ('pose.bones["Hand"].rotation_euler', (0.0, 0.0, 0.0)),
+                ('pose.bones["Hand"].scale', (1.0, 1.0, 1.0)),
+                ('pose.bones["Upper"].location', (0.0, 0.0, 0.0))],
+            8: [('pose.bones["Hand"].rotation_euler', (deg(70), deg(-30), deg(45))),
+                 ('pose.bones["Hand"].scale', (1.25, 1.25, 1.25))],
+            16: [("location", rest + mathutils.Vector((0.4, 0.2, -0.1))),
+                 ('pose.bones["Hand"].rotation_euler', (deg(-60), deg(25), deg(-40))),
+                 ('pose.bones["Upper"].location', (0.0, 0.1, 0.05))],
+            31: [("location", rest),
+                 ('pose.bones["Hand"].rotation_euler', (deg(10), 0.0, deg(170))),
+                 ('pose.bones["Hand"].scale', (1.0, 1.0, 1.0)),
+                 ('pose.bones["Upper"].location', (0.0, 0.0, 0.0))],
+        },
+    )
+    for bone in rig.pose.bones:
+        bone.rotation_euler = (0.0, 0.0, 0.0)
+        bone.location = (0.0, 0.0, 0.0)
+        bone.scale = (1.0, 1.0, 1.0)
+    rig.location = rest
+
+
+def export(stem, fbx_settings, glb=True, animated=False):
     """Write `stem`.fbx and, unless the scene already has one, its GLB twin."""
     fbx = os.path.join(OUT, stem + ".fbx")
     paths = [fbx]
-    bpy.ops.export_scene.fbx(filepath=fbx, **FBX_COMMON, **fbx_settings)
+    fbx_options = {**FBX_COMMON, **fbx_settings}
+    glb_options = dict(GLB_COMMON)
+    if animated:
+        fbx_options.update(FBX_ANIMATION)
+        glb_options.update(GLB_ANIMATION)
+    bpy.ops.export_scene.fbx(filepath=fbx, **fbx_options)
     if glb:
         paths.append(os.path.join(OUT, stem + ".glb"))
-        bpy.ops.export_scene.gltf(filepath=paths[1], **GLB_COMMON)
+        bpy.ops.export_scene.gltf(filepath=paths[1], **glb_options)
+    limit = ANIMATED_LIMIT if animated else LIMIT
     for path in paths:
         size = os.path.getsize(path)
-        if size >= LIMIT:
-            sys.exit(f"{path} is {size} bytes; fixtures must stay under {LIMIT}")
+        if size >= limit:
+            sys.exit(f"{path} is {size} bytes; fixtures must stay under {limit}")
     return stem
 
 
@@ -320,7 +423,17 @@ SCENES = [
             ("skinned_arm_z_up_cm", FBX_Z_UP_CENTIMETRES, False),
         ],
     ),
+    (
+        "animated_arm",
+        animated_arm,
+        [
+            ("animated_arm", FBX_Y_UP_METRES, True),
+            # Its reference is animated_arm.glb.
+            ("animated_arm_z_up_cm", FBX_Z_UP_CENTIMETRES, False),
+        ],
+    ),
 ]
+ANIMATED = {"animated_arm"}
 
 
 def main():
@@ -337,7 +450,7 @@ def main():
             continue
         build()
         for stem, fbx_settings, glb in exports:
-            built.append(export(stem, fbx_settings, glb))
+            built.append(export(stem, fbx_settings, glb, name in ANIMATED))
     with open(os.path.join(OUT, "README.md"), "w", encoding="utf-8") as readme:
         readme.write(
             "# FBX fixtures\n\n"
@@ -357,6 +470,9 @@ def main():
         readme.write(
             "\nFBX settings: " + settings(FBX_COMMON)
             + ".\nGLB settings: " + settings(GLB_COMMON)
+            + ".\n\nAnimated scenes (" + ", ".join(f"`{n}`" for n in sorted(ANIMATED))
+            + ") add FBX settings: " + settings(FBX_ANIMATION)
+            + ". They add GLB settings: " + settings(GLB_ANIMATION)
             + ".\n"
         )
     print("wrote", ", ".join(built))
