@@ -153,7 +153,7 @@ pub(super) enum FileAction {
     CreateScript {
         parent: PathBuf,
         name: String,
-        visual: bool,
+        template: ScriptTemplate,
     },
     CreateMaterial {
         parent: PathBuf,
@@ -491,7 +491,10 @@ fn run(
             }
             #[cfg(target_os = "linux")]
             Ok(Job::FileAction(job)) => {
-                let is_create_script = matches!(&job.action, FileAction::CreateScript { .. });
+                let script_template = match &job.action {
+                    FileAction::CreateScript { template, .. } => Some(*template),
+                    _ => None,
+                };
                 let is_create_material = matches!(
                     &job.action,
                     FileAction::CreateMaterial { .. } | FileAction::CreateMaterialInstance { .. }
@@ -541,8 +544,8 @@ fn run(
                         if let Some((id, hash)) = restore_id {
                             restored = Some((id, path.clone(), hash));
                         }
-                        if is_create_script {
-                            created_script = Some(path.clone());
+                        if let Some(template) = script_template {
+                            created_script = Some((path.clone(), template));
                         }
                         if is_create_material {
                             created_material = Some(path.clone());
@@ -712,12 +715,13 @@ fn run(
                     ));
                 }
             }
-            let created_script = created_script.and_then(|path| {
+            let created_script = created_script.and_then(|(path, template)| {
+                let expected = template.imported_text();
                 let ready = store.infos().find(|info| {
                     info.kind == AssetKind::Script
                         && Path::new(&info.source) == path
                         && info.status == AssetStatus::Ready
-                        && store.script(&info.id) == Some(created_script_text(&path).as_str())
+                        && store.script(&info.id) == Some(expected.as_ref())
                 });
                 if let Some(info) = ready {
                     Some((info.id.clone(), path))
@@ -1052,7 +1056,7 @@ fn file_action(
                             Ok(_) => {
                                 return Err(failure(format!(
                                     "Destination already contains {name}."
-                                )))
+                                )));
                             }
                             Err(Errno::NOENT) => {}
                             Err(error) => return Err(failure(error.to_string())),
@@ -1152,8 +1156,8 @@ fn file_action(
         FileAction::CreateScript {
             parent,
             name,
-            visual,
-        } => create_script(store, held_root, &parent, &name, visual, active),
+            template,
+        } => create_script(store, held_root, &parent, &name, template, active),
         FileAction::CreateMaterial { parent, name } => {
             create_material(store, held_root, &parent, &name, None, active)
         }
@@ -1226,6 +1230,41 @@ fn file_action(
                 .map_err(|error| error.to_string())?;
             watcher.rebuild().map_err(|error| error.to_string())?;
             Ok(folder)
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ScriptTemplate {
+    Lua,
+    WalkController,
+    Visual,
+}
+
+#[cfg(target_os = "linux")]
+impl ScriptTemplate {
+    pub(super) fn extension(self) -> &'static str {
+        match self {
+            Self::Lua | Self::WalkController => ".lua",
+            Self::Visual => ".vscript",
+        }
+    }
+
+    pub(super) fn source(self) -> &'static str {
+        match self {
+            Self::Lua => OBJECT_LUA_TEMPLATE,
+            Self::WalkController => include_str!("../../assets/walk_controller.lua"),
+            Self::Visual => VISUAL_SCRIPT_TEMPLATE,
+        }
+    }
+
+    fn imported_text(self) -> std::borrow::Cow<'static, str> {
+        match self {
+            Self::Lua | Self::WalkController => self.source().into(),
+            Self::Visual => rot_assets::visual_script::compile(self.source())
+                .expect("valid built-in Visual Script template")
+                .into(),
         }
     }
 }
@@ -1495,9 +1534,9 @@ fn create_project_text_asset(
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn script_filename(input: &str, visual: bool) -> Result<String, String> {
+pub(super) fn script_filename(input: &str, template: ScriptTemplate) -> Result<String, String> {
     let input = input.trim();
-    let extension = if visual { ".vscript" } else { ".lua" };
+    let extension = template.extension();
     let stem = input.strip_suffix(extension).unwrap_or(input);
     validate_leaf(stem)?;
     if stem.chars().any(char::is_control) || stem.len() > 120 {
@@ -1506,35 +1545,24 @@ pub(super) fn script_filename(input: &str, visual: bool) -> Result<String, Strin
     Ok(format!("{stem}{extension}"))
 }
 
-/// The catalog text a newly created script must have once Assets accepts it.
-#[cfg(target_os = "linux")]
-fn created_script_text(path: &Path) -> String {
-    if path
-        .extension()
-        .is_some_and(|extension| extension == "vscript")
-    {
-        rot_assets::visual_script::compile(VISUAL_SCRIPT_TEMPLATE).expect("valid template")
-    } else {
-        OBJECT_LUA_TEMPLATE.to_owned()
-    }
-}
-
 #[cfg(target_os = "linux")]
 fn create_script(
     store: &AssetStore,
     root: &fs::File,
     folder: &Path,
     name: &str,
-    visual: bool,
+    template: ScriptTemplate,
     active: impl Fn() -> bool,
 ) -> Result<PathBuf, String> {
-    let name = script_filename(name, visual)?;
-    let template = if visual {
-        VISUAL_SCRIPT_TEMPLATE
-    } else {
-        OBJECT_LUA_TEMPLATE
-    };
-    create_project_text_asset(store, root, folder, &name, template.as_bytes(), active)
+    let name = script_filename(name, template)?;
+    create_project_text_asset(
+        store,
+        root,
+        folder,
+        &name,
+        template.source().as_bytes(),
+        active,
+    )
 }
 
 // Read one bounded file under an already verified directory, retaining the
@@ -2175,7 +2203,11 @@ mod tests {
                     FileAction::CreateScript {
                         parent: folder.clone(),
                         name: name.to_owned(),
-                        visual: name.ends_with(".vscript"),
+                        template: if name.ends_with(".vscript") {
+                            ScriptTemplate::Visual
+                        } else {
+                            ScriptTemplate::Lua
+                        },
                     },
                     snapshot.store.state_identity(),
                 )
@@ -2220,7 +2252,7 @@ mod tests {
         );
         assert_eq!(
             snapshot.store.script(&id).unwrap(),
-            created_script_text(&relative)
+            ScriptTemplate::Visual.imported_text()
         );
         assert!(snapshot.store.script(&id).unwrap().contains("on_update"));
 

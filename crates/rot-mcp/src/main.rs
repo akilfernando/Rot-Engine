@@ -2918,6 +2918,7 @@ mod tests {
                 "visual_script_source_inspect",
                 "visual_script_source_replace",
                 "visual_script_create",
+                "lua_script_create",
                 "viewport_screenshot",
                 "project_disconnect",
                 "rot_tools",

@@ -7,6 +7,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("project_disconnect", "Disconnect from the current editor. Use project_connect to reconnect."),
     ("visual_script_source_inspect", "Read original Visual Script JSON by asset ID. Follow next_offset with expected_source_digest to read the remaining UTF-8 bytes."),
     ("visual_script_source_replace", "Compile and replace a known Visual Script source. Supply the scene guards, asset revision and source digest from visual_script_source_inspect. For large sources, replace a UTF-8 byte range using start and end. Returns after import."),
+    ("lua_script_create", "Create a project-owned Walk Controller Lua asset from a built-in template. Pin scene and asset revisions. Returns its asset ID and relative source path."),
     ("visual_script_create", "Create a Visual Script from the Assets > Create template. Pin scene and asset revisions; never overwrites. Returns asset_id, source, asset_revision and source_digest."),
     ("asset_inspect", "List assets and sound settings. Pass usage_asset_id for uses and pin guards to continue."),
     ("asset_import", "Import a file from the project. Place GLB and FBX models with scene_model_place."),

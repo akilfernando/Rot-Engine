@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 const INSPECT: &str = "visual_script_source_inspect";
 const REPLACE: &str = "visual_script_source_replace";
 pub(super) const CREATE: &str = "visual_script_create";
+pub(super) const LUA_CREATE: &str = "lua_script_create";
 
 // Leave space for the authenticated bridge envelope around the arguments.
 const MAX_ARGUMENT_BYTES: usize = 56 * 1024;
@@ -12,7 +13,7 @@ const MAX_NAME_BYTES: usize = 128;
 const MAX_FOLDER_BYTES: usize = 256;
 
 pub(super) fn supported(name: &str) -> bool {
-    matches!(name, INSPECT | REPLACE | CREATE)
+    matches!(name, INSPECT | REPLACE | CREATE | LUA_CREATE)
 }
 
 /// A file name without folders: no separators, no leading dot, no controls.
@@ -40,9 +41,9 @@ fn assets_folder(value: &Value) -> bool {
     })
 }
 
-fn create_schema() -> Value {
+fn create_schema(lua: bool) -> Value {
     let decimal = json!({"type":"string","pattern":"^(0|[1-9][0-9]*)$","maxLength":20});
-    object_schema(
+    let mut schema = object_schema(
         json!({
             "expected_session_token":{"type":"string","minLength":1,"maxLength":256},
             "expected_revision":decimal,
@@ -58,7 +59,21 @@ fn create_schema() -> Value {
             "expected_asset_revision",
             "name",
         ],
-    )
+    );
+    if lua {
+        schema["properties"]["name"]["description"] =
+            json!("File name, such as Walk or Walk.lua. No folders.");
+        schema["properties"]["template"] = json!({
+            "type":"string",
+            "const":"walk_controller",
+            "description":"Built-in Walk Controller Lua starter. See topic:walk_controller."
+        });
+        schema["required"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("template"));
+    }
+    schema
 }
 
 pub(super) fn list() -> Vec<Value> {
@@ -96,7 +111,8 @@ pub(super) fn list() -> Vec<Value> {
     vec![
         json!({"name":INSPECT,"inputSchema":inspect,"annotations":{"readOnlyHint":true,"openWorldHint":false}}),
         json!({"name":REPLACE,"inputSchema":replace,"annotations":{"readOnlyHint":false,"openWorldHint":false}}),
-        json!({"name":CREATE,"inputSchema":create_schema(),"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
+        json!({"name":CREATE,"inputSchema":create_schema(false),"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
+        json!({"name":LUA_CREATE,"inputSchema":create_schema(true),"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
     ]
 }
 
@@ -116,17 +132,20 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                     .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
         })
     };
-    if name == CREATE {
-        return exact_keys(
-            map,
-            &[
-                "expected_session_token",
-                "expected_revision",
-                "expected_asset_revision",
-                "name",
-            ],
-            &["folder"],
-        ) && bounded("expected_session_token", 256)
+    if matches!(name, CREATE | LUA_CREATE) {
+        let base = [
+            "expected_session_token",
+            "expected_revision",
+            "expected_asset_revision",
+            "name",
+        ];
+        let mut required = base.to_vec();
+        if name == LUA_CREATE {
+            required.push("template");
+        }
+        return exact_keys(map, &required, &["folder"])
+            && (name == CREATE || args["template"] == "walk_controller")
+            && bounded("expected_session_token", 256)
             && canonical_u64(&args["expected_revision"])
             && canonical_u64(&args["expected_asset_revision"])
             && leaf_name(&args["name"])
@@ -229,6 +248,53 @@ mod tests {
             assert_eq!(response["error"]["code"], "invalid_arguments");
         }
         assert!(!valid(INSPECT, &json!({"asset_id":"logic","offset":1})));
+    }
+
+    #[test]
+    fn lua_creation_requires_the_builtin_template_and_all_guards() {
+        let mut server = super::super::tests::ready();
+        let describe = super::super::tool_catalog::handle(
+            &mut server,
+            &json!({"action":"describe","name":LUA_CREATE}),
+            &mut |_, _| unreachable!(),
+        );
+        let schema = &describe["result"]["inputSchema"];
+        assert_eq!(schema["properties"]["template"]["const"], "walk_controller");
+        assert_eq!(
+            schema["required"],
+            json!([
+                "expected_session_token",
+                "expected_revision",
+                "expected_asset_revision",
+                "name",
+                "template"
+            ])
+        );
+        let args = json!({
+            "expected_session_token":"scene","expected_revision":"3",
+            "expected_asset_revision":"8","name":"Walk","template":"walk_controller",
+        });
+        let response = super::super::tool_catalog::handle(
+            &mut server,
+            &json!({"action":"call","name":LUA_CREATE,"arguments":args}),
+            &mut |name, incoming| {
+                assert_eq!(name, LUA_CREATE);
+                assert_eq!(incoming, &args);
+                json!({"ok":true,"result":{}})
+            },
+        );
+        assert_eq!(response["ok"], true);
+        for (key, rejected) in [
+            ("expected_session_token", Value::Null),
+            ("template", json!("arbitrary_lua")),
+            ("name", json!("../Walk")),
+            ("source", json!("return {}")),
+        ] {
+            let mut malformed = args.clone();
+            malformed[key] = rejected;
+            assert!(!valid(LUA_CREATE, &malformed), "{malformed}");
+        }
+        assert!(!valid(CREATE, &args));
     }
 
     #[test]

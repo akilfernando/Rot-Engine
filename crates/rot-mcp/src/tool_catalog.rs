@@ -10,6 +10,7 @@ const LUA_TOPIC: &str = "topic:lua_api";
 const COMPONENT_TOPIC: &str = "topic:components";
 const VISUAL_SCRIPT_TOPIC: &str = "topic:visual_script";
 const EDITOR_CONTEXT_TOPIC: &str = "topic:editor_context";
+const WALK_CONTROLLER_TOPIC: &str = "topic:walk_controller";
 const HARBOR_BELL_LIGHTING_TOPIC: &str = "topic:harbor_bell_lighting";
 const CAMERA_FRAMING_TOPIC: &str = "topic:camera_framing";
 
@@ -21,6 +22,7 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
             | "project_localization_edit"
             | "visual_script_source_replace"
             | super::visual_script_tools::CREATE
+            | super::visual_script_tools::LUA_CREATE
     ) || super::music_tools::mutates(name)
         || name == super::timeline_tools::SHOT_INSPECT
         || name == super::reflection_tools::BAKE
@@ -108,6 +110,7 @@ pub(super) fn handle(
             {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges."},
             {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript event and action format: behavior without writing Lua."},
             {"name":HARBOR_BELL_LIGHTING_TOPIC,"description":"Compare cool overcast and warm low sun in Harbor Bell, then tune stone roughness."},
+            {"name":WALK_CONTROLLER_TOPIC,"description":"Create a Walk Controller in Basic 3D, then bind controls, fit collision and test a third-person route."},
             {"name":CAMERA_FRAMING_TOPIC,"description":"Follow-camera framings to try: arm distances, trade-offs and the guarded edit."}
         ]}});
     }
@@ -121,6 +124,7 @@ pub(super) fn handle(
             | VISUAL_SCRIPT_TOPIC
             | EDITOR_CONTEXT_TOPIC
             | HARBOR_BELL_LIGHTING_TOPIC
+            | WALK_CONTROLLER_TOPIC
             | CAMERA_FRAMING_TOPIC
     ) {
         if args["action"] != "describe" || !exact_keys(map, &["action", "name"], &[]) {
@@ -142,6 +146,9 @@ pub(super) fn handle(
         } else if name == HARBOR_BELL_LIGHTING_TOPIC {
             json!({"name":name,"format":"markdown",
                 "content":include_str!("../../../docs/guide/harbor-bell-lighting.md")})
+        } else if name == WALK_CONTROLLER_TOPIC {
+            json!({"name":name,"format":"markdown",
+                "content":include_str!("../../../docs/guide/walk-controller.md")})
         } else {
             json!({"name":name,"components":rot_scene::component_catalog::catalog(),
             "object_fields":{
@@ -305,6 +312,7 @@ mod tests {
             VISUAL_SCRIPT_TOPIC,
             EDITOR_CONTEXT_TOPIC,
             HARBOR_BELL_LIGHTING_TOPIC,
+            WALK_CONTROLLER_TOPIC,
             CAMERA_FRAMING_TOPIC,
         ] {
             assert!(topics.iter().any(|topic| topic["name"] == name));

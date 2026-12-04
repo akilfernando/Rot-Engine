@@ -19,14 +19,22 @@ use std::sync::Arc;
 #[cfg(target_os = "linux")]
 use super::super::project_assets::{
     material_filename, script_filename, split_asset_filename, FileAction, ScriptLocation,
+    ScriptTemplate,
 };
+
+#[cfg(target_os = "linux")]
+pub(super) const SCRIPT_CREATION_ENTRIES: [(Text, ScriptTemplate); 3] = [
+    (Text::AssetNewLuaScript, ScriptTemplate::Lua),
+    (Text::AssetNewWalkController, ScriptTemplate::WalkController),
+    (Text::AssetNewVisualScript, ScriptTemplate::Visual),
+];
 
 #[cfg(target_os = "linux")]
 enum ContextAction {
     File(FileAction),
     Reveal(PathBuf),
     CreateFolder(PathBuf),
-    CreateScript(PathBuf, bool),
+    CreateScript(PathBuf, ScriptTemplate),
     CreateMaterial(PathBuf),
     OpenScript { id: String, source: PathBuf },
     Rename(PathBuf),
@@ -39,7 +47,7 @@ enum FileDialog {
     Script {
         parent: PathBuf,
         name: String,
-        visual: bool,
+        template: ScriptTemplate,
     },
     Material {
         parent: PathBuf,
@@ -339,12 +347,12 @@ impl Browser {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn open_new_script(&mut self, parent: PathBuf, visual: bool) {
+    pub(super) fn open_new_script(&mut self, parent: PathBuf, template: ScriptTemplate) {
         self.open = true;
         self.start_file_dialog(FileDialog::Script {
             parent,
             name: String::new(),
-            visual,
+            template,
         });
     }
 
@@ -515,24 +523,26 @@ impl Browser {
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
                 enum NameFormat {
-                    Script(PathBuf, bool),
+                    Script(PathBuf, ScriptTemplate),
                     Material(PathBuf),
                 }
                 let name_format = match &dialog {
-                    FileDialog::Script { parent, visual, .. } => {
-                        Some(NameFormat::Script(parent.clone(), *visual))
-                    }
+                    FileDialog::Script {
+                        parent, template, ..
+                    } => Some(NameFormat::Script(parent.clone(), *template)),
                     FileDialog::Material { parent, .. } => {
                         Some(NameFormat::Material(parent.clone()))
                     }
                     _ => None,
                 };
                 let (heading, action, name) = match &mut dialog {
-                    FileDialog::Script { name, visual, .. } => (
-                        if *visual {
-                            Text::AssetCreateVisualScript.plain()
-                        } else {
-                            Text::AssetCreateLuaScript.plain()
+                    FileDialog::Script { name, template, .. } => (
+                        match template {
+                            ScriptTemplate::Lua => Text::AssetCreateLuaScript.plain(),
+                            ScriptTemplate::WalkController => {
+                                Text::AssetCreateWalkController.plain()
+                            }
+                            ScriptTemplate::Visual => Text::AssetCreateVisualScript.plain(),
                         },
                         Text::ComponentCreate.plain(),
                         Some(name),
@@ -583,8 +593,8 @@ impl Browser {
                         }
                     }
                     let valid = match name_format {
-                        Some(NameFormat::Script(parent, visual)) => {
-                            match script_filename(name, visual) {
+                        Some(NameFormat::Script(parent, template)) => {
+                            match script_filename(name, template) {
                                 Ok(filename) => {
                                     ui.label(parent.join(filename).display().to_string());
                                     true
@@ -638,11 +648,11 @@ impl Browser {
             FileDialog::Script {
                 parent,
                 name,
-                visual,
+                template,
             } => FileAction::CreateScript {
                 parent,
                 name: name.trim().to_owned(),
-                visual,
+                template,
             },
             FileDialog::Material {
                 parent,
@@ -1239,10 +1249,7 @@ impl Browser {
                                             Some(ContextAction::CreateFolder(folder.clone()));
                                         ui.close();
                                     }
-                                    for (label, visual) in [
-                                        (Text::AssetNewLuaScript, false),
-                                        (Text::AssetNewVisualScript, true),
-                                    ] {
+                                    for (label, template) in SCRIPT_CREATION_ENTRIES {
                                         if ui
                                             .add_enabled(
                                                 folder.starts_with("Assets"),
@@ -1250,9 +1257,11 @@ impl Browser {
                                             )
                                             .clicked()
                                         {
-                                            self.context_action = Some(
-                                                ContextAction::CreateScript(folder.clone(), visual),
-                                            );
+                                            self.context_action =
+                                                Some(ContextAction::CreateScript(
+                                                    folder.clone(),
+                                                    template,
+                                                ));
                                             ui.close();
                                         }
                                     }
@@ -1945,8 +1954,8 @@ impl ComponentWorkspace {
                 });
                 ctx.request_repaint();
             }
-            Some(ContextAction::CreateScript(parent, visual)) => {
-                self.asset_browser.open_new_script(parent, visual);
+            Some(ContextAction::CreateScript(parent, template)) => {
+                self.asset_browser.open_new_script(parent, template);
                 ctx.request_repaint();
             }
             Some(ContextAction::CreateMaterial(parent)) => {
@@ -2246,7 +2255,7 @@ mod tests {
             action, FileAction::CreateFolder { parent, name } if parent == Path::new("Assets") && name == "Props"
         ));
 
-        browser.open_new_script("Assets/Props".into(), false);
+        browser.open_new_script("Assets/Props".into(), ScriptTemplate::WalkController);
         frame(&mut browser, Vec::new());
         frame(
             &mut browser,
@@ -2254,11 +2263,11 @@ mod tests {
         );
         let (_, action) = frame(&mut browser, vec![press(egui::Key::Enter)]).unwrap();
         assert!(
-            matches!(action, FileAction::CreateScript { parent, name, visual: false }
+            matches!(action, FileAction::CreateScript { parent, name, template: ScriptTemplate::WalkController }
             if parent == Path::new("Assets/Props") && name == "Rail Signal.lua")
         );
 
-        browser.open_new_script("Assets/Props".into(), false);
+        browser.open_new_script("Assets/Props".into(), ScriptTemplate::WalkController);
         frame(&mut browser, Vec::new());
         assert!(frame(&mut browser, vec![press(egui::Key::Escape)]).is_none());
         assert!(!browser.file_dialog_open());
