@@ -7,6 +7,7 @@ const LUA_INSPECT: &str = "lua_script_source_inspect";
 pub(super) const LUA_PROPOSE: &str = "lua_script_source_propose";
 pub(super) const CREATE: &str = "visual_script_create";
 pub(super) const LUA_CREATE: &str = "lua_script_create";
+const LUA_TEMPLATES: [&str; 2] = ["plain", "walk_controller"];
 
 // Leave space for the authenticated bridge envelope around the arguments.
 const MAX_ARGUMENT_BYTES: usize = 56 * 1024;
@@ -71,8 +72,8 @@ fn create_schema(lua: bool) -> Value {
             json!("File name, such as Walk or Walk.lua. No folders.");
         schema["properties"]["template"] = json!({
             "type":"string",
-            "const":"walk_controller",
-            "description":"Built-in Walk Controller Lua starter. See topic:walk_controller."
+            "enum":LUA_TEMPLATES,
+            "description":"plain uses the Assets > Create > Lua Script starter. walk_controller uses the built-in Walk Controller. See topic:walk_controller."
         });
         schema["required"]
             .as_array_mut()
@@ -157,7 +158,10 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
             required.push("template");
         }
         return exact_keys(map, &required, &["folder"])
-            && (name == CREATE || args["template"] == "walk_controller")
+            && (name == CREATE
+                || args["template"]
+                    .as_str()
+                    .is_some_and(|template| LUA_TEMPLATES.contains(&template)))
             && bounded("expected_session_token", 256)
             && canonical_u64(&args["expected_revision"])
             && canonical_u64(&args["expected_asset_revision"])
@@ -321,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn lua_creation_requires_the_builtin_template_and_all_guards() {
+    fn lua_creation_accepts_only_builtin_templates_and_requires_all_guards() {
         let mut server = super::super::tests::ready();
         let describe = super::super::tool_catalog::handle(
             &mut server,
@@ -329,7 +333,10 @@ mod tests {
             &mut |_, _| unreachable!(),
         );
         let schema = &describe["result"]["inputSchema"];
-        assert_eq!(schema["properties"]["template"]["const"], "walk_controller");
+        assert_eq!(
+            schema["properties"]["template"]["enum"],
+            json!(["plain", "walk_controller"])
+        );
         assert_eq!(
             schema["required"],
             json!([
@@ -340,29 +347,50 @@ mod tests {
                 "template"
             ])
         );
-        let args = json!({
+        let mut args = json!({
             "expected_session_token":"scene","expected_revision":"3",
-            "expected_asset_revision":"8","name":"Walk","template":"walk_controller",
+            "expected_asset_revision":"8","name":"Behavior"
         });
-        let response = super::super::tool_catalog::handle(
+        let call = |args: &Value| json!({"action":"call","name":LUA_CREATE,"arguments":args});
+        let missing = super::super::tool_catalog::handle(
             &mut server,
-            &json!({"action":"call","name":LUA_CREATE,"arguments":args}),
-            &mut |name, incoming| {
-                assert_eq!(name, LUA_CREATE);
-                assert_eq!(incoming, &args);
-                json!({"ok":true,"result":{}})
-            },
+            &call(&args),
+            &mut |_, _| unreachable!(),
         );
-        assert_eq!(response["ok"], true);
+        assert_eq!(missing["error"]["code"], "invalid_arguments");
+        for template in ["walk_controller", "plain"] {
+            args["template"] = json!(template);
+            let response = super::super::tool_catalog::handle(
+                &mut server,
+                &call(&args),
+                &mut |name, incoming| {
+                    assert_eq!(name, LUA_CREATE);
+                    assert_eq!(incoming, &args);
+                    json!({"ok":true,"result":{}})
+                },
+            );
+            assert_eq!(response["ok"], true);
+        }
         for (key, rejected) in [
             ("expected_session_token", Value::Null),
+            ("expected_revision", Value::Null),
+            ("expected_asset_revision", Value::Null),
             ("template", json!("arbitrary_lua")),
             ("name", json!("../Walk")),
             ("source", json!("return {}")),
+            ("text", json!("return {}")),
         ] {
             let mut malformed = args.clone();
             malformed[key] = rejected;
-            assert!(!valid(LUA_CREATE, &malformed), "{malformed}");
+            let response = super::super::tool_catalog::handle(
+                &mut server,
+                &call(&malformed),
+                &mut |_, _| unreachable!(),
+            );
+            assert_eq!(
+                response["error"]["code"], "invalid_arguments",
+                "{malformed}"
+            );
         }
         assert!(!valid(CREATE, &args));
     }
