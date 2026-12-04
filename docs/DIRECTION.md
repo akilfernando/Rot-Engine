@@ -167,6 +167,16 @@ by the obstacle a creator or a real client actually encounters.
 | Debug and release | Reproduce a named Play Check failure, repair and replay it, then request and verify a relocated standalone build. Use Rot Yard and Canopy Crossing. |
 | Broader polish | Widen based on repeated creator friction. Qualify physical platforms and provider integrations and expand proven guidance through the existing feature docs. |
 
+In the Linux Cart Course trial, a fresh external Claude Code session
+found the open project, received native approval, and shortened the
+follow camera arm from 4.5 to 3.75 while keeping its 55° field of view.
+The creator started and paused the course, and the app captured Game at
+committed tick 126. Native Undo restored the original arm. After the
+creator saved a 4.0-unit Inspector edit, the app read it, disconnected,
+received fresh approval and read it again in the same editor. Both grants
+were one-time. The separate ChatGPT first-run and physical input remain
+open.
+
 The Linux debug and release trials reproduced Rot Yard's gate failure,
 reviewed its Lua repair and replayed the original 120 inputs in the
 relocated build. A docked app requested the Canopy Crossing build, the
