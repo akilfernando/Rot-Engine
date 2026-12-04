@@ -201,6 +201,15 @@ GPU_PROBES = (
 )
 
 
+# Where text goes when a document is over its limit.
+DOC_LIMIT_HINTS = {
+    "docs/PARITY-PLAN.md": (
+        "the plan holds Unity and Unreal parity only: jobs go in docs/parity.csv, "
+        "creator and rollout text in docs/DIRECTION.md; see AGENTS.md"
+    ),
+}
+
+
 def byte_limit(relative):
     if relative in DOC_BYTE_LIMITS:
         return DOC_BYTE_LIMITS[relative]
@@ -225,9 +234,8 @@ def validate_markdown(root, paths):
         limit = byte_limit(relative)
         size = len(content.encode("utf-8"))
         if limit is not None and size > limit:
-            errors.append(
-                f"{relative}: {size} bytes exceeds limit of {limit} (put detail in the commit message)"
-            )
+            hint = DOC_LIMIT_HINTS.get(relative, "put detail in the commit message")
+            errors.append(f"{relative}: {size} bytes exceeds limit of {limit} ({hint})")
         # Fenced examples are not actual document links.
         prose = re.sub(r"(?ms)^\s*(`{3,}|~{3,})[^\n]*\n.*?^\s*\1\s*$", "", content)
         for match in LINK.finditer(prose):

@@ -30,7 +30,8 @@ where creators get stuck and how agents reach the editor through MCP, are
 led by the Sol session and live in
 [DIRECTION](DIRECTION.md#choosing-work-from-creator-friction). This plan
 holds only what steers parity; per-job detail is in [parity.csv](parity.csv)
-and leftovers are in [follow-ups.csv](follow-ups.csv).
+and leftovers are in [follow-ups.csv](follow-ups.csv). Who owns which
+document is in [AGENTS](../AGENTS.md#who-owns-which-plan-document).
 
 ## 1. What parity means
 
