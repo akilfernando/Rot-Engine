@@ -1718,7 +1718,7 @@ impl Observation {
         self.settings_decoded
     }
 
-    pub(super) fn player_window(&self) -> Result<&PlayerWindow, String> {
+    pub(crate) fn player_window(&self) -> Result<&PlayerWindow, String> {
         self.player.as_ref().map_err(Clone::clone)
     }
 
@@ -2148,6 +2148,7 @@ pub(super) fn player_context(player: &PlayerWindow, scene_id: &str) -> serde_jso
         "product_version": player.product_version,
         "icon": player.icon,
         "quality": player.effective_quality(),
+        "render_scale": player.resolved_quality().render_scale,
     })
 }
 

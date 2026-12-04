@@ -128,6 +128,7 @@ fn draw(harness: &Harness, frame: &SceneDrawFrame, quality: Option<ResolvedQuali
 fn scale(value: f64) -> Option<ResolvedQuality> {
     Some(ResolvedQuality {
         render_scale: RenderScale::new(value).unwrap(),
+        ..Default::default()
     })
 }
 
@@ -272,6 +273,55 @@ fn render_scale_gpu_probe() {
     assert!(
         (0..3).all(|channel| (a[channel] - b[channel]).abs() < 6.0),
         "post at 0.5 {b:?} against 1.0 {a:?}"
+    );
+
+    // Quality levels: High draws as before levels; Low lowers the scale
+    // and the anti-aliasing of the same view, without a restart.
+    use rot_scene::quality::{PlayerQuality, QualityChoice, QualitySettings};
+    let project = QualitySettings::default();
+    let level = |level| {
+        Some(project.resolve(QualityChoice {
+            level,
+            render_scale: None,
+        }))
+    };
+    let frame = SceneDrawFrame::new(scene(None), None);
+    let high = draw(&harness, &frame, level(PlayerQuality::High));
+    let low = draw(&harness, &frame, level(PlayerQuality::Low));
+    let medium = draw(&harness, &frame, level(PlayerQuality::Medium));
+    let high_again = draw(&harness, &frame, level(PlayerQuality::High));
+    dump("level-low", &low.pixels);
+    assert!(high.pixels == full.pixels, "High changed the image");
+    assert_eq!(high.metrics.sample_count, full.metrics.sample_count);
+    assert_eq!(high.metrics.target_bytes, full.metrics.target_bytes);
+    assert_eq!(low.metrics.target_size, [135, 68]);
+    assert_eq!(low.metrics.sample_count, 1);
+    assert_eq!(medium.metrics.target_size, [164, 82]);
+    assert_eq!(
+        medium.metrics.sample_count,
+        2.min(full.metrics.sample_count)
+    );
+    assert!(high_again.pixels == full.pixels, "back to High kept Low");
+    assert!(split(&low.pixels).0 == full_label, "Low changed the label");
+
+    // Scene pixels shaded at each scale for the probe's 193x97 view.
+    let counts: Vec<String> = [0.5, 0.6, 0.7, 0.75, 0.85, 1.0]
+        .into_iter()
+        .map(|value| {
+            let size = draw(&harness, &frame, scale(value)).metrics.target_size;
+            format!("{value}={}x{}={}", size[0], size[1], size[0] * size[1])
+        })
+        .collect();
+    eprintln!(
+        "GPU probe: render_scale levels (High samples={} target={:?}; Medium samples={} \
+         target={:?}; Low samples={} target={:?}; shaded by scale {})",
+        high.metrics.sample_count,
+        high.metrics.target_size,
+        medium.metrics.sample_count,
+        medium.metrics.target_size,
+        low.metrics.sample_count,
+        low.metrics.target_size,
+        counts.join(", "),
     );
 
     let pixel = |drawn: &Drawn, x: u32, y: u32| {

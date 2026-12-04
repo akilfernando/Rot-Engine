@@ -609,6 +609,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     "initial_size",
                     "quality",
                     "render_scale",
+                    "quality_levels",
                 ],
             )
             && bounded_string("title", 128)
@@ -624,6 +625,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                 value
                     .as_f64()
                     .is_some_and(|scale| rot_scene::quality::RenderScale::new(scale).is_ok())
+            })
+            && profile.get("quality_levels").is_none_or(|value| {
+                serde_json::from_value::<rot_scene::quality::QualityLevels>(value.clone()).is_ok()
             })
             && profile.get("initial_size").is_none_or(|size| {
                 size.as_object()
@@ -1331,6 +1335,18 @@ fn tools() -> Value {
         }
         if name == "project_player_edit" {
             properties.insert("expected_player_fingerprint".into(), json!({"type":"string","pattern":"^[0-9a-f]{64}$"}));
+            let level = object_schema(json!({
+                "anti_aliasing":{"enum":[1,2,4]},
+                "render_scale":{"type":"number","minimum":0.5,"maximum":1},
+                "shadow_resolution":{"enum":[256,512,1024,2048]},
+                "lod_bias":{"type":"number","minimum":0.25,"maximum":4}
+            }), vec![]);
+            let mut quality_levels = object_schema(
+                json!({"low":level.clone(),"medium":level.clone(),"high":level}),
+                vec![],
+            );
+            quality_levels["description"] =
+                json!("Edits to each level; omitted values keep the level's defaults.");
             properties.insert("profile".into(), object_schema(json!({
                 "title":{"type":"string","minLength":1,"maxLength":128},
                 "product_version":{"type":"string","minLength":1,"maxLength":64},
@@ -1338,6 +1354,7 @@ fn tools() -> Value {
                 "mode":{"enum":["windowed","borderless_fullscreen"]},
                 "quality":{"enum":["default","low","medium","high"]},
                 "render_scale":{"type":"number","minimum":0.5,"maximum":1,"description":"Fraction of the window the 3D scene renders at. Omit for 1."},
+                "quality_levels":quality_levels,
                 "initial_size":object_schema(json!({
                     "width":{"type":"integer","minimum":800,"maximum":3840},
                     "height":{"type":"integer","minimum":540,"maximum":2160}

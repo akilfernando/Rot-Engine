@@ -616,8 +616,12 @@ pub fn install_with_sample_limit(
         sample_count,
     );
     resources.requested_samples = requested;
-    if let Some(samples) = supported_hdr_sample_counts(&render.adapter, &render.device, requested) {
-        resources.enable_hdr_counts(&render.device, samples);
+    // Every sample count the device supports, so a quality level chosen
+    // while the game runs can raise or lower HDR anti-aliasing. The view
+    // limit (`requested`, or the level's) keeps today's choice.
+    if let Some(samples) = supported_hdr_sample_counts(&render.adapter, &render.device, 4) {
+        resources.hdr_samples = Some(samples);
+        resources.ensure_hdr_pipelines(&render.device, samples.choose(requested));
     }
     let metrics = resources.metrics[ViewKey::Scene.index()].clone();
     eprintln!(
@@ -1549,6 +1553,8 @@ struct DrawScene<'a> {
     excluded_objects: &'a [String],
     /// Seconds of Play for material shaders.
     shader_time: f32,
+    /// Multiplies a mesh's height on screen before its LOD level is chosen.
+    lod_bias: f32,
 }
 
 impl<'a> From<&'a Scene> for DrawScene<'a> {
@@ -1571,6 +1577,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             camera_outputs: &[],
             excluded_objects: &[],
             shader_time: 0.0,
+            lod_bias: 1.0,
         }
     }
 }
@@ -1601,6 +1608,7 @@ impl<'a> DrawScene<'a> {
             particles: frame.particles(),
             sprites: frame.sprites().map(Arc::as_ref),
             shader_time: frame.shader_time(),
+            lod_bias: 1.0,
             camera_outputs: frame.camera_outputs(),
             ..frame.scene().into()
         }
@@ -1716,7 +1724,14 @@ impl<'a> DrawScene<'a> {
             .and_then(|rows| rows.row(index))
             .filter(|_| self.skin_ranges.get(index).is_none_or(|range| range.1 == 0))
         {
-            mesh_lod::select(object, levels, meshes, view_projection * matrix, cache)
+            mesh_lod::select(
+                object,
+                levels,
+                meshes,
+                view_projection * matrix,
+                self.lod_bias,
+                cache,
+            )
         } else {
             let mut base = mesh_lod::EffectiveGeometry::base(object, meshes);
             if base.mesh.is_none() {
@@ -2803,6 +2818,10 @@ fn render_draw_scene_to(
     surface: ViewportSurface,
     output: game_capture::DrawOutput<'_>,
 ) -> ViewportInteraction {
+    let draw = DrawScene {
+        lod_bias: navigation.quality.lod_bias.get(),
+        ..draw
+    };
     let scene = draw.scene;
     let mut player_content = None;
     let mut paint_bars = false;
@@ -4207,6 +4226,12 @@ impl HdrSampleCounts {
         self.choose(4)
     }
 
+    /// The samples a view draws with: its anti-aliasing setting, no more
+    /// than `limit` (the startup count, or the player's quality level).
+    fn for_view(self, anti_aliasing: Option<rot_scene::AntiAliasing>, limit: u32) -> u32 {
+        self.choose(self.for_anti_aliasing(anti_aliasing).min(limit))
+    }
+
     fn for_anti_aliasing(self, anti_aliasing: Option<rot_scene::AntiAliasing>) -> u32 {
         match anti_aliasing {
             Some(rot_scene::AntiAliasing::Msaa2x) => self.choose(2),
@@ -5490,9 +5515,10 @@ impl SceneCallback {
         let applied_hdr = requested_hdr && r.builtin_appearance && r.hdr_samples.is_some();
         let format = if applied_hdr { HDR_COLOR } else { COLOR };
         let samples = if applied_hdr {
-            r.hdr_samples
-                .unwrap()
-                .for_anti_aliasing(self.post_process.map(|p| p.anti_aliasing))
+            r.hdr_samples.unwrap().for_view(
+                self.post_process.map(|p| p.anti_aliasing),
+                self.quality.anti_aliasing.unwrap_or(r.requested_samples),
+            )
         } else {
             r.sample_count
         };
@@ -5967,6 +5993,7 @@ impl SceneCallback {
                 context: &self.context,
                 timestamps: timing.map(|t| &t.queries),
                 shader_time: self.lighting.uniform.ambient[3],
+                max_sun_size: self.quality.shadow_resolution,
             },
             &mut updated_local_lights,
             debugger.as_mut(),

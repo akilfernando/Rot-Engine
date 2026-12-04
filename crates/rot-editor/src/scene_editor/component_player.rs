@@ -417,6 +417,7 @@ impl ComponentWorkspace {
                 .on_hover_text(Text::PlayerQualityHint.plain());
         });
         render_scale(ui, &mut player.render_scale);
+        super::component_quality_levels::levels(ui, &mut player.quality_levels);
         if let Some(error) = settings.error.as_ref().or_else(|| prior.as_ref().err()) {
             ui_kit::status_warning(ui, error);
         }
@@ -433,6 +434,8 @@ impl ComponentWorkspace {
             Text::PlayerQuality
         } else if player.render_scale != initial.render_scale {
             Text::PlayerRenderScale
+        } else if player.quality_levels != initial.quality_levels {
+            Text::PlayerQuality
         } else if player.effective_size().width != initial.effective_size().width {
             Text::PlayerInitialWidth
         } else if player.effective_size().height != initial.effective_size().height {

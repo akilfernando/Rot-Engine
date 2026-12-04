@@ -657,26 +657,7 @@ impl PlayerWindowMode {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PlayerQuality {
-    #[default]
-    Default,
-    Low,
-    Medium,
-    High,
-}
-
-impl PlayerQuality {
-    pub fn samples(self) -> Option<u32> {
-        match self {
-            Self::Default => None,
-            Self::Low => Some(1),
-            Self::Medium => Some(2),
-            Self::High => Some(4),
-        }
-    }
-}
+pub use rot_scene::quality::PlayerQuality;
 
 pub const PACKAGED_PLAYER_ICON: &str = "player-icon.png";
 const MAX_ICON_BYTES: usize = 2 * 1024 * 1024;
@@ -728,6 +709,12 @@ pub struct PlayerWindow {
         deserialize_with = "present_player_value"
     )]
     pub render_scale: Option<rot_scene::quality::RenderScale>,
+    /// The project's edits to the Low, Medium and High levels.
+    #[serde(
+        default,
+        skip_serializing_if = "rot_scene::quality::QualityLevels::is_default"
+    )]
+    pub quality_levels: rot_scene::quality::QualityLevels,
 }
 
 fn present_player_value<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -808,11 +795,19 @@ impl PlayerWindow {
         self.render_scale.unwrap_or_default()
     }
 
+    /// The project's quality: its starting level, Render Scale and levels.
+    pub fn quality_settings(&self) -> rot_scene::quality::QualitySettings {
+        rot_scene::quality::QualitySettings {
+            start: self.effective_quality(),
+            render_scale: self.effective_render_scale(),
+            levels: self.quality_levels,
+        }
+    }
+
     /// What a game view draws with when the game starts.
     pub fn resolved_quality(&self) -> rot_scene::quality::ResolvedQuality {
-        rot_scene::quality::ResolvedQuality {
-            render_scale: self.effective_render_scale(),
-        }
+        let settings = self.quality_settings();
+        settings.resolve(settings.start())
     }
 
     pub fn validate_project(&self) -> Result<(), String> {

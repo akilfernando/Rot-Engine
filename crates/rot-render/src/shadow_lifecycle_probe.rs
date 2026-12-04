@@ -173,6 +173,7 @@ impl Probe {
                         context,
                         timestamps: None,
                         shader_time: 0.0,
+                        max_sun_size: None,
                     },
                     &mut [],
                     None,

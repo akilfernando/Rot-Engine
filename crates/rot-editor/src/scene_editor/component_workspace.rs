@@ -89,6 +89,8 @@ pub(super) mod component_new_scene;
 mod component_physics_settings;
 #[path = "component_player.rs"]
 mod component_player;
+#[path = "component_quality_levels.rs"]
+mod component_quality_levels;
 #[path = "component_sorting_layers.rs"]
 pub(super) mod component_sorting_layers;
 #[path = "component_spot.rs"]
