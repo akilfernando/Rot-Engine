@@ -1,0 +1,28 @@
+{
+  "format": "rot-material",
+  "format_version": 1,
+  "material": {
+    "name": "Painted Metal",
+    "tint": [
+      0.6,
+      0.6,
+      0.62
+    ],
+    "metallic": 0.6,
+    "filter": "linear",
+    "address": "repeat",
+    "response": {
+      "type": "dielectric",
+      "roughness": 0.45
+    },
+    "surface_shader": "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, wear: f32) -> vec3<f32> {\n    let cell = floor(uv * 16.0);\n    let noise = fract(sin(dot(cell, vec2<f32>(12.9898, 78.233))) * 43758.547);\n    let scratch = step(1.0 - wear, noise);\n    return mix(base, vec3<f32>(0.62, 0.62, 0.64), scratch);\n}",
+    "shader_parameters": {
+      "wear": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  }
+}

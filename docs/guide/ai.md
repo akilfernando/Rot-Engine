@@ -190,6 +190,26 @@ needs `edge0` and `edge1`, which must differ; reversed edges fade out.
 `world_x`, `world_y` and `world_z` output the surface's world position in
 metres. A refused graph names the node and input to fix.
 
+## Make material instances
+
+A material instance file names a `parent` material file and holds only
+the fields it overrides. To create one, call `scene_material_set` with a
+new `material_id`, `parent` set to the parent's asset ID and
+`overrides`, for example `{"name":"Red Paint","tint":[0.8,0.1,0.1]}`. The
+file is written beside the parent; assign it with
+`scene_material_assign`. To change an instance, send `overrides` again: a
+field sets that override, `null` reverts it to the parent's value, and an
+omitted field stays as it is. Shader parameters are overridden one by one
+under `shader_parameters`. Sending a whole `material` to an instance is
+refused; the shader, graph, alpha mode, `shader_textures` and
+`terrain_layers` always come from the parent.
+
+`material_inspect` adds `instance.parent` and `instance.overridden` to an
+instance's row, and `asset_inspect` lists each material file with its
+`parent` and its effective `hash`, which changes when its parent does.
+Editing the parent refreshes its instances in the open scene in the same
+Undo step.
+
 ## Debug a script with an AI app
 
 Ask the connected app to set a breakpoint in a project Lua asset, start

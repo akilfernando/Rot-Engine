@@ -1,0 +1,351 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "material-instances",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            2.6,
+            6.4
+          ],
+          "rotation": [
+            -0.32,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.9,
+            -0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.97,
+              0.9
+            ],
+            "intensity": 1.0,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            12.0,
+            0.2,
+            8.0
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.55,
+              0.52,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "red-crate",
+        "name": "Red Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.4,
+            0.6,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            1.2,
+            1.2,
+            1.2
+          ]
+        },
+        "components": [
+          {
+            "id": "red-crate-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "material-red-paint"
+          }
+        ]
+      },
+      {
+        "id": "blue-crate",
+        "name": "Blue Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.6,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            1.2,
+            1.2,
+            1.2
+          ]
+        },
+        "components": [
+          {
+            "id": "blue-crate-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "material-blue-paint"
+          }
+        ]
+      },
+      {
+        "id": "worn-crate",
+        "name": "Worn Red Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.4,
+            0.6,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            1.2,
+            1.2,
+            1.2
+          ]
+        },
+        "components": [
+          {
+            "id": "worn-crate-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "material-worn-red"
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "material-red-paint": {
+        "name": "Red Paint",
+        "tint": [
+          0.75,
+          0.08,
+          0.06
+        ],
+        "metallic": 0.6,
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.45
+        },
+        "surface_shader": "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, wear: f32) -> vec3<f32> {\n    let cell = floor(uv * 16.0);\n    let noise = fract(sin(dot(cell, vec2<f32>(12.9898, 78.233))) * 43758.547);\n    let scratch = step(1.0 - wear, noise);\n    return mix(base, vec3<f32>(0.62, 0.62, 0.64), scratch);\n}",
+        "shader_parameters": {
+          "wear": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "material-blue-paint": {
+        "name": "Blue Paint",
+        "tint": [
+          0.08,
+          0.22,
+          0.7
+        ],
+        "metallic": 0.6,
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.45
+        },
+        "surface_shader": "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, wear: f32) -> vec3<f32> {\n    let cell = floor(uv * 16.0);\n    let noise = fract(sin(dot(cell, vec2<f32>(12.9898, 78.233))) * 43758.547);\n    let scratch = step(1.0 - wear, noise);\n    return mix(base, vec3<f32>(0.62, 0.62, 0.64), scratch);\n}",
+        "shader_parameters": {
+          "wear": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "material-worn-red": {
+        "name": "Worn Red",
+        "tint": [
+          0.75,
+          0.08,
+          0.06
+        ],
+        "metallic": 0.3,
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.8
+        },
+        "surface_shader": "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, wear: f32) -> vec3<f32> {\n    let cell = floor(uv * 16.0);\n    let noise = fract(sin(dot(cell, vec2<f32>(12.9898, 78.233))) * 43758.547);\n    let scratch = step(1.0 - wear, noise);\n    return mix(base, vec3<f32>(0.62, 0.62, 0.64), scratch);\n}",
+        "shader_parameters": {
+          "wear": [
+            0.35,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.12
+    },
+    "gameplay_camera": "camera-camera",
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0.0
+    },
+    "sky": {
+      "zenith": [
+        0.1,
+        0.28,
+        0.72
+      ],
+      "horizon": [
+        0.58,
+        0.74,
+        0.9
+      ],
+      "ground": [
+        0.14,
+        0.12,
+        0.1
+      ],
+      "intensity": 1.0
+    }
+  }
+}
