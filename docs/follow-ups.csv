@@ -189,3 +189,7 @@ Physics,not verified,Ragdoll skin at hips and shoulders up close; rigs other tha
 Physics,left out,"Getting up or blending back to animation, partial ragdolls, self-collision control, an MCP Create Ragdoll operation",P5B-111,package,open
 Post-processing,flaw,"With auto exposure on, any redraw after it settles (pointer movement included) keeps the view repainting for the adaptation window",P5B-116,small,open
 Post-processing,not verified,Auto exposure after a real material edit in the editor (the restart rule is unit-tested only); its idle cost on a quiet machine,P5B-116,small,open
+Lighting and shadows,flaw,The Beacon Workshop kiln probe changes the cart's light only modestly because the room is open to the sky; no sample shows a strong case,P5B-113,small,open
+Lighting and shadows,not verified,A Light Probe in editor Play and in a built game; MCP scene_light_probe_bake against a live editor; probe CPU cost on a quiet machine,P5B-113,small,open
+Lighting and shadows,left out,"Probe grids or volumes, per-pixel sampling, more than one bounce, baked lightmaps, probes lighting particles and foliage",P5B-113,package,open
+Lighting and shadows,flaw,"A large object is lit as a whole from its centre, so it changes light in one step when it crosses a probe's edge",P5B-113,package,open
