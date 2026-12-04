@@ -9,6 +9,11 @@ const PAGE_SIZE: usize = 16;
 const DIAGNOSTIC_CHARS: usize = 256;
 const ISSUE_PAGE_SIZE: usize = 4;
 const ISSUE_TEXT_BYTES: usize = 256;
+/// Skins listed per model, joint names per model and bytes per name: a
+/// page of 16 large rigs stays within one bridge reply.
+const MODEL_SKINS: usize = 4;
+const SKIN_JOINT_NAMES: usize = 64;
+const JOINT_NAME_BYTES: usize = 40;
 
 pub(super) struct ImportIssue {
     pub status: AssetStatus,
@@ -186,6 +191,10 @@ pub(super) fn model_summary(model: &rot_assets::ModelInfo) -> Value {
     if light_count != 0 {
         result["light_count"] = json!(light_count);
     }
+    if !model.skins.is_empty() {
+        result["skin_count"] = json!(model.skins.len());
+        result["skins"] = json!(skin_summaries(&model.skins));
+    }
     if !model.warnings.is_empty() {
         const PREVIEW_WARNINGS: usize = 4;
         let priority = |message: &str| {
@@ -224,6 +233,34 @@ pub(super) fn model_summary(model: &rot_assets::ModelInfo) -> Value {
         result["warnings"] = json!(warnings);
     }
     result
+}
+
+/// Each listed skin's joint count and, while the model's budget of names
+/// lasts, its joint node paths in skin order.
+fn skin_summaries(skins: &[rot_assets::ModelSkin]) -> Vec<Value> {
+    let bounded =
+        |text: &str| -> String { text[..text.floor_char_boundary(JOINT_NAME_BYTES)].to_owned() };
+    let mut budget = SKIN_JOINT_NAMES;
+    skins
+        .iter()
+        .take(MODEL_SKINS)
+        .map(|skin| {
+            let names: Vec<_> = skin
+                .joints
+                .iter()
+                .take(budget)
+                .map(|j| bounded(j))
+                .collect();
+            budget -= names.len();
+            let truncated = names.len() < skin.joints.len()
+                || names
+                    .iter()
+                    .zip(&skin.joints)
+                    .any(|(shown, full)| shown.len() < full.len());
+            json!({"name":bounded(&skin.name),"joint_count":skin.joints.len(),
+                "joint_names":names,"joint_names_truncated":truncated})
+        })
+        .collect()
 }
 
 pub(super) fn page_with_models(
@@ -352,5 +389,65 @@ mod tests {
         assert_eq!(std::fs::read_to_string(source).unwrap(), invalid_source);
         assert_eq!(page(&store, 1).unwrap()["assets"], json!([]));
         assert!(page(&store, 2).is_err());
+    }
+
+    #[test]
+    fn a_skinned_model_lists_its_skins_and_bounded_joint_names() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../rot-assets/tests/fixtures/fbx/skinned_arm.fbx"
+            ),
+            root.path().join("arm.fbx"),
+        )
+        .unwrap();
+        let mut store = AssetStore::open(root.path()).unwrap();
+        let model = store
+            .import_glb_at(store.revision(), "arm", "arm.fbx")
+            .unwrap();
+        let listed = page_with_models(&store, 0, 0).unwrap();
+        let summary = &listed["models"][0];
+        assert_eq!(summary["skin_count"], 1, "{summary}");
+        let skin = &summary["skins"][0];
+        assert_eq!(skin["joint_count"], 3, "{skin}");
+        assert_eq!(skin["joint_names_truncated"], false);
+        let names: Vec<_> = skin["joint_names"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap().rsplit('/').next().unwrap())
+            .collect();
+        assert_eq!(names, ["Upper", "Fore", "Hand"]);
+
+        // A static model says nothing about skins.
+        let mut plain = model.clone();
+        plain.skins.clear();
+        assert!(model_summary(&plain).get("skins").is_none());
+
+        // A large rig: 64 names, then only the count; long names are cut.
+        let mut large = model.clone();
+        large.skins = vec![
+            rot_assets::ModelSkin {
+                name: "Body".into(),
+                skeleton: None,
+                joints: (0..300)
+                    .map(|i| format!("{}{i}", "é".repeat(200)))
+                    .collect(),
+                inverse_bind_matrices: Vec::new(),
+            };
+            40
+        ];
+        let summary = model_summary(&large);
+        assert_eq!(summary["skin_count"], 40);
+        assert_eq!(summary["skins"].as_array().unwrap().len(), 4);
+        let skin = &summary["skins"][0];
+        assert_eq!(skin["joint_count"], 300);
+        assert_eq!(skin["joint_names_truncated"], true);
+        assert_eq!(skin["joint_names"].as_array().unwrap().len(), 64);
+        assert_eq!(summary["skins"][1]["joint_names"], json!([]));
+        // A full page of such models still fits one bridge reply.
+        let bytes = serde_json::to_vec(&summary).unwrap().len();
+        assert!(bytes * PAGE_SIZE < 60_000, "{bytes} bytes per model");
     }
 }

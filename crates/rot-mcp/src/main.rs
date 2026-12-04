@@ -2751,6 +2751,33 @@ mod tests {
     }
 
     #[test]
+    fn play_tool_descriptions_say_the_call_order() {
+        let mut server = ready();
+        let listed = request(&mut server, "tools/list", json!({}));
+        let described = |name: &str| {
+            listed["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap()["description"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        // Reset comes first and its run_id pins the rest.
+        let reset = described("behavior_runtime_reset");
+        assert!(
+            reset.contains("first") && reset.contains("run_id"),
+            "{reset}"
+        );
+        for name in ["behavior_runtime_play", "behavior_runtime_step"] {
+            let text = described(name);
+            assert!(text.contains("after Reset"), "{name}: {text}");
+        }
+    }
+
+    #[test]
     fn tool_list_is_small_and_every_tool_is_described() {
         let mut server = ready();
         let listed = request(&mut server, "tools/list", json!({}));

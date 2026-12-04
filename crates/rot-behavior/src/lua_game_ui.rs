@@ -269,7 +269,16 @@ impl UserData for UiToggleHandle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method("set_on", |lua, handle, on: bool| {
             let snapshot = current_callback(lua)?;
-            handle.toggle(&snapshot)?;
+            let group = handle.toggle(&snapshot)?.group.as_str();
+            // As a click: in a group, the one that is on stays on, and
+            // turning one on turns the others off.
+            if !group.is_empty() {
+                if !on {
+                    return Ok(());
+                }
+                let mut writes = snapshot.writes.borrow_mut();
+                stage_group_off(&snapshot, &mut writes, &handle.0.id, group);
+            }
             let value = f32::from(u8::from(on));
             handle
                 .0

@@ -2747,6 +2747,45 @@ pub(super) type Protections = HashMap<usize, std::borrow::Cow<'static, str>>;
 /// guard shares its flat transform array without retaining it in the VM.
 pub(super) struct CurrentCallback(Lua);
 
+/// Stage off the Toggles of `group`, other than component `id`, that show
+/// on. Returns their owner objects in scene order.
+pub(super) fn stage_group_off(
+    snapshot: &CallbackSnapshot,
+    writes: &mut CallbackWrites,
+    id: &str,
+    group: &str,
+) -> Vec<String> {
+    let mut switched_off = Vec::new();
+    for object in &snapshot.lookup.scene.objects {
+        for component in &object.components {
+            let Component::UiToggle(other) = &component.kind else {
+                continue;
+            };
+            if component.id == id || other.group != group {
+                continue;
+            }
+            // What it shows: staged, else the Play value, else authored.
+            let shown = writes
+                .ui
+                .get(&component.id)
+                .and_then(|entry| entry.value)
+                .or_else(|| {
+                    snapshot
+                        .visual_overrides
+                        .ui
+                        .get(&component.id)
+                        .and_then(|entry| entry.value)
+                })
+                .map_or(other.is_on, |value| value >= 0.5);
+            if shown {
+                writes.ui.entry(component.id.clone()).or_default().value = Some(0.0);
+                switched_off.push(object.id.clone());
+            }
+        }
+    }
+    switched_off
+}
+
 #[derive(Default)]
 pub(super) struct CallbackWrites {
     pub(super) transforms: BTreeMap<usize, Transform>,
@@ -3082,36 +3121,9 @@ impl CurrentCallback {
                 _ => None,
             })?;
         let mut writes = snapshot.writes.borrow_mut();
-        let mut switched_off = Vec::new();
-        if let Some(group) = group {
-            for object in &snapshot.lookup.scene.objects {
-                for component in &object.components {
-                    let Component::UiToggle(other) = &component.kind else {
-                        continue;
-                    };
-                    if component.id == id || other.group != *group {
-                        continue;
-                    }
-                    // What it shows: staged, else the Play value, else authored.
-                    let shown = writes
-                        .ui
-                        .get(&component.id)
-                        .and_then(|entry| entry.value)
-                        .or_else(|| {
-                            snapshot
-                                .visual_overrides
-                                .ui
-                                .get(&component.id)
-                                .and_then(|entry| entry.value)
-                        })
-                        .map_or(other.is_on, |value| value >= 0.5);
-                    if shown {
-                        writes.ui.entry(component.id.clone()).or_default().value = Some(0.0);
-                        switched_off.push(object.id.clone());
-                    }
-                }
-            }
-        }
+        let switched_off = group.map_or_else(Vec::new, |group| {
+            stage_group_off(&snapshot, &mut writes, &id, group)
+        });
         writes.ui.entry(id).or_default().value = Some(value);
         snapshot.writes_dirty.set(true);
         Some(switched_off)

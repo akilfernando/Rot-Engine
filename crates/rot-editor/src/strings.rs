@@ -2540,6 +2540,7 @@ editor_text! {
     GameAspectProject => "Project Size",
     ScenePane => "Scene",
     GamePane => "Game",
+    GameViewNotShowing => "The Game tab is not showing. Ask the creator to click it or use Window > Game.",
     SceneAndGameSideBySide => "Scene and Game Side by Side",
     CameraPreview => "Camera Preview",
     GameStats => "Stats",
