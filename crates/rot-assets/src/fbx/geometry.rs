@@ -2,6 +2,7 @@
 use super::super::{error, AssetError, MAX_MESH_TRIANGLES, MAX_MESH_VERTICES};
 use super::container::{Node, Property};
 use super::scene::{quoted, Warnings};
+use super::skin::{Influences, MAX_INFLUENCES};
 use glam::{DMat3, DMat4, DVec2, DVec3};
 use std::collections::{BTreeMap, HashMap};
 
@@ -19,6 +20,9 @@ pub(super) struct Primitive {
     pub uvs: Option<Vec<[f32; 2]>>,
     /// Linear RGBA.
     pub colors: Option<Vec<[f32; 4]>>,
+    /// Skin joint slots and weights, four per vertex.
+    pub joints: Option<Vec<[u16; MAX_INFLUENCES]>>,
+    pub weights: Option<Vec<[f32; MAX_INFLUENCES]>>,
     pub indices: Vec<u32>,
 }
 
@@ -229,7 +233,7 @@ fn srgb_to_linear(value: f64) -> f64 {
 #[derive(Default)]
 struct Builder {
     primitive: Primitive,
-    welded: HashMap<[u32; 12], u32>,
+    welded: HashMap<[u32; 18], u32>,
 }
 
 impl Builder {
@@ -247,6 +251,16 @@ impl Builder {
             vertex.color.map_or(0, |c| c[1].to_bits()),
             vertex.color.map_or(0, |c| c[2].to_bits()),
             vertex.color.map_or(0, |c| c[3].to_bits()),
+            vertex
+                .skin
+                .map_or(0, |(j, _)| u32::from(j[0]) | (u32::from(j[1]) << 16)),
+            vertex
+                .skin
+                .map_or(0, |(j, _)| u32::from(j[2]) | (u32::from(j[3]) << 16)),
+            vertex.skin.map_or(0, |(_, w)| w[0].to_bits()),
+            vertex.skin.map_or(0, |(_, w)| w[1].to_bits()),
+            vertex.skin.map_or(0, |(_, w)| w[2].to_bits()),
+            vertex.skin.map_or(0, |(_, w)| w[3].to_bits()),
         ];
         let next = self.primitive.positions.len();
         let index = match self.welded.get(&key) {
@@ -268,6 +282,12 @@ impl Builder {
                 if let (Some(colors), Some(color)) = (&mut p.colors, vertex.color) {
                     colors.push(color);
                 }
+                if let (Some(joints), Some(weights), Some((j, w))) =
+                    (&mut p.joints, &mut p.weights, vertex.skin)
+                {
+                    joints.push(j);
+                    weights.push(w);
+                }
                 index
             }
         };
@@ -281,6 +301,7 @@ struct CornerData {
     normal: [f32; 3],
     uv: Option<[f32; 2]>,
     color: Option<[f32; 4]>,
+    skin: Option<([u16; MAX_INFLUENCES], [f32; MAX_INFLUENCES])>,
 }
 
 fn newell(points: &[DVec3]) -> DVec3 {
@@ -378,12 +399,19 @@ fn triangulate(points: &[DVec3]) -> (Vec<[usize; 3]>, bool) {
     (triangles, true)
 }
 
-/// Build one primitive per material slot used by the mesh.
+/// The number of control points in a geometry, if it has any.
+pub(super) fn control_points(geometry: &Node) -> usize {
+    values(geometry.child("Vertices").and_then(|c| c.property(0))).map_or(0, |v| v.len() / 3)
+}
+
+/// Build one primitive per material slot used by the mesh. `skin` holds
+/// per-control-point influences when the mesh is skinned.
 pub(super) fn build(
     geometry: &Node,
     mesh: &str,
     transform: &VertexTransform,
     slots: &[usize],
+    skin: Option<&Influences>,
     warnings: &mut Warnings,
 ) -> Result<Vec<Primitive>, AssetError> {
     let named = |what: &str| error(format!("FBX mesh {}: {what}", quoted(mesh)));
@@ -533,6 +561,8 @@ pub(super) fn build(
                 builder.primitive.material = slots.get(slot).copied();
                 builder.primitive.uvs = uvs.as_ref().map(|_| Vec::new());
                 builder.primitive.colors = colors.as_ref().map(|_| Vec::new());
+                builder.primitive.joints = skin.map(|_| Vec::new());
+                builder.primitive.weights = skin.map(|_| Vec::new());
                 builder
             });
             let mut data = Vec::with_capacity(corners.len());
@@ -580,11 +610,28 @@ pub(super) fn build(
                     }
                     None => None,
                 };
+                let skin = match skin {
+                    Some(influences) => {
+                        let vertex = corner.vertex;
+                        let (Some(&joints), Some(&weights)) = (
+                            influences.joints.get(vertex),
+                            influences.weights.get(vertex),
+                        ) else {
+                            return Err(named("skin does not cover every vertex"));
+                        };
+                        if weights.iter().all(|&w| w <= 0.) {
+                            return Err(named(&format!("vertex {vertex} has no skin weights")));
+                        }
+                        Some((joints, weights))
+                    }
+                    None => None,
+                };
                 data.push(CornerData {
                     position: p.as_vec3().to_array(),
                     normal: normal.as_vec3().to_array(),
                     uv,
                     color,
+                    skin,
                 });
             }
             for triangle in list {
