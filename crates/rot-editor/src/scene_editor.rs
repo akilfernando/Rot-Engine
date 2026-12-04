@@ -48,6 +48,7 @@ mod palette;
 #[cfg(unix)]
 mod persistence_commands;
 mod play_checks;
+pub(crate) use play_checks::suite as play_check_suite;
 mod player_view;
 mod profiler;
 #[cfg(any(target_os = "linux", windows))]
@@ -973,7 +974,7 @@ fn scene_native_options() -> eframe::NativeOptions {
             let viewport = egui::ViewportBuilder::default()
                 .with_inner_size([1280., 800.])
                 .with_app_id("org.rot.editor")
-                .with_icon(crate::branding::window_icon());
+                .with_icon(rot_render::window_icon());
             // Inspection-only isolation for an adapter-launched native child:
             // compositor exec rules do not follow an adapter's descendants.
             #[cfg(feature = "inspection")]

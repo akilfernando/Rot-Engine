@@ -75,10 +75,9 @@ Confirmed by the user on 2026-11-25 following an architecture and roadmap review
   `.material.json` asset files) and 3B (Lighting & Post); split Phase 5 into
   5A (Ship & Scale) and 5B (Production World Tools); isolate platform seams
   (`A11`) and add a Windows `cargo check` CI job right after Phase 2 exit.
-- **Confirm the mushroom brand mark:** [crates/rot-editor/assets/rot-mushroom.png](../crates/rot-editor/assets/rot-mushroom.png)
-  and the dark app tile [crates/rot-editor/assets/org.rot.editor.png](../crates/rot-editor/assets/org.rot.editor.png)
-  are the active Rot Engine mark; [the brand note](branding/rot/README.md)
-  tracks that confirmation.
+- **Confirm the mushroom brand mark:** [The mushroom](../crates/rot-editor/assets/rot-mushroom.png)
+  is the Rot Engine mark. [The brand note](branding/rot/README.md) lists the
+  current assets.
 
 ## Creator-owned application logic clarification — 2026-11-09
 

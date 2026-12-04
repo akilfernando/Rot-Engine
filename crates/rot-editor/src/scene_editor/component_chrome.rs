@@ -261,6 +261,7 @@ impl ComponentWorkspace {
                     self.menu_action(ui, Action::AiConnection);
                     self.menu_action(ui, Action::MusicComposer);
                     self.menu_action(ui, Action::PlayChecks);
+                    self.menu_action(ui, Action::RunAllPlayChecks);
                     self.menu_action(ui, Action::RecoveryCheckpoints);
                     self.runtime.play_options_menu(
                         ui,

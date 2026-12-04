@@ -68,7 +68,7 @@ small projects need. **4** parity for the common jobs.
 | Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock, type icons and more space for names | Larger production hierarchies | 5A |
 | Inspector | 2 | Immediate field commits with Undo; reset, copy, paste and reorder components; live Transform scrub; math in fields; multi-edit for common components including Point and Spot Lights, declared script fields and reference pickers | Broader multi-object component editing | 5B |
 | Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats, collider outlines in edit and Play, pickable speaker icons with range guides | None found by the 2026-12-02 check; due a review | 5A |
-| Game view and Play | 2 | Camera preview, aspect ratios, Maximize on Play, live edits, saved Play Checks, docked Script Debugger. The Canopy replay reaches the Level 1 flag | None found by the 2026-12-02 check; due a review | 5A |
+| Game view and Play | 2 | Camera preview, aspect ratios, Maximize on Play, live edits, saved Play Checks, docked Script Debugger. The Canopy replay reaches the Level 1 flag. Run All runs every scene's Play Check and lists the failures, and `rot-editor --test` does the same without a window | Tests written in Lua, more than one check per scene, expectations before the final tick | 5A |
 | Assets and import | 2 | Files-first assets, stable IDs, Linux reimport, OBJ, glTF and GLB with hierarchy, lights, cameras, clips, skins, vertex colors and Unlit materials, standalone PNG, WAV, OGG, MP3 and FLAC. Sidecars store sound load type, texture role and mesh normal policy | FBX, morph targets, a second UV set, and import controls for texture size and mipmaps | 5A, 5B |
 | Prefabs | 2 | Prefab Mode edits assemblies in isolation and can place one prefab inside another, which stays linked through scenes, builds and spawns. Linked instances, apply and revert for transform, tint and material, per-instance tags and script values, unpack, spawning a prefab subtree from Lua | Prefab variants, overrides for every property, scene overrides on an inner prefab | 5B |
 | Materials | 2 | Metallic-roughness PBR with six maps, emission above white, Unlit shading, alpha modes, double-sided, tiling, material files. A Decal component projects a texture onto the opaque surfaces in its box, lit with them, in the Surface HDR display. A material instance file names a parent and holds only its overrides, follows later parent edits, and shares the parent's shader | Instances made in code at runtime, a preview in the material editor, and the remaining glTF material extensions | 5B |
@@ -174,7 +174,7 @@ package until the queue has been through once.
 9. Diffuse light probes.
 10. Version control status in the editor. Landed in `P5B-112`, read-only.
 11. Vehicles.
-12. An in-editor test runner. Briefed in `P5B-114` as running every scene's Play Check; tests written in Lua would reverse the Play Check decision and wait for the user.
+12. An in-editor test runner. Landed in `P5B-114` as running every scene's Play Check; tests written in Lua would reverse the Play Check decision and wait for the user.
 
 Left out by the agent: FBX import (needs the user's choice of a parser
 and its licence), volumetric fog, motion blur, area lights, morph

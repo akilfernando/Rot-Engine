@@ -137,6 +137,7 @@ pub(super) enum Action {
     ToggleUndoHistory,
     AiConnection,
     PlayChecks,
+    RunAllPlayChecks,
     BakeLightProbes,
     ScriptDebugger,
     DebugContinue,
@@ -178,7 +179,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 124] = [
+    pub const ALL: [Self; 125] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -277,6 +278,7 @@ impl Action {
         Self::ToggleUndoHistory,
         Self::AiConnection,
         Self::PlayChecks,
+        Self::RunAllPlayChecks,
         Self::BakeLightProbes,
         Self::ScriptDebugger,
         Self::DebugContinue,
@@ -405,6 +407,7 @@ impl Action {
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => Text::LabelAiConnection.plain(),
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
+            Self::RunAllPlayChecks => Text::LabelRunAllPlayChecks.plain(),
             Self::BakeLightProbes => Text::LightProbeBakeAll.plain(),
             Self::ScriptDebugger => Text::ScriptDebugger.plain(),
             Self::DebugContinue => Text::DebuggerContinueCommand.plain(),
@@ -533,6 +536,7 @@ impl Action {
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => "AI connection",
             Self::PlayChecks => "Play checks",
+            Self::RunAllPlayChecks => "Run all play checks",
             Self::BakeLightProbes => "Bake all light probes",
             Self::ScriptDebugger => "Script debugger",
             Self::DebugContinue => "Continue Script",
@@ -848,6 +852,7 @@ impl Default for Preferences {
                         Action::ToggleUndoHistory,
                         Action::AiConnection,
                         Action::PlayChecks,
+                        Action::RunAllPlayChecks,
                         Action::BakeLightProbes,
                         Action::ScriptDebugger,
                         Action::RecoveryCheckpoints,

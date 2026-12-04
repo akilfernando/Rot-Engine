@@ -112,6 +112,7 @@ impl ComponentWorkspace {
                     | Action::Export
                     | Action::BuildAndRun
                     | Action::PlayChecks
+                    | Action::RunAllPlayChecks
                     | Action::BakeLightProbes
                     | Action::MusicComposer
                     | Action::ProjectSettings

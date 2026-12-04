@@ -27,6 +27,8 @@ use std::{
     thread,
 };
 
+pub(crate) mod suite;
+
 const RETAINED: usize = 8;
 const FRAME_PAGE_SIZE: usize = 32;
 type CommandResult = Result<Value, (String, String)>;
@@ -63,6 +65,15 @@ pub(super) struct Host {
     draft_path: Option<PathBuf>,
     message: String,
     repaint: Option<egui::Context>,
+    pub(super) suite: suite::SuiteRun,
+    /// The Results page shows the last Run All rather than the last single run.
+    showing_suite: bool,
+    /// Window → Run All Play Checks: start when the dialog next draws.
+    pub(super) run_all_requested: bool,
+    /// The open project's folder for Run All, or why it cannot run now.
+    run_all_project: Option<Result<PathBuf, String>>,
+    /// The open scene has unsaved changes, which a run does not test.
+    scene_dirty: bool,
 }
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
@@ -77,6 +88,7 @@ enum DialogAction {
     Reopen,
     Capture,
     Run,
+    RunAll,
     Save,
     Cancel,
 }
@@ -310,12 +322,14 @@ impl Host {
         self.message = format!("Play check {kind} in progress…");
         if kind == "run" {
             self.latest_run = Some(Ok(id));
+            self.showing_suite = false;
         } else {
             self.edit_message.clone_from(&self.message);
         }
         Ok(id)
     }
     pub(super) fn poll(&mut self) {
+        self.suite.poll();
         let Some(job) = &self.active else { return };
         let result = match job.receiver.try_recv() {
             Ok(result) => result,
@@ -545,7 +559,7 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
                     None => Default::default(),
                 }
             };
-            let report = check::run_component_with_resources(
+            let mut report = check::run_component_with_resources(
                 runtime.scene(),
                 &case,
                 identity,
@@ -557,6 +571,7 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
                 },
                 cancel,
             );
+            name_script_file(&mut report, runtime.scene());
             if report.status != check::Status::Cancelled
                 && project.read_physics_settings().as_ref() != Ok(physics.as_ref())
             {
@@ -628,6 +643,29 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
         }
         Work::Load => unreachable!(),
     }
+}
+
+/// A script error names the baked source (`file-lua-1`); name the Lua
+/// asset and its project file instead.
+fn name_script_file(report: &mut Report, scene: &rot_scene::component_scene::ComponentScene) {
+    let Some(script) = &mut report.script else {
+        return;
+    };
+    let Some(file) = scene.script_files.get(&script.source_id) else {
+        return;
+    };
+    if let Some(diagnostic) = &mut report.diagnostic {
+        for (from, to) in [
+            (
+                format!("rot/{}:", script.source_id),
+                format!("{}:", file.path),
+            ),
+            (format!("{}:", script.source_id), format!("{}:", file.path)),
+        ] {
+            *diagnostic = diagnostic.replace(&from, &to);
+        }
+    }
+    script.source_id.clone_from(&file.asset_id);
 }
 
 pub(super) fn component_check_runtime(
@@ -810,6 +848,14 @@ impl ComponentWorkspace {
         }
         let mut host = std::mem::take(&mut self.play_checks);
         let (session, _) = self.play_check_workspace();
+        host.scene_dirty = session.is_dirty();
+        host.run_all_project = Some(if self.play_check_blocked() {
+            Err("Wait for content, save, open or close operations before a play check.".into())
+        } else {
+            self.play_check_project()
+                .map(|project| project.root().to_owned())
+                .map_err(|_| Text::PlayChecksNoProject.plain().to_owned())
+        });
         host.show(ctx, session.path(), &session.scene().actions, |_| {
             self.check_snapshot()
         });
@@ -877,7 +923,10 @@ impl Host {
             self.open = false;
             return;
         }
-        let busy = self.active.is_some();
+        let busy = self.active.is_some() || self.suite.busy();
+        if std::mem::take(&mut self.run_all_requested) && !busy {
+            action = Some(DialogAction::RunAll);
+        }
         egui::Modal::new(egui::Id::unique("play_checks_dialog"))
             .frame(crate::editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
@@ -922,7 +971,20 @@ impl Host {
                 };
                 let body_height = (ctx.content_rect().height() - 220.0).clamp(90.0, 490.0);
                 kit::dialog_body(ui, body_id, body_height, |ui| match page {
-                    Page::Results => self.show_results(ui),
+                    Page::Results => {
+                        if self.scene_dirty {
+                            ui.label(
+                                egui::RichText::new(Text::PlayChecksUnsavedNotTested.plain())
+                                    .small()
+                                    .weak(),
+                            );
+                        }
+                        if self.showing_suite {
+                            self.suite.show(ui);
+                        } else {
+                            self.show_results(ui);
+                        }
+                    }
                     Page::Edit => {
                         if !self.edit_message.is_empty() {
                             ui.label(&self.edit_message);
@@ -985,16 +1047,21 @@ impl Host {
                         !busy && self.draft.is_some(),
                     ),
                 };
-                let buttons = [
-                    Text::CancelOperation.plain(),
-                    Text::PlayChecksClose.plain(),
-                    label.plain(),
-                ];
+                let mut buttons =
+                    vec![Text::CancelOperation.plain(), Text::PlayChecksClose.plain()];
+                if page == Page::Results {
+                    buttons.push(Text::PlayChecksRunAll.plain());
+                }
+                buttons.push(label.plain());
                 kit::dialog_footer(ui, &buttons[usize::from(!busy)..], |ui| {
-                    if let Some(job) = &self.active {
+                    let cancelling = match &self.active {
+                        Some(job) => Some(job.cancel.load(Ordering::Acquire)),
+                        None => self.suite.busy().then(|| self.suite.cancelling()),
+                    };
+                    if let Some(cancelling) = cancelling {
                         if ui
                             .add_enabled(
-                                !job.cancel.load(Ordering::Acquire),
+                                !cancelling,
                                 egui::Button::new(Text::CancelOperation.plain()),
                             )
                             .clicked()
@@ -1003,6 +1070,16 @@ impl Host {
                         }
                     }
                     close = kit::button(ui, Text::PlayChecksClose.plain()).clicked();
+                    if page == Page::Results
+                        && ui
+                            .add_enabled_ui(!busy, |ui| {
+                                kit::button(ui, Text::PlayChecksRunAll.plain())
+                            })
+                            .inner
+                            .clicked()
+                    {
+                        action = Some(DialogAction::RunAll);
+                    }
                     if ui
                         .add_enabled_ui(enabled, |ui| kit::primary_button(ui, label.plain()))
                         .inner
@@ -1035,10 +1112,22 @@ impl Host {
             if let Some(job) = &self.active {
                 job.cancel.store(true, Ordering::Release);
             }
+            self.suite.cancel();
+            return;
+        }
+        if action == DialogAction::RunAll {
+            self.page = Page::Results;
+            self.showing_suite = true;
+            match self.run_all_project.clone() {
+                Some(Ok(project)) => self.suite.start(project, Some(ctx.clone())),
+                Some(Err(error)) => self.suite.fail(error),
+                None => self.suite.fail(Text::PlayChecksNoProject.plain().into()),
+            }
             return;
         }
         if action == DialogAction::Run {
             self.page = Page::Results;
+            self.showing_suite = false;
         }
         let result = (|| {
             let snapshot = snapshot(action == DialogAction::Save)?;
@@ -1051,7 +1140,9 @@ impl Host {
                     Box::new(self.draft.clone().ok_or("Create or reopen a check first")?),
                     self.baseline.clone(),
                 ),
-                DialogAction::New | DialogAction::Cancel => unreachable!(),
+                DialogAction::New | DialogAction::Cancel | DialogAction::RunAll => {
+                    unreachable!()
+                }
             };
             self.start(snapshot, work, Some(ctx.clone()))?;
             Ok::<(), String>(())
