@@ -68,7 +68,9 @@ All former Codex lanes are open to Claude.
 | Package | Outcome | Status |
 | --- | --- | --- |
 | [P5B-113](briefs/P5B-113.md) | Diffuse light probes: objects take a room's baked ambient light | in progress — Opus helper, 2026-12-04 |
+| [P5B-115](briefs/P5B-115.md) | Vehicles: a drivable car with suspension, steering and brakes | in progress — Opus helper, 2026-12-04 |
 | [P5B-116](briefs/P5B-116.md) | Fix five small flaws left by the second queue | in progress — Opus helper, 2026-12-04 |
+| [P5B-117](briefs/P5B-117.md) | Own FBX reader, step 1: static models from binary FBX | in progress — Opus helper, 2026-12-04 |
 
 - **Phase 6 — High end and reach.**
 
