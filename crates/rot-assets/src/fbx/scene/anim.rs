@@ -254,7 +254,8 @@ impl Reader<'_> {
         let rate_label = rate_label.trim_end_matches('0').trim_end_matches('.');
         if notes.resampled {
             self.warnings.add(format!(
-                "Animation {clip}: curved keys resampled at {rate_label} fps into linear keys."
+                "Animation {clip}: curved keys resampled at {rate_label} fps. Check the motion: \
+                 curve shapes are verified only for linear keys."
             ));
         }
         if notes.tangents_ignored {

@@ -524,7 +524,7 @@ fn constant_keys_step_and_curved_keys_resample_with_one_warning() {
     let warnings = &decoded.info.warnings;
     for clip in ["Line", "Ease"] {
         let expected =
-            format!("Animation \"{clip}\": curved keys resampled at 10 fps into linear keys.");
+            format!("Animation \"{clip}\": curved keys resampled at 10 fps. Check the motion: curve shapes are verified only for linear keys.");
         assert!(warnings.contains(&expected), "{warnings:?}");
     }
     assert!(!warnings
@@ -617,7 +617,7 @@ fn extra_layers_and_curves_off_model_transforms_warn_and_skip() {
         "Animation \"Glow\" has no transform curves; the clip is skipped.",
         "Animation \"Still\" has no length; the clip is skipped.",
         "Animation \"Heavy\": tangent weights and TCB settings ignored.",
-        "Animation \"Heavy\": curved keys resampled at 10 fps into linear keys.",
+        "Animation \"Heavy\": curved keys resampled at 10 fps. Check the motion: curve shapes are verified only for linear keys.",
     ] {
         assert!(
             warnings.iter().any(|w| w == expected),

@@ -72,6 +72,9 @@ object and bone keeps the axes it had in the source tool.
   are resampled at the file's frame rate, and rotation keys are added
   where a turn between two keys would otherwise cut across the source's
   Euler curves; each is named once per clip in **Import Warnings**.
+  The shape between curved keys is checked only against files Rot's own
+  tests write, since Blender exports linear keys: compare such a clip
+  with its source.
   Only a take's first animation layer imports; further layers and curves
   on anything else, such as material colors or visibility, are skipped
   with a warning. A clip fails with its name when a curve is damaged or
