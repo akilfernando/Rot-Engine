@@ -1,0 +1,35 @@
+area,job,unity,unreal,tier,state,note
+Prefabs,Save an object tree as a reusable asset,Prefab asset,Blueprint class from selected actors,common,done,Save as Prefab is in the Hierarchy context menu only
+Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint actor instance,common,done,Refresh on scene switch is repaired in P5B-118
+Prefabs,Edit the asset in isolation,Prefab Mode,Blueprint Editor,common,done,P5B-75
+Prefabs,"See, apply or revert a change made on one instance",Overrides dropdown,Reset to Default on a property,common,partial,"Transform, tint, material, tags and script values only"
+Prefabs,Put one prefab inside another,Nested Prefabs,Child Actor Component,common,done,P5B-104
+Prefabs,Make a variant that inherits from a base,Prefab Variant,Child Blueprint class,common,none,
+Prefabs,Break the link and keep the objects,Unpack,,common,done,
+Prefabs,Create instances from script at runtime,Instantiate,SpawnActor,common,done,Spawns a prefab subtree from Lua
+Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,none,
+Prefabs,Find every scene and object that uses a prefab,Find References In Scene,Reference Viewer,common,none,
+Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,none,
+Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,none,
+Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,none,
+Physics,"Dynamic, kinematic and static bodies with mass, damping and gravity",Rigidbody,Simulate Physics,common,done,
+Physics,"Box, sphere, capsule and mesh colliders",Collider components,Simple and complex collision,common,done,
+Physics,Triggers that report enter and exit,Is Trigger,Overlap events,common,done,Sensors
+Physics,Collision events with contact points and impulse,OnCollisionEnter,Hit events,common,done,
+Physics,Ray and shape casts with layer masks,Physics.Raycast and SphereCast,Line and Sweep Trace,common,done,
+Physics,List everything inside a volume,Physics.OverlapSphere,Overlap Multi,common,partial,host.overlap tests one sphere against one sensor
+Physics,Named layers and a collision matrix,Layer Collision Matrix,Collision channels and presets,common,done,
+Physics,A character that walks on slopes and steps,CharacterController,Character Movement Component,common,done,
+Physics,"Joints: fixed, hinge, slider, ball and spring",Joint components,Physics Constraint,common,done,Five joint types
+Physics,Joint limits and motors,Hinge limits and motor,Constraint limits and drives,common,done,Hinge and slider motors; Ball limits
+Physics,"Forces, impulses and velocity from script",AddForce,AddImpulse,common,done,
+Physics,Lock chosen position and rotation axes,Rigidbody Constraints,Lock Position and Rotation,common,done,
+Physics,Continuous collision for fast objects,Collision Detection: Continuous,CCD,common,done,
+Physics,Shared friction and bounce assets with combine rules,Physic Material,Physical Material,common,partial,Friction and bounciness are per collider; no shared asset
+Physics,See colliders and contacts while playing,Physics Debugger,Show Collision,common,done,
+Physics,A ragdoll from a rigged character,Ragdoll Wizard,Physics Asset,common,done,P5B-111
+Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,partial,P5B-115; no gears or engine curve
+Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,none,
+Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,
+Physics,Breakable objects,,Chaos Destruction,advanced,none,
+Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,none,
