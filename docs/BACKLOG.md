@@ -73,7 +73,7 @@ All former Codex lanes are open to Claude.
 | [P5B-118](briefs/P5B-118.md) | Journey repairs: prefab edits reach every scene, New Scene keeps controls, builds name left-out scenes | in progress — Opus helper, 2026-12-04 |
 | [P5B-115](briefs/P5B-115.md) | Vehicles: a drivable car with suspension, steering and brakes | in progress — Opus helper, 2026-12-04 |
 | [P5B-MCP-BEHAVIOR](briefs/P5B-MCP-BEHAVIOR.md) | Create the first input-driven behavior in Basic 3D using only MCP | in progress — Claude, Opus helper, 2026-12-04 |
-| [P5B-CAMERA-PRESETS](briefs/P5B-CAMERA-PRESETS.md) | Try close or wide follow-camera framing and keep custom values in the Inspector and MCP | open |
+| [P5B-CAMERA-PRESETS](briefs/P5B-CAMERA-PRESETS.md) | Try close or wide follow-camera framing and keep custom values in the Inspector and MCP | in progress — Claude, Opus helper, 2026-12-04 |
 
 - **Phase 6 — High end and reach.**
 
