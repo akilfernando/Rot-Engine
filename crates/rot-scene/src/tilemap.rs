@@ -34,6 +34,9 @@ pub struct Tilemap {
     /// Higher draws over lower, before distance is considered.
     #[serde(skip_serializing_if = "is_zero_order")]
     pub sorting_order: i32,
+    /// The project Sorting Layer by ID; layers draw before Sorting Order.
+    #[serde(skip_serializing_if = "crate::sorting_layers::is_default_layer")]
+    pub sorting_layer: u32,
     /// Multiplies the texture, alpha included.
     pub color: [f32; 4],
 }
@@ -54,6 +57,7 @@ impl Default for Tilemap {
             cells: TileCells::default(),
             collision: false,
             sorting_order: 0,
+            sorting_layer: 0,
             color: [1.0; 4],
         }
     }
@@ -249,6 +253,11 @@ impl Tilemap {
             }
         }
         TileCells::new(cells)
+    }
+
+    /// Where it draws among blended draws: Sorting Layer, then Order.
+    pub fn sort_key(&self, layers: &crate::sorting_layers::SortingLayers) -> i32 {
+        layers.sort_key(self.sorting_layer, self.sorting_order)
     }
 
     /// The ID its mesh and material take in a draw plan.
@@ -730,7 +739,7 @@ mod tests {
                 .enumerate()
                 .map(|(index, object)| (object.id.clone(), index))
                 .collect();
-            ComponentDrawPlan::new(scene, &hierarchy, &indices, 1).unwrap()
+            ComponentDrawPlan::new(scene, &hierarchy, &indices, 1, &Default::default()).unwrap()
         };
         let frame = |scene: &ComponentScene| {
             let hierarchy = scene.validate().unwrap();

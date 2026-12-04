@@ -30,6 +30,9 @@ pub struct Decal {
     /// Higher draws over lower, before distance is considered.
     #[serde(skip_serializing_if = "is_zero_order")]
     pub sorting_order: i32,
+    /// The project Sorting Layer by ID; layers draw before Sorting Order.
+    #[serde(skip_serializing_if = "crate::sorting_layers::is_default_layer")]
+    pub sorting_layer: u32,
 }
 
 fn is_zero_order(value: &i32) -> bool {
@@ -44,6 +47,7 @@ impl Default for Decal {
             size: [1.0; 3],
             fade: 0.25,
             sorting_order: 0,
+            sorting_layer: 0,
         }
     }
 }
@@ -129,6 +133,11 @@ static SHADER: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(DECAL_SHADER));
 const ROUGHNESS: f32 = 0.9;
 
 impl Decal {
+    /// Where it draws among blended draws: Sorting Layer, then Order.
+    pub fn sort_key(&self, layers: &crate::sorting_layers::SortingLayers) -> i32 {
+        layers.sort_key(self.sorting_layer, self.sorting_order)
+    }
+
     /// Largest side of a decal's box, in scene units.
     pub const MAX_SIZE: f32 = 10_000.0;
     /// Unity's Order in Layer range, as Sprite Renderer.
@@ -249,6 +258,7 @@ mod tests {
             size: [2.0, 0.5, 3.0],
             fade: 0.1,
             sorting_order: 3,
+            sorting_layer: 0,
         };
         decal.validate("d").unwrap();
         let wire = serde_json::to_value(&decal).unwrap();

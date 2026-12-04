@@ -1880,6 +1880,7 @@ impl ComponentWorkspace {
                             selected_index,
                             authored,
                             self.assets.as_ref(),
+                            self.physics_settings.sorting_layers(),
                             &mut self.live_inspector,
                         )
                     })
@@ -2160,6 +2161,7 @@ impl ComponentWorkspace {
                                     clipboard: self.workspace.component_clipboard.as_ref(),
                                     legacy_display: self.session.scene().display
                                         == rot_scene::DisplayProfile::LegacySdr,
+                                    sorting_layers: self.physics_settings.sorting_layers(),
                                     allow_collider_fit: allow_inspector_actions && !blocked,
                                     allow_mesh_reveal: allow_mesh_reveal && !blocked,
                                     collider_fit_feedback: self

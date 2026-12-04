@@ -117,6 +117,7 @@ Projects a texture down onto the opaque surfaces inside a box. Inspector header:
 | Color | `color` | RGBA | Multiplies the texture, alpha included. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
 | Size X, Size Y, Size Z | `size` | number[3] | The box [x, y, z] in scene units, each above 0 and at most 10000, before the object's scale, centred on the object. It projects along the object's local -Y onto its XZ plane, follows uneven ground and covers anything opaque inside it. One per object, not beside a mesh_renderer, sprite_renderer or water. Shows in the Surface HDR display only; not on blended surfaces. | `[1.0,1.0,1.0]` |
 | Fade | `fade` | number | 0..1, the share of the box depth over which it fades out at the far (-Y) side, and of the turn away over which it fades on surfaces not facing +Y; 0 is a hard edge. | `0.25` |
+| Sorting Layer | `sorting_layer` | integer | Sorting Layer ID, as sprite_renderer | `0` |
 | Sorting Order | `sorting_order` | integer | -32768..32767, as sprite_renderer: a higher order draws over a lower one where decals overlap | `0` |
 
 ## Foliage
@@ -371,6 +372,7 @@ Draws a flat, unlit picture, or one cell of a sprite sheet, in the object's XY p
 | Columns | `columns` | integer | 1..256: the texture is a grid sheet this many cells across | `1` |
 | Rows | `rows` | integer | 1..256 cells down the sheet | `1` |
 | Frame | `frame` | integer | The cell shown, below columns*rows, counted left to right then top to bottom from 0 | `0` |
+| Sorting Layer | `sorting_layer` | integer | Sorting Layer ID from scene_inspect project_physics.sorting_layers; layers draw in list order before sorting_order. 0 is Default; a removed layer's draws draw on Default | `0` |
 | Sorting Order | `sorting_order` | integer | -32768..32767, like Unity's Order in Layer: a higher order draws over a lower one whatever their distance; equal orders draw nearer over farther | `0` |
 | Animation, Frames per Second, First Frame, Last Frame, Loop, Play on Start | `animation` | object or null | {fps:0.1..240 default 12, first:cell default 0, last:cell or omitted for the sheet's last, looping default true, play_on_start default true}: plays cells first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off. | None |
 
@@ -402,6 +404,7 @@ Draws a grid of tiles from a tile sheet, painted in the Scene view, with optiona
 | Height | `height` | integer | 1..256 cells up | `8` |
 | Not a row. Painted with Paint Tiles and Erase Tiles from the Tile Palette. | `cells` | string | Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}; tile 0 erases. scene_components_inspect returns rows, bottom first; page with placements_offset. | `""` |
 | Collision | `collision` | boolean | Painted cells block like Box Colliders 1 unit deep. | `false` |
+| Sorting Layer | `sorting_layer` | integer | Sorting Layer ID, as sprite_renderer | `0` |
 | Sorting Order | `sorting_order` | integer | -32768..32767, as sprite_renderer | `0` |
 | Color | `color` | RGBA | Multiplies the texture. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
 

@@ -458,40 +458,44 @@ impl ComponentWorkspace {
                     wake.request_repaint();
                     return;
                 }
-                let outcome = ComponentDrawPlan::build_initial_frame(authored.scene(), revision)
-                    .map_err(|error| error.to_string())
-                    .and_then(|frame| {
-                        let inputs = |position| ProbeCaptureInputs {
-                            frame: &frame,
-                            meshes: &meshes,
-                            textures: &textures,
-                            position,
-                        };
-                        let progress = |done: u32| {
-                            let (faces, wake) = (&worker_faces, &wake);
-                            move |complete: u8| {
-                                faces.store(done + u32::from(complete), Ordering::Relaxed);
-                                wake.request_repaint();
-                            }
-                        };
-                        match kind {
-                            Kind::Reflection => baker
-                                .bake(inputs(positions[0]), &worker_cancel, progress(0))
-                                .map(Output::Panorama),
-                            Kind::Light => positions
-                                .iter()
-                                .enumerate()
-                                .map(|(index, &position)| {
-                                    baker.bake_irradiance(
-                                        inputs(position),
-                                        &worker_cancel,
-                                        progress(FACES * index as u32),
-                                    )
-                                })
-                                .collect::<Result<_, _>>()
-                                .map(Output::Irradiance),
+                let outcome = ComponentDrawPlan::build_initial_frame(
+                    authored.scene(),
+                    revision,
+                    &Default::default(),
+                )
+                .map_err(|error| error.to_string())
+                .and_then(|frame| {
+                    let inputs = |position| ProbeCaptureInputs {
+                        frame: &frame,
+                        meshes: &meshes,
+                        textures: &textures,
+                        position,
+                    };
+                    let progress = |done: u32| {
+                        let (faces, wake) = (&worker_faces, &wake);
+                        move |complete: u8| {
+                            faces.store(done + u32::from(complete), Ordering::Relaxed);
+                            wake.request_repaint();
                         }
-                    });
+                    };
+                    match kind {
+                        Kind::Reflection => baker
+                            .bake(inputs(positions[0]), &worker_cancel, progress(0))
+                            .map(Output::Panorama),
+                        Kind::Light => positions
+                            .iter()
+                            .enumerate()
+                            .map(|(index, &position)| {
+                                baker.bake_irradiance(
+                                    inputs(position),
+                                    &worker_cancel,
+                                    progress(FACES * index as u32),
+                                )
+                            })
+                            .collect::<Result<_, _>>()
+                            .map(Output::Irradiance),
+                    }
+                });
                 let _ = reply.send(outcome);
                 wake.request_repaint();
             });

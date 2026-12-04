@@ -50,7 +50,7 @@ fn frame(water: Option<&str>, cube: bool, seconds: f32) -> SceneDrawFrame {
         objects.join(",")
     );
     let scene = ComponentScene::read_json(file.as_bytes()).unwrap();
-    let mut frame = ComponentDrawPlan::build_initial_frame(&scene, 1).unwrap();
+    let mut frame = ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
     frame.set_shader_time(seconds);
     frame
 }
@@ -190,7 +190,7 @@ fn sloped(water: Option<&str>) -> SceneDrawFrame {
         objects.join(",")
     );
     let scene = ComponentScene::read_json(file.as_bytes()).unwrap();
-    ComponentDrawPlan::build_initial_frame(&scene, 1).unwrap()
+    ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap()
 }
 
 /// Straight down from 8 above the surface, +X to the right.

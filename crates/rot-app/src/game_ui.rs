@@ -911,7 +911,7 @@ mod tests {
                 ],
             ),
         ];
-        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0).unwrap();
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default()).unwrap();
         let frame = frame.ui().unwrap();
         let display = rect([0.0, 0.0], [200.0, 120.0]);
         let content = rect([20.0, 10.0], [180.0, 110.0]);

@@ -920,7 +920,9 @@ mod tests {
         assert_eq!(inverse_bind_matrices.len(), 2);
 
         ObjectHierarchy::build(&placed.objects).unwrap();
-        let frame = rot_scene::ComponentDrawPlan::build_initial_frame(placed, 1).unwrap();
+        let frame =
+            rot_scene::ComponentDrawPlan::build_initial_frame(placed, 1, &Default::default())
+                .unwrap();
         let skin_mats = frame.hierarchy().unwrap().skin_matrices();
         assert_eq!(skin_mats.len(), 2);
         // Joint 1 ("Shoulder") sits at (1, 2, 0) with IBM translating -1 in X -> maps (1, 0, 0) to (1, 2, 0).

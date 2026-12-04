@@ -383,6 +383,7 @@ pub fn catalog() -> Value {
         "rows": optional("integer", sprite.rows, "1..256 cells down the sheet"),
         "frame": optional("integer", sprite.frame, "The cell shown, below columns*rows, counted left to right then top to bottom from 0"),
         "sorting_order": optional("integer", sprite.sorting_order, "-32768..32767, like Unity's Order in Layer: a higher order draws over a lower one whatever their distance; equal orders draw nearer over farther"),
+        "sorting_layer": optional("integer", sprite.sorting_layer, "Sorting Layer ID from scene_inspect project_physics.sorting_layers; layers draw in list order before sorting_order. 0 is Default; a removed layer's draws draw on Default"),
         "animation": optional("object or null", sprite.animation, "{fps:0.1..240 default 12, first:cell default 0, last:cell or omitted for the sheet's last, looping default true, play_on_start default true}: plays cells first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off.")
     });
     let tilemap = crate::tilemap::Tilemap::default();
@@ -396,6 +397,7 @@ pub fn catalog() -> Value {
         "cells": optional("string", "", "Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}; tile 0 erases. scene_components_inspect returns rows, bottom first; page with placements_offset."),
         "collision": optional("boolean", tilemap.collision, "Painted cells block like Box Colliders 1 unit deep."),
         "sorting_order": optional("integer", tilemap.sorting_order, "-32768..32767, as sprite_renderer"),
+        "sorting_layer": optional("integer", tilemap.sorting_layer, "Sorting Layer ID, as sprite_renderer"),
         "color": optional("RGBA", tilemap.color, "Multiplies the texture. Channels 0..1.")
     });
     let decal = crate::decal::Decal::default();
@@ -404,7 +406,8 @@ pub fn catalog() -> Value {
         "color": optional("RGBA", decal.color, "Multiplies the texture, alpha included. Channels 0..1."),
         "size": optional("number[3]", decal.size, "The box [x, y, z] in scene units, each above 0 and at most 10000, before the object's scale, centred on the object. It projects along the object's local -Y onto its XZ plane, follows uneven ground and covers anything opaque inside it. One per object, not beside a mesh_renderer, sprite_renderer or water. Shows in the Surface HDR display only; not on blended surfaces."),
         "fade": optional("number", decal.fade, "0..1, the share of the box depth over which it fades out at the far (-Y) side, and of the turn away over which it fades on surfaces not facing +Y; 0 is a hard edge."),
-        "sorting_order": optional("integer", decal.sorting_order, "-32768..32767, as sprite_renderer: a higher order draws over a lower one where decals overlap")
+        "sorting_order": optional("integer", decal.sorting_order, "-32768..32767, as sprite_renderer: a higher order draws over a lower one where decals overlap"),
+        "sorting_layer": optional("integer", decal.sorting_layer, "Sorting Layer ID, as sprite_renderer")
     });
     catalog["two_bone_ik"] = json!({
         "target": optional("ID or null", Value::Null, "Object the end bone reaches for: this object (a hand or foot) is the end, its parent the middle bone (forearm, shin) and its grandparent the upper bone. Solved in Play after animation, root motion, scripts and Nav Agents. Not one of the three bones; null does nothing. Scripts cannot move the three bones while it is on."),
@@ -616,6 +619,7 @@ mod tests {
                 rows: 2,
                 frame: 3,
                 sorting_order: -1,
+                sorting_layer: 2,
                 animation: Some(Default::default()),
                 ..Default::default()
             }),
@@ -631,6 +635,7 @@ mod tests {
                 cells: crate::tilemap::TileCells::new(vec![1; 128]),
                 collision: true,
                 sorting_order: 2,
+                sorting_layer: 3,
                 ..Default::default()
             }),
             Component::Water(crate::water::Water {
@@ -657,6 +662,7 @@ mod tests {
                 size: [2.0, 0.5, 3.0],
                 fade: 0.1,
                 sorting_order: 2,
+                sorting_layer: 1,
             }),
             Component::UiButton(Default::default()),
             Component::UiSlider(Default::default()),

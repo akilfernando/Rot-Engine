@@ -37,6 +37,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("project_music_edit", "Apply a bounded batch of score edits. Supply the session, revision and score digest from project_music_inspect."),
     ("project_music_render_sound", "Render the saved score to Assets/<output_id>.wav and return its verified Sound asset ID. Pin the session, revision and score digest."),
     ("project_music_export_midi", "Export Music/<output_id>.mid from the saved score. Pin the session, revision and score digest."),
+    ("project_sorting_layers_set", "Replace the project Sorting Layers in draw order, back first, in shared Undo. Read project_physics.sorting_layers from scene_inspect first."),
     ("project_player_edit", "Replace the project Player profile in shared Undo. Read project_player from scene_inspect first."),
     ("scene_components_edit", "Edit components and stamp foliage. See rot_tools describe."),
     ("scene_delete", "Delete an object and its descendants."),

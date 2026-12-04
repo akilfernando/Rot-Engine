@@ -726,8 +726,15 @@ impl ComponentWorld {
         )
         .map_err(|error| topology_diagnostic(authoring, origin, &error.message))?;
         let draw_plan = Arc::new(
-            ComponentDrawPlan::new(&scene, &hierarchy, &object_indices, revision)
-                .map_err(invalid)?,
+            // Sorting Layers join in the sprite table (`SpriteRuntime`).
+            ComponentDrawPlan::new(
+                &scene,
+                &hierarchy,
+                &object_indices,
+                revision,
+                &Default::default(),
+            )
+            .map_err(invalid)?,
         );
         let draw = draw_plan
             .build_frame_with_overrides(&scene, &hierarchy, &world, &rotations, &visual_overrides)
@@ -1387,7 +1394,7 @@ impl Runtime {
         if self.physics_settings() == &settings {
             return false;
         }
-        if let Some(world) = &self.component_world {
+        if let Some(world) = &mut self.component_world {
             if let Some(physics) = &world.physics {
                 physics.borrow_mut().sync_collision_layers(
                     &world.scene,
@@ -1396,6 +1403,17 @@ impl Runtime {
                         overrides: world.layer_overrides.as_deref(),
                     },
                 );
+            }
+            let scene = Arc::clone(&world.scene);
+            if world
+                .sprites
+                .set_layers(settings.sorting_layers(), &scene, &world.hierarchy)
+            {
+                let table = world
+                    .sprites
+                    .current()
+                    .or_else(|| world.draw_plan.sprites().cloned());
+                self.draw_frame.set_sprites(table);
             }
         }
         self.scene_flow.set_physics_settings(settings);
@@ -1855,6 +1873,8 @@ impl Engine {
                     &next_hierarchy,
                     &world.object_indices,
                     runtime.draw_frame.scene().revision,
+                    // Sorting Layers join in the sprite table (`SpriteRuntime`).
+                    &Default::default(),
                 )
                 .map_err(invalid_commit)?,
             );
@@ -3743,6 +3763,12 @@ impl Engine {
             if let Some(presentation) = camera_presentation {
                 presentation.commit(&mut runtime.draw_frame, world, camera_switch);
             }
+            let layered_scene = Arc::clone(&world.scene);
+            world.sprites.set_layers(
+                runtime.scene_flow.physics_settings().sorting_layers(),
+                &layered_scene,
+                &world.hierarchy,
+            );
             world.publish_particles(
                 &mut runtime.draw_frame,
                 0.0,

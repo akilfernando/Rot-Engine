@@ -84,6 +84,11 @@ impl ComponentPreview {
         &self.scene
     }
 
+    /// Sort keys and cells of 2D draws that differ from their materials.
+    pub fn sprite_table(&self) -> Option<&rot_scene::sprite::SpriteFrame> {
+        self.sprites.as_deref()
+    }
+
     pub fn has_player_camera(&self) -> bool {
         self.transform_camera().is_some() || self.scene.player_view.is_some()
     }
@@ -626,7 +631,12 @@ pub fn open(path: &Path) -> Result<LoadedPreview, SceneError> {
 }
 
 pub fn project(component_scene: &ComponentScene) -> Result<ComponentPreview, SceneError> {
-    project_editor(component_scene, &BTreeSet::new(), BTreeSet::new())
+    project_editor(
+        component_scene,
+        &BTreeSet::new(),
+        BTreeSet::new(),
+        &Default::default(),
+    )
 }
 
 /// Build an editor-only preview from effective visibility and picking state.
@@ -634,8 +644,10 @@ pub fn project_editor(
     component_scene: &ComponentScene,
     hidden: &BTreeSet<String>,
     unpickable: BTreeSet<String>,
+    layers: &rot_scene::sorting_layers::SortingLayers,
 ) -> Result<ComponentPreview, SceneError> {
-    project_editor_with_world(component_scene, hidden, unpickable).map(|(preview, _)| preview)
+    project_editor_with_world(component_scene, hidden, unpickable, layers)
+        .map(|(preview, _)| preview)
 }
 
 /// Return the world poses already evaluated for this projection.
@@ -643,6 +655,7 @@ pub fn project_editor_with_world(
     component_scene: &ComponentScene,
     hidden: &BTreeSet<String>,
     unpickable: BTreeSet<String>,
+    layers: &rot_scene::sorting_layers::SortingLayers,
 ) -> Result<(ComponentPreview, Vec<DMat4>), SceneError> {
     let hierarchy = component_scene.validate()?;
     use rot_scene::component_scene::CameraView;
@@ -802,7 +815,7 @@ pub fn project_editor_with_world(
                     scene.materials.insert(id.clone(), tilemap.material());
                     scene.objects.push(draw);
                     generated.insert(id, mesh);
-                    tilemaps.push((component.id.as_str(), tilemap.sorting_order));
+                    tilemaps.push((component.id.as_str(), tilemap.sort_key(layers)));
                 }
                 // Water is the built-in Plane at its size with its own lit,
                 // blended material, as in the Play draw plan.
@@ -838,8 +851,9 @@ pub fn project_editor_with_world(
                     scene.materials.insert(material.clone(), decal.material());
                     draw.material = Some(material.clone());
                     scene.objects.push(draw);
-                    if decal.sorting_order != 0 {
-                        decal_orders.push((material, decal.sorting_order));
+                    let key = decal.sort_key(layers);
+                    if key != 0 {
+                        decal_orders.push((material, key));
                     }
                 }
                 Component::Light {
@@ -966,7 +980,7 @@ pub fn project_editor_with_world(
             light_budget_exceeded,
             sprites: rot_scene::sprite::SpriteFrame::with_material_orders(
                 rot_scene::sprite::SpriteFrame::with_tilemap_orders(
-                    rot_scene::sprite::SpriteFrame::sorting_orders(ordered_sprites),
+                    rot_scene::sprite::SpriteFrame::sorting_orders(ordered_sprites, layers),
                     &tilemaps,
                 ),
                 decal_orders,
@@ -1398,7 +1412,13 @@ mod tests {
             transform_camera: None,
             ..draw
         };
-        let locked_preview = project_editor(&components, &BTreeSet::new(), locked.clone()).unwrap();
+        let locked_preview = project_editor(
+            &components,
+            &BTreeSet::new(),
+            locked.clone(),
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(
             locked_preview.pick_at(&meshes, matrices, rect, sample),
             None

@@ -905,6 +905,7 @@ impl ComponentDrawPlan {
         hierarchy: &ObjectHierarchy,
         indices: &HashMap<String, usize>,
         revision: u64,
+        layers: &crate::sorting_layers::SortingLayers,
     ) -> Result<Self, SceneError> {
         let mut base = Scene::empty(scene.id.clone());
         base.revision = revision;
@@ -1085,7 +1086,7 @@ impl ComponentDrawPlan {
                         draw_locals.push(None);
                         draw_component_ids.push(component.id.clone());
                         draw_skins.push(None);
-                        tilemaps.push((component.id.as_str(), tilemap.sorting_order));
+                        tilemaps.push((component.id.as_str(), tilemap.sort_key(layers)));
                     }
                     // Water is the built-in Plane at its size with its own
                     // lit, blended material; the waves are in its shading.
@@ -1120,8 +1121,9 @@ impl ComponentDrawPlan {
                         draw_locals.push(Some(decal.box_matrix()));
                         draw_component_ids.push(component.id.clone());
                         draw_skins.push(None);
-                        if decal.sorting_order != 0 {
-                            material_orders.push((material, decal.sorting_order));
+                        let key = decal.sort_key(layers);
+                        if key != 0 {
+                            material_orders.push((material, key));
                         }
                     }
                     Component::Light {
@@ -1270,7 +1272,7 @@ impl ComponentDrawPlan {
             audio: crate::component_audio::AudioPlan::new(scene, hierarchy),
             sprites: crate::sprite::SpriteFrame::with_material_orders(
                 crate::sprite::SpriteFrame::with_tilemap_orders(
-                    crate::sprite::SpriteFrame::sorting_orders(ordered_sprites),
+                    crate::sprite::SpriteFrame::sorting_orders(ordered_sprites, layers),
                     &tilemaps,
                 ),
                 material_orders,
@@ -1399,6 +1401,7 @@ impl ComponentDrawPlan {
     pub fn build_initial_frame(
         scene: &ComponentScene,
         revision: u64,
+        layers: &crate::sorting_layers::SortingLayers,
     ) -> Result<SceneDrawFrame, SceneError> {
         let hierarchy = ObjectHierarchy::build(&scene.objects)?;
         let indices: HashMap<String, usize> = scene
@@ -1416,7 +1419,8 @@ impl ComponentDrawPlan {
         scene.resolve_world_matrices_into(&hierarchy, &local, &mut world)?;
         let mut rotations = Vec::new();
         scene.resolve_world_rotations_into(&hierarchy, &local, &mut rotations);
-        Self::new(scene, &hierarchy, &indices, revision)?.build_frame(scene, &world, &rotations)
+        Self::new(scene, &hierarchy, &indices, revision, layers)?
+            .build_frame(scene, &world, &rotations)
     }
 
     /// Build an immutable draw frame from evaluated world transforms without mutating `base_scene`.
@@ -1846,13 +1850,18 @@ mod tests {
             scene.objects[0].components[0],
         );
         let hierarchy = scene.validate().unwrap();
-        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0).unwrap();
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default()).unwrap();
         let levels = frame.hierarchy().unwrap().lod_rows();
         assert!(levels.row(0).is_none());
         assert_eq!(levels.row(1).unwrap().as_ref(), std::slice::from_ref(&lod));
-        let plan =
-            ComponentDrawPlan::new(&scene, &hierarchy, &HashMap::from([("prop".into(), 0)]), 0)
-                .unwrap();
+        let plan = ComponentDrawPlan::new(
+            &scene,
+            &hierarchy,
+            &HashMap::from([("prop".into(), 0)]),
+            0,
+            &Default::default(),
+        )
+        .unwrap();
         let mut overrides = RuntimeVisualOverrides::default();
         overrides.meshes.insert(
             first,
@@ -1956,7 +1965,8 @@ mod tests {
             .enumerate()
             .map(|(index, object)| (object.id.clone(), index))
             .collect();
-        let plan = ComponentDrawPlan::new(&scene, &hierarchy, &indices, 1).unwrap();
+        let plan =
+            ComponentDrawPlan::new(&scene, &hierarchy, &indices, 1, &Default::default()).unwrap();
         // One draw for the sprite and one for the cube; the disabled sprite has none.
         let draws = &plan.base_scene.objects;
         assert_eq!(draws.len(), 2);
@@ -2025,7 +2035,8 @@ mod tests {
         if let Component::SpriteRenderer(sprite) = &mut scene.objects[0].components[0].kind {
             sprite.sorting_order = 0;
         }
-        let plan = ComponentDrawPlan::new(&scene, &hierarchy, &indices, 2).unwrap();
+        let plan =
+            ComponentDrawPlan::new(&scene, &hierarchy, &indices, 2, &Default::default()).unwrap();
         assert!(plan.sprites().is_none());
         let frame = plan.build_frame(&scene, &world, &rotations).unwrap();
         assert!(frame.sprites().is_none());
@@ -2083,7 +2094,8 @@ mod tests {
             .enumerate()
             .map(|(index, object)| (object.id.clone(), index))
             .collect();
-        let plan = ComponentDrawPlan::new(&scene, &hierarchy, &indices, 1).unwrap();
+        let plan =
+            ComponentDrawPlan::new(&scene, &hierarchy, &indices, 1, &Default::default()).unwrap();
         let draws = &plan.base_scene.objects;
         assert_eq!(plan.draw_component_ids, ["pond-water", "lake-water"]);
         assert_eq!(draws[0].primitive, Some(crate::Primitive::Plane));
@@ -2148,7 +2160,8 @@ mod tests {
             .enumerate()
             .map(|(index, object)| (object.id.clone(), index))
             .collect();
-        let plan = ComponentDrawPlan::new(&scene, &hierarchy, &indices, 1).unwrap();
+        let plan =
+            ComponentDrawPlan::new(&scene, &hierarchy, &indices, 1, &Default::default()).unwrap();
         let world = scene.world_matrices_in(&hierarchy).unwrap();
         let rotations = vec![DQuat::IDENTITY; scene.objects.len()];
         let frame = plan.build_frame(&scene, &world, &rotations).unwrap();
@@ -2257,7 +2270,7 @@ mod tests {
             },
         ];
 
-        let frame = ComponentDrawPlan::build_initial_frame(&scene, 1).unwrap();
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
         let draw = frame.hierarchy().unwrap();
         assert_eq!(draw.skin_range(0), (0, 2));
         let skins = draw.skin_matrices();
@@ -2280,7 +2293,8 @@ mod tests {
 
         // Disabling Skin emits no skin matrices for the draw slot.
         scene.objects[2].components[0].enabled = false;
-        let disabled = ComponentDrawPlan::build_initial_frame(&scene, 2).unwrap();
+        let disabled =
+            ComponentDrawPlan::build_initial_frame(&scene, 2, &Default::default()).unwrap();
         let disabled_draw = disabled.hierarchy().unwrap();
         assert_eq!(disabled_draw.skin_range(0), (0, 0));
         assert!(disabled_draw.skin_matrices().is_empty());

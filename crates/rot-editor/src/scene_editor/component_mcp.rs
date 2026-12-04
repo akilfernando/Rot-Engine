@@ -30,6 +30,7 @@ fn history_edit_label(op: &str) -> Text {
         "scene_mesh" | "scene_primitive" => Text::ComponentGeometry,
         "scene_display_set" => Text::SceneDisplay,
         "project_localization_edit" => Text::LocalizationPage,
+        "project_sorting_layers_set" => Text::SortingLayers,
         "scene_material_set" | "scene_material_assign" | "scene_material_copy" => {
             Text::ComponentMaterial
         }
@@ -107,6 +108,7 @@ impl ComponentWorkspace {
                     | "project_audio_edit"
                     | "project_player_edit"
                     | "project_localization_edit"
+                    | "project_sorting_layers_set"
             )
         {
             if args["expected_session_token"].as_str() != Some(token) {
@@ -431,7 +433,8 @@ impl ComponentWorkspace {
                             std::array::from_fn(|index| settings.name(index as u8));
                         let collision_masks: [_; LAYER_COUNT] =
                             std::array::from_fn(|index| settings.mask(index as u8));
-                        json!({"layer_names":layer_names,"collision_masks":collision_masks})
+                        json!({"layer_names":layer_names,"collision_masks":collision_masks,
+                            "sorting_layers":settings.sorting_layers().layers()})
                     }
                     Err((_, message)) => json!({"error":message}),
                 };
@@ -558,6 +561,7 @@ impl ComponentWorkspace {
             }
             "scene_undo" | "scene_redo" => 2,
             "project_audio_edit" | "project_player_edit" | "project_localization_edit" => 4,
+            "project_sorting_layers_set" => 3,
             "behavior_action" | "behavior_action_remove" => 3,
             "behavior_action_set" => 4,
             _ => {
@@ -615,6 +619,9 @@ impl ComponentWorkspace {
                 .ok_or_else(invalid)?;
             let edit = serde_json::from_value(args["edit"].clone()).map_err(|_| invalid())?;
             return self.edit_project_localization(expected, edit);
+        }
+        if op == "project_sorting_layers_set" {
+            return self.edit_sorting_layers(&args["layers"]);
         }
         if op == "project_player_edit" {
             let expected = args["expected_player_fingerprint"]

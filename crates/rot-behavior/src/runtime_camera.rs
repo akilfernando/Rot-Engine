@@ -77,8 +77,13 @@ impl CameraReload {
                     writes.apply(&component.id, priority, &mut component.enabled);
                 }
             }
-            let plan =
-                ComponentDrawPlan::new(&scene, &world.hierarchy, &world.object_indices, revision)?;
+            let plan = ComponentDrawPlan::new(
+                &scene,
+                &world.hierarchy,
+                &world.object_indices,
+                revision,
+                &Default::default(),
+            )?;
             (Arc::new(scene), Arc::new(plan))
         };
         let draw = draw_plan.build_frame_with_overrides(

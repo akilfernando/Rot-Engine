@@ -852,7 +852,8 @@ mod tests {
         }
         let draw =
             |scene: &ComponentScene, shading_mode, screen_color: Option<PreparedScreenColor>| {
-                let frame = ComponentDrawPlan::build_initial_frame(scene, 1).unwrap();
+                let frame =
+                    ComponentDrawPlan::build_initial_frame(scene, 1, &Default::default()).unwrap();
                 let mut receipt = FrameReceipt::default();
                 let pixels = harness.composite(true, |ui| {
                     egui::CentralPanel::no_frame().show(ui, |ui| {
@@ -894,7 +895,8 @@ mod tests {
         });
         let capture =
             |scene: &ComponentScene, shading_mode, screen_color: Option<PreparedScreenColor>| {
-                let frame = ComponentDrawPlan::build_initial_frame(scene, 1).unwrap();
+                let frame =
+                    ComponentDrawPlan::build_initial_frame(scene, 1, &Default::default()).unwrap();
                 let (sender, receiver) = std::sync::mpsc::channel();
                 let editor_pixels = harness.composite(true, |ui| {
                     egui::CentralPanel::no_frame().show(ui, |ui| {

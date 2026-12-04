@@ -27,6 +27,7 @@ pub(in crate::scene_editor) fn fields(
     ui: &mut egui::Ui,
     value: &mut Tilemap,
     assets: Option<&AssetStore>,
+    layers: &rot_scene::sorting_layers::SortingLayers,
 ) {
     texture_field(ui, &mut value.texture, assets, false);
     let sheet = 1..=Tilemap::MAX_SHEET;
@@ -75,6 +76,11 @@ pub(in crate::scene_editor) fn fields(
     {
         component_field::note(ui, Text::TilemapCollision);
     }
+    crate::scene_editor::component_workspace::component_sorting_layers::sorting_layer_field(
+        ui,
+        &mut value.sorting_layer,
+        layers,
+    );
     let order = Tilemap::SORTING_ORDER;
     number(
         ui,

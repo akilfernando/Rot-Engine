@@ -99,7 +99,7 @@ fn frame(red_order: i32, blue_order: i32) -> SceneDrawFrame {
         ),
     ];
     scene.validate().unwrap();
-    ComponentDrawPlan::build_initial_frame(&scene, 1).unwrap()
+    ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap()
 }
 
 fn colour(cell: usize) -> [i32; 3] {

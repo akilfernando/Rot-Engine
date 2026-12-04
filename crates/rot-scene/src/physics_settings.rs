@@ -1,4 +1,5 @@
 //! Project-wide collision layers and matrix.
+use crate::sorting_layers::SortingLayers;
 use serde::{de, Deserialize, Deserializer, Serialize};
 use std::collections::BTreeSet;
 
@@ -59,6 +60,10 @@ struct PhysicsSettingsData {
     collision_masks: [u32; LAYER_COUNT],
     #[serde(skip_serializing_if = "no_layers_deleted")]
     layer_generations: [u32; LAYER_COUNT],
+    /// Sorting Layers live with the collision layers they sit beside in
+    /// Project Settings, so they share its file, Undo and the build.
+    #[serde(skip_serializing_if = "SortingLayers::is_default")]
+    sorting_layers: SortingLayers,
 }
 
 fn no_layers_deleted(generations: &[u32; LAYER_COUNT]) -> bool {
@@ -73,6 +78,7 @@ impl Default for PhysicsSettingsData {
             layer_names,
             collision_masks: [u32::MAX; LAYER_COUNT],
             layer_generations: [0; LAYER_COUNT],
+            sorting_layers: SortingLayers::default(),
         }
     }
 }
@@ -161,6 +167,14 @@ impl PhysicsSettings {
             self.0.collision_masks[second_index] &= !(1 << first);
         }
         Ok(())
+    }
+
+    pub fn sorting_layers(&self) -> &SortingLayers {
+        &self.0.sorting_layers
+    }
+
+    pub fn set_sorting_layers(&mut self, layers: SortingLayers) {
+        self.0.sorting_layers = layers;
     }
 
     pub fn layer_generations(&self) -> &[u32; LAYER_COUNT] {

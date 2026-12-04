@@ -501,7 +501,8 @@ mod tests {
     #[test]
     fn secondary_and_texture_cameras_share_the_material_shader_clock() {
         let scene = timed_scene();
-        let mut frame = ComponentDrawPlan::build_initial_frame(&scene, 1).unwrap();
+        let mut frame =
+            ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
         let context = egui::Context::default();
         let (meshes, textures) = (BTreeMap::new(), BTreeMap::new());
         let view = Mat4::look_at_rh(Vec3::new(0., 0., 5.), Vec3::ZERO, Vec3::Y);
@@ -554,7 +555,8 @@ mod tests {
         // Game draws the split presentation; CameraPreview draws the primary
         // camera alone through the single-view path.
         let draw_once = |seconds: f32, key: ViewKey| {
-            let mut frame = ComponentDrawPlan::build_initial_frame(&scene, 1).unwrap();
+            let mut frame =
+                ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
             frame.set_shader_time(seconds);
             let mut receipt = FrameReceipt::default();
             let pixels = harness.composite(true, |ui| {
@@ -693,7 +695,8 @@ mod tests {
             );
         }
         let draw = |scene: &ComponentScene, key: ViewKey| {
-            let frame = ComponentDrawPlan::build_initial_frame(scene, 1).unwrap();
+            let frame =
+                ComponentDrawPlan::build_initial_frame(scene, 1, &Default::default()).unwrap();
             let authored =
                 (key == ViewKey::Scene).then(|| component_preview::project(scene).unwrap());
             let mut receipt = FrameReceipt::default();
