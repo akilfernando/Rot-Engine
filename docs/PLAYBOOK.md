@@ -136,6 +136,14 @@ Rules that keep the second workflow good:
   that `rot_tools` serves.
 - Project data lives in readable files that an AI coding tool can also edit
   directly; the editor reloads them.
+- For each creator-facing capability, try the job from a client that has
+  only MCP. Can it discover the operation, supply the right project or
+  revision, act, and tell from the result what to do next? That applies
+  to imports, diagnostics, profiling and builds as well as scene edits.
+  Return progress for long jobs and useful locations or IDs on failure.
+  Reuse the ordinary editor path, its Undo semantics and its existing
+  approval scope. Run the manual path with the agent disconnected. Record
+  any step that still requires file access, a terminal or a human handoff.
 - Test the AI route with a real client once per package that adds authoring
   surface. Use a throwaway project with a project-level MCP config. Do not
   edit the user's own AI app configuration without asking.
@@ -204,11 +212,13 @@ A brief is the whole instruction for one package: Outcome, Why, Facts, Do,
 Done when, Not now, and the Sample line. It is one file in `docs/briefs/`,
 under 6 KB, and it is deleted when the package is done.
 
-When writing **Why** and **Done when**, name the task this unlocks in the
-sample and how a creator can tell it worked. For a gameplay repair, keep
-the input and expectation fixed, show the failure, then rerun after the
-fix. For a claim about iteration speed, time the affected step before and
-after. Choose the evidence that answers the creator's question.
+Use **Why** to say what the creator is trying to make and what slows them
+down at that stage. In **Done when**, pick evidence that fits the job. A
+first-session feature might end when the creator plays a mechanic of their
+own. A reusable asset should carry an edit into a second scene. A gameplay
+repair should pass the same inputs and expectations that exposed the bug.
+For an authoring feature, describe how someone works by hand and what they
+can hand to an agent in the same project.
 [Product positioning](DIRECTION.md#product-positioning)
 
 - **Who writes them.** After the previous phase is reviewed, Fable in Claude

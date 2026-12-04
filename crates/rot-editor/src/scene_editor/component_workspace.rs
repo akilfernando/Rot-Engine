@@ -887,6 +887,7 @@ impl ComponentWorkspace {
             navigation: rot_render::NavigationOptions {
                 wording: &crate::strings::VIEWPORT,
                 show_editor_grid: true,
+                lens_effects: false,
                 reset: fit,
                 selection_feedback: true,
                 ..Default::default()

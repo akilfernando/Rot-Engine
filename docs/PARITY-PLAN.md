@@ -23,13 +23,44 @@ and textures as core scope with LOD and ray tracing later
 
 The user's December 2 [rendering direction](RENDERING.md) gives the renderer its product criteria. Unity and Unreal are workflow and capability references. A Rot game keeps its creator's visual identity. Near-term work protects authored looks across quality settings and establishes an SDR display reference. Comparative display-transform research and HDR qualification proceed alongside the breadth-first queue.
 
-When planning each breadth-first pass, choose between equally ready gaps
-using the creator's task. Prefer the one that helps a creator
-finish a real change in their own game and see that it worked. A native
-build that can reproduce a bug, a faster Lua edit-to-Play cycle, or defaults
-that preserve a scene's look on modest hardware each serve that goal.
-Use the existing phase order, scorecard and budgets to bound the choice.
+For each breadth-first pass, look for where creators get stuck making a
+first playable, finding the game's look and feel, adding content, or
+shipping it. Within the current phase and among equally ready gaps, favor
+the one that lets someone take the next step in the same project. For
+example, if newcomers can open Basic 3D but cannot get a first interaction
+working, address that obstacle. If creators have a good level but must
+rebuild its pickups for every course, prioritize reuse. Use the manual and
+assisted routes to locate the friction and the scorecard and budgets to
+bound the work. A reproducible gameplay check is one way to earn trust
+when reliability is the obstacle.
 [Product positioning](DIRECTION.md#product-positioning)
+
+### Agent access through MCP
+
+Plan for a client that has Rot's MCP connection and no terminal or local
+filesystem of its own. As each area comes up in the breadth-first queue,
+follow a creator task through discovery, inspection, authoring, Play and
+readback wherever they apply. This includes project and level setup,
+code and reusable assets, input, physics and animation, terrain and
+rendering, UI and audio, debugging, profiling and delivery. Reuse the
+same editor services and native project formats. A shell shortcut can
+help a coding agent today, but leaves a gap for a chat-only client.
+For rapid iteration, return the IDs and revisions a follow-up needs, page
+large reads, and group related scene edits into the same Undo step a
+creator would expect by hand. Measure round trips and time spent waiting
+on the editor before expanding the API.
+
+| Route | Starting point on 2026-12-04 | Proposed next work |
+| --- | --- | --- |
+| Connect and start | The native stdio adapter discovers an open editor. In discovery mode, `project_connect` can launch an existing project or scene. | Trial the actual ChatGPT connection from a fresh session, including project selection, approval and reconnect. Track new-project creation separately. Native client success covers the native route. A browser view of the editor is a separate, deferred pilot. [Connection guide](../crates/rot-mcp/README.md#connecting) · [Pairing decision](decisions/2026-11-15-browser-project-pairing.md) |
+| Author the foundation | The catalog describes components and Lua. An agent can edit hierarchies, materials and prefabs, attach an accepted Script, and inspect or replace an existing Visual Script. | First close the missing new-behavior step in Basic 3D. Then address creating and editing Lua modules, preserving references through refactoring, and authoring another level from the same project. [Script tools](../crates/rot-mcp/src/visual_script_tools.rs) |
+| Iterate in Play | MCP can reset, play, pause, step with named input, inspect committed state, use the Lua debugger and request a Game capture. | Exercise a tuning edit and a recoverable script error. Expose any missing diagnostic or profiling measurement through the shared service. Time the warm loop and count handoffs. [Runtime tools](../crates/rot-mcp/src/runtime_tools.rs) |
+| Hand over a build | The editor and CLI start builds. MCP can edit Player settings and inspect build status and destination. | Give approved clients a project-scoped way to start the ordinary build and follow progress, errors and output. Exercise a relocated build after a gameplay change. [Build tools](../crates/rot-mcp/src/export_tools.rs) · [CLI builder](../crates/rot-editor/src/cli_build.rs) |
+
+Use the [fantasy-game exercise](DIRECTION.md#from-a-creative-brief-to-a-playable-foundation)
+to find the next missing operation. The agent should be able to resume
+after a human edit from current project state, and the creator can take
+over at any point in the conventional editor.
 
 ## 1. What parity means
 
@@ -82,7 +113,7 @@ small projects need. **4** parity for the common jobs.
 | Materials | 2 | Metallic-roughness PBR with six maps, emission above white, Unlit shading, alpha modes, double-sided, tiling, material files. A Decal component projects a texture onto the opaque surfaces in its box, lit with them, in the Surface HDR display. A material instance file names a parent and holds only its overrides, follows later parent edits, and shares the parent's shader | Instances made in code at runtime, a preview in the material editor, and the remaining glTF material extensions | 5B |
 | Shaders | 2 | *Job: give a surface a custom moving or textured look without leaving the editor.* Author moving base colors in a typed Material Graph that can sample two textures by channel with scrolled coordinates and drive emission, roughness, metallic and opacity, with maths nodes (sine, smoothstep, clamp, power) and world position, or use WGSL for screen color, base color, emission, roughness, metallic and shading normals. Material functions can read every material map, animate with Play time expose four named parameters and read two textures of their own. Native and MCP edits share Undo and ship in standalone builds. Samples: Belt Crossing, `examples/content/material-shader`. Rated 2 by the user on 2026-12-03 on the agent's recommendation, from tests and GPU probes | A normal output, noise and subgraphs in the graph, and per-camera shader settings. **Not verified:** a graph wired by hand, a real AI client on the graph tools, a graph material in a built game | 5B |
 | Lighting and shadows | 2 | One sun with four shadow cascades, up to 1,024 point and spot lights, a 16-tile local shadow atlas, procedural or HDRI sky with image-based lighting and local specular probes baked from scene geometry | Diffuse light probes and baked lightmaps, area lights, soft shadow options | 5B |
-| Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog. Depth of field blurs what is outside a focus band, and auto exposure adapts brightness over time, in the Surface HDR display | Per-camera or volume settings; motion blur, TAA; lens effects kept out of the Scene view; bokeh shapes and exposure metering choices | 5B |
+| Post-processing | 2 | Ambient occlusion, bloom, color grading, four tonemappers, MSAA and FXAA, vignette, distance and height fog. Depth of field blurs what is outside a focus band, and auto exposure adapts brightness over time, in the Surface HDR display | Per-camera or volume settings; motion blur, TAA; bokeh shapes and exposure metering choices | 5B |
 | Rendering at scale | 2 | Instancing, frustum culling, mesh LOD, occlusion by opaque cube walls. In the native editor the stock 50,000-object scene met 16.67 ms whole-frame work at p95 and the mixed one did not ([section 5](#5-performance-budgets)) | Occlusion by meshes other than large cubes, streaming, an attributed mixed-scene tail | 5A |
 | Scripting | 2 | Lua modules with live reload, repeatable random numbers, time, lifecycle and physics callbacks, coroutines, events, prefab spawning, object references, tags, declared Inspector fields including lists of text, and a [Lua reference](LUA-API.md) | Lists of numbers and references, and nested Inspector fields | Future scripting work |
 | Physics | 2 | Rigid bodies, primitive/mesh colliders, character controller, sensors, five joint types, hinge and slider motors, ray/shape casts, contact data and outlines. Layer names, collision matrix and query masks work in authoring, MCP, Play and Build. Create Ragdoll gives a rigged character bodies and limited joints, and a script switches it from animation to physics | Vehicles; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
@@ -99,7 +130,7 @@ small projects need. **4** parity for the common jobs.
 | Timeline and cinematics | 2 | Dock and scrub a Timeline with zoom, pan, draggable marks and directed Game shots. Transform and activation tracks preview in Edit. Play adds audio, events and Animator starts. Native and MCP shot authoring share Undo | Curves, Animator states in Edit preview, clip blending, reusable sequence assets | 5B |
 | Build and platforms | 1 | One-click Linux folder/archive and Build and Run, with a card for progress, time, destination, size and largest files. A Development Build tick ships the game with pause, step, reset and Stats. A relocated three-course build plays and persists settings. `rot-editor --build` makes the same folder or archive with no window, for scripts and CI | Physical Windows proof of export and editor, an installer | 5A |
 | Profiling and debugging | 2 | On Linux the Profiler records CPU, GPU, memory and Lua callback self time with source and owner lookup. Frame Debugger inspects Scene and Game draws. Lua supports breakpoints, locals and stepping | Standalone player capture, profile export and physical Windows verification | 5A |
-| AI workflow | 3 | Linux local discovery, approval, 34 advertised tools, shared Undo, screenshots, Play Checks, component and Lua references | Physical Windows proof of the transport | 5A |
+| AI workflow | 3 | Linux local discovery, approval, shared scene Undo, screenshots, Play Checks, component and Lua references | ChatGPT first-run trial, new gameplay assets and levels, MCP build initiation, physical Windows transport proof. [Routes and gaps](#agent-access-through-mcp) | 5A, 5B |
 | Documentation | 2 | Nine creator workflows verified in the editor, linked from Help, and a Lua reference checked against the runtime | Coverage for later phases | Ongoing |
 | Extensibility | 2 | *Job: add a project command, Inspector button or panel that edits the scene, and share assets between projects.* Lua files in a project's `Editor/` folder add Tools commands that edit the scene as one Undo step; a command can declare arguments, asked for in a dialog, and buttons shown in the Inspector of objects with a named Script. A script can also declare a panel: the dockable Script Panels pane shows its fields, buttons and the lines it reports, with rows that select objects. A script can declare a keyboard shortcut, shown in Tools, the palette and Preferences. Asset packages: a folder of Assets exports to one file and imports into another project with its references intact (Linux). Sample: [Rot Yard](../examples/rot-yard/README.md) `Editor/` (Scatter Copies, Sliding Gate buttons). Tests: `the_sample_scatter_copies_places_twenty_copies_in_one_step`, `a_folder_round_trips_into_another_project_with_its_ids` | Custom-drawn panels and inspectors, a package registry, MCP access to scripts. **Not verified:** dialogs, panels and shortcuts by hand (injected events only); the package dialogs were not driven | 5B |
 | Networking | 1 | *Job: players on two computers see each other move, spawn objects and share a score.* Lua hosts or joins a TCP session, learns of peers and sends named messages; the player and editor Play own the driver. A Net Sync component, set in the Inspector or through `scene_components_edit`, replicates an object's transform from the game that controls it, smoothed elsewhere, without a script; a Dynamic body is simulated by its controller and follows as a kinematic body elsewhere, keeping its velocity on handover. `host.net.spawn` creates a prefab in every game, late joiners included, and only its controller or the host removes it. The controller of a Net Sync object sets small named values that every game reads, late joiners included. A host can announce itself and other copies search the local network for it. Sample: `examples/content/net-session`. Test: `two_players_host_join_and_see_each_others_capsule_follow` runs three games over loopback with a late joiner, thrown balls and scores. Two release builds connected on one machine in headless compositors (`P5B-63`). Level 1 until a session runs between two machines Each connection is pinged, a silent peer is dropped after 5 s, and scripts and the Stats overlay read ping and data rate | UDP gameplay traffic, encryption, prediction. **Not verified:** two machines, discovery beyond loopback, editor Play with a live peer, the sample by hand | 5B, 6 |

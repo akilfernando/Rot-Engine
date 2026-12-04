@@ -415,3 +415,43 @@ fn drawing_the_instance_editor_leaves_inherited_colours_inherited() {
     assert!(overrides.keys().is_empty(), "{:?}", overrides.keys());
     assert_eq!(draft.value.tint, [0.8, 0.1, 0.1]);
 }
+
+#[test]
+fn drawing_the_plain_material_editor_leaves_its_colours_bit_identical() {
+    let Project {
+        _dir: _keep,
+        root,
+        mut editor,
+        metal,
+        ..
+    } = project();
+    editor.begin_material_asset(&metal);
+    // Non-grey colours, which egui's colour button cannot round-trip exactly.
+    let mut draft = editor.material_draft.take().unwrap();
+    assert!(
+        draft.instance.is_none(),
+        "Painted Metal is a plain material"
+    );
+    draft.value.tint = [0.8, 0.1, 0.1];
+    draft.value.emission_color = [0.3, 0.6, 0.15];
+    let stored = draft.value.clone();
+    editor.material_draft = Some(draft);
+    let path = root.join("Assets/Materials/Metal.material.json");
+    let bytes = std::fs::read(&path).unwrap();
+    let revision = editor.session.revision();
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            editor.show_material_draft(ui.ctx())
+        })
+        .textures_delta
+        .clear();
+    }
+    let value = &editor.material_draft.as_ref().unwrap().value;
+    let bits = |rgb: [f32; 3]| rgb.map(f32::to_bits);
+    assert_eq!(bits(value.tint), bits(stored.tint));
+    assert_eq!(bits(value.emission_color), bits(stored.emission_color));
+    assert!(*value == stored, "the draft changed");
+    assert_eq!(editor.session.revision(), revision, "a preview edit ran");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+}

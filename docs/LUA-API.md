@@ -26,6 +26,25 @@ return {
 
 The Script Inspector shows `distance` with a default of 20 world units.
 
+## Organizing a first playable
+
+Give each behavior a clear owner. For a third-person character, keep movement
+on the player, reuse the player through a prefab and use the camera's follow
+component where it fits. Give the project named input actions so bindings can
+change without rewriting the behavior. Declare tuning values such as speed
+or jump height in `properties` so the creator can adjust them in the Inspector.
+Use a shared module under `Assets/Scripts/` when two behaviors need the same
+logic. Resolve stable references once where possible. Reserve per-tick work
+for things that actually change. Canopy's player exposes its jump height and
+imports a shared enemy module. [Player script](../examples/rot-platformer/Assets/player.lua)
+
+In an existing project inspect the input map, attached components, asset
+IDs and current scene revision before editing. Change one playable behavior,
+try it with its named input, and leave its source and tuning controls easy to
+find. A connected app can attach an imported Lua asset and adjust declared
+properties through MCP. Editing Lua source currently needs project file
+access. [Scripting guide](guide/scripting.md) · [AI authoring guide](guide/ai.md)
+
 ## Lua version and compatibility
 
 The editor and player run bundled Lua 5.5.1. Existing Script assets keep their

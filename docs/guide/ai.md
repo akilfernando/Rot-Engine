@@ -53,6 +53,20 @@ It clears when you open another scene or close the editor.
    requests.
 3. Use **File → Save** when you want to keep the current scene.
 
+To try a gameplay iteration, open Level 1 of a disposable copy of Canopy
+Crossing. Ask your app to find the Player's Script, read its current jump
+height and raise it a little. Try the jump yourself, then tune the same
+property in the Inspector. The next request should use that latest value.
+The app can discover the component and Lua references with `rot_tools`.
+[Canopy's player](../../examples/rot-platformer/Assets/player.lua)
+
+For new behavior, an MCP-only client can attach an existing Script asset
+and edit an existing Visual Script graph. Creating a script asset currently
+uses the Assets pane or project file access. Lua source changes use the
+project files. The editor or `rot-editor --build` starts a component-project
+build, and `creation_export_inspect` reads its status. These distinctions
+matter for chat clients that have no shell. [Build guide](play-and-build.md#package-the-game-on-linux-or-windows)
+
 For Mesh Renderer LODs, inspect the component and use
 `scene_components_edit` to replace its ordered `lod_levels` array. Each
 entry contains `geometry` and a descending `screen_height` fraction in

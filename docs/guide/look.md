@@ -56,7 +56,9 @@ edit shared properties on a selection of **Point Lights**.
    **Min Exposure (EV)** and **Max Exposure (EV)** limit how far it goes;
    **Exposure (EV)** is added on top. Both are off by default, apply to
    Surface HDR only, and are named `depth_of_field` and `auto_exposure`
-   inside `post_process` for AI apps. Open the
+   inside `post_process` for AI apps. The Scene view stays sharp and
+   unadapted so you can edit; see both in the Game view, Camera Preview,
+   Play and a built game. Open the
    [lens sample](../../examples/content/lens/lens.scene.json) to try them.
 6. Use the scrollbar or press Tab through the later controls. **Done** stays
    below the form. Select **Done**, then choose **File → Save** to keep the

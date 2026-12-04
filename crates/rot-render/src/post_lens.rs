@@ -69,11 +69,41 @@ pub(super) struct Lens {
     dof_binds: Option<DofBinds>,
     exposure_uniform: wgpu::Buffer,
     exposure: Option<ExposureState>,
-    settle_until: Option<Instant>,
-    last_inputs: Option<[f32; 16]>,
+    settle: Settle,
     /// Probes step adaptation by a fixed time instead of the wall clock.
     #[cfg(test)]
     pub(super) fixed_step: Option<f32>,
+}
+
+/// How long auto exposure keeps the view drawing. Without reading the result
+/// back, it draws for as long as the widest adaptation the settings allow
+/// could take after a change.
+#[derive(Default)]
+struct Settle {
+    until: Option<Instant>,
+    last_inputs: Option<[f32; 16]>,
+    /// The previous frame asked for this one.
+    asked: bool,
+}
+
+impl Settle {
+    /// Whether to ask for another frame. A frame the window did not ask for
+    /// was drawn for a change the lens cannot see (a material edit alone),
+    /// so it restarts the window like a change it can.
+    fn frame(
+        &mut self,
+        signature: [f32; 16],
+        changed: bool,
+        now: Instant,
+        travel: Duration,
+    ) -> bool {
+        if changed || !self.asked || self.last_inputs != Some(signature) {
+            self.until = Some(now + travel);
+        }
+        self.last_inputs = Some(signature);
+        self.asked = self.until.is_some_and(|until| now < until);
+        self.asked
+    }
 }
 
 /// What this frame's lens passes changed.
@@ -367,8 +397,7 @@ impl Lens {
                 size_of::<ExposureUniform>() as u64,
             ),
             exposure: None,
-            settle_until: None,
-            last_inputs: None,
+            settle: Settle::default(),
             #[cfg(test)]
             fixed_step: None,
         }
@@ -699,24 +728,170 @@ impl Lens {
                 event.dispatch = Some([1, 1, 1]);
                 debugger.event(event);
             }
-            // Without reading the result back, keep drawing for as long as the
-            // widest adaptation the settings allow could take after a change.
-            let changed = input.scene_changed
-                || self.last_inputs != Some(input.scene_signature)
-                || self.settle_until.is_none();
-            self.last_inputs = Some(input.scene_signature);
-            if changed {
-                let travel = (settings.max_stops - settings.min_stops) / settings.speed;
-                self.settle_until =
-                    Some(now + Duration::from_secs_f32(travel + 2.0 * MAX_STEP_SECONDS));
-            }
-            repaint = self.settle_until.is_some_and(|until| now < until);
+            let travel = (settings.max_stops - settings.min_stops) / settings.speed;
+            repaint = self.settle.frame(
+                input.scene_signature,
+                input.scene_changed,
+                now,
+                Duration::from_secs_f32(travel + 2.0 * MAX_STEP_SECONDS),
+            );
         } else if self.exposure.take().is_some() {
-            self.settle_until = None;
-            self.last_inputs = None;
+            self.settle = Settle::default();
             rebind = true;
         }
 
         LensFrame { repaint, rebind }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Settle;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_redraw_after_auto_exposure_settles_restarts_adaptation() {
+        let travel = Duration::from_secs(4);
+        let start = Instant::now();
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let camera = [1.0; 16];
+        let mut settle = Settle::default();
+        assert!(
+            settle.frame(camera, false, at(0), travel),
+            "the first frame"
+        );
+        assert!(settle.frame(camera, false, at(2), travel), "still adapting");
+        assert!(!settle.frame(camera, false, at(5), travel), "settled");
+        // A material edit alone: same camera, nothing the renderer detects,
+        // but the editor drew the view again. Adaptation must resume.
+        assert!(settle.frame(camera, false, at(30), travel));
+        assert!(settle.frame(camera, false, at(33), travel));
+        assert!(
+            !settle.frame(camera, false, at(35), travel),
+            "settles again"
+        );
+        // A detected change restarts the window inside it, too.
+        assert!(settle.frame(camera, false, at(40), travel));
+        assert!(settle.frame(camera, true, at(43), travel));
+        assert!(settle.frame(camera, false, at(46), travel));
+        assert!(!settle.frame(camera, false, at(48), travel));
+    }
+}
+
+#[cfg(test)]
+mod gpu_probe {
+    use crate::{
+        allocate_viewport, particle_probe::Harness, render_viewport_draw_frame, FrameReceipt,
+        NavigationOptions, ViewKey,
+    };
+    use eframe::egui;
+    use rot_scene::component_scene::{TransformCameraPose, TransformProjection};
+    use rot_scene::{
+        AutoExposureSettings, DepthOfFieldSettings, DisplayProfile, PostProcess, Scene,
+        SceneDrawFrame,
+    };
+    use std::collections::BTreeMap;
+
+    /// An editor's Scene view draws without depth of field or auto exposure,
+    /// grid included; the Game view beside it keeps both.
+    #[test]
+    #[ignore = "requires a Vulkan adapter for viewport readback"]
+    fn scene_view_lens_effects_gpu_probe() {
+        let harness = Harness::new([256, 96], 1);
+        let render = |lens: bool| {
+            let mut scene = Scene::demo();
+            scene.display = DisplayProfile::surface_hdr();
+            scene.post_process = Some(PostProcess {
+                depth_of_field: DepthOfFieldSettings {
+                    enabled: lens,
+                    focus_distance: 0.5,
+                    focus_range: 0.1,
+                    blur: 1.0,
+                },
+                auto_exposure: AutoExposureSettings {
+                    enabled: lens,
+                    min_stops: -4.0,
+                    max_stops: 4.0,
+                    speed: 2.0,
+                },
+                ..Default::default()
+            });
+            let frame = SceneDrawFrame::new(scene, None);
+            let mut receipts = [FrameReceipt::default(), FrameReceipt::default()];
+            let pixels = harness.composite(true, |ui| {
+                egui::CentralPanel::no_frame().show(ui, |ui| {
+                    for (index, view_key) in [ViewKey::Scene, ViewKey::Game].into_iter().enumerate()
+                    {
+                        let scene_view = view_key == ViewKey::Scene;
+                        let mut navigation = NavigationOptions {
+                            view_key,
+                            show_controls: false,
+                            show_editor_grid: scene_view,
+                            lens_effects: !scene_view,
+                            player_view: !scene_view,
+                            ..Default::default()
+                        };
+                        let bounds = egui::Rect::from_min_size(
+                            egui::pos2((index * 128) as f32, 0.),
+                            egui::vec2(128., 96.),
+                        );
+                        let mut view =
+                            ui.new_child(egui::UiBuilder::new().id_salt(index).max_rect(bounds));
+                        view.set_clip_rect(bounds);
+                        let mut surface =
+                            allocate_viewport(&mut view, frame.scene(), &[], &mut navigation);
+                        if !scene_view {
+                            surface.set_transform_camera(Some(TransformCameraPose {
+                                eye: [0., 0.5, 6.],
+                                forward: [0., 0., -1.],
+                                up: [0., 1., 0.],
+                                projection: TransformProjection::Perspective {
+                                    vertical_fov_degrees: 45.,
+                                },
+                                aspect_ratio: None,
+                                clip: None,
+                            }));
+                        }
+                        receipts[index] = render_viewport_draw_frame(
+                            &mut view,
+                            &frame,
+                            &[],
+                            &BTreeMap::new(),
+                            &BTreeMap::new(),
+                            &mut navigation,
+                            surface,
+                        )
+                        .receipt;
+                    }
+                });
+            });
+            assert!(receipts.iter().all(FrameReceipt::is_fresh_painted));
+            pixels
+        };
+        let off = render(false);
+        let on = render(true);
+        let half = |image: &[u8], game: bool| -> Vec<u8> {
+            image
+                .as_chunks::<1024>()
+                .0
+                .iter()
+                .flat_map(|row| if game { &row[512..] } else { &row[..512] })
+                .copied()
+                .collect()
+        };
+        assert!(
+            half(&off, false).iter().any(|&v| v > 0),
+            "the Scene view drew something"
+        );
+        assert!(
+            half(&off, false) == half(&on, false),
+            "the Scene view ignores depth of field and auto exposure"
+        );
+        let changed = half(&off, true)
+            .iter()
+            .zip(half(&on, true))
+            .filter(|(a, b)| **a != *b)
+            .count();
+        assert!(changed > 100, "the Game view keeps both: {changed} bytes");
     }
 }
