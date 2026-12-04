@@ -51,6 +51,12 @@ same operation as **Assets → Create → Visual Script**.
 - A conventional editor user can create and edit the same kind of graph
   with AI disconnected. Check the ordinary Play/input path. Undoing the
   scene attachment detaches the component and preserves the source asset.
+- Alternate on that same graph. After the app reads it, change the angle
+  in the graph editor and save it. A replacement guarded by the earlier
+  read must be refused and preserve the manual value. Have the app reread
+  the graph and change a different property. Reopen it by hand and see
+  both edits. Count the MCP calls and time the warm edit to visible Play
+  feedback, recording any step that needed the creator.
 - Stale revisions, duplicate names and out-of-project paths leave existing
   files intact. Retrying after an uncertain result cannot replace an
   existing script. The asset worker and MCP tests, docs gate and native
