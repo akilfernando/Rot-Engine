@@ -271,6 +271,154 @@ fn props(scene: &mut ComponentScene, prefix: &str, count: usize) {
     }
 }
 
+/// P5B-129: a part holding an animated skinned character, a reflection
+/// probe and a decal. Loaded, the character's Animator moves its bone and
+/// its skin draws that bone, the probe and the decal reach the draw frame;
+/// unloaded, all three are gone from it.
+#[test]
+fn a_part_with_a_skinned_character_a_probe_and_a_decal_loads_and_unloads_them() {
+    use rot_scene::component_scene::{AnimatorStart, ComponentInstance, Geometry};
+    use rot_scene::{AnimationBinding, Clip};
+    use std::sync::Arc;
+
+    let component = |id: &str, kind| ComponentInstance {
+        id: id.into(),
+        enabled: true,
+        kind,
+    };
+    let mut part = base_scene();
+    part.id = "stage".into();
+    let mut character = simple_object("character", None);
+    character.components = vec![
+        component(
+            "character-animator",
+            Component::Animator {
+                binding: AnimationBinding {
+                    clip: "clip-sway".into(),
+                    looping: true,
+                    targets: BTreeMap::from([("Rig/Arm".into(), "arm".into())]),
+                },
+                start_playback: AnimatorStart::OnPlay {},
+                playback_speed: 1.0,
+                state_machine: None,
+                root_motion: None,
+            },
+        ),
+        component(
+            "character-mesh",
+            Component::MeshRenderer {
+                geometry: Geometry::Cube,
+                tint: [1.0; 4],
+                material: None,
+                lod_levels: Vec::new(),
+            },
+        ),
+        component(
+            "character-skin",
+            Component::Skin {
+                joints: vec!["arm".into()],
+                inverse_bind_matrices: vec![glam::Mat4::IDENTITY.to_cols_array()],
+            },
+        ),
+    ];
+    part.objects.push(character);
+    part.objects.push(simple_object("arm", Some("character")));
+    let mut probe = simple_object("probe", None);
+    probe.components.push(component(
+        "probe-reflection",
+        Component::ReflectionProbe(rot_scene::ReflectionProbe {
+            panorama: Some("room-panorama".into()),
+            ..Default::default()
+        }),
+    ));
+    part.objects.push(probe);
+    let mut decal = simple_object("decal", None);
+    decal.components.push(component(
+        "decal-mark",
+        Component::Decal(rot_scene::decal::Decal::default()),
+    ));
+    part.objects.push(decal);
+
+    let mut scene = hub(r#"
+        local root
+        return {
+            properties = { room = "scene" },
+            on_update = function(_, props, _, host)
+                local frame = host.frame()
+                if frame == 1 then
+                    root = host.load_additive(props.room)
+                elseif frame == 20 then
+                    host.destroy(root)
+                end
+            end,
+        }
+        "#);
+    scene.runtime_prefabs.insert(
+        scene_part_key("room.scene.json"),
+        scene_part("room.scene.json", part).unwrap(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    // The arm sways 0 to 4 along X over one looping second.
+    let sway = Clip::decode(
+        br#"{"format":"rot-clip","version":1,"duration":1.0,"tracks":[
+            {"node":"Rig/Arm","property":"translation","interpolation":"linear",
+             "times":[0.0,1.0],"values":[[0.0,0.0,0.0],[4.0,0.0,0.0]]}
+        ]}"#,
+    )
+    .unwrap();
+    engine.set_clips(BTreeMap::from([("clip-sway".into(), Arc::new(sway))]));
+    let mut run = engine.reset_component(&scene, 0).unwrap();
+    let decals = |run: &crate::Runtime| {
+        run.draw_frame()
+            .scene()
+            .materials
+            .keys()
+            .filter(|id| id.starts_with("decal."))
+            .count()
+    };
+    let shown = |run: &crate::Runtime| {
+        let hierarchy = run.draw_frame().hierarchy().unwrap();
+        (
+            hierarchy.skin_matrices().len(),
+            hierarchy.reflection_probes().len(),
+            decals(run),
+        )
+    };
+    assert_eq!(shown(&run), (0, 0, 0), "the hub has none of them");
+
+    engine.step(&mut run).unwrap(); // frame 1 loads the part
+    for _ in 2..12 {
+        engine.step(&mut run).unwrap();
+    }
+    assert_eq!(find(&run, "room").len(), 1, "the part is loaded");
+    assert_eq!(shown(&run), (1, 1, 1), "skin, probe and decal are drawn");
+    let arm = find(&run, "arm")[0].to_owned();
+    let before = run.object_translation(&arm).unwrap()[0];
+    let joint = run.draw_frame().hierarchy().unwrap().skin_matrices()[0]
+        .w_axis
+        .x;
+    assert!(
+        (joint - before).abs() < 1e-4,
+        "the skin draws the bone: {joint} vs {before}"
+    );
+    engine.step(&mut run).unwrap();
+    let after = run.object_translation(&arm).unwrap()[0];
+    assert!(
+        (after - before - 4.0 / 60.0).abs() < 1e-4,
+        "the Animator moves the bone: {before} → {after}"
+    );
+    let joint = run.draw_frame().hierarchy().unwrap().skin_matrices()[0]
+        .w_axis
+        .x;
+    assert!((joint - after).abs() < 1e-4, "{joint} vs {after}");
+
+    while run.tick() < 20 {
+        engine.step(&mut run).unwrap();
+    }
+    assert!(find(&run, "room").is_empty(), "the part is unloaded");
+    assert_eq!(shown(&run), (0, 0, 0), "nothing of it is drawn");
+}
+
 #[test]
 #[ignore = "release timing; run on an idle machine with --release --ignored --nocapture"]
 fn measure_loading_a_1000_object_part_into_a_5000_object_scene() {

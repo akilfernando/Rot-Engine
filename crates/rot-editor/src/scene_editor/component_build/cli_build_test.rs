@@ -408,3 +408,58 @@ fn a_build_into_the_projects_assets_folder_is_refused_before_writing() {
         )
         .unwrap();
 }
+
+/// P5B-129: an archive destination inside Assets is refused before anything
+/// is written, as a folder destination is, from the Build dialog's request
+/// and from `rot-editor --build --archive`.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_archive_into_the_projects_assets_folder_is_refused_before_writing() {
+    let scratch = tempfile::tempdir().unwrap();
+    let project = small_project(scratch.path());
+    let player = player_fixture(scratch.path());
+    let session = ComponentSession::open(project.join("scene.json")).unwrap();
+    let (assets, _) = AssetStore::open_project(&project).unwrap();
+    let mut ui = BuildUi::default();
+    let observed = super::super::project_startup::ProjectDirectory::capture(&project)
+        .unwrap()
+        .observe();
+    ui.open(&project.join("scene.json"), &session.scene().id, observed);
+    if let Some(StartupSelection::Preparing { result, .. }) = &ui.startup {
+        ui.startup = Some(StartupSelection::Ready(
+            result.recv_timeout(Duration::from_secs(60)).unwrap(),
+        ));
+    }
+    let listing = |path: &Path| {
+        fs::read_dir(path)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<BTreeSet<_>>()
+    };
+    let before = listing(&project.join("Assets"));
+    let inside = project.join("Assets").join("small-game.tar.gz");
+    let refused = ui
+        .capture_project_request(&session, Some(&assets))
+        .unwrap()
+        .publish_output(
+            &inside,
+            &player,
+            &AtomicBool::new(false),
+            OutputFormat::LinuxArchive,
+            |_| {},
+        );
+    let Err(PublishError::Failed(failure)) = refused else {
+        panic!("an archive into Assets went ahead");
+    };
+    assert_eq!(failure.kind.feedback().0, "destination_in_assets");
+    assert_eq!(listing(&project.join("Assets")), before, "nothing written");
+
+    let error = headless(&project, &inside, true, &player).unwrap_err();
+    assert_eq!(error.code, "destination_in_assets", "{error:?}");
+    assert_eq!(listing(&project.join("Assets")), before, "nothing written");
+
+    // An archive beside the project is fine.
+    let beside = scratch.path().join("small-game.tar.gz");
+    let built = headless(&project, &beside, true, &player).unwrap();
+    assert!(built.archive && beside.is_file());
+}

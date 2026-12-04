@@ -5362,4 +5362,178 @@ mod tests {
             thread::park_timeout(Duration::from_millis(1));
         }
     }
+
+    /// An example scene from `examples/content/<example>` with its scripts
+    /// baked from the example's `Assets` folder.
+    fn baked_example(example: &str, scene: &str) -> ComponentScene {
+        use rot_scene::component_scene::ScriptFile;
+        let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content")
+            .join(example);
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(temp.path().join("Assets")).unwrap();
+        for entry in std::fs::read_dir(example.join("Assets")).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(
+                entry.path(),
+                temp.path().join("Assets").join(entry.file_name()),
+            )
+            .unwrap();
+        }
+        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut scene =
+            ComponentScene::read_json(std::fs::File::open(example.join(scene)).unwrap()).unwrap();
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let (info, text) = assets.verify_script(id).unwrap();
+                let file = ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: info.source.clone(),
+                    text: text.to_string(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
+        scene
+    }
+
+    fn reset_component(
+        worker: &mut Worker,
+        pulses: &Receiver<()>,
+        scene: ComponentScene,
+    ) -> RunKey {
+        let key = worker.advance(1, 0).unwrap();
+        worker
+            .try_request(Command::ResetComponent {
+                physics: Default::default(),
+                meshes: Default::default(),
+                key,
+                scene: Arc::new(scene),
+                sounds: Sounds::new(),
+                clips: Default::default(),
+            })
+            .unwrap();
+        assert!(matches!(wait_event(worker, pulses), Event::Reset { .. }));
+        key
+    }
+
+    /// P5B-129: in editor Play a scroll of the Game view's list reaches the
+    /// list's `ui_scrolled` listeners, as it does in a built game (P5B-101).
+    #[test]
+    fn a_scroll_reaches_ui_scrolled_listeners_in_editor_play() {
+        use rot_scene::game_ui::UiInput;
+        let (mut worker, pulses) = worker(Limits::default());
+        let key = reset_component(
+            &mut worker,
+            &pulses,
+            baked_example("ui-scroll", "save-list.scene.json"),
+        );
+        worker.try_request(Command::Step { key }).unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Step { .. }));
+        let hint = |frame: &Frame| {
+            frame
+                .draw_frame
+                .as_ref()
+                .and_then(|draw| draw.ui())
+                .and_then(|ui| ui.overrides.get("hint-text"))
+                .and_then(|entry| entry.text.clone())
+        };
+        let shown = worker.last_good_frame().unwrap();
+        assert_eq!(hint(&shown), None, "the hint starts as authored");
+        // What the Game view sends when a player drags the list up by 100.
+        worker
+            .try_request(Command::GameUi {
+                key,
+                scene_id: shown.scene.id.clone(),
+                visit: shown.visit_number(),
+                input: UiInput::Scrolled("saves".into(), 100.0 / 310.0),
+            })
+            .unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        let scrolled = loop {
+            let frame = worker.last_good_frame().unwrap();
+            if hint(&frame).is_some() {
+                break frame;
+            }
+            assert!(
+                Instant::now() < until,
+                "the scroll never reached the script"
+            );
+            let _ = pulses.recv_timeout(Duration::from_millis(20));
+        };
+        assert_eq!(hint(&scrolled).as_deref(), Some("32% down the list"));
+        close(&mut worker);
+    }
+
+    /// P5B-129: mouse motion the Game view publishes in editor Play turns the
+    /// Cart Course's follow camera by the distance moved (P5B-126): 60
+    /// pixels are 9° whatever the tick rate. As a rate, one 120 Hz tick
+    /// would turn 4.5°.
+    #[test]
+    fn mouse_look_reaches_the_follow_camera_as_a_distance_in_editor_play() {
+        let (mut worker, pulses) = worker(Limits {
+            fixed_dt: 1.0 / 120.0,
+            ..Limits::default()
+        });
+        let key = reset_component(
+            &mut worker,
+            &pulses,
+            baked_example("chase-camera", "cart-course.scene.json"),
+        );
+        let yaw = |frame: &Frame| {
+            let samples = frame
+                .draw_frame
+                .as_ref()
+                .unwrap()
+                .chase_camera_samples()
+                .unwrap();
+            rot_scene::chase_sample(samples, "chase-view")
+                .unwrap()
+                .look
+                .yaw_degrees
+        };
+        assert_eq!(yaw(&worker.last_good_frame().unwrap()), 0.0);
+        let meta = worker.current_input_meta(key).unwrap();
+        let (first, release_first) = gate(&worker.shared.input_gate);
+        worker.try_request(Command::Play { key }).unwrap();
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::State {
+                state: State::Playing,
+                ..
+            }
+        ));
+        first.recv_timeout(Duration::from_secs(5)).unwrap();
+        let lease = worker.claim_input(key, meta.map_identity).unwrap();
+        worker
+            .publish_native_frame(
+                lease,
+                &NativeInputFrame {
+                    motion: [60.0, 0.0],
+                    ..NativeInputFrame::default()
+                },
+            )
+            .unwrap();
+        let (second, release_second) = gate(&worker.shared.input_gate);
+        release_first.send(()).unwrap();
+        second.recv_timeout(Duration::from_secs(5)).unwrap();
+        let moved = worker.last_good_frame().unwrap();
+        assert_eq!(moved.tick, 1);
+        let turned = yaw(&moved);
+        assert!((turned - 9.0).abs() < 1e-4, "60 pixels turned {turned}°");
+        // The motion is used once: the next tick adds nothing.
+        let (third, release_third) = gate(&worker.shared.input_gate);
+        release_second.send(()).unwrap();
+        third.recv_timeout(Duration::from_secs(5)).unwrap();
+        let after = worker.last_good_frame().unwrap();
+        assert_eq!(after.tick, 2);
+        assert!((yaw(&after) - turned).abs() < 1e-9, "{}", yaw(&after));
+        worker.try_request(Command::Pause { key }).unwrap();
+        release_third.send(()).unwrap();
+        close(&mut worker);
+    }
 }

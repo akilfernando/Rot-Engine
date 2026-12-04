@@ -38,7 +38,7 @@ Game UI,left out,Dropdown,,package,open
 Game UI,flaw,Toggle `set_on` ignores the toggle group,,small,done
 Game UI,left out,"Input Field: a movable caret, selection, copy and paste, IME, multi-line, masking",P5B-36,package,open
 Game UI,flaw,Gamepad buttons reach gameplay while an Input Field has focus,P5B-36,small,done
-Game UI,not verified,The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own,P5B-36,small,open
+Game UI,not verified,The legacy keyboard guard in `host.rs::route_keyboard` has no test of its own,P5B-36,small,done
 Game UI,left out,"Drag to scroll, a draggable bar and scroll position from Lua",P5B-101,package,done
 Game UI,left out,Scroll inertia and overscroll,,small,open
 Game UI,flaw,"Under 6 units of trailing padding the scroll bar still overlays the children; the Inspector now warns (P5B-126), MCP does not, and no width is reserved",,small,open
@@ -50,8 +50,8 @@ Extensibility,not verified,Package dialogs were not driven natively,,user,open
 Extensibility,left out,"Editor scripts: rebinding shortcuts, one pane per script, a file watcher, MCP access",,package,open
 Extensibility,not verified,No native key press was sent to an editor-script shortcut,P5B-86,user,open
 Extensibility,not verified,"Script Panels: keyboard reach, scale 1.5 and the palette entry not checked natively; tooltips in egui tests only",,user,open
-Extensibility,not verified,`refresh_prefab` inside a rollback is untested,,small,open
-Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Prefab Mode",R-REDO,small,open
+Extensibility,not verified,`refresh_prefab` inside a rollback is untested,,small,done
+Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Prefab Mode",R-REDO,small,done
 2D,left out,"Tiles set from Lua, rule tiles and animated tiles",,package,open
 2D,left out,Tilemap layers and fill tools,,package,open
 2D,left out,Sorting layers,,package,open
@@ -63,7 +63,7 @@ Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Pref
 2D,not verified,Constrain to 2D and the Create items were not clicked natively,P5B-71,user,open
 Localization,left out,"A separate default-language setting, edit-mode preview, plurals, non-Latin font coverage (user: foundation is sufficient for now)",,package,open
 Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,done
-Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,open
+Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,done
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,open
 Particles and effects,left out,Sub-emitters and trails,"P5B-42, 43",package,open
 Scripting,left out,"Script list properties: lists of numbers, vectors and references (references need remapping)",P5B-41,package,open
@@ -126,7 +126,7 @@ Animation,flaw,Editor Play decodes the catalog's clips on every Play start,R-CLI
 Animation,flaw,Decoded clips take about 1.8 times their file size; no total clip cap exists,R-CLIPS,package,open
 Animation,not verified,Clip memory was measured with synthetic 16-clip packages on a busy machine,R-CLIPS,small,open
 Game UI,not verified,A list drag and thumb hover have never been seen on screen: the editor routes Game UI pointer input only to a focused window,P5B-101,user,open
-Game UI,not verified,The editor path for a player's scroll (`UiInput::Scrolled`) has no test of its own,P5B-101,small,open
+Game UI,not verified,The editor path for a player's scroll (`UiInput::Scrolled`) has no test of its own,P5B-101,small,done
 Game UI,flaw,A Layout edit during Play does not clear a stale scroll position,P5B-101,small,done
 Game UI,flaw,"A list with only text and no controls gets no Game UI input, so it cannot be dragged",P5B-101,small,done
 Game UI,left out,An `on_scrolled` script callback (only the `ui_scrolled` event exists),P5B-101,small,open
@@ -150,14 +150,14 @@ Materials,flaw,"Clicking inside a decal's box in the Scene view selects the deca
 Materials,not verified,Decal cost: every scene pipeline's fragment stage now reads the instance buffer and each decal pixel does 8 depth reads; the render benchmark was not run,P5B-105,small,open
 Materials,not verified,The decal probe catches large wrong-mip jumps only; no real AI client was run,P5B-105,small,open
 Animation,left out,"Root motion: vertical travel, a script callback for the change, layers, networked root motion",P5B-106,package,open
-Animation,not verified,"Root motion on a skinned mesh, in a blend-tree state in a sample, and onto a Kinematic body",P5B-106,small,open
+Animation,not verified,"Root motion on a skinned mesh, in a blend-tree state in a sample, and onto a Kinematic body",P5B-106,small,done
 Animation,not verified,"Root motion costs about 1.9 µs per Animator per tick (0.105 to 0.291 ms for 100), measured on a busy machine",P5B-106,small,open
 Editor shell,not verified,Ctrl+Z sent by the UI driver did not undo an Inspector edit while Edit → Undo did; may be the driver or focus,P5B-106,small,done
 Scenes and game flow,flaw,A scene with a UI Canvas cannot be loaded additively (a canvas must be top level); 14 example scenes have one,P5B-108,package,open
 Scenes and game flow,flaw,"A Timeline inside an additive part or a spawned prefab keeps authored object ids, so it is refused in a part",P5B-108,package,open
 Scenes and game flow,left out,Streaming: loading a part's assets on demand or in the background; objects that survive `load_scene`,P5B-108,package,open
 Scenes and game flow,flaw,"Loading a 1,001-object part into a 5,001-object scene took about 50 ms in one tick (busy machine); every spawn rebuilds the population",P5B-108,package,open
-Scenes and game flow,not verified,"Additive parts with animated or skinned characters, reflection probes or decals; a real AI client",P5B-108,small,open
+Scenes and game flow,not verified,Additive parts with a real AI client; loading the same part twice with a skinned character in it (joint ids remapped) has no test,P5B-108,small,open
 Scenes and game flow,flaw,"The Console names a part's scripts by an internal prefab id, and the Hierarchy does not list runtime-loaded objects in Play",P5B-108,small,open
 Materials,flaw,The plain material editor's colour button may drift a colour by a rounding step when only drawn (fixed for instance rows only),P5B-110,small,done
 Materials,flaw,MCP cannot override a map to no texture on an instance (null means revert); creating an instance file is not an Undo step,P5B-110,small,open
@@ -166,7 +166,7 @@ Materials,left out,"Material instances created or changed from Lua at runtime; o
 Materials,flaw,"An instance whose parent is missing or broken disappears from the material list with a file issue, instead of staying visible as broken",P5B-110,small,done
 Post-processing,flaw,"Depth of field and auto exposure also apply to the editor Scene view, grid included, which makes editing awkward",P5B-107,small,done
 Post-processing,flaw,Auto exposure stops repainting when it believes it has settled; a change it does not detect (a material edit alone) leaves it stale,P5B-107,small,done
-Post-processing,not verified,Cost of depth of field and auto exposure on a quiet machine; orthographic cameras; save and reopen through the editor,P5B-107,small,open
+Post-processing,not verified,Cost of depth of field and auto exposure on a quiet machine; the orthographic lens probe runs only under check.py --gpu,P5B-107,small,open
 Post-processing,left out,"Bokeh shapes, physical aperture and focal length, metering modes, exposure compensation curves, per-camera lens settings",P5B-107,package,open
 Animation,flaw,Two Bone IK is approximate under non-uniform ancestor scale,P5B-109,small,open
 Animation,not verified,Two Bone IK cost on a quiet machine (about 1.8 us per chain on a busy one); pole on the other side in the real editor; a human look,P5B-109,small,open
@@ -236,7 +236,7 @@ Cameras,not verified,Whether the closer (3) and wider (6) follow-camera framings
 Cameras,not verified,Typing a custom arm and keyboard reach through the framing list in a live window (in-process tests only); a narrow Inspector width,P5B-CAMERA-PRESETS,small,done
 AI workflow,flaw,"An MCP-only client cannot take a Game screenshot unless the Game tab is showing; the refusal now says so, but only a person can show the tab",P5B-CAMERA-PRESETS,small,open
 AI workflow,flaw,"ui_drive's default staging leaves out Lua files of a sample with no asset catalog, so Play fails until the project is copied whole",P5B-CAMERA-PRESETS,small,open
-Prefabs,not verified,A material file edited while another scene is open reaching a scene opened later; it shares the tested prefab path but has no test of its own,P5B-118,small,open
+Prefabs,not verified,A material file edited while another scene is open reaching a scene opened later; it shares the tested prefab path but has no test of its own,P5B-118,small,done
 Prefabs,flaw,"A scene refreshed on open stays unmodified, so its file keeps the old prefab copy until the next save; a watcher refresh marks it modified",P5B-118,small,open
 Build and platforms,not verified,The left-out-scenes line on the Build result card and the New Scene dialog's input-actions line were never seen on screen,P5B-118,small,done
 Scenes and game flow,flaw,Scenes made before this change still lack another scene's input actions; nothing copies actions between two existing scenes,P5B-118,small,open
@@ -262,8 +262,8 @@ Inspector,flaw,At about 195 px wide the Inspector clips the follow camera's Exam
 Scene view,left out,Edit → Frame Selected is refused during Play ('Stop Play to frame scene objects.'); Unity frames in Play,P5B-122,small,open
 Lighting and shadows,flaw,In the Beacon Workshop sample a Light Probe's tint on the cart is too small to see by eye (red 204.6 against 198.4); only a pixel comparison shows it,P5B-122,small,open
 Audio,not verified,Play in the hidden test window logged 'Audio output disconnected: A buffer underrun or overrun occurred'; whether a focused window does the same is unknown,P5B-122,small,open
-2D,not verified,"Editing a sprite's Frame in Play Values when it has no animation may not change the cell drawn (read from SpriteRuntime::sync, not tested)",P5B-125,small,open
-Build and platforms,not verified,"An archive destination inside Assets is refused by shared code but has no test; build warnings on the result card were checked in a test, not on a real build",P5B-125,small,open
+2D,not verified,"Editing a sprite's Frame in Play Values when it has no animation may not change the cell drawn (read from SpriteRuntime::sync, not tested)",P5B-125,small,done
+Build and platforms,not verified,"Build warnings on the result card were checked in a test, not on a real build",P5B-125,small,open
 Editor shell,flaw,With several recovery copies the dialog stays open after one Discard; it closes only when none is left,P5B-125,small,open
 Game UI,flaw,"A script can no longer turn every Toggle of a group off: set_on(false) on a grouped Toggle does nothing, following the click rule; there is no allow-none option",P5B-124,small,open
 AI workflow,not verified,"The new skin listing, already-imported reply, Play order text and Game tab message with a real AI client; tools/list is 14,962 bytes of its 15,000 cap",P5B-124,small,open
@@ -274,7 +274,7 @@ Assets and import,flaw,"Two error texts state old limits: glb.rs says 'at most 8
 AI workflow,flaw,scene_animation_set is not among the advertised tools; an MCP client reaches it only through rot_tools describe and call,P5B-123,small,open
 Game UI,flaw,"A stick or trigger held before an Input Field takes focus, and not moved since, keeps its value in gameplay while typing",P5B-126,small,open
 Game UI,left out,"Pad in an Input Field: South submits, no pad cancel, left and right stay in the field. The helper chose these; the user has not",P5B-126,user,open
-Cameras,not verified,"Mouse look as a distance is tested in the built player only; the editor Play path carries it untested, and supplied input (MCP, Play Checks) still reads a mouse value as a rate",P5B-126,small,open
+Cameras,flaw,"Supplied input (MCP, Play Checks, step_with_input) still reads a mouse-bound look value as a rate, not a distance",P5B-126,small,open
 Localization,flaw,A language added only by host.locale.add is not kept across Reset when there is no save store,P5B-126,small,open
 Game UI,flaw,Shrinking a list under its scroll position sends ui_scrolled once; scripts that treat it as a player action will react,P5B-126,small,open
 Game view and Play,not verified,The first Run after Save Check showing the old result (dry run 2026-12-04) did not reproduce in P5B-127 through the host or the drawn dialog; a test pins it,P5B-127,small,open
@@ -283,3 +283,4 @@ Materials,flaw,Decal picking: a decal over empty space cannot be clicked; transp
 Materials,flaw,"After a broken material instance is repaired, the status bar's 'Some asset imports need attention' stays until the next asset refresh",P5B-127,small,open
 AI workflow,flaw,The Agent transcript shows raw inline Markdown markers around tool names and emphasized values in a completed Codex reply,P5B-AI-SHARED-PLAYER,small,open
 Game view and Play,flaw,Running a stock Play Check during first asset import reports Out of date even though the same saved case passes once import settles,P5B-AI-PLAY-CHECK,small,open
+Extensibility,flaw,"If a prefab refresh cleared history during an editor-script run that began above step 0, its later edit would stay while the Console says 'changed nothing'; a synchronous run cannot reach it",P5B-129,small,open
