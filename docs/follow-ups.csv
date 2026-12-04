@@ -19,7 +19,7 @@ Shaders,left out,Per-camera shader settings,,package,open
 Shaders,flaw,The graph's Add Node menu is about 700 px tall with no scrolling,P5B-99,small,open
 Shaders,flaw,"Port labels are cut short in the graph Inspector (""Emission · C…"")",P5B-95,small,open
 Shaders,flaw,"Graph parameters named sin, pow, max, clamp or select no longer load",P5B-99,small,open
-Shaders,not verified,P5B-99's helper did not see its graph drawn in the Scene view; probes and earlier Play captures do draw,P5B-99,small,open
+Shaders,not verified,P5B-99's helper did not see its graph drawn in the Scene view; probes and earlier Play captures do draw,P5B-99,small,done
 Shaders,not verified,No release benchmark for graph outputs; the colour-only WGSL is byte-identical to before,P5B-95,small,open
 Shaders,flaw,The material editor offers Terrain Layers on a material that has shader textures; choosing one is refused,P5B-92,small,open
 Shaders,not verified,Material Graph with a real AI client and in a built game,"P5B-92, 95, 99",user,open
@@ -114,14 +114,14 @@ AI workflow,flaw,A real client did not find that `behavior_runtime_reset` must c
 AI workflow,not verified,Live AI approval prompts need a hands-on review,,user,open
 Inspector,flaw,Shortcuts do nothing while an Inspector control has focus,,small,open
 Inspector,flaw,Compact Inspector rows can truncate longer labels such as Camera Mode (full label on hover),,small,open
-Editor shell,not verified,Dock pane requests: only the Profiler path is tested; no native run,R-DOCK,small,open
+Editor shell,not verified,Dock pane requests: only the Profiler path is tested; no native run,R-DOCK,small,done
 Editor shell,not verified,"Recovery of unfinished Inspector typing, and recovery from a real crash",R-RECOVER,user,open
 Editor shell,flaw,Older installed editors cannot read recovery draft records,R-RECOVER,small,open
 Editor shell,not verified,Native file choosers and interactions that require OS focus need a hands-on review,,user,open
 Rendering at scale,not verified,The mixed 50k scene and the frame observer are not in the repository,R-RECORDS,small,open
 Rendering at scale,not verified,R-BULK timings came from a busy machine,R-BULK,small,open
 Assets and import,left out,Optional mesh colour storage was only sketched (docs/decisions/2026-12-03-optional-mesh-colour-storage.md),R-MESH,package,open
-Profiling and debugging,not verified,The Profiler's mesh memory hover breakdown is unseen,R-MESH,small,open
+Profiling and debugging,not verified,The Profiler's mesh memory hover breakdown is unseen,R-MESH,small,done
 Animation,flaw,Editor Play decodes the catalog's clips on every Play start,R-CLIPS,small,open
 Animation,flaw,Decoded clips take about 1.8 times their file size; no total clip cap exists,R-CLIPS,package,open
 Animation,not verified,Clip memory was measured with synthetic 16-clip packages on a busy machine,R-CLIPS,small,open
@@ -134,9 +134,9 @@ Cameras,not verified,"Follow camera look was never turned with a real mouse or g
 Cameras,flaw,"`bench_chase_camera_1000_static_colliders` is about 8% slower (1549 to 1675 ns a tick); cause not found, no quiet re-run",P5B-102,small,open
 Cameras,flaw,Mouse look speed depends on the fixed tick rate (axis value × Look Speed × tick),P5B-102,small,open
 Cameras,flaw,"A missing or Button look action is caught at Play start, not by scene validation or MCP edits",P5B-102,small,open
-Cameras,not verified,The Yaw Action picker's list was not opened; follow camera look was not turned by input in a built game (neutral input only) or by a real AI client,P5B-102,small,open
+Cameras,not verified,Follow camera look was not turned by input in a built game (neutral input only) or by a real AI client,P5B-102,small,open
 "Terrain, foliage, water",flaw,"Undo history has no cap and a terrain stroke entry holds the file twice (about 0.9 MB at 257 × 257 with layers, computed not measured)",P5B-103,small,open
-"Terrain, foliage, water",not verified,"A scene with a created terrain saved, closed and reopened; terrain undo with a real AI client",P5B-103,small,open
+"Terrain, foliage, water",not verified,Terrain undo with a real AI client,P5B-103,small,open
 "Terrain, foliage, water",left out,"Resizing or resampling a terrain, and terrain settings in the Inspector",P5B-103,package,open
 Prefabs,left out,Prefab variants,P5B-104,package,open
 Prefabs,left out,"Apply from inside Prefab Mode, and scene overrides on an inner prefab beyond an ordinary part's",P5B-104,package,open
@@ -152,7 +152,7 @@ Materials,not verified,The decal probe catches large wrong-mip jumps only; no re
 Animation,left out,"Root motion: vertical travel, a script callback for the change, layers, networked root motion",P5B-106,package,open
 Animation,not verified,"Root motion on a skinned mesh, in a blend-tree state in a sample, and onto a Kinematic body",P5B-106,small,open
 Animation,not verified,"Root motion costs about 1.9 µs per Animator per tick (0.105 to 0.291 ms for 100), measured on a busy machine",P5B-106,small,open
-Editor shell,not verified,Ctrl+Z sent by the UI driver did not undo an Inspector edit while Edit → Undo did; may be the driver or focus,P5B-106,small,open
+Editor shell,not verified,Ctrl+Z sent by the UI driver did not undo an Inspector edit while Edit → Undo did; may be the driver or focus,P5B-106,small,done
 Scenes and game flow,flaw,A scene with a UI Canvas cannot be loaded additively (a canvas must be top level); 14 example scenes have one,P5B-108,package,open
 Scenes and game flow,flaw,"A Timeline inside an additive part or a spawned prefab keeps authored object ids, so it is refused in a part",P5B-108,package,open
 Scenes and game flow,left out,Streaming: loading a part's assets on demand or in the background; objects that survive `load_scene`,P5B-108,package,open
@@ -161,7 +161,7 @@ Scenes and game flow,not verified,"Additive parts with animated or skinned chara
 Scenes and game flow,flaw,"The Console names a part's scripts by an internal prefab id, and the Hierarchy does not list runtime-loaded objects in Play",P5B-108,small,open
 Materials,flaw,The plain material editor's colour button may drift a colour by a rounding step when only drawn (fixed for instance rows only),P5B-110,small,done
 Materials,flaw,MCP cannot override a map to no texture on an instance (null means revert); creating an instance file is not an Undo step,P5B-110,small,open
-Materials,not verified,Assets > Create > Material Instance and Open Parent were not driven in the real editor; only tests cover them,P5B-110,small,open
+Materials,not verified,Assets > Create > Material Instance and Open Parent were not driven in the real editor; only tests cover them,P5B-110,small,done
 Materials,left out,"Material instances created or changed from Lua at runtime; overriding alpha mode, shading or the shader on an instance",P5B-110,package,open
 Materials,flaw,"An instance whose parent is missing or broken disappears from the material list with a file issue, instead of staying visible as broken",P5B-110,small,open
 Post-processing,flaw,"Depth of field and auto exposure also apply to the editor Scene view, grid included, which makes editing awkward",P5B-107,small,done
@@ -179,7 +179,7 @@ Editor shell,left out,"Commit, stage, revert, diff and history from the editor; 
 Editor shell,flaw,Git status badges are small at the default 64 px thumbnail size,P5B-112,small,open
 Game view and Play,flaw,Run All copies the whole Assets folder to a temporary folder on every run because opening a project writes lock and catalog files,P5B-114,package,open
 Game view and Play,left out,"Tests written in Lua, several checks per scene, expectations before the final tick (needs the user to revisit the Play Check decision)",P5B-114,user,open
-Game view and Play,not verified,Run All on a large project (copy time); opening a script error from its Console row in the real editor; Windows; hosted CI use of --test,P5B-114,small,open
+Game view and Play,not verified,Run All on a large project (copy time); Windows; hosted CI use of --test,P5B-114,small,open
 Game view and Play,flaw,Comment in rot_yard_saved_gate_check_passes_on_current_content still says the checked-in case is stale after its re-pin,P5B-114,small,done
 Game view and Play,left out,Only Canopy level 1 and Rot Yard lift have a Play Check; other sample scenes report No check,P5B-114,small,open
 Physics,flaw,A fast Kinematic body passes halfway into a ragdoll for a few frames before pushing it (seen in the swinging-log sample),P5B-111,small,open
@@ -190,7 +190,7 @@ Physics,left out,"Getting up or blending back to animation, partial ragdolls, se
 Post-processing,flaw,"With auto exposure on, any redraw after it settles (pointer movement included) keeps the view repainting for the adaptation window",P5B-116,small,open
 Post-processing,not verified,Auto exposure after a real material edit in the editor (the restart rule is unit-tested only); its idle cost on a quiet machine,P5B-116,small,open
 Lighting and shadows,flaw,The Beacon Workshop kiln probe changes the cart's light only modestly because the room is open to the sky; no sample shows a strong case,P5B-113,small,open
-Lighting and shadows,not verified,A Light Probe in editor Play; an object moving through a probe in a built game (seen at two fixed spots only); MCP bake against a live editor; CPU cost on a quiet machine,P5B-113,small,open
+Lighting and shadows,not verified,An object moving through a Light Probe in a built game (seen at two fixed spots only); MCP bake against a live editor; CPU cost on a quiet machine,P5B-113,small,open
 Lighting and shadows,left out,"Probe grids or volumes, per-pixel sampling, more than one bounce, baked lightmaps, probes lighting particles and foliage",P5B-113,package,open
 Lighting and shadows,flaw,"A large object is lit as a whole from its centre, so it changes light in one step when it crosses a probe's edge",P5B-113,package,open
 Assets and import,left out,"FBX animation, blend shapes, lights and cameras (warned and skipped today); text FBX and versions before 7.0 are refused by name",P5B-117,package,open
@@ -218,10 +218,10 @@ AI workflow,flaw,"Several MCP refusals do not name the missing argument (scene_p
 AI workflow,flaw,tools/list advertises property_name for set_script_number but the editor takes name,dry run 2026-12-04,small,done
 AI workflow,not verified,Whether Redo of an AI's Player settings entry overwrites a later hand edit of the project file,dry run 2026-12-04,small,open
 Inspector,flaw,A refused number does not show the allowed range (a light intensity of 30 against 0 to 16),dry run 2026-12-04,small,done
-Inspector,not verified,"Injected text was ignored in Inspector name, Display Name and Product Version fields; harness limit or product fault is undetermined",dry run 2026-12-04,small,open
+Inspector,not verified,"Injected text was ignored in Inspector name, Display Name and Product Version fields; harness limit or product fault is undetermined",dry run 2026-12-04,small,done
 Editor shell,flaw,After Discard in crash recovery the dialog stays open and blocks input; quitting with unsaved edits offers only Recover as New Scene,dry run 2026-12-04,small,open
 Lighting and shadows,flaw,"A new light is created at the origin, not near the selection; Quality only changes anti-aliasing and has no editor preview",dry run 2026-12-04,small,open
-Physics,not verified,"Vehicle wheels from the side (steer angle, spin, suspension travel) and the Wheels debug overlay were never seen on screen; tests only",P5B-115,small,open
+Physics,not verified,"Vehicle wheels from the side (steer angle, spin, suspension travel) and the Wheels debug overlay were never seen on screen; tests only",P5B-115,small,done
 Physics,not verified,How the buggy sample feels with real keys or a gamepad; it was driven by a script and by tests,P5B-115,user,open
 Physics,left out,"Vehicle gears and an engine curve, anti-roll bars, handbrake and drift tuning, wheel particles and skid sounds, tracked or two-wheeled vehicles",P5B-115,package,open
 Physics,flaw,A Vehicle's top speed comes only from the Rigid Body's linear damping; there is no speed or power setting,P5B-115,small,open
@@ -233,12 +233,12 @@ AI workflow,left out,"visual_script_create is Linux only; MCP cannot create a pr
 AI workflow,not verified,"visual_script_create with a ChatGPT or other non-Claude client, and a graph made this way running in a built game",P5B-MCP-BEHAVIOR,small,open
 Lighting and shadows,not verified,Have creators judge the two Harbor Bell looks against the intended moods and choose what to carry into their own scene,P5B-GUIDANCE-LOOK,user,open
 Cameras,not verified,Whether the closer (3) and wider (6) follow-camera framings are good starting points; the values are untried suggestions for a creator to judge,P5B-CAMERA-PRESETS,user,open
-Cameras,not verified,Typing a custom arm and keyboard reach through the framing list in a live window (in-process tests only); a narrow Inspector width,P5B-CAMERA-PRESETS,small,open
+Cameras,not verified,Typing a custom arm and keyboard reach through the framing list in a live window (in-process tests only); a narrow Inspector width,P5B-CAMERA-PRESETS,small,done
 AI workflow,flaw,viewport_screenshot of the Game view fails with viewport_unavailable until a person opens the Game tab; an MCP-only client cannot,P5B-CAMERA-PRESETS,small,open
 AI workflow,flaw,"ui_drive's default staging leaves out Lua files of a sample with no asset catalog, so Play fails until the project is copied whole",P5B-CAMERA-PRESETS,small,open
 Prefabs,not verified,A material file edited while another scene is open reaching a scene opened later; it shares the tested prefab path but has no test of its own,P5B-118,small,open
 Prefabs,flaw,"A scene refreshed on open stays unmodified, so its file keeps the old prefab copy until the next save; a watcher refresh marks it modified",P5B-118,small,open
-Build and platforms,not verified,The left-out-scenes line on the Build result card and the New Scene dialog's input-actions line were never seen on screen,P5B-118,small,open
+Build and platforms,not verified,The left-out-scenes line on the Build result card and the New Scene dialog's input-actions line were never seen on screen,P5B-118,small,done
 Scenes and game flow,flaw,Scenes made before this change still lack another scene's input actions; nothing copies actions between two existing scenes,P5B-118,small,open
 Physics,not verified,Physical keyboard walkthrough of the Walk Controller in focused Play and the relocated build,P5B-GUIDANCE-WALK,user,open
 AI workflow,flaw,"The flattened tools/list merges every edit operation's fields into one list, so it shows name and property_name without saying which operation takes which",P5B-120,small,open
@@ -256,3 +256,8 @@ AI workflow,flaw,"asset_inspect says nothing about a model's skin or skeleton, a
 AI workflow,flaw,asset_import on a file the watcher already imported refuses with 'already registered; Refresh' instead of saying the model is there and giving its ID,P5B-119,small,open
 AI workflow,left out,Direct provider source edits with reviewable diffs,P5B-AGENT-PANEL,package,open
 AI workflow,not verified,Physical keyboard and pointer walkthrough of a hosted turn,P5B-AGENT-PANEL,user,open
+Editor shell,flaw,"The UI driver cannot give its hidden window OS focus, so keyboard shortcuts and Inspector text fields (which need has_focus) cannot be driven; menus, number fields and dialogs can",P5B-122,small,open
+Inspector,flaw,At about 195 px wide the Inspector clips the follow camera's Examples list and its arrows at the panel edge and truncates labels (styling lane),P5B-122,small,open
+Scene view,left out,Edit → Frame Selected is refused during Play ('Stop Play to frame scene objects.'); Unity frames in Play,P5B-122,small,open
+Lighting and shadows,flaw,In the Beacon Workshop sample a Light Probe's tint on the cart is too small to see by eye (red 204.6 against 198.4); only a pixel comparison shows it,P5B-122,small,open
+Audio,not verified,Play in the hidden test window logged 'Audio output disconnected: A buffer underrun or overrun occurred'; whether a focused window does the same is unknown,P5B-122,small,open
