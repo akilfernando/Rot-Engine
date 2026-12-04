@@ -17,12 +17,12 @@ the row and brief, and add the ID under Done.
 Anyone may add a line that needs ordering or action. The user or planner orders them. Leftovers and unverified notes from a finished package go in [follow-ups.csv](follow-ups.csv), one row each.
 
 - P5A-04 still needs Windows hardware Vulkan, Windows.Gaming.Input controller and stereo device or loopback evidence. Hosted Windows verified native release startup, relocated gameplay and saves, and software Vulkan. [Hosted native release verification](https://github.com/akilfernando/Ruster/actions/runs/46451674906)
-- Portable component Play Checks need per-scene packaging and an independently verified cooked-content identity. The standalone `--play-check` command uses legacy sessions. Current component checks run in the editor and through MCP.
+- For the next planning pass, the agent proposes packaging saved component Play Checks per scene in native development builds. Verify identity from the cooked content and reproduce Rot Yard's gate failure after moving the build. [First proof](DIRECTION.md#first-proof)
 - Motion Lab: the notice check passes since the gilrs and rapier3d-f64 texts were fetched (2026-12-03), but no binary archive has been built since. In the exported kit (R-EXPORT) 14 tests fail at run time because they read example projects that are not exported; the kit run was by hand, on a warm registry cache.
 - Music Composer follow-up requested by the user: import external MIDI and turn a hummed or played melody into editable notes, with pitch and rhythm correction.
 - Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
   (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
-- Rot Yard's saved Play Check is stale; re-pin it. Nothing reads `examples/logistics.scenario.json` or the hdri-sky sample.
+- Nothing reads `examples/logistics.scenario.json` or the hdri-sky sample.
 - Frame-time budgets are checked only by GPU probes on the shared laptop. `phase3b_interior_exit_gate_probe` now asserts work time, not wall-clock tail (2026-12-03). A quiet-machine release benchmark run with a recorded baseline is still missing.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
