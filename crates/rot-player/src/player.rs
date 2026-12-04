@@ -130,6 +130,7 @@ pub struct PlayerApp {
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
     string_table: Option<Arc<rot_scene::localization::StringTable>>,
+    quality_settings: rot_scene::quality::QualitySettings,
     gamepad_connected: bool,
     physical_input_owned: bool,
     script_logs_to_stderr: bool,
@@ -208,6 +209,7 @@ impl PlayerApp {
             audio_settings: Default::default(),
             physics_settings: Default::default(),
             string_table: None,
+            quality_settings: Default::default(),
             gamepad_connected: false,
             physical_input_owned: false,
             script_logs_to_stderr: false,
@@ -439,6 +441,7 @@ impl PlayerApp {
         // A later Reset rebuilds the session from this table and the saved
         // language; without it every localized key would resolve to nothing.
         candidate.string_table = self.string_table.clone();
+        candidate.quality_settings = self.quality_settings;
         candidate.asynchronous_start = self.asynchronous_start;
         candidate.start_transition = self.start_transition.clone();
         candidate.host_running = self.host_running;
@@ -538,6 +541,13 @@ impl PlayerApp {
     /// player's saved choice or a script says otherwise.
     pub fn set_string_table(&mut self, table: Arc<rot_scene::localization::StringTable>) {
         self.string_table = Some(table);
+        self.needs_reset = true;
+    }
+
+    /// The project's quality levels; the game starts at its level until
+    /// the player's saved choice or a script says otherwise.
+    pub fn set_quality_settings(&mut self, settings: rot_scene::quality::QualitySettings) {
+        self.quality_settings = settings;
         self.needs_reset = true;
     }
 
@@ -923,6 +933,10 @@ impl Application for PlayerApp {
         self.runtime.as_ref()?.net_stats().row()
     }
 
+    fn quality(&self) -> Option<rot_scene::quality::ResolvedQuality> {
+        Some(self.runtime.as_ref()?.quality())
+    }
+
     fn service_network(&mut self) -> bool {
         let Some(net) = self.net.as_mut().filter(|net| net.in_session()) else {
             return false;
@@ -968,6 +982,11 @@ impl Application for PlayerApp {
             .as_ref()
             .filter(|_| self.save_store.is_none())
             .map(|runtime| runtime.locale_language().to_owned());
+        let kept_quality = self
+            .runtime
+            .as_ref()
+            .filter(|_| self.save_store.is_none())
+            .map(|runtime| runtime.quality_choice());
         let session = self.initial_session.take().unwrap_or_else(|| {
             let entries = self.catalog.as_ref().map_or_else(Vec::new, |(_, catalog)| {
                 catalog
@@ -987,6 +1006,10 @@ impl Application for PlayerApp {
             }
             if let Some(language) = &kept_language {
                 session = session.with_language(language);
+            }
+            session = session.with_quality(self.quality_settings);
+            if let Some(choice) = kept_quality {
+                session = session.with_quality_choice(choice);
             }
             match &self.save_store {
                 Some(store) => session.with_save_store(store.clone()),

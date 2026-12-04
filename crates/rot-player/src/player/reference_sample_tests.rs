@@ -642,3 +642,80 @@ fn vehicle_sample_buggy_drives_over_the_bumps_and_ramp_to_the_finish() {
         "at the finish box: {buggy:?}"
     );
 }
+
+#[test]
+fn graphics_settings_sample_switches_levels_and_keeps_the_choice() {
+    use rot_app::Application;
+    use rot_scene::quality::PlayerQuality;
+    let example =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/graphics-settings");
+    let project: serde_json::Value =
+        serde_json::from_slice(&fs::read(example.join(".rot-project.json")).unwrap()).unwrap();
+    let player: rot_app::creation::PlayerWindow =
+        serde_json::from_value(project["player"].clone()).unwrap();
+    let saves = tempfile::tempdir().unwrap();
+    let store = rot_support::save_data::SaveStore::for_game(
+        &saves.path().canonicalize().unwrap(),
+        "Graphics",
+    )
+    .unwrap();
+    let start = |store: &rot_support::save_data::SaveStore| {
+        let mut run = play_with("graphics-settings", "settings.scene.json", |app| {
+            app.set_quality_settings(player.quality_settings());
+            app.set_save_store(store.clone());
+        });
+        step(&mut run, 1);
+        run
+    };
+    let level = |run: &Run| game(run).quality_choice().level;
+    let click = |run: &mut Run, id: &str| {
+        run.app_mut()
+            .dispatch_game_ui(UiInput::Click(id.into()), Default::default())
+            .unwrap();
+        step(run, 1);
+    };
+
+    let mut run = start(&store);
+    assert_eq!(level(&run), PlayerQuality::High);
+    assert_eq!(
+        text(&run, "status-text").as_deref(),
+        Some("High  |  Scale 100%  |  4x AA  |  Shadows 2048  |  LOD 1.00")
+    );
+    click(&mut run, "low");
+    let low = run.app().quality().unwrap();
+    assert_eq!(level(&run), PlayerQuality::Low);
+    assert_eq!(
+        (
+            low.anti_aliasing,
+            low.render_scale.get(),
+            low.shadow_resolution
+        ),
+        (Some(1), 0.7, Some(512))
+    );
+    assert_eq!(
+        text(&run, "status-text").as_deref(),
+        Some("Low  |  Scale 70%  |  1x AA  |  Shadows 512  |  LOD 0.50")
+    );
+    // The slider snaps to steps of 0.05.
+    run.app_mut()
+        .dispatch_game_ui(
+            UiInput::ValueChanged("scale".into(), 0.61),
+            Default::default(),
+        )
+        .unwrap();
+    step(&mut run, 1);
+    assert_eq!(run.app().quality().unwrap().render_scale.get(), 0.6);
+    assert_eq!(level(&run), PlayerQuality::Low);
+    click(&mut run, "medium");
+    assert_eq!(run.app().quality().unwrap().render_scale.get(), 0.85);
+    assert_eq!(run.app().quality().unwrap().anti_aliasing, Some(2));
+    assert!(game(&run).flush_saves().is_empty());
+
+    // The next launch with the same saves starts at Medium.
+    let again = start(&store);
+    assert_eq!(level(&again), PlayerQuality::Medium);
+    assert_eq!(
+        text(&again, "status-text").as_deref(),
+        Some("Medium  |  Scale 85%  |  2x AA  |  Shadows 1024  |  LOD 0.75")
+    );
+}

@@ -2658,6 +2658,7 @@ mod tests {
             product_version: Some("1.2.0".into()),
             icon: Some("Assets/launcher.png".into()),
             quality: Some(rot_app::creation::PlayerQuality::Medium),
+            ..Default::default()
         };
         project
             .observe()

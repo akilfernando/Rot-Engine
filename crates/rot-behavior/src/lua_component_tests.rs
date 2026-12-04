@@ -4468,3 +4468,6 @@ fn lua_camera_switch_uses_destination_viewport_and_ignores_auxiliary_priority() 
 
 #[path = "lua_component_locale_tests.rs"]
 mod locale_table_tests;
+
+#[path = "lua_component_quality_tests.rs"]
+mod quality_tests;

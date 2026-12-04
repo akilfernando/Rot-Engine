@@ -24,6 +24,8 @@ pub(super) struct GameView {
     /// The Sorting Layers `preview` was drawn with.
     preview_layers: rot_scene::sorting_layers::SortingLayers,
     pub(super) project_size: Option<PlayerWindowSize>,
+    /// What the game draws with when it starts, from Project Settings.
+    pub(super) project_quality: Option<rot_scene::quality::ResolvedQuality>,
     pub(super) was_in_play: bool,
     pub(super) before_play: Option<Pane>,
     pub(super) maximized: Option<egui_tiles::Tree<Pane>>,
@@ -88,6 +90,7 @@ impl Default for GameView {
             preview: None,
             preview_layers: Default::default(),
             project_size: None,
+            project_quality: None,
             was_in_play: false,
             before_play: None,
             maximized: None,
@@ -226,6 +229,17 @@ impl ComponentWorkspace {
         })
     }
 
+    fn game_project_quality(&mut self) -> rot_scene::quality::ResolvedQuality {
+        *self.game_view.project_quality.get_or_insert_with(|| {
+            self.startup_project
+                .as_ref()
+                .ok()
+                .and_then(|project| project.observe().ok())
+                .and_then(|observed| observed.player_window().ok().map(|p| p.resolved_quality()))
+                .unwrap_or_default()
+        })
+    }
+
     #[cfg(any(unix, windows))]
     pub(super) fn game_capture_size(
         &mut self,
@@ -298,6 +312,11 @@ impl ComponentWorkspace {
             self.game_view.canvas_design.exit();
         }
         self.game_view.navigation.network = frame.as_ref().and_then(|frame| frame.net_row.clone());
+        // Play draws at the player's choice; otherwise the project's level.
+        self.game_view.navigation.quality = match frame.as_ref().and_then(|frame| frame.quality) {
+            Some(quality) => quality,
+            None => self.game_project_quality(),
+        };
         let controls = self.game_view_options(ui, pane, size, blocked, design_allowed);
         let designing = self.game_view.canvas_design.active;
         let rect = egui::Rect::from_min_max(

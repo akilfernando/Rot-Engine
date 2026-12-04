@@ -657,26 +657,7 @@ impl PlayerWindowMode {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PlayerQuality {
-    #[default]
-    Default,
-    Low,
-    Medium,
-    High,
-}
-
-impl PlayerQuality {
-    pub fn samples(self) -> Option<u32> {
-        match self {
-            Self::Default => None,
-            Self::Low => Some(1),
-            Self::Medium => Some(2),
-            Self::High => Some(4),
-        }
-    }
-}
+pub use rot_scene::quality::PlayerQuality;
 
 pub const PACKAGED_PLAYER_ICON: &str = "player-icon.png";
 const MAX_ICON_BYTES: usize = 2 * 1024 * 1024;
@@ -721,6 +702,19 @@ pub struct PlayerWindow {
         deserialize_with = "present_player_value"
     )]
     pub quality: Option<PlayerQuality>,
+    /// The fraction of the window the 3D scene renders at.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_player_value"
+    )]
+    pub render_scale: Option<rot_scene::quality::RenderScale>,
+    /// The project's edits to the Low, Medium and High levels.
+    #[serde(
+        default,
+        skip_serializing_if = "rot_scene::quality::QualityLevels::is_default"
+    )]
+    pub quality_levels: rot_scene::quality::QualityLevels,
 }
 
 fn present_player_value<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -795,6 +789,25 @@ impl PlayerWindow {
 
     pub fn effective_quality(&self) -> PlayerQuality {
         self.quality.unwrap_or_default()
+    }
+
+    pub fn effective_render_scale(&self) -> rot_scene::quality::RenderScale {
+        self.render_scale.unwrap_or_default()
+    }
+
+    /// The project's quality: its starting level, Render Scale and levels.
+    pub fn quality_settings(&self) -> rot_scene::quality::QualitySettings {
+        rot_scene::quality::QualitySettings {
+            start: self.effective_quality(),
+            render_scale: self.effective_render_scale(),
+            levels: self.quality_levels,
+        }
+    }
+
+    /// What a game view draws with when the game starts.
+    pub fn resolved_quality(&self) -> rot_scene::quality::ResolvedQuality {
+        let settings = self.quality_settings();
+        settings.resolve(settings.start())
     }
 
     pub fn validate_project(&self) -> Result<(), String> {
@@ -2514,6 +2527,17 @@ mod tests {
         assert_eq!(default.effective_quality(), PlayerQuality::Default);
         assert_eq!(default.effective_quality().samples(), None);
         assert_eq!(
+            default.resolved_quality(),
+            rot_scene::quality::ResolvedQuality::default()
+        );
+        let scaled: PlayerWindow =
+            serde_json::from_value(serde_json::json!({"render_scale":0.5})).unwrap();
+        assert_eq!(scaled.effective_render_scale().get(), 0.5);
+        assert_eq!(
+            serde_json::to_value(&scaled).unwrap(),
+            serde_json::json!({"render_scale":0.5})
+        );
+        assert_eq!(
             serde_json::to_value(&default).unwrap(),
             serde_json::json!({})
         );
@@ -2536,6 +2560,10 @@ mod tests {
             r#"{"icon":null}"#,
             r#"{"quality":null}"#,
             r#"{"quality":"ultra"}"#,
+            r#"{"render_scale":null}"#,
+            r#"{"render_scale":0.4}"#,
+            r#"{"render_scale":1.5}"#,
+            r#"{"render_scale":"half"}"#,
         ] {
             assert!(
                 serde_json::from_str::<PlayerWindow>(invalid).is_err(),

@@ -319,6 +319,7 @@ fn verify_case(
         context,
         receipt: FrameReceipt::default(),
         prepared: std::sync::atomic::AtomicBool::new(false),
+        quality: Default::default(),
     };
     let screen = egui_wgpu::ScreenDescriptor {
         size_in_pixels: [width as u32, 192],

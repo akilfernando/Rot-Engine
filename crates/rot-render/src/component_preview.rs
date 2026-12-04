@@ -381,6 +381,7 @@ impl ComponentPreview {
                 .unwrap_or_default(),
             excluded_objects: &[],
             shader_time: 0.0,
+            lod_bias: 1.0,
         }
     }
 
@@ -1379,6 +1380,7 @@ mod tests {
             camera_outputs: &[],
             excluded_objects: &[],
             shader_time: 0.0,
+            lod_bias: 1.0,
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();

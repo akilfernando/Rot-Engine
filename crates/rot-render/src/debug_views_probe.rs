@@ -146,6 +146,7 @@ fn shading_debug_views_gpu_probe() {
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: AtomicBool::new(false),
+            quality: Default::default(),
         };
         selection_probe::render_sized(&device, &queue, resources, &cb, COLOR, size)
     };
@@ -685,6 +686,7 @@ fn frame_debugger_gpu_probe() {
                 }),
                 context: ctx.clone(),
                 prepared: AtomicBool::new(false),
+                quality: Default::default(),
             };
             selection_probe::render_surface(
                 &device,

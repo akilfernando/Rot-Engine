@@ -722,6 +722,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: std::sync::atomic::AtomicBool::new(false),
+                quality: Default::default(),
             };
             let started = std::time::Instant::now();
             let pixels = selection_probe::render(device, queue, resources, &callback, COLOR);

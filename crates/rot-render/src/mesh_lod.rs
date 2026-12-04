@@ -69,6 +69,7 @@ pub(super) fn select<'a>(
     levels: &'a [MeshLodLevel],
     meshes: &'a BTreeMap<String, Arc<Mesh>>,
     clip_from_local: Mat4,
+    bias: f32,
     cache: &mut MeshBoundsCache<'a>,
 ) -> (EffectiveGeometry<'a>, Option<[Vec3; 2]>) {
     let base = EffectiveGeometry::base(object, meshes);
@@ -85,7 +86,7 @@ pub(super) fn select<'a>(
     let desired = projected_height(clip_from_local, lo, hi).map_or(0, |height| {
         levels
             .iter()
-            .take_while(|level| height < level.screen_height)
+            .take_while(|level| height * bias < level.screen_height)
             .count()
     });
     let geometry = variants()
@@ -227,6 +228,7 @@ pub(super) fn verify_vulkan(device: &wgpu::Device, queue: &wgpu::Queue) {
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            quality: Default::default(),
         };
         let pixels = selection_probe::render(device, queue, &mut resources, &callback, COLOR);
         let sample = |point: Vec3| {
@@ -294,11 +296,19 @@ mod tests {
         };
         let meshes = BTreeMap::new();
         let mut cache = MeshBoundsCache::new();
-        let mut selected = |clip| {
-            select(&object, &levels, &meshes, clip, &mut cache)
+        let mut biased = |clip, bias| {
+            select(&object, &levels, &meshes, clip, bias, &mut cache)
                 .0
                 .primitive
         };
+        // A quality level's LOD bias scales the height on screen: below 1
+        // changes to the coarser mesh sooner, above 1 keeps the finer one.
+        assert_eq!(
+            biased(shifted(2., 1.), 0.25),
+            Some(Primitive::TriangularPrism)
+        );
+        assert_eq!(biased(shifted(2., 0.4), 4.0), Some(Primitive::Sphere));
+        let mut selected = |clip| biased(clip, 1.0);
         assert_eq!(selected(shifted(2., 1.)), Some(Primitive::Sphere));
         assert_eq!(
             selected(shifted(20., 1.)),

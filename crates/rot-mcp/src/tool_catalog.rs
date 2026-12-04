@@ -225,7 +225,8 @@ mod tests {
             "expected_session_token":"session",
             "expected_revision":"1",
             "expected_player_fingerprint":"a".repeat(64),
-            "profile":{"initial_size":{"width":800,"height":620},"quality":"medium"}
+            "profile":{"initial_size":{"width":800,"height":620},"quality":"medium","render_scale":0.5,
+                "quality_levels":{"low":{"anti_aliasing":1,"render_scale":0.6,"shadow_resolution":256,"lod_bias":0.5}}}
         });
         for (key, malformed) in [
             ("expected_session_token", Value::Null),
@@ -233,6 +234,18 @@ mod tests {
             ("profile", json!({"title":null})),
             ("profile", json!({"unknown":true})),
             ("profile", json!({"quality":"ultra"})),
+            ("profile", json!({"render_scale":0.4})),
+            ("profile", json!({"render_scale":"half"})),
+            ("profile", json!({"quality_levels":{"ultra":{}}})),
+            (
+                "profile",
+                json!({"quality_levels":{"low":{"anti_aliasing":3}}}),
+            ),
+            (
+                "profile",
+                json!({"quality_levels":{"low":{"shadow_resolution":300}}}),
+            ),
+            ("profile", json!({"quality_levels":{"high":{"lod_bias":9}}})),
         ] {
             let mut invalid = valid.clone();
             invalid[key] = malformed;

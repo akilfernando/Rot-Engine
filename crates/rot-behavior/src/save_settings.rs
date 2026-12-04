@@ -74,3 +74,31 @@ fn domain<'a>(settings: &'a mut SaveMap, name: &str) -> &'a mut SaveMap {
     }
     value.as_object_mut().expect("settings domain is an object")
 }
+
+const QUALITY: &str = "quality";
+
+/// The quality level and render scale the player last chose, if saved.
+pub(super) fn quality(settings: &SaveMap) -> Option<rot_scene::quality::QualityChoice> {
+    let saved = settings.get(QUALITY)?.as_object()?;
+    let level = saved
+        .get("level")
+        .and_then(Value::as_str)
+        .and_then(rot_scene::quality::PlayerQuality::parse)?;
+    let render_scale = saved
+        .get("render_scale")
+        .and_then(Value::as_f64)
+        .and_then(|scale| rot_scene::quality::RenderScale::new(scale).ok());
+    Some(rot_scene::quality::QualityChoice {
+        level,
+        render_scale,
+    })
+}
+
+pub(super) fn set_quality(settings: &mut SaveMap, choice: rot_scene::quality::QualityChoice) {
+    let mut saved = SaveMap::new();
+    saved.insert("level".into(), Value::from(choice.level.name()));
+    if let Some(scale) = choice.render_scale {
+        saved.insert("render_scale".into(), Value::from(scale.get()));
+    }
+    settings.insert(QUALITY.into(), Value::Object(saved));
+}

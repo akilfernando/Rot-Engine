@@ -28,6 +28,7 @@ had none before.
 | `content/bridge-delivery` | ★ `bridge_delivery_sample_carrier_jumps_the_missing_span_and_delivers` | Send Back with a bidirectional link: manual |
 | `content/canvas-design` | ★ `canvas_design_sample_confirm_button_says_confirmed` | Canvas editing: `component_canvas_design_tests.rs` (`rot-editor`) |
 | `content/chase-camera` | `chase_camera_course_clears_the_wall_recovers_at_fixed_rate_and_turns` (`rot-behavior`) | Player Look: `chase_camera_player_look_mouse_and_stick_turn_the_same_at_any_render_rate` (`rot-behavior`). Cursor lock and a real mouse: manual |
+| `content/graphics-settings` | `graphics_settings_sample_switches_levels_and_keeps_the_choice` | GPU `render_scale_gpu_probe` (`rot-render`). Look at each level in a window: manual |
 | `content/guard-patrol` | ★ `guard_patrol_sample_pursues_the_visitor_and_returns_to_patrol` | Inspector: `ai_controller_name_focus_keeps_narrow_inspector_aligned` (`rot-editor`) |
 | `content/harbor-bell` | ★ `harbor_bell_sample_plays_its_cue_once_at_startup` | Score and render: `harbor_sample_has_the_same_pitch_timing_velocity_and_trailing_rest_in_all_formats` (`rot-assets`). Audible output: manual |
 | `content/input-modes` | `input_modes_sample_walks_jumps_opens_the_menu_and_replays_the_same` | 2D move, raw keys, control sets and rumble: `input_host_tests.rs` (`rot-behavior`), `rumble.rs` with a recording stand-in (`rot-app`). Rumble felt in the hand: manual |

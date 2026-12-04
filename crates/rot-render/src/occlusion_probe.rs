@@ -198,6 +198,7 @@ fn frame(
         }),
         context: context.clone(),
         prepared: std::sync::atomic::AtomicBool::new(false),
+        quality: Default::default(),
     };
     let pixels =
         selection_probe::render_sized(device, queue, resources, &callback, COLOR, step.size);

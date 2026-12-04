@@ -314,6 +314,13 @@ pub(super) struct Request<'a> {
     pub timestamps: Option<&'a wgpu::QuerySet>,
     /// The seconds of Play the frame's material shaders see.
     pub shader_time: f32,
+    /// The largest Sun shadow map the player's quality level allows.
+    pub max_sun_size: Option<u32>,
+}
+
+/// A Sun map size no larger than the quality level's cap.
+pub(super) fn capped_size(desired: u32, cap: Option<u32>) -> u32 {
+    cap.map_or(desired, |cap| desired.min(cap.max(1)))
 }
 
 pub(super) struct ShadowGpuShared {
@@ -1072,7 +1079,7 @@ impl ShadowGpu {
             let mut planned_cascades = Vec::new();
             let mut csm_size = 0_u32;
             if let Some(settings) = settings {
-                let desired = settings.quality.map_size();
+                let desired = capped_size(settings.quality.map_size(), request.max_sun_size);
                 if desired > device.limits().max_texture_dimension_2d {
                     frame.status = ShadowStatus::UnsupportedDevice;
                     retire_slot(
@@ -1406,7 +1413,7 @@ impl ShadowGpu {
             self.write_csm(queue, csm_uniform);
 
             if let Some(settings) = settings {
-                let desired = settings.quality.map_size();
+                let desired = capped_size(settings.quality.map_size(), request.max_sun_size);
                 if desired > device.limits().max_texture_dimension_2d {
                     frame.status = ShadowStatus::UnsupportedDevice;
                     retire_slot(&mut self.active, &mut self.retiring, queue, request.context);
@@ -1689,6 +1696,7 @@ mod tests {
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: AtomicBool::new(false),
+                quality: Default::default(),
             };
             let bytes = selection_probe::render_sized(
                 device,
@@ -2350,6 +2358,7 @@ mod tests {
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: AtomicBool::new(false),
+                quality: Default::default(),
             };
             selection_probe::render_sized(
                 device,

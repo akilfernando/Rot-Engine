@@ -238,6 +238,7 @@ fresh session.
 | `host.locale` | Read-only namespace for the game's languages and strings. See [Localization](#localization). |
 | `host.save` | Read-only namespace for persistent game save slots. |
 | `host.net` | Read-only namespace for hosting, joining and messages between running games. See [Networking](#networking). |
+| `host.quality` | Read-only namespace for the player's graphics quality. See [Graphics quality](#graphics-quality). |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
 | `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
 | `host.time_scale()` | Returns the committed time scale. A new value applies from the next tick. |
@@ -542,6 +543,28 @@ save store keeps the choice across Reset only.
 
 Changes commit only when the callback pass succeeds, and the Canvas shows
 them from the next drawn frame.
+
+### Graphics quality
+
+A game starts at the **Quality** level set in Project Settings → Player.
+Low, Medium and High each set anti-aliasing, a render scale, the largest Sun
+shadow map and a LOD bias; Default uses the project's **Render Scale** and
+the renderer's own values. A settings menu can change the level or the
+render scale while the game runs. The choice is saved with the game's
+settings, like rebinding, and used again at the next launch. A built game
+that has no save store keeps the choice across Reset only.
+
+| Signature | Behavior |
+| --- | --- |
+| `host.quality.get()` | A table: `level` (`"Default"`, `"Low"`, `"Medium"` or `"High"`), `render_scale`, `anti_aliasing` (samples, or `nil` for the renderer's own), `shadow_resolution` (pixels, or `nil` for each light's own) and `lod_bias`. It counts a change made earlier in the same callback. |
+| `host.quality.set(name)` | Stage a level by name, in any case: `"Low"`, `"Medium"`, `"High"` or `"Default"`. The level's own render scale comes with it. Any other name errors with `Unknown quality level`. |
+| `host.quality.set_render_scale(value)` | Stage a render scale from 0.5 to 1 over the current level's, until the next `set`. Anything else errors with `Render scale must be a number from 0.5 to 1`. |
+
+A change commits when the callback pass succeeds and is drawn from the next
+frame. Game UI stays at full resolution at every scale. Anti-aliasing
+changes while the game runs for scenes with an HDR display profile; a scene
+with the legacy display keeps the samples it started with until the game
+restarts.
 
 ### Audio Source
 

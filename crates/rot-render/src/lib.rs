@@ -38,6 +38,9 @@ mod post_lens;
 mod primitives;
 pub mod probe_capture;
 pub mod profiler;
+mod render_scale;
+#[cfg(test)]
+mod render_scale_probe;
 #[cfg(test)]
 mod render_views_probe;
 #[cfg(test)]
@@ -365,7 +368,9 @@ pub struct Metrics {
     pub instance_upload_bytes: u64,
     pub last_frame_instance_upload_bytes: u64,
     pub target_bytes: u64,
+    /// The scene target in pixels, after any render scale below 1.
     pub target_size: [u32; 2],
+    /// The view in physical pixels, before the size limits and render scale.
     pub target_requested_size: [u32; 2],
     pub target_requested_bytes: u64,
     pub target_resolution_limited: bool,
@@ -611,8 +616,12 @@ pub fn install_with_sample_limit(
         sample_count,
     );
     resources.requested_samples = requested;
-    if let Some(samples) = supported_hdr_sample_counts(&render.adapter, &render.device, requested) {
-        resources.enable_hdr_counts(&render.device, samples);
+    // Every sample count the device supports, so a quality level chosen
+    // while the game runs can raise or lower HDR anti-aliasing. The view
+    // limit (`requested`, or the level's) keeps today's choice.
+    if let Some(samples) = supported_hdr_sample_counts(&render.adapter, &render.device, 4) {
+        resources.hdr_samples = Some(samples);
+        resources.ensure_hdr_pipelines(&render.device, samples.choose(requested));
     }
     let metrics = resources.metrics[ViewKey::Scene.index()].clone();
     eprintln!(
@@ -1224,6 +1233,9 @@ pub struct NavigationOptions {
     /// The surface may hold keyboard focus (a running game owns the keys).
     /// Off by default so Tab skips the viewport like any other surface.
     pub focusable: bool,
+    /// The player's graphics quality for a game view. The default draws
+    /// as before; the editor's Scene view always keeps it.
+    pub quality: rot_scene::quality::ResolvedQuality,
 }
 impl Default for NavigationOptions {
     fn default() -> Self {
@@ -1261,6 +1273,7 @@ impl Default for NavigationOptions {
             profiler: None,
             frame_debugger: None,
             focusable: false,
+            quality: Default::default(),
         }
     }
 }
@@ -1540,6 +1553,8 @@ struct DrawScene<'a> {
     excluded_objects: &'a [String],
     /// Seconds of Play for material shaders.
     shader_time: f32,
+    /// Multiplies a mesh's height on screen before its LOD level is chosen.
+    lod_bias: f32,
 }
 
 impl<'a> From<&'a Scene> for DrawScene<'a> {
@@ -1562,6 +1577,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             camera_outputs: &[],
             excluded_objects: &[],
             shader_time: 0.0,
+            lod_bias: 1.0,
         }
     }
 }
@@ -1592,6 +1608,7 @@ impl<'a> DrawScene<'a> {
             particles: frame.particles(),
             sprites: frame.sprites().map(Arc::as_ref),
             shader_time: frame.shader_time(),
+            lod_bias: 1.0,
             camera_outputs: frame.camera_outputs(),
             ..frame.scene().into()
         }
@@ -1707,7 +1724,14 @@ impl<'a> DrawScene<'a> {
             .and_then(|rows| rows.row(index))
             .filter(|_| self.skin_ranges.get(index).is_none_or(|range| range.1 == 0))
         {
-            mesh_lod::select(object, levels, meshes, view_projection * matrix, cache)
+            mesh_lod::select(
+                object,
+                levels,
+                meshes,
+                view_projection * matrix,
+                self.lod_bias,
+                cache,
+            )
         } else {
             let mut base = mesh_lod::EffectiveGeometry::base(object, meshes);
             if base.mesh.is_none() {
@@ -2794,6 +2818,10 @@ fn render_draw_scene_to(
     surface: ViewportSurface,
     output: game_capture::DrawOutput<'_>,
 ) -> ViewportInteraction {
+    let draw = DrawScene {
+        lod_bias: navigation.quality.lod_bias.get(),
+        ..draw
+    };
     let scene = draw.scene;
     let mut player_content = None;
     let mut paint_bars = false;
@@ -3258,6 +3286,7 @@ fn render_draw_scene_to(
             shadow,
             context: render_context.clone(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            quality: navigation.quality,
         });
         let callback = if let Some(producers) = producers {
             render_views::RegisteredCallback::TexturedScene(callback, Arc::new(producers))
@@ -4195,6 +4224,12 @@ impl HdrSampleCounts {
 
     fn max(self) -> u32 {
         self.choose(4)
+    }
+
+    /// The samples a view draws with: its anti-aliasing setting, no more
+    /// than `limit` (the startup count, or the player's quality level).
+    fn for_view(self, anti_aliasing: Option<rot_scene::AntiAliasing>, limit: u32) -> u32 {
+        self.choose(self.for_anti_aliasing(anti_aliasing).min(limit))
     }
 
     fn for_anti_aliasing(self, anti_aliasing: Option<rot_scene::AntiAliasing>) -> u32 {
@@ -5431,6 +5466,7 @@ struct SceneCallback {
     // Callback resources are shared; a rejected callback must not composite
     // another viewport's pixels after its own prepare was skipped.
     prepared: std::sync::atomic::AtomicBool,
+    quality: rot_scene::quality::ResolvedQuality,
 }
 impl SceneCallback {
     /// What the view draws, by identity: each group's material binding,
@@ -5468,15 +5504,21 @@ impl SceneCallback {
         screen_color::for_lit(self.shading_mode, self.screen_color.as_ref())
     }
 
+    /// The scene target for an output of `size` physical pixels.
+    fn scaled(&self, size: [u32; 2]) -> [u32; 2] {
+        render_scale::scaled_target_size(size, self.quality.render_scale)
+    }
+
     fn target_mode(&self, r: &SharedResources) -> (bool, wgpu::TextureFormat, u32) {
         let requested_hdr = matches!(self.display, rot_scene::DisplayProfile::SurfaceHdr { exposure_stops } if
             exposure_stops.is_finite() && (-8. ..=8.).contains(&exposure_stops));
         let applied_hdr = requested_hdr && r.builtin_appearance && r.hdr_samples.is_some();
         let format = if applied_hdr { HDR_COLOR } else { COLOR };
         let samples = if applied_hdr {
-            r.hdr_samples
-                .unwrap()
-                .for_anti_aliasing(self.post_process.map(|p| p.anti_aliasing))
+            r.hdr_samples.unwrap().for_view(
+                self.post_process.map(|p| p.anti_aliasing),
+                self.quality.anti_aliasing.unwrap_or(r.requested_samples),
+            )
         } else {
             r.sample_count
         };
@@ -5595,7 +5637,7 @@ impl SceneCallback {
                     .max(1.) as u32
             })
         });
-        let size = exact_size.unwrap_or_else(|| {
+        let output_size = exact_size.unwrap_or_else(|| {
             format_target_size(
                 self.size,
                 screen.pixels_per_point,
@@ -5604,6 +5646,7 @@ impl SceneCallback {
                 format,
             )
         });
+        let size = self.scaled(output_size);
         {
             let mut metrics = view.metrics.lock().expect("metrics lock");
             metrics.display_requested_hdr = requested_hdr;
@@ -5612,7 +5655,7 @@ impl SceneCallback {
             metrics.requested_sample_count = r.requested_samples;
             metrics.target_requested_size = requested_size;
             metrics.target_requested_bytes = format_target_bytes(requested_size, samples, format);
-            metrics.target_resolution_limited = requested_size != size;
+            metrics.target_resolution_limited = requested_size != output_size;
         }
         if assets_pending {
             self.prepared.store(
@@ -5950,6 +5993,7 @@ impl SceneCallback {
                 context: &self.context,
                 timestamps: timing.map(|t| &t.queries),
                 shader_time: self.lighting.uniform.ambient[3],
+                max_sun_size: self.quality.shadow_resolution,
             },
             &mut updated_local_lights,
             debugger.as_mut(),
