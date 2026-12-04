@@ -124,7 +124,11 @@ permission requests and Stop control visible. Route engine operations through
 the same MCP tools and editor commands as an external client. Keep scene
 edits in ordinary Undo and show direct source-file changes as diffs.
 
-**Proposed first trial.** In Cart Course, select the follow camera and ask
+The [Linux pilot](guide/ai.md#prompt-an-agent-inside-rot) hosts installed
+Codex and Claude Code. [The implementation decision](decisions/2026-12-04-in-editor-agent.md)
+records how sessions use the editor's existing approval and MCP.
+
+**Pilot exercise.** In Cart Course, select the follow camera and ask
 the agent to keep the player visible by a wall while preserving the field
 of view. Play the corner and try Undo and Redo on the agent's edit.
 Adjust the follow distance in the Inspector and ask the agent to retry

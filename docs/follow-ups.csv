@@ -241,3 +241,5 @@ Prefabs,flaw,"A scene refreshed on open stays unmodified, so its file keeps the 
 Build and platforms,not verified,The left-out-scenes line on the Build result card and the New Scene dialog's input-actions line were never seen on screen,P5B-118,small,open
 Scenes and game flow,flaw,Scenes made before this change still lack another scene's input actions; nothing copies actions between two existing scenes,P5B-118,small,open
 Physics,not verified,Physical keyboard walkthrough of the Walk Controller in focused Play and the relocated build,P5B-GUIDANCE-WALK,user,open
+Agent,left out,Direct provider source edits with reviewable diffs,P5B-AGENT-PANEL,package,open
+Agent,not verified,Physical keyboard and pointer walkthrough of a hosted turn,P5B-AGENT-PANEL,user,open
