@@ -412,6 +412,7 @@ editor_text! {
     ComponentReset => "Reset",
     ComponentCopyValues => "Copy Component",
     ComponentPasteValues => "Paste Component Values",
+    ComponentOpenHelp => "Open Help",
     ComponentCloseEditor => "Done",
     ComponentUnsaved => "Unsaved changes",
     ComponentSaveClose => "Save and Close",

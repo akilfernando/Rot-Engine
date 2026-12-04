@@ -1,0 +1,196 @@
+# Build game UI
+
+Game UI is drawn over the game from a **Canvas**: text, images, buttons,
+sliders, toggles and input fields, placed with **Rect Transform** and
+**Layout Group**.
+
+## Look at the Arrange HUD sample
+
+1. Open `arrange-hud.scene.json` from the
+   [Arrange HUD sample](../../examples/content/canvas-design/README.md).
+2. Select **Status Card** in the **Hierarchy**. Its **Rect Transform**
+   shows the **Anchor Preset** and its position and size, and its **Image**
+   shows **Texture**, **Color**, **Fill** and **Fill Direction**.
+3. Select **Action Group**. Its **Layout Group** places the items under it
+   in a row: **Direction** is **Horizontal**, with **Spacing** between them
+   and **Scroll** on.
+
+## Put text and images on the screen
+
+Choose **Object → UI → Canvas**, then add **Text** or **Image** under it.
+Creating the first Text or Image also creates a Canvas. In **Rect
+Transform**, choose an **Anchor Preset**. Fixed axes use position and size.
+Stretched axes use edge insets. Positive X goes right, positive Y goes up,
+and the Canvas scales offsets and fonts from its **Reference Height**.
+
+Select a Base Color PNG in an Image's **Texture** field, or leave it empty
+for a solid rectangle. Use **Fill** and **Fill Direction** for bars and
+meters. Canvas objects draw in Hierarchy order. Later siblings appear
+above earlier siblings, and the legacy Game HUD appears above the canvases.
+
+## Arrange elements in the Game view
+
+Open **Game** and select an aspect to preview the HUD. While stopped, turn on
+**Edit Canvas** and click an element to select it in the Hierarchy and
+Inspector. Drag inside its outline to move it, or drag an edge or corner
+handle to resize it. The anchor settings stay in place, so a stretched
+element still follows its parent as you switch aspects. With the canvas
+focused, use the arrow keys to move by one reference unit, or hold Shift
+to move by ten. A completed drag is one Undo step. Press Escape during a
+drag to cancel, or press it again to leave **Edit Canvas**. Play also
+leaves the tool and restores the game's normal controls.
+
+Children placed by a **Layout Group** show a read-only outline. Select
+the group to change their placement. Locked objects and linked prefab
+parts can be inspected from the canvas. Use **Rect Transform** in the
+Inspector for exact values, or the existing `ui_rect` component edit
+through MCP. Try the fixed card, stretched action bar and layout-managed
+inventory label in the
+[Arrange HUD sample](../../examples/content/canvas-design/README.md).
+
+## Change the HUD from a script
+
+A Lua script can call `counter:set_text("Coins: 3 / 10")` on a `UiText` handle and
+`health:set_fill(2 / 3)` on a `UiImage` handle. See the
+[Lua API](../LUA-API.md#ui-text-and-image). Save the scene before Build.
+
+## Add a button
+
+Choose **Object → UI → Button** for a Rect Transform, Image, Button and
+Text child. The Button's four tints multiply the colors on the Button and
+its children. Turn off **Interactable** to keep the Button visible while
+skipping it during focus navigation.
+
+In Play, click a Button or navigate with Tab, the arrow keys, a D-pad or
+the left stick. Enter, Space and the bottom gamepad face button activate
+the focused Button. Attach a Script to the Button with an `on_click`
+callback, or listen for `ui_click` from another object. Canopy Crossing's
+title and pause menus show how to use the [menu Lua API](../LUA-API.md#canvas-buttons-and-menus).
+
+## Add a slider
+
+Choose **Object → UI → Slider** for a volume, sensitivity or brightness
+control. Set **Min Value**, **Max Value** and **Value**; turn on **Whole
+Numbers** for steps of 1. **Direction** chooses the way the value grows, and
+**Fill Color** and **Handle Color** style it over the track Image. In Play,
+drag the Slider, or focus it and use the arrow keys, a D-pad or the left
+stick along its direction; the other arrows move focus. Attach a Script
+with an `on_value_changed` callback and read
+`host.self:component("UiSlider").value`, as the
+[Lua API](../LUA-API.md#canvas-sliders) describes. Open the
+[Slider sample](../../examples/content/ui-slider/slider.scene.json) as a
+project to try one that sets the Music volume.
+
+## Add a toggle
+
+Choose **Object → UI → Toggle** for a checkbox, such as sound, subtitles
+or fullscreen. It makes a box with a label beside it; the box's Image is
+what the mark is drawn on. **Is On** sets how it starts and **Check
+Color** the mark drawn while it is on. In Play, click it, or focus it and
+press Enter, Space or the gamepad's South button. Attach a Script with an
+`on_value_changed` callback and read
+`host.self:component("UiToggle").is_on`, as the
+[Lua API](../LUA-API.md#canvas-toggles) describes. Open the
+[Toggle sample](../../examples/content/ui-toggle/options.scene.json) as a
+project to try one that mutes all sound.
+
+To offer one choice of several, such as a difficulty, give the Toggles the
+same **Group** name. A player turning one on turns the others off, and the
+one that is on stays on until another is picked. Start exactly one of
+them with **Is On** ticked. Each Toggle that changes runs its own
+`on_value_changed`. A script's `set_on` follows the same rule without
+running those callbacks.
+
+## Translate the text
+
+To ship in several languages, give each Text a **Localization Key** such
+as `menu.play`. Open **Edit → Project Settings → Localization**. Use
+**Add Language** and **Add Key**, then select the key and enter its translations.
+Enter, Tab or clicking away commits an edit. Escape cancels the draft and
+Shift+Enter inserts a line break in a translation. Edits write to
+`strings.csv` at the project root and can be undone with the project's
+shared Undo history. Use **Refresh Table** after editing the CSV elsewhere.
+
+Play and Build use the first language by default. Choose another with
+`host.locale.set("fr")`. The game remembers the choice for the next
+launch; a built game that cannot save keeps it across Reset only. A Text with an empty or missing translation displays its authored
+text, which is also what you see while editing the scene. Use **Clear**
+beside a translation to restore that fallback. Read a string in Lua with
+`host.locale.text("menu.play")`. The
+[Lua API](../LUA-API.md#localization) has the details, and the
+[localization sample](../../examples/content/localization/menu.scene.json)
+switches a menu between English and French with a Toggle, with its
+strings in [strings.csv](../../examples/content/localization/strings.csv).
+
+## Let the player type
+
+Choose **Object → UI → Input Field** for a name, a seed or a search box.
+Set **Placeholder** for the hint shown while it is empty and **Max
+Length** for the most characters a player may type. In Play, click the
+field or move focus to it, type, remove the last character with Backspace
+and press Enter to submit; Up, Down and Tab move focus on. On a gamepad,
+South submits and Up and Down move focus; no other button or stick
+reaches the game while the field has focus. Attach a Script
+with `on_value_changed` and `on_submit` callbacks and read
+`host.self:component("UiInputField").text`, as the
+[Lua API](../LUA-API.md#canvas-input-fields) describes. The caret stays at
+the end of the text: there is no selection, copy, paste or IME yet. Open
+the [Input Field sample](../../examples/content/ui-input/name-entry.scene.json)
+as a project for a name box that greets whoever types.
+
+## Line items up
+
+To line items up, select their parent, give it a Rect Transform and choose
+**Add Component → Layout Group**. Its children stack from the top down, or
+from the left when **Direction** is Horizontal, with **Spacing** between
+them and **Padding Left**, **Padding Top**, **Padding Right** and
+**Padding Bottom** around them. Each child keeps its own height in a
+column, or width in a row; **Child Alignment** stretches it across the
+group or keeps its size at the start, centre or end. The group places
+child Rect Transforms through any intervening objects without Rect
+Transforms. A disabled child leaves no gap. Set **Direction** to Grid for
+an inventory or a keypad. Children fill equal cells of **Cell Width** by
+**Cell Height**,
+**Columns** across and then down, and each takes the cell's size. Tick
+**Scroll** when the children do not fit: the group keeps its size, clips
+them to its padded box and scrolls with the mouse wheel, or as focus moves
+to a control that is out of view. A player can also drag the list itself:
+a press that moves more than a few pixels along the list scrolls it instead
+of clicking what was under it. A list of Text alone scrolls the same way.
+The bar on the trailing edge appears when there is more to see; drag its
+thumb, or press above or below it to move a whole page. Give the group 6 or
+more Padding Right, or Padding Bottom for a row, to keep the bar clear of
+the children; the Inspector warns when it is less. A script reads and sets the position as
+`object:component("UiLayout").scroll`, from 0 at the top to 1 at the end,
+and hears `ui_scrolled` when a player moves it, as the
+[Lua API](../LUA-API.md#scrolling-layout-groups) describes. Open the
+[scroll sample](../../examples/content/ui-scroll/save-list.scene.json) as a
+project for a list of twelve saves in a box that shows five, with a **Top**
+button that jumps back to the first. Open the
+[layout sample](../../examples/content/ui-layout/menu.scene.json) for a
+pause menu, a row of icons and a grid of slots built this way.
+
+## Make a health bar
+
+1. Choose **Object → UI → Image**. Set its **Rect Transform** to the bar's
+   size and its **Color** to the bar's colour.
+2. Set **Fill Direction** to **Right** so the bar empties toward the left.
+   **Fill** is the share that shows, from 0 to 1.
+3. From a script, set the fill as health changes. Canopy Crossing in
+   `examples/rot-platformer` does this with its heart image:
+
+   ```lua
+   health = health - 1
+   heart_image:set_fill(health / 3)
+   ```
+
+## Limits
+
+- There is no Dropdown control.
+- An **Input Field** is one line with the caret at the end: no selection,
+  copy, paste, IME or masking.
+- A **Layout Group** has no wrapping, flexible sizes, fit to content or
+  per-child alignment, and a grid has no fixed row count.
+- Scrolling has no inertia or overscroll. Below 6 units of trailing
+  padding the scroll bar covers the children; the Inspector warns.
+- A script cannot turn every Toggle of a group off.

@@ -14,6 +14,8 @@ pub(super) enum Action {
     MoveUp,
     MoveDown,
     Remove,
+    /// Open the component's entry in the component reference. Changes nothing.
+    OpenHelp,
 }
 
 impl Action {
@@ -25,6 +27,7 @@ impl Action {
             Self::MoveUp => Text::ComponentMoveUp,
             Self::MoveDown => Text::ComponentMoveDown,
             Self::Remove => Text::Remove,
+            Self::OpenHelp => Text::ComponentOpenHelp,
         }
     }
 }
@@ -75,6 +78,11 @@ pub(super) fn items(
             ui.close();
         }
     }
+    ui.separator();
+    if ui.button(Action::OpenHelp.label().plain()).clicked() {
+        chosen = Some(Action::OpenHelp);
+        ui.close();
+    }
     chosen
 }
 
@@ -110,7 +118,7 @@ pub(super) fn apply(
         Action::Remove => {
             object.components.remove(index);
         }
-        Action::MoveUp | Action::MoveDown => {}
+        Action::MoveUp | Action::MoveDown | Action::OpenHelp => {}
     }
 }
 
