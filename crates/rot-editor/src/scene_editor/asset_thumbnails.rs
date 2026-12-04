@@ -82,25 +82,39 @@ impl Recipe {
         ))
     }
 
+    #[cfg(test)]
     pub(super) fn material(
         revisions: &TextureRevisions<'_>,
         file: &MaterialFile,
         previous: Option<&Self>,
     ) -> Option<Self> {
+        Self::resolved_material(revisions, &file.id, &file.hash, previous, || {
+            MaterialSource::read_json(&file.bytes)
+                .ok()
+                .map(MaterialSource::into_material)
+        })
+    }
+
+    /// A material preview keyed by its effective hash: an instance's
+    /// preview changes when its parent does.
+    pub(super) fn resolved_material(
+        revisions: &TextureRevisions<'_>,
+        id: &str,
+        hash: &str,
+        previous: Option<&Self>,
+        resolve: impl FnOnce() -> Option<rot_scene::OpaqueMaterial>,
+    ) -> Option<Self> {
         let material = previous
-            .filter(|recipe| recipe.revision.source == file.hash)
+            .filter(|recipe| recipe.revision.source == hash)
             .and_then(|recipe| match &recipe.source {
                 Source::Material(material) => Some(Arc::clone(material)),
                 _ => None,
             })
-            .or_else(|| {
-                let material = MaterialSource::read_json(&file.bytes).ok()?.into_material();
-                Some(Arc::new(material))
-            })?;
+            .or_else(|| resolve().map(Arc::new))?;
         let textures = revisions.dependencies(std::iter::once(material.as_ref()));
         Some(Self::new(
-            &file.id,
-            file.hash.clone(),
+            id,
+            hash.to_owned(),
             Interpretation::Material,
             Source::Material(material),
             textures,

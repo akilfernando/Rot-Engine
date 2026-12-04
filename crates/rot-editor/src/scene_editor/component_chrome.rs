@@ -145,6 +145,23 @@ impl ComponentWorkspace {
                                         .open_new_material(self.asset_browser.import_folder());
                                     ui.close();
                                 }
+                                let parent = self.selected_material_file();
+                                if ui
+                                    .add_enabled(
+                                        parent.is_some(),
+                                        egui::Button::new(Text::AssetNewMaterialInstance.plain()),
+                                    )
+                                    .on_disabled_hover_text(
+                                        Text::AssetMaterialInstanceNeedsParent.plain(),
+                                    )
+                                    .clicked()
+                                {
+                                    if let Some((id, source, name)) = parent {
+                                        self.asset_browser
+                                            .open_new_material_instance(&id, &source, &name);
+                                    }
+                                    ui.close();
+                                }
                                 let image = self.asset_browser.terrain_image();
                                 if ui
                                     .add_enabled(

@@ -2393,9 +2393,10 @@ pub(super) fn geometry_choices(meshes: &rot_app::MeshMap) -> impl Iterator<Item 
 }
 
 pub(super) fn material_asset_display_name(file: &rot_assets::MaterialFile) -> String {
-    if let Ok(source) = rot_scene::MaterialSource::read_json(&file.bytes) {
-        if let Some(name) = &source.material().name {
-            return name.clone();
+    // An instance has its own name; it does not take its parent's.
+    if let Ok(document) = rot_scene::MaterialDocument::read_json(&file.bytes) {
+        if let Some(name) = document.name() {
+            return name.to_owned();
         }
     }
     file.source

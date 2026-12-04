@@ -192,6 +192,24 @@ impl MaterialOverrides {
         *self == Self::default()
     }
 
+    /// Take every field and shader parameter `other` overrides.
+    pub fn merge(&mut self, other: &Self) {
+        macro_rules! merge {
+            ($($variant:ident $name:ident),*) => {
+                $(if other.$name.is_some() {
+                    self.$name.clone_from(&other.$name);
+                })*
+            };
+        }
+        for_each_field!(merge);
+        if other.roughness.is_some() {
+            self.roughness = other.roughness;
+        }
+        for (name, value) in &other.shader_parameters {
+            self.shader_parameters.insert(name.clone(), *value);
+        }
+    }
+
     pub fn is_set(&self, field: OverrideField) -> bool {
         macro_rules! check {
             ($($variant:ident $name:ident),*) => {

@@ -27,47 +27,8 @@ pub(super) fn rows(
     for parameter in declared {
         let stored = values.get(&parameter.name).copied().unwrap_or_default();
         let mut value = stored;
-        let kind = format!(
-            "{} {}",
-            Text::MaterialShaderParameterType.plain(),
-            parameter.kind.wgsl()
-        );
         ui_kit::property_row_with_label(ui, &parameter.name, |ui, label| {
-            if parameter.kind == ShaderParameterKind::Vec3 {
-                let mut color = [value[0], value[1], value[2]];
-                if ui
-                    .color_edit_button_rgb(&mut color)
-                    .labelled_by(label)
-                    .on_hover_text(&kind)
-                    .changed()
-                {
-                    value[..3].copy_from_slice(&color);
-                }
-                return;
-            }
-            ui.horizontal(|ui| {
-                let lanes = parameter.kind.lanes();
-                for (axis, lane) in LANES.into_iter().zip(&mut value).take(lanes) {
-                    if lanes > 1 {
-                        ui.label(axis);
-                    }
-                    let name = if lanes > 1 {
-                        format!("{} {axis}", parameter.name)
-                    } else {
-                        parameter.name.clone()
-                    };
-                    let response =
-                        component_field::number(ui, lane, text, 0.01, f32::MIN..=f32::MAX)
-                            .labelled_by(label);
-                    response.widget_info(|| {
-                        let mut info =
-                            egui::WidgetInfo::drag_value(ui.is_enabled(), f64::from(*lane));
-                        info.label = Some(name.clone());
-                        info
-                    });
-                    response.on_hover_text(format!("{name}: {kind}"));
-                }
-            });
+            value_field(ui, parameter, &mut value, label);
         });
         if value != stored {
             values.insert(parameter.name.clone(), value);
@@ -78,6 +39,55 @@ pub(super) fn rows(
         component_field::note(ui, text);
     }
     changed
+}
+
+/// The control for one parameter's value: a colour picker for
+/// `vec3<f32>`, otherwise one number per lane.
+pub(super) fn value_field(
+    ui: &mut egui::Ui,
+    parameter: &ShaderParameter,
+    value: &mut [f32; 4],
+    label: egui::Id,
+) {
+    let text = Text::MaterialShaderParameters;
+    let kind = format!(
+        "{} {}",
+        Text::MaterialShaderParameterType.plain(),
+        parameter.kind.wgsl()
+    );
+    if parameter.kind == ShaderParameterKind::Vec3 {
+        let mut color = [value[0], value[1], value[2]];
+        if ui
+            .color_edit_button_rgb(&mut color)
+            .labelled_by(label)
+            .on_hover_text(&kind)
+            .changed()
+        {
+            value[..3].copy_from_slice(&color);
+        }
+        return;
+    }
+    ui.horizontal(|ui| {
+        let lanes = parameter.kind.lanes();
+        for (axis, lane) in LANES.into_iter().zip(value.iter_mut()).take(lanes) {
+            if lanes > 1 {
+                ui.label(axis);
+            }
+            let name = if lanes > 1 {
+                format!("{} {axis}", parameter.name)
+            } else {
+                parameter.name.clone()
+            };
+            let response = component_field::number(ui, lane, text, 0.01, f32::MIN..=f32::MAX)
+                .labelled_by(label);
+            response.widget_info(|| {
+                let mut info = egui::WidgetInfo::drag_value(ui.is_enabled(), f64::from(*lane));
+                info.label = Some(name.clone());
+                info
+            });
+            response.on_hover_text(format!("{name}: {kind}"));
+        }
+    });
 }
 
 /// Add the material's parameter values, and the parameters its shader
