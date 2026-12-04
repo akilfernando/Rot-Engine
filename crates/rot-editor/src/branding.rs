@@ -16,7 +16,7 @@ const THIRD_PARTY_NOTICES: &str = concat!(
     "/blob/main/THIRD_PARTY_NOTICES.txt"
 );
 
-/// The dark app tile, also installed as the Linux launcher icon.
+/// The mushroom app icon, also installed as the Linux launcher icon.
 pub fn window_icon() -> Arc<IconData> {
     static DECODED: OnceLock<Arc<IconData>> = OnceLock::new();
     DECODED

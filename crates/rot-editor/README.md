@@ -59,11 +59,11 @@ Sphere has radius0.5; Capsule has radius0.5 and total height2 along local Y. The
 
 ## Branding and desktop launcher
 
-Start the editor without a scene argument to see the Rot Engine start screen. **Help → About Rot Engine** shows the version and source link. Compact menus place it under **File**. The editor also supplies the bundled dark app tile as its window icon.
+Start the editor without a scene argument to see the Rot Engine start screen. **Help → About Rot Engine** shows the version and source link. Compact menus place it under **File**. The editor supplies the mushroom mark as its window icon.
 
 **Edit → Preferences… → Appearance** selects the **Rot** or **Plain** style and the **System**, **Dark**, **Light** or **OLED black (dark)** mode. The choice applies immediately and is saved with workspace preferences; files without a theme keep Dark. System follows the platform's reported light/dark mode and falls back to Dark when none is reported. The 3D viewport and its overlays are not themed.
 
-The mark in the editor, welcome screen and About dialog switches between the supplied Rot on-dark and on-light artwork. The native window supplies the bundled dark app tile. The Linux launcher uses the red mushroom mark with transparent padding. The workspace uses the on-dark vector mark and the same graphite, frost and oxide palette.
+The Project Hub and About dialog use the mushroom artwork. The native window and Linux launcher share the same transparent mushroom icon.
 
 On Linux, install the desktop entry and icon to make the same mark available to the application menu. The entry expects `rot-editor` on the desktop session's PATH.
 
@@ -72,8 +72,8 @@ cargo install --locked --path crates/rot-editor
 rot_data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
 install -Dm644 crates/rot-editor/assets/org.rot.editor.desktop \
   "$rot_data_dir/applications/org.rot.editor.desktop"
-install -Dm644 crates/rot-editor/assets/rot-engine-launcher.png \
-  "$rot_data_dir/icons/hicolor/128x128/apps/rot-engine-launcher.png"
+install -Dm644 crates/rot-editor/assets/org.rot.editor.png \
+  "$rot_data_dir/icons/hicolor/128x128/apps/org.rot.editor.png"
 ```
 
 ## Creator-authored screens — F3c
