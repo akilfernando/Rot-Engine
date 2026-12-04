@@ -395,7 +395,7 @@ pub fn catalog() -> Value {
         "cell_size": optional("number", tilemap.cell_size, "0.01..32 scene units per cell"),
         "width": optional("integer", tilemap.width, "1..256 cells across"),
         "height": optional("integer", tilemap.height, "1..256 cells up"),
-        "cells": optional("string", "", "Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}; tile 0 erases. scene_components_inspect returns rows, bottom first; page with placements_offset."),
+        "cells": optional("string", "", "Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}, or flood:[x,y,tile] alone to set the cells joined side by side to (x,y) holding its tile, as the Tile Palette's Fill; tile 0 erases. scene_components_inspect returns rows, bottom first; page with placements_offset."),
         "collision": optional("boolean", tilemap.collision, "Painted cells block like Box Colliders 1 unit deep."),
         "one_way_tiles": optional("array", tilemap.one_way_tiles, "Up to 64 distinct tile numbers, as in cells (1..columns*rows), whose cells are one-way platforms: bodies land on them from above and pass through from below and the sides. Needs collision."),
         "sorting_order": optional("integer", tilemap.sorting_order, "-32768..32767, as sprite_renderer"),

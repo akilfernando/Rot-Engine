@@ -21,11 +21,27 @@ pub(in crate::scene_editor::component_workspace) const MAX_PAINT_CELLS: usize = 
 /// Rows an inspect page returns stay under this many cells.
 const INSPECT_PAGE_CELLS: u32 = 4096;
 const PALETTE_TILE: f32 = 32.0;
+/// The most cells one Fill may change: every cell of the largest map.
+pub(in crate::scene_editor::component_workspace) const FILL_LIMIT: usize =
+    rot_scene::tilemap::MAX_CELLS;
+
+/// How the brush or eraser covers cells.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::scene_editor::component_workspace) enum Shape {
+    /// The cells dragged over.
+    #[default]
+    Brush,
+    /// The rectangle between press and release.
+    Box,
+    /// The joined cells of the clicked cell's tile.
+    Fill,
+}
 
 pub(in crate::scene_editor::component_workspace) struct Tool {
     owner: Option<String>,
     erase: bool,
     tile: u16,
+    shape: Shape,
     stroke: Option<Stroke>,
     palette: Option<(String, usize, egui::TextureHandle)>,
 }
@@ -36,6 +52,7 @@ impl Default for Tool {
             owner: None,
             erase: false,
             tile: 1,
+            shape: Shape::Brush,
             stroke: None,
             palette: None,
         }
@@ -46,7 +63,19 @@ struct Stroke {
     revision: u64,
     component: String,
     cells: BTreeSet<(u32, u32)>,
+    /// Where a Box began.
+    first: (u32, u32),
     last: (u32, u32),
+}
+
+impl Stroke {
+    /// The Box between the first and last cells: lower corner, upper corner.
+    fn corners(&self) -> ((u32, u32), (u32, u32)) {
+        (
+            (self.first.0.min(self.last.0), self.first.1.min(self.last.1)),
+            (self.first.0.max(self.last.0), self.first.1.max(self.last.1)),
+        )
+    }
 }
 
 impl Tool {
@@ -114,11 +143,25 @@ fn outline(
     projector: Projector,
     world: DMat4,
     size: f64,
-    (x, y): (u32, u32),
+    cell: (u32, u32),
     stroke: egui::Stroke,
     fill: Option<egui::Color32>,
 ) {
-    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(u, v)| {
+    outline_cells(painter, projector, world, size, (cell, cell), stroke, fill);
+}
+
+/// One quad over the cells from the lower corner to the upper one.
+fn outline_cells(
+    painter: &egui::Painter,
+    projector: Projector,
+    world: DMat4,
+    size: f64,
+    ((x, y), (right, top)): ((u32, u32), (u32, u32)),
+    stroke: egui::Stroke,
+    fill: Option<egui::Color32>,
+) {
+    let (across, up) = (f64::from(right - x + 1), f64::from(top - y + 1));
+    let corners = [(0.0, 0.0), (across, 0.0), (across, up), (0.0, up)].map(|(u, v)| {
         let local = DVec3::new((f64::from(x) + u) * size, (f64::from(y) + v) * size, 0.0);
         projector
             .screen(world.transform_point3(local))
@@ -223,6 +266,29 @@ impl ComponentWorkspace {
                             .clicked()
                         {
                             command = Some(action);
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    for (shape, label, hint) in [
+                        (Shape::Brush, Text::TilemapBrush, Text::TilemapBrushHint),
+                        (Shape::Box, Text::TilemapBox, Text::TilemapBoxHint),
+                        (Shape::Fill, Text::TilemapFill, Text::TilemapFillHint),
+                    ] {
+                        let selected = self.tile_tool.shape == shape;
+                        if ui
+                            .add(
+                                egui::Button::selectable(selected, label.plain())
+                                    .min_size(egui::vec2(0.0, 24.0)),
+                            )
+                            .on_hover_text(hint.plain())
+                            .clicked()
+                        {
+                            self.tile_tool.shape = shape;
+                            self.tile_tool.stroke = None;
+                            if active.is_none() {
+                                command = Some(Action::PaintTiles);
+                            }
                         }
                     }
                 });
@@ -383,6 +449,17 @@ impl ComponentWorkspace {
             } else {
                 accent.gamma_multiply(0.35)
             };
+            if self.tile_tool.shape == Shape::Box {
+                outline_cells(
+                    &painter,
+                    projector,
+                    world,
+                    size,
+                    stroke.corners(),
+                    egui::Stroke::NONE,
+                    Some(fill),
+                );
+            }
             for &cell in &stroke.cells {
                 outline(
                     &painter,
@@ -408,7 +485,11 @@ impl ComponentWorkspace {
         }
         if pressed && !alt && !blocked && self.tile_tool.stroke.is_none() {
             if let Some(cell) = cell {
-                self.stroke_tile(&component, cell);
+                if self.tile_tool.shape == Shape::Fill {
+                    self.fill_tiles(&owner, &component, cell);
+                } else {
+                    self.stroke_tile(&component, cell);
+                }
             }
         } else if !held {
             self.finish_tile_stroke();
@@ -418,21 +499,77 @@ impl ComponentWorkspace {
 
     /// Add a cell to the stroke, starting one if none is held. Cells between
     /// this and the last one join it, so a quick drag leaves no gaps.
+    /// A Box keeps only its corners.
     fn stroke_tile(&mut self, component: &str, cell: (u32, u32)) {
+        let boxed = self.tile_tool.shape == Shape::Box;
         match &mut self.tile_tool.stroke {
             Some(stroke) => {
-                stroke.cells.extend(line(stroke.last, cell));
+                if !boxed {
+                    stroke.cells.extend(line(stroke.last, cell));
+                }
                 stroke.last = cell;
             }
             None => {
                 self.tile_tool.stroke = Some(Stroke {
                     revision: self.session.revision(),
                     component: component.to_owned(),
-                    cells: BTreeSet::from([cell]),
+                    cells: if boxed {
+                        BTreeSet::new()
+                    } else {
+                        BTreeSet::from([cell])
+                    },
+                    first: cell,
                     last: cell,
                 });
             }
         }
+    }
+
+    /// Fill: the brush's tile, or empty with the eraser, over the joined
+    /// cells holding the clicked cell's tile, as one edit.
+    fn fill_tiles(&mut self, owner: &str, component: &str, cell: (u32, u32)) {
+        let tile = if self.tile_tool.erase {
+            0
+        } else {
+            self.tile_tool.tile
+        };
+        let revision = self.session.revision();
+        self.error = self
+            .flood_tiles(owner, component, cell, tile, revision)
+            .err()
+            .map(|(_, message)| message);
+    }
+
+    /// The region `Tilemap::region` finds from `cell`, set to `tile` as one
+    /// Undo entry, bounded by `FILL_LIMIT`.
+    pub(in crate::scene_editor::component_workspace) fn flood_tiles(
+        &mut self,
+        owner: &str,
+        component: &str,
+        (x, y): (u32, u32),
+        tile: u16,
+        revision: u64,
+    ) -> Result<(bool, usize), (&'static str, String)> {
+        let region = self
+            .session
+            .scene()
+            .objects
+            .iter()
+            .find(|object| object.id == owner)
+            .and_then(|object| object.components.iter().find(|part| part.id == component))
+            .and_then(|part| match &part.kind {
+                Component::Tilemap(tilemap) => Some(tilemap.region(x, y, FILL_LIMIT)),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                (
+                    "component_not_found",
+                    Text::TilemapMissing.plain().to_owned(),
+                )
+            })?
+            .map_err(|message| ("invalid_arguments", message))?;
+        let edits = region.into_iter().map(|(x, y)| (x, y, tile)).collect();
+        self.paint_tiles(owner, component, edits, revision)
     }
 
     /// Escape drops the stroke without an edit, or puts the brush away.
@@ -454,11 +591,18 @@ impl ComponentWorkspace {
         } else {
             self.tile_tool.tile
         };
-        let edits = stroke
-            .cells
-            .into_iter()
-            .map(|(x, y)| (x, y, tile))
-            .collect();
+        let edits = if self.tile_tool.shape == Shape::Box {
+            let ((x0, y0), (x1, y1)) = stroke.corners();
+            (y0..=y1)
+                .flat_map(|y| (x0..=x1).map(move |x| (x, y, tile)))
+                .collect()
+        } else {
+            stroke
+                .cells
+                .into_iter()
+                .map(|(x, y)| (x, y, tile))
+                .collect()
+        };
         self.error = self
             .paint_tiles(&owner, &stroke.component, edits, stroke.revision)
             .err()
@@ -529,7 +673,8 @@ impl ComponentWorkspace {
     }
 
     /// The `paint_tiles` edit: `cells` as `[x, y, tile]` triples (at most
-    /// 4096) and/or `fill` as `[x0, y0, x1, y1, tile]`.
+    /// 4096) and/or `fill` as `[x0, y0, x1, y1, tile]`, or `flood` alone as
+    /// `[x, y, tile]`: the editor's Fill from that cell.
     pub(in crate::scene_editor::component_workspace) fn paint_tiles_from_mcp(
         &mut self,
         edit: &serde_json::Value,
@@ -545,9 +690,12 @@ impl ComponentWorkspace {
         if fields.keys().any(|key| {
             !matches!(
                 key.as_str(),
-                "operation" | "object_id" | "component_id" | "cells" | "fill"
+                "operation" | "object_id" | "component_id" | "cells" | "fill" | "flood"
             )
-        }) || !fields.contains_key("cells") && !fields.contains_key("fill")
+        }) || ["cells", "fill", "flood"]
+            .iter()
+            .all(|key| !fields.contains_key(*key))
+            || fields.contains_key("flood") && fields.len() != 4
         {
             return Err(invalid("edit"));
         }
@@ -567,6 +715,19 @@ impl ComponentWorkspace {
         let tile = |value: &serde_json::Value, field| {
             number(value, field).and_then(|tile| u16::try_from(tile).map_err(|_| invalid(field)))
         };
+        if let Some(flood) = fields.get("flood") {
+            let [x, y, value] = flood
+                .as_array()
+                .and_then(|flood| <&[_; 3]>::try_from(flood.as_slice()).ok())
+                .ok_or_else(|| invalid("flood"))?;
+            let cell = (number(x, "flood")?, number(y, "flood")?);
+            let value = tile(value, "flood")?;
+            let (changed, count) = self.flood_tiles(owner, component, cell, value, revision)?;
+            return Ok(serde_json::json!({
+                "object_id":owner, "component_id":component, "changed":changed,
+                "painted_count":count, "dirty":self.session.is_dirty(),
+            }));
+        }
         let mut edits = Vec::new();
         if let Some(cells) = fields.get("cells") {
             let cells = cells

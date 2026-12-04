@@ -1629,6 +1629,7 @@ fn listed() -> Value {
             // The tool list has no room for the tile arguments; describe has them.
             properties.remove("cells");
             properties.remove("fill");
+            properties.remove("flood");
             properties.insert("operation".into(), json!({"enum":operations}));
             properties.insert(
                 "value".into(),

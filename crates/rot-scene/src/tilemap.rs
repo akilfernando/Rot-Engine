@@ -395,6 +395,46 @@ impl Tilemap {
         })
     }
 
+    /// The cells joined to (x, y) side by side that hold its tile, (x, y)
+    /// first. Refused off the map, or when the region has more than `limit`
+    /// cells: the walk stops there, so it never visits more.
+    pub fn region(&self, x: u32, y: u32, limit: usize) -> Result<Vec<(u32, u32)>, String> {
+        let (width, height) = (self.width, self.height);
+        if x >= width || y >= height {
+            return Err(format!(
+                "cell {x}, {y} is outside the {width} by {height} map"
+            ));
+        }
+        let target = self.cell(x, y);
+        let mut seen = vec![false; (width * height) as usize];
+        seen[(y * width + x) as usize] = true;
+        let mut stack = vec![(x, y)];
+        let mut region = Vec::new();
+        while let Some((cx, cy)) = stack.pop() {
+            if region.len() == limit {
+                return Err(format!("the region has more than {limit} cells"));
+            }
+            region.push((cx, cy));
+            let neighbours = [
+                (cx.wrapping_sub(1), cy),
+                (cx + 1, cy),
+                (cx, cy.wrapping_sub(1)),
+                (cx, cy + 1),
+            ];
+            for (nx, ny) in neighbours {
+                if nx >= width || ny >= height {
+                    continue;
+                }
+                let index = (ny * width + nx) as usize;
+                if !seen[index] && self.cell(nx, ny) == target {
+                    seen[index] = true;
+                    stack.push((nx, ny));
+                }
+            }
+        }
+        Ok(region)
+    }
+
     /// Painted cells as few rectangles: each grows right, then up, over
     /// cells no earlier rectangle took. A side never passes `max_run` cells.
     pub fn solid_rectangles(&self, max_run: u32) -> Vec<CellRect> {
@@ -713,6 +753,50 @@ mod tests {
             let error = tilemap.validate("ledge").unwrap_err().to_string();
             assert!(error.contains("one_way_tiles"), "{error}");
         }
+    }
+
+    #[test]
+    fn a_region_is_the_joined_cells_of_one_tile_and_is_bounded() {
+        // 1 1 . .
+        // 1 . 1 .   row 1
+        // 1 1 1 .   row 0
+        let tilemap = map(
+            4,
+            3,
+            &[
+                (0, 0, 1),
+                (1, 0, 1),
+                (2, 0, 1),
+                (0, 1, 1),
+                (2, 1, 1),
+                (0, 2, 1),
+                (1, 2, 1),
+            ],
+        );
+        let mut ones = tilemap.region(0, 0, 100).unwrap();
+        assert_eq!(ones[0], (0, 0));
+        ones.sort_unstable();
+        assert_eq!(
+            ones,
+            [(0, 0), (0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)]
+        );
+        // The empty hole at (1, 1) touches no other empty cell side by side.
+        assert_eq!(tilemap.region(1, 1, 100).unwrap(), [(1, 1)]);
+        let mut empty = tilemap.region(3, 0, 100).unwrap();
+        empty.sort_unstable();
+        assert_eq!(empty, [(2, 2), (3, 0), (3, 1), (3, 2)]);
+        // The bound refuses a larger region; off the map is refused.
+        assert!(tilemap.region(0, 0, 7).is_ok());
+        let error = tilemap.region(0, 0, 6).unwrap_err();
+        assert!(error.contains("more than 6 cells"), "{error}");
+        assert!(tilemap.region(4, 0, 100).unwrap_err().contains("outside"));
+        // The largest map fills whole within the map's own cell count.
+        let big = Tilemap {
+            width: 256,
+            height: 256,
+            ..Tilemap::default()
+        };
+        assert_eq!(big.region(10, 10, MAX_CELLS).unwrap().len(), MAX_CELLS);
     }
 
     #[test]
