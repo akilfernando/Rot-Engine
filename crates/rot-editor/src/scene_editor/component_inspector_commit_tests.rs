@@ -526,6 +526,7 @@ fn chase_camera_player_look_speed_enter_saves_one_edit() {
 fn add_look_actions(scene: &mut ComponentScene) {
     use rot_scene::input::{ActionDefinition, ActionKind};
     let axis = || ActionDefinition {
+        set: None,
         label: None,
         kind: ActionKind::Axis1d {
             negative: Vec::new(),
@@ -540,6 +541,7 @@ fn add_look_actions(scene: &mut ComponentScene) {
     scene.actions.insert(
         "jump".into(),
         ActionDefinition {
+            set: None,
             label: None,
             kind: ActionKind::Button {
                 keys: Vec::new(),

@@ -146,6 +146,68 @@ fn raw_keys_replay_the_same_way_they_were_recorded() {
 }
 
 #[test]
+fn a_script_switches_control_sets_mid_hold_without_a_false_press() {
+    // Space is Jump while walking and Confirm in the menu. The menu is open
+    // first; Confirm, still held, closes it and switches to walking.
+    let actions = json!({
+        "jump": {"set":"walk","kind":{"type":"button","keys":["space"]}},
+        "confirm": {"set":"menu","kind":{"type":"button","keys":["space"]}}
+    });
+    let scene = scene(
+        actions,
+        r#"local started = false
+        return {on_update=function(t, _, _, h)
+            if not started then h.use_only_control_set("menu"); started = true end
+            local jump, confirm = h.button("jump"), h.button("confirm")
+            if jump.pressed then t.translation[1] = t.translation[1] + 1 end
+            if jump.released then t.translation[2] = t.translation[2] + 1 end
+            if confirm.pressed then
+                t.translation[3] = t.translation[3] + 1
+                h.use_only_control_set("walk")
+            end
+            assert(h.control_set_enabled("walk") ~= h.control_set_enabled("menu"))
+        end}"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let mut keys = KeyEventAccumulator::new(scene.actions.clone()).unwrap();
+    let mut step = |keys: &mut KeyEventAccumulator| {
+        engine
+            .step_with_input(&mut runtime, &keys.take_snapshot().into_frame())
+            .unwrap();
+        runtime.object_translation("subject").unwrap()
+    };
+    assert_eq!(step(&mut keys), [0.0, 0.0, 0.0], "menu only now");
+    keys.key_event(InputKey::Space, true);
+    assert_eq!(step(&mut keys), [0.0, 0.0, 1.0], "Confirm pressed once");
+    for _ in 0..3 {
+        assert_eq!(step(&mut keys), [0.0, 0.0, 1.0], "held: no Jump press");
+    }
+    keys.key_event(InputKey::Space, false);
+    assert_eq!(step(&mut keys), [0.0, 0.0, 1.0], "no Jump release either");
+    keys.key_event(InputKey::Space, true);
+    assert_eq!(step(&mut keys), [1.0, 0.0, 1.0], "a new press jumps");
+}
+
+#[test]
+fn an_unknown_control_set_is_a_named_error() {
+    let scene = scene(
+        json!({"jump": {"set":"walk","kind":{"type":"button","keys":["space"]}}}),
+        "return {on_update=function(t, _, _, h) h.disable_control_set('swim') end}",
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let error = engine.step(&mut runtime).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("unknown control set 'swim'; this scene has walk"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
 fn an_unknown_key_name_is_a_named_error() {
     let scene = scene(
         move_actions(),

@@ -935,6 +935,7 @@ mod tests {
         scene.actions.insert(
             "confirm".into(),
             ActionDefinition {
+                set: None,
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::A],
@@ -1047,6 +1048,7 @@ mod tests {
                 session.scene().revision,
                 "fire",
                 Some(rot_scene::input::ActionDefinition {
+                    set: None,
                     label: None,
                     kind: rot_scene::input::ActionKind::Button {
                         keys: vec![rot_scene::input::InputKey::A],

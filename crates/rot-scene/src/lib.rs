@@ -6238,6 +6238,7 @@ mod tests {
     fn action_authoring_roundtrip_history_and_owning_version_guards() {
         use input::{ActionDefinition, ActionKind, InputKey};
         let action = ActionDefinition {
+            set: None,
             label: Some("Traverse".into()),
             kind: ActionKind::Axis1d {
                 negative: vec![InputKey::ArrowLeft],
@@ -6352,6 +6353,7 @@ mod tests {
                     session.scene().revision,
                     &format!("action-{n}"),
                     Some(input::ActionDefinition {
+                        set: None,
                         label: Some("a".repeat(128)),
                         ..input::ActionDefinition::default()
                     }),

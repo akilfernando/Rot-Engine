@@ -3150,6 +3150,9 @@ editor_text! {
     GamepadStick => "Gamepad Stick",
     MouseMotion => "Mouse Motion",
     MouseMotionHelp => "Add mouse movement to this action. Up is positive y.",
+    ControlSetOptional => "Control Set (optional)",
+    ControlSetHelp => "Actions in one set can be turned off and on together from a script.",
+    ControlSetSummary => "Set: {set}",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

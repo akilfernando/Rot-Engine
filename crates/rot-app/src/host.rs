@@ -1326,6 +1326,7 @@ mod tests {
                 (
                     "fire".into(),
                     ActionDefinition {
+                        set: None,
                         label: None,
                         kind: ActionKind::Button {
                             keys: vec![InputKey::Space],
@@ -1337,6 +1338,7 @@ mod tests {
                 (
                     "traverse".into(),
                     ActionDefinition {
+                        set: None,
                         label: None,
                         kind: ActionKind::Axis1d {
                             negative: vec![InputKey::ArrowLeft],
@@ -1350,6 +1352,7 @@ mod tests {
                 (
                     "lift".into(),
                     ActionDefinition {
+                        set: None,
                         label: None,
                         kind: ActionKind::Axis1d {
                             negative: vec![InputKey::ArrowDown],

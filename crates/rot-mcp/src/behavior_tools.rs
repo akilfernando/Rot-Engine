@@ -41,6 +41,8 @@ fn action_definition_schema() -> Value {
         json!({
             "label":{"type":["string","null"],"minLength":1,"maxLength":128,
                 "description":"Optional display label;1..128 UTF-8 bytes without surrounding whitespace or controls."},
+            "set":{"type":["string","null"],"minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9_.-]+$",
+                "description":"Optional control set. Scripts turn a set off and on with host.disable_control_set and host.enable_control_set."},
             "kind":{"oneOf":[
                 super::object_schema(json!({"type":{"const":"button"},"keys":action_keys_schema(),"mouse_buttons":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"enum":["left","right","middle"]}},"gamepad_buttons":{"type":"array","maxItems":rot_scene::input::GamepadButton::ALL.len(),"uniqueItems":true,"items":{"enum":gamepad_buttons().collect::<Vec<_>>()}},"primary_mouse":{"type":"boolean","deprecated":true,"description":"Legacy alias for Left Mouse."}}), vec!["type","keys"]),
                 super::object_schema(json!({"type":{"const":"axis1d"},"negative":action_keys_schema(),"positive":action_keys_schema(),"mouse":{"enum":["x","y","scroll",null]},"gamepad":{"enum":gamepad_axes().map(Some).chain([None]).collect::<Vec<_>>() },"sensitivity":{"type":"number","default":1.0,"description":"Scale the mouse delta only. Negative values invert it."}}), vec!["type","negative","positive"]),
@@ -68,9 +70,15 @@ fn valid_action_keys(value: &Value) -> bool {
 }
 fn valid_action_definition(value: &Value) -> bool {
     value.as_object().is_some_and(|definition| {
-        if !super::exact_keys(definition, &["kind"], &["label"])
+        if !super::exact_keys(definition, &["kind"], &["label", "set"])
             || !definition.get("label").is_none_or(|label| {
                 label.is_null() || label.as_str().is_some_and(|label| label.len() <= 128)
+            })
+            || !definition.get("set").is_none_or(|set| {
+                set.is_null()
+                    || set
+                        .as_str()
+                        .is_some_and(|set| rot_scene::validate_id(set).is_ok())
             })
         {
             return false;
@@ -232,6 +240,26 @@ mod tests {
             json!({"kind":{"type":"axis2d","up":vec!["a"; 9],"down":vec!["b"; 8],"left":[],"right":[]}}),
         ] {
             set["definition"] = definition;
+            assert!(!valid("behavior_action_set", &set), "{set}");
+        }
+    }
+
+    #[test]
+    fn an_action_may_name_a_control_set() {
+        let mut set =
+            json!({"expected_session_token":"session","expected_revision":"1","action_id":"move"});
+        let kind = json!({"type":"axis2d","up":["w"],"down":["s"],"left":["a"],"right":["d"]});
+        for name in [json!("walk"), json!("menu.main"), Value::Null] {
+            set["definition"] = json!({"set": name, "kind": kind});
+            assert!(valid("behavior_action_set", &set), "{set}");
+        }
+        for name in [
+            json!(""),
+            json!("two words"),
+            json!(7),
+            json!("x".repeat(129)),
+        ] {
+            set["definition"] = json!({"set": name, "kind": kind});
             assert!(!valid("behavior_action_set", &set), "{set}");
         }
     }

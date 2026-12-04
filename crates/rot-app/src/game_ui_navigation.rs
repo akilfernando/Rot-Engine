@@ -1464,6 +1464,7 @@ mod tests {
             [(
                 "attack".into(),
                 rot_scene::input::ActionDefinition {
+                    set: None,
                     label: None,
                     kind: ActionKind::Button {
                         keys: vec![InputKey::Space],
@@ -2983,7 +2984,11 @@ mod tests {
             .map(|(id, kind)| {
                 (
                     id.to_owned(),
-                    rot_scene::input::ActionDefinition { label: None, kind },
+                    rot_scene::input::ActionDefinition {
+                        label: None,
+                        set: None,
+                        kind,
+                    },
                 )
             })
             .collect(),

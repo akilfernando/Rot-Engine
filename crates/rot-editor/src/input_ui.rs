@@ -147,6 +147,9 @@ pub(super) struct Draft {
     label: String,
     kind: ActionKind,
     intent: Intent,
+    /// Control set; drafts saved before sets existed have none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    set: String,
 }
 
 impl Draft {
@@ -178,6 +181,9 @@ impl Draft {
                 .unwrap_or_default(),
             kind: original.map(|action| action.kind.clone()).unwrap_or(kind),
             intent: Intent::Set,
+            set: original
+                .and_then(|action| action.set.clone())
+                .unwrap_or_default(),
         })
     }
 
@@ -186,6 +192,7 @@ impl Draft {
             &[(
                 "draft".into(),
                 ActionDefinition {
+                    set: None,
                     label: None,
                     kind: self.kind.clone(),
                 },
@@ -193,7 +200,11 @@ impl Draft {
             .into(),
         )
         .is_ok();
-        self.id.len().saturating_add(self.label.len()) <= RAW_BYTES
+        self.id
+            .len()
+            .saturating_add(self.label.len())
+            .saturating_add(self.set.len())
+            <= RAW_BYTES
             && rot_scene::validate_id(&self.scene_id).is_ok()
             && self
                 .edited_id
@@ -268,6 +279,7 @@ impl Draft {
             );
         }
         let definition = ActionDefinition {
+            set: (!self.set.is_empty()).then(|| self.set.clone()),
             label: (!self.label.is_empty()).then(|| self.label.clone()),
             kind: self.kind.clone(),
         };
@@ -882,6 +894,9 @@ impl InputUi {
                                     }
                                     ui.weak(binding_summary(&action.kind));
                                 });
+                                if let Some(set) = &action.set {
+                                    ui.weak(Text::ControlSetSummary.plain().replace("{set}", set));
+                                }
                                 if has_player_shortcut(&action.kind) {
                                     ui.colored_label(
                                         ui.visuals().warn_fg_color,
@@ -1001,7 +1016,8 @@ impl InputUi {
                         .char_limit(1024)
                         .interactive(draft.intent == Intent::Set),
                 );
-                changed |= id.changed() || label.changed();
+                let set = control_set_field(ui, &mut draft.set, draft.intent == Intent::Set);
+                changed |= id.changed() || label.changed() || set.changed();
                 let feedback = (!capturing && !self.message.is_empty()).then(|| {
                     ui.add(
                         egui::Label::new(
@@ -1027,7 +1043,7 @@ impl InputUi {
                     );
                     self.focus_first = false;
                 }
-                for response in [&id, &label] {
+                for response in [&id, &label, &set] {
                     if response.gained_focus() {
                         ui.scroll_to_rect(
                             feedback.as_ref().map_or(response.rect, |feedback| {
@@ -1045,14 +1061,14 @@ impl InputUi {
                         text_focus = Some(response.id);
                     }
                 }
-                text_owned = [&id, &label].iter().any(|response| {
+                text_owned = [&id, &label, &set].iter().any(|response| {
                     response.has_focus()
                         || response.lost_focus()
                         || ui.memory(|memory| {
                             memory.focused().is_none() && memory.had_focus_last_frame(response.id)
                         })
                 });
-                owned_ids.extend([id.id, label.id]);
+                owned_ids.extend([id.id, label.id, set.id]);
                 if draft.intent == Intent::Set {
                     // 0 Button, 1 Axis, 2 2D Axis.
                     let mut axis = match draft.kind {
@@ -1760,6 +1776,18 @@ fn key_rows_up_to(
     result
 }
 
+/// The optional control set name under the label.
+fn control_set_field(ui: &mut egui::Ui, set: &mut String, interactive: bool) -> egui::Response {
+    ui.label(Text::ControlSetOptional.plain())
+        .on_hover_text(Text::ControlSetHelp.plain());
+    ui.add(
+        egui::TextEdit::singleline(set)
+            .id_salt("action_control_set")
+            .char_limit(128)
+            .interactive(interactive),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1867,6 +1895,7 @@ mod tests {
                         session.scene().revision,
                         id,
                         Some(ActionDefinition {
+                            set: None,
                             label: Some(id.into()),
                             kind,
                         }),

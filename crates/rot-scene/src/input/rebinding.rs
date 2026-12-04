@@ -247,6 +247,7 @@ impl SessionBindings {
         actions.insert(
             action.to_owned(),
             super::ActionDefinition {
+                set: saved.authored.set.clone(),
                 kind,
                 label: saved.authored.label,
             },

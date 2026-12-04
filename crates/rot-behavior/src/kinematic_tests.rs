@@ -67,6 +67,7 @@ end}}
     authoring.actions.insert(
         "move".into(),
         ActionDefinition {
+            set: None,
             label: Some("Move".into()),
             kind: ActionKind::Axis1d {
                 negative: vec![InputKey::A],

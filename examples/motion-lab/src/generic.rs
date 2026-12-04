@@ -1132,6 +1132,7 @@ mod tests {
         title.actions.insert(
             "start".into(),
             ActionDefinition {
+                set: None,
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::Enter],

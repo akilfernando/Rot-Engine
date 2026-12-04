@@ -93,6 +93,7 @@ pub mod script_profile;
 mod script_properties;
 pub use script_properties::inspect_script_properties;
 mod ai_controller;
+mod control_sets;
 pub mod nav_preview;
 mod navigation;
 mod net_spawn;
@@ -349,6 +350,7 @@ pub struct Runtime {
     cursor: CursorSettings,
     input_bindings: Arc<SessionBindings>,
     binding_command: Option<BindingCommand>,
+    control_sets: control_sets::ControlSets,
     gamepad_connected: bool,
 }
 impl Runtime {
@@ -1335,6 +1337,7 @@ impl Engine {
             draw_frame: rot_scene::SceneDrawFrame::from_snapshot(snapshot, hierarchy_draw),
             input_bindings: Arc::new(SessionBindings::new(authoring.actions.clone())),
             binding_command: None,
+            control_sets: Default::default(),
             gamepad_connected: false,
             authoring: Arc::new(authoring.clone()),
             tick: 0,
@@ -2802,6 +2805,7 @@ mod input_tests {
         authoring.actions.insert(
             "move".into(),
             ActionDefinition {
+                set: None,
                 label: None,
                 kind: ActionKind::Axis1d {
                     negative: Vec::new(),

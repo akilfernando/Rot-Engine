@@ -824,6 +824,7 @@ mod tests {
                 0,
                 "move",
                 Some(ActionDefinition {
+                    set: None,
                     label: None,
                     kind: ActionKind::Axis1d {
                         negative: vec![InputKey::A],
@@ -938,6 +939,7 @@ mod tests {
             scene.actions.insert(
                 id.into(),
                 ActionDefinition {
+                    set: None,
                     label: None,
                     kind: ActionKind::Axis1d {
                         negative: vec![negative],
@@ -1248,6 +1250,7 @@ mod tests {
                 0,
                 "home",
                 Some(ActionDefinition {
+                    set: None,
                     label: None,
                     kind: ActionKind::Button {
                         keys: vec![InputKey::Space],

@@ -2595,6 +2595,7 @@ mod tests {
                 title.revision(),
                 "start",
                 Some(ActionDefinition {
+                    set: None,
                     label: Some("Start".into()),
                     kind: ActionKind::Button {
                         keys: vec![InputKey::Enter],

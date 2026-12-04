@@ -652,6 +652,7 @@ mod tests {
     fn player_look_needs_existing_axis_actions() {
         use crate::input::{ActionDefinition, ActionKind};
         let axis = ActionDefinition {
+            set: None,
             label: None,
             kind: ActionKind::Axis1d {
                 negative: Vec::new(),
@@ -662,6 +663,7 @@ mod tests {
             },
         };
         let button = ActionDefinition {
+            set: None,
             label: None,
             kind: ActionKind::Button {
                 keys: Vec::new(),

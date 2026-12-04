@@ -208,6 +208,16 @@ long as a straight push, and the stick's dead zone is a circle, so the
 value from keys and the stick together is never longer than 1. Mouse
 Motion adds this tick's movement times the sensitivity on top.
 
+To use the same key for different things, such as Space to jump while
+walking and to confirm in a menu, give each action a
+**Control Set (optional)** name, such as `walk` or `menu`. A script turns sets off and
+on with `host.disable_control_set(name)`, `host.enable_control_set(name)`
+and `host.use_only_control_set(name)`. An action in a set that is off
+reads as at rest, and a button already held when its set comes back on
+stays at rest until it is released, so switching never makes a press or a
+release that did not happen. Actions in no set are always on, and every
+scene starts with all sets on.
+
 A script can also read any key directly, bound to an action or not, with
 `host.key_down(name)`, `host.key_pressed(name)` and
 `host.key_released(name)`. The name is the key's ID, such as `"w"`,

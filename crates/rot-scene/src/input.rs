@@ -10,6 +10,8 @@ pub use rebinding::*;
 #[cfg(test)]
 mod axis2d_tests;
 #[cfg(test)]
+mod control_set_tests;
+#[cfg(test)]
 mod raw_keys_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,6 +33,10 @@ pub type ActionMap = BTreeMap<String, ActionDefinition>;
 pub struct ActionDefinition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// The control set this action belongs to. A script can turn a set off
+    /// and on; actions in no set are always on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set: Option<String>,
     pub kind: ActionKind,
 }
 
@@ -66,10 +72,13 @@ impl Serialize for ActionIdentity<'_> {
         struct LegacyDefinition<'a> {
             #[serde(skip_serializing_if = "Option::is_none")]
             label: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            set: Option<&'a str>,
             kind: LegacyButton<'a>,
         }
         LegacyDefinition {
             label: self.0.label.as_deref(),
+            set: self.0.set.as_deref(),
             kind: LegacyButton {
                 kind: "button",
                 keys,
@@ -439,6 +448,13 @@ pub fn validate_action_map(actions: &ActionMap) -> Result<(), SceneError> {
     for (id, action) in actions {
         validate_id(id)?;
         validate_name(action.label.as_deref())?;
+        if let Some(set) = &action.set {
+            validate_id(set).map_err(|_| {
+                SceneError::Invalid(format!(
+                    "action '{id}' control set must be 1 to 128 letters, digits, '-', '_' or '.'"
+                ))
+            })?;
+        }
         match &action.kind {
             ActionKind::Button {
                 mouse_buttons,
@@ -823,6 +839,18 @@ impl ValidatedActionFrame {
             values.insert(RAW_KEYS_ID.into(), ActionValue::Keys(self.raw_keys));
         }
         ActionFrame(values)
+    }
+
+    /// Read one action as at rest this tick, as a control set that is off does.
+    pub fn set_at_rest(&mut self, id: &str) {
+        if let Some(value) = self.values.get_mut(id) {
+            *value = match value {
+                ActionValue::Button(_) => ActionValue::Button(ButtonState::default()),
+                ActionValue::Axis1d { .. } => ActionValue::Axis1d { value: 0.0 },
+                ActionValue::Axis2d { .. } => ActionValue::Axis2d { x: 0.0, y: 0.0 },
+                ActionValue::Keys(_) => ActionValue::Keys(KeyStates::default()),
+            };
+        }
     }
 
     /// Raw keyboard state this tick; empty for frames that carry none.
@@ -1649,6 +1677,7 @@ mod tests {
             actions.insert(
                 id.to_owned(),
                 ActionDefinition {
+                    set: None,
                     label: None,
                     kind: ActionKind::Axis1d {
                         negative: vec![InputKey::A],
@@ -1804,6 +1833,7 @@ mod tests {
 
     fn button(keys: Vec<InputKey>) -> ActionDefinition {
         ActionDefinition {
+            set: None,
             label: None,
             kind: ActionKind::Button {
                 keys,
@@ -1820,6 +1850,7 @@ mod tests {
             (
                 "move".into(),
                 ActionDefinition {
+                    set: None,
                     label: Some("Traverse".into()),
                     kind: ActionKind::Axis1d {
                         negative: vec![InputKey::ArrowLeft],
@@ -1877,6 +1908,7 @@ mod tests {
                     .collect(),
             ),
             ActionDefinition {
+                set: None,
                 label: None,
                 kind: ActionKind::Axis1d {
                     negative: vec![InputKey::A],
@@ -1887,6 +1919,7 @@ mod tests {
                 },
             },
             ActionDefinition {
+                set: None,
                 label: Some(" invalid ".into()),
                 ..ActionDefinition::default()
             },
@@ -2047,6 +2080,7 @@ mod tests {
         actions.insert(
             "a-axis".into(),
             ActionDefinition {
+                set: None,
                 label: None,
                 kind: ActionKind::Axis1d {
                     negative: vec![InputKey::Z],

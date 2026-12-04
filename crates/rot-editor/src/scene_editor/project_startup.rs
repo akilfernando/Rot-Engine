@@ -2693,6 +2693,7 @@ mod tests {
                 source.revision(),
                 "start",
                 Some(rot_scene::input::ActionDefinition {
+                    set: None,
                     label: Some("Start".into()),
                     kind: rot_scene::input::ActionKind::Button {
                         keys: vec![rot_scene::input::InputKey::Enter],

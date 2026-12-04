@@ -58,3 +58,39 @@ fn mcp_alone_defines_a_2d_action_that_saves_and_reopens() {
         .unwrap()
         .contains("\"axis2d\""));
 }
+
+#[test]
+fn mcp_alone_puts_actions_in_a_control_set_that_saves_and_reopens() {
+    let directory = tempfile::tempdir().unwrap();
+    let (path, mut editor) = open(&directory);
+    let walk = json!({"set":"walk","kind":{"type":"axis2d","up":["w"],"down":["s"],"left":["a"],"right":["d"]}});
+    let menu = json!({"set":"menu","kind":{"type":"button","keys":["enter"]}});
+    for (revision, id, definition) in [("0", "move", &walk), ("1", "confirm", &menu)] {
+        let set = editor.ai_command(
+            "session",
+            "behavior_action_set",
+            &json!({"expected_session_token":"session","expected_revision":revision,
+                "action_id":id,"definition":definition}),
+        );
+        assert!(set["result"]["revision"].is_string(), "{set}");
+    }
+    let read = editor.ai_command(
+        "session",
+        "behavior_action",
+        &json!({"expected_session_token":"session","expected_revision":"2","action_id":"move"}),
+    );
+    assert_eq!(read["result"]["definition"], walk);
+    let bad = editor.ai_command(
+        "session",
+        "behavior_action_set",
+        &json!({"expected_session_token":"session","expected_revision":"2","action_id":"move",
+            "definition":{"set":"two words","kind":walk["kind"]}}),
+    );
+    assert_eq!(bad["error"]["code"], "invalid_arguments", "{bad}");
+    assert!(editor.save());
+    let (_, reopened) = open(&directory);
+    let actions = &reopened.session.scene().actions;
+    assert_eq!(actions["move"].set.as_deref(), Some("walk"));
+    assert_eq!(actions["confirm"].set.as_deref(), Some("menu"));
+    assert!(std::fs::read_to_string(path).unwrap().contains("\"set\""));
+}
