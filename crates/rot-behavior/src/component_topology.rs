@@ -229,6 +229,7 @@ impl ObjectSession {
                     | Component::ParticleSystem(_)
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
+                    | Component::LightProbe(_)
                     | Component::Tilemap(_)
                     | Component::Water(_)
                     | Component::Decal(_) => continue,
@@ -574,6 +575,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
                 | Component::ReflectionProbe(_)
+                | Component::LightProbe(_)
                     | Component::Water(_)
                 | Component::Decal(_)
                 | Component::CharacterController { .. } => {}

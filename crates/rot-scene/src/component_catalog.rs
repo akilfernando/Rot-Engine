@@ -15,6 +15,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "foliage",
     "joint",
     "light",
+    "light_probe",
     "mesh_renderer",
     "nav_agent",
     "nav_link",
@@ -146,6 +147,12 @@ pub fn catalog() -> Value {
             "blend_distance": optional("number", 1.0, "Distance to fade inside the outer radius, from zero to radius."),
             "yaw_degrees": optional("number", 0.0, "Panorama rotation around world Y in degrees, 0..360."),
             "intensity": optional("number", 1.0, "Nonnegative linear specular multiplier.")
+        },
+        "light_probe": {
+            "radius": optional("number", 5.0, "Positive world-space influence radius."),
+            "blend_distance": optional("number", 1.0, "Distance to fade inside the outer radius, from zero to radius."),
+            "intensity": optional("number", 1.0, "Nonnegative linear diffuse multiplier."),
+            "sh": optional("array", serde_json::Value::Null, "Nine baked [r,g,b] irradiance coefficients, or null until baked. Bake from Scene or scene_light_probe_bake fills it; an unbaked probe lights nothing.")
         },
         "nav_agent": {
             "speed": optional("number", 3.5, "Units per second along the path. 0..1000."),
@@ -486,6 +493,7 @@ mod tests {
             Component::Water(_) => "water",
             Component::Decal(_) => "decal",
             Component::ReflectionProbe(_) => "reflection_probe",
+            Component::LightProbe(_) => "light_probe",
             Component::AudioListener => "audio_listener",
             Component::AudioSource(_) => "audio_source",
             Component::Animator { .. } => "animator",
@@ -573,6 +581,12 @@ mod tests {
                 ..Default::default()
             }),
             Component::ReflectionProbe(crate::ReflectionProbe::default()),
+            Component::LightProbe(crate::LightProbe {
+                radius: 4.0,
+                blend_distance: 0.5,
+                intensity: 1.5,
+                sh: Some([[0.25, 0.5, 0.75]; 9]),
+            }),
             Component::Tilemap(crate::tilemap::Tilemap {
                 texture: Some("tiles".into()),
                 cells: crate::tilemap::TileCells::new(vec![1; 128]),

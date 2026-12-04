@@ -336,13 +336,26 @@ fn screen_color_sample_switch_asks_for_the_stock_view() {
 
 #[test]
 fn beacon_workshop_sample_rolls_the_cart_into_the_kiln_room() {
+    // The kiln's baked Light Probe, as the built game draws it.
+    let kiln_light = |run: &Run, point: [f32; 3]| {
+        let frame = game(run).draw_frame();
+        let probes = frame.hierarchy().unwrap().light_probes();
+        assert_eq!(probes.len(), 1, "the kiln Light Probe ships baked");
+        probes[0].weight_at(point)
+    };
     let mut run = play("beacon-workshop", "workshop.scene.json");
     let start = at(&run, "cart");
+    assert_eq!(kiln_light(&run, start), 0.0, "the yard has the sky's light");
     // Hold D for three seconds at three metres a second.
     for _ in 0..ticks(3.0) {
         step_input(&mut run, axes(&[("move_x", 1.0)]));
     }
     let end = at(&run, "cart");
+    assert_eq!(
+        kiln_light(&run, end),
+        1.0,
+        "the kiln room's light at {end:?}"
+    );
     // The cart rolls past the probe's centre (X 2.8) into the kiln room
     // and stops at the east Track Stop (X 5.63).
     assert!((2.8..5.63).contains(&end[0]), "{start:?} -> {end:?}");

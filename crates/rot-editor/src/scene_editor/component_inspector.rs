@@ -1,6 +1,6 @@
 //! Component property controls. The scene session owns committed values.
 use super::component_workspace::{component_audio, component_game_ui, component_particles};
-use super::{component_field, component_menu, component_reflection_probe};
+use super::{component_field, component_light_probe, component_menu, component_reflection_probe};
 use crate::strings::Text;
 use crate::ui_kit;
 use crate::workspace::Action;
@@ -57,6 +57,7 @@ pub(super) enum AddComponent {
     DirectionalLight,
     SpotLight,
     ReflectionProbe,
+    LightProbe,
     Script { source: String, owner: String },
 }
 
@@ -97,6 +98,7 @@ impl AddComponent {
             Self::DirectionalLight => Text::LabelCreateDirectionalLight,
             Self::SpotLight => Text::LabelCreateSpotLight,
             Self::ReflectionProbe => Text::ReflectionProbe,
+            Self::LightProbe => Text::LightProbe,
             Self::Script { .. } => Text::ComponentScript,
         }
     }
@@ -136,6 +138,7 @@ impl AddComponent {
                 Self::NetSync => Component::NetSync(Default::default()),
                 Self::Timeline => Component::Timeline(Default::default()),
                 Self::ReflectionProbe => Component::ReflectionProbe(Default::default()),
+                Self::LightProbe => Component::LightProbe(Default::default()),
                 Self::Foliage => Component::Foliage(Default::default()),
                 Self::MeshRenderer => Component::MeshRenderer {
                     geometry: Geometry::Cube,
@@ -407,6 +410,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::Camera { .. } => Text::ComponentCamera,
         Component::Animator { .. } => Text::ComponentAnimator,
         Component::ReflectionProbe(_) => Text::ReflectionProbe,
+        Component::LightProbe(_) => Text::LightProbe,
         Component::Script { .. } => Text::ComponentScript,
         Component::MeshRenderer { .. } => Text::ComponentMeshRenderer,
         Component::Foliage(_) => Text::ComponentFoliage,
@@ -492,6 +496,7 @@ pub(super) struct ComponentEdits {
     pub(super) sound_cue: Option<super::component_workspace::component_sound::Request>,
     pub(super) sensor_binding: Option<super::component_workspace::component_sensor::Request>,
     pub(super) reflection_probe: Option<(String, component_reflection_probe::Edit)>,
+    pub(super) light_probe: Option<(String, component_reflection_probe::Edit)>,
 }
 
 pub(super) fn components(
@@ -545,6 +550,7 @@ pub(super) fn components(
     let mut animator_revision = None;
     let mut preview_edit = None;
     let mut reflection_probe = None;
+    let mut light_probe = None;
     let mut submit = false;
     let mut menu = None;
     let count = draft.components.len();
@@ -584,6 +590,7 @@ pub(super) fn components(
                 | Component::Camera { .. }
                 | Component::Light { .. }
                 | Component::ReflectionProbe(_)
+                | Component::LightProbe(_)
                 | Component::Animator { .. }
                 | Component::Skin { .. }
                 | Component::AudioSource(_)
@@ -956,6 +963,19 @@ pub(super) fn components(
                 submit |= changed;
                 if let Some(edit) = edit {
                     reflection_probe = Some((component.id.clone(), edit));
+                }
+            }
+            Component::LightProbe(value) => {
+                let (changed, edit) = component_light_probe::fields(
+                    ui,
+                    &component.id,
+                    value,
+                    component.enabled,
+                    &probe,
+                );
+                submit |= changed;
+                if let Some(edit) = edit {
+                    light_probe = Some((component.id.clone(), edit));
                 }
             }
             Component::Animator {
@@ -1377,6 +1397,7 @@ pub(super) fn components(
         sound_cue,
         sensor_binding,
         reflection_probe,
+        light_probe,
     }
 }
 
@@ -3417,6 +3438,7 @@ impl ComponentPicker {
                 AddComponent::DirectionalLight,
                 AddComponent::SpotLight,
                 AddComponent::ReflectionProbe,
+                AddComponent::LightProbe,
             ] {
                 // A Button, a Slider, a Toggle or an Input Field needs a Rect
                 // Transform and excludes the others.

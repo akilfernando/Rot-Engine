@@ -54,7 +54,13 @@ These are confirmed by the user. Do not trade them away.
   adapted and bespoke technology on measurable product value. The
   [rendering direction](docs/RENDERING.md) sets out the defaults and experiments.
 - Both workflows are first class. The editor works fully without any AI.
-  Connecting an AI app must be as hands-off as possible.
+  Treat connected agents as developers of the same project. A creator can
+  switch between the editor and an agent in the middle of a change.
+  Make connecting an AI app as hands-off as possible and keep each edit
+  and handoff quick. Expose the project state
+  an agent needs to act and see the result. Offer useful next steps as
+  options, with room for other tools, workflows and creative choices.
+  [Shared editing and agent visibility](docs/DIRECTION.md#shared-editing-and-agent-visibility)
 - The editor UI follows industry standards and looks finished. Clean, simple,
   readable.
 - The Rot brand is part of the appeal: visually appealing, the rot motif used

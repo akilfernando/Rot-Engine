@@ -42,6 +42,11 @@ history after a new change.
 The open scene keeps its recent activity while you save or disconnect.
 It clears when you open another scene or close the editor.
 
+When an app takes over mid-edit, it can ask Rot for `topic:editor_context`
+through `rot_tools`. The topic maps questions about the current selection,
+Play, assets and saves to the tools that can answer them.
+[Find the right view of a Rot project](agent-context.md)
+
 ## Try and undo a change
 
 1. Ask the app to inspect the scene and add an object named **Guide Cube**.
@@ -52,6 +57,20 @@ It clears when you open another scene or close the editor.
    the editor or AI app. You can inspect the result yourself between
    requests.
 3. Use **File → Save** when you want to keep the current scene.
+
+To try a gameplay iteration, open Level 1 of a disposable copy of Canopy
+Crossing. Ask your app to find the Player's Script, read its current jump
+height and raise it a little. Try the jump yourself, then tune the same
+property in the Inspector. The next request should use that latest value.
+The app can discover the component and Lua references with `rot_tools`.
+[Canopy's player](../../examples/rot-platformer/Assets/player.lua)
+
+For new behavior, an MCP-only client can attach an existing Script asset
+and edit an existing Visual Script graph. Creating a script asset currently
+uses the Assets pane or project file access. Lua source changes use the
+project files. The editor or `rot-editor --build` starts a component-project
+build, and `creation_export_inspect` reads its status. These distinctions
+matter for chat clients that have no shell. [Build guide](play-and-build.md#package-the-game-on-linux-or-windows)
 
 For Mesh Renderer LODs, inspect the component and use
 `scene_components_edit` to replace its ordered `lod_levels` array. Each
@@ -136,6 +155,18 @@ whatever opaque surfaces lie inside the box; rotate the object with
 mesh renderer, sprite renderer or water. `scene_components_inspect`
 returns the fields; `viewport_screenshot` shows the result in the Surface
 HDR display.
+
+## Light a room with a Light Probe
+
+Add a component of type `light_probe` with `scene_components_edit` and set
+its `radius`, `blend_distance` and `intensity`. Then call
+`scene_light_probe_bake` with `expected_session_token` and
+`expected_revision` from `scene_inspect`, plus `object_id` and
+`component_id` to bake one probe; leave both out to bake every enabled
+Light Probe. The editor renders the room from each probe and stores the
+result in the probe's `sh` field in one Undo step; it fails as stale if
+the scene changes during the bake. Unbaked probes have no `sh` and change
+nothing. `viewport_screenshot` shows the room's light on objects inside.
 
 ## Make a ragdoll
 

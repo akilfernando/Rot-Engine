@@ -148,6 +148,7 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         | Component::Water(_)
         | Component::Decal(_)
         | Component::Timeline(_)
+        | Component::LightProbe(_)
         | Component::UiLayout(_)
         | Component::Light { .. }
         | Component::Collider { .. }

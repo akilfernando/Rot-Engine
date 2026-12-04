@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 const LUA_TOPIC: &str = "topic:lua_api";
 const COMPONENT_TOPIC: &str = "topic:components";
 const VISUAL_SCRIPT_TOPIC: &str = "topic:visual_script";
+const EDITOR_CONTEXT_TOPIC: &str = "topic:editor_context";
 
 pub(super) fn explicit_scene_guards(name: &str) -> bool {
     matches!(
@@ -20,6 +21,7 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
     ) || super::music_tools::mutates(name)
         || name == super::timeline_tools::SHOT_INSPECT
         || name == super::reflection_tools::BAKE
+        || name == super::reflection_tools::LIGHT_BAKE
 }
 
 pub(super) fn advertised(name: &str) -> bool {
@@ -98,6 +100,7 @@ pub(super) fn handle(
             .map(|name| json!({"name":name, "description":tool_description(name)}))
             .collect();
         return json!({"ok":true,"result":{"tools":entries,"topics":[
+            {"name":EDITOR_CONTEXT_TOPIC,"description":"Where to inspect selection, authored and live state, diagnostics and saved results during shared editing."},
             {"name":LUA_TOPIC,"description":"Lua callbacks, host API and handles."},
             {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges."},
             {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript event and action format: behavior without writing Lua."}
@@ -106,7 +109,10 @@ pub(super) fn handle(
     let Some(name) = args["name"].as_str() else {
         return invalid();
     };
-    if matches!(name, LUA_TOPIC | COMPONENT_TOPIC | VISUAL_SCRIPT_TOPIC) {
+    if matches!(
+        name,
+        LUA_TOPIC | COMPONENT_TOPIC | VISUAL_SCRIPT_TOPIC | EDITOR_CONTEXT_TOPIC
+    ) {
         if args["action"] != "describe" || !exact_keys(map, &["action", "name"], &[]) {
             return invalid();
         }
@@ -117,6 +123,9 @@ pub(super) fn handle(
             // Generated from the compiler's table; a rot-assets test keeps it current.
             json!({"name":name,"format":"markdown",
                 "content":include_str!("../../../docs/VISUAL-SCRIPT.md")})
+        } else if name == EDITOR_CONTEXT_TOPIC {
+            json!({"name":name,"format":"markdown",
+                "content":include_str!("../../../docs/guide/agent-context.md")})
         } else {
             json!({"name":name,"components":rot_scene::component_catalog::catalog(),
             "object_fields":{
@@ -274,11 +283,22 @@ mod tests {
         };
         let listing = catalog(json!({"action":"list"}));
         let topics = listing["result"]["topics"].as_array().unwrap();
-        for name in [LUA_TOPIC, COMPONENT_TOPIC, VISUAL_SCRIPT_TOPIC] {
+        for name in [
+            LUA_TOPIC,
+            COMPONENT_TOPIC,
+            VISUAL_SCRIPT_TOPIC,
+            EDITOR_CONTEXT_TOPIC,
+        ] {
             assert!(topics.iter().any(|topic| topic["name"] == name));
             let refused = catalog(json!({"action":"call","name":name,"arguments":{}}));
             assert_eq!(refused["error"]["code"], "invalid_arguments");
         }
+        let context = catalog(json!({"action":"describe","name":EDITOR_CONTEXT_TOPIC}));
+        assert_eq!(context["result"]["format"], "markdown");
+        assert!(context["result"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("scene_inspect"));
         let components = catalog(json!({"action":"describe","name":COMPONENT_TOPIC}));
         let layer = &components["result"]["object_fields"]["layer"];
         assert_eq!(layer["default"], "Default");

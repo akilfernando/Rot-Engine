@@ -56,7 +56,9 @@ edit shared properties on a selection of **Point Lights**.
    **Min Exposure (EV)** and **Max Exposure (EV)** limit how far it goes;
    **Exposure (EV)** is added on top. Both are off by default, apply to
    Surface HDR only, and are named `depth_of_field` and `auto_exposure`
-   inside `post_process` for AI apps. Open the
+   inside `post_process` for AI apps. The Scene view stays sharp and
+   unadapted so you can edit; see both in the Game view, Camera Preview,
+   Play and a built game. Open the
    [lens sample](../../examples/content/lens/lens.scene.json) to try them.
 6. Use the scrollbar or press Tab through the later controls. **Done** stays
    below the form. Select **Done**, then choose **File → Save** to keep the
@@ -111,6 +113,35 @@ assigns it in one Undo step. Keep that file in the project and save the
 scene. Build includes the assigned panorama for the standalone game. Use
 `rot_tools` to describe the guarded MCP operation
 `scene_reflection_probe_bake`.
+
+## Light a room with a Light Probe
+
+Objects take their soft ambient light from the sky, even indoors. A Light
+Probe replaces the sky’s diffuse light inside its radius with the light of
+the room around it.
+
+1. Put an empty object in the middle of the room and choose **Add
+   Component → Light Probe**. Its position is where the room is sampled.
+2. Set **Radius** and **Blend Distance** as for a Reflection Probe. Objects
+   inside the inner sphere take all their ambient light from the probe;
+   across the blend distance it fades back to the sky.
+3. In Edit mode, choose **Bake from Scene**, or **Tools → Bake All Light
+   Probes** to bake every enabled Light Probe in one Undo step. **Intensity**
+   scales the baked light.
+
+**Lighting** shows *Not baked* until the first bake; an unbaked probe
+changes nothing. The bake stores nine colours in the scene, so a built game
+shows the same light on every machine and never bakes. It captures the room
+with its direct lights and the sky but without other Light Probes, so the
+light has bounced once at most. Bake again after you move the probe or
+change the room’s lights.
+
+Every PBR object uses the probe, moving or not: the two strongest probes
+at the centre of its bounds light it. Only diffuse light changes; specular
+reflections come from the sky or a Reflection Probe. In [Beacon
+Workshop](../../examples/content/beacon-workshop/README.md) the cart loses
+the blue sky fill and picks up the kiln’s amber glow as it rolls through
+the doorway. AI apps bake with `scene_light_probe_bake`.
 
 ## Make a moving stripe with a material graph
 

@@ -1807,6 +1807,7 @@ impl Engine {
                     | Component::ParticleSystem(_)
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
+                    | Component::LightProbe(_)
                     | Component::Water(_)
                     | Component::Decal(_) => {}
                 }

@@ -13,9 +13,9 @@ fn valid_hash(hash: &str) -> bool {
 fn validate_glb_path(source: &str) -> Result<(), AssetError> {
     validate_project_relative(source)?;
     let ext = Path::new(source).extension().and_then(|ext| ext.to_str());
-    if !matches!(ext, Some("glb" | "gltf")) {
+    if !matches!(ext, Some("glb" | "gltf" | "fbx")) {
         return Err(error(
-            "static model import requires a project-relative .glb or .gltf file",
+            "static model import requires a project-relative .glb, .gltf or .fbx file",
         ));
     }
     Ok(())
@@ -65,7 +65,19 @@ fn read_uri(
 pub(super) fn read_candidate(root: &Path, source: &str) -> Result<Vec<u8>, AssetError> {
     validate_glb_path(source)?;
     let path = confined_path(root, source, false)?;
-    if source.ends_with(".gltf") {
+    if fbx::is_fbx(source) {
+        let bytes = read_bounded(&path, MAX_GLB_SOURCE_BYTES)?;
+        fbx::convert(&bytes, &|name| {
+            read_uri(
+                root,
+                source,
+                name,
+                Some(&["png", "jpg", "jpeg"]),
+                MAX_TEXTURE_SOURCE_BYTES,
+            )
+        })
+        .map_err(|e| error(format!("{source}: {e}")))
+    } else if source.ends_with(".gltf") {
         let json = read_bounded(&path, glb::MAX_JSON_BYTES)?;
         glb::pack_gltf(
             &json,

@@ -470,8 +470,8 @@ impl ComponentWorkspace {
                 result["active_object_id"] = json!(active);
                 result["selected_count"] = json!(self.selection.len());
                 result["selected_object_ids"] = json!(selected_ids);
-                result["assembly_guidance"] = json!("When building repeated structures, use viewport_frame and viewport_screenshot to check one complete assembly from the front, side, and top before making linked copies with scene_prefab.");
-                result["primitive_guidance"] = json!("triangular_prism is 1 unit per axis (local bounds -0.5 to 0.5), with a bounding-box center pivot, +Y up, and its ridge along local Z. cylinder is 2 units tall along +Y with diameter 1 and a centered pivot. plane is 10×10 in local XZ at y=0, with a centered pivot and a +Y front face. With parent_id, the transform is parent-local. For a cylinder on its parent’s local floor, use translation [0,1,0], zero rotation and unit scale. Inspect one exact object with scene_components_inspect; use viewport_frame and viewport_screenshot to check it before duplicating.");
+                result["assembly_guidance"] = json!("For repeated structures, viewport_frame and viewport_screenshot can help check a silhouette or a join from a useful angle. scene_prefab makes linked copies when they should inherit later edits.");
+                result["primitive_guidance"] = json!("triangular_prism is 1 unit per axis (local bounds -0.5 to 0.5), with a bounding-box center pivot, +Y up, and its ridge along local Z. cylinder is 2 units tall along +Y with diameter 1 and a centered pivot. plane is 10×10 in local XZ at y=0, with a centered pivot and a +Y front face. With parent_id, the transform is parent-local. A unit-scale upright cylinder at translation [0,1,0] rests on the parent’s local y=0 plane. scene_components_inspect gives the exact authored fields for one object.");
                 result["local_transform_guidance"] = json!("Use rot_tools scene_copy_local_transform with an exact source_object_id, destination object_ids and channels. Values are relative to each object’s own parent.");
                 result["spot_light_guidance"] = json!("Light kind spot uses local -Z, rotated by its owner's authored rotation chain. Range is in world units; inner_degrees and outer_degrees are half-angles, 0 <= inner < outer <= 90.");
                 result["camera_guidance"] = json!("A v23 Transform camera uses its owner's world position and authored rotation; local -Z is forward and +Y is up. Parent scale affects position. Orthographic vertical_size is the full world-space frame height.");
@@ -2648,6 +2648,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Camera { .. } => "camera",
         Component::Light { .. } => "light",
         Component::ReflectionProbe(_) => "reflection_probe",
+        Component::LightProbe(_) => "light_probe",
         Component::Animator { .. } => "animator",
         Component::Skin { .. } => "skin",
         Component::AudioSource(_) => "audio_source",

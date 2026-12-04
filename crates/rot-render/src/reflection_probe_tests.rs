@@ -166,7 +166,7 @@ pub(super) fn local_pipeline_variants(harness: &Harness) -> usize {
         .callback_resources
         .get::<Resources>()
         .unwrap()
-        .reflection_pipelines
+        .local_pipelines
         .values()
         .map(|bank| bank.built_variant_count() + bank.painted_variant_count())
         .sum()
@@ -385,7 +385,7 @@ fn reflection_shader_specialization_gpu_probe() {
             .surface_banks;
         [false, true].map(|local| {
             banks
-                .get_for((1, local), &source)
+                .get_for((1, crate::LocalVariant::new(local, false)), &source)
                 .map_or(0, |bank| bank.built_variant_count())
         })
     };

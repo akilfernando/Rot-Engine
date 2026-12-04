@@ -522,7 +522,7 @@ fn per_layer_tiling(device: &wgpu::Device, queue: &wgpu::Queue, r: &mut Resource
     r.surface_banks.ensure(
         device,
         &layout,
-        (1, false),
+        (1, crate::LocalVariant::default()),
         source,
         Vec::new(),
         &eframe::egui::Context::default(),

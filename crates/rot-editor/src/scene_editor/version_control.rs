@@ -195,26 +195,36 @@ pub(crate) enum Failure {
     Failed(String),
 }
 
-/// The first repository-level config key (from `git config --name-only
-/// --list -z`) that could make `git status` start a program. Filters in
-/// the user's global or system configuration are the user's own.
-pub(crate) fn executing_key(names: &[u8]) -> Option<String> {
-    names
-        .split(|byte| *byte == 0)
-        .map(|name| String::from_utf8_lossy(name).trim().to_owned())
-        .find(|name| {
-            let lower = name.to_ascii_lowercase();
-            let section = lower.split('.').next().unwrap_or_default();
-            let variable = lower.rsplit('.').next().unwrap_or_default();
-            match section {
-                // An include can pull in any of the keys below.
-                "include" | "includeif" => true,
-                "filter" => matches!(variable, "clean" | "process"),
-                // `virtualfilesystem` is a hook in the VFS for Git fork.
-                "core" => matches!(variable, "fsmonitor" | "virtualfilesystem"),
-                _ => false,
-            }
-        })
+/// The first repository-level config key (from `git config --list -z`,
+/// each entry a name, a newline and the value) that could make `git
+/// status` start a program. Filters in the user's global or system
+/// configuration are the user's own.
+pub(crate) fn executing_key(entries: &[u8]) -> Option<String> {
+    entries.split(|byte| *byte == 0).find_map(|entry| {
+        let (name, value) = match entry.iter().position(|byte| *byte == b'\n') {
+            Some(end) => (&entry[..end], Some(&entry[end + 1..])),
+            None => (entry, None),
+        };
+        let name = String::from_utf8_lossy(name).trim().to_owned();
+        let lower = name.to_ascii_lowercase();
+        let section = lower.split('.').next().unwrap_or_default();
+        let variable = lower.rsplit('.').next().unwrap_or_default();
+        let executes = match section {
+            // An include can pull in any of the keys below.
+            "include" | "includeif" => true,
+            "filter" => matches!(variable, "clean" | "process"),
+            // `true` is Git's built-in monitor and `false` none: neither runs
+            // a program of the repository's choosing, and the read turns the
+            // monitor off anyway. Any other value is a path.
+            "core" if variable == "fsmonitor" => !value.is_some_and(|value| {
+                value.eq_ignore_ascii_case(b"true") || value.eq_ignore_ascii_case(b"false")
+            }),
+            // `virtualfilesystem` is a hook in the VFS for Git fork.
+            "core" => variable == "virtualfilesystem",
+            _ => false,
+        };
+        executes.then_some(name)
+    })
 }
 
 /// How the editor starts `git`. Tests point it at an isolated configuration.
@@ -255,19 +265,20 @@ impl Git {
         let worktree_file = project.join(lines.next().unwrap_or("config.worktree"));
         // Repository-level config only: `--local` and `--file` do not follow
         // includes, so an include shows up as a key instead of being read.
-        let local = self.output(
-            project,
-            &["config", "--local", "--name-only", "--list", "-z"],
-            cancelled,
-        )?;
-        let worktree_config = local
-            .split(|byte| *byte == 0)
-            .any(|name| name.eq_ignore_ascii_case(b"extensions.worktreeconfig"));
+        // Values are read too, to tell Git's built-in monitor from a program.
+        let local = self.output(project, &["config", "--local", "--list", "-z"], cancelled)?;
+        let worktree_config = local.split(|byte| *byte == 0).any(|entry| {
+            let name = entry
+                .split(|byte| *byte == b'\n')
+                .next()
+                .unwrap_or_default();
+            name.eq_ignore_ascii_case(b"extensions.worktreeconfig")
+        });
         // `config --worktree` fails when the file does not exist yet.
         let worktree = match worktree_file.to_str() {
             Some(file) if worktree_config && worktree_file.is_file() => self.output(
                 project,
-                &["config", "--file", file, "--name-only", "--list", "-z"],
+                &["config", "--file", file, "--list", "-z"],
                 cancelled,
             )?,
             _ => Vec::new(),
@@ -970,6 +981,51 @@ pub(crate) mod tests {
             Err(Failure::Refused("core.fsmonitor".into()))
         );
         assert!(!marker.exists(), "the worktree fsmonitor ran");
+    }
+
+    #[test]
+    fn a_boolean_fsmonitor_is_allowed_and_any_other_value_refused() {
+        let entries = |text: &str| executing_key(text.replace('|', "\0").as_bytes());
+        for value in ["true", "false", "TRUE", "False"] {
+            assert_eq!(entries(&format!("core.fsmonitor\n{value}|")), None);
+        }
+        for value in ["/tmp/monitor.sh", "yes", "true ", ""] {
+            assert_eq!(
+                entries(&format!("core.fsmonitor\n{value}|")),
+                Some("core.fsmonitor".into()),
+                "{value:?}"
+            );
+        }
+        // A key with no value at all is not read as a boolean here.
+        assert_eq!(entries("core.fsmonitor|"), Some("core.fsmonitor".into()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_repository_builtin_fsmonitor_still_gets_status() {
+        let root = tempfile::tempdir().unwrap();
+        let Some(git) = isolated_git(root.path()) else {
+            return;
+        };
+        let project = repository(root.path(), &git);
+        let repo = root.path().join("repo");
+        std::fs::write(project.join("Assets/kept.lua"), "return { 4 }\n").unwrap();
+        for value in ["true", "FALSE"] {
+            // Plain `git status` is not run here: `true` would start Git's
+            // own monitor daemon for the temporary repository.
+            assert!(setup(&git, &repo, &["config", "core.fsmonitor", value]));
+            let status = git.status(&project, &AtomicBool::new(false)).unwrap();
+            assert_eq!(status.file("Assets/kept.lua"), Some(FileStatus::Modified));
+        }
+        // A path is still refused, and its program does not run.
+        let (marker, program) = marker_program(root.path(), "fsmonitor");
+        assert!(setup(&git, &repo, &["config", "core.fsmonitor", &program]));
+        assert_plain_status_runs(&git, &repo, &marker);
+        assert_eq!(
+            git.status(&project, &AtomicBool::new(false)),
+            Err(Failure::Refused("core.fsmonitor".into()))
+        );
+        assert!(!marker.exists(), "the repository's fsmonitor ran");
     }
 
     #[test]

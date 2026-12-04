@@ -167,7 +167,10 @@ pub(super) fn asset_mutation(
                     source: source.into(),
                     normal_policy,
                 }
-            } else if source.ends_with(".glb") || source.ends_with(".gltf") {
+            } else if source.ends_with(".glb")
+                || source.ends_with(".gltf")
+                || source.ends_with(".fbx")
+            {
                 AssetMutation::ImportGlb {
                     id,
                     source: source.into(),

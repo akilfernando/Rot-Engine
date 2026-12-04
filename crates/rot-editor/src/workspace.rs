@@ -139,6 +139,7 @@ pub(super) enum Action {
     AiConnection,
     PlayChecks,
     RunAllPlayChecks,
+    BakeLightProbes,
     ScriptDebugger,
     DebugContinue,
     DebugStep,
@@ -179,7 +180,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 125] = [
+    pub const ALL: [Self; 126] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -280,6 +281,7 @@ impl Action {
         Self::AiConnection,
         Self::PlayChecks,
         Self::RunAllPlayChecks,
+        Self::BakeLightProbes,
         Self::ScriptDebugger,
         Self::DebugContinue,
         Self::DebugStep,
@@ -409,6 +411,7 @@ impl Action {
             Self::AiConnection => Text::LabelAiConnection.plain(),
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
             Self::RunAllPlayChecks => Text::LabelRunAllPlayChecks.plain(),
+            Self::BakeLightProbes => Text::LightProbeBakeAll.plain(),
             Self::ScriptDebugger => Text::ScriptDebugger.plain(),
             Self::DebugContinue => Text::DebuggerContinueCommand.plain(),
             Self::DebugStep => Text::DebuggerStepCommand.plain(),
@@ -538,6 +541,7 @@ impl Action {
             Self::AiConnection => "AI connection",
             Self::PlayChecks => "Play checks",
             Self::RunAllPlayChecks => "Run all play checks",
+            Self::BakeLightProbes => "Bake all light probes",
             Self::ScriptDebugger => "Script debugger",
             Self::DebugContinue => "Continue Script",
             Self::DebugStep => "Step Script",
@@ -854,6 +858,7 @@ impl Default for Preferences {
                         Action::AiConnection,
                         Action::PlayChecks,
                         Action::RunAllPlayChecks,
+                        Action::BakeLightProbes,
                         Action::ScriptDebugger,
                         Action::RecoveryCheckpoints,
                         Action::ReloadEditorScripts,

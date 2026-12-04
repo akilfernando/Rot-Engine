@@ -1,5 +1,6 @@
-//! The Reflection Probe bake job belongs to the scene document. GPU work only
-//! reads captured edit-time inputs. Only the owner can admit publication.
+//! The Reflection and Light Probe bake jobs belong to the scene document. GPU
+//! work only reads captured edit-time inputs. Only the owner can admit
+//! publication.
 use super::ComponentWorkspace;
 use crate::{
     bridge::{CommitLease, RequestLease},
@@ -14,16 +15,19 @@ use crate::{
 use eframe::egui;
 use rot_assets::AssetStateIdentity;
 use rot_render::probe_capture::{ProbeBaker, ProbeCaptureInputs};
-use rot_scene::{component_scene::Component, ComponentDrawPlan};
+use rot_scene::{component_scene::Component, ComponentDrawPlan, LightProbeSh};
 use serde_json::{json, Value};
 use std::{
     sync::{
-        atomic::{AtomicBool, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc::{self, Receiver, SyncSender, TryRecvError},
         Arc,
     },
     time::{Duration, Instant},
 };
+
+/// Six faces a probe.
+const FACES: u32 = 6;
 
 type Failure = (String, String);
 type AssetResult = Result<PublishedReflection, (&'static str, String)>;
@@ -53,13 +57,43 @@ fn fail(code: &str, message: impl Into<String>) -> Failure {
     (code.into(), message.into())
 }
 
+#[derive(Clone)]
 struct Target {
     object: String,
     component: String,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Reflection,
+    Light,
+}
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Reflection => "Reflection Probe",
+            Self::Light => "Light Probe",
+        }
+    }
+}
+
+/// What a bake asks for: one Reflection Probe, one Light Probe, or every
+/// enabled Light Probe in the scene.
+enum Request {
+    Reflection(Target),
+    Light(Option<Target>),
+}
+
+enum Output {
+    Panorama(Vec<u8>),
+    Irradiance(Vec<LightProbeSh>),
+}
+
 struct Pin {
-    target: Target,
+    kind: Kind,
+    /// In capture order; a Light Probe bake may hold several.
+    targets: Vec<Target>,
     project: ProjectDirectory,
     epoch: u64,
     revision: u64,
@@ -74,8 +108,8 @@ struct Remote<T> {
 
 struct Capture {
     cancel: Arc<AtomicBool>,
-    faces: Arc<AtomicU8>,
-    receiver: Receiver<Result<Vec<u8>, String>>,
+    faces: Arc<AtomicU32>,
+    receiver: Receiver<Result<Output, String>>,
     deadline: Instant,
     refusal: Option<Failure>,
     remote: Option<Remote<RequestLease>>,
@@ -110,7 +144,10 @@ impl ProbeBake {
             Phase::Capturing(capture) if capture.cancel.load(Ordering::Acquire) => {
                 Progress::Cancelling
             }
-            Phase::Capturing(capture) => Progress::Capturing(capture.faces.load(Ordering::Relaxed)),
+            Phase::Capturing(capture) => Progress::Capturing {
+                faces: capture.faces.load(Ordering::Relaxed),
+                total: FACES * self.pin.targets.len() as u32,
+            },
             Phase::Publishing { .. } => Progress::Publishing,
         }
     }
@@ -139,10 +176,16 @@ impl ComponentWorkspace {
                 && self.screen_color_renderer.is_some()
                 && self.assets.is_some()
                 && self.asset_watcher.is_some(),
-            active: self
-                .probe_bake
-                .as_ref()
-                .map(|job| (job.pin.target.component.clone(), job.progress())),
+            active: self.probe_bake.as_ref().map(|job| {
+                (
+                    job.pin
+                        .targets
+                        .iter()
+                        .map(|target| target.component.clone())
+                        .collect(),
+                    job.progress(),
+                )
+            }),
         }
     }
 
@@ -152,6 +195,14 @@ impl ComponentWorkspace {
         component: String,
         edit: Edit,
     ) {
+        self.edit_probe(ctx, component, edit, Kind::Reflection);
+    }
+
+    pub(super) fn edit_light_probe(&mut self, ctx: &egui::Context, component: String, edit: Edit) {
+        self.edit_probe(ctx, component, edit, Kind::Light);
+    }
+
+    fn edit_probe(&mut self, ctx: &egui::Context, component: String, edit: Edit, kind: Kind) {
         match edit {
             Edit::Bake => {
                 let Some(owner) = self
@@ -164,20 +215,38 @@ impl ComponentWorkspace {
                     object: owner.id.clone(),
                     component,
                 };
-                if let Err((_, message)) = self.start_probe_bake(ctx, target, None) {
+                let request = match kind {
+                    Kind::Reflection => Request::Reflection(target),
+                    Kind::Light => Request::Light(Some(target)),
+                };
+                if let Err((_, message)) = self.start_probe_bake(ctx, request, None) {
                     self.error = Some(message);
                 }
             }
-            Edit::Cancel => {
-                if let Some(ProbeBake {
-                    phase: Phase::Capturing(capture),
-                    ..
-                }) = &mut self.probe_bake
-                {
-                    capture.refusal = Some(fail("cancelled", "Reflection bake cancelled."));
-                    capture.cancel.store(true, Ordering::Release);
-                }
-            }
+            Edit::Cancel => self.cancel_probe_bake(),
+        }
+        ctx.request_repaint();
+    }
+
+    fn cancel_probe_bake(&mut self) {
+        if let Some(ProbeBake {
+            pin,
+            phase: Phase::Capturing(capture),
+        }) = &mut self.probe_bake
+        {
+            let message = match pin.kind {
+                Kind::Reflection => "Reflection bake cancelled.",
+                Kind::Light => "Light Probe bake cancelled.",
+            };
+            capture.refusal = Some(fail("cancelled", message));
+            capture.cancel.store(true, Ordering::Release);
+        }
+    }
+
+    /// Bake All Light Probes, or cancel the running bake of them.
+    pub(super) fn bake_all_light_probes(&mut self, ctx: &egui::Context) {
+        if let Err((_, message)) = self.start_probe_bake(ctx, Request::Light(None), None) {
+            self.error = Some(message);
         }
         ctx.request_repaint();
     }
@@ -201,7 +270,44 @@ impl ComponentWorkspace {
             token: token.into(),
             lease,
         };
-        self.start_probe_bake(ctx, target, Some(remote)).ok();
+        self.start_probe_bake(ctx, Request::Reflection(target), Some(remote))
+            .ok();
+    }
+
+    /// `scene_light_probe_bake`: one Light Probe, or every enabled one when
+    /// the owner and component are both left out.
+    pub(in crate::scene_editor) fn dispatch_light_probe_bake(
+        &mut self,
+        ctx: &egui::Context,
+        token: &str,
+        args: &Value,
+        lease: RequestLease,
+    ) {
+        let target = match self.light_probe_bake_arguments(token, args) {
+            Ok(target) => target,
+            Err(failure) => {
+                lease.respond(self.ai_response(token, Err(failure)));
+                return;
+            }
+        };
+        let remote = Remote {
+            app: lease.client_display_name(),
+            token: token.into(),
+            lease,
+        };
+        self.start_probe_bake(ctx, Request::Light(target), Some(remote))
+            .ok();
+    }
+
+    fn scene_guards(&self, token: &str, args: &Value) -> Result<(), Failure> {
+        if args["expected_session_token"].as_str() != Some(token) {
+            return Err(fail("stale_session", "Inspect the open scene again."));
+        }
+        let revision = asset_commands::decimal(&args["expected_revision"], "expected_revision")?;
+        if self.session.revision() != revision {
+            return Err(fail("stale_revision", "Inspect the current scene again."));
+        }
+        Ok(())
     }
 
     fn probe_bake_arguments(&self, token: &str, args: &Value) -> Result<Target, Failure> {
@@ -220,13 +326,7 @@ impl ComponentWorkspace {
                 crate::scene_editor::material_commands::exact_keys(fields, &REQUIRED, &[])
             })
             .ok_or_else(invalid)?;
-        if args["expected_session_token"].as_str() != Some(token) {
-            return Err(fail("stale_session", "Inspect the open scene again."));
-        }
-        let revision = asset_commands::decimal(&args["expected_revision"], "expected_revision")?;
-        if self.session.revision() != revision {
-            return Err(fail("stale_revision", "Inspect the current scene again."));
-        }
+        self.scene_guards(token, args)?;
         let revision =
             asset_commands::decimal(&args["expected_asset_revision"], "expected_asset_revision")?;
         if self
@@ -239,36 +339,56 @@ impl ComponentWorkspace {
                 "Inspect the project assets again.",
             ));
         }
-        let id = |key: &str| {
-            args[key]
-                .as_str()
-                .filter(|id| rot_scene::validate_id(id).is_ok())
-                .map(str::to_owned)
-                .ok_or_else(invalid)
-        };
-        Ok(Target {
-            object: id("object_id")?,
-            component: id("component_id")?,
-        })
+        target_argument(args)?.ok_or_else(invalid)
+    }
+
+    fn light_probe_bake_arguments(
+        &self,
+        token: &str,
+        args: &Value,
+    ) -> Result<Option<Target>, Failure> {
+        args.as_object()
+            .filter(|fields| {
+                crate::scene_editor::material_commands::exact_keys(
+                    fields,
+                    &["expected_session_token", "expected_revision"],
+                    &["object_id", "component_id"],
+                )
+            })
+            .ok_or_else(|| {
+                fail(
+                    "invalid_arguments",
+                    "Pass the current scene guards, and an owner with its Light Probe or neither.",
+                )
+            })?;
+        self.scene_guards(token, args)?;
+        target_argument(args)
     }
 
     fn start_probe_bake(
         &mut self,
         ctx: &egui::Context,
-        target: Target,
+        request: Request,
         remote: Option<Remote<RequestLease>>,
     ) -> Result<(), Failure> {
+        let kind = match &request {
+            Request::Reflection(_) => Kind::Reflection,
+            Request::Light(_) => Kind::Light,
+        };
         let request = (|| {
             if self.probe_bake.is_some() {
                 return Err(fail(
                     "bake_busy",
-                    "Another reflection bake is still running.",
+                    match kind {
+                        Kind::Reflection => "Another reflection bake is still running.",
+                        Kind::Light => "Another probe bake is still running.",
+                    },
                 ));
             }
             if self.prefab_stage.is_some() || self.runtime.in_play_mode() {
                 return Err(fail(
                     "edit_required",
-                    "Bake a Reflection Probe in the scene while in Edit mode.",
+                    format!("Bake a {} in the scene while in Edit mode.", kind.name()),
                 ));
             }
             if self.authored_edit_pending() || self.ai_transition_pending() {
@@ -288,64 +408,32 @@ impl ComponentWorkspace {
                 .filter(|_| self.asset_watcher.is_some())
                 .ok_or_else(|| fail("assets_unavailable", "Wait for project assets to load."))?
                 .state_identity();
-            let renderer = self.screen_color_renderer.as_ref().ok_or_else(|| {
-                fail(
+            if self.screen_color_renderer.is_none() {
+                return Err(fail(
                     "renderer_unavailable",
                     "The Vulkan renderer is unavailable.",
-                )
-            })?;
-            let scene = self.session.scene();
-            let (row, owner) = scene
-                .objects
-                .iter()
-                .enumerate()
-                .find(|(_, object)| object.id == target.object)
-                .ok_or_else(|| {
-                    fail(
-                        "object_not_found",
-                        "Choose the object that owns this Reflection Probe.",
-                    )
-                })?;
-            let Some(component) = owner
-                .components
-                .iter()
-                .find(|component| component.id == target.component)
-            else {
-                return Err(fail(
-                    "component_not_found",
-                    "Choose the exact Reflection Probe component.",
-                ));
-            };
-            if !matches!(component.kind, Component::ReflectionProbe(_)) {
-                return Err(fail(
-                    "component_not_found",
-                    "Choose the exact Reflection Probe component.",
                 ));
             }
-            let mut ancestor = Some(row);
-            if !component.enabled
-                || std::iter::from_fn(|| {
-                    let index = ancestor?;
-                    ancestor = self.parents[index];
-                    Some(index)
-                })
-                .any(|index| !scene.objects[index].enabled)
-            {
-                return Err(fail(
-                    "probe_disabled",
-                    "Enable the Reflection Probe and its object before baking.",
-                ));
+            let (targets, positions): (Vec<_>, Vec<_>) = match request {
+                Request::Reflection(target) => vec![self.probe_target(kind, target)?],
+                Request::Light(Some(target)) => vec![self.probe_target(kind, target)?],
+                Request::Light(None) => {
+                    let all = self.enabled_light_probes();
+                    if all.is_empty() {
+                        return Err(fail(
+                            "probe_unavailable",
+                            Text::LightProbeBakeAllNone.plain(),
+                        ));
+                    }
+                    all
+                }
             }
-            let position = self
-                .preview_world
-                .get(row)
-                .map(|world| world.w_axis.truncate().to_array())
-                .ok_or_else(|| {
-                    fail(
-                        "probe_unavailable",
-                        "The Reflection Probe position is unavailable.",
-                    )
-                })?;
+            .into_iter()
+            .unzip();
+            let renderer = self
+                .screen_color_renderer
+                .as_ref()
+                .expect("renderer checked above");
             let revision = self.session.revision();
             // Forking the session retains the Arc-backed authored scene. No
             // projection, draw building or deep resource copy runs on the UI thread.
@@ -353,7 +441,7 @@ impl ComponentWorkspace {
             let meshes = self.meshes.clone();
             let textures = self.textures.clone();
             let cancel = Arc::new(AtomicBool::new(false));
-            let faces = Arc::new(AtomicU8::new(0));
+            let faces = Arc::new(AtomicU32::new(0));
             let worker_cancel = Arc::clone(&cancel);
             let worker_faces = Arc::clone(&faces);
             let wake = ctx.clone();
@@ -366,26 +454,43 @@ impl ComponentWorkspace {
             }
             let job = Box::new(move |baker: &mut ProbeBaker| {
                 if worker_cancel.load(Ordering::Acquire) {
-                    let _ = reply.send(Err("Reflection probe bake cancelled".into()));
+                    let _ = reply.send(Err(format!("{} bake cancelled", kind.name())));
                     wake.request_repaint();
                     return;
                 }
                 let outcome = ComponentDrawPlan::build_initial_frame(authored.scene(), revision)
                     .map_err(|error| error.to_string())
                     .and_then(|frame| {
-                        baker.bake(
-                            ProbeCaptureInputs {
-                                frame: &frame,
-                                meshes: &meshes,
-                                textures: &textures,
-                                position,
-                            },
-                            &worker_cancel,
-                            |complete| {
-                                worker_faces.store(complete, Ordering::Relaxed);
+                        let inputs = |position| ProbeCaptureInputs {
+                            frame: &frame,
+                            meshes: &meshes,
+                            textures: &textures,
+                            position,
+                        };
+                        let progress = |done: u32| {
+                            let (faces, wake) = (&worker_faces, &wake);
+                            move |complete: u8| {
+                                faces.store(done + u32::from(complete), Ordering::Relaxed);
                                 wake.request_repaint();
-                            },
-                        )
+                            }
+                        };
+                        match kind {
+                            Kind::Reflection => baker
+                                .bake(inputs(positions[0]), &worker_cancel, progress(0))
+                                .map(Output::Panorama),
+                            Kind::Light => positions
+                                .iter()
+                                .enumerate()
+                                .map(|(index, &position)| {
+                                    baker.bake_irradiance(
+                                        inputs(position),
+                                        &worker_cancel,
+                                        progress(FACES * index as u32),
+                                    )
+                                })
+                                .collect::<Result<_, _>>()
+                                .map(Output::Irradiance),
+                        }
                     });
                 let _ = reply.send(outcome);
                 wake.request_repaint();
@@ -398,11 +503,12 @@ impl ComponentWorkspace {
                 self.probe_worker = None;
                 return Err(fail(
                     "bake_unavailable",
-                    "The reflection capture worker stopped. Bake again.",
+                    "The probe capture worker stopped. Bake again.",
                 ));
             }
             let pin = Pin {
-                target,
+                kind,
+                targets,
                 project,
                 epoch: self.document_epoch,
                 revision,
@@ -412,10 +518,11 @@ impl ComponentWorkspace {
         })();
         match request {
             Ok((pin, cancel, faces, receiver)) => {
-                let deadline = remote.as_ref().map_or_else(
-                    || Instant::now() + Duration::from_secs(30),
-                    |remote| remote.lease.deadline(),
-                );
+                // Thirty seconds a probe by hand; an AI request keeps its lease.
+                let local = Duration::from_secs(30) * pin.targets.len() as u32;
+                let deadline = remote
+                    .as_ref()
+                    .map_or_else(|| Instant::now() + local, |remote| remote.lease.deadline());
                 self.probe_bake = Some(ProbeBake {
                     pin,
                     phase: Phase::Capturing(Capture {
@@ -458,7 +565,13 @@ impl ComponentWorkspace {
                             .as_ref()
                             .is_some_and(|remote| remote.lease.is_expired())
                     {
-                        Some(fail("cancelled", "The reflection bake deadline expired."))
+                        Some(fail(
+                            "cancelled",
+                            match pin.kind {
+                                Kind::Reflection => "The reflection bake deadline expired.",
+                                Kind::Light => "The Light Probe bake deadline expired.",
+                            },
+                        ))
                     } else if capture.remote.is_some() && paused {
                         Some(fail("ai_paused", "The creator paused AI edits."))
                     } else {
@@ -477,10 +590,9 @@ impl ComponentWorkspace {
                         });
                         return;
                     }
-                    Err(TryRecvError::Disconnected) => Err(fail(
-                        "capture_failed",
-                        "The reflection capture worker stopped.",
-                    )),
+                    Err(TryRecvError::Disconnected) => {
+                        Err(fail("capture_failed", "The probe capture worker stopped."))
+                    }
                 };
                 let result = capture
                     .refusal
@@ -492,8 +604,8 @@ impl ComponentWorkspace {
                             .map_err(|message| fail("stale_session", message))?;
                         Ok(bytes)
                     });
-                let bytes = match result {
-                    Ok(bytes) => bytes,
+                let output = match result {
+                    Ok(output) => output,
                     Err(failure) => {
                         if let Some(remote) = capture.remote.take() {
                             remote
@@ -517,6 +629,30 @@ impl ComponentWorkspace {
                     }
                     None => None,
                 };
+                let bytes = match output {
+                    Output::Panorama(bytes) => bytes,
+                    Output::Irradiance(baked) => {
+                        let result = self.assign_baked_light(&pin, baked).map(|revision| {
+                            if let Some(remote) = &remote {
+                                self.note_ai_edit(
+                                    pin.revision,
+                                    light_label(&pin),
+                                    remote.app.clone(),
+                                );
+                            }
+                            json!({
+                                "probes": pin.targets.iter().map(|target| json!({
+                                    "object_id": target.object,
+                                    "component_id": target.component,
+                                })).collect::<Vec<_>>(),
+                                "changed": revision != pin.revision,
+                            })
+                        });
+                        self.complete_probe_bake(&pin, remote, result);
+                        ctx.request_repaint();
+                        return;
+                    }
+                };
                 let outcome = self
                     .asset_watcher
                     .as_ref()
@@ -530,7 +666,7 @@ impl ComponentWorkspace {
                         })
                     }
                     Err(message) => {
-                        self.complete_probe_bake(remote, Err(fail("asset_error", message)))
+                        self.complete_probe_bake(&pin, remote, Err(fail("asset_error", message)))
                     }
                 }
                 ctx.request_repaint();
@@ -561,8 +697,8 @@ impl ComponentWorkspace {
                         );
                     }
                     Ok(json!({
-                        "object_id": pin.target.object,
-                        "component_id": pin.target.component,
+                        "object_id": pin.targets[0].object,
+                        "component_id": pin.targets[0].component,
                         "asset_id": published.id,
                         "source": published.source,
                         "digest": published.digest,
@@ -570,7 +706,7 @@ impl ComponentWorkspace {
                         "changed": revision != pin.revision,
                     }))
                 });
-                self.complete_probe_bake(remote, result);
+                self.complete_probe_bake(&pin, remote, result);
                 ctx.request_repaint();
             }
         }
@@ -644,7 +780,7 @@ impl ComponentWorkspace {
             .scene()
             .objects
             .iter()
-            .find(|object| object.id == pin.target.object)
+            .find(|object| object.id == pin.targets[0].object)
             .ok_or_else(|| {
                 fail(
                     "object_not_found",
@@ -655,7 +791,7 @@ impl ComponentWorkspace {
         let kind = object
             .components
             .iter_mut()
-            .find(|component| component.id == pin.target.component)
+            .find(|component| component.id == pin.targets[0].component)
             .map(|component| &mut component.kind);
         let Some(Component::ReflectionProbe(probe)) = kind else {
             return Err(fail(
@@ -678,6 +814,7 @@ impl ComponentWorkspace {
 
     fn complete_probe_bake(
         &mut self,
+        pin: &Pin,
         remote: Option<Remote<CommitLease>>,
         result: Result<Value, Failure>,
     ) {
@@ -689,14 +826,197 @@ impl ComponentWorkspace {
         match result {
             Ok(_) => {
                 self.error = None;
-                self.console.push(
-                    crate::console::Level::Info,
-                    Text::ReflectionProbe.plain(),
-                    Text::ReflectionProbeBaked.plain(),
-                );
+                let (source, message) = match pin.kind {
+                    Kind::Reflection => (
+                        Text::ReflectionProbe.plain(),
+                        Text::ReflectionProbeBaked.plain().to_owned(),
+                    ),
+                    Kind::Light => (
+                        Text::LightProbe.plain(),
+                        Text::LightProbeBakeDone
+                            .plain()
+                            .replace("{count}", &pin.targets.len().to_string()),
+                    ),
+                };
+                self.console
+                    .push(crate::console::Level::Info, source, message);
             }
             Err((_, message)) => self.error = Some(message),
         }
+    }
+
+    /// One named probe of `kind`, enabled with every ancestor, and where it is.
+    fn probe_target(&self, kind: Kind, target: Target) -> Result<(Target, [f64; 3]), Failure> {
+        let name = kind.name();
+        let scene = self.session.scene();
+        let (row, owner) = scene
+            .objects
+            .iter()
+            .enumerate()
+            .find(|(_, object)| object.id == target.object)
+            .ok_or_else(|| {
+                fail(
+                    "object_not_found",
+                    format!("Choose the object that owns this {name}."),
+                )
+            })?;
+        let component = owner
+            .components
+            .iter()
+            .find(|component| component.id == target.component)
+            .filter(|component| match kind {
+                Kind::Reflection => matches!(component.kind, Component::ReflectionProbe(_)),
+                Kind::Light => matches!(component.kind, Component::LightProbe(_)),
+            })
+            .ok_or_else(|| {
+                fail(
+                    "component_not_found",
+                    format!("Choose the exact {name} component."),
+                )
+            })?;
+        if !component.enabled || !self.effectively_enabled(row) {
+            return Err(fail(
+                "probe_disabled",
+                format!("Enable the {name} and its object before baking."),
+            ));
+        }
+        let position = self
+            .preview_world
+            .get(row)
+            .map(|world| world.w_axis.truncate().to_array())
+            .ok_or_else(|| {
+                fail(
+                    "probe_unavailable",
+                    format!("The {name} position is unavailable."),
+                )
+            })?;
+        Ok((target, position))
+    }
+
+    fn effectively_enabled(&self, row: usize) -> bool {
+        let objects = &self.session.scene().objects;
+        let mut ancestor = Some(row);
+        !std::iter::from_fn(|| {
+            let index = ancestor?;
+            ancestor = self.parents[index];
+            Some(index)
+        })
+        .any(|index| !objects[index].enabled)
+    }
+
+    /// Every enabled Light Probe on an enabled object, in scene order.
+    fn enabled_light_probes(&self) -> Vec<(Target, [f64; 3])> {
+        let objects = &self.session.scene().objects;
+        objects
+            .iter()
+            .enumerate()
+            .filter(|&(row, _)| self.effectively_enabled(row))
+            .flat_map(|(row, object)| {
+                let position = self
+                    .preview_world
+                    .get(row)
+                    .map(|world| world.w_axis.truncate().to_array());
+                object.components.iter().filter_map(move |component| {
+                    (component.enabled && matches!(component.kind, Component::LightProbe(_)))
+                        .then_some(())?;
+                    Some((
+                        Target {
+                            object: object.id.clone(),
+                            component: component.id.clone(),
+                        },
+                        position?,
+                    ))
+                })
+            })
+            .collect()
+    }
+
+    /// Store every baked probe's coefficients in one revision and Undo step.
+    fn assign_baked_light(&mut self, pin: &Pin, baked: Vec<LightProbeSh>) -> Result<u64, Failure> {
+        if self.document_epoch != pin.epoch || self.prefab_stage.is_some() {
+            return Err(fail("stale_session", "The open scene changed. Bake again."));
+        }
+        if self.session.revision() != pin.revision || baked.len() != pin.targets.len() {
+            return Err(fail(
+                "stale_revision",
+                "The scene changed during the bake. Bake again.",
+            ));
+        }
+        let mut objects: Vec<rot_scene::component_scene::ObjectNode> = Vec::new();
+        for (target, sh) in pin.targets.iter().zip(baked) {
+            let index = match objects.iter().position(|object| object.id == target.object) {
+                Some(index) => index,
+                None => {
+                    let object = self
+                        .session
+                        .scene()
+                        .objects
+                        .iter()
+                        .find(|object| object.id == target.object)
+                        .ok_or_else(|| {
+                            fail("object_not_found", "The Light Probe owner is unavailable.")
+                        })?;
+                    objects.push(object.clone());
+                    objects.len() - 1
+                }
+            };
+            let Some(Component::LightProbe(probe)) = objects[index]
+                .components
+                .iter_mut()
+                .find(|component| component.id == target.component)
+                .map(|component| &mut component.kind)
+            else {
+                return Err(fail(
+                    "component_not_found",
+                    "The Light Probe is unavailable.",
+                ));
+            };
+            probe.sh = Some(sh);
+        }
+        let scene = self.session.scene();
+        objects.retain(|object| !scene.objects.iter().any(|old| old == object));
+        if objects.is_empty() {
+            return Ok(pin.revision);
+        }
+        let next = self
+            .session
+            .put_objects(pin.revision, objects)
+            .map_err(|error| fail("probe_unavailable", error.to_string()))?;
+        if next != pin.revision {
+            self.session
+                .label_edit(pin.revision, light_label(pin).plain());
+            self.refresh();
+        }
+        Ok(next)
+    }
+}
+
+/// The Undo and AI activity label of a Light Probe bake.
+fn light_label(pin: &Pin) -> Text {
+    if pin.targets.len() == 1 {
+        Text::ReflectionProbeBake
+    } else {
+        Text::LightProbeBakeAll
+    }
+}
+
+/// `object_id` and `component_id` together, or neither.
+fn target_argument(args: &Value) -> Result<Option<Target>, Failure> {
+    let id = |key: &str| match &args[key] {
+        Value::Null => Ok(None),
+        value => value
+            .as_str()
+            .filter(|id| rot_scene::validate_id(id).is_ok())
+            .map(|id| Some(id.to_owned()))
+            .ok_or_else(|| fail("invalid_arguments", format!("{key} must be an ID."))),
+    };
+    match (id("object_id")?, id("component_id")?) {
+        (Some(object), Some(component)) => Ok(Some(Target { object, component })),
+        (None, None) => Ok(None),
+        _ => Err(fail(
+            "invalid_arguments",
+            "Pass object_id and component_id together, or neither to bake every Light Probe.",
+        )),
     }
 }
 
@@ -713,14 +1033,32 @@ mod tests {
     }
 
     fn queue_capture(editor: &mut ComponentWorkspace, bytes: Vec<u8>, lease: Option<RequestLease>) {
+        let target = Target {
+            object: "room".into(),
+            component: "probe".into(),
+        };
+        queue_output(
+            editor,
+            Kind::Reflection,
+            vec![target],
+            Output::Panorama(bytes),
+            lease,
+        );
+    }
+
+    fn queue_output(
+        editor: &mut ComponentWorkspace,
+        kind: Kind,
+        targets: Vec<Target>,
+        output: Output,
+        lease: Option<RequestLease>,
+    ) {
         let (send, receiver) = mpsc::sync_channel(1);
-        send.try_send(Ok(bytes)).unwrap();
+        send.try_send(Ok(output)).unwrap();
         editor.probe_bake = Some(ProbeBake {
             pin: Pin {
-                target: Target {
-                    object: "room".into(),
-                    component: "probe".into(),
-                },
+                kind,
+                targets,
                 project: editor.startup_project.clone().unwrap(),
                 epoch: editor.document_epoch,
                 revision: editor.session.revision(),
@@ -728,7 +1066,7 @@ mod tests {
             },
             phase: Phase::Capturing(Capture {
                 cancel: Arc::new(AtomicBool::new(false)),
-                faces: Arc::new(AtomicU8::new(6)),
+                faces: Arc::new(AtomicU32::new(6)),
                 receiver,
                 deadline: Instant::now() + Duration::from_secs(8),
                 refusal: None,
@@ -855,6 +1193,166 @@ mod tests {
                 .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "hdr"))
                 .count(),
             1
+        );
+    }
+
+    fn light_sh(editor: &ComponentWorkspace, object: usize) -> Option<LightProbeSh> {
+        let Component::LightProbe(probe) =
+            &editor.session.scene().objects[object].components[0].kind
+        else {
+            panic!("missing test Light Probe")
+        };
+        probe.sh
+    }
+
+    #[test]
+    fn light_probe_bake_all_stores_coefficients_in_one_undo_step() {
+        let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let project = tempfile::Builder::new()
+            .prefix("light-probe-")
+            .tempdir_in(std::fs::canonicalize(scratch).unwrap())
+            .unwrap();
+        let object = |id: &str, x: f32, enabled: bool| {
+            json!({"id":id,"name":id,"enabled":true,"parent":null,
+                "transform":{"translation":[x,1,0],"rotation":[0,0,0],"scale":[1,1,1]},
+                "components":[{"id":format!("{id}-light"),"enabled":enabled,"type":"light_probe"}]})
+        };
+        let bytes = serde_json::to_vec(&json!({"format":"rot-scene","format_version":23,"scene":{
+            "id":"light-bake","objects":[object("kiln",0.,true),object("yard",10.,true),
+                object("shed",20.,false)]
+        }}))
+        .unwrap();
+        let scene = ComponentScene::read_json(bytes.as_slice()).unwrap();
+        let mut editor = ComponentWorkspace::new(
+            project.path().join("scene.json"),
+            ComponentSession::new(scene).unwrap(),
+        );
+        let ctx = egui::Context::default();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while editor.assets.is_none() {
+            editor.poll_assets(&ctx);
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        // Bake All takes every enabled probe, with its world position.
+        let all = editor.enabled_light_probes();
+        let found: Vec<_> = all
+            .iter()
+            .map(|(target, position)| (target.component.as_str(), *position))
+            .collect();
+        assert_eq!(
+            found,
+            [("kiln-light", [0., 1., 0.]), ("yard-light", [10., 1., 0.])]
+        );
+        let targets: Vec<_> = all.into_iter().map(|(target, _)| target).collect();
+        let amber = [[0.9, 0.5, 0.1]; 9];
+        let blue = [[0.1, 0.2, 0.6]; 9];
+
+        let (lease, mut response, _authority) =
+            crate::bridge::owned_test_lease(Instant::now() + Duration::from_secs(8));
+        queue_output(
+            &mut editor,
+            Kind::Light,
+            targets.clone(),
+            Output::Irradiance(vec![amber, blue]),
+            Some(lease),
+        );
+        poll(&mut editor, &ctx);
+        let response = response().expect("completion receipt");
+        assert_eq!(response["ok"], true, "{response}");
+        assert_eq!(
+            response["result"]["probes"][1]["component_id"],
+            "yard-light"
+        );
+        assert_eq!(
+            (light_sh(&editor, 0), light_sh(&editor, 1)),
+            (Some(amber), Some(blue))
+        );
+        assert_eq!(light_sh(&editor, 2), None, "a disabled probe is left alone");
+        assert_eq!(editor.session.revision(), 1);
+        assert_eq!(
+            editor.session.history_label(true),
+            Some(Text::LightProbeBakeAll.plain())
+        );
+        editor.command(Action::Undo);
+        assert_eq!((light_sh(&editor, 0), light_sh(&editor, 1)), (None, None));
+        editor.command(Action::Redo);
+        assert_eq!(light_sh(&editor, 1), Some(blue));
+
+        // Baking one probe again is its own step; the same light is no change.
+        let before = editor.session.revision();
+        queue_output(
+            &mut editor,
+            Kind::Light,
+            targets[..1].to_vec(),
+            Output::Irradiance(vec![amber]),
+            None,
+        );
+        poll(&mut editor, &ctx);
+        assert_eq!(editor.error, None);
+        assert_eq!(editor.session.revision(), before);
+        queue_output(
+            &mut editor,
+            Kind::Light,
+            targets[..1].to_vec(),
+            Output::Irradiance(vec![blue]),
+            None,
+        );
+        poll(&mut editor, &ctx);
+        assert_eq!(light_sh(&editor, 0), Some(blue));
+        assert_eq!(
+            editor.session.history_label(true),
+            Some(Text::ReflectionProbeBake.plain())
+        );
+
+        // Cancel and a stale scene keep the stored light.
+        let revision = editor.session.revision();
+        queue_output(
+            &mut editor,
+            Kind::Light,
+            targets.clone(),
+            Output::Irradiance(vec![amber, amber]),
+            None,
+        );
+        editor.edit_light_probe(&ctx, "kiln-light".into(), Edit::Cancel);
+        poll(&mut editor, &ctx);
+        assert_eq!(editor.error.as_deref(), Some("Light Probe bake cancelled."));
+        queue_output(
+            &mut editor,
+            Kind::Light,
+            targets,
+            Output::Irradiance(vec![amber, amber]),
+            None,
+        );
+        editor.probe_bake.as_mut().unwrap().pin.revision = revision - 1;
+        poll(&mut editor, &ctx);
+        assert_eq!(
+            editor.error.as_deref(),
+            Some("The scene changed during the bake. Bake again.")
+        );
+        assert_eq!(editor.session.revision(), revision);
+        assert_eq!(light_sh(&editor, 1), Some(blue));
+    }
+
+    #[test]
+    fn light_probe_bake_arguments_take_one_probe_or_all() {
+        let target = |args: Value| target_argument(&args).map(|t| t.map(|t| t.component));
+        assert_eq!(target(json!({})), Ok(None));
+        assert_eq!(
+            target(json!({"object_id":"kiln","component_id":"light"})),
+            Ok(Some("light".into()))
+        );
+        assert_eq!(
+            target(json!({"object_id":"kiln"})).unwrap_err().0,
+            "invalid_arguments"
+        );
+        assert_eq!(
+            target(json!({"object_id":"kiln","component_id":"../x"}))
+                .unwrap_err()
+                .0,
+            "invalid_arguments"
         );
     }
 }

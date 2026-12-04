@@ -498,6 +498,7 @@ impl SceneDrawFrame {
 #[derive(Clone, Debug)]
 pub struct HierarchyDraw {
     reflection_probes: Vec<crate::ResolvedReflectionProbe>,
+    light_probes: Vec<crate::ResolvedLightProbe>,
     matrices: Arc<Vec<Mat4>>,
     lighting: Arc<Lighting>,
     player_view: Option<ResolvedPlayerView>,
@@ -557,6 +558,7 @@ impl HierarchyDraw {
             lighting: Arc::new(lighting),
             player_view,
             reflection_probes: Vec::new(),
+            light_probes: Vec::new(),
             has_attached_lights: false,
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
@@ -567,6 +569,10 @@ impl HierarchyDraw {
 
     pub fn reflection_probes(&self) -> &[crate::ResolvedReflectionProbe] {
         &self.reflection_probes
+    }
+
+    pub fn light_probes(&self) -> &[crate::ResolvedLightProbe] {
+        &self.light_probes
     }
 
     pub fn attached_lighting(&self) -> Option<&Lighting> {
@@ -616,6 +622,7 @@ impl HierarchyDraw {
             lighting,
             player_view,
             reflection_probes: Vec::new(),
+            light_probes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(Vec::new()),
             skin_ranges: Arc::new(Vec::new()),
@@ -639,6 +646,7 @@ impl HierarchyDraw {
             lighting,
             player_view,
             reflection_probes: Vec::new(),
+            light_probes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(skin_matrices),
             skin_ranges: Arc::new(skin_ranges),
@@ -877,11 +885,17 @@ impl ComponentDrawPlan {
     ) -> HierarchyDraw {
         for &(owner, slot, initially_enabled) in &self.probe_owners {
             let part = &scene.objects[owner].components[slot];
-            if let Component::ReflectionProbe(probe) = &part.kind {
-                if enabled.map_or(initially_enabled, |flags| flags[owner]) {
-                    draw.reflection_probes
-                        .extend(probe.resolve(&part.id, world[owner]));
-                }
+            if !enabled.map_or(initially_enabled, |flags| flags[owner]) {
+                continue;
+            }
+            match &part.kind {
+                Component::ReflectionProbe(probe) => draw
+                    .reflection_probes
+                    .extend(probe.resolve(&part.id, world[owner])),
+                Component::LightProbe(probe) => draw
+                    .light_probes
+                    .extend(probe.resolve(&part.id, world[owner])),
+                _ => {}
             }
         }
         draw
@@ -925,7 +939,12 @@ impl ComponentDrawPlan {
         let mut foliage_groups = Vec::new();
         for (index, object) in scene.objects.iter().enumerate() {
             for (slot, component) in object.components.iter().enumerate() {
-                if component.enabled && matches!(component.kind, Component::ReflectionProbe(_)) {
+                if component.enabled
+                    && matches!(
+                        component.kind,
+                        Component::ReflectionProbe(_) | Component::LightProbe(_)
+                    )
+                {
                     probe_owners.push((index, slot, hierarchy.effectively_enabled[index]));
                 }
                 if let Component::Camera { view, output, .. } = &component.kind {
@@ -1070,7 +1089,7 @@ impl ComponentDrawPlan {
                     }
                     // Water is the built-in Plane at its size with its own
                     // lit, blended material; the waves are in its shading.
-                    Component::ReflectionProbe(_) => {}
+                    Component::ReflectionProbe(_) | Component::LightProbe(_) => {}
                     Component::Water(water) => {
                         let mut draw =
                             Object::procedural(object.id.clone(), Some(object.name.clone()), None);
