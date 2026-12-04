@@ -30,6 +30,8 @@ Export for Windows and Linux.
 On Linux, [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs
 installed Codex or Claude Code in the editor with per-turn approval.
 Scene identifies the active AI app. Undo History attributes edits.
+Approved apps can capture a stopped or paused Game frame while Scene stays
+active. Open Game to include the composed Canvas and HUD.
 `rot_tools` has [Lua](LUA-API.md) and component docs. Help → Documentation
 opens the [guide](guide/README.md). Compare two skies and sun settings at fixed exposure in the
 [Harbor Bell exercise](guide/harbor-bell-lighting.md), also available in `rot_tools`.
