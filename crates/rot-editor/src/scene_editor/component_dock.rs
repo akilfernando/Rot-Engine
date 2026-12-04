@@ -2185,7 +2185,15 @@ impl ComponentWorkspace {
                                 },
                             );
                             submit |= edits.submit;
-                            if let Some((index, action)) = edits.menu {
+                            if let Some((index, component_menu::Action::OpenHelp)) = edits.menu {
+                                self.url_request = self
+                                    .draft
+                                    .as_ref()
+                                    .and_then(|draft| draft.components.get(index))
+                                    .map(|item| {
+                                        crate::scene_editor::component_help::url(&item.kind)
+                                    });
+                            } else if let Some((index, action)) = edits.menu {
                                 let asset_revision = self.material_asset_revision();
                                 if let Some(draft) = self.draft.as_mut() {
                                     if !matches!(action, component_menu::Action::Copy) {

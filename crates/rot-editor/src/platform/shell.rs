@@ -7,7 +7,33 @@ pub fn open_in_file_manager(path: &Path) -> io::Result<()> {
     open_in_file_manager_program(path.as_os_str())
 }
 
+// Unit tests never reach the desktop's opener: they record the target instead,
+// so no test can open a browser or a file manager on the creator's desktop.
+#[cfg(test)]
+thread_local! {
+    static OPENED: std::cell::RefCell<Vec<std::ffi::OsString>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Every target this test thread handed to the opener, oldest first. Clears the record.
+#[cfg(test)]
+pub fn take_opened() -> Vec<String> {
+    OPENED.with(|opened| {
+        opened
+            .take()
+            .into_iter()
+            .map(|target| target.to_string_lossy().into_owned())
+            .collect()
+    })
+}
+
+#[cfg(test)]
+fn open_in_file_manager_program(target: &std::ffi::OsStr) -> io::Result<()> {
+    OPENED.with(|opened| opened.borrow_mut().push(target.to_owned()));
+    Ok(())
+}
+
 /// Hand `target` (a folder or an address) to the desktop's opener.
+#[cfg(not(test))]
 fn open_in_file_manager_program(target: &std::ffi::OsStr) -> io::Result<()> {
     let program = {
         #[cfg(target_os = "linux")]
