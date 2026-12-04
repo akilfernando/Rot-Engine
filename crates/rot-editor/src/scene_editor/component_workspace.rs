@@ -209,6 +209,10 @@ mod lua_review;
 #[path = "component_build_review.rs"]
 mod build_review;
 
+#[cfg(target_os = "linux")]
+#[path = "component_scene_open_request.rs"]
+mod scene_open_request;
+
 #[cfg(any(unix, windows))]
 #[path = "component_scene_list.rs"]
 mod scene_list;
@@ -505,6 +509,8 @@ pub(super) struct ComponentWorkspace {
     lua_review: lua_review::LuaReview,
     #[cfg(target_os = "linux")]
     build_review: build_review::BuildReview,
+    #[cfg(target_os = "linux")]
+    scene_open_review: scene_open_request::SceneOpenReview,
     #[cfg(any(unix, windows))]
     ai_scene_list: Option<scene_list::PendingSceneList>,
     #[cfg(target_os = "linux")]
@@ -921,6 +927,8 @@ impl ComponentWorkspace {
             lua_review: Default::default(),
             #[cfg(target_os = "linux")]
             build_review: Default::default(),
+            #[cfg(target_os = "linux")]
+            scene_open_review: Default::default(),
             #[cfg(any(unix, windows))]
             ai_scene_list: None,
             #[cfg(target_os = "linux")]
