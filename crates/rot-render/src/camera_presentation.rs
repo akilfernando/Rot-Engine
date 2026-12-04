@@ -368,6 +368,7 @@ pub(super) fn scene_packet(
         shadow,
         context: context.clone(),
         prepared: std::sync::atomic::AtomicBool::new(false),
+        quality: navigation.quality,
     }
 }
 
@@ -591,13 +592,13 @@ impl Presentation {
             .chain(self.regions.iter().filter(|region| !region.primary))
         {
             let (_, format, samples) = region.scene.target_mode(shared);
-            let size = format_target_size(
+            let size = region.scene.scaled(format_target_size(
                 region.scene.size,
                 screen.pixels_per_point,
                 max_edge,
                 samples,
                 format,
-            );
+            ));
             let cost = format_target_bytes(size, samples, format);
             if cost <= budget {
                 admitted.insert(region.id.as_ref());

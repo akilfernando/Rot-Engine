@@ -38,6 +38,9 @@ mod post_lens;
 mod primitives;
 pub mod probe_capture;
 pub mod profiler;
+mod render_scale;
+#[cfg(test)]
+mod render_scale_probe;
 #[cfg(test)]
 mod render_views_probe;
 #[cfg(test)]
@@ -365,7 +368,9 @@ pub struct Metrics {
     pub instance_upload_bytes: u64,
     pub last_frame_instance_upload_bytes: u64,
     pub target_bytes: u64,
+    /// The scene target in pixels, after any render scale below 1.
     pub target_size: [u32; 2],
+    /// The view in physical pixels, before the size limits and render scale.
     pub target_requested_size: [u32; 2],
     pub target_requested_bytes: u64,
     pub target_resolution_limited: bool,
@@ -1224,6 +1229,9 @@ pub struct NavigationOptions {
     /// The surface may hold keyboard focus (a running game owns the keys).
     /// Off by default so Tab skips the viewport like any other surface.
     pub focusable: bool,
+    /// The player's graphics quality for a game view. The default draws
+    /// as before; the editor's Scene view always keeps it.
+    pub quality: rot_scene::quality::ResolvedQuality,
 }
 impl Default for NavigationOptions {
     fn default() -> Self {
@@ -1261,6 +1269,7 @@ impl Default for NavigationOptions {
             profiler: None,
             frame_debugger: None,
             focusable: false,
+            quality: Default::default(),
         }
     }
 }
@@ -3258,6 +3267,7 @@ fn render_draw_scene_to(
             shadow,
             context: render_context.clone(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            quality: navigation.quality,
         });
         let callback = if let Some(producers) = producers {
             render_views::RegisteredCallback::TexturedScene(callback, Arc::new(producers))
@@ -5431,6 +5441,7 @@ struct SceneCallback {
     // Callback resources are shared; a rejected callback must not composite
     // another viewport's pixels after its own prepare was skipped.
     prepared: std::sync::atomic::AtomicBool,
+    quality: rot_scene::quality::ResolvedQuality,
 }
 impl SceneCallback {
     /// What the view draws, by identity: each group's material binding,
@@ -5466,6 +5477,11 @@ impl SceneCallback {
 
     fn screen_color(&self) -> Option<&PreparedScreenColor> {
         screen_color::for_lit(self.shading_mode, self.screen_color.as_ref())
+    }
+
+    /// The scene target for an output of `size` physical pixels.
+    fn scaled(&self, size: [u32; 2]) -> [u32; 2] {
+        render_scale::scaled_target_size(size, self.quality.render_scale)
     }
 
     fn target_mode(&self, r: &SharedResources) -> (bool, wgpu::TextureFormat, u32) {
@@ -5595,7 +5611,7 @@ impl SceneCallback {
                     .max(1.) as u32
             })
         });
-        let size = exact_size.unwrap_or_else(|| {
+        let output_size = exact_size.unwrap_or_else(|| {
             format_target_size(
                 self.size,
                 screen.pixels_per_point,
@@ -5604,6 +5620,7 @@ impl SceneCallback {
                 format,
             )
         });
+        let size = self.scaled(output_size);
         {
             let mut metrics = view.metrics.lock().expect("metrics lock");
             metrics.display_requested_hdr = requested_hdr;
@@ -5612,7 +5629,7 @@ impl SceneCallback {
             metrics.requested_sample_count = r.requested_samples;
             metrics.target_requested_size = requested_size;
             metrics.target_requested_bytes = format_target_bytes(requested_size, samples, format);
-            metrics.target_resolution_limited = requested_size != size;
+            metrics.target_resolution_limited = requested_size != output_size;
         }
         if assets_pending {
             self.prepared.store(

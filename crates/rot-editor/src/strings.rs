@@ -2618,6 +2618,8 @@ editor_text! {
     PlayerQualityMedium => "Medium",
     PlayerQualityHigh => "High",
     PlayerQualityHint => "Anti-aliasing samples. Low 1, Medium 2, High up to 4.",
+    PlayerRenderScale => "Render Scale",
+    PlayerRenderScaleHint => "Draws the 3D scene at this fraction of the window, then scales it up.",
     PlayerIconHint => "Project-relative PNG in Assets, up to 512 × 512 pixels.",
     PlayerWindowMode => "Window Mode",
     PlayerInitialSize => "Initial Window Size",

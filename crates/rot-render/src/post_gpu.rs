@@ -1021,6 +1021,7 @@ mod tests {
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: AtomicBool::new(false),
+                quality: Default::default(),
             };
             selection_probe::render_sized(device, queue, resources, &cb, COLOR, size)
         };

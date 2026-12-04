@@ -1,0 +1,298 @@
+//! Render scale through the Game entry point, the scene pass and the composite.
+use super::{particle_probe::Harness, *};
+use rot_scene::{
+    component_scene::{CameraClip, TransformCameraPose, TransformProjection},
+    quality::{RenderScale, ResolvedQuality},
+    Ambient, BloomSettings, DisplayProfile, Lighting, OpaqueMaterial, PostProcess, Primitive,
+    SceneDrawFrame, SsaoSettings,
+};
+
+const SIZE: [u32; 2] = [193, 97];
+/// A Game UI label drawn over the scene, as Game UI and the HUD are.
+const LABEL: egui::Rect = egui::Rect {
+    min: egui::pos2(12.0, 10.0),
+    max: egui::pos2(92.0, 34.0),
+};
+
+fn scene(post: Option<PostProcess>) -> Scene {
+    let mut scene = Scene::empty("render-scale");
+    scene.lighting = Lighting::Authored {
+        ambient: Ambient {
+            color: [1.0; 3],
+            intensity: 1.0,
+        },
+        lights: BTreeMap::new(),
+    };
+    scene.display = DisplayProfile::SurfaceHdr {
+        exposure_stops: 0.0,
+    };
+    scene.post_process = post;
+    for (id, tint) in [("red", [0.9, 0.1, 0.1]), ("white", [0.9, 0.9, 0.9])] {
+        scene.materials.insert(
+            id.into(),
+            OpaqueMaterial {
+                tint,
+                emission_color: tint,
+                emission_intensity: 1.5,
+                ..Default::default()
+            },
+        );
+    }
+    // Thin rotated bars: their edges move when the scene is drawn smaller.
+    for (index, angle) in [0.3_f32, 0.9, 1.4].into_iter().enumerate() {
+        let mut bar = Object::cube(format!("bar-{index}"), None);
+        bar.transform.translation = [index as f32 * 1.2 - 1.2, 0.0, 0.0];
+        bar.transform.rotation = [0.0, 0.0, angle];
+        bar.transform.scale = [0.08, 2.6, 0.08];
+        bar.material = Some("white".into());
+        scene.objects.push(bar);
+    }
+    let mut ball = Object::procedural("ball", None, Some(Primitive::Sphere));
+    ball.transform.translation = [1.6, 0.3, -0.5];
+    ball.material = Some("red".into());
+    scene.objects.push(ball);
+    scene
+}
+
+fn camera() -> TransformCameraPose {
+    TransformCameraPose {
+        eye: [0.0, 0.0, 5.0],
+        forward: [0.0, 0.0, -1.0],
+        up: [0.0, 1.0, 0.0],
+        projection: TransformProjection::Orthographic { vertical_size: 3.0 },
+        aspect_ratio: None,
+        clip: Some(CameraClip {
+            near: 0.1,
+            far: Some(100.0),
+        }),
+    }
+}
+
+struct Drawn {
+    pixels: Vec<u8>,
+    metrics: Metrics,
+}
+
+/// Draw the Game view until its scene image is painted, then paint a
+/// label over it the way the host paints Game UI after the scene.
+fn draw(harness: &Harness, frame: &SceneDrawFrame, quality: Option<ResolvedQuality>) -> Drawn {
+    maintain_assets(&harness.render, &harness.context).unwrap();
+    for _ in 0..8 {
+        let mut receipt = FrameReceipt::default();
+        let pixels = harness.composite(true, |ui| {
+            egui::CentralPanel::no_frame().show(ui, |ui| {
+                let mut navigation = NavigationOptions {
+                    view_key: ViewKey::Game,
+                    show_controls: false,
+                    player_view: true,
+                    ..Default::default()
+                };
+                if let Some(quality) = quality {
+                    navigation.quality = quality;
+                }
+                let mut surface = allocate_viewport(ui, frame.scene(), &[], &mut navigation);
+                surface.set_transform_camera(Some(camera()));
+                receipt = render_viewport_draw_frame(
+                    ui,
+                    frame,
+                    &[],
+                    &BTreeMap::new(),
+                    &BTreeMap::new(),
+                    &mut navigation,
+                    surface,
+                )
+                .receipt;
+                let painter = ui.painter();
+                painter.rect_filled(LABEL, 3.0, egui::Color32::from_rgb(24, 26, 30));
+                painter.text(
+                    LABEL.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "Score 120",
+                    egui::FontId::proportional(13.0),
+                    egui::Color32::WHITE,
+                );
+            });
+        });
+        if receipt.is_fresh_painted() {
+            let metrics = view_metrics(&harness.render, ViewKey::Game)
+                .unwrap()
+                .lock()
+                .unwrap()
+                .clone();
+            return Drawn { pixels, metrics };
+        }
+    }
+    panic!("the Game view never painted a fresh scene image");
+}
+
+fn scale(value: f64) -> Option<ResolvedQuality> {
+    Some(ResolvedQuality {
+        render_scale: RenderScale::new(value).unwrap(),
+    })
+}
+
+fn in_label(index: usize) -> bool {
+    let (x, y) = (
+        (index as u32 % SIZE[0]) as f32,
+        (index as u32 / SIZE[0]) as f32,
+    );
+    LABEL.contains(egui::pos2(x + 0.5, y + 0.5))
+}
+
+/// The pixels inside the label and outside it.
+fn split(pixels: &[u8]) -> (Vec<[u8; 4]>, Vec<[u8; 4]>) {
+    let (mut label, mut scene) = (Vec::new(), Vec::new());
+    for (index, &pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+        if in_label(index) {
+            label.push(pixel);
+        } else {
+            scene.push(pixel);
+        }
+    }
+    (label, scene)
+}
+
+/// Write the image as a PPM when `ROT_RENDER_SCALE_DUMP` names a folder.
+fn dump(name: &str, pixels: &[u8]) {
+    let Some(folder) = std::env::var_os("ROT_RENDER_SCALE_DUMP") else {
+        return;
+    };
+    let mut bytes = format!("P6\n{} {}\n255\n", SIZE[0], SIZE[1]).into_bytes();
+    bytes.extend(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]),
+    );
+    std::fs::write(
+        std::path::Path::new(&folder).join(format!("{name}.ppm")),
+        bytes,
+    )
+    .unwrap();
+}
+
+fn mean(pixels: &[[u8; 4]]) -> [f64; 3] {
+    let mut sum = [0_i64; 3];
+    for pixel in pixels {
+        for channel in 0..3 {
+            sum[channel] += i64::from(pixel[channel]);
+        }
+    }
+    sum.map(|total| total as f64 / pixels.len().max(1) as f64)
+}
+
+#[test]
+#[ignore = "offscreen Vulkan render scale through the Game view and composite"]
+fn render_scale_gpu_probe() {
+    let harness = Harness::new(SIZE, 4);
+    let frame = SceneDrawFrame::new(scene(None), None);
+    let unset = draw(&harness, &frame, None);
+    let full = draw(&harness, &frame, scale(1.0));
+    let half = draw(&harness, &frame, scale(0.5));
+    let back = draw(&harness, &frame, scale(1.0));
+    dump("scale-1.0", &full.pixels);
+    dump("scale-0.5", &half.pixels);
+
+    // At 1.0 the frame is the frame without a quality: every byte, the
+    // same passes, the same single target and no new allocation.
+    assert!(unset.pixels == full.pixels, "1.0 changed the image");
+    assert_eq!(full.metrics.target_size, unset.metrics.target_size);
+    assert_eq!(full.metrics.target_size, SIZE);
+    assert_eq!(full.metrics.target_bytes, unset.metrics.target_bytes);
+    assert_eq!(full.metrics.scene_passes, unset.metrics.scene_passes);
+    assert_eq!(full.metrics.sample_count, unset.metrics.sample_count);
+    assert_eq!(full.metrics.draw_calls, unset.metrics.draw_calls);
+    assert_eq!(
+        full.metrics.target_allocations,
+        unset.metrics.target_allocations
+    );
+
+    // At 0.5 the scene renders into a quarter of the pixels with the same
+    // passes and draws, replacing the target rather than adding one.
+    assert_eq!(half.metrics.target_size, [97, 49]);
+    assert_eq!(half.metrics.target_requested_size, SIZE);
+    assert!(!half.metrics.target_resolution_limited);
+    assert_eq!(half.metrics.scene_passes, full.metrics.scene_passes);
+    assert_eq!(half.metrics.draw_calls, full.metrics.draw_calls);
+    assert_eq!(half.metrics.sample_count, full.metrics.sample_count);
+    assert_eq!(
+        half.metrics.target_allocations,
+        full.metrics.target_allocations + 1
+    );
+    let (full_label, full_scene) = split(&full.pixels);
+    let (half_label, half_scene) = split(&half.pixels);
+    assert!(
+        full_label == half_label,
+        "the label must stay at full resolution"
+    );
+    let changed = full_scene
+        .iter()
+        .zip(&half_scene)
+        .filter(|(a, b)| {
+            (0..3).any(|channel| (i32::from(a[channel]) - i32::from(b[channel])).abs() > 8)
+        })
+        .count();
+    assert!(changed > 50, "only {changed} scene pixels changed at 0.5");
+    // Upscaled, not shifted or darkened: the average colour moves only as
+    // much as the thin bars widen under the bilinear filter.
+    let (a, b) = (mean(&full_scene), mean(&half_scene));
+    assert!(
+        (0..3).all(|channel| (a[channel] - b[channel]).abs() < 8.0),
+        "{a:?} {b:?}"
+    );
+    // Back at 1.0 the image is the full-scale image again.
+    assert!(
+        back.pixels == full.pixels,
+        "returning to 1.0 kept the old image"
+    );
+
+    // Screen-space effects read the smaller depth and colour together.
+    let post = PostProcess {
+        ssao: SsaoSettings {
+            enabled: true,
+            ..Default::default()
+        },
+        bloom: BloomSettings {
+            enabled: true,
+            ..Default::default()
+        },
+        ..PostProcess::cinematic()
+    };
+    let frame = SceneDrawFrame::new(scene(Some(post)), None);
+    let post_full = draw(&harness, &frame, scale(1.0));
+    let post_half = draw(&harness, &frame, scale(0.5));
+    dump("post-1.0", &post_full.pixels);
+    dump("post-0.5", &post_half.pixels);
+    assert_eq!(post_half.metrics.target_size, [97, 49]);
+    let (a, b) = (
+        mean(&split(&post_full.pixels).1),
+        mean(&split(&post_half.pixels).1),
+    );
+    assert!(
+        (0..3).all(|channel| (a[channel] - b[channel]).abs() < 6.0),
+        "post at 0.5 {b:?} against 1.0 {a:?}"
+    );
+
+    let pixel = |drawn: &Drawn, x: u32, y: u32| {
+        let at = ((y * SIZE[0] + x) * 4) as usize;
+        [drawn.pixels[at], drawn.pixels[at + 1], drawn.pixels[at + 2]]
+    };
+    let shaded = |drawn: &Drawn| drawn.metrics.target_size[0] * drawn.metrics.target_size[1];
+    eprintln!(
+        "GPU probe: render_scale_gpu_probe passed (scene pixels shaded 1.0={} 0.5={}; \
+         scene pixels changed at 0.5={changed} of {}; label pixels identical={}; \
+         pixel (96, 60) 1.0={:?} 0.5={:?}; label (20, 22) 1.0={:?} 0.5={:?}; \
+         scene passes={}; samples={}; post mean 1.0={a:.1?} 0.5={b:.1?})",
+        shaded(&full),
+        shaded(&half),
+        full_scene.len(),
+        full_label.len(),
+        pixel(&full, 96, 60),
+        pixel(&half, 96, 60),
+        pixel(&full, 20, 22),
+        pixel(&half, 20, 22),
+        full.metrics.scene_passes,
+        full.metrics.sample_count,
+    );
+}

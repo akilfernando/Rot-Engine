@@ -53,6 +53,7 @@ impl TexturePackets {
                     view_key: navigation.view_key,
                     view_content_epoch: navigation.view_content_epoch,
                     shader_time: navigation.shader_time,
+                    quality: navigation.quality,
                     ..Default::default()
                 };
                 let scene = camera_presentation::scene_packet(
@@ -166,8 +167,8 @@ impl CameraTextureBank {
             // The scene uses its regular MSAA attachments and resolves before
             // display conversion writes the published single-sample texture.
             let (_, format, samples) = producer.scene.target_mode(shared);
-            let cost =
-                format_target_bytes(producer.size, samples, format) + color_bytes(producer.size);
+            let cost = format_target_bytes(producer.scene.scaled(producer.size), samples, format)
+                + color_bytes(producer.size);
             if cost > remaining
                 || producer
                     .size

@@ -608,6 +608,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     "mode",
                     "initial_size",
                     "quality",
+                    "render_scale",
                 ],
             )
             && bounded_string("title", 128)
@@ -618,6 +619,11 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             })
             && profile.get("quality").is_none_or(|value| {
                 matches!(value.as_str(), Some("default" | "low" | "medium" | "high"))
+            })
+            && profile.get("render_scale").is_none_or(|value| {
+                value
+                    .as_f64()
+                    .is_some_and(|scale| rot_scene::quality::RenderScale::new(scale).is_ok())
             })
             && profile.get("initial_size").is_none_or(|size| {
                 size.as_object()
@@ -1331,6 +1337,7 @@ fn tools() -> Value {
                 "icon":{"type":"string","minLength":1,"maxLength":256,"description":"Project-relative PNG under Assets, up to 512 × 512."},
                 "mode":{"enum":["windowed","borderless_fullscreen"]},
                 "quality":{"enum":["default","low","medium","high"]},
+                "render_scale":{"type":"number","minimum":0.5,"maximum":1,"description":"Fraction of the window the 3D scene renders at. Omit for 1."},
                 "initial_size":object_schema(json!({
                     "width":{"type":"integer","minimum":800,"maximum":3840},
                     "height":{"type":"integer","minimum":540,"maximum":2160}

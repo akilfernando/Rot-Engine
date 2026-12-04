@@ -1689,6 +1689,7 @@ mod tests {
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: AtomicBool::new(false),
+                quality: Default::default(),
             };
             let bytes = selection_probe::render_sized(
                 device,
@@ -2350,6 +2351,7 @@ mod tests {
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: AtomicBool::new(false),
+                quality: Default::default(),
             };
             selection_probe::render_sized(
                 device,

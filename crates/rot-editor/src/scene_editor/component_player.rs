@@ -13,6 +13,7 @@ use std::ops::RangeInclusive;
 
 use rot_scene::{
     component_scene::{ComponentSession, ProjectPlayerEdit},
+    quality::{RenderScale, MAX_RENDER_SCALE, MIN_RENDER_SCALE},
     SceneError,
 };
 
@@ -207,6 +208,27 @@ fn dimension(
     component_field::number_feedback(ui, &response, invalid);
 }
 
+/// A render scale field; full scale is stored as no value.
+fn render_scale(ui: &mut egui::Ui, value: &mut Option<RenderScale>) {
+    let mut scale = value.unwrap_or_default().get();
+    ui_kit::property_row_with_label(ui, Text::PlayerRenderScale.plain(), |ui, label| {
+        component_field::number(
+            ui,
+            &mut scale,
+            Text::PlayerRenderScale,
+            0.01,
+            MIN_RENDER_SCALE..=MAX_RENDER_SCALE,
+        )
+        .labelled_by(label)
+        .on_hover_text(Text::PlayerRenderScaleHint.plain());
+    });
+    if scale != value.unwrap_or_default().get() {
+        if let Ok(scale) = RenderScale::new(f64::from(scale)) {
+            *value = (!scale.is_full()).then_some(scale);
+        }
+    }
+}
+
 impl ComponentWorkspace {
     fn observe_player_settings(&self) -> Result<Observation, String> {
         self.startup_project
@@ -262,6 +284,7 @@ impl ComponentWorkspace {
         self.player_settings = None;
         self.build_scenes_settings = None;
         self.game_view.project_size = None;
+        self.game_view.project_quality = None;
         self.startup_settings = None;
         self.error = None;
         self.observe_runtime();
@@ -393,6 +416,7 @@ impl ComponentWorkspace {
                 .labelled_by(label)
                 .on_hover_text(Text::PlayerQualityHint.plain());
         });
+        render_scale(ui, &mut player.render_scale);
         if let Some(error) = settings.error.as_ref().or_else(|| prior.as_ref().err()) {
             ui_kit::status_warning(ui, error);
         }
@@ -407,6 +431,8 @@ impl ComponentWorkspace {
             Text::PlayerIcon
         } else if player.quality != initial.quality {
             Text::PlayerQuality
+        } else if player.render_scale != initial.render_scale {
+            Text::PlayerRenderScale
         } else if player.effective_size().width != initial.effective_size().width {
             Text::PlayerInitialWidth
         } else if player.effective_size().height != initial.effective_size().height {

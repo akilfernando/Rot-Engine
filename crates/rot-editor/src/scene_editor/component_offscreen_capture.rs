@@ -255,6 +255,7 @@ impl ComponentWorkspace {
             player_view: true,
             show_controls: false,
             screen_color,
+            quality: self.game_view.navigation.quality,
             ..Default::default()
         };
         let cancelled = Arc::new(AtomicBool::new(false));

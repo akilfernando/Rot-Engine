@@ -810,6 +810,7 @@ impl<A: Application> Host<A> {
                     if shader.is_none() && self.defer_scene_renderer {
                         surface.allow_solid_sdr();
                     }
+                    self.navigation.quality = self.options.player_window.resolved_quality();
                     let crate::ContentScene::Behavior(scene) = &content.scene;
                     let split = scene.has_screen_camera_outputs();
                     let viewport = rot_render::render_game_draw_frame(

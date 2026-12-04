@@ -181,6 +181,7 @@ fn relocated_canopy_build_persists_unlock() {
         }),
         mode: Some(rot_app::creation::PlayerWindowMode::Windowed),
         quality: Some(rot_app::creation::PlayerQuality::Medium),
+        ..Default::default()
     };
     authoring
         .observe()
