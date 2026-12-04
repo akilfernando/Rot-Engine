@@ -131,7 +131,7 @@ impl ComponentWorkspace {
                                     ui.close();
                                 }
                                 for (label, template) in
-                                    super::component_assets::SCRIPT_CREATION_ENTRIES
+                                    super::asset_panel::SCRIPT_CREATION_ENTRIES
                                 {
                                     if ui.button(label.plain()).clicked() {
                                         let folder = self.asset_browser.import_folder();
