@@ -971,7 +971,7 @@ fn scene_native_options() -> eframe::NativeOptions {
             let viewport = egui::ViewportBuilder::default()
                 .with_inner_size([1280., 800.])
                 .with_app_id("org.rot.editor")
-                .with_icon(crate::branding::window_icon());
+                .with_icon(rot_render::window_icon());
             // Inspection-only isolation for an adapter-launched native child:
             // compositor exec rules do not follow an adapter's descendants.
             #[cfg(feature = "inspection")]

@@ -112,12 +112,12 @@ const MAX_SAMPLES: usize = 4096;
 const MAX_TARGET_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_SHADER_BYTES: usize = 64 * 1024;
 
-/// Bundled Rot Engine icon for native runtime windows.
+/// Bundled Rot Engine mushroom icon for native windows.
 pub fn window_icon() -> Arc<egui::IconData> {
     static ICON: std::sync::OnceLock<Arc<egui::IconData>> = std::sync::OnceLock::new();
     Arc::clone(ICON.get_or_init(|| {
         Arc::new(
-            eframe::icon_data::from_png_bytes(include_bytes!("../assets/rot-dark-128.png"))
+            eframe::icon_data::from_png_bytes(include_bytes!("../assets/rot-mushroom-128.png"))
                 .expect("bundled Rot Engine icon is PNG"),
         )
     }))

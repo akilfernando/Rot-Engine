@@ -72,7 +72,7 @@ cargo install --locked --path crates/rot-editor
 rot_data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
 install -Dm644 crates/rot-editor/assets/org.rot.editor.desktop \
   "$rot_data_dir/applications/org.rot.editor.desktop"
-install -Dm644 crates/rot-editor/assets/org.rot.editor.png \
+install -Dm644 crates/rot-render/assets/rot-mushroom-128.png \
   "$rot_data_dir/icons/hicolor/128x128/apps/org.rot.editor.png"
 ```
 

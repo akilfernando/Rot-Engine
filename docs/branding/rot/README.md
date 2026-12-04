@@ -9,8 +9,8 @@ The **mushroom** is the Rot Engine brand mark. Use these assets:
 - [Mushroom mark](../../../crates/rot-editor/assets/rot-mushroom.png) — used in
   the Project Hub, About dialog, and (converted to monochrome and tinted) as the
   toolbar AI connection indicator.
-- [Mushroom app icon](../../../crates/rot-editor/assets/org.rot.editor.png) — used
-  for the window icon and Linux desktop launcher.
+- [Mushroom app icon](../../../crates/rot-render/assets/rot-mushroom-128.png) — used
+  for the editor and player window icons and the Linux desktop launcher.
 
 The editor sets the product name in plain text. The Rot palette uses iron oxide
 `#BD5056`, deep oxide `#96373E`, warm rose accent `#EF9AA2`, graphite `#151314`,

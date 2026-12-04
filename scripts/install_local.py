@@ -50,7 +50,7 @@ def targets(release):
         BIN / "rot-mcp": (release / "rot-mcp").read_bytes(),
         BIN / "rot-player": (release / "rot-player").read_bytes(),
         APPS / "org.rot.editor.desktop": DESKTOP.encode(),
-        ICONS / "128x128/apps/org.rot.editor.png": (ROOT / "crates/rot-editor/assets/org.rot.editor.png").read_bytes(),
+        ICONS / "128x128/apps/org.rot.editor.png": (ROOT / "crates/rot-render/assets/rot-mushroom-128.png").read_bytes(),
     }
 
 
