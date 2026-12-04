@@ -1141,10 +1141,6 @@ impl Bridge {
             if let Ok(mut state) = peer.state.lock() {
                 if state.client.as_ref().is_some_and(|(app, _)| app == name) {
                     state.live = false;
-                    #[cfg(target_os = "linux")]
-                    {
-                        state.explicitly_disconnected = true;
-                    }
                 }
             }
         }
@@ -1282,6 +1278,10 @@ impl Bridge {
             if let Ok(mut state) = peer.state.lock() {
                 if state.client.as_ref().is_some_and(|(app, _)| app == name) {
                     state.live = false;
+                    #[cfg(target_os = "linux")]
+                    {
+                        state.explicitly_disconnected = true;
+                    }
                 }
             }
         }
@@ -2023,7 +2023,7 @@ pub(crate) mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn panel_stop_fences_queued_edit_and_leaves_external_peer_live() {
+    fn panel_finish_fences_queued_edit_and_leaves_external_peer_live() {
         let mut bridge = Bridge::start(egui::Context::default()).unwrap();
         let (external, handshake) = approved(&bridge);
         let name = "rot-panel-codex-0123456789abcdef01234567";
@@ -2047,15 +2047,8 @@ pub(crate) mod tests {
         );
         let (peer, _) = bridge.pending_peer(true).unwrap();
         bridge.approve_named(&peer.key, true).unwrap().unwrap();
-        assert!(
-            !bridge
-                .peer_for(&peer.key)
-                .unwrap()
-                .state
-                .lock()
-                .unwrap()
-                .remembered
-        );
+        let origin = bridge.peer_for(&peer.key).unwrap();
+        assert!(!origin.state.lock().unwrap().remembered);
         assert!(panel.poll_approval().unwrap());
 
         let edit = std::thread::spawn(move || panel.call("scene_components_edit", &json!({})));
@@ -2065,6 +2058,11 @@ pub(crate) mod tests {
             Some("scene_components_edit")
         );
         bridge.end_panel_turn(name);
+        assert!(!origin.authorized());
+        assert_eq!(
+            origin.admit_local_review(|| "creator decision"),
+            Some("creator decision")
+        );
         bridge.dispatch_command(|_, _, _| panic!("stopped turn applied a queued edit"));
         assert_eq!(edit.join().unwrap()["ok"], false);
         assert!(client(&secret).poll_approval().is_err());
