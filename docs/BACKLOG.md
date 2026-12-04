@@ -69,6 +69,7 @@ All former Codex lanes are open to Claude.
 | --- | --- | --- |
 | [P5B-111](briefs/P5B-111.md) | Ragdolls: an animated character goes limp under physics | in progress — Opus helper, 2026-12-04 |
 | [P5B-113](briefs/P5B-113.md) | Diffuse light probes: objects take a room's baked ambient light | in progress — Opus helper, 2026-12-04 |
+| [P5B-114](briefs/P5B-114.md) | Run every scene's Play Check from the editor and the command line | in progress — Opus helper, 2026-12-04 |
 
 - **Phase 6 — High end and reach.**
 

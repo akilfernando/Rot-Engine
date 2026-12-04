@@ -174,7 +174,7 @@ package until the queue has been through once.
 9. Diffuse light probes.
 10. Version control status in the editor. Landed in `P5B-112`, read-only.
 11. Vehicles.
-12. An in-editor test runner.
+12. An in-editor test runner. Briefed in `P5B-114` as running every scene's Play Check; tests written in Lua would reverse the Play Check decision and wait for the user.
 
 Left out by the agent: FBX import (needs the user's choice of a parser
 and its licence), volumetric fog, motion blur, area lights, morph
