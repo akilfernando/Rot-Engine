@@ -222,6 +222,15 @@ def export(stem, fbx_settings, glb=True):
     return stem
 
 
+def settings(options):
+    """Exporter options in a stable order (sets are sorted)."""
+    shown = (
+        f"{key}={sorted(value) if isinstance(value, set) else value!r}"
+        for key, value in sorted(options.items())
+    )
+    return ", ".join(shown)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     written = []
@@ -249,8 +258,8 @@ def main():
             else:
                 readme.write(f"| `{stem}` | Y up, metres |\n")
         readme.write(
-            "\nFBX settings: " + ", ".join(f"{k}={v!r}" for k, v in sorted(FBX_COMMON.items()))
-            + ".\nGLB settings: " + ", ".join(f"{k}={v!r}" for k, v in sorted(GLB_COMMON.items()))
+            "\nFBX settings: " + settings(FBX_COMMON)
+            + ".\nGLB settings: " + settings(GLB_COMMON)
             + ".\n"
         )
     print("wrote", ", ".join(written))

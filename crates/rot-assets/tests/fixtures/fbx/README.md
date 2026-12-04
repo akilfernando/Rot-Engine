@@ -13,5 +13,5 @@ Each scene is exported twice: as binary FBX and as GLB, the reference.
 | `hierarchy_z_up_cm` | Z up, centimetres; GLB twin `hierarchy.glb` |
 | `quads_concave` | Y up, metres |
 
-FBX settings: add_leaf_bones=False, bake_anim=False, embed_textures=True, mesh_smooth_type='OFF', object_types={'EMPTY', 'MESH'}, path_mode='COPY', use_mesh_modifiers=False, use_selection=False.
+FBX settings: add_leaf_bones=False, bake_anim=False, embed_textures=True, mesh_smooth_type='OFF', object_types=['EMPTY', 'MESH'], path_mode='COPY', use_mesh_modifiers=False, use_selection=False.
 GLB settings: export_animations=False, export_apply=False, export_format='GLB', export_materials='EXPORT', export_yup=True.

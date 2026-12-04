@@ -914,7 +914,7 @@ impl Browser {
                         "wav" | "ogg" | "mp3" | "flac" => "Sound",
                         "lua" => Text::ComponentScript.plain(),
                         "vscript" => Text::AssetVisualScript.plain(),
-                        "glb" => "Model",
+                        "glb" | "fbx" => "Model",
                         "prefab" => "Prefab",
                         "rotmeta" => Text::AssetImportSettings.plain(),
                         _ => return None,
