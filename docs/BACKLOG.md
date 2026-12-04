@@ -79,6 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-PLAY-FOCUS](briefs/P5B-AI-PLAY-FOCUS.md) | Keep the editing view during AI Play | in progress — Sol, 2026-12-04 |
 
 ### Authoring guidance rollout
 
