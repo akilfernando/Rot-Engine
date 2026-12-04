@@ -79,7 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AGENT-CODE-BLOCKS](briefs/P5B-AGENT-CODE-BLOCKS.md) | Make code blocks readable in completed Agent replies | open |
+| [P5B-AGENT-CODE-BLOCKS](briefs/P5B-AGENT-CODE-BLOCKS.md) | Make code blocks readable in completed Agent replies | in progress — Sol, 2026-12-05 |
 
 ### Authoring guidance rollout
 
