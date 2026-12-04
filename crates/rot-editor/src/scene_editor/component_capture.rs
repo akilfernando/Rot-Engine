@@ -1011,6 +1011,7 @@ mod tests {
                 shape: ColliderShape::Sphere { radius: 0.5 },
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
+                one_way: None,
             },
         });
         scene.objects.push(ObjectNode {
@@ -1172,6 +1173,7 @@ mod tests {
                     },
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
+                    one_way: None,
                 },
             });
         }

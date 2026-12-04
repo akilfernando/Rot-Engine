@@ -790,6 +790,7 @@ restores the saved priorities.
 | `RigidBody:set_angular_velocity(vec3)` | Stages a world angular velocity. Use three finite numbers representable as `f32`. |
 | `RigidBody:add_force(vec3)` | Adds a finite world force for this tick. Calls accumulate. |
 | `RigidBody:add_impulse(vec3)` | Adds a finite world impulse for this tick. Calls accumulate. |
+| `RigidBody:drop_through([seconds])` | Lets the body fall through every one-way platform (a Collider with **One Way**, or a Tilemap's **One Way Tiles**) for `seconds`, above 0 and at most 5, 0.25 when omitted, from the next physics step. A later call replaces the time. |
 
 A frozen axis (Freeze Position or Freeze Rotation on the Rigid Body) ignores the matching part of a velocity set by `set_velocity` or `set_angular_velocity`, and of a force or impulse.
 
@@ -815,7 +816,8 @@ A Hinge or Slider joint with **Motor** ticked drives itself at a target velocity
 | `CharacterController.slope_limit_degrees` | Authored climbable slope limit in `[0, 89]` degrees. |
 | `CharacterController.step_height` | Authored maximum step height in `[0, 10]`. |
 | `CharacterController.enabled` | Authored component enabled flag. |
-| `CharacterController:move(delta)` | Stages motion from a finite world-space displacement. Returns `{translation, grounded, sliding, hits}` with the actual displacement and hit Object handles. Requires an enabled controller with a writable pose. |
+| `CharacterController:move(delta)` | Stages motion from a finite world-space displacement. Returns `{translation, grounded, sliding, hits}` with the actual displacement and hit Object handles. Requires an enabled controller with a writable pose. A one-way platform blocks a move only when the controller's lowest point is at or above the platform's landing face. |
+| `CharacterController:drop_through([seconds])` | Lets the controller move through every one-way platform for `seconds`, above 0 and at most 5, 0.25 when omitted, from the next tick's moves. A later call replaces the time. |
 
 ### NavAgent
 

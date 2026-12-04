@@ -2979,6 +2979,7 @@ f 1 2 3
                         shape: ColliderShape::Sphere { radius: 0.25 },
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
+                        one_way: None,
                     },
                 });
                 ScriptMovement::KinematicSphere

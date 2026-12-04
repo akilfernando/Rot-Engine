@@ -152,6 +152,7 @@ impl AddComponent {
                     shape: ColliderShape::default(),
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
+                    one_way: None,
                 },
                 Self::RigidBody => Component::RigidBody {
                     body_type: RigidBodyType::Dynamic,
@@ -783,6 +784,7 @@ pub(super) fn components(
                 shape,
                 friction,
                 bounciness,
+                one_way,
             } => {
                 if matches!(
                     shape,
@@ -837,7 +839,7 @@ pub(super) fn components(
                         ui.weak(hint.plain());
                     }
                 }
-                submit |= collider_fields(ui, role, offset, shape, friction, bounciness);
+                submit |= collider_fields(ui, role, offset, shape, friction, bounciness, one_way);
                 if let ColliderShape::Mesh { convex } = shape {
                     if !has_mesh_renderer {
                         collider_warning(ui, Text::MeshColliderNeedsRenderer);

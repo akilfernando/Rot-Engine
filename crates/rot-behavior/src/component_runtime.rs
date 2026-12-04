@@ -1644,12 +1644,15 @@ impl Engine {
                         shape,
                         friction,
                         bounciness,
+                        one_way,
                     } => {
                         colliders_dirty = true;
                         if existing.enabled == updated.enabled
                             && matches!(&existing.kind, Component::Collider {
-                                role: previous_role, offset: previous_offset, shape: previous_shape, ..
-                            } if (previous_role, previous_offset, previous_shape) == (role, offset, shape))
+                                role: previous_role, offset: previous_offset, shape: previous_shape,
+                                one_way: previous_one_way, ..
+                            } if (previous_role, previous_offset, previous_shape, previous_one_way)
+                                == (role, offset, shape, one_way))
                         {
                             collider_materials.push((updated.id.clone(), *friction, *bounciness));
                         } else {
@@ -3752,6 +3755,9 @@ impl Engine {
                     phys_mut.apply_lua_writes(&writes.rigid_bodies);
                     phys_mut.apply_joint_motor_writes(&writes.joint_motors);
                     phys_mut.apply_vehicle_inputs(&writes.vehicle_inputs);
+                    for (id, seconds) in &writes.drops {
+                        phys_mut.drop_through(id, *seconds);
+                    }
                 }
                 world.physics = Some(physics_rc);
             }
@@ -5355,6 +5361,9 @@ impl Engine {
                     }
                     physics.apply_joint_motor_writes(&writes.joint_motors);
                     physics.apply_vehicle_inputs(&writes.vehicle_inputs);
+                    for (id, seconds) in &writes.drops {
+                        physics.drop_through(id, *seconds);
+                    }
                 }
                 if simulate && physics.has_simulation() {
                     let water_time = runtime.scene_flow.time() as f32;
@@ -6177,6 +6186,7 @@ mod tests {
                 shape,
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
+                one_way: None,
             },
         }
     }
@@ -6703,6 +6713,7 @@ mod tests {
                         shape: ColliderShape::Sphere { radius: 0.25 },
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
+                        one_way: None,
                     },
                 },
             ],
@@ -7222,6 +7233,7 @@ mod tests {
                     offset: [0.0; 3],
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
+                    one_way: None,
                 },
             }],
         );
@@ -7305,6 +7317,7 @@ mod tests {
                 offset: [0.0; 3],
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
+                one_way: None,
             },
         };
         let box_shape = ColliderShape::Box {
@@ -7786,6 +7799,7 @@ mod tests {
                         shape: ColliderShape::Sphere { radius: 0.5 },
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
+                        one_way: None,
                     },
                 },
                 ComponentInstance {
@@ -7799,6 +7813,7 @@ mod tests {
                         },
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
+                        one_way: None,
                     },
                 },
                 ComponentInstance {
@@ -8203,6 +8218,7 @@ mod tests {
                         shape: ColliderShape::Sphere { radius: 0.5 },
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
+                        one_way: None,
                     },
                 },
                 ComponentInstance {
@@ -8256,6 +8272,7 @@ mod tests {
                     },
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
+                    one_way: None,
                 },
             }],
         });
@@ -8282,6 +8299,7 @@ mod tests {
                     },
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
+                    one_way: None,
                 },
             }],
         });

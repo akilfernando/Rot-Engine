@@ -14,6 +14,33 @@ pub enum ColliderRole {
     Sensor,
 }
 
+/// The side of a one-way platform that blocks. Bodies arriving from that
+/// side land on it; from any other side they pass through. Directions are
+/// in the platform's own axes: Up is its +Y, Right its +X.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum OneWay {
+    #[default]
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+impl OneWay {
+    pub const ALL: [Self; 4] = [Self::Up, Self::Down, Self::Left, Self::Right];
+
+    /// The landing side as a unit vector in the platform's local axes.
+    pub fn direction(self) -> [f64; 3] {
+        match self {
+            Self::Up => [0.0, 1.0, 0.0],
+            Self::Down => [0.0, -1.0, 0.0],
+            Self::Left => [-1.0, 0.0, 0.0],
+            Self::Right => [1.0, 0.0, 0.0],
+        }
+    }
+}
+
 /// Local shape and dimensions, before the owning object's positive scale.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]

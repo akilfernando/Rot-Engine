@@ -396,6 +396,7 @@ impl SharedComponent {
                 shape,
                 friction,
                 bounciness,
+                ..
             } => {
                 let (radius, size, height, convex) = dimensions(*shape);
                 Properties::Collider(Box::new(ColliderFields {
@@ -485,6 +486,7 @@ impl SharedComponent {
                     shape,
                     friction,
                     bounciness,
+                    ..
                 },
             ) => {
                 let (radius, size, height, convex) = dimensions(*shape);
@@ -820,6 +822,7 @@ impl SharedComponent {
                     shape,
                     friction,
                     bounciness,
+                    ..
                 },
             ) => {
                 fields.role.write(role);

@@ -443,6 +443,7 @@ mod tests {
                 shape: rot_scene::ColliderShape::Sphere { radius: 0.5 },
                 friction: 0.5,
                 bounciness: 0.0,
+                one_way: None,
             },
         };
         let scene = scene(sheet(twelve_per_second(false)), vec![body, collider]);

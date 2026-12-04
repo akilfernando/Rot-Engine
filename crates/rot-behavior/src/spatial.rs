@@ -82,6 +82,8 @@ pub(crate) struct ComponentColliderSlot {
     pub collider: Collider,
     pub friction: f32,
     pub bounciness: f32,
+    /// The landing side when this is a one-way platform.
+    pub one_way: Option<rot_scene::OneWay>,
 }
 
 /// The enabled colliders in `component`, as physics addresses them: a
@@ -96,13 +98,14 @@ pub(crate) fn collider_slot(
     if !component.enabled {
         return Vec::new();
     }
-    let slot = |component_id, collider, friction, bounciness| ComponentColliderSlot {
+    let slot = |component_id, collider, friction, bounciness, one_way| ComponentColliderSlot {
         owner_index,
         owner_id: owner_id.to_owned(),
         component_id,
         friction,
         bounciness,
         collider,
+        one_way,
     };
     match component.kind {
         Component::Collider {
@@ -111,6 +114,7 @@ pub(crate) fn collider_slot(
             shape,
             friction,
             bounciness,
+            one_way,
         } => {
             let collider = Collider {
                 enabled: true,
@@ -118,15 +122,29 @@ pub(crate) fn collider_slot(
                 offset,
                 shape,
             };
-            vec![slot(component.id.clone(), collider, friction, bounciness)]
+            let one_way = one_way.filter(|_| role == rot_scene::ColliderRole::Blocker);
+            vec![slot(
+                component.id.clone(),
+                collider,
+                friction,
+                bounciness,
+                one_way,
+            )]
         }
         Component::Tilemap(ref tilemap) => tilemap
             .colliders()
             .into_iter()
             .enumerate()
-            .map(|(n, collider)| {
+            .map(|(n, (collider, one_way))| {
                 let id = format!("{}#{n}", component.id);
-                slot(id, collider, rot_scene::DEFAULT_COLLIDER_FRICTION, 0.0)
+                let one_way = one_way.then_some(rot_scene::OneWay::Up);
+                slot(
+                    id,
+                    collider,
+                    rot_scene::DEFAULT_COLLIDER_FRICTION,
+                    0.0,
+                    one_way,
+                )
             })
             .collect(),
         _ => Vec::new(),
@@ -152,6 +170,7 @@ pub(crate) fn tilemap_colliders_changed(
             previous.cell_size != tilemap.cell_size
                 || previous.width != tilemap.width
                 || previous.cells != tilemap.cells
+                || previous.one_way_tiles != tilemap.one_way_tiles
         }
         _ => true,
     }

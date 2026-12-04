@@ -154,6 +154,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("shape", &[T::ComponentColliderShape, T::ComponentSize, T::ComponentRadius, T::ComponentHeight, T::ColliderConvex]),
             f("friction", &[T::ColliderFriction]),
             f("bounciness", &[T::ColliderBounciness]),
+            f("one_way", &[T::ColliderOneWay, T::ColliderOneWayOff, T::UiUp, T::UiDown, T::UiLeft, T::UiRight]),
         ],
     },
     Entry {
@@ -365,6 +366,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("height", &[T::UiHeight]),
             e("cells", &[], "Painted with Paint Tiles and Erase Tiles from the Tile Palette."),
             f("collision", &[T::TilemapCollision]),
+            w("one_way_tiles", &[T::TilemapOneWayTiles], "Collision is on"),
             f("sorting_layer", &[T::SortingLayer]),
             f("sorting_order", &[T::SpriteSortingOrder]),
             f("color", &[T::UiColor]),

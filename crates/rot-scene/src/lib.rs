@@ -115,7 +115,7 @@ mod surface;
 pub use authoring::*;
 mod primitives;
 pub use collider::{
-    Collider, ColliderRole, ColliderShape, ResolvedCollider, ResolvedShape,
+    Collider, ColliderRole, ColliderShape, OneWay, ResolvedCollider, ResolvedShape,
     DEFAULT_COLLIDER_FRICTION,
 };
 pub use lighting::*;

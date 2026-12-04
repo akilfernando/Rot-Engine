@@ -106,6 +106,7 @@ Gives the object a collision shape that blocks bodies or reports overlaps. Inspe
 | Shape, Size, Radius, Height, Convex | `shape` | object | {type:box, half_extents:[x,y,z]}, {type:sphere, radius:r}, {type:capsule, radius:r, height:h}, or {type:mesh, convex?:boolean}. Half extents and radius 0.001..1000; capsule full Y height from twice the radius to 2000. Mesh convex defaults to false and uses the first Mesh Renderer on the same object. Dynamic bodies always use the hull. | Required |
 | Friction | `friction` | number | 0..1 | `0.5` |
 | Bounciness | `bounciness` | number | 0..1 | `0` |
+| One Way, Off, Up, Down, Left, Right | `one_way` | enum or null | up, down, left or right: a one-way platform bodies and Character Controllers land on from that side (the collider's own axes) and pass through from the others. Blockers only. null or omitted is an ordinary collider. Scripts drop through with RigidBody:drop_through(seconds) or CharacterController:drop_through(seconds). | None |
 
 ## Decal
 
@@ -404,6 +405,7 @@ Draws a grid of tiles from a tile sheet, painted in the Scene view, with optiona
 | Height | `height` | integer | 1..256 cells up | `8` |
 | Not a row. Painted with Paint Tiles and Erase Tiles from the Tile Palette. | `cells` | string | Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}; tile 0 erases. scene_components_inspect returns rows, bottom first; page with placements_offset. | `""` |
 | Collision | `collision` | boolean | Painted cells block like Box Colliders 1 unit deep. | `false` |
+| One Way Tiles (when Collision is on) | `one_way_tiles` | array | Up to 64 distinct tile numbers, as in cells (1..columns*rows), whose cells are one-way platforms: bodies land on them from above and pass through from below and the sides. Needs collision. | `[]` |
 | Sorting Layer | `sorting_layer` | integer | Sorting Layer ID, as sprite_renderer | `0` |
 | Sorting Order | `sorting_order` | integer | -32768..32767, as sprite_renderer | `0` |
 | Color | `color` | RGBA | Multiplies the texture. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |

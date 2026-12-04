@@ -314,7 +314,8 @@ pub fn catalog() -> Value {
             "offset": required("vec3", coordinates),
             "shape": required("object", "{type:box, half_extents:[x,y,z]}, {type:sphere, radius:r}, {type:capsule, radius:r, height:h}, or {type:mesh, convex?:boolean}. Half extents and radius 0.001..1000; capsule full Y height from twice the radius to 2000. Mesh convex defaults to false and uses the first Mesh Renderer on the same object. Dynamic bodies always use the hull."),
             "friction": optional("number", crate::DEFAULT_COLLIDER_FRICTION, "0..1"),
-            "bounciness": optional("number", 0, "0..1")
+            "bounciness": optional("number", 0, "0..1"),
+            "one_way": optional("enum or null", Value::Null, "up, down, left or right: a one-way platform bodies and Character Controllers land on from that side (the collider's own axes) and pass through from the others. Blockers only. null or omitted is an ordinary collider. Scripts drop through with RigidBody:drop_through(seconds) or CharacterController:drop_through(seconds).")
         },
         "camera": {
             "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below."),
@@ -396,6 +397,7 @@ pub fn catalog() -> Value {
         "height": optional("integer", tilemap.height, "1..256 cells up"),
         "cells": optional("string", "", "Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}; tile 0 erases. scene_components_inspect returns rows, bottom first; page with placements_offset."),
         "collision": optional("boolean", tilemap.collision, "Painted cells block like Box Colliders 1 unit deep."),
+        "one_way_tiles": optional("array", tilemap.one_way_tiles, "Up to 64 distinct tile numbers, as in cells (1..columns*rows), whose cells are one-way platforms: bodies land on them from above and pass through from below and the sides. Needs collision."),
         "sorting_order": optional("integer", tilemap.sorting_order, "-32768..32767, as sprite_renderer"),
         "sorting_layer": optional("integer", tilemap.sorting_layer, "Sorting Layer ID, as sprite_renderer"),
         "color": optional("RGBA", tilemap.color, "Multiplies the texture. Channels 0..1.")
@@ -634,6 +636,7 @@ mod tests {
                 texture: Some("tiles".into()),
                 cells: crate::tilemap::TileCells::new(vec![1; 128]),
                 collision: true,
+                one_way_tiles: vec![1],
                 sorting_order: 2,
                 sorting_layer: 3,
                 ..Default::default()
@@ -780,6 +783,7 @@ mod tests {
                 },
                 friction: 0.15,
                 bounciness: 0.8,
+                one_way: Some(crate::OneWay::Left),
             },
             Component::Joint {
                 kind: JointKind::Hinge,
