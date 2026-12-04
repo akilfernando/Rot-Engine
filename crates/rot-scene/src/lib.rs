@@ -85,6 +85,7 @@ pub mod sprite;
 pub mod tilemap;
 pub mod timeline;
 pub mod timeline_preview;
+pub mod timeline_property;
 pub mod two_bone_ik;
 pub mod vehicle;
 pub mod water;

@@ -1,0 +1,440 @@
+use super::*;
+use crate::component_scene::ObjectNode;
+use crate::timeline::Timeline;
+
+fn key(time: f32, value: TimelineValue, ease: TimelineEase) -> TimelinePropertyKey {
+    TimelinePropertyKey { time, value, ease }
+}
+
+fn track(field: &str, keys: Vec<TimelinePropertyKey>) -> TimelinePropertyTrack {
+    TimelinePropertyTrack {
+        target: "lamp".into(),
+        component: "lamp-light".into(),
+        field: field.into(),
+        keys,
+    }
+}
+
+fn number(field: KeyableField, track: &TimelinePropertyTrack, time: f32) -> f32 {
+    match track.sample(time, field) {
+        Some(TimelineValue::Number(value)) => value,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn each_value_kind_samples_by_its_ease_and_toggles_and_whole_numbers_step() {
+    use TimelineValue::*;
+    let intensity = keyable("light", "intensity").unwrap();
+    assert_eq!(intensity.kind, FieldKind::Number);
+    assert_eq!(intensity.range, Some((0.0, 16.0)));
+    let dims = track(
+        "intensity",
+        vec![
+            key(1.0, Number(0.0), TimelineEase::Linear),
+            key(3.0, Number(4.0), TimelineEase::Smooth),
+            key(5.0, Number(8.0), TimelineEase::Step),
+            key(6.0, Number(0.0), TimelineEase::Linear),
+        ],
+    );
+    let at = |time| number(intensity, &dims, time);
+    assert_eq!((at(0.0), at(1.0)), (0.0, 0.0), "before the first key");
+    assert_eq!((at(1.5), at(2.0), at(3.0)), (1.0, 2.0, 4.0), "linear");
+    assert_eq!((at(3.5), at(4.0)), (4.0 + 4.0 * 5.0 / 32.0, 6.0), "smooth");
+    assert_eq!((at(5.0), at(5.99), at(6.0)), (8.0, 8.0, 0.0), "step holds");
+    assert_eq!(at(99.0), 0.0, "after the last key");
+    // Seeking back and forth gives the same values.
+    let forward: Vec<_> = (0..70).map(|tick| at(tick as f32 * 0.1)).collect();
+    let backward: Vec<_> = (0..70).rev().map(|tick| at(tick as f32 * 0.1)).collect();
+    assert!(forward.iter().eq(backward.iter().rev()));
+
+    // A whole number steps even with a linear ease.
+    let frame = keyable("sprite_renderer", "frame").unwrap();
+    assert_eq!(frame.kind, FieldKind::Whole);
+    let frames = track(
+        "frame",
+        vec![
+            key(0.0, Number(1.0), TimelineEase::Linear),
+            key(2.0, Number(7.0), TimelineEase::Linear),
+        ],
+    );
+    assert_eq!(number(frame, &frames, 1.9), 1.0);
+    assert_eq!(number(frame, &frames, 2.0), 7.0);
+
+    // A toggle steps.
+    let looping = keyable("audio_source", "looping").unwrap();
+    assert_eq!(looping.kind, FieldKind::Toggle);
+    let toggles = track(
+        "looping",
+        vec![
+            key(0.0, Toggle(false), TimelineEase::Smooth),
+            key(1.0, Toggle(true), TimelineEase::Linear),
+        ],
+    );
+    assert_eq!(toggles.sample(0.99, looping), Some(Toggle(false)));
+    assert_eq!(toggles.sample(1.0, looping), Some(Toggle(true)));
+
+    // Colours move per channel in the space they are stored in.
+    let color = keyable("light", "color").unwrap();
+    assert_eq!(color.kind, FieldKind::Rgb);
+    let tint = track(
+        "color",
+        vec![
+            key(0.0, Rgb([1.0, 0.0, 0.5]), TimelineEase::Linear),
+            key(2.0, Rgb([0.0, 1.0, 0.5]), TimelineEase::Linear),
+        ],
+    );
+    assert_eq!(tint.sample(0.5, color), Some(Rgb([0.75, 0.25, 0.5])));
+    let fade = keyable("ui_text", "color").unwrap();
+    assert_eq!(fade.kind, FieldKind::Rgba);
+    let title = track(
+        "color",
+        vec![
+            key(0.0, Rgba([1.0, 1.0, 1.0, 0.0]), TimelineEase::Smooth),
+            key(1.0, Rgba([1.0, 1.0, 1.0, 1.0]), TimelineEase::Linear),
+        ],
+    );
+    assert_eq!(title.sample(0.5, fade), Some(Rgba([1.0, 1.0, 1.0, 0.5])));
+    assert_eq!(
+        title.sample(0.25, fade),
+        Some(Rgba([1.0, 1.0, 1.0, 5.0 / 32.0]))
+    );
+    // A key of the wrong kind gives nothing.
+    assert_eq!(tint.sample(0.5, fade), None);
+    assert_eq!(track("color", Vec::new()).sample(0.5, color), None);
+}
+
+#[test]
+fn keyed_values_are_held_to_the_field_range_as_the_inspector_holds_them() {
+    use TimelineValue::*;
+    let intensity = keyable("light", "intensity").unwrap();
+    let bright = track(
+        "intensity",
+        vec![
+            key(0.0, Number(-3.0), TimelineEase::Linear),
+            key(1.0, Number(40.0), TimelineEase::Linear),
+        ],
+    );
+    assert_eq!(bright.sample(0.0, intensity), Some(Number(0.0)));
+    assert_eq!(bright.sample(1.0, intensity), Some(Number(16.0)));
+    assert_eq!(bright.sample(0.5, intensity), Some(Number(16.0)));
+    let fov = keyable("camera", "view.vertical_fov_degrees").unwrap();
+    assert_eq!(fov.range, Some((10.0, 120.0)));
+    assert_eq!(fov.clamp(Number(5.0)), Number(10.0));
+    assert_eq!(
+        keyable("audio_source", "pitch").unwrap().range,
+        Some((0.1, 3.0))
+    );
+    let color = keyable("mesh_renderer", "tint").unwrap();
+    assert_eq!(
+        color.clamp(Rgba([2.0, -1.0, 0.5, 1.5])),
+        Rgba([1.0, 0.0, 0.5, 1.0])
+    );
+    // Every field Play changes is in the catalog with a kind, and with a
+    // range unless it is a toggle or a sprite cell, whose range is the sheet.
+    for (kind, field) in PLAYED_FIELDS {
+        let found = keyable(kind, field).unwrap_or_else(|why| panic!("{kind}.{field}: {why}"));
+        assert_eq!(
+            found.range.is_some(),
+            !matches!(found.kind, FieldKind::Toggle) && *field != "frame",
+            "{kind}.{field}"
+        );
+    }
+}
+
+#[test]
+fn fields_that_are_not_numbers_toggles_or_colours_or_that_play_cannot_change_are_refused() {
+    assert_eq!(
+        keyable("light", "kind"),
+        Err(NotKeyable::Kind("object".into()))
+    );
+    assert_eq!(
+        keyable("ui_text", "text"),
+        Err(NotKeyable::Kind("string".into()))
+    );
+    assert_eq!(
+        keyable("rigid_body", "lock_rotation"),
+        Err(NotKeyable::Kind("boolean[3]".into()))
+    );
+    assert_eq!(keyable("rigid_body", "mass"), Err(NotKeyable::NotPlayed));
+    assert_eq!(keyable("light", "brightness"), Err(NotKeyable::Unknown));
+    assert_eq!(keyable("light", "id"), Err(NotKeyable::Kind("ID".into())));
+    let text = keyable("ui_text", "text").unwrap_err().to_string();
+    assert_eq!(
+        text,
+        "it holds string; only numbers, whole numbers, toggles and colours can be keyed"
+    );
+    let light = fields("light");
+    let names: Vec<_> = light.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["color", "intensity", "kind"]);
+    assert!(light[0].1.is_ok() && light[1].1.is_ok() && light[2].1.is_err());
+    let camera = fields("camera");
+    assert!(camera
+        .iter()
+        .any(|(name, result)| name == "view.vertical_fov_degrees" && result.is_ok()));
+    assert!(fields("nothing").is_empty());
+}
+
+/// A lamp with a light and a perspective camera, and an empty box.
+fn scene() -> ComponentScene {
+    let session = crate::Session::new(crate::Scene::empty("props")).unwrap();
+    let mut scene = ComponentScene::from_legacy(&session).unwrap();
+    let object = |id: &str, components: serde_json::Value| {
+        serde_json::from_value::<ObjectNode>(serde_json::json!({
+            "id": id, "name": id, "enabled": true, "parent": null,
+            "transform": {"translation":[0,0,0], "rotation":[0,0,0], "scale":[1,1,1]},
+            "components": components,
+        }))
+        .unwrap()
+    };
+    scene.objects = vec![
+        object(
+            "lamp",
+            serde_json::json!([
+                {"id":"lamp-light","enabled":true,"type":"light","color":[1,0.5,0.25],
+                 "intensity":2.0,"kind":{"type":"point","range":8}},
+                {"id":"lamp-camera","enabled":true,"type":"camera",
+                 "view":{"type":"transform_perspective","vertical_fov_degrees":50}}]),
+        ),
+        object("box", serde_json::json!([])),
+    ];
+    scene
+}
+
+fn broken_track() -> TimelinePropertyTrack {
+    TimelinePropertyTrack {
+        target: "ghost".into(),
+        component: "ghost-light".into(),
+        field: "intensity".into(),
+        keys: vec![key(0.0, TimelineValue::Number(1.0), TimelineEase::Linear)],
+    }
+}
+
+#[test]
+fn a_track_naming_what_the_scene_lacks_is_broken_and_says_why() {
+    use TimelineValue::*;
+    let scene = scene();
+    let index_of = |id: &str| scene.objects.iter().position(|object| object.id == id);
+    let fine = track(
+        "intensity",
+        vec![key(0.0, Number(1.0), TimelineEase::Linear)],
+    );
+    let found = fine.resolve(&scene, index_of).unwrap();
+    assert_eq!(
+        (found.owner, found.component, found.component_type),
+        (0, 0, "light")
+    );
+    let broken = |edit: &dyn Fn(&mut TimelinePropertyTrack)| {
+        let mut track = fine.clone();
+        edit(&mut track);
+        track.resolve(&scene, index_of).unwrap_err()
+    };
+    assert_eq!(
+        broken(&|t| t.target = "ghost".into()),
+        PropertyProblem::ObjectMissing
+    );
+    assert_eq!(
+        broken(&|t| t.target = "box".into()),
+        PropertyProblem::ComponentMissing
+    );
+    assert_eq!(
+        broken(&|t| t.field = "range".into()),
+        PropertyProblem::Field(NotKeyable::Unknown)
+    );
+    assert_eq!(
+        broken(&|t| t.keys[0].value = Toggle(true)),
+        PropertyProblem::WrongValue
+    );
+    // A camera's field of view is there only on a perspective view.
+    let mut ortho = scene.clone();
+    ortho.objects[0].components[1] = serde_json::from_value(serde_json::json!(
+        {"id":"lamp-camera","enabled":true,"type":"camera",
+         "view":{"type":"transform_orthographic","vertical_size":5,
+                 "clip":{"near":0.1,"far":100}}}))
+    .unwrap();
+    let fov = TimelinePropertyTrack {
+        component: "lamp-camera".into(),
+        field: "view.vertical_fov_degrees".into(),
+        ..fine.clone()
+    };
+    assert!(fov.resolve(&scene, index_of).is_ok());
+    let ortho_index = |id: &str| ortho.objects.iter().position(|object| object.id == id);
+    assert_eq!(
+        fov.resolve(&ortho, ortho_index).unwrap_err(),
+        PropertyProblem::FieldAbsent
+    );
+    assert_eq!(
+        PropertyProblem::FieldAbsent.to_string(),
+        "the component does not hold this field now"
+    );
+    // A broken track still validates, so the scene opens.
+    let timeline = Timeline {
+        property_tracks: vec![broken_track()],
+        ..Timeline::default()
+    };
+    timeline.validate("t", &|_: &str| false).unwrap();
+}
+
+#[test]
+fn reading_and_writing_a_field_goes_through_the_catalog_names() {
+    use TimelineValue::*;
+    let mut scene = scene();
+    let light = &mut scene.objects[0].components[0];
+    assert_eq!(read_field(light, "intensity"), Some(Number(2.0)));
+    assert_eq!(read_field(light, "color"), Some(Rgb([1.0, 0.5, 0.25])));
+    write_field(light, "intensity", &Number(40.0)).unwrap();
+    assert_eq!(read_field(light, "intensity"), Some(Number(16.0)), "held");
+    assert!(write_field(light, "intensity", &Toggle(true)).is_err());
+    assert!(write_field(light, "kind", &Number(1.0)).is_err());
+    let camera = &mut scene.objects[0].components[1];
+    write_field(camera, "view.vertical_fov_degrees", &Number(30.0)).unwrap();
+    assert_eq!(
+        read_field(camera, "view.vertical_fov_degrees"),
+        Some(Number(30.0))
+    );
+    scene.validate().unwrap();
+    // A field the file leaves out reads as the catalog's default.
+    let image: ComponentInstance = serde_json::from_value(serde_json::json!(
+        {"id":"bar","enabled":true,"type":"ui_image"}))
+    .unwrap();
+    assert_eq!(read_field(&image, "fill"), Some(Number(1.0)));
+    assert_eq!(read_field(&image, "color"), Some(Rgba([1.0; 4])));
+}
+
+#[test]
+fn property_tracks_round_trip_are_left_out_when_empty_and_are_validated() {
+    use TimelineValue::*;
+    let empty = serde_json::to_value(Timeline::default()).unwrap();
+    assert!(
+        empty.get("property_tracks").is_none(),
+        "not written when empty"
+    );
+    let old: Timeline = serde_json::from_str(r#"{"duration":2.0}"#).unwrap();
+    assert!(old.property_tracks.is_empty());
+    let timeline = Timeline {
+        property_tracks: vec![
+            track(
+                "intensity",
+                vec![
+                    key(0.0, Number(2.0), TimelineEase::Smooth),
+                    key(5.0, Number(0.0), TimelineEase::Linear),
+                ],
+            ),
+            track(
+                "color",
+                vec![key(1.0, Rgb([1.0, 0.0, 0.0]), TimelineEase::Step)],
+            ),
+        ],
+        ..Timeline::default()
+    };
+    let text = serde_json::to_string(&timeline).unwrap();
+    assert!(
+        text.contains(
+            r#""property_tracks":[{"target":"lamp","component":"lamp-light","field":"intensity","keys":[{"time":0.0,"value":2.0,"ease":"smooth"},{"time":5.0,"value":0.0}]}"#
+        ),
+        "{text}"
+    );
+    assert_eq!(serde_json::from_str::<Timeline>(&text).unwrap(), timeline);
+    timeline.validate("t", &|_: &str| true).unwrap();
+    assert!(serde_json::from_str::<TimelinePropertyTrack>(
+        r#"{"target":"a","component":"b","field":"c","keys":[],"x":1}"#
+    )
+    .is_err());
+    let broken = |edit: &dyn Fn(&mut Timeline)| {
+        let mut copy = timeline.clone();
+        edit(&mut copy);
+        copy.validate("t", &|_: &str| true).unwrap_err().to_string()
+    };
+    assert!(broken(&|t| t.property_tracks[0].keys.clear()).contains("keys"));
+    assert!(broken(&|t| t.property_tracks[0].keys[1].time = 6.0).contains("key times"));
+    assert!(broken(&|t| t.property_tracks[0].keys[1].time = 0.0).contains("key times"));
+    assert!(broken(&|t| t.property_tracks[0].keys[0].value = Number(f32::NAN)).contains("finite"));
+    assert!(broken(&|t| t.property_tracks[0].keys[1].value = Toggle(true)).contains("same kind"));
+    assert!(broken(&|t| t.property_tracks[1].field = "intensity".into())
+        .contains("two property tracks"));
+    assert!(broken(&|t| t.property_tracks[0].field = "Intensity".into()).contains("field"));
+    assert!(broken(&|t| t.property_tracks[0].field = "view.".into()).contains("field"));
+    assert!(broken(&|t| {
+        t.property_tracks = (0..=crate::timeline::MAX_TIMELINE_TRACKS)
+            .map(|n| {
+                track(
+                    &format!("f{n}"),
+                    vec![key(0.0, Number(1.0), TimelineEase::Linear)],
+                )
+            })
+            .collect();
+    })
+    .contains("property tracks"));
+}
+
+#[test]
+fn old_timeline_scenes_load_and_save_byte_for_byte() {
+    // Written by the editor: saving it again gives the same bytes.
+    let source = include_bytes!("../../../examples/content/timeline/lift-and-door.scene.json");
+    let scene = ComponentScene::read_json(source.as_slice()).unwrap();
+    let mut saved = Vec::new();
+    scene.write_json(&mut saved).unwrap();
+    assert_eq!(saved.trim_ascii_end(), source.trim_ascii_end());
+    // Written by hand: the Timelines read back the same and gain nothing.
+    for source in [
+        include_bytes!("../../../examples/content/signal-run/signal-run.scene.json").as_slice(),
+        include_bytes!("../../../examples/content/chase-camera/cart-course.scene.json").as_slice(),
+        include_bytes!("../../../examples/content/guard-patrol/guard-patrol.scene.json").as_slice(),
+    ] {
+        let scene = ComponentScene::read_json(source).unwrap();
+        let mut saved = Vec::new();
+        scene.write_json(&mut saved).unwrap();
+        let text = String::from_utf8(saved.clone()).unwrap();
+        assert!(text.contains("\"timeline\"") && !text.contains("property_tracks"));
+        let timelines = |bytes: &[u8]| {
+            let wire: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+            let mut found = Vec::new();
+            for object in wire["scene"]["objects"].as_array().unwrap() {
+                for component in object["components"].as_array().unwrap() {
+                    if component["type"] == "timeline" {
+                        found.push(
+                            serde_json::from_value::<ComponentInstance>(component.clone()).unwrap(),
+                        );
+                    }
+                }
+            }
+            found
+        };
+        assert_eq!(timelines(&saved), timelines(source));
+        let mut again = Vec::new();
+        ComponentScene::read_json(saved.as_slice())
+            .unwrap()
+            .write_json(&mut again)
+            .unwrap();
+        assert_eq!(again, saved);
+    }
+}
+
+#[test]
+fn deleting_the_component_or_its_object_drops_the_track() {
+    let mut timeline = Timeline {
+        property_tracks: vec![track(
+            "intensity",
+            vec![key(0.0, TimelineValue::Number(1.0), TimelineEase::Linear)],
+        )],
+        ..Timeline::default()
+    };
+    assert!(timeline.names_any(|_| false, |id| id == "lamp-light"));
+    assert!(timeline.names_any(|id| id == "lamp", |_| false));
+    assert!(!timeline.drop_references(|_| false, |id| id == "other"));
+    assert!(timeline.drop_references(|_| false, |id| id == "lamp-light"));
+    assert!(timeline.property_tracks.is_empty());
+}
+
+#[test]
+fn every_component_kind_has_its_catalog_name() {
+    let catalog = catalog().as_object().unwrap();
+    for name in crate::component_catalog::COMPONENT_TYPES {
+        assert!(catalog.contains_key(*name), "{name}");
+    }
+    let light: ComponentInstance = serde_json::from_value(serde_json::json!(
+        {"id":"l","enabled":true,"type":"light","color":[1,1,1],"intensity":1,
+         "kind":{"type":"directional"}}))
+    .unwrap();
+    assert_eq!(component_type(&light.kind), "light");
+}

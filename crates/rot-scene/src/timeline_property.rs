@@ -1,0 +1,571 @@
+//! Property tracks: a Timeline keying one number, whole number, toggle or
+//! colour field of one component. A track names its component by ID and its
+//! field by the name the component catalog and `scene_components_edit` use.
+use std::sync::OnceLock;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::component_scene::{
+    CameraView, Component, ComponentInstance, ComponentScene, TransformLens,
+};
+use crate::timeline::{TimelineEase, MAX_TIMELINE_KEYS, MAX_TIMELINE_TRACKS};
+use crate::SceneError;
+
+/// Longest field name a track may hold, in bytes.
+pub const MAX_PROPERTY_FIELD: usize = 128;
+
+/// The fields Play changes while it runs, the way a script's setter does.
+/// A field can be keyed only if it is here and its catalog kind is a number,
+/// whole number, toggle or colour.
+pub const PLAYED_FIELDS: &[(&str, &str)] = &[
+    ("light", "intensity"),
+    ("light", "color"),
+    ("mesh_renderer", "tint"),
+    ("camera", "view.vertical_fov_degrees"),
+    ("audio_source", "volume"),
+    ("audio_source", "pitch"),
+    ("audio_source", "looping"),
+    ("sprite_renderer", "frame"),
+    ("ui_text", "color"),
+    ("ui_image", "color"),
+    ("ui_image", "fill"),
+];
+
+/// A keyed value: a toggle, a number (whole numbers too), or a colour of
+/// three or four channels as the field stores it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TimelineValue {
+    Toggle(bool),
+    Number(f32),
+    Rgb([f32; 3]),
+    Rgba([f32; 4]),
+}
+
+impl TimelineValue {
+    fn finite(&self) -> bool {
+        match self {
+            Self::Toggle(_) => true,
+            Self::Number(value) => value.is_finite(),
+            Self::Rgb(channels) => channels.iter().all(|value| value.is_finite()),
+            Self::Rgba(channels) => channels.iter().all(|value| value.is_finite()),
+        }
+    }
+
+    fn fits(&self, kind: FieldKind) -> bool {
+        matches!(
+            (self, kind),
+            (Self::Toggle(_), FieldKind::Toggle)
+                | (Self::Number(_), FieldKind::Number | FieldKind::Whole)
+                | (Self::Rgb(_), FieldKind::Rgb)
+                | (Self::Rgba(_), FieldKind::Rgba)
+        )
+    }
+
+    fn to_json(&self) -> Value {
+        match self {
+            Self::Toggle(value) => Value::Bool(*value),
+            Self::Number(value) => serde_json::json!(value),
+            Self::Rgb(channels) => serde_json::json!(channels),
+            Self::Rgba(channels) => serde_json::json!(channels),
+        }
+    }
+
+    fn from_json(value: &Value, kind: FieldKind) -> Option<Self> {
+        let number = |value: &Value| value.as_f64().map(|value| value as f32);
+        let channels = |count: usize| -> Option<Vec<f32>> {
+            let list = value.as_array().filter(|list| list.len() == count)?;
+            list.iter().map(number).collect()
+        };
+        Some(match kind {
+            FieldKind::Toggle => Self::Toggle(value.as_bool()?),
+            FieldKind::Number | FieldKind::Whole => Self::Number(number(value)?),
+            FieldKind::Rgb => Self::Rgb(channels(3)?.try_into().ok()?),
+            FieldKind::Rgba => Self::Rgba(channels(4)?.try_into().ok()?),
+        })
+    }
+}
+
+/// A value at a moment.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimelinePropertyKey {
+    pub time: f32,
+    pub value: TimelineValue,
+    /// Shapes the stretch from this key to the next. Toggles and whole
+    /// numbers always step.
+    #[serde(default, skip_serializing_if = "is_linear")]
+    pub ease: TimelineEase,
+}
+
+fn is_linear(ease: &TimelineEase) -> bool {
+    *ease == TimelineEase::Linear
+}
+
+/// The keys for one field of one component.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimelinePropertyTrack {
+    /// ID of the object holding the component.
+    pub target: String,
+    /// ID of the component, which picks one of several of a kind.
+    pub component: String,
+    /// The field's catalog name, such as `intensity`; a nested field is
+    /// written with a dot, as `view.vertical_fov_degrees`.
+    pub field: String,
+    pub keys: Vec<TimelinePropertyKey>,
+}
+
+/// What a keyable field holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldKind {
+    Number,
+    Whole,
+    Toggle,
+    Rgb,
+    Rgba,
+}
+
+/// A keyable field: its kind and the range values are held to (each
+/// channel's, for a colour).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeyableField {
+    pub kind: FieldKind,
+    pub range: Option<(f32, f32)>,
+}
+
+impl KeyableField {
+    /// The value held to the field's range, a whole number rounded.
+    pub fn clamp(&self, value: TimelineValue) -> TimelineValue {
+        let clamp = |value: f32| match self.range {
+            Some((min, max)) => value.clamp(min, max),
+            None => value,
+        };
+        match value {
+            TimelineValue::Number(value) if self.kind == FieldKind::Whole => {
+                TimelineValue::Number(clamp(value.round()))
+            }
+            TimelineValue::Number(value) => TimelineValue::Number(clamp(value)),
+            TimelineValue::Rgb(channels) => TimelineValue::Rgb(channels.map(clamp)),
+            TimelineValue::Rgba(channels) => TimelineValue::Rgba(channels.map(clamp)),
+            toggle @ TimelineValue::Toggle(_) => toggle,
+        }
+    }
+}
+
+/// Why a field cannot be keyed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotKeyable {
+    /// The component kind has no field by that name.
+    Unknown,
+    /// The field holds something other than a number, whole number, toggle
+    /// or colour; the catalog's name for what it holds.
+    Kind(String),
+    /// Play has no way to change the field while it runs.
+    NotPlayed,
+}
+
+impl std::fmt::Display for NotKeyable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unknown => f.write_str("the component has no such field"),
+            Self::Kind(kind) => write!(
+                f,
+                "it holds {kind}; only numbers, whole numbers, toggles and colours can be keyed"
+            ),
+            Self::NotPlayed => f.write_str("Play cannot change it while running"),
+        }
+    }
+}
+
+fn catalog() -> &'static Value {
+    static CATALOG: OnceLock<Value> = OnceLock::new();
+    CATALOG.get_or_init(crate::component_catalog::catalog)
+}
+
+/// A field's catalog entry: the component kind's fields, then each part of
+/// a dotted name.
+fn catalog_entry(component_type: &str, field: &str) -> Option<&'static Value> {
+    let mut entry = catalog().get(component_type)?;
+    for part in field.split('.') {
+        entry = entry.get(part)?;
+    }
+    entry.get("kind").is_some().then_some(entry)
+}
+
+/// The first `min..max` in a catalog range text, such as "0..16" or "Each
+/// channel 0..1".
+fn numeric_range(text: &str) -> Option<(f32, f32)> {
+    let bytes = text.as_bytes();
+    let number_char = |byte: u8| byte.is_ascii_digit() || byte == b'.' || byte == b'-';
+    let mut search = 0;
+    while let Some(found) = text[search..].find("..") {
+        let at = search + found;
+        let mut start = at;
+        while start > 0 && number_char(bytes[start - 1]) {
+            start -= 1;
+        }
+        let mut end = at + 2;
+        while end < bytes.len() && number_char(bytes[end]) {
+            end += 1;
+        }
+        let min = text[start..at].parse::<f32>();
+        let max = text[at + 2..end].trim_end_matches('.').parse::<f32>();
+        if let (Ok(min), Ok(max)) = (min, max) {
+            if min <= max {
+                return Some((min, max));
+            }
+        }
+        search = at + 2;
+    }
+    None
+}
+
+/// Whether a field of a component kind can be keyed, read from the component
+/// catalog, and how.
+pub fn keyable(component_type: &str, field: &str) -> Result<KeyableField, NotKeyable> {
+    let entry = catalog_entry(component_type, field).ok_or(NotKeyable::Unknown)?;
+    let kind_name = entry["kind"].as_str().unwrap_or_default();
+    let kind = match kind_name {
+        "number" => FieldKind::Number,
+        "integer" => FieldKind::Whole,
+        "boolean" => FieldKind::Toggle,
+        "RGB" => FieldKind::Rgb,
+        "RGBA" => FieldKind::Rgba,
+        other => return Err(NotKeyable::Kind(other.to_owned())),
+    };
+    if !PLAYED_FIELDS.contains(&(component_type, field)) {
+        return Err(NotKeyable::NotPlayed);
+    }
+    let range = entry["range"].as_str().and_then(numeric_range);
+    Ok(KeyableField { kind, range })
+}
+
+/// Every field of a component kind with its catalog name and whether it can
+/// be keyed, in catalog order. `id`, `enabled` and `type` are left out.
+pub fn fields(component_type: &str) -> Vec<(String, Result<KeyableField, NotKeyable>)> {
+    let Some(entries) = catalog().get(component_type).and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut fields = Vec::new();
+    for (name, entry) in entries {
+        if matches!(name.as_str(), "id" | "enabled" | "type") {
+            continue;
+        }
+        fields.push((name.clone(), keyable(component_type, name)));
+        // Nested fields the catalog describes, such as a camera view's.
+        if let Some(nested) = entry.as_object() {
+            for (part, value) in nested {
+                if value.get("kind").is_some() {
+                    let dotted = format!("{name}.{part}");
+                    let result = keyable(component_type, &dotted);
+                    fields.push((dotted, result));
+                }
+            }
+        }
+    }
+    fields
+}
+
+/// The catalog's name for a component's kind, as its `type` is written.
+pub fn component_type(component: &Component) -> &'static str {
+    match component {
+        Component::AudioSource(_) => "audio_source",
+        Component::AudioListener => "audio_listener",
+        Component::ParticleSystem(_) => "particle_system",
+        Component::SpriteRenderer(_) => "sprite_renderer",
+        Component::Tilemap(_) => "tilemap",
+        Component::Water(_) => "water",
+        Component::Decal(_) => "decal",
+        Component::ReflectionProbe(_) => "reflection_probe",
+        Component::LightProbe(_) => "light_probe",
+        Component::UiCanvas(_) => "ui_canvas",
+        Component::UiRect(_) => "ui_rect",
+        Component::UiText(_) => "ui_text",
+        Component::UiImage(_) => "ui_image",
+        Component::UiButton(_) => "ui_button",
+        Component::UiSlider(_) => "ui_slider",
+        Component::UiInputField(_) => "ui_input_field",
+        Component::UiToggle(_) => "ui_toggle",
+        Component::UiLayout(_) => "ui_layout",
+        Component::NavAgent(_) => "nav_agent",
+        Component::NavLink(_) => "nav_link",
+        Component::AiController(_) => "ai_controller",
+        Component::NetSync(_) => "net_sync",
+        Component::Timeline(_) => "timeline",
+        Component::Foliage(_) => "foliage",
+        Component::TwoBoneIk(_) => "two_bone_ik",
+        Component::Vehicle(_) => "vehicle",
+        Component::Camera { .. } => "camera",
+        Component::Animator { .. } => "animator",
+        Component::Script { .. } => "script",
+        Component::MeshRenderer { .. } => "mesh_renderer",
+        Component::Light { .. } => "light",
+        Component::Collider { .. } => "collider",
+        Component::RigidBody { .. } => "rigid_body",
+        Component::Joint { .. } => "joint",
+        Component::CharacterController { .. } => "character_controller",
+        Component::Skin { .. } => "skin",
+    }
+}
+
+/// Whether the component holds the field now. A camera's field of view is
+/// there only while its view is a Transform Perspective.
+fn holds(component: &Component, field: &str) -> bool {
+    match (component, field) {
+        (Component::Camera { view, .. }, "view.vertical_fov_degrees") => {
+            matches!(view, CameraView::Transform(TransformLens::Perspective(_)))
+        }
+        _ => true,
+    }
+}
+
+/// The field's present value on a component: what the file holds, or the
+/// catalog's default when the file leaves it out.
+pub fn read_field(component: &ComponentInstance, field: &str) -> Option<TimelineValue> {
+    let kind = keyable(component_type(&component.kind), field).ok()?;
+    if !holds(&component.kind, field) {
+        return None;
+    }
+    let wire = serde_json::to_value(component).ok()?;
+    let mut at = &wire;
+    for part in field.split('.') {
+        at = match at.get(part) {
+            Some(next) => next,
+            None => {
+                let entry = catalog_entry(component_type(&component.kind), field)?;
+                return TimelineValue::from_json(entry.get("default")?, kind.kind);
+            }
+        };
+    }
+    TimelineValue::from_json(at, kind.kind)
+}
+
+/// Set the field on a component, held to its range. Refused when the field
+/// cannot be keyed, the value is the wrong kind, or the result is invalid.
+pub fn write_field(
+    component: &mut ComponentInstance,
+    field: &str,
+    value: &TimelineValue,
+) -> Result<(), SceneError> {
+    let invalid =
+        |message: String| SceneError::Invalid(format!("{} {field}: {message}", component.id));
+    let kind = keyable(component_type(&component.kind), field)
+        .map_err(|reason| invalid(reason.to_string()))?;
+    if !value.fits(kind.kind) || !value.finite() {
+        return Err(invalid("the value is the wrong kind".into()));
+    }
+    if !holds(&component.kind, field) {
+        return Err(invalid("the component does not hold this field now".into()));
+    }
+    let mut wire = serde_json::to_value(&*component).map_err(SceneError::Format)?;
+    let mut at = &mut wire;
+    let parts: Vec<&str> = field.split('.').collect();
+    for part in &parts[..parts.len() - 1] {
+        at = at
+            .get_mut(*part)
+            .ok_or_else(|| invalid("the component does not hold this field now".into()))?;
+    }
+    let last = parts[parts.len() - 1];
+    let object = at
+        .as_object_mut()
+        .ok_or_else(|| invalid("the component does not hold this field now".into()))?;
+    object.insert(last.to_owned(), kind.clamp(value.clone()).to_json());
+    *component = serde_json::from_value(wire).map_err(SceneError::Format)?;
+    Ok(())
+}
+
+/// Why a property track does nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PropertyProblem {
+    ObjectMissing,
+    ComponentMissing,
+    /// The component cannot be keyed on this field, or does not hold it now.
+    Field(NotKeyable),
+    /// The component does not hold the field in its present form.
+    FieldAbsent,
+    /// A key's value is not the kind the field holds.
+    WrongValue,
+}
+
+impl std::fmt::Display for PropertyProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ObjectMissing => f.write_str("its object is missing"),
+            Self::ComponentMissing => f.write_str("its component is missing from the object"),
+            Self::Field(reason) => write!(f, "the field cannot be keyed: {reason}"),
+            Self::FieldAbsent => f.write_str("the component does not hold this field now"),
+            Self::WrongValue => f.write_str("a key holds the wrong kind of value"),
+        }
+    }
+}
+
+/// A property track found in a scene.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedProperty {
+    /// Index of the object holding the component.
+    pub owner: usize,
+    /// Index of the component on that object.
+    pub component: usize,
+    pub component_type: &'static str,
+    pub field: KeyableField,
+}
+
+impl TimelinePropertyTrack {
+    /// Find the track's component and field in a scene, given the index of
+    /// each object ID.
+    pub fn resolve(
+        &self,
+        scene: &ComponentScene,
+        index_of: impl Fn(&str) -> Option<usize>,
+    ) -> Result<ResolvedProperty, PropertyProblem> {
+        let owner = index_of(&self.target).ok_or(PropertyProblem::ObjectMissing)?;
+        let object = scene
+            .objects
+            .get(owner)
+            .ok_or(PropertyProblem::ObjectMissing)?;
+        let (component, instance) = object
+            .components
+            .iter()
+            .enumerate()
+            .find(|(_, instance)| instance.id == self.component)
+            .ok_or(PropertyProblem::ComponentMissing)?;
+        let component_type = component_type(&instance.kind);
+        let field = keyable(component_type, &self.field).map_err(PropertyProblem::Field)?;
+        if !holds(&instance.kind, &self.field) {
+            return Err(PropertyProblem::FieldAbsent);
+        }
+        if !self.keys.iter().all(|key| key.value.fits(field.kind)) {
+            return Err(PropertyProblem::WrongValue);
+        }
+        Ok(ResolvedProperty {
+            owner,
+            component,
+            component_type,
+            field,
+        })
+    }
+
+    /// The value at a time, held to the field's range: the first key's
+    /// before it, the last key's after it, and between two keys each number
+    /// or channel on its way from one to the other by the first key's ease.
+    /// Toggles and whole numbers hold until the next key. `None` without
+    /// keys or for a value of the wrong kind.
+    pub fn sample(&self, time: f32, field: KeyableField) -> Option<TimelineValue> {
+        let next = self.keys.partition_point(|key| key.time <= time);
+        let value = match next.checked_sub(1).map(|index| &self.keys[index]) {
+            None => self.keys.first()?.value.clone(),
+            Some(from) => match self.keys.get(next) {
+                None => from.value.clone(),
+                Some(to) => {
+                    let ease = match field.kind {
+                        FieldKind::Toggle | FieldKind::Whole => TimelineEase::Step,
+                        _ => from.ease,
+                    };
+                    let amount = ease.shape((time - from.time) / (to.time - from.time));
+                    let mix = |a: f32, b: f32| a + (b - a) * amount;
+                    match (&from.value, &to.value) {
+                        (TimelineValue::Number(a), TimelineValue::Number(b)) => {
+                            TimelineValue::Number(mix(*a, *b))
+                        }
+                        (TimelineValue::Rgb(a), TimelineValue::Rgb(b)) => {
+                            TimelineValue::Rgb(std::array::from_fn(|i| mix(a[i], b[i])))
+                        }
+                        (TimelineValue::Rgba(a), TimelineValue::Rgba(b)) => {
+                            TimelineValue::Rgba(std::array::from_fn(|i| mix(a[i], b[i])))
+                        }
+                        (value @ TimelineValue::Toggle(_), TimelineValue::Toggle(_)) => {
+                            value.clone()
+                        }
+                        _ => return None,
+                    }
+                }
+            },
+        };
+        value.fits(field.kind).then(|| field.clamp(value))
+    }
+
+    /// Check what does not depend on the scene: the field name, the keys'
+    /// count, order and values.
+    pub(crate) fn validate(&self, duration: f32, number: usize) -> Result<(), String> {
+        let field_ok = !self.field.is_empty()
+            && self.field.len() <= MAX_PROPERTY_FIELD
+            && self.field.split('.').all(|part| {
+                !part.is_empty()
+                    && part
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            });
+        if !field_ok {
+            return Err(format!(
+                "property track {number} field must be 1..={MAX_PROPERTY_FIELD} bytes of lowercase names joined by dots"
+            ));
+        }
+        if self.keys.is_empty() || self.keys.len() > MAX_TIMELINE_KEYS {
+            return Err(format!(
+                "property track {number} needs 1..={MAX_TIMELINE_KEYS} keys"
+            ));
+        }
+        let mut previous: Option<f32> = None;
+        for key in &self.keys {
+            if !(0.0..=duration).contains(&key.time)
+                || previous.is_some_and(|earlier| key.time <= earlier)
+            {
+                return Err(format!(
+                    "property track {number} key times must rise within 0..=duration"
+                ));
+            }
+            previous = Some(key.time);
+            if !key.value.finite() {
+                return Err(format!(
+                    "property track {number} key at {} must hold a finite value",
+                    key.time
+                ));
+            }
+            if std::mem::discriminant(&key.value) != std::mem::discriminant(&self.keys[0].value)
+                && !matches!(
+                    (&key.value, &self.keys[0].value),
+                    (TimelineValue::Number(_), TimelineValue::Number(_))
+                )
+            {
+                return Err(format!(
+                    "property track {number} keys must all hold the same kind of value"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Check a Timeline's property tracks: at most `MAX_TIMELINE_TRACKS`, one
+/// per component field, each valid on its own. A track naming something the
+/// scene does not have is allowed: it shows as broken and does nothing.
+pub(crate) fn validate_tracks(
+    tracks: &[TimelinePropertyTrack],
+    duration: f32,
+) -> Result<(), String> {
+    if tracks.len() > MAX_TIMELINE_TRACKS {
+        return Err(format!(
+            "has more than {MAX_TIMELINE_TRACKS} property tracks"
+        ));
+    }
+    for (index, track) in tracks.iter().enumerate() {
+        let number = index + 1;
+        track.validate(duration, number)?;
+        if tracks[..index]
+            .iter()
+            .any(|earlier| earlier.component == track.component && earlier.field == track.field)
+        {
+            return Err(format!(
+                "has two property tracks for {} {}",
+                track.component, track.field
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "timeline_property_tests.rs"]
+mod tests;
