@@ -196,7 +196,7 @@ impl AssetDrag {
             ReferenceKind::Sound => store
                 .asset_info(&self.id)
                 .is_some_and(|info| info.kind == AssetKind::Sound),
-            ReferenceKind::Object => false,
+            ReferenceKind::Object | ReferenceKind::Scene => false,
         };
         matches.then_some(self.id.as_str())
     }

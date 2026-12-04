@@ -2005,7 +2005,7 @@ impl ComponentWorkspace {
                     r#"Read three axes as properties["offset"][1], [2], [3] in Lua. Use scene_components_edit operation set_script_vec3 with exact object_id, component_id, name and value:[x,y,z]. Use value:null to remove. [0,0,0] is an explicit value."#
                 );
                 response["text_property_guidance"] = json!("Use set_script_text with object_id, component_id, name and a string value, or set_script_text_list with an array of strings for a list. Use null to reset to the declaration.");
-                response["reference_property_guidance"] = json!("Use set_script_reference with object_id, component_id, name, reference_kind (object, asset, prefab or sound) and a stable ID in value. Use null to clear. Inspect Assets and pass expected_asset_revision for an asset, prefab or sound.");
+                response["reference_property_guidance"] = json!("Use set_script_reference with object_id, component_id, name, reference_kind (object, asset, prefab, scene or sound) and a stable ID in value; a scene is a saved scene's file name. Use null to clear. Inspect Assets and pass expected_asset_revision for an asset, prefab or sound.");
                 response["sensor_property_guidance"] = json!("For Kinematic Sphere only, use scene_components_edit operation create_and_bind_box_sensor with exact object_id, component_id and a free property_name. Optionally supply a fresh sensor_object_id. The new unit Box Sensor starts at the scene origin.");
                 response["movement_guidance"] = json!("An exact replace can set component.movement to kinematic_sphere or ordinary (omission keeps it). Kinematic Sphere needs a flat scene, one enabled mover, an enabled uniformly scaled Blocker Sphere, and stationary blockers. Call host.move_and_slide({dx,dy,dz}) once per Step in on_update and set transform.translation = result.suggested_translation (or return {transform=object} in legacy update).");
                 response["sound_cue_guidance"] = json!(
@@ -2242,8 +2242,12 @@ impl ComponentWorkspace {
         };
         if let Some(reference) = edit.reference {
             let id = value.reference_id().expect("reference ID").to_owned();
-            if !matches!(reference, ReferenceKind::Object) {
+            if !matches!(reference, ReferenceKind::Object | ReferenceKind::Scene) {
                 self.require_component_asset_revision(asset_revision)?;
+            }
+            let mut scenes = super::component_declared_properties::SceneFiles::default();
+            if matches!(reference, ReferenceKind::Scene) {
+                scenes.refresh(self.assets.as_ref().map(rot_assets::AssetStore::root), true);
             }
             let references = References {
                 revision: self.session.revision(),
@@ -2252,6 +2256,7 @@ impl ComponentWorkspace {
                 assets: self.assets.as_ref(),
                 prefabs: &self.prefab_files,
                 materials: &self.material_files,
+                scenes: scenes.files(),
             };
             if references.label(reference, &id).is_none() {
                 return Err((

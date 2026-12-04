@@ -1,0 +1,201 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "additive-workshop",
+    "objects": [
+      {
+        "id": "floor",
+        "name": "Workshop Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.1,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            6,
+            0.2,
+            4
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.42,
+              0.3,
+              1
+            ]
+          },
+          {
+            "id": "floor-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "bench",
+        "name": "Bench",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.2,
+            0.45,
+            -0.8
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.4,
+            0.9,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "bench-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.28,
+              0.18,
+              1
+            ]
+          },
+          {
+            "id": "bench-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "lantern",
+        "name": "Lantern",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.5,
+            1.2,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "lantern-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              0.8,
+              0.35,
+              1
+            ]
+          },
+          {
+            "id": "lantern-light",
+            "enabled": true,
+            "type": "light",
+            "kind": {
+              "type": "point",
+              "range": 6.0
+            },
+            "color": [
+              1.0,
+              0.75,
+              0.4
+            ],
+            "intensity": 2.5
+          },
+          {
+            "id": "lantern-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "lantern",
+              "source_id": "asset-additive-spin",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.3,
+      0.1,
+      0.1
+    ],
+    "gravity": [
+      0,
+      0,
+      0
+    ]
+  }
+}

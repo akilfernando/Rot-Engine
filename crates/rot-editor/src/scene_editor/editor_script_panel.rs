@@ -177,6 +177,7 @@ impl ComponentWorkspace {
             assets: self.assets.as_ref(),
             prefabs: &self.prefab_files,
             materials: &self.material_files,
+            scenes: self.scene_files.files(),
         };
         let mut edits = Edits {
             changed: false,

@@ -217,6 +217,25 @@ draft open. Supply the active session token and revision. The editor tracks
 the prefab source hash. Use `close` to return to the scene. Closing a dirty
 draft requires `disposition: save` or `disposition: discard`.
 
+## Load another scene beside this one
+
+A level can be split into scenes: a hub that loads a room when the player
+nears its door, or one level built from several scene files. Give a Script
+a scene property (`room = "scene"` in its `properties`), and choose the
+room's `.scene.json` file in the Inspector. In Lua,
+`host.load_additive(props.room, pose)` adds the room's objects under one new
+object named after the file; `host.destroy` on that object removes them
+again. The same room can be loaded twice.
+
+The running scene keeps its own sky, lighting, camera and gravity. The
+room's cameras, lights, sounds, colliders and scripts work as in a prefab
+spawned with `host.spawn`. A room is read from its saved file when Play
+starts or the game is built, and its meshes, textures and scripts are packed
+with the scene that refers to it: this is not streaming. A room cannot hold
+an Application script, Net Sync, a UI Canvas or a Timeline; Play names the
+object that has one. A room that refers back to a scene that loads it is
+refused. `examples/content/additive-scenes` shows a hub with two rooms.
+
 ## Lay out a 2D scene with sprites
 
 1. Choose **Object → 2D → Sprite**. It makes an object with a **Sprite

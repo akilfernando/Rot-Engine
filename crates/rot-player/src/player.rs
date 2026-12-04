@@ -22,6 +22,8 @@ use rot_scene::input::{
 };
 use rot_support::save_data::SaveStore;
 
+#[cfg(test)]
+mod additive_sample_tests;
 mod commands;
 mod hud_controls;
 #[cfg(test)]

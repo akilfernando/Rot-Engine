@@ -1083,6 +1083,7 @@ fn property_type(value: &PropertyValue) -> (&'static str, bool) {
         PropertyValue::SensorRef(_) => ("RotObjectId", false),
         PropertyValue::ObjectRef(v) => ("RotObjectId", v.is_none()),
         PropertyValue::PrefabRef(v) => ("RotPrefabId", v.is_none()),
+        PropertyValue::SceneRef(v) => ("string", v.is_none()),
         PropertyValue::AssetRef(v) => ("RotAssetId", v.is_none()),
         PropertyValue::SoundRef(_) => ("RotSoundRef", false),
     }

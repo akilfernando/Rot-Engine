@@ -256,7 +256,7 @@ pub fn catalog() -> Value {
             "material": optional("ID or null", Value::Null, "Existing scene material")
         },
         "script": {
-            "binding": required("object", "For a Lua asset use {object_id:owner ID, source_id:Lua asset ID, enabled:same as component, properties:{}}. Up to 64 saved overrides. For Lua modules with a properties table, values follow the declared type and defaults are omitted. Values use {type,value}, with types number, bool, text, vec3, object_ref, asset_ref, prefab_ref, sound_ref and sensor_ref. Reference values use stable object or asset IDs. Legacy bindings can use a tagged target in place of object_id, plus optional state_defaults and commands."),
+            "binding": required("object", "For a Lua asset use {object_id:owner ID, source_id:Lua asset ID, enabled:same as component, properties:{}}. Up to 64 saved overrides. For Lua modules with a properties table, values follow the declared type and defaults are omitted. Values use {type,value}, with types number, bool, text, vec3, object_ref, asset_ref, prefab_ref, scene_ref, sound_ref and sensor_ref. Reference values use stable object or asset IDs; a scene_ref uses a saved scene's file name, such as room.scene.json. Legacy bindings can use a tagged target in place of object_id, plus optional state_defaults and commands."),
             "source_kind": optional("enum or null", Value::Null, "asset for a Lua asset; omit for embedded or baked source"),
             "movement": optional("enum", "ordinary", "ordinary or kinematic_sphere (file-backed only)")
         },
