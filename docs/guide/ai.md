@@ -24,7 +24,8 @@ the agent to tune the camera again from the new value.
 
 **Stop**, closing the panel or switching documents ends the turn's access.
 Completed edits stay in the project's ordinary Undo history. Use
-**File → Save** to keep changes. Provider sign-in happens in its own CLI.
+**File → Save** to keep changes. Sign in through each provider’s CLI. The
+provider may include its global instructions in the turn.
 
 ## Connect and approve an external app
 
