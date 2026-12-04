@@ -70,6 +70,8 @@ All former Codex lanes are open to Claude.
 | [P5B-107](briefs/P5B-107.md) | Depth of field and auto exposure | in progress — Opus helper, 2026-12-04 |
 | [P5B-109](briefs/P5B-109.md) | Two-bone IK: a hand or foot reaches a target | in progress — helper, 2026-12-04 |
 | [P5B-110](briefs/P5B-110.md) | Material instances that follow a parent material | in progress — helper, 2026-12-04 |
+| [P5B-111](briefs/P5B-111.md) | Ragdolls: an animated character goes limp under physics | ready — starts after P5B-109 lands |
+| [P5B-112](briefs/P5B-112.md) | Version control status in the Assets pane and title | in progress — Opus helper, 2026-12-04 |
 
 - **Phase 6 — High end and reach.**
 
