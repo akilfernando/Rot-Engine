@@ -1,6 +1,6 @@
 //! The intermediate model as a self-contained GLB, the stored generation.
 use super::super::{glb, AssetError};
-use super::scene::Model;
+use super::scene::{Model, TrackProperty};
 use super::WARNINGS_KEY;
 use serde_json::{json, Map, Value};
 
@@ -62,6 +62,39 @@ impl Buffer {
             "componentType": 5123,
             "count": rows.len(),
             "type": "VEC4",
+        }));
+        self.accessors.len() - 1
+    }
+
+    /// Key times, with the bounds glTF requires on animation inputs.
+    fn times(&mut self, times: &[f32]) -> usize {
+        let view = self.view(times.iter().flat_map(|value| value.to_le_bytes()), None);
+        let (min, max) = (
+            times.first().copied().unwrap_or_default(),
+            times.last().copied().unwrap_or_default(),
+        );
+        self.accessors.push(json!({
+            "bufferView": view,
+            "componentType": 5126,
+            "count": times.len(),
+            "type": "SCALAR",
+            "min": [min],
+            "max": [max],
+        }));
+        self.accessors.len() - 1
+    }
+
+    /// Key values of one width (three or four floats per key).
+    fn rows(&mut self, rows: &[Vec<f32>], shape: &str) -> usize {
+        let view = self.view(
+            rows.iter().flatten().flat_map(|value| value.to_le_bytes()),
+            None,
+        );
+        self.accessors.push(json!({
+            "bufferView": view,
+            "componentType": 5126,
+            "count": rows.len(),
+            "type": shape,
         }));
         self.accessors.len() - 1
     }
@@ -221,6 +254,34 @@ pub(super) fn write(model: &Model) -> Result<Vec<u8>, AssetError> {
             entry
         })
         .collect();
+    let animations: Vec<Value> = model
+        .clips
+        .iter()
+        .map(|clip| {
+            let mut samplers = Vec::with_capacity(clip.tracks.len());
+            let mut channels = Vec::with_capacity(clip.tracks.len());
+            for track in &clip.tracks {
+                let input = buffer.times(&track.times);
+                let (shape, path) = match track.property {
+                    TrackProperty::Translation => ("VEC3", "translation"),
+                    TrackProperty::Rotation => ("VEC4", "rotation"),
+                    TrackProperty::Scale => ("VEC3", "scale"),
+                };
+                let output = buffer.rows(&track.values, shape);
+                let interpolation = if track.step { "STEP" } else { "LINEAR" };
+                channels.push(json!({
+                    "sampler": samplers.len(),
+                    "target": {"node": track.node, "path": path},
+                }));
+                samplers.push(json!({
+                    "input": input,
+                    "output": output,
+                    "interpolation": interpolation,
+                }));
+            }
+            json!({"name": clip.name, "channels": channels, "samplers": samplers})
+        })
+        .collect();
     let mut asset = json!({"version": "2.0", "generator": "Rot FBX reader"});
     if !model.warnings.is_empty() {
         asset["extras"] = json!({WARNINGS_KEY: model.warnings});
@@ -240,6 +301,7 @@ pub(super) fn write(model: &Model) -> Result<Vec<u8>, AssetError> {
         ("images", images),
         ("textures", textures),
         ("skins", skins),
+        ("animations", animations),
     ] {
         if !list.is_empty() {
             document[key] = Value::Array(list);
