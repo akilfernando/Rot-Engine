@@ -313,6 +313,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
     merged
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     ui: &mut egui::Ui,
     frame: Option<&Frame>,
@@ -320,6 +321,7 @@ pub(super) fn show(
     selected_index: Option<usize>,
     authored: Option<&ObjectNode>,
     assets: Option<&rot_assets::AssetStore>,
+    layers: &rot_scene::sorting_layers::SortingLayers,
     state: &mut LiveInspectorState,
 ) -> LiveOutcome {
     let mut outcome = LiveOutcome::default();
@@ -449,10 +451,10 @@ pub(super) fn show(
                                 });
                             }
                             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
-                            Component::SpriteRenderer(sprite) => component_game_ui::sprite_fields(ui, sprite, assets),
-                            Component::Tilemap(value) => crate::scene_editor::component_workspace::component_tilemap::fields(ui, value, assets),
+                            Component::SpriteRenderer(sprite) => component_game_ui::sprite_fields(ui, sprite, assets, layers),
+                            Component::Tilemap(value) => crate::scene_editor::component_workspace::component_tilemap::fields(ui, value, assets, layers),
                             Component::Water(water) => crate::scene_editor::component_workspace::component_water::fields(ui, water, false),
-                            Component::Decal(decal) => crate::scene_editor::component_workspace::component_decal::fields(ui, decal, assets, false),
+                            Component::Decal(decal) => crate::scene_editor::component_workspace::component_decal::fields(ui, decal, assets, false, layers),
                             Component::TwoBoneIk(ik) => super::component_two_bone_ik::fields(
                                 ui,
                                 ik,

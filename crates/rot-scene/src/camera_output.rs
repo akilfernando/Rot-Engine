@@ -355,7 +355,8 @@ mod tests {
         let decoded =
             cooked_scene::decode(&cooked_scene::encode(&scene, identity).unwrap()).unwrap();
         assert_eq!(*decoded, scene);
-        let frame = ComponentDrawPlan::build_initial_frame(&decoded, 1).unwrap();
+        let frame =
+            ComponentDrawPlan::build_initial_frame(&decoded, 1, &Default::default()).unwrap();
         assert_eq!(
             frame.active_camera().unwrap().component_id,
             "left-component"

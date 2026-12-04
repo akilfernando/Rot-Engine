@@ -64,6 +64,7 @@ fn set_collider(
         shape,
         friction,
         bounciness,
+        one_way: None,
     };
 }
 

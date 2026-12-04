@@ -24,6 +24,10 @@ return {
                 vy = properties.jump_speed
             end
         end
+        -- Down falls through one-way ledges for a moment.
+        if host.button("drop").pressed then
+            body:drop_through(0.3)
+        end
         body:set_velocity({x * properties.speed, vy, 0})
         if x ~= 0 then
             sprite:set_flip(x < 0, false)

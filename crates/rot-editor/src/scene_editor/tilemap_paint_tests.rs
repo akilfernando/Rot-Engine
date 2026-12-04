@@ -254,3 +254,134 @@ fn a_line_between_cells_has_no_gaps() {
         assert!(a.0.abs_diff(b.0) <= 1 && a.1.abs_diff(b.1) <= 1);
     }
 }
+
+#[test]
+fn box_and_fill_are_one_undo_step_each_with_the_brush_or_the_eraser() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut editor = editor(&folder);
+    let (owner, component, _) = tilemap(&editor);
+    let painted = |editor: &ComponentWorkspace, tile: u16| {
+        let map = tilemap(editor).2;
+        map.cells.as_slice().iter().filter(|&&c| c == tile).count()
+    };
+    editor.command(Action::PaintTiles);
+    editor.tile_tool.shape = Shape::Box;
+    editor.tile_tool.tile = 2;
+    let revision = editor.session.revision();
+    // A Box drag keeps only its corners: the rectangle is where it ends.
+    editor.stroke_tile(&component, (1, 1));
+    editor.stroke_tile(&component, (6, 2));
+    editor.stroke_tile(&component, (4, 3));
+    assert_eq!(
+        editor.session.revision(),
+        revision,
+        "nothing while dragging"
+    );
+    editor.finish_tile_stroke();
+    assert_eq!(
+        editor.session.revision(),
+        revision + 1,
+        "one edit on release"
+    );
+    assert_eq!(editor.session.history_label(true), Some("Paint Tiles"));
+    let boxed = tilemap(&editor).2;
+    assert_eq!(painted(&editor, 2), 4 * 3);
+    assert_eq!(
+        (boxed.cell(1, 1), boxed.cell(4, 3), boxed.cell(5, 2)),
+        (2, 2, 0)
+    );
+
+    // Fill paints the empty cells joined to the clicked one: all but the box.
+    editor.tile_tool.shape = Shape::Fill;
+    editor.tile_tool.tile = 3;
+    editor.fill_tiles(&owner, &component, (0, 0));
+    assert_eq!(editor.session.revision(), revision + 2, "one edit per Fill");
+    assert_eq!(painted(&editor, 3), 16 * 8 - 12);
+    assert_eq!(painted(&editor, 2), 12);
+
+    // Fill with the eraser clears only the box's joined cells.
+    editor.command(Action::EraseTiles);
+    assert_eq!(editor.tile_tool.shape, Shape::Fill, "the shape stays");
+    editor.fill_tiles(&owner, &component, (2, 2));
+    assert_eq!(editor.session.revision(), revision + 3);
+    assert_eq!(editor.session.history_label(true), Some("Erase Tiles"));
+    assert_eq!((painted(&editor, 2), painted(&editor, 0)), (0, 12));
+
+    // A Box with the eraser.
+    editor.tile_tool.shape = Shape::Box;
+    editor.stroke_tile(&component, (0, 0));
+    editor.stroke_tile(&component, (15, 0));
+    editor.finish_tile_stroke();
+    assert_eq!(editor.session.revision(), revision + 4);
+    assert_eq!(painted(&editor, 0), 12 + 16);
+
+    // Each Undo takes back one of the four edits.
+    editor.command(Action::Undo);
+    assert_eq!((painted(&editor, 0), painted(&editor, 3)), (12, 116));
+    editor.command(Action::Undo);
+    assert_eq!((painted(&editor, 2), painted(&editor, 3)), (12, 116));
+    editor.command(Action::Undo);
+    assert_eq!((painted(&editor, 2), painted(&editor, 3)), (12, 0));
+    editor.command(Action::Undo);
+    assert!(
+        tilemap(&editor).2.cells.is_empty(),
+        "the last removes the box"
+    );
+}
+
+#[test]
+fn mcp_flood_fills_like_the_palette_and_is_checked() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut editor = editor(&folder);
+    let (owner, component, _) = tilemap(&editor);
+    let mcp = |editor: &mut ComponentWorkspace, fields: serde_json::Value| {
+        let mut edit =
+            json!({"operation":"paint_tiles","object_id":owner,"component_id":component});
+        edit.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        editor.ai_command(
+            "session",
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"session",
+                "expected_revision":editor.session.revision().to_string(),
+                "edits":[edit],
+            }),
+        )
+    };
+    let revision = editor.session.revision();
+    // A wall down column 5 splits the map; flood fills the left side only.
+    let wall = mcp(&mut editor, json!({"fill":[5,0,5,7,1]}));
+    assert_eq!(wall["ok"], true, "{wall}");
+    let flooded = mcp(&mut editor, json!({"flood":[0,0,4]}));
+    assert_eq!(flooded["ok"], true, "{flooded}");
+    assert_eq!(flooded["result"]["painted_count"], 8 + 5 * 8);
+    assert_eq!(editor.session.revision(), revision + 2, "one edit each");
+    let (_, _, map) = tilemap(&editor);
+    assert_eq!((map.cell(4, 7), map.cell(5, 3), map.cell(6, 0)), (4, 1, 0));
+    for (fields, field) in [
+        (json!({"flood":[16,0,1]}), "outside"),
+        (json!({"flood":[0,0,9]}), "Tile 9"),
+        (json!({"flood":[0,0]}), "(flood)"),
+        (json!({"flood":[0,0,1],"cells":[[0,0,1]]}), "(edit)"),
+    ] {
+        let refused = mcp(&mut editor, fields);
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert!(
+            refused.to_string().contains(field),
+            "{refused} names {field}"
+        );
+    }
+    assert_eq!(
+        editor.session.revision(),
+        revision + 2,
+        "refusals change nothing"
+    );
+    editor.command(Action::Undo);
+    assert_eq!(
+        tilemap(&editor).2.cell(0, 0),
+        0,
+        "one Undo takes back the flood"
+    );
+}

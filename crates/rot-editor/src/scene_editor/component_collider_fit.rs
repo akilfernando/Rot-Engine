@@ -241,14 +241,15 @@ impl ComponentWorkspace {
                 ),
             ))?;
         let collider = &owner.components[collider_index];
-        let (role, friction, bounciness) = match collider.kind {
+        let (role, friction, bounciness, one_way) = match collider.kind {
             Component::Collider {
                 role,
                 shape,
                 friction,
                 bounciness,
+                one_way,
                 ..
-            } if FitKind::from_shape(&shape) == Some(kind) => (role, friction, bounciness),
+            } if FitKind::from_shape(&shape) == Some(kind) => (role, friction, bounciness, one_way),
             _ => {
                 return Err((
                     "invalid_collider",
@@ -381,6 +382,7 @@ impl ComponentWorkspace {
             shape: new_collider.shape,
             friction,
             bounciness,
+            one_way,
         };
         let next = self
             .session
@@ -705,6 +707,7 @@ mod tests {
                 shape: ColliderShape::default(),
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
+                one_way: None,
             },
         };
         let sphere = ComponentInstance {
@@ -716,6 +719,7 @@ mod tests {
                 shape: ColliderShape::Sphere { radius: 1.0 },
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
+                one_way: None,
             },
         };
         scene.objects[0]
@@ -770,6 +774,7 @@ mod tests {
             },
             friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
             bounciness: 0.0,
+            one_way: None,
         };
         assert_eq!(editor.session.scene(), &expected);
         args["expected_revision"] = json!("1");
@@ -829,6 +834,7 @@ mod tests {
             },
             friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
             bounciness: 0.0,
+            one_way: None,
         };
         assert_eq!(after_sphere, expected_sphere);
 

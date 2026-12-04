@@ -782,7 +782,7 @@ mod tests {
             .w_axis
             .truncate()
             .to_array();
-        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0).unwrap();
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default()).unwrap();
         let start = Instant::now();
         let bytes = baker
             .bake(

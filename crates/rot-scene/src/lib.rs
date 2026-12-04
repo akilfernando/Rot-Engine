@@ -65,6 +65,7 @@ pub mod cooked_scene;
 pub mod decal;
 pub mod foliage;
 pub mod physics_settings;
+pub mod sorting_layers;
 pub use component_scene::{JointKind, RigidBodyType, MAX_SKIN_JOINTS};
 pub mod ai_controller;
 pub mod game_ui;
@@ -114,7 +115,7 @@ mod surface;
 pub use authoring::*;
 mod primitives;
 pub use collider::{
-    Collider, ColliderRole, ColliderShape, ResolvedCollider, ResolvedShape,
+    Collider, ColliderRole, ColliderShape, OneWay, ResolvedCollider, ResolvedShape,
     DEFAULT_COLLIDER_FRICTION,
 };
 pub use lighting::*;

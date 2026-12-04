@@ -20,6 +20,7 @@ mod player_view_tools;
 mod project_scene_tools;
 mod reflection_tools;
 mod runtime_tools;
+mod sorting_layer_tools;
 mod timeline_tools;
 mod tool_catalog;
 mod view_tools;
@@ -694,6 +695,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if player_view_tools::supported(name) {
         return player_view_tools::valid(name, arguments);
+    }
+    if sorting_layer_tools::supported(name) {
+        return sorting_layer_tools::valid(arguments);
     }
     if localization_tools::supported(name) {
         return localization_tools::valid(name, arguments);
@@ -1509,6 +1513,7 @@ fn tools() -> Value {
     tools.extend(hud_tools::list());
     tools.extend(player_view_tools::list());
     tools.extend(localization_tools::list());
+    tools.extend(sorting_layer_tools::list());
     tools.extend(animation_tools::list());
     tools.push(timeline_tools::definition());
     tools.extend(music_tools::list());
@@ -1629,6 +1634,7 @@ fn listed() -> Value {
             // The tool list has no room for the tile arguments; describe has them.
             properties.remove("cells");
             properties.remove("fill");
+            properties.remove("flood");
             properties.insert("operation".into(), json!({"enum":operations}));
             properties.insert(
                 "value".into(),
@@ -3264,6 +3270,7 @@ mod tests {
                 "scene_player_view_set",
                 "project_localization_inspect",
                 "project_localization_edit",
+                "project_sorting_layers_set",
                 "scene_animation_set",
                 "scene_timeline_shot_inspect",
                 "project_music_list",

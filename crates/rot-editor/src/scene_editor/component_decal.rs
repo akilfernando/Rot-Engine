@@ -19,6 +19,7 @@ pub(in crate::scene_editor) fn fields(
     value: &mut Decal,
     assets: Option<&AssetStore>,
     legacy_display: bool,
+    layers: &rot_scene::sorting_layers::SortingLayers,
 ) {
     texture_field(ui, &mut value.texture, assets, false);
     ui_kit::property_row_with_label(ui, Text::UiColor.plain(), |ui, id| {
@@ -42,6 +43,11 @@ pub(in crate::scene_editor) fn fields(
         number(ui, label, side, 0.05, 0.01..=Decal::MAX_SIZE);
     }
     number(ui, Text::DecalFade, &mut value.fade, 0.01, 0.0..=1.0);
+    crate::scene_editor::component_workspace::component_sorting_layers::sorting_layer_field(
+        ui,
+        &mut value.sorting_layer,
+        layers,
+    );
     number(
         ui,
         Text::SpriteSortingOrder,

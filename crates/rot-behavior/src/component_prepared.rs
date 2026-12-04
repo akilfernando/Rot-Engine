@@ -81,7 +81,9 @@ pub(super) fn component_draw_plan(
     indices: &HashMap<String, usize>,
     revision: u64,
 ) -> Result<Arc<ComponentDrawPlan>, Diagnostic> {
-    ComponentDrawPlan::new(scene, hierarchy, indices, revision)
+    // Play's plan keeps authored Sorting Orders; `SpriteRuntime` adds the
+    // project's Sorting Layers to the table each published frame draws.
+    ComponentDrawPlan::new(scene, hierarchy, indices, revision, &Default::default())
         .map(Arc::new)
         .map_err(invalid_authoring)
 }

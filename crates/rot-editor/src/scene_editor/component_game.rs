@@ -21,6 +21,8 @@ pub(super) struct GameView {
     ui_navigation: rot_app::GameUiNavigation,
     ui_source: Option<(u64, Option<u64>, String)>,
     preview: Option<GamePreview>,
+    /// The Sorting Layers `preview` was drawn with.
+    preview_layers: rot_scene::sorting_layers::SortingLayers,
     pub(super) project_size: Option<PlayerWindowSize>,
     pub(super) was_in_play: bool,
     pub(super) before_play: Option<Pane>,
@@ -28,17 +30,25 @@ pub(super) struct GameView {
 }
 
 impl GameView {
-    fn prepare_preview(&mut self, session: &ComponentSession, needed: bool) {
+    fn prepare_preview(
+        &mut self,
+        session: &ComponentSession,
+        layers: &rot_scene::sorting_layers::SortingLayers,
+        needed: bool,
+    ) {
         let revision = session.revision();
+        let relayered = &self.preview_layers != layers;
         if needed
-            && self
-                .preview
-                .as_ref()
-                .is_none_or(|(seen, _)| *seen != revision)
+            && (relayered
+                || self
+                    .preview
+                    .as_ref()
+                    .is_none_or(|(seen, _)| *seen != revision))
         {
+            self.preview_layers = layers.clone();
             self.preview = Some((
                 revision,
-                ComponentDrawPlan::build_initial_frame(session.scene(), revision),
+                ComponentDrawPlan::build_initial_frame(session.scene(), revision, layers),
             ));
         }
     }
@@ -76,6 +86,7 @@ impl Default for GameView {
             ui_navigation: Default::default(),
             ui_source: None,
             preview: None,
+            preview_layers: Default::default(),
             project_size: None,
             was_in_play: false,
             before_play: None,
@@ -243,8 +254,11 @@ impl ComponentWorkspace {
             return Err("game_frame_unavailable");
         }
         let timeline = self.sequencer.frame().filter(|_| !in_play);
-        self.game_view
-            .prepare_preview(&self.session, frame.is_none() && timeline.is_none());
+        self.game_view.prepare_preview(
+            &self.session,
+            self.physics_settings.sorting_layers(),
+            frame.is_none() && timeline.is_none(),
+        );
         let (draw, source) = game_draw_frame(frame, timeline, self.game_view.preview.as_ref())
             .ok_or("game_frame_unavailable")?;
         if !draw.has_screen_camera_outputs() && !has_game_camera(draw) {
@@ -296,8 +310,11 @@ impl ComponentWorkspace {
         let dpi = ctx.pixels_per_point();
         let output = aspect_rect(rect, dpi, self.workspace.prefs.game_aspect.ratio(size));
         ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
-        self.game_view
-            .prepare_preview(&self.session, frame.is_none() && !directing);
+        self.game_view.prepare_preview(
+            &self.session,
+            self.physics_settings.sorting_layers(),
+            frame.is_none() && !directing,
+        );
         let timeline = if directing {
             self.sequencer.frame()
         } else {

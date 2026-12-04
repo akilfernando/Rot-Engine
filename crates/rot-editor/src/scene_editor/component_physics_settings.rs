@@ -42,7 +42,7 @@ impl Drop for LayerScan {
 }
 
 impl ComponentWorkspace {
-    fn observed_physics(&self) -> Result<Observation, SceneError> {
+    pub(super) fn observed_physics(&self) -> Result<Observation, SceneError> {
         self.startup_project
             .as_ref()
             .map_err(Clone::clone)
@@ -52,7 +52,12 @@ impl ComponentWorkspace {
 
     pub(super) fn refresh_physics_settings(&mut self) -> Result<(), SceneError> {
         let observed = self.observed_physics()?;
-        self.physics_settings = observed.physics_settings().map_err(SceneError::Invalid)?;
+        let physics = observed.physics_settings().map_err(SceneError::Invalid)?;
+        let relayer = physics.sorting_layers() != self.physics_settings.sorting_layers();
+        self.physics_settings = physics;
+        if relayer {
+            self.refresh_view();
+        }
         Ok(())
     }
 
@@ -64,7 +69,12 @@ impl ComponentWorkspace {
                 .or_else(|| self.assets.as_ref().map(rot_assets::AssetStore::revision)),
             physics.clone(),
         );
+        let relayer = physics.sorting_layers() != self.physics_settings.sorting_layers();
         self.physics_settings = physics;
+        if relayer {
+            // The Scene view draws 2D layers in the new order.
+            self.refresh_view();
+        }
     }
 
     pub(super) fn physics_settings_editable(&self) -> bool {
@@ -74,7 +84,7 @@ impl ComponentWorkspace {
             && !self.play_check_blocked()
     }
 
-    fn publish_physics_edit(
+    pub(super) fn publish_physics_edit(
         &mut self,
         observed: &Observation,
         before: &PhysicsSettings,

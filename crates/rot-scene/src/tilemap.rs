@@ -31,9 +31,17 @@ pub struct Tilemap {
     /// Painted cells block like Box Colliders one unit deep.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub collision: bool,
+    /// Tile numbers, as in `cells`, whose cells are one-way platforms:
+    /// bodies land on them from above and pass through from below and the
+    /// sides. Only with Collision.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub one_way_tiles: Vec<u16>,
     /// Higher draws over lower, before distance is considered.
     #[serde(skip_serializing_if = "is_zero_order")]
     pub sorting_order: i32,
+    /// The project Sorting Layer by ID; layers draw before Sorting Order.
+    #[serde(skip_serializing_if = "crate::sorting_layers::is_default_layer")]
+    pub sorting_layer: u32,
     /// Multiplies the texture, alpha included.
     pub color: [f32; 4],
 }
@@ -53,7 +61,9 @@ impl Default for Tilemap {
             height: 8,
             cells: TileCells::default(),
             collision: false,
+            one_way_tiles: Vec::new(),
             sorting_order: 0,
+            sorting_layer: 0,
             color: [1.0; 4],
         }
     }
@@ -155,6 +165,8 @@ pub const MAX_CELLS: usize = 256 * 256;
 pub type CellRect = [u32; 4];
 
 impl Tilemap {
+    /// How many tile numbers One Way Tiles may list.
+    pub const MAX_ONE_WAY_TILES: usize = 64;
     pub const MAX_SIDE: u32 = 256;
     pub const MAX_SHEET: u32 = 256;
     pub const CELL_SIZE: std::ops::RangeInclusive<f32> = 0.01..=32.0;
@@ -194,6 +206,17 @@ impl Tilemap {
         let tiles = self.tiles();
         if cells.iter().any(|&cell| u32::from(cell) > tiles) {
             return Err(invalid("cells"));
+        }
+        let mut one_way = self.one_way_tiles.clone();
+        one_way.sort_unstable();
+        one_way.dedup();
+        if one_way.len() != self.one_way_tiles.len()
+            || one_way.len() > Self::MAX_ONE_WAY_TILES
+            || one_way
+                .iter()
+                .any(|&tile| tile == 0 || u32::from(tile) > tiles)
+        {
+            return Err(invalid("one_way_tiles"));
         }
         if !Self::SORTING_ORDER.contains(&self.sorting_order) {
             return Err(invalid("sorting_order"));
@@ -249,6 +272,11 @@ impl Tilemap {
             }
         }
         TileCells::new(cells)
+    }
+
+    /// Where it draws among blended draws: Sorting Layer, then Order.
+    pub fn sort_key(&self, layers: &crate::sorting_layers::SortingLayers) -> i32 {
+        layers.sort_key(self.sorting_layer, self.sorting_order)
     }
 
     /// The ID its mesh and material take in a draw plan.
@@ -367,9 +395,54 @@ impl Tilemap {
         })
     }
 
+    /// The cells joined to (x, y) side by side that hold its tile, (x, y)
+    /// first. Refused off the map, or when the region has more than `limit`
+    /// cells: the walk stops there, so it never visits more.
+    pub fn region(&self, x: u32, y: u32, limit: usize) -> Result<Vec<(u32, u32)>, String> {
+        let (width, height) = (self.width, self.height);
+        if x >= width || y >= height {
+            return Err(format!(
+                "cell {x}, {y} is outside the {width} by {height} map"
+            ));
+        }
+        let target = self.cell(x, y);
+        let mut seen = vec![false; (width * height) as usize];
+        seen[(y * width + x) as usize] = true;
+        let mut stack = vec![(x, y)];
+        let mut region = Vec::new();
+        while let Some((cx, cy)) = stack.pop() {
+            if region.len() == limit {
+                return Err(format!("the region has more than {limit} cells"));
+            }
+            region.push((cx, cy));
+            let neighbours = [
+                (cx.wrapping_sub(1), cy),
+                (cx + 1, cy),
+                (cx, cy.wrapping_sub(1)),
+                (cx, cy + 1),
+            ];
+            for (nx, ny) in neighbours {
+                if nx >= width || ny >= height {
+                    continue;
+                }
+                let index = (ny * width + nx) as usize;
+                if !seen[index] && self.cell(nx, ny) == target {
+                    seen[index] = true;
+                    stack.push((nx, ny));
+                }
+            }
+        }
+        Ok(region)
+    }
+
     /// Painted cells as few rectangles: each grows right, then up, over
     /// cells no earlier rectangle took. A side never passes `max_run` cells.
     pub fn solid_rectangles(&self, max_run: u32) -> Vec<CellRect> {
+        self.rectangles_of(max_run, |cell| cell != 0)
+    }
+
+    /// Like `solid_rectangles`, over the cells `keep` accepts.
+    fn rectangles_of(&self, max_run: u32, keep: impl Fn(u16) -> bool) -> Vec<CellRect> {
         let (width, height) = (self.width, self.height);
         let cells = self.cells.as_slice();
         if cells.len() != (width * height) as usize {
@@ -379,7 +452,7 @@ impl Tilemap {
         let mut taken = vec![false; cells.len()];
         let free = |taken: &[bool], x: u32, y: u32| {
             let index = (y * width + x) as usize;
-            cells[index] != 0 && !taken[index]
+            keep(cells[index]) && !taken[index]
         };
         let mut rectangles = Vec::new();
         for y in 0..height {
@@ -411,26 +484,36 @@ impl Tilemap {
 
     /// One blocking box per painted rectangle, one unit deep, when
     /// Collision is on. Each side stays within a Box Collider's limits.
-    pub fn colliders(&self) -> Vec<Collider> {
+    ///
+    /// Each box says whether it is a one-way platform. Solid boxes come
+    /// first, so a map without One Way tiles keeps its boxes and their order.
+    pub fn colliders(&self) -> Vec<(Collider, bool)> {
         if !self.collision {
             return Vec::new();
         }
         let size = self.cell_size;
         let max_run = (2000.0 / size).floor().max(1.0) as u32;
-        self.solid_rectangles(max_run)
-            .into_iter()
-            .map(|[x, y, w, h]| {
+        let one_way = |cell: u16| self.one_way_tiles.contains(&cell);
+        let boxes = |rectangles: Vec<CellRect>, one_way: bool| {
+            rectangles.into_iter().map(move |[x, y, w, h]| {
                 let (w, h) = (w as f32 * size, h as f32 * size);
-                Collider {
+                let collider = Collider {
                     enabled: true,
                     role: ColliderRole::Blocker,
                     offset: [x as f32 * size + w / 2.0, y as f32 * size + h / 2.0, 0.0],
                     shape: ColliderShape::Box {
                         half_extents: [w / 2.0, h / 2.0, 0.5],
                     },
-                }
+                };
+                (collider, one_way)
             })
-            .collect()
+        };
+        if self.one_way_tiles.is_empty() {
+            return boxes(self.solid_rectangles(max_run), false).collect();
+        }
+        let solid = self.rectangles_of(max_run, |cell| cell != 0 && !one_way(cell));
+        let platforms = self.rectangles_of(max_run, |cell| cell != 0 && one_way(cell));
+        boxes(solid, false).chain(boxes(platforms, true)).collect()
     }
 }
 
@@ -640,6 +723,83 @@ mod tests {
     }
 
     #[test]
+    fn one_way_tiles_make_their_own_boxes_after_the_solid_ones() {
+        // Tile 2 is a one-way ledge beside solid tile 1 on one row.
+        let mut tilemap = map(4, 2, &[(0, 0, 1), (1, 0, 1), (2, 0, 2), (3, 0, 2)]);
+        tilemap.collision = true;
+        let plain = tilemap.colliders();
+        assert_eq!(plain.len(), 1, "without One Way the row is one box");
+        assert!(!plain[0].1);
+        tilemap.one_way_tiles = vec![2];
+        tilemap.validate("ledge").unwrap();
+        let boxes = tilemap.colliders();
+        assert_eq!(
+            boxes
+                .iter()
+                .map(|(b, one_way)| (b.offset, *one_way))
+                .collect::<Vec<_>>(),
+            [([1.0, 0.5, 0.0], false), ([3.0, 0.5, 0.0], true)]
+        );
+        // Saved only when set; bad lists are refused by name.
+        let json = serde_json::to_value(&tilemap).unwrap();
+        assert_eq!(json["one_way_tiles"], serde_json::json!([2]));
+        tilemap.one_way_tiles.clear();
+        assert!(serde_json::to_value(&tilemap)
+            .unwrap()
+            .get("one_way_tiles")
+            .is_none());
+        for bad in [vec![0], vec![9], vec![2, 2]] {
+            tilemap.one_way_tiles = bad;
+            let error = tilemap.validate("ledge").unwrap_err().to_string();
+            assert!(error.contains("one_way_tiles"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_region_is_the_joined_cells_of_one_tile_and_is_bounded() {
+        // 1 1 . .
+        // 1 . 1 .   row 1
+        // 1 1 1 .   row 0
+        let tilemap = map(
+            4,
+            3,
+            &[
+                (0, 0, 1),
+                (1, 0, 1),
+                (2, 0, 1),
+                (0, 1, 1),
+                (2, 1, 1),
+                (0, 2, 1),
+                (1, 2, 1),
+            ],
+        );
+        let mut ones = tilemap.region(0, 0, 100).unwrap();
+        assert_eq!(ones[0], (0, 0));
+        ones.sort_unstable();
+        assert_eq!(
+            ones,
+            [(0, 0), (0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)]
+        );
+        // The empty hole at (1, 1) touches no other empty cell side by side.
+        assert_eq!(tilemap.region(1, 1, 100).unwrap(), [(1, 1)]);
+        let mut empty = tilemap.region(3, 0, 100).unwrap();
+        empty.sort_unstable();
+        assert_eq!(empty, [(2, 2), (3, 0), (3, 1), (3, 2)]);
+        // The bound refuses a larger region; off the map is refused.
+        assert!(tilemap.region(0, 0, 7).is_ok());
+        let error = tilemap.region(0, 0, 6).unwrap_err();
+        assert!(error.contains("more than 6 cells"), "{error}");
+        assert!(tilemap.region(4, 0, 100).unwrap_err().contains("outside"));
+        // The largest map fills whole within the map's own cell count.
+        let big = Tilemap {
+            width: 256,
+            height: 256,
+            ..Tilemap::default()
+        };
+        assert_eq!(big.region(10, 10, MAX_CELLS).unwrap().len(), MAX_CELLS);
+    }
+
+    #[test]
     fn an_l_shape_merges_into_two_rectangles() {
         // ###
         // #..
@@ -668,7 +828,7 @@ mod tests {
             cell_size: 2.0,
             ..tilemap
         };
-        let boxes = solid.colliders();
+        let boxes: Vec<_> = solid.colliders().into_iter().map(|(b, _)| b).collect();
         assert_eq!(boxes.len(), 2);
         assert_eq!(boxes[0].offset, [1.0, 3.0, 0.0]);
         assert_eq!(
@@ -689,7 +849,7 @@ mod tests {
         };
         big.cells = TileCells::new(vec![1; MAX_CELLS]);
         big.validate("big").unwrap();
-        let boxes = big.colliders();
+        let boxes: Vec<_> = big.colliders().into_iter().map(|(b, _)| b).collect();
         assert!(boxes.iter().all(|b| b.validate().is_ok()));
         let area: f32 = boxes
             .iter()
@@ -730,7 +890,7 @@ mod tests {
                 .enumerate()
                 .map(|(index, object)| (object.id.clone(), index))
                 .collect();
-            ComponentDrawPlan::new(scene, &hierarchy, &indices, 1).unwrap()
+            ComponentDrawPlan::new(scene, &hierarchy, &indices, 1, &Default::default()).unwrap()
         };
         let frame = |scene: &ComponentScene| {
             let hierarchy = scene.validate().unwrap();

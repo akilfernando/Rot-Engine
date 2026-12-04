@@ -99,7 +99,7 @@ fn a_script_reads_cells_and_gets_zero_off_the_map() {
         assert(map:get_cell(0, 0) == 1, "painted")
         assert(map:get_cell(5, 0) == 0, "the gap")
         assert(map:get_cell(8, 0) == 0 and map:get_cell(-1, 0) == 0, "off the map")
-        assert(map.set_cell == nil, "read only")
+        assert(map.set_cell ~= nil and map.set_cells ~= nil, "writable in Play")
         error("read " .. map:get_cell(7, 0))
     end,
 }"#
@@ -139,4 +139,182 @@ fn a_script_reads_cells_and_gets_zero_off_the_map() {
     // on_start ends by raising its last read, so passing asserts show up.
     let error = engine.reset_component(&scene, 0).unwrap_err();
     assert!(error.message.contains("read 1"), "{error:?}");
+}
+
+/// The ground object with `ground` and a script.
+fn scripted_ground(
+    scene: &mut rot_scene::component_scene::ComponentScene,
+    tiles: ComponentInstance,
+    text: &str,
+) {
+    use rot_scene::component_scene::{ScriptFile, ScriptMovement};
+    use rot_scene::{BehaviorBinding, BindingTarget};
+    scene.script_files.insert(
+        "writer".into(),
+        ScriptFile {
+            asset_id: "asset-writer".into(),
+            path: "writer.lua".into(),
+            text: text.into(),
+        },
+    );
+    scene.objects.push(ObjectNode {
+        tags: Vec::new(),
+        layer: 0,
+        layer_generation: 0,
+        id: "ground".into(),
+        name: "Ground".into(),
+        enabled: true,
+        parent: None,
+        transform: Transform::default(),
+        components: vec![
+            tiles,
+            ComponentInstance {
+                id: "script".into(),
+                enabled: true,
+                kind: Component::Script {
+                    binding: BehaviorBinding {
+                        target: BindingTarget::Object("ground".into()),
+                        source_id: "writer".into(),
+                        enabled: true,
+                        properties: Default::default(),
+                        state_defaults: Default::default(),
+                        commands: Default::default(),
+                    },
+                    source_kind: None,
+                    movement: ScriptMovement::Ordinary,
+                },
+            },
+        ],
+    });
+}
+
+#[test]
+fn a_script_sets_cells_and_the_picture_and_colliders_follow_next_tick() {
+    let mut scene = base_scene();
+    scripted_ground(
+        &mut scene,
+        ground(|_| true),
+        r#"local ticks = 0
+return {
+    on_update = function(_, _, _, host)
+        ticks = ticks + 1
+        if ticks ~= 60 then return end
+        local map = host.self:component("Tilemap")
+        map:set_cells(0, 0, 3, 0, 0)
+        map:set_cell(7, 0, 0)
+        assert(map:get_cell(2, 0) == 0 and map:get_cell(4, 0) == 1, "reads its own changes")
+    end,
+}"#,
+    );
+    scene.objects.push(box_object(
+        "rider",
+        [2.5, 2.0, 0.0],
+        [0.3, 0.3, 0.3],
+        Some(rb_component("rider-rb", RigidBodyType::Dynamic)),
+    ));
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let vertices = |runtime: &crate::Runtime| {
+        runtime
+            .draw_frame()
+            .generated_meshes()
+            .get("tilemap.ground-tiles")
+            .map_or(0, |mesh| mesh.vertices.len())
+    };
+    for _ in 0..59 {
+        engine.step(&mut runtime).unwrap();
+    }
+    assert_eq!(vertices(&runtime), 8 * 4, "eight painted cells");
+    let rider = |runtime: &crate::Runtime| runtime.object_translation("rider").unwrap()[1];
+    assert!((1.2..=1.4).contains(&rider(&runtime)), "rests on the row");
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(
+        vertices(&runtime),
+        3 * 4,
+        "the next frame draws cells 4 to 6 only"
+    );
+    for _ in 0..60 {
+        engine.step(&mut runtime).unwrap();
+    }
+    assert!(rider(&runtime) < 0.0, "the removed cells no longer hold it");
+}
+
+#[test]
+fn set_cell_refuses_cells_and_tiles_off_the_map_by_name() {
+    for (call, message) in [
+        (
+            "set_cell(8, 0, 1)",
+            "set_cell: cell 8, 0 is outside Tilemap ground-tiles, which is 8 by 1",
+        ),
+        ("set_cell(0, 1, 1)", "set_cell: cell 0, 1 is outside"),
+        ("set_cell(-1, 0, 1)", "set_cell: cell -1, 0 is outside"),
+        (
+            "set_cell(0, 0, 2)",
+            "set_cell: tile 2 is not on the sheet of Tilemap ground-tiles; use 0 to 1",
+        ),
+        (
+            "set_cell(0, 0, -1)",
+            "set_cell: tile -1 is not on the sheet",
+        ),
+        ("set_cell(0.5, 0, 1)", "set_cell: x must be a whole number"),
+        (
+            "set_cells(0, 0, 9, 0, 1)",
+            "set_cells: cell 9, 0 is outside",
+        ),
+        (
+            "set_cells(0, 0, 1, 0, nil)",
+            "set_cells: tile must be a whole number",
+        ),
+    ] {
+        let mut scene = base_scene();
+        scripted_ground(
+            &mut scene,
+            ground(|_| true),
+            &format!(
+                r#"return {{
+    on_start = function(_, _, host)
+        host.self:component("Tilemap"):{call}
+    end,
+}}"#
+            ),
+        );
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let error = engine.reset_component(&scene, 0).map(|_| ()).unwrap_err();
+        assert!(error.message.contains(message), "{call}: {}", error.message);
+    }
+}
+
+#[test]
+fn scripts_change_at_most_4096_cells_a_tick() {
+    let mut tilemap = Tilemap {
+        width: 64,
+        height: 65,
+        ..Tilemap::default()
+    };
+    tilemap.cells = tilemap.painted([(0, 0, 1)]).unwrap();
+    let mut scene = base_scene();
+    scripted_ground(
+        &mut scene,
+        ComponentInstance {
+            id: "big-tiles".into(),
+            enabled: true,
+            kind: Component::Tilemap(tilemap),
+        },
+        r#"return {
+    on_start = function(_, _, host)
+        local map = host.self:component("Tilemap")
+        map:set_cells(0, 0, 63, 63, 1)
+        map:set_cell(0, 64, 1)
+    end,
+}"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let error = engine.reset_component(&scene, 0).map(|_| ()).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("set_cell: scripts may change at most 4096 cells in one tick"),
+        "{}",
+        error.message
+    );
 }

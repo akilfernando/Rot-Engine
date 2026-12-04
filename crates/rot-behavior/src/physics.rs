@@ -21,8 +21,8 @@ use rapier3d_f64::parry::query::ShapeCastOptions;
 use rapier3d_f64::parry::shape::{Ball, Capsule, Cuboid, Shape};
 use rapier3d_f64::parry::utils::PoseOpt;
 use rapier3d_f64::pipeline::{
-    ActiveEvents, CollisionPipeline, EventHandler, PhysicsPipeline, PhysicsWorld, QueryFilter,
-    QueryPipeline,
+    ActiveEvents, ActiveHooks, CollisionPipeline, EventHandler, PhysicsPipeline, PhysicsWorld,
+    QueryFilter, QueryPipeline,
 };
 use rapier3d_f64::prelude::{ActiveCollisionTypes, SoftBodySet, SoftBodyTearEvent};
 use rot_scene::component_scene::{
@@ -314,6 +314,9 @@ pub(crate) struct PhysicsState {
     /// One per enabled Vehicle on a Dynamic body. See `physics_vehicle.rs`.
     vehicles: Vec<vehicle::VehicleSlot>,
     component_to_vehicle: HashMap<String, usize>,
+    /// One-way colliders and the bodies dropping through them. See
+    /// `physics_one_way.rs`.
+    one_way: one_way::OneWayPlatforms,
 }
 
 impl Clone for PhysicsState {
@@ -364,6 +367,7 @@ impl Clone for PhysicsState {
             waters: self.waters.clone(),
             vehicles: self.vehicles.clone(),
             component_to_vehicle: self.component_to_vehicle.clone(),
+            one_way: self.one_way.clone(),
         }
     }
 }
@@ -742,6 +746,7 @@ impl PhysicsState {
         let mut component_to_collider = HashMap::with_capacity(colliders.len());
         let mut static_colliders = Vec::new();
         let mut mesh_colliders = Vec::new();
+        let mut one_way = one_way::OneWayPlatforms::default();
         for (index, slot) in colliders.iter().enumerate() {
             let (collider_pose, builder, mesh) =
                 if matches!(slot.collider.shape, rot_scene::ColliderShape::Mesh { .. }) {
@@ -805,6 +810,10 @@ impl PhysicsState {
                         | ActiveCollisionTypes::KINEMATIC_KINEMATIC,
                 );
             }
+            // Only one-way colliders turn the contact hook on.
+            if slot.one_way.is_some() {
+                cb = cb.active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS);
+            }
 
             let handle = if let Some(body_idx) = attached_owner_to_body[slot.owner_index] {
                 let authored = &authored_bodies[body_idx];
@@ -846,6 +855,9 @@ impl PhysicsState {
                     convex,
                     basis,
                 });
+            }
+            if let Some(side) = slot.one_way {
+                one_way.add(handle, side);
             }
             collider_to_owner.insert(handle, slot.owner_index);
             component_to_collider.insert(slot.component_id.clone(), handle);
@@ -1028,6 +1040,7 @@ impl PhysicsState {
             waters,
             vehicles: Vec::new(),
             component_to_vehicle: HashMap::new(),
+            one_way,
         };
         if !authored_vehicles.is_empty() {
             state.build_vehicles(authored_vehicles, scene, world_matrices, layers);
@@ -1367,6 +1380,22 @@ impl PhysicsState {
             .exclude_collider(slot.collider_handle)
             .groups(self.world.colliders[slot.collider_handle].collision_groups())
             .exclude_sensors();
+        let character = one_way::CharacterShape {
+            center: center_world,
+            axis: rot_q * DVec3::Y,
+            radius: slot.radius,
+            half_height: slot.half_height,
+            dropping: self.is_dropping(component_id),
+        };
+        let platforms = |handle: ColliderHandle, collider: &rapier3d_f64::geometry::Collider| {
+            self.character_blocked_by(handle, collider, character)
+        };
+        // Without one-way colliders the query is unchanged.
+        let filter = if self.one_way.is_empty() {
+            filter
+        } else {
+            filter.predicate(&platforms)
+        };
         let queries = self.queries(filter);
         let mut collisions = Vec::new();
         let effective = slot.controller.move_shape(
@@ -1527,6 +1556,7 @@ impl PhysicsState {
             }
             next.adopt_driven(prev);
             next.adopt_vehicles(prev);
+            next.one_way.adopt(&prev.one_way);
             next.pending_events = prev.pending_events.clone();
             next.retain_allowed_events(scene, layers);
         }
@@ -2018,7 +2048,7 @@ impl PhysicsState {
         self.world.integration_parameters.dt = dt;
         if self.collect_events {
             let collector = EventCollector(Mutex::new(Vec::new()));
-            self.world.step_with_events(&(), &collector);
+            self.step_world(&collector);
             let raw = collector
                 .0
                 .into_inner()
@@ -2079,7 +2109,7 @@ impl PhysicsState {
                 }
             }
         } else {
-            self.world.step();
+            self.step_world(&());
         }
         if !self.bodies_with_forces.is_empty() {
             for handle in self.bodies_with_forces.drain(..) {
@@ -2279,6 +2309,8 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
 
 #[path = "physics_net.rs"]
 mod net;
+#[path = "physics_one_way.rs"]
+pub(crate) mod one_way;
 #[path = "physics_ragdoll.rs"]
 pub(crate) mod ragdoll;
 #[path = "physics_vehicle.rs"]
@@ -2290,6 +2322,9 @@ pub(crate) use net::BodyVelocity;
 #[cfg(test)]
 #[path = "physics_mesh_tests.rs"]
 mod mesh_tests;
+#[cfg(test)]
+#[path = "physics_one_way_tests.rs"]
+mod one_way_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -2359,6 +2394,7 @@ pub(crate) mod tests {
                     shape: ColliderShape::Box { half_extents },
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
+                    one_way: None,
                 },
             },
         ];
@@ -3922,6 +3958,7 @@ return {
                 },
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
+                one_way: None,
             },
         });
         pair.components.push(ComponentInstance {
@@ -3935,6 +3972,7 @@ return {
                 },
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
+                one_way: None,
             },
         });
         pair.components.push(ComponentInstance {

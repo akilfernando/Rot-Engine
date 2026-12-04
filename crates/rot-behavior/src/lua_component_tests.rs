@@ -3811,6 +3811,7 @@ fn time_scale_zero_freezes_updates_and_rigid_bodies_but_unscaled_wait_resumes_pl
                 offset: [0.0; 3],
                 friction: 0.5,
                 bounciness: 0.0,
+                one_way: None,
             },
         },
     ]);

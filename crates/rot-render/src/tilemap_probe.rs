@@ -79,7 +79,7 @@ fn frame(cells: &[(u32, u32, u16)]) -> SceneDrawFrame {
         }],
     }];
     scene.validate().unwrap();
-    ComponentDrawPlan::build_initial_frame(&scene, 1).unwrap()
+    ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap()
 }
 
 fn close(found: [i32; 3], expected: [i32; 3]) -> bool {

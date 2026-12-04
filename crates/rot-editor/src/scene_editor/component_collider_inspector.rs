@@ -5,7 +5,7 @@ use crate::scene_editor::component_field;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::{Component, ObjectNode, RigidBodyType};
-use rot_scene::{ColliderRole, ColliderShape};
+use rot_scene::{ColliderRole, ColliderShape, OneWay};
 
 pub(super) fn attached_body_type(
     draft: &ObjectNode,
@@ -88,6 +88,7 @@ pub(super) fn collider_fields(
     shape: &mut ColliderShape,
     friction: &mut f32,
     bounciness: &mut f32,
+    one_way: &mut Option<OneWay>,
 ) -> bool {
     ui_kit::property_row_with_label(ui, Text::ComponentColliderRole.plain(), |ui, label| {
         let original = *role;
@@ -193,7 +194,49 @@ pub(super) fn collider_fields(
             });
         }
     }
+    if *role == ColliderRole::Blocker {
+        one_way_field(ui, one_way);
+    }
     submit | collider_material_fields(ui, friction, bounciness)
+}
+
+fn one_way_label(side: Option<OneWay>) -> Text {
+    match side {
+        None => Text::ColliderOneWayOff,
+        Some(OneWay::Up) => Text::UiUp,
+        Some(OneWay::Down) => Text::UiDown,
+        Some(OneWay::Left) => Text::UiLeft,
+        Some(OneWay::Right) => Text::UiRight,
+    }
+}
+
+/// Off, or the side bodies land on.
+fn one_way_field(ui: &mut egui::Ui, one_way: &mut Option<OneWay>) {
+    ui_kit::property_row_with_label(ui, Text::ColliderOneWay.plain(), |ui, label| {
+        let original = *one_way;
+        let focus = super::super::combo_focus::ComboFocus::capture(ui, "one_way");
+        let response = egui::ComboBox::from_id_salt("one_way")
+            .width(ui.available_width())
+            .truncate()
+            .selected_text(one_way_label(*one_way).plain())
+            .show_ui(ui, |ui| {
+                let mut clicked = false;
+                for side in std::iter::once(None).chain(OneWay::ALL.map(Some)) {
+                    clicked |= ui
+                        .selectable_value(one_way, side, one_way_label(side).plain())
+                        .clicked();
+                }
+                clicked
+            });
+        if *one_way != original {
+            component_field::note(ui, Text::ColliderOneWay);
+        }
+        focus.restore(ui, &response.response, response.inner.unwrap_or(false));
+        response
+            .response
+            .labelled_by(label)
+            .on_hover_text(Text::ColliderOneWayHint.plain());
+    });
 }
 
 pub(in crate::scene_editor) fn collider_material_fields(

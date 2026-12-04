@@ -920,6 +920,7 @@ pub(in crate::scene_editor) fn sprite_fields(
     ui: &mut egui::Ui,
     value: &mut rot_scene::sprite::SpriteRenderer,
     assets: Option<&AssetStore>,
+    layers: &rot_scene::sorting_layers::SortingLayers,
 ) {
     texture_field(ui, &mut value.texture, assets, false);
     color(ui, Text::UiColor, &mut value.color);
@@ -936,11 +937,15 @@ pub(in crate::scene_editor) fn sprite_fields(
             component_field::note(ui, label);
         }
     }
-    sprite_sheet_fields(ui, value);
+    sprite_sheet_fields(ui, value, layers);
 }
 
 /// Grid sheet, Sorting Order and Animation rows, kept valid as they change.
-fn sprite_sheet_fields(ui: &mut egui::Ui, value: &mut rot_scene::sprite::SpriteRenderer) {
+fn sprite_sheet_fields(
+    ui: &mut egui::Ui,
+    value: &mut rot_scene::sprite::SpriteRenderer,
+    layers: &rot_scene::sorting_layers::SortingLayers,
+) {
     use rot_scene::sprite::{SpriteAnimation, SpriteRenderer};
     let grid = 1..=SpriteRenderer::MAX_CELLS;
     number(
@@ -954,6 +959,11 @@ fn sprite_sheet_fields(ui: &mut egui::Ui, value: &mut rot_scene::sprite::SpriteR
     let last_cell = value.cells() - 1;
     value.frame = value.frame.min(last_cell);
     number(ui, Text::SpriteFrame, &mut value.frame, 0.05, 0..=last_cell);
+    crate::scene_editor::component_workspace::component_sorting_layers::sorting_layer_field(
+        ui,
+        &mut value.sorting_layer,
+        layers,
+    );
     let order = SpriteRenderer::SORTING_ORDER;
     number(
         ui,
@@ -1089,7 +1099,7 @@ mod tests {
         let ctx = egui::Context::default();
         let show = |sprite: &mut SpriteRenderer| {
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                sprite_sheet_fields(ui, sprite)
+                sprite_sheet_fields(ui, sprite, &Default::default())
             });
             output.textures_delta.clear();
         };

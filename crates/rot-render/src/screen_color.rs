@@ -1103,7 +1103,7 @@ mod gpu_probe {
             ComponentScene::from_legacy(&Session::new(Scene::empty("screen-color")).unwrap())
                 .unwrap();
         scene.background = Some(BackgroundColor::new([0.16; 3]).unwrap());
-        let frame = ComponentDrawPlan::build_initial_frame(&scene, 1).unwrap();
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
 
         let render = |effect: Option<PreparedScreenColor>| {
             let mut receipts = [FrameReceipt::default(), FrameReceipt::default()];

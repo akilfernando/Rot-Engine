@@ -1,0 +1,31 @@
+{
+  "startup_scene": {
+    "file": "platformer.scene.json",
+    "scene_id": "platformer-2d"
+  },
+  "scenes_in_build": [
+    {
+      "file": "platformer.scene.json",
+      "scene_id": "platformer-2d"
+    }
+  ],
+  "player": {
+    "title": "Platformer 2D",
+    "product_version": "1.0.0"
+  },
+  "physics": {
+    "sorting_layers": {
+      "layers": [
+        {
+          "id": 1,
+          "name": "Background"
+        },
+        {
+          "id": 0,
+          "name": "Default"
+        }
+      ],
+      "next_id": 2
+    }
+  }
+}

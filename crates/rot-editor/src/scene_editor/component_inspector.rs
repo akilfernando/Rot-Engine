@@ -152,6 +152,7 @@ impl AddComponent {
                     shape: ColliderShape::default(),
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
+                    one_way: None,
                 },
                 Self::RigidBody => Component::RigidBody {
                     body_type: RigidBodyType::Dynamic,
@@ -472,6 +473,7 @@ pub(super) struct ComponentControls<'a> {
     pub(super) clipboard: Option<&'a ComponentInstance>,
     pub(super) collider_edit: &'a super::component_workspace::component_collider::InspectorState,
     pub(super) legacy_display: bool,
+    pub(super) sorting_layers: &'a rot_scene::sorting_layers::SortingLayers,
     pub(super) probe: component_reflection_probe::Controls,
     pub(super) editor_script_buttons: EditorScriptButtons<'a>,
 }
@@ -531,6 +533,7 @@ pub(super) fn components(
         reveal,
         clipboard,
         legacy_display,
+        sorting_layers,
         probe,
         editor_script_buttons: script_buttons,
     } = controls;
@@ -781,6 +784,7 @@ pub(super) fn components(
                 shape,
                 friction,
                 bounciness,
+                one_way,
             } => {
                 if matches!(
                     shape,
@@ -835,7 +839,7 @@ pub(super) fn components(
                         ui.weak(hint.plain());
                     }
                 }
-                submit |= collider_fields(ui, role, offset, shape, friction, bounciness);
+                submit |= collider_fields(ui, role, offset, shape, friction, bounciness, one_way);
                 if let ColliderShape::Mesh { convex } = shape {
                     if !has_mesh_renderer {
                         collider_warning(ui, Text::MeshColliderNeedsRenderer);
@@ -1287,11 +1291,14 @@ pub(super) fn components(
             }
             Component::AudioListener => {}
             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
-            Component::Tilemap(value) => {
-                super::component_workspace::component_tilemap::fields(ui, value, assets)
-            }
+            Component::Tilemap(value) => super::component_workspace::component_tilemap::fields(
+                ui,
+                value,
+                assets,
+                sorting_layers,
+            ),
             Component::SpriteRenderer(sprite) => {
-                component_game_ui::sprite_fields(ui, sprite, assets)
+                component_game_ui::sprite_fields(ui, sprite, assets, sorting_layers)
             }
             Component::Water(water) => {
                 super::component_workspace::component_water::fields(ui, water, legacy_display)
@@ -1301,6 +1308,7 @@ pub(super) fn components(
                 decal,
                 assets,
                 legacy_display,
+                sorting_layers,
             ),
             Component::TwoBoneIk(ik) => super::component_two_bone_ik::fields(
                 ui,

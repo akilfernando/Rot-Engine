@@ -122,7 +122,7 @@ fn frame(decals: &[(&str, [f32; 3], &str)]) -> SceneDrawFrame {
         objects.join(",")
     );
     let scene = ComponentScene::read_json(file.as_bytes()).unwrap();
-    ComponentDrawPlan::build_initial_frame(&scene, 1).unwrap()
+    ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap()
 }
 
 fn camera(eye: [f32; 3], forward: Vec3, up: Vec3) -> TransformCameraPose {

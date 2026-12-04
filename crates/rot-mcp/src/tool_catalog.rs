@@ -20,6 +20,7 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
         "project_audio_edit"
             | "project_player_edit"
             | "project_localization_edit"
+            | super::sorting_layer_tools::SET
             | "visual_script_source_replace"
             | super::build_request_tools::REQUEST
             | super::visual_script_tools::CREATE
