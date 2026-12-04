@@ -156,8 +156,23 @@ pub(crate) struct ProjectDirectory {
 
 pub(super) struct SceneRow {
     pub filename: String,
-    pub markers: &'static str,
+    pub open: bool,
+    pub startup: bool,
+    pub start_destination: bool,
     stamp: Stamp,
+}
+
+impl SceneRow {
+    pub(super) fn markers(&self) -> &'static str {
+        match (self.open, self.startup, self.start_destination) {
+            (true, true, _) => "Open · Startup",
+            (true, _, true) => "Open · Start destination",
+            (true, _, _) => "Open",
+            (_, true, _) => "Startup",
+            (_, _, true) => "Start destination",
+            _ => "",
+        }
+    }
 }
 
 pub(super) struct ScenePin {
@@ -326,6 +341,11 @@ impl ProjectDirectory {
         const MAX_ENTRIES: usize = 32_768;
         const MAX_SCENES: usize = 4_096;
         use std::sync::atomic::Ordering::Relaxed;
+        // Windows enumerates and opens children by pathname. Keep every
+        // directory in that path pinned while checking the project identity,
+        // reading settings, and collecting scene rows.
+        #[cfg(windows)]
+        let _root_pin = rot_support::platform::PinnedDirectory::open(&self.root).map_err(error)?;
         let observed = Observation::rooted(&self.root, Some(&self.identity))?;
         let settings: Option<Settings> = observed
             .read_settings()
@@ -373,17 +393,11 @@ impl ProjectDirectory {
             let Ok(stamp) = observed.child_stamp(&filename) else {
                 continue;
             };
-            let markers = match (active, startup, destination) {
-                (true, true, _) => "Open · Startup",
-                (true, _, true) => "Open · Start destination",
-                (true, _, _) => "Open",
-                (_, true, _) => "Startup",
-                (_, _, true) => "Start destination",
-                _ => "",
-            };
             rows.push(SceneRow {
                 filename,
-                markers,
+                open: active,
+                startup,
+                start_destination: destination,
                 stamp,
             });
         }
@@ -2200,8 +2214,9 @@ fn portable_project_scene_paths_reject_replaced_identities() {
     use std::fs;
 
     let parent = tempfile::tempdir().unwrap();
-    let root = parent.path().join("Canopy Étage");
-    fs::create_dir(&root).unwrap();
+    let workspace = parent.path().join("workspace");
+    let root = workspace.join("Canopy Étage");
+    fs::create_dir_all(&root).unwrap();
     let project = ProjectDirectory::capture(&root).unwrap();
     let filename = "Fougère Ledge.scene.json";
     let original_path = root.join(filename);
@@ -2232,6 +2247,16 @@ fn portable_project_scene_paths_reject_replaced_identities() {
         Ok(Some((filename, "canopy")))
     );
 
+    #[cfg(windows)]
+    {
+        let _root_pin = rot_support::platform::PinnedDirectory::open(project.root()).unwrap();
+        assert!(fs::rename(&root, parent.path().join("moved project")).is_err());
+        assert!(fs::rename(&workspace, parent.path().join("moved workspace")).is_err());
+        assert_eq!(
+            project.scene_rows(filename, &Default::default()).unwrap()[0].filename,
+            filename
+        );
+    }
     let rows = project.scene_rows(filename, &Default::default()).unwrap();
     let mut pin = project.pin_scene(&rows[0]);
     assert!(pin.load(false).is_ok());
@@ -2260,6 +2285,7 @@ fn portable_project_scene_paths_reject_replaced_identities() {
     assert!(!project.direct_sibling(&original_path));
     assert!(!project.direct_sibling(&published));
     assert!(project.verify().is_err());
+    assert!(project.scene_rows(filename, &Default::default()).is_err());
 }
 
 #[cfg(all(test, unix))]
@@ -2625,7 +2651,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             rows.iter()
-                .map(|row| (row.filename.as_str(), row.markers))
+                .map(|row| (row.filename.as_str(), row.markers()))
                 .collect::<Vec<_>>(),
             [
                 ("Broken.scene.json", ""),

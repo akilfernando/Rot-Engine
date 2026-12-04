@@ -129,6 +129,36 @@ proposal. Assets confirms the import before the editor reports success.
 Connected apps can discover `lua_script_source_inspect` and
 `lua_script_source_propose` through `rot_tools`.
 
+## Continue with the same player in another scene
+
+Save the player as a prefab and place an instance in each room. Set each
+room's follow camera to its local Player. An app can list the saved rooms
+with `project_scene_list` through `rot_tools`. Choose the next room in
+**File → Open Scene…**, approve the app in that room when prompted, and ask
+it to read the current Player and camera before changing either.
+[Place a prefab](scene.md#reuse-the-assembly-as-a-prefab)
+
+A reviewed change to their shared Walk Controller asset applies in both
+rooms. A camera adjustment in one room belongs to that room's scene and
+shares its ordinary Undo. Reopen each scene to check shared changes, or
+run saved Play Checks for both through **Window → Run All Play Checks**.
+[Play Checks](play-and-build.md#run-every-play-check)
+
+## Diagnose a saved Play Check
+
+Save the scene and let Assets finish importing. Ask your approved app to
+run the named check and report the completed tick plus the expected and
+actual values for any failed assertion. It can call `play_check_start`
+with the current scene and asset guards, then use `play_check_inspect`
+with the returned operation ID and details enabled.
+
+After reviewing and applying a repair, open **Window → Play Checks… →
+Edit Check**. If the saved check is out of date, choose **Reopen Check**,
+**Capture Saved Scene** and **Save Check**. This records the repaired
+scene or source identity. Keep the input frames and assertions when the
+same behavior is still required. Run the saved check again in the editor
+or ask the app to rerun it. [Rot Yard example](../../examples/rot-yard/README.md)
+
 ## Make a first mechanic
 
 Ask the app to make the Basic 3D cube turn while you hold a button. With

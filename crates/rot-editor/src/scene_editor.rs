@@ -176,6 +176,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "lua_script_create",
     "lua_script_source_inspect",
     "lua_script_source_propose",
+    "project_scene_list",
     "asset_import",
     "asset_refresh",
     "scene_mesh",
