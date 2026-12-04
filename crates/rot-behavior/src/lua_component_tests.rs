@@ -1018,6 +1018,90 @@ fn a_toggle_group_keeps_one_on_and_tells_each_changed_toggle() {
 }
 
 #[test]
+fn set_on_in_a_toggle_group_follows_the_click_rule() {
+    use rot_scene::game_ui::{UiCanvas, UiRect, UiToggle};
+
+    let mut scene = empty_component_scene("group-script-test");
+    scene.objects.push(simple_object("canvas", None));
+    scene.objects[0].components.push(ComponentInstance {
+        id: "canvas-component".into(),
+        enabled: true,
+        kind: Component::UiCanvas(UiCanvas::default()),
+    });
+    for (id, group, on) in [
+        ("easy", "difficulty", false),
+        ("normal", "difficulty", true),
+        ("hard", "difficulty", false),
+        ("hints", "", true),
+        ("red", "team", true),
+    ] {
+        let mut object = simple_object(id, Some("canvas"));
+        object.components.extend([
+            ComponentInstance {
+                id: format!("{id}-rect"),
+                enabled: true,
+                kind: Component::UiRect(UiRect::default()),
+            },
+            ComponentInstance {
+                id: format!("{id}-toggle"),
+                enabled: true,
+                kind: Component::UiToggle(UiToggle {
+                    is_on: on,
+                    group: group.into(),
+                    ..UiToggle::default()
+                }),
+            },
+        ]);
+        scene.objects.push(object);
+    }
+    scene.objects.push(simple_object("director", None));
+    attach_file_script(
+        &mut scene,
+        "director",
+        "director-script",
+        "director-file",
+        "Assets/Director.lua",
+        r#"return { on_update = function(_, _, _, host)
+            local function toggle(id) return host.find(id):component("UiToggle") end
+            if host.frame() == 1 then
+                -- On, as a click: the one that was on in its group turns off.
+                toggle("hard"):set_on(true)
+                assert(toggle("hard").is_on and not toggle("normal").is_on)
+            elseif host.frame() == 2 then
+                -- Off, as a click: the one that is on in a group stays on;
+                -- a toggle without a group turns off.
+                toggle("hard"):set_on(false)
+                toggle("hints"):set_on(false)
+            end
+        end }"#,
+        BTreeMap::new(),
+    );
+
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let on = |runtime: &crate::Runtime| -> Vec<&'static str> {
+        let ui = runtime.draw_frame().ui().unwrap();
+        ["easy", "normal", "hard", "hints", "red"]
+            .into_iter()
+            .filter(|id| {
+                let (entry, _) = ui.toggle(id).unwrap();
+                ui.toggle_on(entry).unwrap()
+            })
+            .collect()
+    };
+    assert_eq!(on(&runtime), ["normal", "hints", "red"]);
+    engine.step(&mut runtime).unwrap();
+    assert!(
+        runtime.script_logs().is_empty(),
+        "{:?}",
+        runtime.script_logs()
+    );
+    assert_eq!(on(&runtime), ["hard", "hints", "red"]);
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(on(&runtime), ["hard", "red"]);
+}
+
+#[test]
 fn a_language_set_from_lua_reaches_keyed_texts_and_scripts() {
     use rot_scene::game_ui::{UiCanvas, UiRect, UiText};
 

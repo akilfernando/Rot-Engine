@@ -19,6 +19,20 @@ fn fail(code: &str) -> (String, String) {
     (code.into(), code.into())
 }
 
+/// A view refusal; an unshown Game view says what the creator does to show it.
+fn view_fail(key: ViewKey) -> impl Fn(&str) -> (String, String) {
+    move |code| {
+        if key == ViewKey::Game && code == "viewport_unavailable" {
+            (
+                code.into(),
+                crate::strings::Text::GameViewNotShowing.plain().into(),
+            )
+        } else {
+            fail(code)
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct View {
     rect: egui::Rect,
@@ -437,7 +451,7 @@ impl ComponentWorkspace {
                     return Err(fail("invalid_arguments"));
                 }
                 let key = self.requested_view(map).map_err(fail)?;
-                let view = self.capture_view(key).map_err(fail)?;
+                let view = self.capture_view(key).map_err(view_fail(key))?;
                 if key == ViewKey::Scene
                     && (view.animation_preview != self.current_animation_preview().is_some()
                         || view.animation_preview && view.epoch != self.capture.epoch)
@@ -505,7 +519,7 @@ impl ComponentWorkspace {
                 if number(&args["expected_view_revision"]) != Some(view_revision) {
                     return Err(fail("stale_view"));
                 }
-                self.capture_status(key).map_err(fail)?;
+                self.capture_status(key).map_err(view_fail(key))?;
                 if self.capture.request.as_ref().is_some_and(|request| {
                     !request.authority.authorized() || request.started.elapsed() >= CAPTURE_LIFETIME
                 }) {
@@ -1661,6 +1675,40 @@ mod tests {
             editor.error.as_deref(),
             Some(crate::strings::Text::ComponentScalePositive.plain())
         );
+    }
+
+    #[test]
+    fn a_game_view_that_is_not_showing_says_how_a_person_shows_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("test.scene.json");
+        let legacy = Session::new(Scene::demo()).unwrap();
+        ComponentScene::from_legacy(&legacy)
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut workspace = ComponentWorkspace::new(
+            path.clone(),
+            rot_scene::component_scene::ComponentSession::open(&path).unwrap(),
+        );
+        let owner = Authority::test_approved();
+        let token = "one-incarnation";
+        let start = json!({
+            "view":"game",
+            "expected_session_token":token,
+            "expected_revision":workspace.session.revision().to_string(),
+            "expected_view_revision":workspace.capture.game.view_revision.to_string(),
+        });
+        for (op, args) in [
+            ("viewport_inspect", json!({"view":"game"})),
+            ("viewport_capture_start", start),
+        ] {
+            let (code, message) = workspace
+                .capture_command(&owner, token, op, &args)
+                .unwrap_err();
+            assert_eq!(code, "viewport_unavailable", "{op}");
+            assert!(message.contains("Game tab"), "{op}: {message}");
+            assert!(message.contains("Window > Game"), "{op}: {message}");
+        }
     }
 
     #[test]

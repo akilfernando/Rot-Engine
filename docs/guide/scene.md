@@ -137,7 +137,9 @@ probe keeps the turned camera clear of walls as before.
 To keep the mouse in the Game view, call `host.set_cursor_locked(true)`
 from a script's `on_start`, as the Cart Course does. Scripts can aim the
 view with the Camera's `look_yaw` and `look_pitch`. Play stops with an
-error naming the action when a picked action is missing or is a Button.
+error naming the action when a picked action is missing or is a Button,
+and a connected app's `scene_components_edit` that picks one is refused
+with the same message.
 
 For a connected AI app, describe `topic:components` using `rot_tools`.
 Read the Camera with `scene_components_inspect`, then pass its complete

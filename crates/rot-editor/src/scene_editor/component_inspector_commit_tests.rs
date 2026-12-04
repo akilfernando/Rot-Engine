@@ -522,6 +522,83 @@ fn chase_camera_player_look_speed_enter_saves_one_edit() {
     });
 }
 
+/// Axis look actions and a Button, as a project with Player Look has them.
+fn add_look_actions(scene: &mut ComponentScene) {
+    use rot_scene::input::{ActionDefinition, ActionKind};
+    let axis = || ActionDefinition {
+        label: None,
+        kind: ActionKind::Axis1d {
+            negative: Vec::new(),
+            positive: Vec::new(),
+            mouse: None,
+            gamepad: None,
+            sensitivity: 1.0,
+        },
+    };
+    scene.actions.insert("look_x".into(), axis());
+    scene.actions.insert("look_y".into(), axis());
+    scene.actions.insert(
+        "jump".into(),
+        ActionDefinition {
+            label: None,
+            kind: ActionKind::Button {
+                keys: Vec::new(),
+                mouse_buttons: Vec::new(),
+                gamepad_buttons: Vec::new(),
+            },
+        },
+    );
+}
+
+#[test]
+fn chase_camera_mcp_edit_refuses_a_look_action_play_would_refuse() {
+    use serde_json::json;
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("chase-look-refusal-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    let mut rig = Rig::in_dir(dir, |scene| {
+        add_look_actions(scene);
+        scene.objects[0]
+            .components
+            .push(AddComponent::Camera.instance("chase-test".into()));
+    });
+    let before = rig.editor.session.scene().clone();
+    let id = before.objects[0].id.clone();
+    let target = before.objects[1].id.clone();
+    let edit = |yaw: &str| {
+        json!({
+            "expected_session_token":"scene","expected_revision":"0","edits":[
+                {"operation":"replace","object_id":id,"component":{
+                    "id":"chase-test","enabled":true,"type":"camera","view":{
+                        "type":"third_person_follow","target":target,"pivot_height":1.25,
+                        "arm_distance":4.5,"elevation_degrees":12.0,"vertical_fov_degrees":55.0,
+                        "probe_radius":0.25,"recovery_speed":3.0,"look_yaw_action":yaw
+                    }
+                }}
+            ]
+        })
+    };
+    for action in ["jump", "missing"] {
+        let reply = rig
+            .editor
+            .ai_command("scene", "scene_components_edit", &edit(action));
+        assert_eq!(reply["ok"], false, "{action}: {reply}");
+        let message = reply["error"]["message"].as_str().unwrap();
+        assert!(
+            message.contains(&format!("{action:?}")) && message.contains("Axis"),
+            "{reply}"
+        );
+        assert_eq!(rig.editor.session.scene(), &before);
+    }
+    let reply = rig
+        .editor
+        .ai_command("scene", "scene_components_edit", &edit("look_x"));
+    assert_eq!(reply["ok"], true, "{reply}");
+}
+
 #[test]
 fn chase_camera_player_look_mcp_set_then_inspect() {
     use rot_scene::component_scene::CameraView;
@@ -533,6 +610,7 @@ fn chase_camera_player_look_mcp_set_then_inspect() {
         .tempdir_in(tmp.canonicalize().unwrap())
         .unwrap();
     let mut rig = Rig::in_dir(dir, |scene| {
+        add_look_actions(scene);
         scene.objects[0]
             .components
             .push(AddComponent::Camera.instance("chase-test".into()));

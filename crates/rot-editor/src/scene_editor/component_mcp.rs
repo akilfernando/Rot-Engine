@@ -2402,6 +2402,26 @@ impl ComponentWorkspace {
                         asset_revision,
                     )?;
                 }
+                // Play refuses a follow camera whose look action is missing
+                // or a Button; refuse the edit that would cause it.
+                if let Component::Camera {
+                    view: rot_scene::component_scene::CameraView::ThirdPersonFollow(view),
+                    ..
+                } = &component.kind
+                {
+                    let unchanged = before.components.iter().any(|prior| {
+                        prior.id == component.id
+                            && matches!(&prior.kind, Component::Camera {
+                                view: rot_scene::component_scene::CameraView::ThirdPersonFollow(prior),
+                                ..
+                            } if prior.look_yaw_action == view.look_yaw_action
+                                && prior.look_pitch_action == view.look_pitch_action)
+                    });
+                    if !unchanged {
+                        view.validate_look_actions(&self.session.scene().actions, &component.id)
+                            .map_err(|error| ("invalid_arguments", error.to_string()))?;
+                    }
+                }
                 if let Component::Animator { start_playback, .. } = &component.kind {
                     let unchanged = before.components.iter().any(|prior| {
                         prior.id == component.id && matches!(&prior.kind,

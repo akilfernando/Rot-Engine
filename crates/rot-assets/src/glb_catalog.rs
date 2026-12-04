@@ -536,6 +536,14 @@ impl AssetStore {
         }
     }
 
+    /// The accepted model imported from `source`, if any.
+    pub fn imported_model(&self, source: &str) -> Option<&ModelInfo> {
+        self.registry
+            .models
+            .values()
+            .find(|model| model.source == source)
+    }
+
     pub(super) fn validate_model_request(
         &self,
         id: &str,
@@ -544,14 +552,14 @@ impl AssetStore {
         validate_id(id)?;
         if let Some(source) = source {
             validate_glb_path(source)?;
-            if self.registry.has_asset_id(id)
-                || self
-                    .registry
-                    .models
-                    .values()
-                    .any(|model| model.source == source)
-            {
-                return Err(error("GLB model ID or source already registered; use the existing model ID to Refresh"));
+            if let Some(model) = self.imported_model(source) {
+                return Err(error(format!(
+                    "{source} is already imported as model {:?}; it is ready to place. Use Refresh to reimport it",
+                    model.id
+                )));
+            }
+            if self.registry.has_asset_id(id) {
+                return Err(error(format!("asset ID {id:?} already exists")));
             }
         } else if !self.registry.models.contains_key(id) {
             return Err(error(format!("unknown GLB model ID {id:?}")));

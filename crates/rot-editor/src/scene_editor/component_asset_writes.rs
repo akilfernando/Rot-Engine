@@ -284,7 +284,18 @@ impl ComponentWorkspace {
                 self.ai_asset_write = Some(pending);
             }
             Err(failure) => {
-                lease.respond(self.ai_response(token, Err(failure)));
+                // A model the watcher already imported is ready to place:
+                // name it so the client need not search the catalog.
+                let existing = (op == "asset_import" && failure.0 == "asset_error")
+                    .then(|| args["source"].as_str())
+                    .flatten()
+                    .and_then(|source| self.assets.as_ref()?.imported_model(source))
+                    .map(|model| model.id.clone());
+                let mut response = self.ai_response(token, Err(failure));
+                if let Some(id) = existing {
+                    response["error"]["model_id"] = json!(id);
+                }
+                lease.respond(response);
             }
         }
     }
@@ -1520,5 +1531,69 @@ mod tests {
         let sidecar = fs::read_to_string(project.join("Triangle.obj.rotmeta")).unwrap();
         assert!(sidecar.contains("triangle"));
         assert!(sidecar.contains("flat"));
+    }
+
+    #[test]
+    fn importing_a_model_the_watcher_imported_names_the_ready_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let path = project.join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("assets")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        fs::create_dir(project.join("Assets")).unwrap();
+        fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../rot-assets/tests/fixtures/fbx/skinned_arm.fbx"
+            ),
+            project.join("Assets/Arm.fbx"),
+        )
+        .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        let limit = Instant::now() + Duration::from_secs(10);
+        while editor.assets_loading()
+            || editor.assets.as_ref().is_none_or(|s| s.models().len() == 0)
+        {
+            editor.poll_assets(&ctx);
+            assert!(
+                Instant::now() < limit,
+                "the watcher did not import the model"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let store = editor.assets.as_ref().unwrap();
+        let existing = store.models().next().unwrap().id.clone();
+        let revision = store.revision();
+        for asset_id in ["arm-again", existing.as_str()] {
+            let (lease, mut reply) =
+                crate::bridge::preparing_test_lease(Instant::now() + Duration::from_secs(5));
+            editor.dispatch_asset_write(
+                "test-token",
+                "asset_import",
+                &json!({
+                    "expected_session_token":"test-token",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "expected_asset_revision":revision.to_string(),
+                    "asset_id":asset_id,
+                    "source":"Assets/Arm.fbx",
+                }),
+                lease,
+            );
+            let result = reply().unwrap();
+            let error = &result["error"];
+            assert_eq!(error["model_id"], existing.as_str(), "{result}");
+            assert!(
+                error["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("ready to place"),
+                "{result}"
+            );
+        }
+        assert_eq!(editor.assets.as_ref().unwrap().revision(), revision);
     }
 }

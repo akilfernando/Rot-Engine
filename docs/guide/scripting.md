@@ -170,7 +170,8 @@ To offer one choice of several, such as a difficulty, give the Toggles the
 same **Group** name. A player turning one on turns the others off, and the
 one that is on stays on until another is picked. Start exactly one of
 them with **Is On** ticked. Each Toggle that changes runs its own
-`on_value_changed`.
+`on_value_changed`. A script's `set_on` follows the same rule without
+running those callbacks.
 
 To ship in several languages, give each Text a **Localization Key** such
 as `menu.play`. Open **Edit → Project Settings → Localization**. Use
