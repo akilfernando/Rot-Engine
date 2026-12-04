@@ -326,7 +326,7 @@ impl AgentPanel {
                                     Key::Enter,
                                 )),
                         );
-                        let enter = prompt.has_focus()
+                        let enter = ui.memory(|memory| memory.has_focus(prompt.id))
                             && ui.input_mut(|input| {
                                 let mut enter = false;
                                 input.events.retain(|event| {
@@ -439,11 +439,11 @@ mod tests {
             id: "rig-1",
             name: "Chase Camera",
         };
-        let draw = |panel: &mut AgentPanel, events| {
+        let draw = |panel: &mut AgentPanel, events, focused| {
             let mut field = None;
             let mut output = ctx.run_ui(
                 egui::RawInput {
-                    focused: true,
+                    focused,
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
                         egui::vec2(480.0, 280.0),
@@ -459,13 +459,13 @@ mod tests {
             output.textures_delta.clear();
             field.unwrap()
         };
-        let field = draw(&mut panel, vec![]);
+        let field = draw(&mut panel, vec![], true);
         ctx.memory_mut(|memory| memory.request_focus(field));
-        draw(&mut panel, vec![enter(Modifiers::SHIFT)]);
+        draw(&mut panel, vec![enter(Modifiers::SHIFT)], false);
         assert_eq!(panel.draft.matches('\n').count(), 1);
         assert!(panel.take_request().is_none());
 
-        draw(&mut panel, vec![enter(Modifiers::NONE)]);
+        draw(&mut panel, vec![enter(Modifiers::NONE)], false);
         let Some(Request::Send { provider, prompt }) = panel.take_request() else {
             panic!("Enter should send the focused draft");
         };
