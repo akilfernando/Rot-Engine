@@ -439,7 +439,7 @@ enum Phase {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EditorWork {
-    Read,
+    Request,
     Edit,
 }
 
@@ -632,7 +632,7 @@ impl RequestLease {
     }
 
     /// Called by the editor when an approved request reaches its command handler.
-    pub(crate) fn track_work(&mut self, editing: bool) {
+    pub(crate) fn track_work(&mut self, reports_edit: bool) {
         let Some(mut state) = self
             .shared
             .authority
@@ -642,10 +642,10 @@ impl RequestLease {
             return;
         };
         debug_assert!(self.work.is_none());
-        self.work = Some(if editing {
+        self.work = Some(if reports_edit {
             EditorWork::Edit
         } else {
-            EditorWork::Read
+            EditorWork::Request
         });
         state.active_work += 1;
         state.working_since = Some(Instant::now());
@@ -1678,12 +1678,19 @@ pub(crate) mod tests {
         assert!(after_read.working_since.is_none());
         assert!(after_read.last_request.is_some() && after_read.activity.is_none());
 
+        let mut proposal = pending();
+        proposal.track_work(false);
+        assert!(proposal.run_immediate(|| json!({"ok":true})));
+        let after_proposal = peer();
+        assert!(after_proposal.working_since.is_none());
+        assert!(after_proposal.last_request.is_some() && after_proposal.activity.is_none());
+
         let mut cancelled = pending();
         cancelled.track_work(true);
         assert!(peer().working_since.is_some());
         drop(cancelled);
         assert!(peer().working_since.is_none());
-        assert_eq!(peer().last_request, after_read.last_request);
+        assert_eq!(peer().last_request, after_proposal.last_request);
 
         let mut edit = pending();
         edit.track_work(true);
