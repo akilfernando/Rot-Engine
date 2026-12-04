@@ -2204,6 +2204,9 @@ pub(super) struct RuntimeUi {
     after_reset: Option<(RunKey, Operation)>,
     /// The scene changed during Play: Play restarts from the new scene.
     restart_play: bool,
+    play_view_from_editor: bool,
+    // A Stop or a fresh entry can happen between two dock frames.
+    play_view_boundary: bool,
     /// Last component scene snapshot synced to the active Play session for live edits.
     synced_scene: Option<Arc<rot_scene::component_scene::ComponentScene>>,
     synced_revision: Option<u64>,
@@ -2416,6 +2419,24 @@ impl RuntimeUi {
         self.visible && self.worker.is_some() && (self.ready || self.playing)
             || self.after_reset.is_some()
     }
+    /// Keep an existing Play layout while its frame is temporarily unavailable.
+    pub(super) fn play_view_continues(&self) -> bool {
+        self.in_play_mode() || self.visible && (self.reset_key.is_some() || self.restart_play)
+    }
+    pub(super) fn native_play_view(&self) -> bool {
+        self.play_view_from_editor
+    }
+    pub(super) fn take_play_view_boundary(&mut self) -> bool {
+        std::mem::take(&mut self.play_view_boundary)
+    }
+    #[cfg(any(unix, windows))]
+    pub(crate) fn play_transition_pending(&self) -> bool {
+        self.reset_key.is_some()
+            || self.pending.is_some()
+            || self.awaiting.is_some()
+            || self.after_reset.is_some()
+    }
+
     pub fn play_save_data_idle(&self) -> bool {
         !self.in_play_mode()
             && self.reset_key.is_none()
@@ -2585,6 +2606,9 @@ impl RuntimeUi {
         self.supersede_hud_activation("Authored scene/content changed");
         self.invocation = InvocationDraft::default();
         self.supersede_operation();
+        let was_playing = self.playing
+            || self.restart_play
+            || matches!(self.after_reset, Some((_, Operation::Play)));
         self.clear_reset();
         if let Some(worker) = &mut self.worker {
             if self.shutdown {
@@ -2595,10 +2619,7 @@ impl RuntimeUi {
                 Err(error) => self.status = error.to_string(),
             }
             // An edit during Play applies to the scene and restarts Play.
-            let was_playing =
-                self.playing || matches!(self.after_reset, Some((_, Operation::Play)));
-            self.after_reset = None;
-            self.restart_play |= was_playing;
+            self.restart_play = was_playing;
             self.stale = self.frame.is_some();
             self.ready = false;
             self.playing = false;
@@ -2923,6 +2944,7 @@ impl RuntimeUi {
         self.reset_ack = None;
         self.reset_frame = None;
         self.reset_succeeded = None;
+        self.after_reset = None;
     }
     fn begin_reset(&mut self, key: RunKey) {
         self.clear_script_reload();
@@ -3039,6 +3061,9 @@ impl RuntimeUi {
                 self.status = error.to_string();
                 self.fail_operation();
                 self.pending = None;
+                if self.reset_key == Some(key) {
+                    self.clear_reset();
+                }
                 self.ready = false;
                 self.playing = false;
             }
@@ -3239,6 +3264,10 @@ impl RuntimeUi {
                 Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
                     self.fail_operation();
                     self.supersede_hud_activation("Behavior worker disconnected");
+                    self.clear_reset();
+                    self.restart_play = false;
+                    self.pending = None;
+                    self.awaiting = None;
                     if !self.shutdown {
                         self.status = Text::BehaviorUiPlayStoppedStartPlay.plain().into();
                         self.ready = false;
@@ -3287,6 +3316,9 @@ impl RuntimeUi {
         if self.shutdown {
             return;
         }
+        self.restart_play = false;
+        self.play_view_from_editor = false;
+        self.play_view_boundary = true;
         if let Some(worker) = &mut self.worker {
             match worker.stop_immediate(generation, revision) {
                 Ok(key) => {
@@ -3393,37 +3425,44 @@ impl RuntimeUi {
             // Play and Step run the current scene in one action: when the run
             // is not ready for it, they reset from the scene first.
             let ctx = ui.ctx().clone();
-            let mut start = |runtime: &mut Self, operation: Operation| {
+            let mut start = |runtime: &mut Self, operation: Operation, from_editor: bool| {
+                let enters_play = !runtime.play_view_continues();
                 before_start(operation, !runtime.in_play_mode());
-                if let Some(key) = runtime
+                let key = if let Some(key) = runtime
                     .worker
                     .as_ref()
                     .filter(|_| fresh)
                     .map(VmWorker::current_key)
                 {
-                    runtime.visible = true;
                     runtime.pending = Some(match operation {
                         Operation::Step => Request::Step(key),
                         _ => Request::Play(key),
                     });
-                    return Some(key);
-                }
-                match runtime.reset_source(&ctx, source, generation, assets) {
-                    Ok(key) => {
-                        reset = Some(key);
-                        runtime.after_reset = Some((key, operation));
-                        runtime.visible = true;
-                        Some(key)
+                    key
+                } else {
+                    match runtime.reset_source(&ctx, source, generation, assets) {
+                        Ok(key) if runtime.reset_key == Some(key) => {
+                            reset = Some(key);
+                            runtime.after_reset = Some((key, operation));
+                            key
+                        }
+                        Ok(_) => return None,
+                        Err(error) => {
+                            runtime.status = error;
+                            return None;
+                        }
                     }
-                    Err(error) => {
-                        runtime.status = error;
-                        None
-                    }
+                };
+                runtime.visible = true;
+                if from_editor && enters_play {
+                    runtime.play_view_from_editor = true;
+                    runtime.play_view_boundary = true;
                 }
+                Some(key)
             };
             let shortcut = if idle { self.shortcut.take() } else { None };
             if idle && std::mem::take(&mut self.restart_play) {
-                start(self, Operation::Play);
+                start(self, Operation::Play, false);
             }
             use crate::{editor_theme::PlaybackIcon, workspace::Action};
             let hint = |action| workspace.map_or_else(String::new, |w| w.shortcut_hint(action));
@@ -3469,7 +3508,7 @@ impl RuntimeUi {
                     let key = self.worker.as_ref().unwrap().current_key();
                     self.pending = Some(Request::Pause(key));
                     self.arm_control_focus(response, key, Operation::Pause);
-                } else if let Some(key) = start(self, Operation::Play) {
+                } else if let Some(key) = start(self, Operation::Play, true) {
                     self.arm_control_focus(response, key, Operation::Play);
                 }
             }
@@ -3482,7 +3521,7 @@ impl RuntimeUi {
             );
             self.restore_control_focus(&step_button);
             if step_button.clicked() || (shortcut == Some(PlayShortcut::Step) && !self.playing) {
-                if let Some(key) = start(self, Operation::Step) {
+                if let Some(key) = start(self, Operation::Step, true) {
                     self.arm_control_focus(&step_button, key, Operation::Step);
                 }
             }
@@ -3698,14 +3737,45 @@ mod tests {
         runtime.queue_shortcut(PlayShortcut::Play);
         until(&mut runtime, &session, &|r| r.playing);
         assert!(runtime.in_play_mode() && runtime.visible);
+        assert!(runtime.native_play_view());
+        assert!(runtime.take_play_view_boundary());
         let first = runtime.worker.as_ref().unwrap().current_key();
         session
             .set_action(session.scene().revision, "jump", Some(Default::default()))
             .unwrap();
+        runtime.observe(1, session.scene().revision, None, 0);
+        assert!(runtime.play_view_continues());
+        session
+            .set_action(session.scene().revision, "run", Some(Default::default()))
+            .unwrap();
+        runtime.observe(1, session.scene().revision, None, 0);
+        assert!(runtime.play_view_continues());
         until(&mut runtime, &session, &|r| {
             r.playing && r.worker.as_ref().unwrap().current_key() != first
         });
         assert!(!runtime.stale, "the restarted run uses the edited scene");
+        assert!(runtime.native_play_view());
+        assert!(!runtime.take_play_view_boundary());
+
+        session
+            .set_action(session.scene().revision, "look", Some(Default::default()))
+            .unwrap();
+        runtime.observe(1, session.scene().revision, None, 0);
+        assert!(runtime.restart_play);
+        runtime
+            .runtime_api_for_source(
+                "behavior_runtime_reset",
+                &serde_json::json!({}),
+                RuntimeSource::Legacy(&session),
+                1,
+                None,
+            )
+            .unwrap();
+        assert!(!runtime.restart_play);
+        until(&mut runtime, &session, &|r| r.ready);
+        assert!(!runtime.playing, "the new Reset stays paused");
+        assert!(runtime.native_play_view());
+
         runtime.queue_shortcut(PlayShortcut::Play);
         until(&mut runtime, &session, &|r| !r.in_play_mode());
         assert!(!runtime.visible, "Stop returns to the edit view");
@@ -4917,6 +4987,8 @@ mod tests {
         };
         runtime.begin_reset(first);
         runtime.acknowledge_reset(first, 0);
+        #[cfg(any(unix, windows))]
+        assert!(runtime.play_transition_pending());
         assert!(!runtime.ready);
         assert!(runtime.stale);
         assert!(runtime.reset_succeeded.is_none());
@@ -4967,6 +5039,8 @@ mod tests {
         ));
         runtime.acknowledge_reset(second, 0);
         assert!(runtime.reset_succeeded.is_none());
+        #[cfg(any(unix, windows))]
+        assert!(runtime.play_transition_pending());
         runtime.accept_frame(Frame {
             scene_visit: None,
             commit_revision: 0,
@@ -5006,5 +5080,7 @@ mod tests {
         assert_eq!(runtime.frame.as_ref().unwrap().scene.id, "new-assets");
         assert!(runtime.ready);
         assert!(!runtime.stale);
+        #[cfg(any(unix, windows))]
+        assert!(!runtime.play_transition_pending());
     }
 }

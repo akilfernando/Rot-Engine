@@ -22,6 +22,10 @@ while keeping the field of view. Play the course, then use **Edit → Undo**
 and **Redo** to compare. Change **Arm Distance** in the Inspector and ask
 the agent to tune the camera again from the new value.
 
+Any approved AI app can start Play while your current pane stays open.
+Ask for a paused Game capture to see the result. To take over a running
+game, open Game and click inside the view.
+
 **Stop**, closing the panel or switching documents ends the turn's access.
 Completed edits stay in the project's ordinary Undo history. Use
 **File → Save** to keep changes. Sign in through each provider’s CLI. The

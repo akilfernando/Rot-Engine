@@ -119,7 +119,7 @@ def metadata(root):
 
 def docs_path(path):
     # The follow-up list is a document too: a new row must not cost a full build.
-    return Path(path).suffix.lower() == ".md" or Path(path).as_posix() == "docs/follow-ups.csv"
+    return Path(path).suffix.lower() == ".md" or Path(path).as_posix() in DOCS_TABLES
 
 
 def ci_setup(paths, full_reason):
@@ -179,6 +179,8 @@ LINK = re.compile(r"!?\[[^\]\n]*\]\(\s*(<[^>]+>|[^\s)]+)(?:\s+[^)]*)?\)|^\s*\[[^
 DOC_BYTE_LIMITS = {
     "docs/STATUS.md": 6_000,
     "docs/BACKLOG.md": 14_000,
+    # The plan steers; per-job detail is in parity.csv and leftovers in follow-ups.csv.
+    "docs/PARITY-PLAN.md": 20_000,
 }
 BRIEF_BYTE_LIMIT = 6_000
 
@@ -197,6 +199,15 @@ GPU_PROBES = (
     "sun_shadow_gpu_retirement_lifecycle_probe",
     "sun_shadow_depth_readback_probe",
 )
+
+
+# Where text goes when a document is over its limit.
+DOC_LIMIT_HINTS = {
+    "docs/PARITY-PLAN.md": (
+        "the plan holds Unity and Unreal parity only: jobs go in docs/parity.csv, "
+        "creator and rollout text in docs/DIRECTION.md; see AGENTS.md"
+    ),
+}
 
 
 def byte_limit(relative):
@@ -223,9 +234,8 @@ def validate_markdown(root, paths):
         limit = byte_limit(relative)
         size = len(content.encode("utf-8"))
         if limit is not None and size > limit:
-            errors.append(
-                f"{relative}: {size} bytes exceeds limit of {limit} (put detail in the commit message)"
-            )
+            hint = DOC_LIMIT_HINTS.get(relative, "put detail in the commit message")
+            errors.append(f"{relative}: {size} bytes exceeds limit of {limit} ({hint})")
         # Fenced examples are not actual document links.
         prose = re.sub(r"(?ms)^\s*(`{3,}|~{3,})[^\n]*\n.*?^\s*\1\s*$", "", content)
         for match in LINK.finditer(prose):
@@ -286,6 +296,97 @@ def validate_follow_ups(root):
     if errors:
         raise RuntimeError("\n".join(errors))
     return open_by_area
+
+
+PARITY = "docs/parity.csv"
+PARITY_COLUMNS = ["area", "job", "unity", "unreal", "tier", "state", "note"]
+PARITY_TIERS = {"common", "advanced"}
+PARITY_STATES = {"done", "partial", "none"}
+PARITY_JOB_LIMIT = 110
+PARITY_NAME_LIMIT = 60
+PARITY_COUNT = re.compile(r"^\| ([^|]+?) \| [0-4] \| ([^|]*?) \|", re.MULTILINE)
+NOT_LISTED = "not listed yet"
+
+
+def parity_count(done, partial, total):
+    return f"{done} of {total} done, {partial} partial"
+
+
+def validate_parity(root):
+    """One Unity or Unreal job per row; the plan's count of common jobs must match."""
+    path = root / PARITY
+    if not path.is_file():
+        return {}
+    plan = root / "docs/PARITY-PLAN.md"
+    claimed = dict(PARITY_COUNT.findall(plan.read_text(encoding="utf-8"))) if plan.is_file() else {}
+    with path.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.reader(handle))
+    if not rows or rows[0] != PARITY_COLUMNS:
+        raise RuntimeError(f"{PARITY}: the first row must be {','.join(PARITY_COLUMNS)}")
+    errors, counts, seen = [], {}, set()
+    for number, row in enumerate(rows[1:], 2):
+        where = f"{PARITY}:{number}"
+        if len(row) != len(PARITY_COLUMNS):
+            errors.append(f"{where}: expected {len(PARITY_COLUMNS)} columns, found {len(row)}")
+            continue
+        area, job, unity, unreal, tier, state, note = row
+        if claimed and area not in claimed:
+            errors.append(f"{where}: area {area!r} is not a scorecard row in docs/PARITY-PLAN.md")
+        if tier not in PARITY_TIERS:
+            errors.append(f"{where}: tier {tier!r} is not one of {sorted(PARITY_TIERS)}")
+        if state not in PARITY_STATES:
+            errors.append(f"{where}: state {state!r} is not one of {sorted(PARITY_STATES)}")
+        if not job or job != job.strip() or len(job) > PARITY_JOB_LIMIT:
+            errors.append(f"{where}: job must be one trimmed line of 1 to {PARITY_JOB_LIMIT} characters")
+        if (area, job) in seen:
+            errors.append(f"{where}: {area} already lists this job")
+        seen.add((area, job))
+        for name, value, limit in (("unity", unity, PARITY_NAME_LIMIT), ("unreal", unreal, PARITY_NAME_LIMIT), ("note", note, PARITY_JOB_LIMIT)):
+            if value != value.strip() or len(value) > limit or "\n" in value:
+                errors.append(f"{where}: {name} must be one trimmed line of at most {limit} characters")
+        if tier == "common":
+            done, partial, total = counts.get(area, (0, 0, 0))
+            counts[area] = (done + (state == "done"), partial + (state == "partial"), total + 1)
+    for area, cell in sorted(claimed.items()):
+        want = parity_count(*counts[area]) if area in counts else NOT_LISTED
+        # A plan written before the list existed has no such column; only a wrong count is an error.
+        if cell.strip() != want and (area in counts or re.fullmatch(r"\d+ of \d+ done, \d+ partial", cell.strip())):
+            errors.append(f"docs/PARITY-PLAN.md: {area} should read {want!r} in its common-jobs column, not {cell.strip()!r}")
+    if errors:
+        raise RuntimeError("\n".join(errors))
+    return counts
+
+
+BUDGETS = "docs/budgets.csv"
+BUDGET_COLUMNS = ["what", "budget", "status", "measured"]
+BUDGET_STATUSES = {"within", "over", "mixed", "no budget", "not measured"}
+DOCS_TABLES = {FOLLOW_UPS, PARITY, BUDGETS}
+
+
+def validate_budgets(root):
+    """One performance budget per row with its latest measurement."""
+    path = root / BUDGETS
+    if not path.is_file():
+        return {}
+    with path.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.reader(handle))
+    if not rows or rows[0] != BUDGET_COLUMNS:
+        raise RuntimeError(f"{BUDGETS}: the first row must be {','.join(BUDGET_COLUMNS)}")
+    errors, by_status = [], {}
+    for number, row in enumerate(rows[1:], 2):
+        where = f"{BUDGETS}:{number}"
+        if len(row) != len(BUDGET_COLUMNS):
+            errors.append(f"{where}: expected {len(BUDGET_COLUMNS)} columns, found {len(row)}")
+            continue
+        what, budget, status, measured = row
+        if status not in BUDGET_STATUSES:
+            errors.append(f"{where}: status {status!r} is not one of {sorted(BUDGET_STATUSES)}")
+        if not what.strip() or not budget.strip() or "\n" in what + budget + measured:
+            errors.append(f"{where}: what and budget must be filled, one line each")
+        by_status[status] = by_status.get(status, 0) + 1
+    if errors:
+        raise RuntimeError("\n".join(errors))
+    return by_status
 
 
 def commits_without_body(root, base):
@@ -362,6 +463,14 @@ def main(argv=None):
                         f"Check: {sum(open_follow_ups.values())} open follow-ups in {len(open_follow_ups)} areas",
                         flush=True,
                     )
+                jobs = validate_parity(root)
+                if jobs:
+                    done = sum(count[0] for count in jobs.values())
+                    total = sum(count[2] for count in jobs.values())
+                    print(f"Check: {done} of {total} common jobs done in {len(jobs)} listed areas", flush=True)
+                budgets = validate_budgets(root)
+                if budgets:
+                    print("Check: budgets " + ", ".join(f"{n} {k}" for k, n in sorted(budgets.items())), flush=True)
         # Hosted runs see commits that are already on the trunk and cannot be amended.
         if args.base and not os.environ.get("CI"):
             print("Check: commits that change crates/ have a message body", flush=True)

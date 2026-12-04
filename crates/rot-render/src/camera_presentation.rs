@@ -119,15 +119,45 @@ pub fn render_game_draw_frame(
     navigation: &mut NavigationOptions,
     surface: ViewportSurface,
 ) -> ViewportInteraction {
+    render_game_draw_frame_to(
+        ui,
+        frame,
+        selected,
+        meshes,
+        textures,
+        navigation,
+        surface,
+        game_capture::DrawOutput::Window,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_game_draw_frame_to(
+    ui: &mut egui::Ui,
+    frame: &rot_scene::SceneDrawFrame,
+    selected: &[&str],
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+    textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+    navigation: &mut NavigationOptions,
+    surface: ViewportSurface,
+    output_target: game_capture::DrawOutput<'_>,
+) -> ViewportInteraction {
     if !frame.has_screen_camera_outputs() {
-        return render_viewport_draw_frame(
-            ui, frame, selected, meshes, textures, navigation, surface,
+        return render_viewport_draw_frame_to(
+            ui,
+            frame,
+            selected,
+            meshes,
+            textures,
+            navigation,
+            surface,
+            output_target,
         );
     }
     let camera = surface.transform_camera.or(frame.transform_camera());
     let rect = surface.rect;
-    let context = ui.ctx();
-    let dpi = context.pixels_per_point();
+    let context = output_target.render_context(ui.ctx());
+    let dpi = ui.ctx().pixels_per_point();
     let parent = parent_content(rect, dpi, camera);
     let (origin, size) = snap_rect(parent, dpi);
     let player_content = game_camera_content(frame, rect, dpi, camera);
@@ -231,30 +261,28 @@ pub fn render_game_draw_frame(
         ..Default::default()
     }));
     if parent.is_positive() {
-        ui.painter().add(egui_wgpu::Callback::new_paint_callback(
-            parent,
-            RegisteredCallback::Presentation(Arc::new(Presentation {
-                receipt: receipt.clone(),
-                context: context.clone(),
-                scene_id: draw.scene.id.as_str().into(),
-                size: parent.size(),
-                textures: camera_texture::TexturePackets::build(
-                    draw,
-                    meshes,
-                    textures,
-                    navigation,
-                    context,
-                    regions.iter().any(|region| {
-                        region
-                            .scene
-                            .groups
-                            .iter()
-                            .any(|group| group.binding.render_texture.is_some())
-                    }),
-                ),
-                regions,
-            })),
-        ));
+        let callback = RegisteredCallback::Presentation(Arc::new(Presentation {
+            receipt: receipt.clone(),
+            context: context.clone(),
+            scene_id: draw.scene.id.as_str().into(),
+            size: parent.size(),
+            textures: camera_texture::TexturePackets::build(
+                draw,
+                meshes,
+                textures,
+                navigation,
+                context,
+                regions.iter().any(|region| {
+                    region
+                        .scene
+                        .groups
+                        .iter()
+                        .any(|group| group.binding.render_texture.is_some())
+                }),
+            ),
+            regions,
+        }));
+        output_target.submit(ui.painter(), parent, callback);
     }
     let (view, projection, gizmo_projection) = primary_matrices;
     ViewportInteraction {
@@ -691,16 +719,9 @@ impl Presentation {
 }
 
 impl Presentation {
-    pub(super) fn paint(
-        &self,
-        pass: &mut wgpu::RenderPass<'static>,
-        resources: &egui_wgpu::CallbackResources,
-    ) {
+    pub(super) fn composite(&self, pass: &mut wgpu::RenderPass<'static>, resources: &Resources) {
         let receipt = &self.receipt;
-        let Some(gpu) = resources
-            .get::<Resources>()
-            .and_then(|r| r.presentations[receipt.view_key().index()].as_ref())
-        else {
+        let Some(gpu) = &resources.presentations[receipt.view_key().index()] else {
             return;
         };
         if let Some(target) = &gpu.target {
@@ -865,7 +886,62 @@ mod tests {
                 assert!(receipt.is_fresh_painted());
                 pixels
             };
+        let editor_baseline = harness.composite(true, |ui| {
+            egui::CentralPanel::no_frame().show(ui, |ui| {
+                ui.painter()
+                    .rect_filled(ui.max_rect(), 0., egui::Color32::MAGENTA);
+            });
+        });
+        let capture =
+            |scene: &ComponentScene, shading_mode, screen_color: Option<PreparedScreenColor>| {
+                let frame = ComponentDrawPlan::build_initial_frame(scene, 1).unwrap();
+                let (sender, receiver) = std::sync::mpsc::channel();
+                let editor_pixels = harness.composite(true, |ui| {
+                    egui::CentralPanel::no_frame().show(ui, |ui| {
+                        ui.painter()
+                            .rect_filled(ui.max_rect(), 0., egui::Color32::MAGENTA);
+                        let sender = sender.clone();
+                        queue_game_capture(
+                            ui,
+                            GameCaptureInput {
+                                frame: &frame,
+                                meshes: &BTreeMap::new(),
+                                textures: &BTreeMap::new(),
+                                camera: frame.transform_camera(),
+                                size: [193, 97],
+                                navigation: NavigationOptions {
+                                    shading_mode,
+                                    screen_color: screen_color.clone(),
+                                    ..Default::default()
+                                },
+                            },
+                            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                            move |result| sender.send(result).unwrap(),
+                        )
+                        .unwrap();
+                    });
+                });
+                assert!(
+                    editor_pixels == editor_baseline,
+                    "capture painted into the editor instead of the private target",
+                );
+                let image = receiver
+                    .try_recv()
+                    .expect("ready private readback")
+                    .unwrap();
+                assert_eq!(image.image.size, [193, 97]);
+                image
+                    .image
+                    .pixels
+                    .iter()
+                    .flat_map(|pixel| pixel.to_array())
+                    .collect::<Vec<_>>()
+            };
         let pixels = draw(&scene, ShadingMode::Unlit, None);
+        assert!(
+            pixels == capture(&scene, ShadingMode::Unlit, None),
+            "capture and visible split Game output differ",
+        );
         let pixel = |pixels: &[u8], x: usize, y: usize| {
             let i = 4 * (y * 193 + x);
             <[u8; 4]>::try_from(&pixels[i..i + 4]).unwrap()
@@ -895,7 +971,11 @@ mod tests {
         let mut empty = scene.clone();
         empty.objects.truncate(2);
         empty.background = Some(rot_scene::BackgroundColor::new([0.04; 3]).unwrap());
-        let affected = draw(&empty, ShadingMode::Lit, Some(effect));
+        let affected = draw(&empty, ShadingMode::Lit, Some(effect.clone()));
+        assert!(
+            affected == capture(&empty, ShadingMode::Lit, Some(effect)),
+            "private capture uses the current split output and its effect",
+        );
         for (x, r) in [(25, 0), (75, 255), (110, 0), (165, 255)] {
             let actual = pixel(&affected, x, 48);
             assert_eq!(

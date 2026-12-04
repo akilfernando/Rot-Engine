@@ -1,0 +1,430 @@
+//! One Game world image composited offscreen during the ordinary renderer pass.
+use super::*;
+use render_views::RegisteredCallback;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const MAX_CAPTURE_EDGE: u32 = 1024;
+type CaptureResult = Result<GameCaptureImage, &'static str>;
+type Complete = Box<dyn FnOnce(CaptureResult) + Send>;
+
+pub struct GameCaptureInput<'a> {
+    pub frame: &'a rot_scene::SceneDrawFrame,
+    pub meshes: &'a BTreeMap<String, Arc<rot_assets::Mesh>>,
+    pub textures: &'a BTreeMap<String, Arc<rot_assets::Texture>>,
+    pub camera: Option<rot_scene::component_scene::TransformCameraPose>,
+    pub size: [u32; 2],
+    pub navigation: NavigationOptions,
+}
+
+#[derive(Debug)]
+pub struct GameCaptureImage {
+    pub image: egui::ColorImage,
+    pub matrices: CameraMatrices,
+    /// The primary camera content rectangle in local output pixels.
+    pub player_content: Option<egui::Rect>,
+}
+
+pub(super) enum DrawOutput<'a> {
+    Window,
+    Capture {
+        context: &'a egui::Context,
+        packet: &'a mut Option<(egui::Rect, RegisteredCallback)>,
+    },
+}
+
+impl DrawOutput<'_> {
+    pub(super) fn is_window(&self) -> bool {
+        matches!(self, Self::Window)
+    }
+
+    pub(super) fn render_context<'a>(&'a self, window: &'a egui::Context) -> &'a egui::Context {
+        match self {
+            Self::Window => window,
+            Self::Capture { context, .. } => context,
+        }
+    }
+
+    pub(super) fn submit(
+        self,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        draw: RegisteredCallback,
+    ) {
+        match self {
+            Self::Window => {
+                painter.add(egui_wgpu::Callback::new_paint_callback(rect, draw));
+            }
+            Self::Capture { packet, .. } => {
+                *packet = Some((rect, draw));
+            }
+        }
+    }
+}
+
+/// Queue one image of the Game world, excluding the HUD and Canvas. Call on
+/// the final editor UI pass while Game is inactive. Completion may arrive
+/// during renderer maintenance. A discarded pass or cancellation drops it.
+pub fn queue_game_capture(
+    ui: &egui::Ui,
+    input: GameCaptureInput<'_>,
+    cancelled: Arc<AtomicBool>,
+    completion: impl FnOnce(CaptureResult) + Send + 'static,
+) -> Result<(), &'static str> {
+    if input
+        .size
+        .into_iter()
+        .any(|edge| edge == 0 || edge > MAX_CAPTURE_EDGE)
+    {
+        return Err("capture_size_limit");
+    }
+    let context = ui.ctx().clone();
+    let clip = ui.clip_rect().intersect(context.viewport_rect());
+    if !clip.is_positive() || !clip.is_finite() {
+        return Err("viewport_unavailable");
+    }
+    let capture_rect = egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(input.size[0] as f32, input.size[1] as f32),
+    );
+    let mut packet = None;
+    let mut observation = None;
+    // Packet building uses ordinary Game camera and aspect logic. Keep its
+    // virtual layout and interactions in a private input-free egui context.
+    let virtual_ui = egui::Context::default();
+    let mut navigation = NavigationOptions {
+        view_key: ViewKey::Game,
+        player_view: true,
+        enabled: false,
+        keyboard_enabled: false,
+        focusable: false,
+        show_controls: false,
+        show_stats: false,
+        show_colliders: false,
+        show_editor_grid: false,
+        selection_feedback: false,
+        profiler: None,
+        frame_debugger: None,
+        ..input.navigation
+    };
+    let mut virtual_output = virtual_ui.run_ui(
+        egui::RawInput {
+            screen_rect: Some(capture_rect),
+            ..Default::default()
+        },
+        |root| {
+            let mut viewport = root.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("game-capture-layout")
+                    .max_rect(capture_rect)
+                    .disabled(),
+            );
+            viewport.set_clip_rect(capture_rect);
+            let mut surface =
+                allocate_viewport(&mut viewport, input.frame.scene(), &[], &mut navigation);
+            surface.set_transform_camera(input.camera);
+            observation = Some(camera_presentation::render_game_draw_frame_to(
+                &mut viewport,
+                input.frame,
+                &[],
+                input.meshes,
+                input.textures,
+                &mut navigation,
+                surface,
+                DrawOutput::Capture {
+                    context: &context,
+                    packet: &mut packet,
+                },
+            ));
+        },
+    );
+    // The private context contributes only world packets, never its textures.
+    virtual_output.textures_delta.clear();
+    let (rect, draw) = packet.ok_or("game_camera_unavailable")?;
+    let observed = observation.ok_or("game_camera_unavailable")?;
+    let job = GameCaptureCallback(Arc::new(GameCapture {
+        context: context.clone(),
+        draw,
+        receipt: observed.receipt,
+        rect,
+        size: input.size,
+        matrices: (observed.view, observed.projection),
+        player_content: observed.player_content,
+        cancelled,
+        completion: Mutex::new(Some(Box::new(completion))),
+    }));
+    // The real renderer needs one visible paint anchor for prepare callbacks.
+    // This callback allocates no editor layout, takes no input and paints nothing.
+    let anchor = egui::Rect::from_min_size(clip.min, egui::Vec2::splat(2.)).intersect(clip);
+    ui.painter()
+        .with_clip_rect(clip)
+        .add(egui_wgpu::Callback::new_paint_callback(anchor, job));
+    context.request_repaint();
+    Ok(())
+}
+
+#[derive(Clone)]
+pub(super) struct GameCaptureCallback(Arc<GameCapture>);
+
+struct GameCapture {
+    context: egui::Context,
+    draw: RegisteredCallback,
+    receipt: FrameReceipt,
+    rect: egui::Rect,
+    size: [u32; 2],
+    matrices: CameraMatrices,
+    player_content: Option<egui::Rect>,
+    cancelled: Arc<AtomicBool>,
+    completion: Mutex<Option<Complete>>,
+}
+
+impl GameCaptureCallback {
+    pub(super) fn context(&self) -> &egui::Context {
+        &self.0.context
+    }
+
+    pub(super) fn draw(&self) -> &RegisteredCallback {
+        &self.0.draw
+    }
+
+    pub(super) fn cancelled(&self) -> bool {
+        self.0.cancelled.load(Ordering::Acquire)
+    }
+
+    fn finish(&self, result: CaptureResult) {
+        let completion = self
+            .0
+            .completion
+            .lock()
+            .expect("Game capture completion")
+            .take();
+        if let Some(completion) = completion.filter(|_| !self.cancelled()) {
+            completion(result);
+        }
+    }
+
+    pub(super) fn fail(&self, reason: &'static str) {
+        self.finish(Err(reason));
+    }
+
+    pub(super) fn encode(
+        self,
+        resources: &mut Resources,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        assets_pending: bool,
+        start: Instant,
+    ) {
+        if self.cancelled() {
+            self.fail("capture_cancelled");
+            return;
+        }
+        if assets_pending {
+            self.fail("render_pending");
+            return;
+        }
+        let format = resources.shared.output_format;
+        let bgra = match format {
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => true,
+            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => false,
+            _ => {
+                self.fail("unsupported_capture_format");
+                return;
+            }
+        };
+        let [width, height] = self.0.size;
+        let screen = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: self.0.size,
+            pixels_per_point: 1.0,
+        };
+        self.draw().reset();
+        resources.encode_callback(self.draw(), device, queue, &screen, encoder, false, start);
+        // The split output can label a retained image with this packet's
+        // receipt. Only an exact newly encoded image can satisfy this request.
+        if self.draw().has_pending_surface_shaders() || !self.0.receipt.is_fresh_encoded() {
+            self.fail("render_pending");
+            return;
+        }
+        let extent = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Game capture output"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        let viewport = egui::PaintCallbackInfo {
+            viewport: self.0.rect,
+            clip_rect: self.0.rect,
+            pixels_per_point: 1.0,
+            screen_size_px: self.0.size,
+        }
+        .viewport_in_pixels();
+        if viewport.width_px <= 0 || viewport.height_px <= 0 {
+            self.fail("viewport_unavailable");
+            return;
+        }
+        {
+            let mut pass = encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("Game capture composite"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                })
+                .forget_lifetime();
+            pass.set_viewport(
+                viewport.left_px as f32,
+                viewport.top_px as f32,
+                viewport.width_px as f32,
+                viewport.height_px as f32,
+                0.,
+                1.,
+            );
+            self.draw().composite(&mut pass, resources);
+        }
+        if !self.0.receipt.is_fresh_painted() {
+            self.fail("render_pending");
+            return;
+        }
+        let pitch = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Game capture staging"),
+            size: u64::from(pitch) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(pitch),
+                    rows_per_image: Some(height),
+                },
+            },
+            extent,
+        );
+        let read = buffer.clone();
+        let pending = Mapping::begin(resources.game_capture_readback.clone());
+        encoder.map_buffer_on_submit(&buffer, wgpu::MapMode::Read, .., move |status| {
+            let _pending = pending;
+            if status.is_err() {
+                self.fail("gpu_readback_failed");
+                self.context().request_repaint();
+                return;
+            }
+            if !self.cancelled() {
+                let image = unpack(&read, self.0.size, pitch, bgra);
+                self.finish(image.map(|image| GameCaptureImage {
+                    image,
+                    matrices: self.0.matrices,
+                    player_content: self.0.player_content,
+                }));
+            } else {
+                self.fail("capture_cancelled");
+            }
+            read.unmap();
+            self.context().request_repaint();
+        });
+    }
+}
+
+impl egui_wgpu::CallbackTrait for GameCaptureCallback {
+    fn prepare(
+        &self,
+        _device: &wgpu::Device,
+        _queue: &wgpu::Queue,
+        screen: &egui_wgpu::ScreenDescriptor,
+        _encoder: &mut wgpu::CommandEncoder,
+        resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        if self.cancelled() {
+            self.fail("capture_cancelled");
+        } else if let Some(resources) = resources.get_mut::<Resources>() {
+            resources.register_game_capture(self.clone(), screen);
+        } else {
+            self.fail("renderer_unavailable");
+        }
+        Vec::new()
+    }
+
+    fn finish_prepare(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        if let Some(resources) = resources.get_mut::<Resources>() {
+            resources.encode_registered(device, queue, encoder);
+        }
+        Vec::new()
+    }
+
+    fn paint(
+        &self,
+        _info: egui::PaintCallbackInfo,
+        _pass: &mut wgpu::RenderPass<'static>,
+        _resources: &egui_wgpu::CallbackResources,
+    ) {
+    }
+}
+
+struct Mapping(Arc<AtomicBool>);
+
+impl Mapping {
+    fn begin(flag: Arc<AtomicBool>) -> Self {
+        flag.store(true, Ordering::Release);
+        Self(flag)
+    }
+}
+
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+fn unpack(
+    buffer: &wgpu::Buffer,
+    [width, height]: [u32; 2],
+    pitch: u32,
+    bgra: bool,
+) -> Result<egui::ColorImage, &'static str> {
+    let mapped = buffer
+        .slice(..)
+        .get_mapped_range()
+        .map_err(|_| "gpu_readback_failed")?;
+    let line = width as usize * 4;
+    let mut rgba = Vec::with_capacity(line * height as usize);
+    for row in mapped.chunks_exact(pitch as usize).take(height as usize) {
+        rgba.extend_from_slice(&row[..line]);
+    }
+    if bgra {
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
+    }
+    Ok(egui::ColorImage::from_rgba_unmultiplied(
+        [width as usize, height as usize],
+        &rgba,
+    ))
+}

@@ -266,6 +266,16 @@ the standard editor approval before sending any operation. Closing the
 panel, Stop or changing documents revokes this peer before new dispatch.
 See [the decision](decisions/2026-12-04-in-editor-agent.md).
 
+### Game frame capture through MCP
+
+`scene_editor/component_capture.rs` owns capture tickets and the visible
+viewport readback. `component_offscreen_capture.rs` pins the document,
+assets and paused Play frame for an explicit Game capture while its
+pane is inactive. The capture uses Game's frame selection and registers
+its world packets with the visible view packets in `rot-render`. The
+renderer prepares those assets together and composites the requested
+image into a private readback target.
+
 ### 4.4 Add user-facing text
 
 Every string is a key in `enum Text` in `rot-editor/src/strings.rs` with Plain
@@ -323,3 +333,87 @@ These still compile and must not be extended. New work never depends on them.
   A limit a normal project would hit is a defect.
 - Measure in a release build with the limits the player ships with
   (`Limits::default()`), not with raised test limits.
+
+## 7. Decisions
+
+Moved from the parity plan on 2026-12-04.
+These remove the structural reasons the prototype could not reach parity.
+Each is the default unless the user objects. There are no external users
+yet, and on 2026-11-17 the user chose a rename with no backward
+compatibility, so these favor a clean result over compatibility with old
+files. The sections above map them onto the code.
+
+**A1. Objects with components.** A scene is a tree of objects. Every object
+has an id, a name, an enabled flag, a parent, a local transform and a list
+of components. Use a closed Rust enum of component types with serde tags,
+not a general ECS; the runtime keeps its own flat arrays for speed.
+
+**A2. One evolving text format.** Scene, prefab and material files are
+readable, diff-friendly text with stable ordering. One format with a version
+number that the editor upgrades in place on open. Features add optional
+fields; they do not add versions. Undo history is never written into scene
+files.
+
+**A3. Files-first projects.** A project is a folder. Its `Assets/` folder is
+the source of truth. Each asset gets a stable id and import settings in a
+small sidecar file. Imported data goes to a rebuildable cache. The editor
+watches the folder and reimports on change.
+
+**A4. One command layer.** Every editor action is a registered command with
+an id, a label, a default shortcut, an enabled test and an Undo label. Menus,
+context menus, toolbar buttons, the command palette, the Shortcuts editor
+and MCP tools all call the same commands. A registered command with no
+handler is a defect.
+
+**A5. UI kit, docking crate, string table.** Panels are built only from the
+[standard components](UX-STANDARDS.md#5-components) with design tokens.
+Docking uses `egui_tiles`. All text comes from one string table with Plain
+and Rot wording.
+
+**A6. The editor carries its player.** Build writes a runnable folder from a
+player binary shipped with the editor. Build and Run is one command.
+
+**A7. Renderer.** wgpu with the Vulkan backend. Clustered forward shading
+with a standard PBR material; instancing and culling are the default path.
+Add techniques when a reference scene needs them and a measurement supports
+them.
+
+**A8. Scripting.** Lua script components with one API that grows. Scripts
+are files, edited in the creator's own code editor, reloaded on save.
+
+**A9. Physics.** Rapier.
+
+**A10. AI connection.** The editor always listens on a local per-user
+endpoint while a project is open. The MCP adapter finds the running editor
+with no configuration. The user connects an AI app once and is never
+prompted again; trust is a per-app token that survives rebuilds. AI edits
+interleave with human edits on one Undo history. Tools are few and general.
+The AI is limited to the open project's folder.
+
+**A11. Platform seams.** Code that touches sockets, processes, file dialogs,
+file watching, OS directories or audio devices goes behind a small per-OS
+module.
+
+**A12. Limits.** No fixed caps on objects, assets, lights, scripts or file
+sizes beyond generous safety limits on untrusted input. Scale is governed by
+the performance budgets. Unsupported content imports with a warning.
+
+**A13. Game UI is objects and components** (agent, 2026-11-27). Canvas, Rect,
+Text, Image and Button components on objects in the Hierarchy, as in Unity.
+The separate HUD dialog is legacy.
+
+**A14. Scripts are modules that declare their properties** (agent,
+2026-11-27). Scripts share code with `require`. A script lists its
+properties and the Inspector shows them. The older `update()` script model
+with numbered host versions gets no new features.
+
+**A15. Sound is components and buses** (agent, 2026-11-27). Audio Source and
+Audio Listener components, mixer buses, one output path for every platform.
+
+**A16. Reference projects are tests** (agent, 2026-11-27). Each playable
+project in `examples/` has a headless Play test in the gate that checks its
+behaviour at a known tick. Render-only samples rely on the GPU route or a
+manual look, and import fixtures on their importer tests.
+[Reference projects](REFERENCE-PROJECTS.md) names each project's route and
+the stated exceptions. The sample of the active phase gains something from
+every package of that phase.

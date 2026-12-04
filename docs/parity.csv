@@ -1,0 +1,645 @@
+area,job,unity,unreal,tier,state,note
+Editor shell,"Dock, tab and resize editor panels",Docking windows,Tabbed panels and docking,common,done,component_dock.rs
+Editor shell,Close a panel and reopen it from a menu,Window menu,Window menu,common,done,Window menu toggles for every pane
+Editor shell,Undo and redo any edit,Undo and Redo,Undo and Redo,common,done,
+Editor shell,Browse the undo history and jump to a step,Undo History,Undo History,common,done,Window → Undo History; guide scene.md
+Editor shell,Find any command by typing its name,Search (Ctrl+K),,common,done,Command palette
+Editor shell,Rebind keyboard shortcuts,Shortcuts Manager,Keyboard Shortcuts preferences,common,done,Help → Keyboard Shortcuts
+Editor shell,Set personal editor preferences,Preferences,Editor Preferences,common,done,Edit → Preferences
+Editor shell,Set project-wide settings,Project Settings,Project Settings,common,done,Edit → Project Settings
+Editor shell,"Create, open and switch projects from a launcher with recent projects",Unity Hub,Project Browser,common,done,Projects hub; recent list in workspace.rs
+Editor shell,Pick a light or dark theme and scale the interface,Editor Theme and UI Scaling,Application Scale,common,done,"Dark, Light and OLED themes; UI Scale preference"
+Editor shell,Save named layouts and switch between them,Layout menu and Save Layout,Save Layout As,common,partial,Two built-in layouts keep their arrangement; no named custom layouts
+Editor shell,Pop a panel out into its own window or another monitor,Floating windows,Detach tab to new window,common,none,
+Editor shell,Maximize one panel and restore it,Maximize (Shift+Space),Immersive mode (F11),common,partial,Only the Game view on Play
+Editor shell,Get unsaved work back after a crash,,Auto Save and package restore,common,done,Recovery copies; guide getting-started.md
+Editor shell,See which files are changed or new in source control,Version Control window,Revision Control status icons,common,done,Git status in Assets and scene list (P5B-112)
+Editor shell,"Use the editor on Windows, macOS and Linux",Windows macOS and Linux editor,Windows macOS and Linux editor,common,partial,Linux walkthrough done; Windows from a source build only; no macOS
+Editor shell,"Commit, revert, diff and view history from the editor",Version Control window,Submit Content and History,advanced,none,follow-ups P5B-112
+Editor shell,Lock files so teammates cannot edit them at once,Lock (Unity Version Control),Check Out (Perforce),advanced,none,follow-ups P5B-112
+Editor shell,Use the editor in another language,Editor language,Editor Language,advanced,none,
+Hierarchy,See every object in the scene as a tree,Hierarchy window,Outliner,common,done,
+Hierarchy,Create empty objects and basic shapes,GameObject menu,Place Actors panel,common,done,Object menu and Create Child
+Hierarchy,Make one object the child of another by dragging,Drag to parent,Drag to attach,common,done,
+Hierarchy,Reorder objects among their siblings,Drag to reorder,,common,done,Drag or the sibling move items in the context menu
+Hierarchy,Rename an object in place,Rename (F2),Rename (F2),common,done,
+Hierarchy,Duplicate an object,Duplicate (Ctrl+D),Duplicate (Ctrl+D),common,done,
+Hierarchy,Delete an object and its children,Delete,Delete,common,done,
+Hierarchy,"Copy, cut and paste objects with their children",Copy and Paste,Copy and Paste,common,done,Also into another scene; guide scene.md
+Hierarchy,Select several objects with Ctrl and Shift,Multi-selection,Multi-selection,common,done,
+Hierarchy,Find objects by name,Hierarchy search,Outliner search,common,done,component_hierarchy_search.rs
+Hierarchy,Filter the list by component or type,Search by type (t:),Type filter,common,none,Search matches name and ID only
+Hierarchy,See which row belongs to the object picked in the Scene view,Selection sync,Selection sync,common,done,
+Hierarchy,Tell object types apart by icon,Hierarchy icons,Outliner type icons,common,done,
+Hierarchy,Hide objects in the editor without disabling them,Scene visibility,Visibility toggle (eye),common,done,Hide in Viewport
+Hierarchy,Stop objects from being picked in the Scene view,Scene picking toggle,Lock Actor Movement,common,done,Lock Viewport Picking
+Hierarchy,Group the selected objects under a new parent,Create Empty Parent,Group (Ctrl+G),common,done,Group Selection
+Hierarchy,Expand or collapse a whole branch at once,Alt-click foldout,,common,none,One level per click or arrow key
+Hierarchy,See objects created while the game runs,Hierarchy in Play Mode,Outliner during PIE,common,partial,Runtime-loaded objects are not listed (follow-ups P5B-108)
+Hierarchy,Keep very large hierarchies responsive,,,advanced,partial,Rows are virtualized; large production scenes are listed as missing
+Hierarchy,Edit several scenes loaded side by side,Multi-Scene editing,Levels window (sublevels),advanced,none,
+Hierarchy,Organize objects in folders that are not objects,,Outliner folders,advanced,none,
+Hierarchy,Sort the list alphabetically,Alphabetical sorting,Outliner column sort,advanced,none,
+Inspector,See and edit the selected object's components,Inspector,Details panel,common,done,
+Inspector,Rename an object and set its tags and layer,Inspector header,Details (Tags),common,done,
+Inspector,Turn an object and its children on or off,Active checkbox,,common,done,Object Enabled
+Inspector,Add a component from a searchable list,Add Component,Add Component,common,done,Search Components
+Inspector,Remove a component,Remove Component,Delete component,common,done,
+Inspector,Turn one component on or off,Component enabled checkbox,,common,done,
+Inspector,Reset a component to its defaults,Reset,Reset to Default,common,done,
+Inspector,Copy one component's values and paste them onto another,Copy and Paste Component Values,Copy and Paste properties,common,done,
+Inspector,Reorder components,Move Up and Move Down,,common,done,
+Inspector,Fold and unfold component sections,Foldouts,Categories,common,done,
+Inspector,Drag across a number field to change it,Drag field label,Drag numeric field,common,done,
+Inspector,Type a maths expression into a number field,Math expressions in fields,Math in numeric fields,common,done,ui_kit evaluate
+Inspector,Choose a colour with a picker,Color Picker,Color Picker,common,done,
+Inspector,Assign an object or asset by dragging it or by a picker,Object field,Asset picker,common,done,component_declared_properties.rs
+Inspector,Edit a script's exposed variables,SerializeField,Instance Editable variables,common,done,guide scripting.md
+Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","Lists, Range and enums","Arrays, ClampMin and enums",common,partial,"Lists of text only; no number or reference lists, ranges, dropdowns or nested fields"
+Inspector,Edit one field on several selected objects at once,Multi-object editing,Multi-select Details,common,partial,"Mesh Renderer, Collider, Rigid Body, Light, Audio, Particles and Script only"
+Inspector,Edit a curve value in the Inspector,AnimationCurve field,Curve Float editor,common,none,
+Inspector,Lock the Inspector to one object or open a second one,Inspector lock,Details lock and Details 2,common,none,
+Inspector,Search the Inspector for a property by name,,Details search,advanced,none,
+Scene view,"Orbit, pan and zoom the view",Scene view navigation,Viewport navigation,common,done,
+Scene view,Fly through the scene with the mouse and keys,Flythrough mode,Fly mode,common,done,Fly Speed preference
+Scene view,Frame the selected object,Frame Selected (F),Focus (F),common,done,
+Scene view,"Move, rotate and scale with handles",Move Rotate and Scale tools,Transform widgets,common,done,
+Scene view,Switch between local and world axes and pivot or center,Tool handle settings,Coordinate system,common,done,
+Scene view,Snap moves to a grid and rotations to angle steps,Grid and increment snapping,Grid and rotation snap,common,done,guide scene.md
+Scene view,Drop an object onto the surface under it,Surface snapping,Snap to floor (End),common,done,Snap Selection to Surface; Place on Ground
+Scene view,Snap one object's vertex to another's,Vertex snapping (V),Vertex snap,common,none,
+Scene view,Select by clicking and by dragging a rectangle,Rect selection,Marquee selection,common,done,
+Scene view,"Look from top, front or side, in perspective or orthographic",Scene gizmo,Viewport type,common,done,View Presets
+Scene view,"Switch draw modes such as wireframe, unlit and lighting buffers",Draw Mode,View Modes,common,done,11 shading modes
+Scene view,Set the camera move speed,Scene camera settings,Camera Speed,common,done,Fly Speed
+Scene view,Read scene statistics,Statistics,Stat commands,common,done,
+Scene view,Show or hide icons and gizmos by type,Gizmos menu,Show flags,common,partial,One switch for all scene icons; no per-type toggles
+Scene view,Drag a model or prefab from the assets into the view,Drag and drop,Drag and drop,common,partial,Places at the scene origin rather than where dropped
+Scene view,Move the selected object or camera to the current view,Align With View,Snap Object to View,common,partial,Sets the game camera from the view only
+Scene view,Hide everything except the selection,Isolation view,Hide Unselected,common,none,
+Scene view,Save and recall view positions,,Bookmarks (Ctrl+number),advanced,none,
+Scene view,Show several viewports at once,Multiple Scene views,Viewport layouts,advanced,none,
+Scene view,Measure a distance in the view,,Measure (middle-drag),advanced,none,
+Game view and Play,Start and stop the game inside the editor,Play Mode,Play In Editor,common,done,
+Game view and Play,Pause and advance one frame,Pause and Step,Pause and Frame Skip,common,done,guide play-and-build.md
+Game view and Play,Preview the game camera without playing,Game view,Camera preview,common,done,
+Game view and Play,Preview at a fixed aspect ratio,Game view aspect,,common,done,"Free, 16:9, 16:10, 4:3 and Project Size"
+Game view and Play,Preview at a fixed pixel resolution,Fixed Resolution,New Editor Window size,common,none,Aspect ratios only
+Game view and Play,Fill the editor with the game while playing,Maximize On Play,Immersive mode,common,done,
+Game view and Play,Change values while playing,Inspector in Play Mode,Details during PIE,common,done,Play Values
+Game view and Play,Keep chosen changes made during Play,,Keep Simulation Changes,common,done,Apply to Scene
+Game view and Play,Watch the running game in the Scene view,Scene view in Play Mode,Eject (F8),common,done,Scene overlay draws the Play step
+Game view and Play,Pause automatically on a script error,Error Pause,Break on exceptions,common,done,LUA-API.md: a runtime error pauses Play
+Game view and Play,See frame rate and stats over the game,Stats,stat fps,common,done,
+Game view and Play,Make Play mode obvious at a glance,Playmode tint,,common,done,Play border around the views
+Game view and Play,Mute the game's sound while testing,Mute Audio,,common,none,
+Game view and Play,Run the game in its own window from the editor,Build And Run,Standalone Game,common,done,File → Build and Run
+Game view and Play,Start play from where the editor camera is,,Play From Here,common,none,
+Game view and Play,Write automated tests that play the game,Test Framework Play Mode tests,Functional Tests,advanced,partial,"One recorded-input check per scene, checked at the last tick; not written in Lua"
+Game view and Play,Run all play tests and list the failures,Test Runner,Session Frontend Automation,advanced,done,Run All Play Checks (P5B-114)
+Game view and Play,Run play tests from the command line or CI,Test Runner batch mode,Automation RunTests,advanced,done,rot-editor --test
+Game view and Play,Run physics without controlling a player,,Simulate,advanced,none,
+Game view and Play,Run several players at once for a networked game,Multiplayer Play Mode,Number of Players,advanced,none,
+Game view and Play,Preview a phone screen and its safe area,Device Simulator,Mobile Previewer,advanced,none,
+Assets and import,Bring in a 3D model by copying or dropping it into the project,Model Importer,Import into Content Browser,common,done,"glTF, GLB and OBJ; drag and drop onto the editor; guide/assets.md"
+Assets and import,Import an FBX model with its skeleton and animation,FBX Importer,FBX Import Options,common,partial,"Skins and clips import from Blender exports (P5B-119, 123); no blend shapes; other tools unverified"
+Assets and import,"Import PNG, JPEG, TGA and HDR textures",Texture Importer,Texture import,common,done,No PSD or EXR; guide/assets.md
+Assets and import,Import sound files,Audio Clip import,Sound Wave import,common,done,"WAV, OGG, MP3 and FLAC with compression and load type; guide/assets.md"
+Assets and import,Have edits saved in other tools picked up automatically,Auto Refresh,Auto Reimport,common,done,File watching keeps the last good import on failure; guide/assets.md
+Assets and import,Reimport a file and read why an import failed,Reimport and import warnings,Reimport and Message Log,common,done,Asset Actions > Reimport and Error Details
+Assets and import,Browse and search assets with thumbnails,Project window,Content Browser,common,done,Search Assets and Thumbnail Size in the Assets panel
+Assets and import,Mark a texture as color or as linear data,sRGB (Color Texture),sRGB and Compression Settings,common,done,Import as Linear Data and Import as Roughness
+Assets and import,Choose a texture's maximum size and compression,Max Size and Compression,Maximum Texture Size and Compression,common,partial,Block compression and mips are automatic by role; no size or format choice
+Assets and import,Set a texture to pixel-sharp filtering or clamped edges,Filter Mode and Wrap Mode,Filter and Tiling Method,common,partial,Set on each material (filter and address); not on the texture
+Assets and import,Change a model's import scale,Scale Factor,Import Uniform Scale,common,partial,FBX units and axes convert automatically; no manual scale factor
+Assets and import,Create folders and rename assets without breaking references,Project window,Content Browser,common,done,New Folder and Rename in the Assets panel; .rotmeta keeps identity
+Assets and import,Move an asset to another folder,Drag in Project window,Move in Content Browser,common,partial,"Move to Folder accepts OBJ, terrain, Lua and audio only"
+Assets and import,Duplicate or delete an asset,Duplicate and Delete,Duplicate and Delete,common,done,Duplicate and Delete (Move to Trash) in the Assets context menu
+Assets and import,Find where an asset is used,Find References In Scene,Reference Viewer,common,partial,Textures and scripts only; open scene only
+Assets and import,Share a folder of assets with another project,Export Package,Migrate,common,partial,Linux only; assets used from outside the folder are left out
+Assets and import,Get ready-made assets from a store,Asset Store,Fab,common,none,
+Assets and import,Load assets on demand at runtime by address,Addressables,Asset Manager,advanced,none,Assets reach scripts only through Script properties
+Assets and import,Import a second UV set for lightmaps or detail,UV2 and Generate Lightmap UVs,Lightmap UV channel,advanced,none,
+Assets and import,Apply one set of import settings to many files,Presets,Bulk Edit via Property Matrix,advanced,none,
+Assets and import,Tag assets with labels to group and filter them,Asset Labels,Collections,advanced,none,
+Prefabs,Save an object tree as a reusable asset,Prefab asset,Blueprint class from selected actors,common,done,"Save as Prefab in the Object menu, the palette and the Hierarchy menu"
+Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint actor instance,common,done,Refresh on scene switch is repaired in P5B-118
+Prefabs,Edit the asset in isolation,Prefab Mode,Blueprint Editor,common,done,P5B-75
+Prefabs,"See, apply or revert a change made on one instance",Overrides dropdown,Reset to Default on a property,common,partial,"Transform, tint, material, tags and script values only"
+Prefabs,Put one prefab inside another,Nested Prefabs,Child Actor Component,common,done,P5B-104
+Prefabs,Make a variant that inherits from a base,Prefab Variant,Child Blueprint class,common,none,
+Prefabs,Break the link and keep the objects,Unpack,,common,done,
+Prefabs,Create instances from script at runtime,Instantiate,SpawnActor,common,done,Spawns a prefab subtree from Lua
+Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,none,
+Prefabs,Find every scene and object that uses a prefab,Find References In Scene,Reference Viewer,common,none,
+Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,none,
+Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,none,
+Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,none,
+Materials,Create a material and assign it to an object,Material asset,Material asset,common,done,Assets > Create > Material; guide/assets.md
+Materials,"Give a surface color, metal, roughness and normal maps",Lit shader (Standard),Material Editor PBR inputs,common,done,Six maps; guide/assets.md
+Materials,Make a surface see-through or cut out,Surface Type and Alpha Clipping,Blend Mode Translucent and Masked,common,done,"Opaque, Mask and Blend alpha modes"
+Materials,Make a surface glow,Emission,Emissive Color,common,done,Emission Intensity above 1 blooms; guide/look.md
+Materials,Make a surface ignore lighting,Unlit shader,Unlit Shading Model,common,done,Shading > Unlit; guide/look.md
+Materials,Draw both sides of a thin surface,Render Face: Both,Two Sided,common,done,double_sided on the material
+Materials,Tile and offset a texture on a surface,Tiling and Offset,TexCoord with UTiling and VTiling,common,done,uv_tiling and uv_offset; KHR_texture_transform on import
+Materials,Share one material across objects and edit it once,Shared material,Material asset,common,done,guide/assets.md
+Materials,Make variants that override a few values of a parent,Material Variant,Material Instance,common,done,"P5B-110; shader, alpha mode and shader textures always inherit"
+Materials,Put several materials on one model,Materials array (submeshes),Material slots,common,done,Each glTF primitive or FBX material slot gets its own renderer
+Materials,Tint a surface with painted vertex colors,Vertex color in shader,Vertex Color node,common,done,COLOR_0 multiplies tint; guide/assets.md
+Materials,Preview a material on a sample shape while editing it,Material Inspector preview,Material Editor viewport,common,partial,Asset thumbnails only; no live preview in the material editor
+Materials,Change a material's color or values from script at runtime,Material.SetColor,Dynamic Material Instance,common,partial,MeshRenderer:set_tint only; no other values (follow-up P5B-110)
+Materials,Swap an object's material from script,Renderer.material,Set Material,common,none,
+Materials,Project a texture onto surfaces as a decal,Decal Projector,Decal Actor,common,partial,Base color only; no normal or roughness decals or decals on blended surfaces (P5B-105)
+Materials,"Use clear coat, sheen, transmission or subsurface",Lit shader features (HDRP),Shading Models,advanced,none,KHR_materials_clearcoat is refused on import
+Materials,Add height-map parallax to a surface,Height Map,Bump Offset,advanced,none,
+Shaders,Build a custom surface look by wiring nodes,Shader Graph,Material Editor,common,partial,"Graph lacks a normal output, noise, Fresnel and subgraphs (P5B-95, P5B-99)"
+Shaders,Write a surface shader in code,HLSL shader,Custom node,common,partial,WGSL functions of straight-line let statements up to 8 KiB; guide/look.md
+Shaders,Animate a material over time,Time node,Time node,common,done,Time in graph and time argument in WGSL; guide/look.md
+Shaders,Scroll or distort texture coordinates,Tiling And Offset,Panner,common,done,Belt Crossing sample
+Shaders,Expose shader values to tune per material,Shader properties,Material parameters,common,partial,Graph exposes Float only; WGSL up to four parameters
+Shaders,Sample extra textures such as noise or masks,Sample Texture 2D,Texture Sample,common,done,Texture A and Texture B slots; guide/look.md
+Shaders,Shade by world position,Position node,Absolute World Position,common,done,World X/Y/Z nodes and world argument
+Shaders,Bend the surface normal for ripples or bumps,Normal (Tangent Space) output,Normal input,common,partial,WGSL normal function only; no graph output (P5B-95)
+Shaders,Cut holes in a surface for a dissolve effect,Alpha Clip Threshold,Opacity Mask,common,partial,Shader alpha fades Blend materials only; no clipping in Mask mode
+Shaders,Move vertices for wind or waves,Vertex Position,World Position Offset,common,none,Material shaders cannot change shape (guide/look.md)
+Shaders,Add a rim light that depends on view angle,Fresnel Effect,Fresnel,common,none,No view direction in graph or WGSL
+Shaders,Generate procedural noise,Simple Noise and Gradient Noise,Noise,common,partial,No noise node; hand-written hash in WGSL or a noise texture (P5B-99)
+Shaders,Soften edges or tint by depth behind a surface,Scene Depth,SceneDepth,common,done,scene_depth in WGSL for Blend materials; water uses it
+Shaders,Write a full-screen effect shader,Fullscreen Shader Graph,Post Process Material,common,partial,"Screen Color Shader edits one pixel's color; no neighbors, depth or passes"
+Shaders,See a node's output while building the graph,Node previews,Node previews,common,none,
+Shaders,See compile errors and apply changes live,Shader compile errors,Apply and Stats,common,done,Compile and Apply keeps the last good shader; guide/look.md
+Shaders,Reuse a group of nodes across materials,Sub Graph,Material Function,common,none,Follow-up P5B-99
+Shaders,Set one shader value for every material at once,Shader.SetGlobalFloat,Material Parameter Collection,advanced,none,
+Shaders,Switch shader features on or off per material,Keywords,Static Switch Parameter,advanced,none,
+Shaders,Write a custom lighting model,Custom lighting in Shader Graph,Custom shading model,advanced,none,
+Shaders,Run general GPU work in a compute shader,Compute Shader,Compute shader (RDG),advanced,none,
+Lighting and shadows,Light the scene with a sun,Directional Light,Directional Light,common,done,guide/look.md
+Lighting and shadows,Add point and spot lights with range and cone,Point Light and Spot Light,Point Light and Spot Light,common,done,Object > Light; guide/look.md
+Lighting and shadows,Cast real-time shadows from the sun,Shadow Cascades,Cascaded Shadow Maps,common,done,Four cascades
+Lighting and shadows,Cast shadows from point and spot lights,Light Shadow Type,Cast Shadows on light,common,done,16-tile local shadow atlas
+Lighting and shadows,Fix shadow acne and gaps,Shadow Bias and Normal Bias,Shadow Bias,common,done,Advanced Shadows on each light
+Lighting and shadows,Set how far shadows reach,Shadow Distance,Dynamic Shadow Distance,common,none,Automatic and capped at 250 m (shadow_math.rs)
+Lighting and shadows,Soften shadow edges,Soft Shadows,Source Radius,common,partial,Fixed 3x3 PCF; no softness control
+Lighting and shadows,Turn shadow casting off for one object,Mesh Renderer Cast Shadows,Cast Shadow,common,none,
+Lighting and shadows,Change lights from script,Light.intensity and color,Set Intensity and Set Light Color,common,done,"Light:set_intensity, set_color, set_enabled; LUA-API.md"
+Lighting and shadows,Use a procedural sky,Procedural Skybox,Sky Atmosphere,common,done,Procedural Sky with presets; guide/look.md
+Lighting and shadows,Light the scene from an HDRI image,Panoramic Skybox,HDRI Backdrop,common,done,guide/look.md
+Lighting and shadows,Set ambient light from the sky,Environment Lighting,Sky Light,common,done,Sky & IBL in Scene Display
+Lighting and shadows,Bake local reflections for a room,Reflection Probe,Sphere Reflection Capture,common,done,guide/look.md; Beacon Workshop
+Lighting and shadows,Give moving objects the light of the room around them,Light Probe Group,Volumetric Lightmap,common,partial,Single baked probes; no grid or volume and one bounce (P5B-113)
+Lighting and shadows,Bake lighting into static scenery,Progressive Lightmapper,Lightmass,common,none,Follow-up P5B-113
+Lighting and shadows,Get real-time bounced light,Realtime Global Illumination,Lumen,advanced,none,
+Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,none,
+Lighting and shadows,Project a pattern through a light,Light Cookie,Light Function,advanced,none,
+Lighting and shadows,Limit which objects a light affects,Rendering Layers,Lighting Channels,advanced,none,
+Lighting and shadows,Show light shafts in fog,Volumetric Fog (HDRP),Volumetric Fog,advanced,none,
+Post-processing,Add bloom around bright areas,Bloom,Bloom,common,done,guide/look.md
+Post-processing,Choose a tonemapper,Tonemapping,Tone Mapper,common,done,Four tonemappers
+Post-processing,Set exposure by hand,Exposure (Fixed),Exposure (Manual),common,done,Exposure (EV) in Scene Display
+Post-processing,Adapt exposure to the scene's brightness,Exposure (Automatic),Auto Exposure,common,done,No metering modes or compensation curve (P5B-107)
+Post-processing,"Adjust contrast, saturation and white balance",Color Adjustments and White Balance,Color Grading,common,done,Temperature and tint; guide/look.md
+Post-processing,Grade with a lookup table,Color Lookup,Color Grading LUT,common,none,
+Post-processing,Darken the screen edges,Vignette,Vignette,common,done,
+Post-processing,Add ambient occlusion,Screen Space Ambient Occlusion,Ambient Occlusion,common,done,SSAO in Post-Processing
+Post-processing,Smooth jagged edges with MSAA or FXAA,MSAA and FXAA,MSAA and FXAA,common,done,
+Post-processing,Use temporal anti-aliasing,TAA,TAA and TSR,common,none,
+Post-processing,Blur what is out of focus,Depth of Field,Depth of Field,common,done,No bokeh shapes or physical aperture (P5B-107)
+Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,none,
+Post-processing,Add distance and height fog,Fog,Exponential Height Fog,common,done,Linear and exponential with height; guide/look.md
+Post-processing,Change post-processing by area of the level,Volume,Post Process Volume,common,none,Settings are per scene
+Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camera Post Process Settings,common,none,Per-camera lens settings are a P5B-107 follow-up
+Post-processing,Change post-processing from script,Volume weight and profile,Set Post Process Settings,common,none,
+Post-processing,Add chromatic aberration,Chromatic Aberration,Chromatic Aberration,common,none,
+Post-processing,Add film grain,Film Grain,Film Grain,common,none,
+Post-processing,Add screen-space reflections,Screen Space Reflection,Screen Space Reflections,advanced,none,
+Post-processing,Add lens flares from bright lights,Lens Flare (SRP),Lens Flares,advanced,none,
+Rendering at scale,Draw many copies of a mesh cheaply,GPU Instancing,Instanced Static Mesh,common,done,Automatic instancing
+Rendering at scale,Skip objects outside the camera's view,Frustum culling,Frustum culling,common,done,frustum.rs
+Rendering at scale,Swap to simpler meshes at a distance,LOD Group,Static Mesh LODs,common,done,Level of Detail on Mesh Renderer; guide/look.md
+Rendering at scale,Hide objects behind walls,Occlusion Culling,Occlusion culling,common,partial,Only large opaque cubes occlude
+Rendering at scale,Light a view with hundreds of local lights,Forward+,Deferred shading,common,done,"Clustered, up to 1,024 point and spot lights"
+Rendering at scale,Generate lower-detail meshes automatically,Mesh LOD,LOD auto-generation,common,none,
+Rendering at scale,Combine static meshes to cut draw calls,Static Batching,Merge Actors,common,none,
+Rendering at scale,Render at a lower resolution and upscale,Render Scale,Screen Percentage,common,none,
+Rendering at scale,Offer players low to high graphics settings,Quality Settings,Scalability Settings,common,none,
+Rendering at scale,Fade smoothly between LOD levels,LOD Cross Fade,Dithered LOD Transition,advanced,none,
+Rendering at scale,Stream texture detail by distance to save memory,Mipmap Streaming,Texture Streaming,advanced,none,
+Rendering at scale,Load parts of a large world by distance,Scene streaming,World Partition,advanced,none,
+Rendering at scale,Draw very dense geometry without hand-made LODs,,Nanite,advanced,none,
+Scripting,Write a gameplay script and attach it to an object,MonoBehaviour script,Blueprint or C++ Actor Component,common,done,Lua Script component; guide/scripting.md
+Scripting,"Run code on start, every tick and when an object is destroyed","Start, Update, OnDestroy","BeginPlay, Tick, EndPlay",common,done,LUA-API.md Script lifecycle
+Scripting,Expose tuning values in the Inspector,SerializeField,UPROPERTY(EditAnywhere),common,done,"Numbers, Booleans, text and vectors from the properties table"
+Scripting,Expose lists of values in the Inspector,Serialized arrays and lists,TArray properties,common,partial,"Lists of text only; no lists of numbers or references, no nested fields (P5B-41)"
+Scripting,"Reference other objects, assets and prefabs from a script field",Object reference fields,Actor and asset references,common,done,"object, asset, prefab, scene and sound property types"
+Scripting,Find objects by name or tag,"GameObject.Find, FindWithTag",Get All Actors With Tag,common,done,"host.find, find_all, find_with_tag"
+Scripting,Get a component on an object and change it from script,GetComponent,GetComponentByClass,common,done,Object:component covers 22 component kinds
+Scripting,Read and set an object's position and rotation,Transform.position,SetActorLocation,common,done,Object.transform and set_transform; world_transform read only
+Scripting,Turn objects on and off from script,SetActive,SetActorHiddenInGame,common,done,Object:set_enabled
+Scripting,Wait for a time or run timed sequences,Coroutines,SetTimer and Delay,common,done,"host.start_coroutine, wait, wait_frames"
+Scripting,Send events between scripts,UnityEvent and C# events,Event Dispatchers,common,done,"host.on, host.emit"
+Scripting,Call another script's functions or read its fields directly,GetComponent<T>(),Cast To and Interfaces,common,partial,Only events and host.globals; no handle to another script instance
+Scripting,Keep a manager and its data alive across scene loads,DontDestroyOnLoad,Game Instance,common,partial,host.globals keeps plain data; objects and coroutines belong to their scene
+Scripting,Share code between scripts in modules,Shared C# classes,Blueprint Function Library,common,done,require of project modules; LUA-API.md
+Scripting,Use vector and rotation math helpers,Vector3 and Quaternion,FVector and FRotator,common,none,Only the Lua math subset; vectors are plain tables
+Scripting,Run code at frame rate or after other updates,"Update, FixedUpdate, LateUpdate",Tick Groups,common,partial,on_update runs on the fixed tick only
+Scripting,Edit a script and see the change without restarting Play,Recompile And Continue Playing,Live Coding,common,done,Saving reloads the script and its dependents; scripting.md
+Scripting,See script errors with the line and open the file there,Console stack trace,Output Log,common,done,Console Open Source and external editor arguments
+Scripting,Pause on a breakpoint and inspect variables,Visual Studio or Rider debugger,Blueprint Debugger,common,done,Window → Script Debugger; scripting.md
+Scripting,Get code completion for the engine API in an external editor,IDE IntelliSense,Visual Studio IntelliSense,common,none,.luarc and type stub generator in behavior_files.rs is test-only
+Scripting,Add or remove components while the game runs,AddComponent,Add Component node,advanced,none,
+Scripting,Write performance-critical code in a compiled language,C# with Burst,C++,advanced,none,Lua only
+Physics,"Dynamic, kinematic and static bodies with mass, damping and gravity",Rigidbody,Simulate Physics,common,done,
+Physics,"Box, sphere, capsule and mesh colliders",Collider components,Simple and complex collision,common,done,
+Physics,Triggers that report enter and exit,Is Trigger,Overlap events,common,done,Sensors
+Physics,Collision events with contact points and impulse,OnCollisionEnter,Hit events,common,done,
+Physics,Ray and shape casts with layer masks,Physics.Raycast and SphereCast,Line and Sweep Trace,common,done,
+Physics,List everything inside a volume,Physics.OverlapSphere,Overlap Multi,common,partial,host.overlap tests one sphere against one sensor
+Physics,Named layers and a collision matrix,Layer Collision Matrix,Collision channels and presets,common,done,
+Physics,A character that walks on slopes and steps,CharacterController,Character Movement Component,common,done,
+Physics,"Joints: fixed, hinge, slider, ball and spring",Joint components,Physics Constraint,common,done,Five joint types
+Physics,Joint limits and motors,Hinge limits and motor,Constraint limits and drives,common,done,Hinge and slider motors; Ball limits
+Physics,"Forces, impulses and velocity from script",AddForce,AddImpulse,common,done,
+Physics,Lock chosen position and rotation axes,Rigidbody Constraints,Lock Position and Rotation,common,done,
+Physics,Continuous collision for fast objects,Collision Detection: Continuous,CCD,common,done,
+Physics,Shared friction and bounce assets with combine rules,Physic Material,Physical Material,common,partial,Friction and bounciness are per collider; no shared asset
+Physics,See colliders and contacts while playing,Physics Debugger,Show Collision,common,done,
+Physics,A ragdoll from a rigged character,Ragdoll Wizard,Physics Asset,common,done,P5B-111
+Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,partial,P5B-115; no gears or engine curve
+Physics,Blend from a ragdoll back to animation; partial ragdolls,,Physical Animation,advanced,none,
+Physics,Cloth,Cloth component,Chaos Cloth,advanced,none,
+Physics,Breakable objects,,Chaos Destruction,advanced,none,
+Physics,Wind and force volumes,Wind Zone,Physics Volume and fields,advanced,none,
+Animation,Play an imported clip on a character with loop and speed,Animator and Animation Clip,Animation Sequence,common,done,Animator Clip and Playback Speed; animation.md
+Animation,Preview and scrub a clip in the editor,Animation preview,Animation Editor preview,common,done,Animator Preview with Previous and Next Key
+Animation,Switch clips with a state machine,Animator Controller,Animation Blueprint State Machine,common,done,animation.md
+Animation,Drive transitions from parameters,Transition conditions,Transition rules,common,done,"Bool, Float, Int and Trigger conditions; Any State"
+Animation,Set crossfade time and exit time on a transition,Transition duration and Exit Time,Blend settings,common,done,
+Animation,Set parameters and play states from script,"Animator.SetFloat, CrossFade",Anim Blueprint variables,common,done,LUA-API.md Animator
+Animation,Blend walk and run by speed,1D Blend Tree,Blend Space 1D,common,done,
+Animation,Blend directional movement on two parameters,2D Blend Tree,Blend Space,common,none,
+Animation,Play an upper-body clip over locomotion with a mask,Layers and Avatar Mask,Layered blend per bone,common,done,P5B-ANIMATOR-MASKS; Runner Wave sample
+Animation,Add a clip on top of the pose as an additive layer,Additive layer,Apply Additive,common,none,
+Animation,Call script code at a point in a clip,Animation Events,Anim Notifies,common,done,on_animation_event
+Animation,Let the clip move the character,Apply Root Motion,Root Motion,common,partial,"P5B-106; no vertical travel, no root motion from layers"
+Animation,Attach a prop to a bone,Child of bone Transform,Sockets,common,done,Bones are Hierarchy objects under the placed model
+Animation,Edit the state machine as a node graph,Animator window,Animation Blueprint graph,common,partial,States and transitions are Inspector lists; no graph view
+Animation,Reuse clips on characters with a different skeleton,Humanoid Avatar retargeting,IK Retargeter,common,none,
+Animation,Keyframe an object's properties into a reusable clip,Animation window,,common,partial,Timeline keys poses inside one scene; no reusable clip asset
+Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone IK node,common,done,P5B-109
+Animation,Plant feet on uneven ground,Foot IK,Foot Placement node,advanced,none,Follow-ups row P5B-109
+Animation,Turn the head toward a target,Multi-Aim Constraint,Look At node,advanced,none,Follow-ups row P5B-109
+Animation,Animate faces with blend shapes,Blend Shapes,Morph Targets,advanced,none,Import omits morph target weights
+Animation,Group states into nested state machines,Sub-State Machine,Nested State Machine,advanced,none,
+Audio,Import sound files and preview them,AudioClip,Sound Wave,common,done,"WAV, OGG, MP3, FLAC; scripting.md"
+Audio,Play a sound from an object,Audio Source,Audio Component,common,done,
+Audio,Loop ambience and start it automatically,"Loop, Play On Awake","Looping, Auto Activate",common,done,Loop and Play On Start
+Audio,Make a sound positional with distance falloff,3D Sound Settings,Sound Attenuation,common,done,"Spatial Blend, Min and Max Distance, rolloff"
+Audio,Choose where the player hears from,Audio Listener,Set Audio Listener Override,common,done,Audio Listener or active Game camera
+Audio,"Play, pause, stop and change volume and pitch from script",AudioSource.Play,Audio Component Play,common,done,LUA-API.md Audio Source
+Audio,Play overlapping one-shot sounds,PlayOneShot,Play Sound 2D,common,done,play_one_shot
+Audio,Play a sound at a point in the world,PlayClipAtPoint,Play Sound at Location,common,done,host.play_sound_at
+Audio,Route sounds into music and effects groups,Audio Mixer groups,Sound Classes and Submixes,common,done,Buses in Project Settings → Audio
+Audio,Let players set music and effects volume,Exposed mixer parameters,Sound Class volume,common,done,host.audio.set_bus_volume; gains saved
+Audio,Pause game audio while a menu is open,AudioListener.pause,,common,done,host.audio.set_paused; UI bus keeps playing
+Audio,Stream long music and choose compression,Load Type and Compression Format,Sound Wave compression,common,done,Load Type and Compression in assets.md
+Audio,"Add effects such as filters, reverb and EQ to a group",Audio Mixer effects,Submix Effects,common,partial,"Low-pass, high-pass, amount-only reverb and echo; no EQ, compressor or tuning"
+Audio,Play a random variation of a sound each time,Audio Random Container,Sound Cue Random node,common,none,
+Audio,Fade music in and out or crossfade tracks,,"FadeIn, FadeOut",common,partial,No fade call; script changes volume over time
+Audio,See and adjust all groups in a mixer panel,Audio Mixer window,,common,none,Follow-ups row (Audio)
+Audio,Change reverb when the player enters an area,Audio Reverb Zone,Audio Volume,common,none,
+Audio,Lower music while dialogue or effects play,Duck Volume,Sidechain compression,advanced,none,
+Audio,Switch whole mix settings at once,Audio Mixer Snapshots,Sound Mix,advanced,none,Follow-ups row (Audio)
+Audio,Muffle sounds blocked by walls,,Occlusion (Sound Attenuation),advanced,none,
+Audio,Shift pitch for moving sources,Doppler Level,Doppler effect,advanced,none,
+Audio,Build sounds procedurally or schedule them on the beat,AudioSource.PlayScheduled,MetaSounds and Quartz,advanced,none,
+Input,Define named actions and bind keys and mouse buttons to them,Input Actions,Enhanced Input Actions,common,done,Project Settings → Input Actions; play-and-build.md
+Input,Read mouse movement and scroll wheel,Mouse delta and scroll,Mouse XY 2D-Axis,common,done,Axis actions with sensitivity
+Input,Use gamepad buttons and sticks with a dead zone,Gamepad controls,Gamepad keys,common,done,First connected controller; one project dead zone
+Input,Read WASD or a stick as one 2D movement value,2D Vector Composite,Axis2D Input Action,common,partial,Only 1D axes; scripts combine two axes
+Input,Read a specific key without defining an action,Keyboard.current,Is Input Key Down,common,none,host.button needs an action ID
+Input,Get the mouse position on screen,Mouse.current.position,Get Mouse Position,common,done,host.mouse_position
+Input,Lock and hide the cursor,Cursor.lockState,Set Show Mouse Cursor,common,done,"set_cursor_locked, set_cursor_visible"
+Input,Let players rebind controls and keep their choice,Interactive Rebinding,Player Mappable Input Config,common,done,host.capture_binding; saved
+Input,Show the current binding in the game UI,GetBindingDisplayString,Get Key Display Name,common,partial,host.bindings returns source IDs such as key:space; no display names or icons
+Input,Detect whether a gamepad is connected,Gamepad.current,,common,done,host.gamepad_connected
+Input,"Treat hold, tap or double tap as distinct actions",Interactions,Triggers,common,partial,"Only held, pressed and released; scripts time holds"
+Input,"Invert, scale or reshape an input per action",Processors,Modifiers,common,partial,Sensitivity per mouse axis; dead zone is project-wide
+Input,Switch control sets between gameplay and menus,Action Maps,Input Mapping Contexts,common,none,
+Input,Support several gamepads for local multiplayer,PlayerInputManager,Create Local Player,common,none,Rot uses the first connected controller
+Input,Rumble the gamepad,Gamepad.SetMotorSpeeds,Force Feedback Effect,common,none,Force feedback is turned off in gamepad.rs
+Input,Record input and replay it for tests,Input test fixture,,advanced,done,Play Checks replay input frames
+Input,Switch on-screen prompts when the player changes device,PlayerInput controls changed,Common Input,advanced,none,
+Input,Read touch input,Touch,Touch events,advanced,none,
+Game UI,Put a screen overlay for a HUD and menus over the game,Canvas (Screen Space),Widget Blueprint added to viewport,common,done,UiCanvas in game_ui.rs; guide scripting.md Build a game HUD
+Game UI,Anchor elements to screen edges or stretch them with the screen,Rect Transform anchors,Anchors,common,done,UiRect anchor presets
+Game UI,Scale the UI with the screen resolution,Canvas Scaler,DPI Scaling,common,done,Reference Height only; no width or match mode
+Game UI,Lay out and resize UI elements visually in the editor,Rect Tool,UMG Designer,common,done,Edit Canvas in the Game view
+Game UI,"Show text with a size, color, alignment and wrapping",TextMeshPro Text,Text Block,common,done,UiText
+Game UI,Use your own fonts for game text,TMP Font Asset,Font asset,common,none,UiText has no font field; one built-in font
+Game UI,Show images and sprites,Image,Image,common,done,UiImage with a Base Color texture
+Game UI,Show a health or progress bar that fills,Image (Filled),Progress Bar,common,done,Fill and Fill Direction; set_fill from Lua
+Game UI,Stretch a framed panel without distorting its corners,Image (Sliced),Brush Draw As Box,common,none,
+Game UI,Make buttons with hover and pressed looks that run code on click,Button,Button,common,done,UiButton tints and on_click
+Game UI,Add a slider for a value such as volume,Slider,Slider,common,done,UiSlider; examples/content/ui-slider
+Game UI,Add checkboxes and one-of-several radio choices,Toggle and Toggle Group,Check Box,common,done,UiToggle Group; set_on ignores the group (follow-up)
+Game UI,Let the player type a name or other text,Input Field,Editable Text Box,common,partial,"No caret movement, selection, copy and paste or IME"
+Game UI,Offer a drop-down list of choices,Dropdown,Combo Box,common,none,Dropdown is an open follow-up
+Game UI,"Stack elements in a row, column or grid",Layout Groups,"Vertical Box, Horizontal Box, Uniform Grid",common,done,UiLayout; examples/content/ui-layout
+Game UI,Scroll a list that is longer than its box,Scroll Rect,Scroll Box,common,done,P5B-101; no inertia or overscroll
+Game UI,Move between controls with keys or a gamepad,Event System navigation,Widget focus navigation,common,done,"Tab, arrows, D-pad and stick; scripting.md"
+Game UI,"Animate UI elements, such as a fade or slide in",Animator on UI,Widget Animations,common,partial,Lua sets color and fill only; no moving a Rect Transform or keyed UI animation
+Game UI,Style a single text with mixed colors or bold words,Rich Text tags,Rich Text Block,advanced,none,
+Game UI,Size an element to fit its content,Content Size Fitter,Size To Content,advanced,none,Fit to content is an open Layout follow-up
+Game UI,Clip children to any panel's bounds,RectMask2D,Clip to Bounds,advanced,partial,Only a scrolling Layout Group clips
+Game UI,Show UI in the 3D world such as a bar over a character,World Space Canvas,Widget Component,advanced,none,
+Cameras,Place a perspective camera and set field of view and clip planes,Camera,Camera Component,common,done,
+Cameras,Use an orthographic camera,Orthographic projection,Orthographic projection mode,common,done,
+Cameras,Zoom by changing field of view from script,Camera.fieldOfView,Set Field Of View,common,done,Camera:set_fov
+Cameras,Choose which camera is active when there are several,Cinemachine Priority,Set View Target,common,done,Camera priority
+Cameras,Switch cameras from script with a cut or a blend,Cinemachine Brain blends,Set View Target with Blend,common,done,host.set_active_camera with blend
+Cameras,Follow a character from behind and avoid walls,Cinemachine Third Person Follow,Spring Arm Component,common,done,Third Person Follow; P5B-102
+Cameras,Turn the follow camera with mouse or stick,Cinemachine Orbital Follow,Use Pawn Control Rotation,common,done,Look Yaw and Pitch actions; P5B-102
+Cameras,Make a first-person camera,Cinemachine Pan Tilt,Use Pawn Control Rotation,common,done,Parent a camera to the player and turn it in Lua; no ready rig
+Cameras,Follow a character smoothly in a 2D game,Cinemachine Position Composer,Spring Arm camera lag,common,partial,Third Person Follow is perspective only; 2D follow is scripted
+Cameras,Shake the camera on impacts,Cinemachine Impulse,Camera Shake,common,none,
+Cameras,Split the screen between cameras,Camera Viewport Rect,Split-screen,common,done,Viewport output rect; camera_output.rs
+Cameras,Render a camera into a texture for a monitor or minimap,Render Texture,Scene Capture 2D,common,done,Render Texture output; camera_output.rs
+Cameras,Hide chosen objects from one camera,Culling Mask,Hidden Actors,common,partial,Render Texture cameras exclude listed objects; no layer mask
+Cameras,Turn a mouse position into a world ray,Camera.ScreenPointToRay,Deproject Screen to World,common,none,
+Cameras,Find where a world point appears on screen,Camera.WorldToScreenPoint,Project World to Screen,common,none,
+Cameras,Switch cameras when the player enters an area,Cinemachine Trigger Action,,common,partial,A trigger script calls set_active_camera; no camera volume component
+Cameras,Keep the camera aimed at a target,Cinemachine Rotation Composer,Lookat Tracking,common,none,
+Cameras,Move the camera along a rail or path,Cinemachine Spline Dolly,Camera Rig Rail,advanced,none,
+Cameras,Frame a group of targets together,Cinemachine Target Group,,advanced,none,
+Cameras,Keep the camera inside level bounds,Cinemachine Confiner,,advanced,none,
+Scenes and game flow,Choose which scenes ship and which one opens first,Build Settings scene list,Game Default Map,common,done,Scenes in Build in Project Settings; play-and-build.md
+Scenes and game flow,Load another scene from script,SceneManager.LoadScene,Open Level,common,done,host.load_scene
+Scenes and game flow,Restart the current scene,SceneManager.LoadScene,Open Level,common,done,host.reload_scene
+Scenes and game flow,Keep scores and other data across scene changes,Static fields or DontDestroyOnLoad,Game Instance,common,done,host.globals; plain data only
+Scenes and game flow,Keep chosen objects alive across a scene change,DontDestroyOnLoad,Seamless Travel actor list,common,none,Listed missing in follow-ups (P5B-108)
+Scenes and game flow,Pause the game while menus keep working,Time.timeScale = 0,Set Game Paused,common,done,host.ui.pause and host.set_time_scale
+Scenes and game flow,Slow down or speed up game time,Time.timeScale,Set Global Time Dilation,common,done,host.set_time_scale
+Scenes and game flow,Wait in real time while the game is paused,WaitForSecondsRealtime,Tick Even When Paused,common,done,Unscaled waits; host.unscaled_dt
+Scenes and game flow,Quit the game from a menu,Application.Quit,Quit Game,common,done,host.quit and host.ui.quit
+Scenes and game flow,Add another scene's objects to the running one,LoadSceneMode.Additive,Load Level Instance,common,partial,P5B-108; a part cannot hold a UI Canvas or Timeline
+Scenes and game flow,Unload an added scene,SceneManager.UnloadSceneAsync,Unload Stream Level,common,done,host.destroy on the part's root
+Scenes and game flow,Load a scene in the background behind a loading screen,SceneManager.LoadSceneAsync,Load Stream Level (async),common,none,No progress value or background load; plan row lists loading progress missing
+Scenes and game flow,Open and edit several scenes together in the editor,Multi-Scene Editing,Levels window sublevels,advanced,none,
+Scenes and game flow,Stream parts of a large world in and out by distance,,World Partition,advanced,none,Parts are packed with the scene that loads them (P5B-108)
+Scenes and game flow,Set game rules and the player class per level,,Game Mode,advanced,none,
+Save data,Save player preferences such as options,PlayerPrefs,Game User Settings,common,done,host.save default slot; LUA-API.md Save data
+Save data,Save and load game progress as structured data,JsonUtility to a file,SaveGame object,common,done,host.save.set and get with nested tables
+Save data,Keep several save slots and list them,,Save Game to Slot,common,done,host.save.slot and host.save.slots
+Save data,Delete a save or start over,PlayerPrefs.DeleteAll,Delete Game in Slot,common,done,host.save.delete and clear
+Save data,Save the player's key bindings and volume settings,Rebinding overrides JSON,Enhanced Input User Settings,common,done,Bindings and mixer gains save automatically in rot.settings
+Save data,Keep saves in the user's data folder so the game can move,Application.persistentDataPath,Saved/SaveGames folder,common,done,play-and-build.md Save progress and settings
+Save data,Clear test saves while working in the editor,Clear All PlayerPrefs,,common,done,Edit > Clear Play Save Data; separate .rot-cache/play-saves
+Save data,Survive a crash or power loss during a save,,,common,done,lua_save.rs and save_data.rs open the last valid backup
+Save data,Save the state of objects in a level,,SaveGame property flag,common,partial,By hand in Lua tables; no object serialization helper
+Save data,Save without stalling the frame,,Async Save Game to Slot,advanced,none,Writes at the end of the tick
+Save data,Upgrade old save files when the format changes,,Custom Version,advanced,none,By hand in Lua only
+Save data,Protect saves from editing,,,advanced,none,
+Save data,Sync saves to the cloud,Cloud Save,Online Subsystem User Cloud,advanced,none,
+Particles and effects,"Add an emitter with lifetime, speed, size and color",Particle System,Niagara System,common,done,guide/scene.md Add a particle effect
+Particles and effects,Set an emission rate and timed bursts,Emission module,Spawn Rate and Spawn Burst,common,done,
+Particles and effects,"Emit from a cone, sphere or box",Shape module,Shape Location,common,done,
+Particles and effects,Randomize start values between two limits,Random Between Two Constants,Uniform Ranged Float,common,done,"Lifetime, speed and size ranges"
+Particles and effects,Fade color over a particle's life,Color over Lifetime,Color,common,done,Color keys
+Particles and effects,Change size over a particle's life,Size over Lifetime,Scale Sprite Size,common,partial,Start and end values only; no curve
+Particles and effects,"Apply gravity, drag and a steady force",Force over Lifetime,"Gravity Force, Drag",common,done,
+Particles and effects,Simulate in local or world space,Simulation Space,Local Space,common,done,
+Particles and effects,Use a textured material with alpha or additive blending,Particle renderer material,Sprite Renderer,common,done,Billboards only
+Particles and effects,Animate particles through a sprite sheet,Texture Sheet Animation,SubUV Animation,common,none,
+Particles and effects,Spin particles over their life,Rotation over Lifetime,Sprite Rotation Rate,common,none,
+Particles and effects,Add turbulence to particle motion,Noise module,Curl Noise Force,common,none,
+Particles and effects,Bounce particles off the level and react to hits,Collision module,Collision,common,partial,Play only; no Scene preview collision or hit callbacks
+Particles and effects,"Start, stop and emit from script","ParticleSystem.Play, Emit","Activate, Deactivate",common,done,LUA-API.md Particle System
+Particles and effects,Preview an effect in the editor,Scene view playback,Niagara preview,common,done,Pause and Restart in Scene
+Particles and effects,Leave trails behind particles,Trails module,Ribbon Renderer,common,none,Follow-ups row P5B-42
+Particles and effects,Spawn new particles when one dies or hits,Sub Emitters module,Event Handlers,common,none,Follow-ups row P5B-42
+Particles and effects,Draw a trail behind a moving object,Trail Renderer,,common,none,
+Particles and effects,Draw a line or beam between points,Line Renderer,Beam emitter,common,none,
+Particles and effects,Project a decal onto surfaces,Decal Projector,Decal Actor,common,done,guide/look.md Project a decal
+Particles and effects,Render particles as meshes,Mesh render mode,Mesh Renderer,advanced,none,
+Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,GPU Compute Sim,advanced,none,
+"Terrain, foliage, water",Create a flat terrain with a collider,3D Object > Terrain,Landscape Mode: Create,common,done,guide/physics.md Add a terrain; P5B-103
+"Terrain, foliage, water",Make a terrain from a heightmap image,Import Raw,Landscape: Import from File,common,done,Create Terrain asset action and MCP terrain_create
+"Terrain, foliage, water",Raise and lower the ground with a brush,Raise or Lower Terrain,Sculpt tool,common,done,terrain_sculpt.rs; one Undo step per stroke
+"Terrain, foliage, water",Smooth bumpy ground,Smooth Height,Smooth tool,common,done,guide/physics.md Sculpt the ground
+"Terrain, foliage, water",Flatten ground to a chosen height,Set Height,Flatten tool,common,done,guide/physics.md Sculpt the ground
+"Terrain, foliage, water",Paint ground textures with a brush,Paint Texture with Terrain Layers,Paint tool with Landscape Layers,common,partial,Base plus three layers; no per-layer normal maps; Legacy SDR shows the base only
+"Terrain, foliage, water",Walk on and collide with the terrain,Terrain Collider,Landscape collision,common,done,Mesh collider; no height field collider
+"Terrain, foliage, water",Paint trees and rocks on the terrain,Paint Trees,Foliage Mode: Paint,common,done,P5B-74 Foxglove Ridge; plants do not follow later sculpting
+"Terrain, foliage, water",Erase placed plants with a brush,Paint Trees (erase),Foliage Mode: Erase,common,done,guide/physics.md Paint foliage on terrain
+"Terrain, foliage, water",Scatter grass that sways in the wind,Paint Details,Landscape Grass Type,common,partial,Grass meshes paint as foliage; no wind or density fade
+"Terrain, foliage, water",Hide distant plants to keep the frame rate,Detail and Tree Distance,Foliage Cull Distance,common,none,No foliage cull distance or LOD found in source
+"Terrain, foliage, water",Add a water surface to a lake or pond,HDRP Water Surface,Water Body Lake,common,done,guide/look.md Add water
+"Terrain, foliage, water","Set water colour by depth, with shore fade and foam",Water Surface settings,Water material,common,done,"Clarity, Shore Fade, Foam and Whitecaps (P5B-100)"
+"Terrain, foliage, water",Animate waves on the water,Water Surface simulation,Gerstner Water Waves,common,partial,Waves are shading only; the surface stays flat and reflects the sky only
+"Terrain, foliage, water",Float objects on the water,Water height search with a script,Buoyancy component,common,partial,P5B-97; lift acts at the centre so bodies bob but never tilt or right themselves
+"Terrain, foliage, water",Read the water height from a script,WaterSurface.ProjectPointOnWaterSurface,Get Water Surface Info,common,done,Water:height_at in LUA-API.md
+"Terrain, foliage, water",Build a large world from terrain tiles with LOD,Terrain neighbours and Pixel Error,World Partition and Landscape LOD,advanced,none,follow-ups: grid capped at 257 × 257 with no chunks or LOD
+"Terrain, foliage, water",Cut holes in the terrain for caves,Paint Holes,Visibility tool,advanced,none,
+"Terrain, foliage, water","Shape terrain with stamps, noise and erosion",Terrain Tools package,Landscape Noise and Erosion tools,advanced,none,
+"Terrain, foliage, water",Lay a road or river along a spline,Splines package,Landscape Splines and Water Body River,advanced,none,
+"Terrain, foliage, water",See underwater fog and a waterline,HDRP Underwater,Water post process volume,advanced,none,
+Navigation and AI,Build walkable ground for pathfinding from the level,NavMesh Surface bake,Nav Mesh Bounds Volume,common,done,Built from fixed colliders when an agent first asks for a path
+Navigation and AI,See the walkable area in the editor,NavMesh display,Show Navigation,common,done,Walkable Ground overlay (P5B-69)
+Navigation and AI,Send a character to a point,NavMeshAgent.SetDestination,AI Move To,common,done,NavAgent:set_destination in LUA-API.md
+Navigation and AI,"Set an agent's speed, radius and slope limit",NavMeshAgent settings,Character Movement and Nav Agent settings,common,done,guide/physics.md Walk an object to a place
+Navigation and AI,Use different agent sizes in one level,Agent Types,Supported Agents,common,done,Each agent size gets its own walkable outline
+Navigation and AI,Know when an agent arrives or cannot reach its goal,NavMeshAgent.pathStatus,AI Move To On Success and On Fail,common,done,"NavAgent.status: arrived, unreachable"
+Navigation and AI,Make agents step around each other,Obstacle Avoidance,RVO Avoidance and Detour Crowd,common,done,Avoid Other Agents
+Navigation and AI,Jump or cross a gap between two points,NavMesh Link,Nav Link Proxy,common,done,Navigation Link; Bridge Delivery
+Navigation and AI,Avoid or carve around moving obstacles,NavMesh Obstacle,Dynamic Obstacle and Nav Modifier,common,none,follow-ups: moving obstacles left out
+Navigation and AI,Walk on floors under roofs and across bridges,NavMesh Surface (multi-level),Recast NavMesh (multi-level),common,none,follow-ups: needs stacked ground
+Navigation and AI,Make some ground cost more or forbid it,NavMesh Areas and costs,Nav Area and Nav Modifier Volume,common,none,
+Navigation and AI,Ask for a path or the nearest walkable point from script,NavMesh.CalculatePath and SamplePosition,Find Path To Location and Project Point,common,none,set_destination snaps within 2 units but returns no path
+Navigation and AI,Build a patrol and chase without code,Unity Behavior graph,Behavior Tree,common,done,AI Controller with Move To and Wait states; Guard Patrol (P5B-76)
+Navigation and AI,Author behaviour trees with a shared blackboard,Unity Behavior graph,Behavior Tree and Blackboard,common,none,follow-ups: behavior trees left out
+Navigation and AI,See an agent's path and decision while playing,NavMeshAgent gizmos,Gameplay Debugger,common,partial,Walkable outline and Current State shown; no drawn path line
+Navigation and AI,Let agents see and hear the player,,AI Perception,advanced,none,Target Within checks distance only; no line of sight
+Navigation and AI,Rebuild walkable ground at runtime when the level changes,NavMeshSurface.UpdateNavMesh,Runtime Generation: Dynamic,advanced,none,Baked once per Play; later obstacle moves are not seen
+Navigation and AI,Pick a spot by scoring candidates such as cover,,Environment Query System,advanced,none,
+Timeline and cinematics,Create a cutscene and open it in a timeline window,Timeline window and Playable Director,Level Sequence in Sequencer,common,done,Timeline component and Window → Timeline
+Timeline and cinematics,"Key an object's position, rotation and scale",Animation Track,Transform Track,common,done,guide/animation.md Move objects with a timeline
+Timeline and cinematics,Scrub and preview the sequence in the editor,Timeline preview,Sequencer scrubbing,common,done,Preview and Play Preview in Edit mode
+Timeline and cinematics,Drag keys to retime them,Timeline clip and key editing,Sequencer key editing,common,done,Drag marks with one Undo step
+Timeline and cinematics,Shape motion between keys with curves,Curves view,Sequencer Curve Editor,common,partial,"Linear, Smooth and Step eases only; no curve editor"
+Timeline and cinematics,Record keys by moving objects in the scene,Record mode,Auto Key,common,partial,Add Key and Use Target's Pose copy the pose; no record mode
+Timeline and cinematics,Animate any component property such as light intensity,Animation Track property keys,Property Track,common,none,Keys hold position rotation and scale only
+Timeline and cinematics,Switch objects on and off at set times,Activation Track,Visibility Track,common,done,Activation ranges (P5B-67)
+Timeline and cinematics,Play a sound at a set time,Audio Track,Audio Track,common,partial,One-shot of an Audio Source; no clip trimming or volume fades
+Timeline and cinematics,Cut and blend between cameras,Cinemachine Track,Camera Cut Track,common,done,Camera Cuts with Blend; Signal Run
+Timeline and cinematics,Play character animation clips on a track,Animation Track clips,Skeletal Animation Track,common,partial,Starts Animator states only; no clips without states and no Edit preview pose
+Timeline and cinematics,Fire events that scripts receive,Signal Track,Event Track,common,partial,Named events only; no event parameters
+Timeline and cinematics,"Play, pause, stop and seek from script",PlayableDirector.Play,Level Sequence Player Play,common,done,Timeline API in LUA-API.md
+Timeline and cinematics,Loop a sequence or hold its last frame,Wrap Mode,Loop and When Finished,common,done,Loop flag; a one-shot stops on its last key
+Timeline and cinematics,Reuse one sequence in several scenes,Timeline asset,Level Sequence asset,common,none,Timeline is a component in the scene; follow-ups: reusable sequence assets
+Timeline and cinematics,Start a particle effect at a set time,Control Track,Niagara Track,advanced,none,
+Timeline and cinematics,Nest one sequence inside another,Control Track with a nested Timeline,Subsequence Track,advanced,none,
+Timeline and cinematics,Render a sequence to video,Recorder,Movie Render Queue,advanced,none,
+Timeline and cinematics,Fade the screen in and out,,Fade Track,advanced,none,
+Build and platforms,Choose the scenes and settings that go into a build,Build Profiles,Project Settings Packaging,common,done,Project Settings > Build; play-and-build.md
+Build and platforms,Build a runnable desktop game,Build,Package Project,common,done,File > Build; folder or archive
+Build and platforms,Build and launch the game in one step,Build And Run,Launch,common,done,File > Build and Run
+Build and platforms,"Set the game's name, version and icon",Player Settings,Project Settings Description,common,done,"Display Name, Product Version, Icon"
+Build and platforms,Set the starting window size and fullscreen mode,Resolution and Presentation,Game User Settings defaults,common,done,Initial window size and mode in Build settings
+Build and platforms,Make a debug build with extra tools,Development Build,Development configuration,common,done,P5B-94 Development Build toolbar and Stats
+Build and platforms,Build from the command line or CI,BuildPipeline.BuildPlayer in batch mode,RunUAT BuildCookRun,common,done,rot-editor --build; debug binary and Linux only (P5B-89)
+Build and platforms,See what takes space in a build,Build Report,Size Map,common,done,Build card lists size and the five largest files
+Build and platforms,Ship only the assets the scenes use,Automatic asset stripping,Cook referenced content,common,done,component_build.rs packs referenced assets
+Build and platforms,Rebuild faster by reusing earlier work,Incremental build pipeline,Iterative cooking,common,done,.rot-cache/cook
+Build and platforms,Ship for Linux,Linux Build Support,Linux packaging,common,done,play-and-build.md
+Build and platforms,Ship for Windows,Windows Build Support,Windows packaging,common,partial,Needs the Windows editor; no cross build from Linux
+Build and platforms,Ship for macOS,Mac Build Support,Mac packaging,common,none,
+Build and platforms,Let players change resolution and fullscreen in a menu,Screen.SetResolution,Game User Settings,common,partial,F11 toggles fullscreen; no Lua call for resolution or mode
+Build and platforms,Let players pick a graphics quality in a menu,QualitySettings.SetQualityLevel,Scalability settings,common,none,Quality is set at build time only
+Build and platforms,Read the shipped game's log file,Player.log,Saved/Logs,common,none,Open follow-up: messages reach only a terminal (P5B-94)
+Build and platforms,Ship for Android,Android Build Support,Android packaging,common,none,
+Build and platforms,Ship for iOS,iOS Build Support,iOS packaging,advanced,none,
+Build and platforms,Ship for the web browser,Web build,,advanced,none,
+Build and platforms,Keep several saved build configurations,Build Profiles,Project Launcher profiles,advanced,none,Open follow-up
+Build and platforms,Ship downloadable content or patches,Addressables,Pak chunks and DLC,advanced,none,
+Profiling and debugging,"Read logs, warnings and errors in a console",Console,Output Log,common,done,
+Profiling and debugging,Filter the console by severity and search it,Console filters,Output Log filters,common,done,console.rs
+Profiling and debugging,Collapse repeated messages,Collapse,,common,done,
+Profiling and debugging,Jump from an error to its source line,Double-click to open,Double-click to open,common,done,guide scripting.md
+Profiling and debugging,Write log messages and warnings from script,Debug.Log,Print String,common,done,"host.log, host.warn"
+Profiling and debugging,Draw debug lines and shapes from script,Debug.DrawLine,DrawDebugLine,common,none,
+Profiling and debugging,Set breakpoints in script code,Debugger breakpoints,Blueprint breakpoints,common,done,Script Debugger; guide scripting.md
+Profiling and debugging,Step through code and inspect variables,Step and Locals,Step and Watch,common,partial,Step over and continue only; no step into or out or watches
+Profiling and debugging,Record frame times over a session,Profiler,Unreal Insights,common,done,guide play-and-build.md
+Profiling and debugging,See which engine systems take each frame's time,Profiler Hierarchy view,Insights Timing view,common,partial,"Totals for editor, renderer and Lua only; no per-system tree or timeline"
+Profiling and debugging,Find the slowest script function,Profiler Hierarchy,Blueprint profiling in Insights,common,done,Lua self time per callback
+Profiling and debugging,Measure GPU time,GPU Usage module,ProfileGPU,common,partial,One span from shadows through color; no per-pass times
+Profiling and debugging,Check memory use,Memory Profiler,Memory Insights,common,partial,Process RSS and tracked GPU assets; no snapshot or per-object breakdown
+Profiling and debugging,Step through the draw calls of one frame,Frame Debugger,RenderDoc plugin,common,done,Frame Debugger; guide play-and-build.md
+Profiling and debugging,Profile a built game,Profiler attached to a player,Insights on a packaged build,common,none,Old plan lists standalone capture as missing
+Profiling and debugging,Show performance stats in a built game,Development Build,stat fps,common,done,Stats toggle in development builds (rot-app host.rs)
+Profiling and debugging,Read a built game's log afterwards,Player.log,Saved/Logs,common,partial,Printed to the terminal; no log file
+Profiling and debugging,Save a capture and open it later,Save and Load profile data,Trace files (.utrace),advanced,none,
+Profiling and debugging,Add named timing markers in script,ProfilerMarker,TRACE_CPUPROFILER_EVENT_SCOPE,advanced,none,
+Profiling and debugging,Type commands into a running game,,Console commands,advanced,none,
+Profiling and debugging,Attach a script debugger to a built game,Script Debugging in player,Attach to process,advanced,none,
+AI workflow,Connect an AI assistant to the open editor,Unity AI Assistant,Remote Control API,common,done,ai.md: Connect and approve an app; rot-mcp over stdio
+AI workflow,Approve which AI apps may edit the project,,,common,done,"Allow Once, Allow Always, Deny and Pause AI Edits (ai.md)"
+AI workflow,Let an AI edit the scene with Undo shared with the creator,Unity AI Assistant,Python editor scripting,common,done,scene_* MCP tools; scene_undo and scene_redo
+AI workflow,Review what an AI changed,,,common,done,AI Connection → Recent Activity
+AI workflow,Let an AI see the scene and game through screenshots,,,common,partial,Game view capture fails until a person opens the Game tab
+AI workflow,Let an AI write a script and attach it,Unity AI Assistant,,common,partial,Needs a client with file access; MCP cannot create a Lua file
+AI workflow,Let an AI play-test a scene and read the result,,,common,done,play_check_start and play_check_inspect; ai.md
+AI workflow,Let an AI debug a running script,,,common,done,script_debugger_* tools; ai.md: Debug a script with an AI app
+AI workflow,Let an AI create or open a scene,,EditorLevelLibrary,common,none,follow-ups.csv: dry run 2026-12-04
+AI workflow,Let an AI start a build,,,common,none,No MCP build tool
+AI workflow,Chat with an assistant inside the editor,Unity AI Assistant,,common,partial,"Window → Agent hosts Codex and Claude Code (pilot, P5B-AGENT-PANEL); no source diffs yet"
+AI workflow,"Generate textures, sprites or sounds with AI",Unity AI Generators,,advanced,none,
+Documentation,Follow a getting-started guide to a first project,Unity Learn,Quick Start guides,common,done,docs/guide/getting-started.md
+Documentation,Read a manual page for each editor workflow,Unity Manual,Unreal Engine documentation,common,partial,"13 guide pages; none for UI, audio, particles, terrain, 2D or timeline"
+Documentation,Look up every scripting function,Scripting API reference,Blueprint and C++ API reference,common,done,docs/LUA-API.md
+Documentation,Look up each component's settings,Manual component reference,,common,partial,No creator component reference; topic:components serves AI apps only
+Documentation,Open the docs from the editor's Help menu,Help > Unity Manual,Help > Documentation,common,done,Help → Documentation opens the guide on GitHub (component_commands.rs)
+Documentation,Open a component's help page from its Inspector header,Open Reference help button,,common,none,
+Documentation,Hover a control to see what it does,Tooltips,Tooltips,common,partial,Many editor controls have tooltips; coverage not audited
+Documentation,Open and run sample projects,Package Manager samples,Content Examples,common,done,43 samples in examples/content plus rot-platformer and rot-yard
+Documentation,Search the documentation,Manual search,Documentation search,common,partial,Only GitHub repository search over Markdown; no docs site
+Documentation,Read release notes and upgrade steps between versions,Release notes and Upgrade Guides,Release Notes,common,partial,docs/ALPHA-RELEASE-NOTES.md only; no upgrade guide
+Documentation,Follow an interactive tutorial inside the editor,In-Editor Tutorials,,advanced,none,
+Extensibility,Add a menu command that runs an editor script,MenuItem attribute,Editor Utility Blueprint,common,done,editor-scripts.md; Tools menu and command palette
+Extensibility,Make one run of an editor script a single Undo step,Undo.RecordObject,Scoped Transaction,common,done,editor-scripts.md: What a run can do
+Extensibility,Ask for values in a dialog before a command runs,ScriptableWizard,Editor Utility Widget,common,done,editor-scripts.md: Ask for values
+Extensibility,Give a custom command a keyboard shortcut,Shortcut attribute,,common,done,P5B-86; shown in Preferences and Help → Keyboard Shortcuts
+Extensibility,Add buttons to an object's Inspector that run editor code,ContextMenu attribute,CallInEditor,common,done,Only on objects carrying a named Script; editor-scripts.md
+Extensibility,Open a dockable custom tool window,EditorWindow,Editor Utility Widget,common,partial,"Script Panels show fields, buttons and report lines only; no free layout"
+Extensibility,Reload editor scripts after editing them,Domain reload,,common,partial,Tools → Reload Editor Scripts by hand; no file watcher
+Extensibility,Draw a custom Inspector layout for a component,Custom Editor,Details Customization,common,none,
+Extensibility,Draw handles and gizmos in the Scene view from editor code,Handles and OnDrawGizmos,Component Visualizer,common,none,
+Extensibility,Create or change asset files from an editor script,AssetDatabase,Editor Asset Library,common,none,"Scripts cannot open files; save, import and build calls are refused"
+Extensibility,Export a folder of assets as one package file,Export Package,Migrate,common,partial,Assets used from outside the folder are left out; Linux only (P5B-54)
+Extensibility,Import a package into another project with references intact,Import Package,Migrate,common,done,P5B-54; asset_packages.rs; a package imports into a project once
+Extensibility,Install and update packages from a registry or store,Package Manager,Fab,common,none,
+Extensibility,Write a native plugin in a compiled language,Native plugins,C++ plugins and modules,advanced,none,
+Extensibility,Run code when assets are imported,AssetPostprocessor,Interchange pipelines,advanced,none,
+Extensibility,Run code before or after a build,IPreprocessBuildWithReport,,advanced,none,
+Extensibility,Run editor code from the command line without a window,-batchmode -executeMethod,Commandlets,advanced,none,rot-editor --test runs Play Checks only
+Networking,Host a session or join one by address,NetworkManager StartHost and StartClient,Listen server and open command,common,done,host.net.host and join over TCP; networking.md
+Networking,React when players join or leave,OnClientConnectedCallback,PostLogin and Logout,common,done,net_peer_joined and net_peer_left events
+Networking,Replicate an object's position and rotation,NetworkTransform,Replicate Movement,common,done,Net Sync component (P5B-72)
+Networking,Spawn and remove networked objects in every game,NetworkObject.Spawn,Replicated actor spawning,common,done,host.net.spawn reaches late joiners (P5B-82)
+Networking,Give control of an object to a player,ChangeOwnership,SetOwner,common,done,host.net.set_owner; host only
+Networking,Sync variables such as a score to every player,NetworkVariable,Replicated properties,common,done,host.net.set_value on Net Sync objects (P5B-84)
+Networking,Call a function on other players' games,Rpc attributes,"RPCs (Server, Client, NetMulticast)",common,partial,Named messages to all or one peer; not bound to an object
+Networking,Replicate physics bodies,NetworkRigidbody,Replicated physics,common,done,Dynamic bodies follow kinematically elsewhere (P5B-91)
+Networking,Find games on the local network,,Online Subsystem Null LAN sessions,common,done,host.net.announce and search (P5B-90); one announcing game per computer
+Networking,See ping and bandwidth per connection,Network Profiler,stat net,common,done,host.net.stats and Stats overlay Network row (P5B-96)
+Networking,Test with several players from the editor,Multiplayer Play Mode,Play In Editor multiplayer options,common,partial,Editor Play joins built games; no multi-instance Play from the editor
+Networking,Load a new scene for every player together,NetworkSceneManager,ServerTravel,common,none,Loading a scene closes the session
+Networking,Replicate animation state,NetworkAnimator,,common,none,Net Sync moves position and rotation only
+Networking,Find games over the internet through lobbies,Lobby service,Online Subsystem sessions,common,none,
+Networking,Connect players behind home routers through a relay,Relay service,,common,none,No NAT traversal (networking.md)
+Networking,Run a headless dedicated server,Dedicated Server build target,Dedicated server target,advanced,none,
+Networking,Predict local movement and correct it from the server,Client-side prediction,Character Movement prediction,advanced,none,follow-ups.csv: left out
+Networking,Send fast unreliable traffic,Unreliable RPC delivery,Unreliable RPCs,advanced,none,TCP only; UDP gameplay traffic in follow-ups.csv
+Networking,Encrypt session traffic,Unity Transport DTLS,,advanced,none,follow-ups.csv: left out
+Networking,Limit which objects each player receives,NetworkObject visibility,Net relevancy,advanced,none,
+Networking,Simulate lag and packet loss while testing,Network Simulator,Network Emulation,advanced,none,
+2D,Place a sprite in the scene,Sprite Renderer,Paper2D Sprite Actor,common,done,Object → 2D → Sprite; guide/scene.md
+2D,Cut a sprite sheet into frames,Sprite Editor: Slice,Extract Sprites,common,partial,Equal-cell grid only; no free slicing or pivots
+2D,Play a frame-by-frame sprite animation,Sprite animation clip,Flipbook,common,partial,One frame range per renderer; no named clips or edit-mode preview
+2D,Flip a sprite to face the other way,SpriteRenderer.flipX,Negative sprite scale,common,done,Flip X and Y; SpriteRenderer:set_flip
+2D,Order overlapping sprites,Order in Layer,Translucency Sort Priority,common,done,Sorting Order
+2D,Group draw order into named sorting layers,Sorting Layers,,common,none,follow-ups: sorting layers left out
+2D,View the game through an orthographic camera,Orthographic Camera,Orthographic projection,common,done,Object → 2D → 2D Camera
+2D,Edit the scene in a flat 2D view,Scene view 2D mode,Orthographic viewport,common,done,2D button on the Scene view bar
+2D,Give sprites physics bodies and colliders,Rigidbody 2D and Collider 2D,Paper2D sprite collision,common,partial,"3D bodies frozen to the plane; no polygon, edge or composite 2D colliders"
+2D,Make one-way platforms,Platform Effector 2D,,common,none,
+2D,Paint a level with tiles from a palette,Tilemap and Tile Palette,Paper2D Tile Map editor,common,done,"Tilemap brush, one Undo per stroke; platformer-2d sample"
+2D,Make painted tiles solid,Tilemap Collider 2D,Tile Set collision,common,done,Tilemap Collision merges cells into boxes
+2D,Fill areas of a tilemap with box or bucket tools,Tile Palette Box and Fill tools,Tile Map Fill tool,common,partial,Fill only through MCP paint_tiles; the editor brush paints and erases
+2D,Stack several tile layers in one map,Tilemap layers under a Grid,Tile Map layers,common,partial,Separate Tilemap objects only; follow-ups: tilemap layers left out
+2D,Set or clear tiles from script,Tilemap.SetTile,Set Tile,common,partial,Lua reads cells only (Tilemap:get_cell)
+2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,none,follow-ups: rule tiles left out
+2D,Animate tiles,Animated Tile,,advanced,none,
+2D,Light sprites with 2D lights,Light 2D,,advanced,none,
+2D,Animate a bone-rigged 2D character,2D Animation (Sprite Skin),,advanced,none,
+2D,Pack sprites into an atlas,Sprite Atlas,,advanced,none,
+2D,Keep pixel art crisp at any resolution,Pixel Perfect Camera,,advanced,none,
+Visual scripting,Create a visual script and attach it to an object,Script Graph and Script Machine,Blueprint Class,common,done,guide/visual-scripts.md; P5B-60
+Visual scripting,Run actions on start and every frame,On Start and On Update,Event BeginPlay and Event Tick,common,done,
+Visual scripting,React to triggers and collisions,On Trigger Enter,On Component Begin Overlap,common,done,"Trigger enter and exit, collision enter"
+Visual scripting,React to the player pressing a button,On Input System Event Button,Enhanced Input Action event,common,partial,Reads axis and button values; no pressed or released event
+Visual scripting,"Move, rotate and switch objects on and off",Transform and SetActive nodes,Set Actor Location and Set Visibility,common,done,"Move, Rotate and Set Enabled actions"
+Visual scripting,Keep variables on an object,Object Variables,Blueprint Variables,common,done,Per-attachment values in the Script section
+Visual scripting,Share variables across a scene or the game,Scene and Application Variables,Game Instance variables,common,none,
+Visual scripting,Branch on a condition,If,Branch,common,done,
+Visual scripting,Wait before the next action,Wait For Seconds,Delay,common,done,
+Visual scripting,Loop over objects or a count,For Each Loop and For Loop,For Each Loop and For Loop,common,partial,For each tagged object only; no counted or while loops
+Visual scripting,Do arithmetic and vector maths,Math nodes,Math nodes,common,partial,Add to a variable only; follow-ups: math left out
+Visual scripting,Spawn and destroy objects,Instantiate and Destroy,Spawn Actor and Destroy Actor,common,done,Spawn and Destroy actions
+Visual scripting,"Play a sound, log text or load a scene",Audio and Scene Manager nodes,Play Sound and Open Level,common,done,"play_sound, log and load_scene actions"
+Visual scripting,Send custom events between scripts,Custom Event and Trigger Custom Event,Event Dispatcher,common,done,Emit Event and On Event; Lua host.on hears them
+Visual scripting,Read and set other components' properties,Get and Set Member nodes,Get and Set component variables,common,none,Only the listed actions; no general component access
+Visual scripting,Edit logic as connected nodes on a canvas,Script Graph editor,Blueprint Editor graph,common,partial,Event and action lists; follow-ups: node canvas left out
+Visual scripting,Make reusable functions or subgraphs,Subgraph,Functions and Macros,common,none,
+Visual scripting,Call code written in the scripting language,Invoke Member nodes,BlueprintCallable functions,advanced,none,
+Visual scripting,Step through a running script with breakpoints,Live graph debugging,Blueprint Debugger breakpoints,advanced,none,follow-ups: breakpoints on actions left out
+Visual scripting,Build a state machine visually,State Graph,State Tree,advanced,none,
+Localization,Keep the game's translations in a table of keys,String Table,String Table,common,done,strings.csv; LUA-API.md Localization
+Localization,Add a language to the game,Locale,Localization Dashboard cultures,common,done,Add Language in Project Settings > Localization
+Localization,Edit translations in the editor,String Table editor,Translation Editor,common,done,"P5B-73, with shared Undo"
+Localization,Show translated text in the UI from a key,Localize String Event,FText from String Table,common,done,UiText Localization Key
+Localization,Let the player switch language while the game runs,LocalizationSettings.SelectedLocale,Set Current Culture,common,done,host.locale.set; examples/content/localization
+Localization,Remember the player's chosen language,Player Pref Locale Selector,Saved culture setting,common,done,Saved with the game's settings (P5B-73)
+Localization,Look up a translated string from script,GetLocalizedString,FText::FromStringTable,common,done,host.locale.text
+Localization,Hand translations to translators and bring them back,CSV and XLIFF import/export,PO export and import,common,done,The table is a plain CSV file
+Localization,Set a default and fallback language,Fallback locale,Native culture,common,partial,First column is the default; no separate setting or fallback chain
+Localization,Start in the player's system language,System Locale Selector,Culture from OS,common,none,
+Localization,Insert numbers and names into a translated sentence,Smart Strings,FText::Format,common,partial,By hand in Lua; no format arguments in the table
+Localization,Translate plural forms correctly,Smart Strings plural,FText plural forms,common,none,Open follow-up
+Localization,"Show Chinese, Japanese, Korean and other non-Latin text",TMP font fallback,Composite Font,common,none,Open follow-up
+Localization,Preview a language in the editor,Localization Scene Controls,Preview Language,common,none,Open follow-up
+Localization,"Swap images, sounds or other assets per language",Asset Table,Localized assets,advanced,none,
+Localization,Find all text that needs translation automatically,,Gather Text,advanced,none,
+Localization,Format numbers and dates for each language,,FText::AsNumber and AsDate,advanced,none,
+Localization,Show right-to-left languages such as Arabic,,Bidirectional text,advanced,none,
+Localization,Test layouts with fake long translations,Pseudo-Localization,Pseudo-localization,advanced,none,

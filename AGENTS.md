@@ -21,8 +21,23 @@ Use `https://github.com/akilfernando/Rot-Engine.git` for HTTPS or
 5. [docs/UX-STANDARDS.md](docs/UX-STANDARDS.md): read before any editor UI
    work.
 6. [docs/PARITY-PLAN.md](docs/PARITY-PLAN.md): how far each area is from
-   parity, the phases, the architecture decisions and the performance
-   budgets, when you need the reasons.
+   parity with Unity and Unreal, and the phases. Each job is a row in
+   `docs/parity.csv`, each budget a row in `docs/budgets.csv`, and each
+   leftover a row in `docs/follow-ups.csv`.
+
+### Who owns which plan document
+
+The user set this on 2026-12-04
+([decision](docs/decisions/2026-12-04-plan-document-owners.md)). Add a link
+into another owner's document if you need one; put your text in your own.
+
+| Document | Owner | Holds |
+| --- | --- | --- |
+| `PARITY-PLAN.md`, `parity.csv`, `budgets.csv` | Parity session (Claude) | Parity with Unity and Unreal only |
+| `DIRECTION.md` creator sections, `GUIDANCE-ROLLOUT.md` | Sol session | Where creators get stuck; the AI authoring rollout |
+| `BACKLOG.md` | Shared | Edit only your own lane's section and rows |
+| `follow-ups.csv` | Shared | Append rows; change the status only of your own packages' rows |
+| `ARCHITECTURE.md`, `STATUS.md` | Shared | Small edits |
 
 Do not read `docs/archive/`, `docs/evidence/`, `docs/HISTORY.md`,
 `docs/ROADMAP.md`, `docs/ROADMAP-REVIEW.md`, `docs/workflow/` or old files in

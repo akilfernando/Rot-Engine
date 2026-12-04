@@ -11,6 +11,12 @@ entry points for a connected agent working on a component project.
 | “Does the silhouette read from the player's camera?” | Ask `viewport_screenshot` for the Game view. The Scene view can help with placement. Pick a view that reveals the detail the creator cares about. |
 | “What made it to disk or into the build?” | `scene_persistence_inspect` shows the open scene's save association, blockers and last save receipt. `creation_export_inspect` reads build status and destination. Asset imports have their own persistence. |
 
+Request `viewport_screenshot` with `{"view":"game"}` while Play is paused
+or stopped. With Game inactive, Rot renders the Game camera on demand and
+returns the scene revision and the Play run and tick when present. The
+`offscreen_game` source shows the game world. Open Game to capture its
+Canvas and HUD.
+
 When preparing a scene edit, pass the session and revision from your read
 as edit guards. Include any asset or source guards the operation requires.
 If the creator edits in the meantime, a stale result lets you reread the
