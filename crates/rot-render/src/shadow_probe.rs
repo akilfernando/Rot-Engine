@@ -862,6 +862,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 default_skin: &r.shared.default_skin,
                 skin_matrices: &[],
                 instance_bind: &view.instance_bind,
+                masks: None,
             },
             shadow_gpu::Request {
                 settings: Some(SunShadow {
@@ -878,6 +879,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 local_casters: &[],
                 context: &context,
                 timestamps: None,
+                shader_time: 0.0,
             },
             &mut [],
             None,

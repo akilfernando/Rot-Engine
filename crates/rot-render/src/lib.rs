@@ -52,6 +52,8 @@ pub use primitives::{builtin_cube, builtin_mesh};
 #[cfg(test)]
 mod material_probe;
 #[cfg(test)]
+mod material_view_probe;
+#[cfg(test)]
 mod phase3b_exit_probe;
 #[cfg(test)]
 mod selection_probe;
@@ -4493,6 +4495,8 @@ struct SharedResources {
     local_pipelines: BTreeMap<(u32, LocalVariant), ScenePipelines>,
     /// Pipelines for materials with a surface function, made during prepare.
     surface_banks: material_shader::SurfaceBanks,
+    /// Shadow cutouts of Mask materials whose function declares `alpha`.
+    shadow_masks: shadow_gpu::MaskBanks,
     wireframe_supported: bool,
     wireframe_sdr: Option<ScenePipelines>,
     wireframe_hdr: BTreeMap<u32, ScenePipelines>,
@@ -4738,6 +4742,7 @@ impl SharedResources {
             hdr_pipelines: BTreeMap::new(),
             local_pipelines: BTreeMap::new(),
             surface_banks: Default::default(),
+            shadow_masks: Default::default(),
             wireframe_supported: device
                 .features()
                 .contains(wgpu::Features::POLYGON_MODE_LINE),
@@ -5498,6 +5503,19 @@ impl SceneCallback {
             }
         }
         let mut pending = false;
+        // A Mask material's alpha function also cuts its shadow.
+        for group in &self.groups {
+            if let Some(source) = group
+                .binding
+                .surface
+                .as_deref()
+                .filter(|_| group.alpha_mode == rot_scene::AlphaMode::Mask)
+            {
+                pending |= r
+                    .shadow_masks
+                    .ensure(device, &r.shadows_shared, source, &self.context);
+            }
+        }
         for (source, keys) in wanted {
             pending |= r.surface_banks.ensure(
                 device,
@@ -5919,6 +5937,7 @@ impl SceneCallback {
                 default_skin: &r.default_skin,
                 skin_matrices: &self.skin_matrices,
                 instance_bind: &view.instance_bind,
+                masks: Some(&r.shadow_masks),
             },
             shadow_gpu::Request {
                 settings: self.shadow,
@@ -5930,6 +5949,7 @@ impl SceneCallback {
                 local_casters: &self.lighting.local_shadow_casters,
                 context: &self.context,
                 timestamps: timing.map(|t| &t.queries),
+                shader_time: self.lighting.uniform.ambient[3],
             },
             &mut updated_local_lights,
             debugger.as_mut(),

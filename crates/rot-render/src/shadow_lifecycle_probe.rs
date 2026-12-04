@@ -160,6 +160,7 @@ impl Probe {
                         zero_uv: &self.zero_uv,
                         default_skin: &self.default_skin,
                         skin_matrices: &[],
+                        masks: None,
                     },
                     Request {
                         settings,
@@ -171,6 +172,7 @@ impl Probe {
                         local_casters: &[],
                         context,
                         timestamps: None,
+                        shader_time: 0.0,
                     },
                     &mut [],
                     None,
