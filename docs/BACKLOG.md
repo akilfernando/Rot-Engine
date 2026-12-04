@@ -79,6 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-LUA-REVIEW](briefs/P5B-AI-LUA-REVIEW.md) | Review and apply a proposed runtime Lua edit in Rot | in progress — Sol, 2026-12-04 |
 
 ### Authoring guidance rollout
 
