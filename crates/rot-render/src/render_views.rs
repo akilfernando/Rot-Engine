@@ -2,12 +2,16 @@
 use super::*;
 use camera_presentation::{Presentation, PresentationGpu};
 use camera_texture::{CameraTextureBank, TexturePackets};
+use game_capture::GameCaptureCallback;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) struct Resources {
     pub shared: SharedResources,
     pub views: [Option<ViewResources>; ViewKey::COUNT],
     pub retired: [Option<RetiredView>; ViewKey::COUNT],
     callbacks: [Option<RegisteredCallback>; ViewKey::COUNT],
+    game_capture: Option<GameCaptureCallback>,
+    pub(super) game_capture_readback: Arc<AtomicBool>,
     pub presentations: [Option<PresentationGpu>; ViewKey::COUNT],
     pub camera_textures: [Option<CameraTextureBank>; ViewKey::COUNT],
     pub screen: Option<egui_wgpu::ScreenDescriptor>,
@@ -52,6 +56,8 @@ impl Resources {
             views,
             retired: std::array::from_fn(|_| None),
             callbacks: std::array::from_fn(|_| None),
+            game_capture: None,
+            game_capture_readback: Arc::default(),
             presentations: std::array::from_fn(|_| None),
             camera_textures: std::array::from_fn(|_| None),
             screen: None,
@@ -489,6 +495,32 @@ impl RegisteredCallback {
         }
     }
 
+    pub(super) fn reset(&self) {
+        match self {
+            Self::Scene(callback) | Self::TexturedScene(callback, _) => callback.reset(),
+            Self::Presentation(callback) => callback.receipt.reset(),
+        }
+    }
+
+    pub(super) fn composite(&self, pass: &mut wgpu::RenderPass<'static>, resources: &Resources) {
+        match self {
+            Self::Scene(callback) | Self::TexturedScene(callback, _) => {
+                callback.composite(pass, resources)
+            }
+            Self::Presentation(callback) => callback.composite(pass, resources),
+        }
+    }
+
+    pub(super) fn has_pending_surface_shaders(&self) -> bool {
+        self.scenes().any(|scene| {
+            scene
+                .receipt
+                .0
+                .pending_surface_shader
+                .load(Ordering::Acquire)
+        })
+    }
+
     fn scenes(&self) -> impl Iterator<Item = &SceneCallback> + Clone {
         let (scene, presentation, producers) = match self {
             Self::Scene(callback) => (Some(callback.as_ref()), None, None),
@@ -514,10 +546,7 @@ impl egui_wgpu::CallbackTrait for RegisteredCallback {
         _encoder: &mut wgpu::CommandEncoder,
         resources: &mut egui_wgpu::CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
-        match self {
-            Self::Scene(callback) | Self::TexturedScene(callback, _) => callback.reset(),
-            Self::Presentation(callback) => callback.receipt.reset(),
-        }
+        self.reset();
         if let Some(resources) = resources.get_mut::<Resources>() {
             resources.register(self.clone(), screen);
         }
@@ -539,15 +568,12 @@ impl egui_wgpu::CallbackTrait for RegisteredCallback {
 
     fn paint(
         &self,
-        info: egui::PaintCallbackInfo,
+        _info: egui::PaintCallbackInfo,
         pass: &mut wgpu::RenderPass<'static>,
         resources: &egui_wgpu::CallbackResources,
     ) {
-        match self {
-            Self::Scene(callback) | Self::TexturedScene(callback, _) => {
-                callback.paint(info, pass, resources)
-            }
-            Self::Presentation(callback) => callback.paint(pass, resources),
+        if let Some(resources) = resources.get::<Resources>() {
+            self.composite(pass, resources);
         }
     }
 }
@@ -640,14 +666,19 @@ impl Resources {
         self.retired.iter().any(Option::is_some)
     }
 
-    fn claim(&mut self, receipt: &FrameReceipt, context: &egui::Context) -> bool {
+    fn begin_frame(&mut self, context: &egui::Context) {
         let frame = context.cumulative_frame_nr();
         if self.frame != Some(frame) {
             self.frame = Some(frame);
             self.claimed.fill(false);
             self.callbacks.fill(None);
+            self.game_capture = None;
             self.screen = None;
         }
+    }
+
+    fn claim(&mut self, receipt: &FrameReceipt, context: &egui::Context) -> bool {
+        self.begin_frame(context);
         let key = receipt.view_key().index();
         if std::mem::replace(&mut self.claimed[key], true) {
             self.shared.metrics[key]
@@ -671,7 +702,28 @@ impl Resources {
         }
     }
 
-    fn encode_registered(
+    pub(super) fn register_game_capture(
+        &mut self,
+        capture: GameCaptureCallback,
+        screen: &egui_wgpu::ScreenDescriptor,
+    ) {
+        self.begin_frame(capture.context());
+        if self.game_capture.is_some() || self.game_capture_mapping() {
+            capture.fail("render_pending");
+            return;
+        }
+        self.game_capture = Some(capture);
+        self.screen = Some(egui_wgpu::ScreenDescriptor {
+            size_in_pixels: screen.size_in_pixels,
+            pixels_per_point: screen.pixels_per_point,
+        });
+    }
+
+    pub(super) fn game_capture_mapping(&self) -> bool {
+        self.game_capture_readback.load(Ordering::Acquire)
+    }
+
+    pub(super) fn encode_registered(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -681,6 +733,18 @@ impl Resources {
             return;
         };
         let callbacks = std::mem::replace(&mut self.callbacks, std::array::from_fn(|_| None));
+        let capture = self.game_capture.take().filter(|capture| {
+            if capture.cancelled() {
+                capture.fail("capture_cancelled");
+                return false;
+            }
+            // The ordinary dock always wins if both packets made this pass.
+            if callbacks[ViewKey::Game.index()].is_some() {
+                capture.fail("render_pending");
+                return false;
+            }
+            true
+        });
         let mut start = Instant::now();
         let pending = self.shared.prepare_assets(
             device,
@@ -688,54 +752,68 @@ impl Resources {
             callbacks
                 .iter()
                 .flatten()
+                .chain(capture.iter().map(GameCaptureCallback::draw))
                 .flat_map(RegisteredCallback::scenes),
         );
         for callback in callbacks.into_iter().flatten() {
-            match callback {
-                RegisteredCallback::Scene(callback) => {
-                    let index = callback.receipt.view_key().index();
-                    self.presentations[index] = None;
-                    self.camera_textures[index] = None;
-                    self.encode_view(&callback, device, queue, &screen, encoder, pending, start);
-                }
-                RegisteredCallback::TexturedScene(callback, packets) => {
-                    let key = callback.receipt.view_key();
-                    let index = key.index();
-                    self.presentations[index] = None;
-                    if self.retired[index].is_none() {
-                        CameraTextureBank::encode(
-                            &mut self.camera_textures[index],
-                            &packets,
-                            key,
-                            callback.receipt.0.view_content_epoch,
-                            &mut self.next_generation,
-                            &mut self.shared,
-                            device,
-                            queue,
-                            &screen,
-                            encoder,
-                            MAX_TARGET_BYTES,
-                            pending,
-                        );
-                        if let Some(bank) = &mut self.camera_textures[index] {
-                            if !pending {
-                                bank.prepare_materials(
-                                    device,
-                                    &mut self.shared.materials,
-                                    &callback,
-                                );
-                            }
-                            bank.finish_frame();
-                        }
-                    }
-                    self.encode_view(&callback, device, queue, &screen, encoder, pending, start);
-                    self.shared.materials.camera_bindings.clear();
-                }
-                RegisteredCallback::Presentation(callback) => {
-                    callback.encode(self, device, queue, &screen, encoder, pending, start);
-                }
-            }
+            self.encode_callback(&callback, device, queue, &screen, encoder, pending, start);
             start = Instant::now();
+        }
+        if let Some(capture) = capture {
+            capture.encode(self, device, queue, encoder, pending, start);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn encode_callback(
+        &mut self,
+        callback: &RegisteredCallback,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        screen: &egui_wgpu::ScreenDescriptor,
+        encoder: &mut wgpu::CommandEncoder,
+        pending: bool,
+        start: Instant,
+    ) {
+        match callback {
+            RegisteredCallback::Scene(callback) => {
+                let index = callback.receipt.view_key().index();
+                self.presentations[index] = None;
+                self.camera_textures[index] = None;
+                self.encode_view(callback, device, queue, screen, encoder, pending, start);
+            }
+            RegisteredCallback::TexturedScene(callback, packets) => {
+                let key = callback.receipt.view_key();
+                let index = key.index();
+                self.presentations[index] = None;
+                if self.retired[index].is_none() {
+                    CameraTextureBank::encode(
+                        &mut self.camera_textures[index],
+                        packets,
+                        key,
+                        callback.receipt.0.view_content_epoch,
+                        &mut self.next_generation,
+                        &mut self.shared,
+                        device,
+                        queue,
+                        screen,
+                        encoder,
+                        MAX_TARGET_BYTES,
+                        pending,
+                    );
+                    if let Some(bank) = &mut self.camera_textures[index] {
+                        if !pending {
+                            bank.prepare_materials(device, &mut self.shared.materials, callback);
+                        }
+                        bank.finish_frame();
+                    }
+                }
+                self.encode_view(callback, device, queue, screen, encoder, pending, start);
+                self.shared.materials.camera_bindings.clear();
+            }
+            RegisteredCallback::Presentation(callback) => {
+                callback.encode(self, device, queue, screen, encoder, pending, start);
+            }
         }
     }
 

@@ -266,6 +266,16 @@ the standard editor approval before sending any operation. Closing the
 panel, Stop or changing documents revokes this peer before new dispatch.
 See [the decision](decisions/2026-12-04-in-editor-agent.md).
 
+### Game frame capture through MCP
+
+`scene_editor/component_capture.rs` owns capture tickets and the visible
+viewport readback. `component_offscreen_capture.rs` pins the document,
+assets and paused Play frame for an explicit Game capture while its
+pane is inactive. The capture uses Game's frame selection and registers
+its world packets with the visible view packets in `rot-render`. The
+renderer prepares those assets together and composites the requested
+image into a private readback target.
+
 ### 4.4 Add user-facing text
 
 Every string is a key in `enum Text` in `rot-editor/src/strings.rs` with Plain

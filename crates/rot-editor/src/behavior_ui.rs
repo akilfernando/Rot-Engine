@@ -2416,6 +2416,14 @@ impl RuntimeUi {
         self.visible && self.worker.is_some() && (self.ready || self.playing)
             || self.after_reset.is_some()
     }
+    #[cfg(any(unix, windows))]
+    pub(crate) fn play_transition_pending(&self) -> bool {
+        self.reset_key.is_some()
+            || self.pending.is_some()
+            || self.awaiting.is_some()
+            || self.after_reset.is_some()
+    }
+
     pub fn play_save_data_idle(&self) -> bool {
         !self.in_play_mode()
             && self.reset_key.is_none()
@@ -4917,6 +4925,8 @@ mod tests {
         };
         runtime.begin_reset(first);
         runtime.acknowledge_reset(first, 0);
+        #[cfg(any(unix, windows))]
+        assert!(runtime.play_transition_pending());
         assert!(!runtime.ready);
         assert!(runtime.stale);
         assert!(runtime.reset_succeeded.is_none());
@@ -4967,6 +4977,8 @@ mod tests {
         ));
         runtime.acknowledge_reset(second, 0);
         assert!(runtime.reset_succeeded.is_none());
+        #[cfg(any(unix, windows))]
+        assert!(runtime.play_transition_pending());
         runtime.accept_frame(Frame {
             scene_visit: None,
             commit_revision: 0,
@@ -5006,5 +5018,7 @@ mod tests {
         assert_eq!(runtime.frame.as_ref().unwrap().scene.id, "new-assets");
         assert!(runtime.ready);
         assert!(!runtime.stale);
+        #[cfg(any(unix, windows))]
+        assert!(!runtime.play_transition_pending());
     }
 }

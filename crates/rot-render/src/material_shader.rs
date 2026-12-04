@@ -602,6 +602,9 @@ impl SurfaceBanks {
     /// Start compiling a source if it is new, and collect one that finished.
     /// `warm` lists the pipelines this frame draws with it. The worker asks
     /// `repaint` for a frame when it is done.
+    /// Whether this draw will still use a fallback while the bank is pending.
+    /// The worker can publish its result without changing the slot until the
+    /// next call, so slot readiness and worker completion are distinct.
     pub(crate) fn ensure(
         &mut self,
         device: &wgpu::Device,
@@ -610,7 +613,7 @@ impl SurfaceBanks {
         source: &str,
         warm: Vec<WarmKey>,
         repaint: &eframe::egui::Context,
-    ) {
+    ) -> bool {
         let banks = self.0.entry(target).or_default();
         if let Some(slot) = banks.get_mut(source) {
             if let Slot::Pending(cell) = slot {
@@ -621,7 +624,7 @@ impl SurfaceBanks {
                     *slot = Slot::Ready(None);
                 }
             }
-            return;
+            return matches!(slot, Slot::Pending(_));
         }
         if banks.len() >= MAX_BANKS {
             banks.clear();
@@ -646,7 +649,9 @@ impl SurfaceBanks {
             // No thread to spare: compile here, as before.
             Err(_) => Slot::Ready(compile(device, layout, target, source, &warm)),
         };
+        let pending = matches!(slot, Slot::Pending(_));
         banks.insert(source.to_owned(), slot);
+        pending
     }
 
     /// The bank for a source, once it has compiled.

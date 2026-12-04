@@ -160,7 +160,7 @@ impl RuntimeUi {
             _ => {}
         }
     }
-    pub(super) fn reported_run_id(&self, key: RunKey, frame: Option<&Frame>) -> String {
+    pub(crate) fn reported_run_id(&self, key: RunKey, frame: Option<&Frame>) -> String {
         let id = run_id(key);
         match frame
             .filter(|frame| frame.key == key)
