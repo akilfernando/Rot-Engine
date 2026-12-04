@@ -43,6 +43,8 @@ pub struct ComponentPreview {
     skin: Option<Box<PreviewSkin>>,
     /// Sorted owner indices parallel to the enabled, bound probe descriptors.
     probe_owners: Vec<usize>,
+    /// Sorted owner indices parallel to the baked, enabled Light Probes.
+    light_probe_owners: Vec<usize>,
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
     /// Sorting Orders other than 0, as in the Play draw plan.
@@ -250,27 +252,35 @@ impl ComponentPreview {
     }
 
     pub fn tracks_world_transforms(&self) -> bool {
-        self.skin.is_some() || !self.probe_owners.is_empty()
+        self.skin.is_some() || !self.probe_owners.is_empty() || !self.light_probe_owners.is_empty()
     }
 
     fn move_owner_probes(&mut self, owner: usize, position: DVec3) -> Result<(), SceneError> {
-        let first = self.probe_owners.partition_point(|&index| index < owner);
-        if self.probe_owners.get(first) != Some(&owner) {
+        let owned = |owners: &[usize]| {
+            let first = owners.partition_point(|&index| index < owner);
+            let count = owners[first..]
+                .iter()
+                .take_while(|&&index| index == owner)
+                .count();
+            first..first + count
+        };
+        let reflections = owned(&self.probe_owners);
+        let lights = owned(&self.light_probe_owners);
+        if reflections.is_empty() && lights.is_empty() {
             return Ok(());
         }
         let center = position.as_vec3();
         if !center.is_finite() {
             return Err(SceneError::Invalid(
-                "Reflection Probe position exceeds render precision.".into(),
+                "Probe position exceeds render precision.".into(),
             ));
         }
-        let probes = &mut Arc::make_mut(&mut self.scene).reflection_probes;
-        for (slot, _) in self.probe_owners[first..]
-            .iter()
-            .take_while(|&&index| index == owner)
-            .enumerate()
-        {
-            probes[first + slot].center = center.to_array();
+        let scene = Arc::make_mut(&mut self.scene);
+        for probe in &mut scene.reflection_probes[reflections] {
+            probe.center = center.to_array();
+        }
+        for probe in &mut scene.light_probes[lights] {
+            probe.center = center.to_array();
         }
         Ok(())
     }
@@ -347,6 +357,7 @@ impl ComponentPreview {
         DrawScene {
             scene: &self.scene,
             reflection_probes: &self.scene.reflection_probes,
+            light_probes: &self.scene.light_probes,
             prepared: None,
             particles: None,
             sprites: self.sprites.as_deref(),
@@ -662,6 +673,7 @@ pub fn project_editor_with_world(
     let mut draw_skins = Vec::new();
     let mut skin_bindings = Vec::new();
     let mut probe_owners = Vec::new();
+    let mut light_probe_owners = Vec::new();
     let object_indices: BTreeMap<&str, usize> = component_scene
         .objects
         .iter()
@@ -771,6 +783,12 @@ pub fn project_editor_with_world(
                     if let Some(descriptor) = probe.resolve(&component.id, world[index]) {
                         probe_owners.push(index);
                         scene.reflection_probes.push(descriptor);
+                    }
+                }
+                Component::LightProbe(probe) => {
+                    if let Some(descriptor) = probe.resolve(&component.id, world[index]) {
+                        light_probe_owners.push(index);
+                        scene.light_probes.push(descriptor);
                     }
                 }
                 Component::Tilemap(tilemap) => {
@@ -942,6 +960,7 @@ pub fn project_editor_with_world(
             foliage_rows: rot_scene::foliage::FoliageRows::new(foliage_rows),
             skin,
             probe_owners,
+            light_probe_owners,
             unpickable,
             light_budget_exceeded,
             sprites: rot_scene::sprite::SpriteFrame::with_material_orders(
@@ -1330,6 +1349,7 @@ mod tests {
         let draw = DrawScene {
             scene: preview.scene(),
             reflection_probes: &[],
+            light_probes: &[],
             prepared: None,
             particles: None,
             sprites: None,

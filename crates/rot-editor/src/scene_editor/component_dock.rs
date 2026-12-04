@@ -2214,6 +2214,10 @@ impl ComponentWorkspace {
                                 self.begin_light_aim(id);
                             }
                             #[cfg(any(target_os = "linux", windows))]
+                            if let Some((component, action)) = edits.light_probe {
+                                self.edit_light_probe(ui.ctx(), component, action);
+                            }
+                            #[cfg(any(target_os = "linux", windows))]
                             if let Some((component, action)) = edits.reflection_probe {
                                 self.edit_reflection_probe(ui.ctx(), component, action);
                             }

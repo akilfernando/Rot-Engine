@@ -69,11 +69,43 @@ impl ProbeBaker {
         cancel: &AtomicBool,
         progress: impl FnMut(u8),
     ) -> Result<Vec<u8>, String> {
+        self.capture(
+            "Reflection probe",
+            inputs,
+            cancel,
+            progress,
+            encode_panorama,
+        )
+    }
+
+    /// Render the same six faces and project them to the nine diffuse
+    /// irradiance coefficients a Light Probe stores.
+    pub fn bake_irradiance(
+        &mut self,
+        inputs: ProbeCaptureInputs<'_>,
+        cancel: &AtomicBool,
+        progress: impl FnMut(u8),
+    ) -> Result<rot_scene::LightProbeSh, String> {
+        self.capture("Light probe", inputs, cancel, progress, |faces, job| {
+            job.check()?;
+            Ok(irradiance_sh(faces))
+        })
+    }
+
+    fn capture<T>(
+        &mut self,
+        kind: &'static str,
+        inputs: ProbeCaptureInputs<'_>,
+        cancel: &AtomicBool,
+        progress: impl FnMut(u8),
+        finish: impl FnOnce(&[Vec3], &Job<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
         let eye = Vec3::from_array(inputs.position.map(|value| value as f32));
         if !eye.is_finite() {
-            return Err("Reflection probe position is outside renderer limits".into());
+            return Err(format!("{kind} position is outside renderer limits"));
         }
         let job = Job {
+            kind,
             cancel,
             start: Instant::now(),
         };
@@ -89,15 +121,14 @@ impl ProbeBaker {
             self.gpu = None;
         }
         if let Some(error) = validation {
-            return Err(format!(
-                "Reflection probe renderer rejected capture: {error}"
-            ));
+            return Err(format!("{kind} renderer rejected capture: {error}"));
         }
-        result
+        finish(&result?, &job)
     }
 }
 
 struct Job<'a> {
+    kind: &'static str,
     cancel: &'a AtomicBool,
     start: Instant,
 }
@@ -105,10 +136,10 @@ struct Job<'a> {
 impl Job<'_> {
     fn check(&self) -> Result<(), String> {
         if self.cancel.load(Ordering::Acquire) {
-            return Err("Reflection probe bake cancelled".into());
+            return Err(format!("{} bake cancelled", self.kind));
         }
         if self.start.elapsed() >= TIMEOUT {
-            return Err("Reflection probe bake timed out".into());
+            return Err(format!("{} bake timed out", self.kind));
         }
         Ok(())
     }
@@ -118,12 +149,12 @@ impl Job<'_> {
             self.check()?;
             device
                 .poll(wgpu::PollType::Poll)
-                .map_err(|error| format!("Reflection probe GPU readback failed: {error}"))?;
+                .map_err(|error| format!("{} GPU readback failed: {error}", self.kind))?;
             match receiver.recv_timeout(POLL_INTERVAL) {
                 Ok(value) => return Ok(value),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err("Reflection probe GPU readback disconnected".into());
+                    return Err(format!("{} GPU readback disconnected", self.kind));
                 }
             }
         }
@@ -167,12 +198,13 @@ impl CaptureGpu {
         eye: Vec3,
         job: &Job<'_>,
         mut progress: impl FnMut(u8),
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Vec<Vec3>, String> {
         let draw = DrawScene {
             particles: None,
             shader_time: 0.0,
             camera_outputs: &[],
             reflection_probes: &[],
+            light_probes: &[],
             ..DrawScene::from_frame(inputs.frame)
         };
         let navigation = NavigationOptions::default();
@@ -203,18 +235,26 @@ impl CaptureGpu {
             packet.screen_color = None;
             while self.shared.prepare_assets(device, queue, [&packet]) {
                 job.check()?;
-                device.poll(wgpu::PollType::Poll).map_err(|error| {
-                    format!("Reflection probe assets could not upload: {error}")
-                })?;
+                device
+                    .poll(wgpu::PollType::Poll)
+                    .map_err(|error| format!("{} assets could not upload: {error}", job.kind))?;
                 std::thread::sleep(POLL_INTERVAL);
             }
-            packet.prepare_surface_shaders(device, &mut self.shared, (1, false));
+            packet.prepare_surface_shaders(
+                device,
+                &mut self.shared,
+                (1, crate::LocalVariant::default()),
+            );
             while self.shared.surface_banks.pending() {
                 job.check()?;
                 std::thread::sleep(POLL_INTERVAL);
             }
             // A finished worker is promoted by the next prepare.
-            packet.prepare_surface_shaders(device, &mut self.shared, (1, false));
+            packet.prepare_surface_shaders(
+                device,
+                &mut self.shared,
+                (1, crate::LocalVariant::default()),
+            );
             if packet.groups.iter().any(|group| {
                 group
                     .binding
@@ -247,7 +287,9 @@ impl CaptureGpu {
                 .filter(|target| {
                     target.format == HDR_COLOR && packet.prepared.load(Ordering::Relaxed)
                 })
-                .ok_or("Reflection probe renderer could not draw a scene-linear target")?;
+                .ok_or_else(|| {
+                    format!("{} renderer could not draw a scene-linear target", job.kind)
+                })?;
             encoder.copy_texture_to_buffer(
                 target.color.texture().as_image_copy(),
                 wgpu::TexelCopyBufferInfo {
@@ -280,14 +322,14 @@ impl CaptureGpu {
             let _ = send.send(result);
         });
         job.receive(device, receive)?
-            .map_err(|error| format!("Could not map reflection probe readback: {error}"))?;
+            .map_err(|error| format!("Could not map {} readback: {error}", job.kind))?;
         let faces = decode_faces(
             &slice
                 .get_mapped_range()
-                .map_err(|error| format!("Could not read reflection probe pixels: {error}"))?,
+                .map_err(|error| format!("Could not read {} pixels: {error}", job.kind))?,
         );
         self.readback.unmap();
-        encode_panorama(&faces?, job)
+        faces
     }
 }
 
@@ -295,7 +337,7 @@ impl CaptureGpu {
 /// horizontal axis is the inverse of the axis in ibl_bake.wgsl's cube_dir.
 fn decode_faces(bytes: &[u8]) -> Result<Vec<Vec3>, String> {
     if bytes.len() != FACES.len() * FACE_BYTES {
-        return Err("Reflection probe readback has an unexpected byte count.".into());
+        return Err("Probe readback has an unexpected byte count.".into());
     }
     let mut pixels = Vec::with_capacity(FACES.len() * FACE_SIZE.pow(2) as usize);
     for row in bytes.as_chunks::<ROW_PITCH>().0 {
@@ -305,7 +347,7 @@ fn decode_faces(bytes: &[u8]) -> Result<Vec<Vec3>, String> {
             };
             let rgb = Vec3::new(channel(0), channel(2), channel(4));
             if !rgb.is_finite() {
-                return Err("Reflection probe captured non-finite radiance. Check unusually bright lights or material shaders.".into());
+                return Err("Probe captured non-finite radiance. Check unusually bright lights or material shaders.".into());
             }
             pixels.push(rgb.max(Vec3::ZERO));
         }
@@ -351,6 +393,51 @@ fn sample_cube(faces: &[Vec3], direction: Vec3) -> Vec3 {
     get(x0, y0)
         .lerp(get(x1, y0), x.fract())
         .lerp(get(x0, y1).lerp(get(x1, y1), x.fract()), y.fract())
+}
+
+/// The direction through the centre of a face texel, unnormalized on the
+/// unit cube: the inverse of `cube_coordinates`.
+fn texel_direction(face: usize, col: usize, row: usize) -> Vec3 {
+    let size = FACE_SIZE as f32;
+    let sx = 2.0 * (col as f32 + 0.5) / size - 1.0;
+    let sy = 1.0 - 2.0 * (row as f32 + 0.5) / size;
+    match face {
+        0 => Vec3::new(1.0, sy, -sx),
+        1 => Vec3::new(-1.0, sy, sx),
+        2 => Vec3::new(sx, 1.0, -sy),
+        3 => Vec3::new(sx, -1.0, sy),
+        4 => Vec3::new(sx, sy, 1.0),
+        _ => Vec3::new(-sx, sy, -1.0),
+    }
+}
+
+/// Diffuse irradiance of captured faces: every texel weighted by its solid
+/// angle on the sky's SH basis, then the sky's cosine convolution.
+pub(crate) fn irradiance_sh(faces: &[Vec3]) -> rot_scene::LightProbeSh {
+    let size = FACE_SIZE as usize;
+    let texel_area = 4.0 / (size * size) as f64;
+    let mut accum = [glam::DVec3::ZERO; 9];
+    for face in 0..FACES.len() {
+        for row in 0..size {
+            for col in 0..size {
+                let direction = texel_direction(face, col, row);
+                let length_sq = f64::from(direction.length_squared());
+                let solid_angle = texel_area / (length_sq * length_sq.sqrt());
+                let radiance = faces[(face * size + row) * size + col].as_dvec3() * solid_angle;
+                let basis = crate::ibl_gpu::sh_basis_constants(direction.normalize());
+                for (sum, weight) in accum.iter_mut().zip(basis) {
+                    *sum += radiance * f64::from(weight);
+                }
+            }
+        }
+    }
+    crate::ibl_gpu::convolve_sh(accum.map(|sum| sum.as_vec3())).map(|[r, g, b, _]| [r, g, b])
+}
+
+/// Captured faces of a uniform radiance, for projection tests.
+#[cfg(test)]
+pub(crate) fn uniform_faces(radiance: Vec3) -> Vec<Vec3> {
+    vec![radiance; FACES.len() * (FACE_SIZE * FACE_SIZE) as usize]
 }
 
 fn rgbe(rgb: Vec3) -> [u8; 4] {
@@ -453,6 +540,7 @@ mod tests {
         }
         let cancel = AtomicBool::new(false);
         let job = Job {
+            kind: "Reflection probe",
             cancel: &cancel,
             start: Instant::now(),
         };
@@ -472,6 +560,56 @@ mod tests {
         assert_eq!(
             encode_panorama(&decode_faces(&readback).unwrap(), &job).unwrap_err(),
             "Reflection probe bake cancelled"
+        );
+    }
+
+    #[test]
+    fn texel_directions_invert_the_cube_lookup() {
+        let colour = |d: Vec3| d.normalize() * 0.5 + Vec3::splat(0.5);
+        let size = FACE_SIZE as usize;
+        let mut faces = Vec::new();
+        for face in 0..FACES.len() {
+            for row in 0..size {
+                for col in 0..size {
+                    faces.push(colour(texel_direction(face, col, row)));
+                }
+            }
+        }
+        for direction in [
+            Vec3::X,
+            Vec3::NEG_Y,
+            Vec3::new(0.3, 0.8, -0.5),
+            Vec3::new(-0.7, -0.2, 0.6),
+            Vec3::new(0.1, -0.4, -0.9),
+        ] {
+            let got = sample_cube(&faces, direction);
+            assert!(
+                (got - colour(direction)).abs().max_element() < 0.02,
+                "{direction}: {got}"
+            );
+        }
+    }
+
+    #[test]
+    fn light_probe_projection_lights_a_normal_facing_an_amber_face() {
+        let amber = Vec3::new(4.0, 1.6, 0.3);
+        let mut faces = uniform_faces(Vec3::splat(0.1));
+        let face = (FACE_SIZE * FACE_SIZE) as usize;
+        faces[..face].fill(amber);
+        let sh = irradiance_sh(&faces).map(|[r, g, b]| [r, g, b, 0.0]);
+        let facing = crate::ibl_gpu::eval_sh_irradiance(&sh, Vec3::X);
+        let away = crate::ibl_gpu::eval_sh_irradiance(&sh, Vec3::NEG_X);
+        let side = crate::ibl_gpu::eval_sh_irradiance(&sh, Vec3::Z);
+        assert!(facing.x > away.x * 4.0, "facing {facing}, away {away}");
+        assert!(
+            facing.x > side.x && side.x > away.x,
+            "{facing} {side} {away}"
+        );
+        assert!(facing.x > facing.y && facing.y > facing.z, "{facing}");
+        // One face at the cosine lobe's peak gives part of its radiance.
+        assert!(
+            facing.x > amber.x * 0.2 && facing.x < amber.x * 0.6,
+            "{facing}"
         );
     }
 

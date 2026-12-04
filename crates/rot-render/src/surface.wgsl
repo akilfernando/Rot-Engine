@@ -1,4 +1,5 @@
 const LOCAL_REFLECTIONS: bool = false;
+const LIGHT_PROBES: bool = false;
 
 struct Camera { view_projection: mat4x4<f32>, eye_mode: vec4<f32> };
 struct Instance {
@@ -91,6 +92,10 @@ struct LocalLight {
 // elsewhere a one-texel far depth. Multisampled targets declare
 // texture_depth_multisampled_2d here (scene_pipeline.rs) and read sample 0.
 @group(2) @binding(11) var scene_depth_texture: texture_depth_2d;
+// Row 0: x > 0.5 when this view has Light Probes, y the first table row.
+// Then one row per instance (two probe indices, two weights) and nine
+// irradiance coefficients per probe, intensity applied.
+@group(2) @binding(12) var<storage, read> light_probe_rows: array<vec4<f32>>;
 struct CsmShadowUniform {
     matrices: array<mat4x4<f32>, 4>,
     split_depths: vec4<f32>,
@@ -607,6 +612,21 @@ fn sample_local_reflection(row: f32, direction: vec3<f32>, lod: f32, weight: f32
     let hdr = textureSampleLevel(local_specular, ibl_sampler, uv, i32(probe.x) * 6 + i32(face), lod).rgb;
     return min(hdr * (probe.w * weight), vec3<f32>(65504.0));
 }
+fn light_probe_irradiance(probe: f32, n: vec3<f32>) -> vec3<f32> {
+    let base = u32(light_probe_rows[0].y) + u32(probe) * 9u;
+    return max(
+        light_probe_rows[base].xyz
+        + light_probe_rows[base + 1u].xyz * n.y
+        + light_probe_rows[base + 2u].xyz * n.z
+        + light_probe_rows[base + 3u].xyz * n.x
+        + light_probe_rows[base + 4u].xyz * (n.x * n.y)
+        + light_probe_rows[base + 5u].xyz * (n.y * n.z)
+        + light_probe_rows[base + 6u].xyz * (3.0 * n.z * n.z - 1.0)
+        + light_probe_rows[base + 7u].xyz * (n.x * n.z)
+        + light_probe_rows[base + 8u].xyz * (n.x * n.x - n.y * n.y),
+        vec3<f32>(0.0),
+    );
+}
 fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
     // A material position function moves the point lit, so the rest of
     // the shading reads the copy.
@@ -688,7 +708,11 @@ fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
     if LOCAL_REFLECTIONS && ibl.ground.w > 0.5 && response.x > 0.5 {
         local = reflection_rows[v.instance];
     }
-    if (global_ibl || local.z > 0.0) && response.x > 0.5 {
+    var light_probe = vec4<f32>(0.0);
+    if LIGHT_PROBES && light_probe_rows[0].x > 0.5 && response.x > 0.5 {
+        light_probe = light_probe_rows[v.instance + 1u];
+    }
+    if (global_ibl || local.z > 0.0 || light_probe.z > 0.0) && response.x > 0.5 {
         let roughness = clamp(response.y, 0.08, 1.0);
         let nv = max(dot(n, view), 1e-4);
         let reflect_dir = reflect(-view, n);
@@ -713,6 +737,14 @@ fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
                 + ibl.sh[8].xyz * (n.x * n.x - n.y * n.y),
                 vec3<f32>(0.0),
             );
+        }
+        if LIGHT_PROBES && light_probe.z > 0.0 {
+            // The room's light replaces the sky's by the probe weights.
+            irr = irr * max(0.0, 1.0 - light_probe.z - light_probe.w)
+                + light_probe_irradiance(light_probe.x, n) * light_probe.z;
+            if light_probe.w > 0.0 {
+                irr += light_probe_irradiance(light_probe.y, n) * light_probe.w;
+            }
         }
         let spec_occ = clamp(pow(nv + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
         let lod = roughness * 4.0;

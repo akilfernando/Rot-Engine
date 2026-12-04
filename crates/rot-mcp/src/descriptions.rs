@@ -45,6 +45,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("material_inspect", "List materials, authored graphs, texture sources, users and display settings. Pass graph_material_id to page nodes. pending_material summarizes an open human edit."),
     ("scene_material_set", "Set a shared material, its material_graph or WGSL. assign_object_id assigns a new material. component_id selects an exact Mesh Renderer."),
     ("scene_material_assign", "Assign or clear a material on an object or specific Mesh Renderer component_id."),
+    ("scene_light_probe_bake", "Bake a Light Probe's diffuse room light into the scene, or every enabled Light Probe when object_id and component_id are left out. One Undo."),
     ("scene_reflection_probe_bake", "Bake a Reflection Probe from the authored scene. Publishes a content-addressed HDR and assigns it in one Undo. Requires exact scene and asset guards."),
     ("scene_material_copy", "Copy one material into a new ID and assign it to assign_object_id and component_id in one Undo (Make Unique)."),
     ("scene_display_set", "Edit Scene Display and screen color."),

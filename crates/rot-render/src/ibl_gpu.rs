@@ -223,7 +223,7 @@ fn eval_sky_diffuse(dir: Vec3, key: &IblKey) -> Vec3 {
     radiance.clamp(Vec3::ZERO, Vec3::splat(65504.0))
 }
 
-fn sh_basis_constants(d: Vec3) -> [f32; 9] {
+pub(crate) fn sh_basis_constants(d: Vec3) -> [f32; 9] {
     // Normalized real spherical harmonics constants Y_lm for l <= 2.
     let y0 = 0.28209479_f32;
     let y1 = 0.48860251_f32;
@@ -268,6 +268,13 @@ fn integrate_sh(radiance: impl Fn(Vec3) -> Vec3) -> [[f32; 4]; 9] {
             }
         }
     }
+    convolve_sh(accum)
+}
+
+/// Turn radiance projected on the SH basis (each sample weighted by its
+/// solid angle) into irradiance coefficients the surface shader evaluates.
+/// Light Probes use this too, so probe and sky light are comparable.
+pub(crate) fn convolve_sh(accum: [Vec3; 9]) -> [[f32; 4]; 9] {
     // Ramamoorthi cosine convolution coefficients divided by PI: [1, 2/3, 1/4].
     let c0 = 1.0_f32;
     let c1 = 2.0_f32 / 3.0;
@@ -292,7 +299,7 @@ fn integrate_sh(radiance: impl Fn(Vec3) -> Vec3) -> [[f32; 4]; 9] {
 }
 
 #[cfg(test)]
-fn eval_sh_irradiance(sh: &[[f32; 4]; 9], n: Vec3) -> Vec3 {
+pub(crate) fn eval_sh_irradiance(sh: &[[f32; 4]; 9], n: Vec3) -> Vec3 {
     let n = n.normalize_or_zero();
     let poly = [
         1.0,
@@ -442,6 +449,7 @@ pub(super) struct IblGpu {
     current_uniform: IblUniform,
     brdf_view: Option<wgpu::TextureView>,
     pub(super) local: super::local_reflections::View,
+    pub(super) light: super::light_probes::View,
     baked: Option<BakedResources>,
     sky_render: Option<SkyRenderResources>,
     last_key: Option<IblKey>,
@@ -595,6 +603,7 @@ impl IblGpu {
                 shared.dummy_local_cube.clone(),
                 shared.dummy_local_packets.clone(),
             ),
+            light: super::light_probes::View::new(shared.dummy_local_packets.clone()),
             baked: None,
             sky_render: None,
             last_key: None,
@@ -954,7 +963,7 @@ impl IblGpu {
         let (sky, fog) = environment;
         let (fog_color_mode, fog_params, fog_extra) = pack_fog(fog, shading_mode);
         let local_flag = f32::from(u8::from(self.local.enabled));
-        let brdf_upgraded = (sky.is_some() || self.local.enabled)
+        let brdf_upgraded = (sky.is_some() || self.local.enabled || self.light.enabled)
             && self.ensure_brdf(shared, device, encoder, debugger.as_deref_mut());
         let Some(sky) = sky else {
             // Keep cached sky data ready for a later re-enable. The shader
@@ -1279,6 +1288,34 @@ mod tests {
     }
 
     #[test]
+    fn light_probe_projection_of_a_white_cube_matches_the_uniform_sky() {
+        let key = IblKey {
+            image: None,
+            sky: rot_scene::Sky {
+                zenith: [1.0, 1.0, 1.0],
+                horizon: [1.0, 1.0, 1.0],
+                ground: [1.0, 1.0, 1.0],
+                intensity: 1.0,
+                show_backdrop: true,
+            },
+            sun_enabled: false,
+            sun_dir: [0.0; 3],
+            sun_color: [0.0; 3],
+        };
+        let sky = integrate_sky_sh(&key);
+        let probe =
+            crate::probe_capture::irradiance_sh(&crate::probe_capture::uniform_faces(Vec3::ONE));
+        for (k, (sky, probe)) in sky.iter().zip(probe).enumerate() {
+            for channel in 0..3 {
+                assert!(
+                    (sky[channel] - probe[channel]).abs() < 0.01,
+                    "coefficient {k}: sky {sky:?}, probe {probe:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn sh_irradiance_distinguishes_bright_zenith_from_dark_ground() {
         let key = IblKey {
             image: None,
@@ -1399,6 +1436,7 @@ mod tests {
                 sky,
                 sky_image: None,
                 reflection_probes: Default::default(),
+                light_probes: Default::default(),
                 fog,
                 post_process: None,
                 shading_mode: ShadingMode::Lit,
@@ -1844,6 +1882,7 @@ mod tests {
                 sky: Some(sky),
                 sky_image: image,
                 reflection_probes: Default::default(),
+                light_probes: Default::default(),
                 fog: None,
                 post_process: Some(PostProcess {
                     grading: ColorGradingSettings {

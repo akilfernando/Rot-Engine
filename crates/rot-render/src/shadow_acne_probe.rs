@@ -90,6 +90,7 @@ fn measure(
             sky: None,
             sky_image: None,
             reflection_probes: Default::default(),
+            light_probes: Default::default(),
             fog: None,
             post_process: None,
             shading_mode: ShadingMode::Lit,

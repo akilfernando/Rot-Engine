@@ -2973,6 +2973,11 @@ impl ComponentWorkspace {
             self.start_package(ctx, action == Action::ExportPackage);
             return;
         }
+        #[cfg(any(target_os = "linux", windows))]
+        if action == Action::BakeLightProbes {
+            self.bake_all_light_probes(ctx);
+            return;
+        }
         self.command(action);
         if action == Action::OpenProject && self.project_switch.is_some() {
             self.runtime.release_input(ctx);
@@ -3440,6 +3445,10 @@ impl ComponentWorkspace {
             }
             // Panel cycling and Import need the egui context: `command_from_ui`.
             Action::NextPanel | Action::PreviousPanel => return Handled::NeedsContext,
+            #[cfg(any(target_os = "linux", windows))]
+            Action::BakeLightProbes => return Handled::NeedsContext,
+            #[cfg(not(any(target_os = "linux", windows)))]
+            Action::BakeLightProbes => return Handled::Package("not available on this platform"),
             #[cfg(target_os = "linux")]
             Action::ImportAsset | Action::ExportPackage | Action::ImportPackage => {
                 return Handled::NeedsContext
@@ -3859,15 +3868,23 @@ impl ComponentWorkspace {
             }) {
                 if let Some(preview) = preview {
                     for component in &object.components {
-                        if let Component::ReflectionProbe(probe) = &component.kind {
-                            if let Some(world) = self.preview_world.get(index) {
-                                super::component_reflection_probe::guide(
-                                    ui,
-                                    &interaction,
-                                    world.w_axis.truncate().to_array(),
-                                    probe,
-                                );
+                        let sphere = match &component.kind {
+                            Component::ReflectionProbe(probe) => {
+                                Some((probe.radius, probe.blend_distance))
                             }
+                            Component::LightProbe(probe) => {
+                                Some((probe.radius, probe.blend_distance))
+                            }
+                            _ => None,
+                        };
+                        if let (Some(sphere), Some(world)) = (sphere, self.preview_world.get(index))
+                        {
+                            super::component_reflection_probe::guide(
+                                ui,
+                                &interaction,
+                                world.w_axis.truncate().to_array(),
+                                sphere,
+                            );
                         }
                         if matches!(
                             component.kind,
@@ -4847,7 +4864,10 @@ impl ComponentWorkspace {
                                     | Action::CreateTerrain
                             )
                         || cfg!(any(target_os = "linux", windows))
-                            && matches!(action, Action::Export | Action::BuildAndRun)
+                            && matches!(
+                                action,
+                                Action::Export | Action::BuildAndRun | Action::BakeLightProbes
+                            )
                 },
                 |action| {
                     !blocked

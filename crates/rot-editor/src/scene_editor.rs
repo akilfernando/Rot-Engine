@@ -24,6 +24,7 @@ mod component_chase_camera;
 mod component_field;
 mod component_history_label;
 mod component_inspector;
+mod component_light_probe;
 mod component_live;
 mod component_lod;
 mod component_material_graph;
@@ -95,6 +96,8 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "scene_timeline_shot_inspect",
     #[cfg(any(target_os = "linux", windows))]
     "scene_reflection_probe_bake",
+    #[cfg(any(target_os = "linux", windows))]
+    "scene_light_probe_bake",
     "viewport_capture_start",
     "viewport_capture_inspect",
     "viewport_capture_pick",

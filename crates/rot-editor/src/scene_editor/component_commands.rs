@@ -665,6 +665,7 @@ mod tests {
                             | Action::ImportAsset
                             | Action::ExportPackage
                             | Action::ImportPackage
+                            | Action::BakeLightProbes
                     ),
                     "{action:?} is not routed through command_from_ui"
                 ),

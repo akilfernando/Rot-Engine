@@ -117,8 +117,10 @@ pub use collider::{
     DEFAULT_COLLIDER_FRICTION,
 };
 pub use lighting::*;
+pub mod light_probe;
 mod reflection_probe;
 mod root_motion;
+pub use light_probe::{LightProbe, LightProbeSh, ResolvedLightProbe};
 pub use lighting_authoring::LightingEdit;
 pub use primitives::{builtin_cube, builtin_mesh};
 pub use reflection_probe::{ReflectionProbe, ResolvedReflectionProbe};
@@ -685,6 +687,9 @@ pub struct Scene {
     /// Authored component probes projected for the editor and code-first rendering.
     #[serde(skip)]
     pub reflection_probes: Vec<ResolvedReflectionProbe>,
+    /// Baked component Light Probes projected like `reflection_probes`.
+    #[serde(skip)]
+    pub light_probes: Vec<ResolvedLightProbe>,
     /// Scene-wide atmospheric distance and height fog carried by a runtime projection.
     #[serde(skip)]
     pub fog: Option<Fog>,
@@ -714,6 +719,7 @@ impl Scene {
             sky: None,
             sky_image: None,
             reflection_probes: Vec::new(),
+            light_probes: Vec::new(),
             fog: None,
             post_process: None,
             screen_color: None,
@@ -742,6 +748,7 @@ impl Scene {
             sky: None,
             sky_image: None,
             reflection_probes: Vec::new(),
+            light_probes: Vec::new(),
             fog: None,
             post_process: None,
             screen_color: None,
@@ -1671,6 +1678,7 @@ impl From<LegacyDocument> for Document {
                 sky: None,
                 sky_image: None,
                 reflection_probes: Vec::new(),
+                light_probes: Vec::new(),
                 fog: None,
                 post_process: None,
                 screen_color: None,
@@ -1770,6 +1778,7 @@ impl From<V2Document> for Document {
                 sky: None,
                 sky_image: None,
                 reflection_probes: Vec::new(),
+                light_probes: Vec::new(),
                 fog: None,
                 post_process: None,
                 screen_color: None,

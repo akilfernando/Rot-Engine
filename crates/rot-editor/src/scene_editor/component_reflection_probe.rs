@@ -9,7 +9,7 @@ use std::path::Path;
 
 #[derive(Clone, Copy)]
 pub(super) enum Progress {
-    Capturing(u8),
+    Capturing { faces: u32, total: u32 },
     Cancelling,
     Publishing,
 }
@@ -23,7 +23,63 @@ pub(super) enum Edit {
 #[derive(Default)]
 pub(super) struct Controls {
     pub(super) can_bake: bool,
-    pub(super) active: Option<(String, Progress)>,
+    /// The components the running bake captures, and how far it is.
+    pub(super) active: Option<(Vec<String>, Progress)>,
+}
+
+impl Controls {
+    /// The running bake's progress when it captures `id`.
+    pub(super) fn progress_of(&self, id: &str) -> Option<Progress> {
+        self.active
+            .as_ref()
+            .filter(|(ids, _)| ids.iter().any(|active| active == id))
+            .map(|(_, progress)| *progress)
+    }
+}
+
+/// The running bake's state and a Cancel button, or the Bake button.
+pub(super) fn bake_row(
+    ui: &mut egui::Ui,
+    id: &str,
+    enabled: bool,
+    controls: &Controls,
+    capturing: Text,
+    tip: Text,
+) -> Option<Edit> {
+    match controls.progress_of(id) {
+        Some(phase) => {
+            let text = match phase {
+                Progress::Capturing { faces, total } => capturing
+                    .plain()
+                    .replace("{faces}", &faces.to_string())
+                    .replace("{total}", &total.to_string()),
+                Progress::Cancelling => Text::ReflectionProbeCancelling.plain().into(),
+                Progress::Publishing => Text::ReflectionProbePublishing.plain().into(),
+            };
+            ui.weak(text);
+            if !matches!(phase, Progress::Capturing { .. }) {
+                None
+            } else {
+                let button = ui_kit::button(ui, Text::ReflectionProbeCancel.plain());
+                (button.clicked()
+                    || (button.has_focus()
+                        && ui.input_mut(|input| {
+                            input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+                        })))
+                .then_some(Edit::Cancel)
+            }
+        }
+        None => ui
+            .add_enabled_ui(
+                controls.can_bake && enabled && controls.active.is_none(),
+                |ui| ui_kit::button(ui, Text::ReflectionProbeBake.plain()),
+            )
+            .inner
+            .on_hover_text(tip.plain())
+            .on_disabled_hover_text(Text::ReflectionProbeBakeUnavailable.plain())
+            .clicked()
+            .then_some(Edit::Bake),
+    }
 }
 
 pub(super) fn ready_panorama<'a>(assets: &'a AssetStore, id: &str) -> Option<&'a AssetInfo> {
@@ -92,48 +148,18 @@ pub(super) fn fields(
         0.0..=f32::MAX,
     );
     changed |= panorama_picker(ui, &mut probe.panorama, assets);
-
-    let action = match controls
-        .active
-        .as_ref()
-        .map(|(id, progress)| (id.as_str(), *progress))
-    {
-        Some((active, phase)) if active == id => {
-            let text = match phase {
-                Progress::Capturing(faces) => Text::ReflectionProbeBaking
-                    .plain()
-                    .replace("{faces}", &faces.to_string()),
-                Progress::Cancelling => Text::ReflectionProbeCancelling.plain().into(),
-                Progress::Publishing => Text::ReflectionProbePublishing.plain().into(),
-            };
-            ui.weak(text);
-            if !matches!(phase, Progress::Capturing(_)) {
-                None
-            } else {
-                let button = ui_kit::button(ui, Text::ReflectionProbeCancel.plain());
-                (button.clicked()
-                    || (button.has_focus()
-                        && ui.input_mut(|input| {
-                            input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
-                        })))
-                .then_some(Edit::Cancel)
-            }
-        }
-        _ => ui
-            .add_enabled_ui(
-                controls.can_bake && enabled && controls.active.is_none(),
-                |ui| ui_kit::button(ui, Text::ReflectionProbeBake.plain()),
-            )
-            .inner
-            .on_hover_text(Text::ReflectionProbeBakeTip.plain())
-            .on_disabled_hover_text(Text::ReflectionProbeBakeUnavailable.plain())
-            .clicked()
-            .then_some(Edit::Bake),
-    };
+    let action = bake_row(
+        ui,
+        id,
+        enabled,
+        controls,
+        Text::ReflectionProbeBaking,
+        Text::ReflectionProbeBakeTip,
+    );
     (changed, action)
 }
 
-fn number(
+pub(super) fn number(
     ui: &mut egui::Ui,
     label: Text,
     value: &mut f32,
@@ -214,7 +240,7 @@ pub(super) fn guide(
     ui: &egui::Ui,
     viewport: &rot_render::ViewportInteraction,
     center: [f64; 3],
-    probe: &ReflectionProbe,
+    (radius, blend_distance): (f32, f32),
 ) {
     use transform_gizmo_egui::math::DVec3;
     let center = DVec3::from_array(center);
@@ -241,10 +267,10 @@ pub(super) fn guide(
             }
         }
     };
-    sphere(probe.radius, egui::Stroke::new(1.4, palette.accent));
-    if probe.blend_distance > 0.0 && probe.radius > probe.blend_distance {
+    sphere(radius, egui::Stroke::new(1.4, palette.accent));
+    if blend_distance > 0.0 && radius > blend_distance {
         sphere(
-            probe.radius - probe.blend_distance,
+            radius - blend_distance,
             egui::Stroke::new(1.0, palette.secondary),
         );
     }
