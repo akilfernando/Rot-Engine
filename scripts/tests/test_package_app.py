@@ -34,7 +34,7 @@ class DistributionTests(unittest.TestCase):
             put(f"crates/{name}/Cargo.toml", f'[package]\nname = "{name}"\nversion.workspace = true\n')
             put(f"crates/{name}/src/lib.rs", "pub fn run() {}\n")
         put("crates/rot-behavior/templates/follower.lua", "return {}\n")
-        put("crates/rot-render/assets/rot-dark-128.png", "icon fixture\n")
+        put("crates/rot-render/assets/rot-mushroom-128.png", "icon fixture\n")
         put("crates/rot-scene/tests/fixtures/legacy-v1.scene.json", "{}\n")
         put("examples/motion-lab/Cargo.toml", '[package]\nname = "rot-motion-lab"\nversion.workspace = true\n[dependencies]\nrot-app = {path = "../../crates/rot-app"}\n')
         put("examples/motion-lab/src/main.rs", "fn main() {}\n")
@@ -90,7 +90,7 @@ class DistributionTests(unittest.TestCase):
         sample = moved / "examples/motion-lab"
         path = tomllib.loads((sample / "Cargo.toml").read_text())["dependencies"]["rot-app"]["path"]
         self.assertTrue((sample / path / "src/lib.rs").is_file())
-        self.assertEqual((moved / "crates/rot-render/assets/rot-dark-128.png").read_bytes(), b"icon fixture\n")
+        self.assertEqual((moved / "crates/rot-render/assets/rot-mushroom-128.png").read_bytes(), b"icon fixture\n")
         self.assertTrue((moved / "crates/rot-scene/tests/fixtures/legacy-v1.scene.json").is_file())
         self.assertTrue((moved / "crates/rot-behavior/templates/follower.lua").is_file())
         for name in new_app.PACKAGING_FILES:
