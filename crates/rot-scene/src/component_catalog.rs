@@ -11,6 +11,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "camera",
     "character_controller",
     "collider",
+    "decal",
     "foliage",
     "joint",
     "light",
@@ -276,7 +277,8 @@ pub fn catalog() -> Value {
             "binding": required("object", "{clip:clip asset ID, looping:boolean, targets:{source node path:descendant object ID}}; 1..1024 targets, driven by one animator"),
             "start_playback": optional("object", json!({"type":"on_play"}), "{type:on_play} or {type:on_button_press, action_id:button action ID}"),
             "playback_speed": optional("number", 1, "Positive and finite"),
-            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order")
+            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order"),
+            "root_motion": optional("object or null", Value::Null, "{node:binding node key of the root bone, target?:object ID}. The root bone's ground travel (X, Z and turn about Y) in the base clips moves target instead of the bone: the Animator's object by default, or one of its parents. Through its Character Controller when target has one, so walls stop it. Height stays on the bone. Lua animator.root_motion switches it in Play")
         },
         "light": {
             "color": required("RGB", "Three numbers in 0..1"),
@@ -347,6 +349,14 @@ pub fn catalog() -> Value {
         "collision": optional("boolean", tilemap.collision, "Painted cells block like Box Colliders 1 unit deep."),
         "sorting_order": optional("integer", tilemap.sorting_order, "-32768..32767, as sprite_renderer"),
         "color": optional("RGBA", tilemap.color, "Multiplies the texture. Channels 0..1.")
+    });
+    let decal = crate::decal::Decal::default();
+    catalog["decal"] = json!({
+        "texture": optional("ID or null", decal.texture, "Base Color texture asset ID projected onto the opaque surfaces inside the box; null shows nothing. The top of the texture faces the object's -Z."),
+        "color": optional("RGBA", decal.color, "Multiplies the texture, alpha included. Channels 0..1."),
+        "size": optional("number[3]", decal.size, "The box [x, y, z] in scene units, each above 0 and at most 10000, before the object's scale, centred on the object. It projects along the object's local -Y onto its XZ plane, follows uneven ground and covers anything opaque inside it. One per object, not beside a mesh_renderer, sprite_renderer or water. Shows in the Surface HDR display only; not on blended surfaces."),
+        "fade": optional("number", decal.fade, "0..1, the share of the box depth over which it fades out at the far (-Y) side, and of the turn away over which it fades on surfaces not facing +Y; 0 is a hard edge."),
+        "sorting_order": optional("integer", decal.sorting_order, "-32768..32767, as sprite_renderer: a higher order draws over a lower one where decals overlap")
     });
     let water = crate::water::Water::default();
     catalog["water"] = json!({
@@ -458,6 +468,7 @@ mod tests {
             Component::SpriteRenderer(_) => "sprite_renderer",
             Component::Tilemap(_) => "tilemap",
             Component::Water(_) => "water",
+            Component::Decal(_) => "decal",
             Component::ReflectionProbe(_) => "reflection_probe",
             Component::AudioListener => "audio_listener",
             Component::AudioSource(_) => "audio_source",
@@ -569,6 +580,13 @@ mod tests {
                 foam_color: [0.9, 0.95, 1.0],
                 whitecaps: 0.3,
             }),
+            Component::Decal(crate::decal::Decal {
+                texture: Some("arrow".into()),
+                color: [0.5, 0.6, 0.7, 0.8],
+                size: [2.0, 0.5, 3.0],
+                fade: 0.1,
+                sorting_order: 2,
+            }),
             Component::UiButton(Default::default()),
             Component::UiSlider(Default::default()),
             Component::UiInputField(Default::default()),
@@ -630,6 +648,10 @@ mod tests {
                         weight: 0.5,
                         weight_parameter: Some("speed".into()),
                     }],
+                }),
+                root_motion: Some(crate::RootMotion {
+                    node: "Root".into(),
+                    target: None,
                 }),
             },
             Component::Camera {

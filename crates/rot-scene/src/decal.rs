@@ -1,0 +1,367 @@
+//! A decal: a texture projected onto the opaque surfaces inside a box, such
+//! as a painted arrow on uneven ground or a scorch mark across a wall and
+//! the crate in front of it. It is drawn after the opaque scene as a blended
+//! box whose shader finds the surface behind each pixel, so it needs no
+//! geometry of its own.
+use crate::component_scene::{Component, ComponentInstance};
+use crate::{AlphaMode, MaterialResponse, OpaqueMaterial, SceneError, ShaderTexture};
+use crate::{TextureAddress, TextureFilter};
+use glam::{DMat4, DVec3};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::{Arc, LazyLock};
+
+/// Projects a texture along the object's local −Y onto its XZ plane, over
+/// a box centred on the object.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Decal {
+    /// Base Color texture asset; without one the decal shows nothing.
+    pub texture: Option<String>,
+    /// Multiplies the texture, alpha included.
+    pub color: [f32; 4],
+    /// The box: width along X, depth of the projection along Y and length
+    /// along Z, in scene units before the object's scale.
+    pub size: [f32; 3],
+    /// The share of the box depth over which the decal fades out at its
+    /// far side, and of the turn away from the projection over which it
+    /// fades on surfaces facing away. 0 is a hard edge.
+    pub fade: f32,
+    /// Higher draws over lower, before distance is considered.
+    #[serde(skip_serializing_if = "is_zero_order")]
+    pub sorting_order: i32,
+}
+
+fn is_zero_order(value: &i32) -> bool {
+    *value == 0
+}
+
+impl Default for Decal {
+    fn default() -> Self {
+        Self {
+            texture: None,
+            color: [1.0; 4],
+            size: [1.0; 3],
+            fade: 0.25,
+            sorting_order: 0,
+        }
+    }
+}
+
+/// The engine's own material shader for every decal. The box is the drawn
+/// cube, −0.5 to 0.5 in its own space. `position` moves the point lit to
+/// the opaque surface behind the box, so the decal is lit and shadowed with
+/// that surface; the other functions receive it as `world`. The normal and
+/// the texture's gradients come from the neighbouring pixels' surface
+/// points, taking on each axis the neighbour nearer this point, so a depth
+/// edge does not pull in the far surface's step. The one parameter,
+/// `decal`, holds the fade in x and the colour's alpha in y. It is checked
+/// by the same rules as a creator's shader, in `rot-render`'s decal tests.
+pub const DECAL_SHADER: &str =
+    "// Rot Engine decal: texture_a projected along the box's -Y onto its XZ.
+// The box is the drawn cube, -0.5..0.5 in its own space. The point lit is the
+// opaque surface behind the box; outside the box nothing shows.
+// Steps to the neighbouring pixels take, on each axis, the side whose next
+// two pixels lie straightest, so an edge between faces or a depth step does
+// not bend the normal or blur the texture's mip.
+// decal: x the share of the box depth and of the turn away over which it fades, y alpha.
+fn position(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {
+    return scene_position(world, vec2<f32>(0.0, 0.0));
+}
+fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>, decal: vec4<f32>) -> f32 {
+    let r1 = scene_position(world, vec2<f32>(1.0, 0.0));
+    let l1 = scene_position(world, vec2<f32>(-1.0, 0.0));
+    let d1 = scene_position(world, vec2<f32>(0.0, 1.0));
+    let u1 = scene_position(world, vec2<f32>(0.0, -1.0));
+    let rb = scene_position(world, vec2<f32>(2.0, 0.0)) - 2.0 * r1 + world;
+    let lb = scene_position(world, vec2<f32>(-2.0, 0.0)) - 2.0 * l1 + world;
+    let db = scene_position(world, vec2<f32>(0.0, 2.0)) - 2.0 * d1 + world;
+    let ub = scene_position(world, vec2<f32>(0.0, -2.0)) - 2.0 * u1 + world;
+    let across = select(world - l1, r1 - world, dot(rb, rb) < dot(lb, lb));
+    let along = select(world - u1, d1 - world, dot(db, db) < dot(ub, ub));
+    let box = object_position(world);
+    let dx = object_position(world + across) - box;
+    let dy = object_position(world + along) - box;
+    let turned = cross(dy, dx);
+    let facing = turned.y * inverseSqrt(max(dot(turned, turned), 1e-20));
+    let soft = max(decal.x, 0.0001);
+    let far = clamp((box.y + 0.5) / soft, 0.0, 1.0);
+    let turn = clamp(facing / soft, 0.0, 1.0);
+    let inside = select(0.0, 1.0, max(abs(box.x), max(abs(box.y), abs(box.z))) <= 0.5);
+    let texel = texture_a_grad(box.xz + vec2<f32>(0.5, 0.5), dx.xz, dy.xz);
+    return decal.y * texel.a * far * turn * inside;
+}
+fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {
+    let r1 = scene_position(world, vec2<f32>(1.0, 0.0));
+    let l1 = scene_position(world, vec2<f32>(-1.0, 0.0));
+    let d1 = scene_position(world, vec2<f32>(0.0, 1.0));
+    let u1 = scene_position(world, vec2<f32>(0.0, -1.0));
+    let rb = scene_position(world, vec2<f32>(2.0, 0.0)) - 2.0 * r1 + world;
+    let lb = scene_position(world, vec2<f32>(-2.0, 0.0)) - 2.0 * l1 + world;
+    let db = scene_position(world, vec2<f32>(0.0, 2.0)) - 2.0 * d1 + world;
+    let ub = scene_position(world, vec2<f32>(0.0, -2.0)) - 2.0 * u1 + world;
+    let across = select(world - l1, r1 - world, dot(rb, rb) < dot(lb, lb));
+    let along = select(world - u1, d1 - world, dot(db, db) < dot(ub, ub));
+    let box = object_position(world);
+    let dx = object_position(world + across) - box;
+    let dy = object_position(world + along) - box;
+    return base * texture_a_grad(box.xz + vec2<f32>(0.5, 0.5), dx.xz, dy.xz).rgb;
+}
+fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {
+    let r1 = scene_position(world, vec2<f32>(1.0, 0.0));
+    let l1 = scene_position(world, vec2<f32>(-1.0, 0.0));
+    let d1 = scene_position(world, vec2<f32>(0.0, 1.0));
+    let u1 = scene_position(world, vec2<f32>(0.0, -1.0));
+    let rb = scene_position(world, vec2<f32>(2.0, 0.0)) - 2.0 * r1 + world;
+    let lb = scene_position(world, vec2<f32>(-2.0, 0.0)) - 2.0 * l1 + world;
+    let db = scene_position(world, vec2<f32>(0.0, 2.0)) - 2.0 * d1 + world;
+    let ub = scene_position(world, vec2<f32>(0.0, -2.0)) - 2.0 * u1 + world;
+    let across = select(world - l1, r1 - world, dot(rb, rb) < dot(lb, lb));
+    let along = select(world - u1, d1 - world, dot(db, db) < dot(ub, ub));
+    return cross(along, across);
+}
+";
+
+/// One shared source, so every decal compiles one shader.
+static SHADER: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(DECAL_SHADER));
+
+/// How rough a decal is lit: matte paint.
+const ROUGHNESS: f32 = 0.9;
+
+impl Decal {
+    /// Largest side of a decal's box, in scene units.
+    pub const MAX_SIZE: f32 = 10_000.0;
+    /// Unity's Order in Layer range, as Sprite Renderer.
+    pub const SORTING_ORDER: std::ops::RangeInclusive<i32> = -32_768..=32_767;
+
+    pub fn validate(&self, id: &str) -> Result<(), SceneError> {
+        let invalid = |field| SceneError::Invalid(format!("Decal {id} has invalid {field}."));
+        let unit = |value: &f32| (0.0..=1.0).contains(value);
+        if let Some(texture) = &self.texture {
+            crate::validate_id(texture)?;
+        }
+        if !self.color.iter().all(unit) {
+            return Err(invalid("color"));
+        }
+        if !self
+            .size
+            .iter()
+            .all(|side| *side > 0.0 && *side <= Self::MAX_SIZE)
+        {
+            return Err(invalid("size"));
+        }
+        if !unit(&self.fade) {
+            return Err(invalid("fade"));
+        }
+        if !Self::SORTING_ORDER.contains(&self.sorting_order) {
+            return Err(invalid("sorting_order"));
+        }
+        Ok(())
+    }
+
+    /// The ID its material takes in a draw plan.
+    pub fn material_id(component_id: &str) -> String {
+        format!("decal.{component_id}")
+    }
+
+    /// Lit and blended, with the shared decal shader reading the texture
+    /// as `texture_a`. Because the shader has a `position` function the
+    /// renderer draws the box's back faces with no depth test, so it shows
+    /// with the camera outside the box or inside it. Opacity is 0 and the
+    /// colour's alpha travels as a parameter: where the shader does not run
+    /// (Legacy SDR, or while it compiles) the box draws nothing.
+    pub fn material(&self) -> OpaqueMaterial {
+        let [r, g, b, a] = self.color;
+        OpaqueMaterial {
+            tint: [r, g, b],
+            opacity: 0.0,
+            alpha_mode: AlphaMode::Blend,
+            shader_textures: vec![ShaderTexture {
+                texture: self.texture.clone(),
+                linear: false,
+            }],
+            address: TextureAddress::Clamp,
+            filter: TextureFilter::default(),
+            response: MaterialResponse::Dielectric {
+                roughness: ROUGHNESS,
+            },
+            surface_shader: Some(Arc::clone(&SHADER)),
+            material_graph: None,
+            shader_parameters: BTreeMap::from([("decal".to_owned(), [self.fade, a, 0.0, 0.0])]),
+            ..OpaqueMaterial::default()
+        }
+    }
+
+    /// Takes the built-in Cube, 1 by 1 by 1 about its centre, to this box.
+    pub fn box_matrix(&self) -> DMat4 {
+        DMat4::from_scale(DVec3::from_array(self.size.map(f64::from)))
+    }
+}
+
+/// One Decal per object, and not beside a Mesh Renderer, Sprite Renderer
+/// or Water, which would draw in the same place.
+pub(crate) fn validate_decal(
+    object_id: &str,
+    components: &[ComponentInstance],
+) -> Result<(), SceneError> {
+    let mut count = 0;
+    for component in components {
+        if let Component::Decal(decal) = &component.kind {
+            decal.validate(&component.id)?;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return Ok(());
+    }
+    if count > 1 {
+        return Err(SceneError::Invalid(format!(
+            "object {object_id} cannot have more than one Decal component"
+        )));
+    }
+    if components.iter().any(|component| {
+        matches!(
+            component.kind,
+            Component::MeshRenderer { .. } | Component::SpriteRenderer(_) | Component::Water(_)
+        )
+    }) {
+        return Err(SceneError::Invalid(format!(
+            "object {object_id} cannot combine a Decal with a Mesh Renderer, Sprite Renderer or Water"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decal_round_trips_and_is_bounded() {
+        let decal = Decal {
+            texture: Some("arrow".into()),
+            color: [0.9, 0.5, 0.2, 0.75],
+            size: [2.0, 0.5, 3.0],
+            fade: 0.1,
+            sorting_order: 3,
+        };
+        decal.validate("d").unwrap();
+        let wire = serde_json::to_value(&decal).unwrap();
+        assert_eq!(wire["texture"], "arrow");
+        assert_eq!(wire["sorting_order"], 3);
+        assert_eq!(serde_json::from_value::<Decal>(wire).unwrap(), decal);
+        // Sorting Order is left out at 0; a saved decal re-saves to the same bytes.
+        let plain = serde_json::to_value(Decal::default()).unwrap();
+        assert!(plain.get("sorting_order").is_none());
+        let saved =
+            r#"{"texture":"scorch","color":[1.0,1.0,1.0,0.5],"size":[1.0,2.0,1.0],"fade":0.25}"#;
+        let reread: Decal = serde_json::from_str(saved).unwrap();
+        assert_eq!(serde_json::to_string(&reread).unwrap(), saved, "same bytes");
+        let empty: Decal = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty, Decal::default());
+        assert_eq!(
+            (empty.size, empty.fade, empty.color),
+            ([1.0; 3], 0.25, [1.0; 4])
+        );
+        empty.validate("d").unwrap();
+        assert!(serde_json::from_str::<Decal>(r#"{"normal_map":"n"}"#).is_err());
+        let reject = |field: &str, change: fn(&mut Decal)| {
+            let mut decal = Decal::default();
+            change(&mut decal);
+            let error = decal.validate("mark").unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("mark has invalid {field}.")),
+                "{field}: {error}"
+            );
+        };
+        reject("color", |d| d.color[3] = 1.5);
+        reject("color", |d| d.color[0] = f32::NAN);
+        reject("size", |d| d.size = [0.0, 1.0, 1.0]);
+        reject("size", |d| d.size = [1.0, 10_001.0, 1.0]);
+        reject("size", |d| d.size = [1.0, 1.0, f32::INFINITY]);
+        reject("fade", |d| d.fade = -0.1);
+        reject("fade", |d| d.fade = 1.1);
+        reject("fade", |d| d.fade = f32::NAN);
+        reject("sorting_order", |d| d.sorting_order = 40_000);
+        let bad_texture = Decal {
+            texture: Some("no spaces".into()),
+            ..Decal::default()
+        };
+        assert!(bad_texture.validate("mark").is_err());
+    }
+
+    #[test]
+    fn its_material_is_blended_and_shares_one_shader() {
+        let decal = Decal {
+            texture: Some("arrow".into()),
+            color: [0.2, 0.4, 0.6, 0.8],
+            fade: 0.5,
+            ..Decal::default()
+        };
+        let material = decal.material();
+        assert_eq!(material.alpha_mode, AlphaMode::Blend);
+        assert_eq!(
+            material.opacity, 0.0,
+            "nothing where the shader does not run"
+        );
+        assert_eq!(material.tint, [0.2, 0.4, 0.6]);
+        assert_eq!(material.shader_parameters["decal"], [0.5, 0.8, 0.0, 0.0]);
+        assert_eq!(material.shader_parameters.len(), 1);
+        assert_eq!(
+            material.shader_textures,
+            [ShaderTexture {
+                texture: Some("arrow".into()),
+                linear: false
+            }]
+        );
+        assert!(material.base_color_texture.is_none());
+        assert_eq!(material.address, TextureAddress::Clamp);
+        let other = Decal::default().material();
+        assert!(Arc::ptr_eq(
+            material.surface_shader.as_ref().unwrap(),
+            other.surface_shader.as_ref().unwrap()
+        ));
+        assert!(DECAL_SHADER.len() <= crate::MAX_SURFACE_SHADER_BYTES);
+        assert_eq!(Decal::material_id("mark"), "decal.mark");
+    }
+
+    #[test]
+    fn the_cube_takes_the_box_size() {
+        let decal = Decal {
+            size: [2.0, 0.5, 3.0],
+            ..Decal::default()
+        };
+        let corner = decal
+            .box_matrix()
+            .transform_point3(DVec3::new(0.5, -0.5, 0.5));
+        assert!((corner - DVec3::new(1.0, -0.25, 1.5)).length() < 1e-12);
+    }
+
+    #[test]
+    fn one_decal_per_object_and_not_beside_a_renderer() {
+        let instance = |id: &str, kind| ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind,
+        };
+        let decal = || instance("d", Component::Decal(Decal::default()));
+        validate_decal("mark", &[decal()]).unwrap();
+        let two = validate_decal(
+            "mark",
+            &[decal(), instance("d2", Component::Decal(Decal::default()))],
+        );
+        assert!(two.unwrap_err().to_string().contains("more than one Decal"));
+        for other in [
+            Component::SpriteRenderer(Default::default()),
+            Component::Water(Default::default()),
+        ] {
+            let error = validate_decal("mark", &[decal(), instance("o", other)]).unwrap_err();
+            assert!(error.to_string().contains("cannot combine"), "{error}");
+        }
+        let bad = Decal {
+            fade: 3.0,
+            ..Decal::default()
+        };
+        assert!(validate_decal("mark", &[instance("d", Component::Decal(bad))]).is_err());
+    }
+}

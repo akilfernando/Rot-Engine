@@ -446,3 +446,52 @@ fn runner_wave_sample_masks_the_wave_to_the_right_arm() {
         rotation(&plain, LEFT_UP_LEG)
     );
 }
+
+#[test]
+fn root_motion_sample_walks_its_route_from_the_clip_and_stops_at_the_wall() {
+    // The figure starts at (-1.8, 0, -5) facing +Z. Its Route clip walks
+    // 4.8 m, turns left, walks 3.6 m, turns right and walks on 6 m, which
+    // the wall at z = 2.5 cuts short.
+    let pose = |run: &Run, id: &str| {
+        let scene = game(run).component_scene().unwrap();
+        let index = scene.objects.iter().position(|o| o.id == id).unwrap();
+        game(run).component_transforms().unwrap()[index].clone()
+    };
+    let mut run = play("root-motion", "route.scene.json");
+    let close = |at: [f32; 3], x: f32, z: f32| (at[0] - x).abs() < 0.03 && (at[2] - z).abs() < 0.03;
+    while run.tick() < ticks(4.0) {
+        run.step().unwrap();
+    }
+    let walker = pose(&run, "walker");
+    assert!(
+        close(walker.translation, -1.8, -0.2),
+        "first leg: {walker:?}"
+    );
+    assert!(walker.rotation[1].abs() < 1e-3, "{walker:?}");
+    while run.tick() < ticks(8.0) {
+        run.step().unwrap();
+    }
+    let walker = pose(&run, "walker");
+    assert!(
+        close(walker.translation, 1.8, -0.2),
+        "after the left turn: {walker:?}"
+    );
+    assert!(
+        (walker.rotation[1] - std::f32::consts::FRAC_PI_2).abs() < 1e-3,
+        "facing +X: {walker:?}"
+    );
+    while run.tick() < ticks(15.0) {
+        run.step().unwrap();
+    }
+    let walker = pose(&run, "walker");
+    // The capsule's 0.3 m radius meets the wall's near face at z = 2.35.
+    assert!(
+        (walker.translation[0] - 1.8).abs() < 0.03 && (1.9..2.1).contains(&walker.translation[2]),
+        "stopped at the wall instead of reaching z = 5.8: {walker:?}"
+    );
+    assert!(walker.rotation[1].abs() < 1e-3, "{walker:?}");
+    // The bone keeps its place under the walker while the clip plays.
+    let root = pose(&run, "walker-rig-root");
+    assert_eq!([root.translation[0], root.translation[2]], [0.0, 0.0]);
+    assert!(root.rotation[1].abs() < 1e-6, "{root:?}");
+}

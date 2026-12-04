@@ -117,6 +117,66 @@ impl ComponentWorkspace {
         previews
     }
 
+    /// A selected Decal's box as a wire and an arrow along its projection,
+    /// local -Y, from the top face's centre to the bottom's.
+    pub(in crate::scene_editor::component_workspace) fn draw_decal_outlines(
+        &self,
+        ui: &egui::Ui,
+        viewport: &rot_render::ViewportInteraction,
+    ) {
+        if self.selection.is_empty() {
+            return;
+        }
+        let scene = self.session.scene();
+        let worlds = self.preview_world.as_slice();
+        let mut previews = None;
+        let mut camera = Projector::new(viewport);
+        camera.rect = viewport.player_content.unwrap_or(viewport.rect);
+        let painter = ui.painter().with_clip_rect(camera.rect);
+        let palette = crate::editor_theme::colors(ui);
+        for (row, object) in scene.objects.iter().enumerate() {
+            if !self.selection.contains(&object.id) {
+                continue;
+            }
+            let Some(decal) = object.components.iter().find_map(|c| match &c.kind {
+                Component::Decal(decal) => Some(decal),
+                _ => None,
+            }) else {
+                continue;
+            };
+            let previews = previews.get_or_insert_with(|| self.transient_worlds(worlds));
+            let Some(world) = previews.get(&row).or_else(|| worlds.get(row)) else {
+                continue;
+            };
+            let matrix = *world * decal.box_matrix();
+            let point = |x: f64, y: f64, z: f64| matrix.transform_point3(DVec3::new(x, y, z));
+            let stroke = egui::Stroke::new(1.75, palette.accent);
+            let border = egui::Stroke::new(3.25, palette.background.gamma_multiply(0.7));
+            let line = |a, b| {
+                if let Some(segment) = projected_segment(camera, a, b) {
+                    painter.line_segment(segment, border);
+                    painter.line_segment(segment, stroke);
+                }
+            };
+            let corner = |index: usize| {
+                let side = |bit: usize| if index & bit == 0 { -0.5 } else { 0.5 };
+                point(side(1), side(2), side(4))
+            };
+            for a in 0..8 {
+                for axis in [1, 2, 4] {
+                    if a & axis == 0 {
+                        line(corner(a), corner(a | axis));
+                    }
+                }
+            }
+            let tip = point(0.0, -0.5, 0.0);
+            line(point(0.0, 0.5, 0.0), tip);
+            for (x, z) in [(0.15, 0.0), (-0.15, 0.0), (0.0, 0.15), (0.0, -0.15)] {
+                line(point(x, -0.3, z), tip);
+            }
+        }
+    }
+
     pub(in crate::scene_editor::component_workspace) fn draw_collider_outlines(
         &mut self,
         ui: &egui::Ui,

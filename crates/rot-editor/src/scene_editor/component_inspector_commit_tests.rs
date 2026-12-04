@@ -622,6 +622,7 @@ fn animator_playback_speed_enter_saves_one_edit() {
             start_playback: AnimatorStart::default(),
             playback_speed: 1.0,
             state_machine: None,
+            root_motion: None,
         },
         Text::AnimatorPlaybackSpeed,
         "2.5",
@@ -635,6 +636,142 @@ fn animator_playback_speed_enter_saves_one_edit() {
             )
         },
     );
+}
+
+/// Carrier (right) > Animator (left) > Root (center) > Hips.
+fn root_motion_rig() -> Rig {
+    Rig::new(|scene| {
+        let mut hips = scene.objects[1].clone();
+        hips.id = "hips".into();
+        hips.parent = Some("center".into());
+        hips.components.clear();
+        scene.objects.push(hips);
+        scene.objects[1].parent = Some("left".into());
+        scene.objects[0].parent = Some("right".into());
+        scene.objects[2].name = "Carrier".into();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "walker-animator".into(),
+            enabled: true,
+            kind: Component::Animator {
+                binding: AnimationBinding {
+                    clip: "walk".into(),
+                    looping: true,
+                    targets: [
+                        ("Fig/Root".into(), "center".into()),
+                        ("Fig/Root/Hips".into(), "hips".into()),
+                    ]
+                    .into(),
+                },
+                start_playback: AnimatorStart::default(),
+                playback_speed: 1.0,
+                state_machine: None,
+                root_motion: None,
+            },
+        });
+    })
+}
+
+#[test]
+fn animator_root_motion_mcp_set_then_inspect_and_a_bad_node_is_named() {
+    use serde_json::json;
+    let mut rig = root_motion_rig();
+    let before = rig.editor.session.scene().clone();
+    let edit = |rig: &mut Rig, root_motion: serde_json::Value| {
+        rig.editor.ai_command(
+            "scene",
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"scene","expected_revision":"0","edits":[
+                    {"operation":"replace","object_id":"left","component":{
+                        "id":"walker-animator","enabled":true,"type":"animator",
+                        "binding":{"clip":"walk","looping":true,
+                            "targets":{"Fig/Root":"center","Fig/Root/Hips":"hips"}},
+                        "root_motion":root_motion
+                    }}
+                ]
+            }),
+        )
+    };
+    let rejected = edit(&mut rig, json!({"node":"Fig/Tail","target":"right"}));
+    assert!(
+        rejected["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("\"Fig/Tail\" is not a bone")),
+        "{rejected}"
+    );
+    assert_eq!(rig.editor.session.scene(), &before);
+    let root_motion = json!({"node":"Fig/Root","target":"right"});
+    let reply = edit(&mut rig, root_motion.clone());
+    assert_eq!(reply["ok"], true, "{reply}");
+    let inspected = rig.editor.ai_command(
+        "scene",
+        "scene_components_inspect",
+        &json!({"object_id":"left","component_id":"walker-animator"}),
+    );
+    assert_eq!(inspected["result"]["component"]["root_motion"], root_motion);
+    assert_eq!(inspected["result"]["animation"]["root_motion"], root_motion);
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+}
+
+#[test]
+fn animator_root_motion_rows_commit_one_undo_step_per_edit() {
+    let mut rig = root_motion_rig();
+    let root_motion = |rig: &Rig| match &rig.editor.session.scene().objects[0].components[0].kind {
+        Component::Animator { root_motion, .. } => root_motion.clone(),
+        _ => unreachable!(),
+    };
+    let focus = |rig: &mut Rig, id: Option<egui::Id>| {
+        rig.ctx
+            .memory_mut(|memory| memory.request_focus(id.unwrap()));
+    };
+    let pick = |rig: &mut Rig, row: Text, item: &str| {
+        let id = component_field::test_field(&rig.ctx, row);
+        focus(rig, id);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+        let id = crate::scene_editor::component_root_motion::test_item(&rig.ctx, item);
+        focus(rig, id);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+    };
+    let before = rig.editor.session.scene().clone();
+    let tick = component_field::test_field(&rig.ctx, Text::AnimatorRootMotion);
+    focus(&mut rig, tick);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let ticked = rig.editor.session.scene().clone();
+    assert_eq!(
+        root_motion(&rig),
+        Some(rot_scene::RootMotion {
+            node: "Fig/Root".into(),
+            target: None
+        })
+    );
+    let steps = |rig: &Rig, count, label: Text| {
+        assert_eq!(rig.editor.session.history_position(), (count, count));
+        assert_eq!(rig.editor.session.history_label(true), Some(label.plain()));
+    };
+    steps(&rig, 1, Text::AnimatorRootMotion);
+
+    pick(&mut rig, Text::AnimatorRootNode, "Hips");
+    assert_eq!(root_motion(&rig).unwrap().node, "Fig/Root/Hips");
+    steps(&rig, 2, Text::AnimatorRootNode);
+    let bone = rig.editor.session.scene().clone();
+
+    pick(&mut rig, Text::AnimatorRootTarget, "Carrier");
+    assert_eq!(root_motion(&rig).unwrap().target.as_deref(), Some("right"));
+    steps(&rig, 3, Text::AnimatorRootTarget);
+    assert!(rig.editor.save());
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        rig.editor.session.scene()
+    );
+
+    for expected in [&bone, &ticked, &before] {
+        rig.editor.command(Action::Undo);
+        assert_eq!(rig.editor.session.scene(), expected);
+    }
 }
 
 #[test]
@@ -684,6 +821,7 @@ fn animator_threshold_keeps_order_and_escape_discards_input() {
                     transitions: Vec::new(),
                     layers: Vec::new(),
                 }),
+                root_motion: None,
             },
         });
     });
@@ -767,6 +905,7 @@ fn animator_layers_share_keyboard_history_and_scene_save() {
                         })
                         .collect(),
                 }),
+                root_motion: None,
             },
         });
     });

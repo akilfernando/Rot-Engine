@@ -4,10 +4,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use rot_scene::{
-    apply_layered_motion_poses, AnimatorCondition, AnimatorEvent, AnimatorParam,
-    AnimatorStateMachine, BlendedPoseScratch, Clip, MotionPoseSample, PoseSample, SceneError,
-    Transform, MAX_TRANSITION_DURATION_SECS,
+    apply_layered_motion_poses, hold_in_place, AnimatorCondition, AnimatorEvent, AnimatorParam,
+    AnimatorStateMachine, BlendedPoseScratch, Clip, MotionPoseSample, Planar, PoseSample, RootClip,
+    SceneError, Transform, MAX_TRANSITION_DURATION_SECS,
 };
+
+use super::root_motion::ResolvedRootMotion;
 
 /// Runtime value stored for a single [`AnimatorParam`] during Play.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,6 +101,20 @@ struct ResolvedClip {
     clip: Arc<Clip>,
     tracks: Vec<(usize, usize)>,
     duration: f64,
+    /// The root bone's tracks when the Animator uses Root Motion.
+    root: Option<RootClip>,
+}
+
+impl ResolvedClip {
+    fn root_between(&self, from: f64, to: f64, looping: bool) -> Planar {
+        self.root.as_ref().map_or(Planar::IDENTITY, |root| {
+            root.between(&self.clip, from, to, looping)
+        })
+    }
+
+    fn root_start(&self) -> Option<Planar> {
+        self.root.as_ref().map(RootClip::start)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -141,6 +157,30 @@ impl<'a> MotionWeights<'a> {
         self.second.map_or(first, |(second, weight)| {
             first * (1.0 - weight) + second.duration * weight
         })
+    }
+
+    /// The root's move between two phases, blended with the pose's weights.
+    fn root_between(&self, from: f64, to: f64, looping: bool) -> Planar {
+        let mut out = Planar::IDENTITY;
+        let second = self.second.map_or(0.0, |(_, weight)| weight);
+        out.add_weighted(self.first.root_between(from, to, looping), 1.0 - second);
+        if let Some((clip, weight)) = self.second {
+            out.add_weighted(clip.root_between(from, to, looping), weight);
+        }
+        out
+    }
+
+    /// Where the root bone is held, blended with the pose's weights.
+    fn root_start(&self, out: &mut Planar, weight: f64) {
+        let second = self.second.map_or(0.0, |(_, weight)| weight);
+        if let Some(start) = self.first.root_start() {
+            out.add_weighted(start, weight * (1.0 - second));
+        }
+        if let Some((clip, blend)) = self.second {
+            if let Some(start) = clip.root_start() {
+                out.add_weighted(start, weight * blend);
+            }
+        }
     }
 
     fn sample(&self, phase: f64, looping: bool) -> MotionPoseSample<'a> {
@@ -289,6 +329,8 @@ pub(super) struct ResolvedStateMachine {
     layers: Vec<ResolvedLayer>,
     pub(super) touched_objects: Vec<usize>,
     pub(super) object_to_local: HashMap<usize, usize>,
+    /// Object index of the Root Motion bone.
+    pub(super) root_node: Option<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -307,6 +349,7 @@ pub(super) struct ResolvedComponentAnimation {
     pub(super) component_id: String,
     pub(super) button: Option<String>,
     pub(super) mode: ResolvedAnimatorMode,
+    pub(super) root_motion: Option<ResolvedRootMotion>,
 }
 
 impl ResolvedComponentAnimation {
@@ -328,6 +371,16 @@ impl ResolvedComponentAnimation {
     }
 
     pub(super) fn remap_objects(&mut self, remap: &[Option<usize>]) {
+        if self
+            .root_motion
+            .as_mut()
+            .is_some_and(|root| !root.remap(remap))
+        {
+            self.root_motion = None;
+        }
+        if let ResolvedAnimatorMode::StateMachine(machine) = &mut self.mode {
+            machine.root_node = self.root_motion.as_ref().map(|root| root.node);
+        }
         let remap_tracks = |tracks: &mut Vec<(usize, usize)>| {
             tracks.retain_mut(|(_, index)| {
                 let Some(next) = remap[*index] else {
@@ -405,6 +458,8 @@ pub(super) struct RuntimeAnimatorState {
     pub(super) layer_time: f64,
     pub(super) blend: Option<ActiveBlend>,
     pub(super) params: Vec<RuntimeParamValue>,
+    /// Whether Root Motion is on; scripts switch it during Play.
+    pub(super) root_motion: bool,
 }
 
 impl RuntimeAnimatorState {
@@ -421,6 +476,7 @@ impl RuntimeAnimatorState {
                 layer_time: 0.0,
                 blend: None,
                 params: Vec::new(),
+                root_motion: resolved.root_motion.is_some(),
             },
             ResolvedAnimatorMode::StateMachine(sm) => Self {
                 started: resolved.button.is_none(),
@@ -430,6 +486,7 @@ impl RuntimeAnimatorState {
                 layer_time: 0.0,
                 blend: None,
                 params: sm.param_defaults.clone(),
+                root_motion: resolved.root_motion.is_some(),
             },
         }
     }
@@ -494,6 +551,24 @@ pub(super) enum AnimatorWrite {
         animator_index: usize,
         speed: f64,
     },
+    SetRootMotion {
+        animator_index: usize,
+        enabled: bool,
+    },
+}
+
+impl AnimatorWrite {
+    pub(super) fn animator_index(&self) -> usize {
+        match self {
+            Self::SetBool { animator_index, .. }
+            | Self::SetFloat { animator_index, .. }
+            | Self::SetInt { animator_index, .. }
+            | Self::SetTrigger { animator_index, .. }
+            | Self::Play { animator_index, .. }
+            | Self::SetSpeed { animator_index, .. }
+            | Self::SetRootMotion { animator_index, .. } => *animator_index,
+        }
+    }
 }
 
 pub(super) fn resolve_state_machine(
@@ -503,6 +578,7 @@ pub(super) fn resolve_state_machine(
     clips: &BTreeMap<String, Arc<Clip>>,
     object_indices: &HashMap<String, usize>,
     parents: &[Option<usize>],
+    root: Option<(&str, &Transform)>,
 ) -> Result<ResolvedStateMachine, String> {
     sm.validate(owner_id).map_err(|error| error.to_string())?;
     let mut param_names = Vec::with_capacity(sm.parameters.len());
@@ -534,6 +610,7 @@ pub(super) fn resolve_state_machine(
                 clip: Arc::clone(clip),
                 tracks,
                 duration: f64::from(clip.duration()),
+                root: root.map(|(node, authored)| RootClip::resolve(clip, node, authored)),
             })
         };
         let motion = if let Some(blend) = &state.blend {
@@ -662,6 +739,13 @@ pub(super) fn resolve_state_machine(
         layers,
         touched_objects,
         object_to_local,
+        root_node: root.and_then(|(node, _)| {
+            binding
+                .targets
+                .get(node)
+                .and_then(|id| object_indices.get(id))
+                .copied()
+        }),
     })
 }
 
@@ -816,16 +900,18 @@ fn gather_crossings<'a>(
 }
 
 /// Advance the active state clock and any active cross-fade by `dt` seconds.
+/// Returns the root bone's move over the step when Root Motion is on.
 pub(super) fn step_state_machine<'a>(
     sm: &'a ResolvedStateMachine,
     owner: &'a str,
     state: &mut RuntimeAnimatorState,
     dt: f64,
     events: &mut Vec<AnimationEvent<'a>>,
-) -> Result<(), SceneError> {
+) -> Result<Planar, SceneError> {
     if !state.started {
-        return Ok(());
+        return Ok(Planar::IDENTITY);
     }
+    let rooted = sm.root_node.is_some() && state.root_motion;
     let target = &sm.states[state.current_state];
     let target_weights = target.motion.weights(&state.params);
     let delta = dt * state.playback_speed;
@@ -841,20 +927,37 @@ pub(super) fn step_state_machine<'a>(
             events,
         )?;
     }
+    let mut root = if rooted {
+        target_weights.root_between(state.state_time, next_phase, target.looping)
+    } else {
+        Planar::IDENTITY
+    };
     state.state_time = next_phase;
     if !sm.layers.is_empty() {
         state.layer_time += delta;
     }
     if let Some(blend) = &mut state.blend {
         let source = &sm.states[blend.from_state];
-        blend.from_phase += delta * source.speed / source.motion.weights(&state.params).duration();
+        let source_weights = source.motion.weights(&state.params);
+        let from_phase = blend.from_phase;
+        blend.from_phase += delta * source.speed / source_weights.duration();
         blend.elapsed += dt;
+        if rooted {
+            // Blend the incoming and outgoing moves as the pose is blended.
+            let alpha = blend.alpha();
+            let outgoing =
+                source_weights.root_between(from_phase, blend.from_phase, source.looping);
+            let incoming = root;
+            root = Planar::IDENTITY;
+            root.add_weighted(incoming, alpha);
+            root.add_weighted(outgoing, 1.0 - alpha);
+        }
         if blend.elapsed >= blend.duration {
             state.blend = None;
         }
     }
     evaluate_transitions(sm, state);
-    Ok(())
+    Ok(root)
 }
 
 /// Sample (and optionally cross-fade blend) the state machine's current pose.
@@ -886,7 +989,38 @@ pub(super) fn sample_state_machine(
         sm.layers.iter().filter_map(|layer| layer.sample(state)),
         scratch,
         out,
-    )
+    )?;
+    if let Some(node) = sm.root_node.filter(|_| state.root_motion) {
+        // The bone stays where the blended clips start; its travel and turn
+        // move the Root Motion target instead.
+        let mut rest = Planar::IDENTITY;
+        let weigh = |index: usize, weight: f64, rest: &mut Planar| {
+            sm.states[index]
+                .motion
+                .weights(&state.params)
+                .root_start(rest, weight);
+        };
+        weigh(state.current_state, alpha, &mut rest);
+        if let Some(blend) = state.blend {
+            weigh(blend.from_state, 1.0 - alpha, &mut rest);
+        }
+        hold_in_place(&mut out[node], rest);
+        out[node].validate()?;
+    }
+    Ok(())
+}
+
+/// Hold a single clip's root bone at the clip's first frame while Root Motion is on.
+pub(super) fn hold_single_clip_root(
+    resolved: &ResolvedComponentAnimation,
+    state: &RuntimeAnimatorState,
+    out: &mut [Transform],
+) {
+    if let Some(root) = resolved.root_motion.as_ref().filter(|_| state.root_motion) {
+        if let Some(clip) = &root.single {
+            hold_in_place(&mut out[root.node], clip.start());
+        }
+    }
 }
 
 pub(super) fn apply_play_state(
@@ -953,6 +1087,10 @@ pub(super) fn apply_animator_write(
         }
         AnimatorWrite::SetSpeed { speed, .. } => {
             state.playback_speed = *speed;
+            (false, true)
+        }
+        AnimatorWrite::SetRootMotion { enabled, .. } => {
+            state.root_motion = *enabled && resolved.root_motion.is_some();
             (false, true)
         }
     }

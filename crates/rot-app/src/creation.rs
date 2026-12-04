@@ -469,6 +469,7 @@ impl DrawDependencies {
                     sprite.texture.as_ref().map(|id| (id, "Sprite Renderer"))
                 }
                 Component::Tilemap(tilemap) => tilemap.texture.as_ref().map(|id| (id, "Tilemap")),
+                Component::Decal(decal) => decal.texture.as_ref().map(|id| (id, "Decal")),
                 _ => None,
             })
             .chain(scene.sky_image.iter().map(|image| (&image.texture, "Sky")))
@@ -1577,6 +1578,7 @@ mod tests {
                             "events": [{ "name": "Footstep", "time": 0.5, "clip": child_clip }]
                         }]
                     })).unwrap()),
+                    root_motion: None,
                 },
             });
                 scene

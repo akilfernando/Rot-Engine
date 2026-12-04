@@ -301,7 +301,9 @@ struct Output {
     @location(7) tangent: vec4<f32>,
     @location(8) @interpolate(flat) pbr_params: vec4<f32>,
     @location(9) @interpolate(flat) pbr_maps: vec4<f32>,
-    @location(10) @interpolate(flat) reflection_instance: u32,
+    // The instance drawn: its reflection rows, and its model matrix for
+    // object_position.
+    @location(10) @interpolate(flat) instance: u32,
 };
 @vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32) -> Output {
     return emit_vertex(v, instance_index, true);
@@ -356,7 +358,7 @@ fn emit_vertex(v: Vertex, instance_index: u32, painted: bool) -> Output {
     o.tangent = vec4<f32>(safe_unit(world_tangent), v.tangent.w);
     o.pbr_params = inst.pbr_params;
     o.pbr_maps = inst.pbr_maps;
-    o.reflection_instance = select(0u, instance_index, LOCAL_REFLECTIONS);
+    o.instance = instance_index;
     return o;
 }
 // Direct-lit metallic-roughness PBR: GGX NDF, height-correlated Smith visibility,
@@ -454,6 +456,8 @@ fn hdr_storage(radiance: vec3<f32>) -> vec4<f32> {
 // the Base Color texture at another UV after a discard.
 var<private> material_uv_dx: vec2<f32>;
 var<private> material_uv_dy: vec2<f32>;
+// The instance being shaded, for object_position.
+var<private> material_instance: u32;
 // The Normal map's state: 0 none, 1 RGB, 2 two-channel (BC5).
 var<private> material_normal_map: f32;
 // What a material function's base_texture(uv) and the other map reads see.
@@ -480,6 +484,48 @@ fn rot_texture_a(uv: vec2<f32>) -> vec4<f32> {
 }
 fn rot_texture_b(uv: vec2<f32>) -> vec4<f32> {
     return textureSampleGrad(terrain_layer2, base_color_sampler, uv, material_uv_dx, material_uv_dy);
+}
+// texture_a with the caller's own UV gradients, for a UV the surface's
+// mesh does not carry, such as a decal's projection.
+fn rot_texture_a_grad(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(terrain_layer1, base_color_sampler, uv, dx, dy);
+}
+// `world` in the drawn mesh's own space: the inverse of its model matrix,
+// whose linear part is the transpose of the normal matrix.
+fn rot_object_position(world: vec3<f32>) -> vec3<f32> {
+    let inst = instances[material_instance];
+    let offset = world - inst.model3.xyz;
+    return vec3<f32>(dot(inst.normal0.xyz, offset), dot(inst.normal1.xyz, offset), dot(inst.normal2.xyz, offset));
+}
+// The view-space point at `ndc` for a depth-buffer value.
+fn rot_view_point(ndc: vec2<f32>, depth: f32) -> vec3<f32> {
+    let point = cluster_params.inv_projection * vec4<f32>(ndc, depth, 1.0);
+    return point.xyz / point.w;
+}
+// The world position of the opaque surface seen through the pixel `offset`
+// pixels (rounded) from where `world` falls on screen. Where nothing opaque
+// is there, the pixel is off screen or the depth is not bound, a point
+// 1,000 metres along that pixel's ray.
+fn rot_scene_position(world: vec3<f32>, offset: vec2<f32>) -> vec3<f32> {
+    let clip = camera.view_projection * vec4<f32>(world, 1.0);
+    let ndc = clip.xy / max(clip.w, 1e-6);
+    let size = vec2<i32>(textureDimensions(scene_depth_texture));
+    let pixel = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * vec2<f32>(size);
+    let texel = vec2<i32>(floor(pixel)) + vec2<i32>(round(offset));
+    let inside = all(texel >= vec2<i32>(0)) && all(texel < size);
+    let clamped = clamp(texel, vec2<i32>(0), size - vec2<i32>(1));
+    let depth = textureLoad(scene_depth_texture, clamped, 0);
+    let centre = (vec2<f32>(texel) + vec2<f32>(0.5)) / vec2<f32>(size);
+    let at = vec2<f32>(centre.x * 2.0 - 1.0, 1.0 - centre.y * 2.0);
+    var view_point = rot_view_point(at, depth);
+    if !inside || depth >= 1.0 || clip.w <= 0.0 {
+        let near = rot_view_point(at, 0.0);
+        view_point = near + safe_unit(rot_view_point(at, 0.5) - near) * 1000.0;
+    }
+    // The view matrix is rigid: its inverse rotation is its transpose.
+    let view = cluster_params.view;
+    let local = view_point - view[3].xyz;
+    return vec3<f32>(dot(view[0].xyz, local), dot(view[1].xyz, local), dot(view[2].xyz, local));
 }
 // Metres from `world` to the opaque surface behind it along the view ray,
 // at least 0; 1,000 when nothing is behind or the depth is not bound.
@@ -561,7 +607,12 @@ fn sample_local_reflection(row: f32, direction: vec3<f32>, lod: f32, weight: f32
     let hdr = textureSampleLevel(local_specular, ibl_sampler, uv, i32(probe.x) * 6 + i32(face), lod).rgb;
     return min(hdr * (probe.w * weight), vec3<f32>(65504.0));
 }
-fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
+fn shade(input: Output, normal: vec3<f32>) -> vec4<f32> {
+    // A material position function moves the point lit, so the rest of
+    // the shading reads the copy.
+    var v = input;
+    material_instance = v.instance;
+    // Material position hook
     let sampled_rgba = textureSample(base_color_texture, base_color_sampler, v.uv);
     let sampled = sampled_rgba.rgb;
     let alpha = clamp(sampled_rgba.a * v.base_color.a, 0.0, 1.0);
@@ -635,7 +686,7 @@ fn shade(v: Output, normal: vec3<f32>) -> vec4<f32> {
     let global_ibl = ibl.params.x > 0.5;
     var local = vec4<f32>(0.0);
     if LOCAL_REFLECTIONS && ibl.ground.w > 0.5 && response.x > 0.5 {
-        local = reflection_rows[v.reflection_instance];
+        local = reflection_rows[v.instance];
     }
     if (global_ibl || local.z > 0.0) && response.x > 0.5 {
         let roughness = clamp(response.y, 0.08, 1.0);

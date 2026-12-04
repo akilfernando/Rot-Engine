@@ -1,0 +1,365 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "decals",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -0.4,
+            3.4,
+            5.2
+          ],
+          "rotation": [
+            -0.55,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.9,
+            -0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.97,
+              0.9
+            ],
+            "intensity": 1.0,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            14.0,
+            0.2,
+            12.0
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.55,
+              0.52,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ramp",
+        "name": "Ramp",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.5,
+            0.45,
+            -0.3
+          ],
+          "rotation": [
+            0.3,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.2,
+            0.2,
+            4.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ramp-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.45,
+              0.47,
+              0.5,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "crate",
+        "name": "Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.5,
+            0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.35,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.38,
+              0.22,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "arrow-low",
+        "name": "Arrow Low",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.5,
+            0.3,
+            0.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "arrow-low-decal",
+            "enabled": true,
+            "type": "decal",
+            "texture": "asset-5e3a1d0c7b9f42a6d8e17c04",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.6,
+              1.0,
+              1.6
+            ],
+            "fade": 0.25
+          }
+        ]
+      },
+      {
+        "id": "arrow-high",
+        "name": "Arrow High",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.5,
+            0.8,
+            -1.1
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "arrow-high-decal",
+            "enabled": true,
+            "type": "decal",
+            "texture": "asset-5e3a1d0c7b9f42a6d8e17c04",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              1.6,
+              1.0,
+              1.6
+            ],
+            "fade": 0.25,
+            "sorting_order": 1
+          }
+        ]
+      },
+      {
+        "id": "scorch",
+        "name": "Scorch",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.1,
+            0.5,
+            0.4
+          ],
+          "rotation": [
+            0.0,
+            0.6,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "scorch-decal",
+            "enabled": true,
+            "type": "decal",
+            "texture": "asset-a7c2f05b3e914d8b60f2e3a9",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "size": [
+              2.8,
+              2.0,
+              2.8
+            ],
+            "fade": 0.25
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.12
+    },
+    "gameplay_camera": "camera-camera",
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0.0
+    },
+    "sky": {
+      "zenith": [
+        0.1,
+        0.28,
+        0.72
+      ],
+      "horizon": [
+        0.58,
+        0.74,
+        0.9
+      ],
+      "ground": [
+        0.14,
+        0.12,
+        0.1
+      ],
+      "intensity": 1.0
+    }
+  }
+}

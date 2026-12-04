@@ -785,6 +785,7 @@ pub(crate) fn build_sm_scene(
                     },
                 ],
             }),
+            root_motion: None,
         },
     }];
 

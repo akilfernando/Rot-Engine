@@ -228,7 +228,8 @@ impl ObjectSession {
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
                     | Component::Tilemap(_)
-                    | Component::Water(_) => continue,
+                    | Component::Water(_)
+                    | Component::Decal(_) => continue,
                 };
                 return Err(format!(
                     "cannot spawn template containing {kind} {} on {}",
@@ -556,6 +557,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::SpriteRenderer(_)
                 | Component::ReflectionProbe(_)
                     | Component::Water(_)
+                | Component::Decal(_)
                 | Component::CharacterController { .. } => {}
             }
             true

@@ -27,7 +27,7 @@ pub use component_prepared::PreparedComponentScene;
 
 use super::ai_controller::{AiRuntime, AiStage};
 use super::animator::{
-    self, AnimatorRuntimeSnapshot, AnimatorWrite, LiveAnimatorParamPatch, ResolvedAnimatorMode,
+    self, AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, ResolvedAnimatorMode,
     ResolvedComponentAnimation, RuntimeAnimatorState, RuntimeParamValue,
 };
 use super::component_topology::{ObjectSession, Population, TopologyEdits};
@@ -39,6 +39,7 @@ use super::navigation::{NavAgentSlot, NavRuntime, NavTick};
 use super::net_sync::{NetSyncRuntime, NetSyncTick};
 use super::particles::{self, ParticleRuntime};
 use super::physics::{CollisionLayers, LayerOverrides, PhysicsState};
+use super::root_motion::{self, RootMotionWrites};
 use super::runtime_camera::{CameraPresentation, CameraReload};
 use super::runtime_chase_camera::LookInput;
 use super::spatial::{
@@ -1166,18 +1167,21 @@ impl LiveComponentPatch {
                             start_playback: s_prev,
                             playback_speed: sp_prev,
                             state_machine: sm_prev,
+                            root_motion: rm_prev,
                         },
                         Component::Animator {
                             binding: a_next,
                             start_playback: s_next,
                             playback_speed: sp_next,
                             state_machine: sm_next,
+                            root_motion: rm_next,
                         },
                     ) => {
                         if c_prev.enabled != c_next.enabled
                             || a_prev.clip != a_next.clip
                             || s_prev != s_next
                             || sm_prev != sm_next
+                            || rm_prev != rm_next
                         {
                             return None;
                         }
@@ -1683,7 +1687,8 @@ impl Engine {
                     | Component::ParticleSystem(_)
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
-                    | Component::Water(_) => {}
+                    | Component::Water(_)
+                    | Component::Decal(_) => {}
                 }
                 *existing = updated.clone();
             }
@@ -3246,14 +3251,7 @@ impl Engine {
             {
                 let mut dirty = vec![(false, false); animations.len()];
                 for write in &writes.animator_writes {
-                    let idx = match write {
-                        AnimatorWrite::SetBool { animator_index, .. }
-                        | AnimatorWrite::SetFloat { animator_index, .. }
-                        | AnimatorWrite::SetInt { animator_index, .. }
-                        | AnimatorWrite::SetTrigger { animator_index, .. }
-                        | AnimatorWrite::Play { animator_index, .. }
-                        | AnimatorWrite::SetSpeed { animator_index, .. } => *animator_index,
-                    };
+                    let idx = write.animator_index();
                     let (p, played) = animator::apply_animator_write(
                         &animations[idx],
                         &mut animator_states[idx],
@@ -3854,6 +3852,7 @@ impl Engine {
         };
         let mut pressed = Vec::new();
         let mut animation_events = Vec::new();
+        let mut root_moves = Vec::new();
         if let Some(anim_states) = staged_animator_states.as_mut().filter(|_| simulate) {
             let mut scratch = world.pose_scratch.borrow_mut();
             for (index, animation) in world.animations.iter().enumerate() {
@@ -3864,6 +3863,7 @@ impl Engine {
                         looping,
                     } => {
                         let st = &mut anim_states[index];
+                        let before = st.state_time;
                         if let Some(action) = &animation.button {
                             if matches!(validated.get(action), Some(ActionValue::Button(state)) if state.pressed)
                             {
@@ -3893,6 +3893,19 @@ impl Engine {
                                 &error.to_string(),
                             )
                         })?;
+                        animator::hold_single_clip_root(animation, st, transforms);
+                        if let Some(root) = animation
+                            .root_motion
+                            .as_ref()
+                            .and_then(|root| root.single.as_ref())
+                            .filter(|_| st.root_motion)
+                        {
+                            // A press restarts the clip, which moves nothing.
+                            let cycles = st.playback_speed / f64::from(clip.duration());
+                            let from = before.min(st.state_time) * cycles;
+                            let delta = root.between(clip, from, st.state_time * cycles, *looping);
+                            root_moves.push((index, delta));
+                        }
                     }
                     ResolvedAnimatorMode::StateMachine(sm) => {
                         let st = &mut anim_states[index];
@@ -3906,11 +3919,14 @@ impl Engine {
                             st.layer_time = 0.0;
                             st.blend = None;
                         } else if st.started {
-                            animator::step_state_machine(
+                            let delta = animator::step_state_machine(
                                 sm, &animation.object_id, st, dt, &mut animation_events,
                             ).map_err(|error| {
                                 diag(DiagnosticCode::InvalidOutput, Phase::Update, &error.to_string())
                             })?;
+                            if animation.root_motion.is_some() && st.root_motion {
+                                root_moves.push((index, delta));
+                            }
                         } else {
                             continue;
                         }
@@ -3932,6 +3948,32 @@ impl Engine {
                         })?;
                     }
                 }
+            }
+        }
+        // Root motion moves its targets after every Animator has posed.
+        let mut root_writes = RootMotionWrites::default();
+        if !root_moves.is_empty() {
+            let physics = world.physics.as_ref().map(|physics| physics.borrow());
+            let frames = root_motion::Frames {
+                parents: &world.hierarchy.parents,
+                committed: &world.local_transforms,
+                world_matrices: &world.world_matrices,
+                world_rotations: &world.world_rotations,
+                physics: physics.as_deref(),
+                dt,
+            };
+            for (index, delta) in root_moves {
+                let root = world.animations[index]
+                    .root_motion
+                    .as_ref()
+                    .expect("root moves come from Root Motion animators");
+                root_motion::apply(
+                    root,
+                    delta,
+                    &frames,
+                    &mut staged_transforms,
+                    &mut root_writes,
+                )?;
             }
         }
 
@@ -3999,7 +4041,9 @@ impl Engine {
         });
         if let Some(callback) = &callback {
             callback.stage_writes(|writes| {
-                timeline_writes.stage(writes, &world.scene, &world.hierarchy.parents)
+                let timeline =
+                    timeline_writes.stage(writes, &world.scene, &world.hierarchy.parents);
+                root_writes.stage(writes) | timeline
             });
         }
         if let (Some(modules), Some(callback)) = (modules.as_deref_mut(), callback.as_ref()) {
@@ -4499,7 +4543,13 @@ impl Engine {
             )
         } else {
             (
-                timeline_writes.staged(&world.scene, &world.hierarchy.parents),
+                {
+                    let mut staged = timeline_writes.staged(&world.scene, &world.hierarchy.parents);
+                    if !root_writes.is_empty() {
+                        root_writes.stage(staged.get_or_insert_with(Default::default));
+                    }
+                    staged
+                },
                 TopologyEdits::default(),
                 Vec::new(),
                 false,
@@ -4616,14 +4666,7 @@ impl Engine {
             if let Some(anim_states) = staged_animator_states.as_mut() {
                 let mut dirty = vec![(false, false); world.animations.len()];
                 for write in &writes.animator_writes {
-                    let idx = match write {
-                        AnimatorWrite::SetBool { animator_index, .. }
-                        | AnimatorWrite::SetFloat { animator_index, .. }
-                        | AnimatorWrite::SetInt { animator_index, .. }
-                        | AnimatorWrite::SetTrigger { animator_index, .. }
-                        | AnimatorWrite::Play { animator_index, .. }
-                        | AnimatorWrite::SetSpeed { animator_index, .. } => *animator_index,
-                    };
+                    let idx = write.animator_index();
                     let (p, played) = animator::apply_animator_write(
                         &world.animations[idx],
                         &mut anim_states[idx],
@@ -4659,6 +4702,11 @@ impl Engine {
                                         &error.to_string(),
                                     )
                                 })?;
+                                animator::hold_single_clip_root(
+                                    &world.animations[idx],
+                                    &anim_states[idx],
+                                    transforms,
+                                );
                             }
                         }
                         ResolvedAnimatorMode::StateMachine(sm) => {
@@ -7046,6 +7094,7 @@ mod tests {
                     },
                     playback_speed: 1.0,
                     state_machine: None,
+                    root_motion: None,
                 },
             }],
         );
@@ -7338,6 +7387,7 @@ mod tests {
                         start_playback: AnimatorStart::OnPlay {},
                         playback_speed: 1.0,
                         state_machine: None,
+                        root_motion: None,
                     },
                 },
                 ComponentInstance {
@@ -7584,6 +7634,7 @@ mod tests {
                     start_playback: AnimatorStart::OnPlay {},
                     playback_speed: 1.0,
                     state_machine: None,
+                    root_motion: None,
                 },
             }],
         });

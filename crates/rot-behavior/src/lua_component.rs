@@ -4952,14 +4952,7 @@ impl AnimatorHandle {
 }
 
 fn animator_write_index(write: &AnimatorWrite) -> usize {
-    match write {
-        AnimatorWrite::SetBool { animator_index, .. }
-        | AnimatorWrite::SetFloat { animator_index, .. }
-        | AnimatorWrite::SetInt { animator_index, .. }
-        | AnimatorWrite::SetTrigger { animator_index, .. }
-        | AnimatorWrite::Play { animator_index, .. }
-        | AnimatorWrite::SetSpeed { animator_index, .. } => *animator_index,
-    }
+    write.animator_index()
 }
 
 impl UserData for AnimatorHandle {
@@ -5043,6 +5036,40 @@ impl UserData for AnimatorHandle {
                 .push(AnimatorWrite::SetSpeed {
                     animator_index: anim_idx,
                     speed: f64::from(speed),
+                });
+            Ok(())
+        });
+        fields.add_field_method_get("root_motion", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let Some(anim_idx) = handle.slot_index_in(&snapshot).and_then(|_| {
+                snapshot
+                    .animations
+                    .iter()
+                    .position(|a| a.component_id == handle.id)
+            }) else {
+                return Ok(None);
+            };
+            Ok(Some(
+                handle.effective_state(&snapshot, anim_idx).root_motion,
+            ))
+        });
+        fields.add_field_method_set("root_motion", |lua, handle, enabled: bool| {
+            let snapshot = current_callback(lua)?;
+            let anim_idx = handle.active_index_in(&snapshot)?;
+            if enabled && snapshot.animations[anim_idx].root_motion.is_none() {
+                return Err(mlua::Error::runtime(format!(
+                    "Animator {:?} has no Root Motion node; choose one in its Inspector first",
+                    handle.id
+                )));
+            }
+            snapshot.writes_dirty.set(true);
+            snapshot
+                .writes
+                .borrow_mut()
+                .animator_writes
+                .push(AnimatorWrite::SetRootMotion {
+                    animator_index: anim_idx,
+                    enabled,
                 });
             Ok(())
         });

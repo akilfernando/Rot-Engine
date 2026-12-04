@@ -62,6 +62,7 @@ pub mod component_audio;
 pub mod component_catalog;
 pub mod component_scene;
 pub mod cooked_scene;
+pub mod decal;
 pub mod foliage;
 pub mod physics_settings;
 pub use component_scene::{JointKind, RigidBodyType, MAX_SKIN_JOINTS};
@@ -111,9 +112,11 @@ pub use collider::{
 };
 pub use lighting::*;
 mod reflection_probe;
+mod root_motion;
 pub use lighting_authoring::LightingEdit;
 pub use primitives::{builtin_cube, builtin_mesh};
 pub use reflection_probe::{ReflectionProbe, ResolvedReflectionProbe};
+pub use root_motion::{hold_in_place, turn, yaw_of, Planar, RootClip, RootMotion};
 pub use surface::{
     AntiAliasing, BackgroundColor, BloomSettings, ColorGradingSettings, DisplayProfile, Fog,
     FogMode, MaterialResponse, PostProcess, Sky, SkyImage, SsaoSettings, Tonemapper,

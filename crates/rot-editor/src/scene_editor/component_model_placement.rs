@@ -118,6 +118,7 @@ impl ComponentWorkspace {
                                 .map(|(path, id)| ((*path).to_owned(), id.clone()))
                                 .collect(),
                         },
+                        root_motion: None,
                     },
                 })
             })

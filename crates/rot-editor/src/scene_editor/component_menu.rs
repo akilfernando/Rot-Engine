@@ -123,6 +123,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::SpriteRenderer(_) => AddComponent::SpriteRenderer,
         Component::Tilemap(_) => AddComponent::Tilemap,
         Component::Water(_) => AddComponent::Water,
+        Component::Decal(_) => AddComponent::Decal,
         Component::UiCanvas(_) => AddComponent::UiCanvas,
         Component::UiRect(_) => AddComponent::UiRect,
         Component::UiText(_) => AddComponent::UiText,
@@ -155,12 +156,14 @@ fn reset(item: &mut ComponentInstance) {
             start_playback,
             playback_speed,
             state_machine,
+            root_motion,
         } => {
             // Imported targets and the clip are required for a usable Animator.
             binding.looping = false;
             *start_playback = AnimatorStart::default();
             *playback_speed = 1.0;
             *state_machine = None;
+            *root_motion = None;
             return;
         }
         Component::Script {

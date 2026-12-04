@@ -645,6 +645,7 @@ impl ComponentScene {
             crate::ai_controller::validate_owner(&object.id, &object.components)?;
             crate::net_sync::validate_net_sync(&object.id, &object.components)?;
             crate::water::validate_water(&object.id, &object.components)?;
+            crate::decal::validate_decal(&object.id, &object.components)?;
 
             let mut rigid_body_count = 0usize;
             let mut cc_count = 0usize;
@@ -677,6 +678,7 @@ impl ComponentScene {
                     | Component::AiController(_)
                     | Component::NetSync(_)
                     | Component::Water(_)
+                    | Component::Decal(_)
                     | Component::UiImage(_) => {}
                     Component::ReflectionProbe(probe) => probe.validate()?,
                     Component::Timeline(timeline) => timeline.validate(
@@ -810,6 +812,7 @@ impl ComponentScene {
                         start_playback,
                         playback_speed,
                         state_machine,
+                        root_motion,
                     } => {
                         if !valid_animator_playback_speed(*playback_speed) {
                             return Err(SceneError::Invalid(format!(
@@ -824,6 +827,21 @@ impl ComponentScene {
                         if let Some(sm) = state_machine {
                             sm.validate(&object.id)?;
                             sm.validate_mask_roots(&object.id, binding)?;
+                        }
+                        if let Some(root) = root_motion {
+                            root.validate(&component.id, binding)?;
+                            if let Some(target) = &root.target {
+                                let mut at = Some(owner);
+                                while at.is_some_and(|index| self.objects[index].id != *target) {
+                                    at = at.and_then(|index| hierarchy.parents[index]);
+                                }
+                                if at.is_none() {
+                                    return Err(SceneError::Invalid(format!(
+                                        "Animator {} Root Motion target {target:?} must be its own object or one of that object's parents",
+                                        component.id
+                                    )));
+                                }
+                            }
                         }
                         for id in binding.targets.values() {
                             let mut ancestor = object_indices
@@ -1225,6 +1243,7 @@ impl ComponentScene {
                     start_playback: Default::default(),
                     binding: binding.clone(),
                     state_machine: None,
+                    root_motion: None,
                 },
             });
         }
@@ -2204,6 +2223,7 @@ pub enum Component {
     SpriteRenderer(crate::sprite::SpriteRenderer),
     Tilemap(crate::tilemap::Tilemap),
     Water(crate::water::Water),
+    Decal(crate::decal::Decal),
     ReflectionProbe(crate::ReflectionProbe),
     UiCanvas(crate::game_ui::UiCanvas),
     UiRect(crate::game_ui::UiRect),
@@ -2239,6 +2259,9 @@ pub enum Component {
         playback_speed: f32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         state_machine: Option<AnimatorStateMachine>,
+        /// Take the root bone's ground travel from the clip and move an object with it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        root_motion: Option<crate::RootMotion>,
     },
     Script {
         binding: BehaviorBinding,
@@ -4157,6 +4180,7 @@ mod tests {
                 start_playback: AnimatorStart::OnPlay {},
                 playback_speed: 1.0,
                 state_machine: None,
+                root_motion: None,
             }
         );
         let camera = &migrated.objects.last().unwrap().components[0];

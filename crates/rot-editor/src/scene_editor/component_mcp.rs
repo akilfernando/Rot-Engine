@@ -1496,6 +1496,7 @@ impl ComponentWorkspace {
                 start_playback,
                 playback_speed,
                 state_machine,
+                root_motion,
             } = &mut object.components[index].kind
             else {
                 unreachable!()
@@ -1533,6 +1534,7 @@ impl ComponentWorkspace {
                 actions,
                 owner,
             );
+            animation["root_motion"] = json!(root_motion);
         }
         let next = self
             .session
@@ -2121,6 +2123,7 @@ impl ComponentWorkspace {
                 start_playback,
                 playback_speed,
                 state_machine,
+                root_motion,
             } = &component.kind
             {
                 response["animation"] = component_animation::observe(
@@ -2132,6 +2135,7 @@ impl ComponentWorkspace {
                     &self.session.scene().actions,
                     id,
                 );
+                response["animation"]["root_motion"] = json!(root_motion);
                 response["animation_preview"] =
                     json!(self
                         .current_animation_preview()
@@ -2612,6 +2616,7 @@ fn component_texture(component: &ComponentInstance) -> Option<&str> {
         Component::ParticleSystem(system) => system.texture.as_deref(),
         Component::SpriteRenderer(sprite) => sprite.texture.as_deref(),
         Component::Tilemap(tilemap) => tilemap.texture.as_deref(),
+        Component::Decal(decal) => decal.texture.as_deref(),
         _ => None,
     }
 }
@@ -2635,6 +2640,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::SpriteRenderer(_) => "sprite_renderer",
         Component::Tilemap(_) => "tilemap",
         Component::Water(_) => "water",
+        Component::Decal(_) => "decal",
         Component::UiCanvas(_) => "ui_canvas",
         Component::UiRect(_) => "ui_rect",
         Component::UiText(_) => "ui_text",
@@ -6465,6 +6471,7 @@ mod tests {
                     start_playback: rot_scene::component_scene::AnimatorStart::OnPlay {},
                     playback_speed: 1.0,
                     state_machine: None,
+                    root_motion: None,
                 },
             }],
         });

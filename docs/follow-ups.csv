@@ -145,3 +145,11 @@ Prefabs,flaw,A build with a missing inner prefab goes ahead with the saved objec
 Prefabs,flaw,The nested-prefabs sample is rough: the awning floats above the counter and the second lantern sits at the stall origin,P5B-104,small,open
 Prefabs,not verified,Nested prefabs with a real AI client and in a built player run (covered by tests only),P5B-104,small,open
 Prefabs,left out,A Hierarchy icon for prefab instances,,small,open
+Materials,left out,"Decals: normal-map and roughness decals, decals on blended surfaces, receiving layers, Legacy SDR",P5B-105,package,open
+Materials,flaw,"Clicking inside a decal's box in the Scene view selects the decal, not the surface under it",P5B-105,small,open
+Materials,not verified,Decal cost: every scene pipeline's fragment stage now reads the instance buffer and each decal pixel does 8 depth reads; the render benchmark was not run,P5B-105,small,open
+Materials,not verified,The decal probe catches large wrong-mip jumps only; no packaged game or real AI client was run,P5B-105,small,open
+Animation,left out,"Root motion: vertical travel, a script callback for the change, layers, networked root motion",P5B-106,package,open
+Animation,not verified,"Root motion on a skinned mesh, in a blend-tree state in a sample, and onto a Kinematic body",P5B-106,small,open
+Animation,not verified,"Root motion costs about 1.9 µs per Animator per tick (0.105 to 0.291 ms for 100), measured on a busy machine",P5B-106,small,open
+Editor shell,not verified,Ctrl+Z sent by the UI driver did not undo an Inspector edit while Edit → Undo did; may be the driver or focus,P5B-106,small,open

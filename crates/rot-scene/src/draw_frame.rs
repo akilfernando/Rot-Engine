@@ -920,6 +920,7 @@ impl ComponentDrawPlan {
         let mut authored_lighting = scene.ambient.is_some();
         let mut ordered_sprites = Vec::new();
         let mut tilemaps = Vec::new();
+        let mut material_orders = Vec::new();
         let mut generated = BTreeMap::new();
         let mut foliage_groups = Vec::new();
         for (index, object) in scene.objects.iter().enumerate() {
@@ -1085,6 +1086,25 @@ impl ComponentDrawPlan {
                         draw_component_ids.push(component.id.clone());
                         draw_skins.push(None);
                     }
+                    // A decal is the built-in Cube at its box with its own
+                    // blended material, which finds the surface behind it.
+                    Component::Decal(decal) => {
+                        let mut draw =
+                            Object::procedural(object.id.clone(), Some(object.name.clone()), None);
+                        draw.transform = object.transform.clone();
+                        draw.color = [1.0; 4];
+                        let material = crate::decal::Decal::material_id(&component.id);
+                        base.materials.insert(material.clone(), decal.material());
+                        draw.material = Some(material.clone());
+                        base.objects.push(draw);
+                        draw_owners.push(index);
+                        draw_locals.push(Some(decal.box_matrix()));
+                        draw_component_ids.push(component.id.clone());
+                        draw_skins.push(None);
+                        if decal.sorting_order != 0 {
+                            material_orders.push((material, decal.sorting_order));
+                        }
+                    }
                     Component::Light {
                         color,
                         intensity,
@@ -1227,9 +1247,12 @@ impl ComponentDrawPlan {
             light_budget_exceeded,
             ui: crate::game_ui::UiDrawPlan::new(scene, hierarchy),
             audio: crate::component_audio::AudioPlan::new(scene, hierarchy),
-            sprites: crate::sprite::SpriteFrame::with_tilemap_orders(
-                crate::sprite::SpriteFrame::sorting_orders(ordered_sprites),
-                &tilemaps,
+            sprites: crate::sprite::SpriteFrame::with_material_orders(
+                crate::sprite::SpriteFrame::with_tilemap_orders(
+                    crate::sprite::SpriteFrame::sorting_orders(ordered_sprites),
+                    &tilemaps,
+                ),
+                material_orders,
             ),
             meshes: crate::tilemap::GeneratedMeshes::new(generated),
         })

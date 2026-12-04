@@ -25,6 +25,8 @@ use rot_support::save_data::SaveStore;
 #[cfg(test)]
 mod additive_sample_tests;
 mod commands;
+#[cfg(test)]
+mod decal_sample_tests;
 mod hud_controls;
 #[cfg(test)]
 mod net_session_tests;
@@ -3626,6 +3628,7 @@ return {
                                 }],
                             }],
                         }),
+                        root_motion: None,
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {

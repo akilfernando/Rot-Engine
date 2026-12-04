@@ -147,10 +147,12 @@ pub(super) struct AnimationPreview {
 
 /// What poses the previewed objects.
 enum Poses {
-    /// An imported clip; each channel drives a node.
+    /// An imported clip; each channel drives a node. With Root Motion the
+    /// root bone is held in place, as in Play, and nothing else moves.
     Clip {
         clip: Clip,
         channels: Vec<(usize, usize)>,
+        root: Option<(rot_scene::RootClip, usize)>,
     },
     /// A Timeline; each track drives a node with the pose Play will use.
     Timeline {
@@ -183,10 +185,17 @@ impl Poses {
     /// Write each driven node's local transform at a time.
     fn sample(&self, seconds: f32, nodes: &mut [Node]) -> Result<(), Error> {
         match self {
-            Self::Clip { clip, channels } => {
+            Self::Clip {
+                clip,
+                channels,
+                root,
+            } => {
                 for &(channel, node) in channels {
                     clip.sample_channel(channel, seconds, &mut nodes[node].local)
                         .map_err(|error| ("invalid_clip", error.to_string()))?;
+                }
+                if let Some((root, node)) = root {
+                    rot_scene::hold_in_place(&mut nodes[*node].local, root.start());
                 }
             }
             Self::Timeline { tracks, .. } => {
@@ -281,6 +290,7 @@ impl AnimationPreview {
                 model_hash: String,
                 asset_revision: u64,
                 targets: &'a std::collections::BTreeMap<String, String>,
+                root_node: Option<&'a str>,
             },
             Timeline(&'a Timeline),
         }
@@ -288,6 +298,7 @@ impl AnimationPreview {
             Component::Animator {
                 binding,
                 state_machine,
+                root_motion,
                 ..
             } => {
                 let store = editor
@@ -316,6 +327,7 @@ impl AnimationPreview {
                     model_hash: model.hash.clone(),
                     asset_revision: store.revision(),
                     targets: &binding.targets,
+                    root_node: root_motion.as_ref().map(|root| root.node.as_str()),
                 }
             }
             Component::Timeline(timeline) => {
@@ -421,6 +433,7 @@ impl AnimationPreview {
                 model_hash,
                 asset_revision,
                 targets,
+                root_node,
             } => {
                 let channels = clip
                     .tracks()
@@ -434,8 +447,17 @@ impl AnimationPreview {
                             .ok_or(("invalid_clip", Text::AnimatorMissingTargets.plain().into()))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
+                let root = root_node.and_then(|path| {
+                    let node = *indexed.get(targets.get(path)?.as_str())?;
+                    let authored = &nodes[node].authored;
+                    Some((rot_scene::RootClip::resolve(&clip, path, authored), node))
+                });
                 (
-                    Poses::Clip { clip, channels },
+                    Poses::Clip {
+                        clip,
+                        channels,
+                        root,
+                    },
                     clip_id.to_owned(),
                     events,
                     model_hash,
