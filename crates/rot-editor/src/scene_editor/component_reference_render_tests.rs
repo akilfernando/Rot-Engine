@@ -70,7 +70,7 @@ fn component_reference_labels_are_drawn_by_the_inspector() {
             place(&mut scene, type_key(sample), sample);
             let dir = tempfile::tempdir().unwrap();
             scene
-                .save_new(&dir.path().join("scene.json"))
+                .save_new(dir.path().join("scene.json"))
                 .err()
                 .map(|error| format!("{}: {error}", type_key(sample)))
         })
