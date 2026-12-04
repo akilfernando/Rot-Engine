@@ -231,3 +231,4 @@ AI workflow,not verified,"A graph made through MCP driven by a real held key in 
 AI workflow,flaw,A real client guessed expected_asset_revision 0 instead of reading it; nothing in visual_script_create's description says where the value comes from,P5B-MCP-BEHAVIOR,small,open
 AI workflow,left out,"visual_script_create is Linux only; MCP cannot create a project, a Lua file or a scene, so a chat-only client still starts from an open project",P5B-MCP-BEHAVIOR,package,open
 AI workflow,not verified,"visual_script_create with a ChatGPT or other non-Claude client, and a graph made this way running in a built game",P5B-MCP-BEHAVIOR,small,open
+Lighting and shadows,not verified,Have creators judge the two Harbor Bell looks against the intended moods and choose what to carry into their own scene,P5B-GUIDANCE-LOOK,user,open

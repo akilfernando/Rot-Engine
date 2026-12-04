@@ -10,6 +10,7 @@ const LUA_TOPIC: &str = "topic:lua_api";
 const COMPONENT_TOPIC: &str = "topic:components";
 const VISUAL_SCRIPT_TOPIC: &str = "topic:visual_script";
 const EDITOR_CONTEXT_TOPIC: &str = "topic:editor_context";
+const HARBOR_BELL_LIGHTING_TOPIC: &str = "topic:harbor_bell_lighting";
 
 pub(super) fn explicit_scene_guards(name: &str) -> bool {
     matches!(
@@ -104,7 +105,8 @@ pub(super) fn handle(
             {"name":EDITOR_CONTEXT_TOPIC,"description":"Where to inspect selection, authored and live state, diagnostics and saved results during shared editing."},
             {"name":LUA_TOPIC,"description":"Lua callbacks, host API and handles."},
             {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges."},
-            {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript event and action format: behavior without writing Lua."}
+            {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript event and action format: behavior without writing Lua."},
+            {"name":HARBOR_BELL_LIGHTING_TOPIC,"description":"Compare cool overcast and warm low sun in Harbor Bell, then tune stone roughness."}
         ]}});
     }
     let Some(name) = args["name"].as_str() else {
@@ -112,7 +114,11 @@ pub(super) fn handle(
     };
     if matches!(
         name,
-        LUA_TOPIC | COMPONENT_TOPIC | VISUAL_SCRIPT_TOPIC | EDITOR_CONTEXT_TOPIC
+        LUA_TOPIC
+            | COMPONENT_TOPIC
+            | VISUAL_SCRIPT_TOPIC
+            | EDITOR_CONTEXT_TOPIC
+            | HARBOR_BELL_LIGHTING_TOPIC
     ) {
         if args["action"] != "describe" || !exact_keys(map, &["action", "name"], &[]) {
             return invalid();
@@ -127,6 +133,9 @@ pub(super) fn handle(
         } else if name == EDITOR_CONTEXT_TOPIC {
             json!({"name":name,"format":"markdown",
                 "content":include_str!("../../../docs/guide/agent-context.md")})
+        } else if name == HARBOR_BELL_LIGHTING_TOPIC {
+            json!({"name":name,"format":"markdown",
+                "content":include_str!("../../../docs/guide/harbor-bell-lighting.md")})
         } else {
             json!({"name":name,"components":rot_scene::component_catalog::catalog(),
             "object_fields":{
@@ -289,6 +298,7 @@ mod tests {
             COMPONENT_TOPIC,
             VISUAL_SCRIPT_TOPIC,
             EDITOR_CONTEXT_TOPIC,
+            HARBOR_BELL_LIGHTING_TOPIC,
         ] {
             assert!(topics.iter().any(|topic| topic["name"] == name));
             let refused = catalog(json!({"action":"call","name":name,"arguments":{}}));
@@ -300,6 +310,10 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("scene_inspect"));
+        let lighting = catalog(json!({"action":"describe","name":HARBOR_BELL_LIGHTING_TOPIC}));
+        assert_eq!(lighting["result"]["format"], "markdown");
+        let guide = lighting["result"]["content"].as_str().unwrap();
+        assert!(guide.contains("Cool overcast coast") && guide.contains("Warm low sun"));
         let components = catalog(json!({"action":"describe","name":COMPONENT_TOPIC}));
         let layer = &components["result"]["object_fields"]["layer"];
         assert_eq!(layer["default"], "Default");

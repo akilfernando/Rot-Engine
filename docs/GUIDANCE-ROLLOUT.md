@@ -16,13 +16,12 @@ and sample values give the agent options; the creator decides what fits the game
    and **P5B-118** were already claimed in Production tools. Look up those
    IDs on current trunk. If merged, read the landing commit for results,
    limits and the implementation to reuse. If still owned, leave their
-   edits with their owners. Work on the independent look trial immediately.
-3. Start with **P5B-GUIDANCE-LOOK** to compare two art briefs in
-   Harbor Bell. Then use **P5B-GUIDANCE-WALK** to make a fresh Basic 3D player
-   controllable using an optional project-owned script. Check the asset
-   worker against the latest MCP behavior change before touching it.
-   These are proposed first implementations of the agreed rollout. Both
-   briefs live in the backlog and contain source pointers and checks.
+   edits with their owners.
+3. **P5B-GUIDANCE-LOOK** is complete. The [Harbor Bell exercise](guide/harbor-bell-lighting.md)
+   compares two art briefs through the editor or MCP. Next, use
+   **P5B-GUIDANCE-WALK** to make a fresh Basic 3D player controllable
+   using an optional project-owned script. Check the asset worker against
+   the latest MCP behavior change before touching it.
 
 The creator also endorsed an [in-editor agent panel](DIRECTION.md#work-with-an-agent-inside-the-editor).
 Its proposed camera playtest can reuse Cart Course and its shared-edit checks.
