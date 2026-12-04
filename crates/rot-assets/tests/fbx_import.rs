@@ -426,3 +426,259 @@ fn blender_skinned_fbx_fixtures_match_their_glb_twin() {
         );
     }
 }
+
+// ------------------------------------------------------------ animation
+
+/// A delivered `rot-clip` payload, sampled the way the GLB importer and the
+/// Animator sample it: linear keys (slerp for rotations) or steps, holding
+/// the first and last keys outside them.
+#[derive(serde::Deserialize)]
+struct ClipPayload {
+    duration: f32,
+    tracks: Vec<ClipTrack>,
+}
+
+#[derive(serde::Deserialize)]
+struct ClipTrack {
+    node: String,
+    property: String,
+    interpolation: String,
+    times: Vec<f32>,
+    values: Vec<Vec<f32>>,
+}
+
+impl ClipTrack {
+    fn sample(&self, time: f32) -> Vec<f64> {
+        let value = |i: usize| self.values[i].iter().map(|n| f64::from(*n)).collect();
+        let last = self.times.len() - 1;
+        if time <= self.times[0] {
+            return value(0);
+        }
+        if time >= self.times[last] {
+            return value(last);
+        }
+        let next = self.times.partition_point(|key| *key <= time);
+        let (a, b): (Vec<f64>, Vec<f64>) = (value(next - 1), value(next));
+        if self.interpolation == "step" {
+            return a;
+        }
+        let f = f64::from(time - self.times[next - 1])
+            / f64::from(self.times[next] - self.times[next - 1]);
+        if self.property == "rotation" {
+            let (a, b) = (DQuat::from_slice(&a), DQuat::from_slice(&b));
+            a.slerp(b, f).normalize().to_array().to_vec()
+        } else {
+            a.iter().zip(&b).map(|(a, b)| a + (b - a) * f).collect()
+        }
+    }
+}
+
+fn clip_payload(store: &AssetStore, info: &ModelInfo, name: &str) -> ClipPayload {
+    let id = &info.clips[name].id;
+    serde_json::from_slice(store.clip(id).unwrap()).unwrap()
+}
+
+type Pose = BTreeMap<String, (DVec3, DQuat, DVec3)>;
+
+/// Every node's local translation, rotation and scale at a clip time.
+fn pose_at(info: &ModelInfo, clip: &ClipPayload, time: f32) -> Pose {
+    let mut pose: Pose = info
+        .nodes
+        .iter()
+        .map(|(path, node)| {
+            let [x, y, z] = node.rotation.map(f64::from);
+            let local = (
+                DVec3::from_array(node.translation.map(f64::from)),
+                DQuat::from_euler(EulerRot::ZYX, z, y, x),
+                DVec3::from_array(node.scale.map(f64::from)),
+            );
+            (path.clone(), local)
+        })
+        .collect();
+    for track in &clip.tracks {
+        let value = track.sample(time);
+        let local = pose.get_mut(&track.node).unwrap();
+        match track.property.as_str() {
+            "translation" => local.0 = DVec3::from_slice(&value),
+            "rotation" => local.1 = DQuat::from_slice(&value),
+            "scale" => local.2 = DVec3::from_slice(&value),
+            other => panic!("{other}"),
+        }
+    }
+    pose
+}
+
+fn posed_world(info: &ModelInfo, pose: &Pose, path: &str) -> DMat4 {
+    let (t, r, s) = pose[path];
+    let local = DMat4::from_scale_rotation_translation(s, r, t);
+    match &info.nodes[path].parent {
+        None => local,
+        Some(parent) => posed_world(info, pose, parent) * local,
+    }
+}
+
+/// CPU-skinned positions of the one skinned mesh, in model space.
+fn skinned_posed(store: &AssetStore, info: &ModelInfo, pose: &Pose) -> Vec<DVec3> {
+    let skin = &info.skins[0];
+    let palette: Vec<DMat4> = skin
+        .joints
+        .iter()
+        .zip(&skin.inverse_bind_matrices)
+        .map(|(path, ibm)| {
+            posed_world(info, pose, path) * DMat4::from_cols_array(&ibm.map(f64::from))
+        })
+        .collect();
+    let node = &info.nodes[&skinned_path(info)];
+    let mesh = store.mesh_snapshots()[node.mesh_id.as_ref().unwrap()].clone();
+    let (joints, weights) = (
+        mesh.skin_joints.as_ref().unwrap(),
+        mesh.skin_weights.as_ref().unwrap(),
+    );
+    mesh.vertices
+        .iter()
+        .zip(joints.iter().zip(weights))
+        .map(|(vertex, (j, w))| {
+            let mut matrix = DMat4::ZERO;
+            for (&joint, &weight) in j.iter().zip(w) {
+                matrix += palette[usize::from(joint)] * f64::from(weight);
+            }
+            matrix.transform_point3(DVec3::from_array(vertex.position.map(f64::from)))
+        })
+        .collect()
+}
+
+/// Angle between two rotations, whatever the quaternions' signs.
+fn turn_between(a: DQuat, b: DQuat) -> f64 {
+    // atan2 keeps small angles exact where acos of a dot product does not.
+    let q = a.normalize().conjugate() * b.normalize();
+    2. * q.xyz().length().atan2(q.w.abs())
+}
+
+#[test]
+fn blender_animated_fbx_fixtures_match_their_glb_twin() {
+    let root = tempfile::tempdir().unwrap();
+    let assets = root.path().join("Assets");
+    fs::create_dir(&assets).unwrap();
+    let names = [
+        "animated_arm.fbx",
+        "animated_arm_z_up_cm.fbx",
+        "animated_arm.glb",
+    ];
+    for name in names {
+        fs::copy(fixture(name), assets.join(name)).unwrap();
+    }
+    let (store, diagnostics) = AssetStore::open_project(root.path()).unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let twin = model(&store, "Assets/animated_arm.glb");
+    assert!(twin.warnings.is_empty(), "{:?}", twin.warnings);
+    assert_eq!(twin.clips.keys().collect::<Vec<_>>(), ["Bend", "Wave"]);
+    let rest_twin = skinned(&store, twin, None);
+    for fbx in ["animated_arm.fbx", "animated_arm_z_up_cm.fbx"] {
+        let info = model(&store, &format!("Assets/{fbx}"));
+        assert!(info.warnings.is_empty(), "{fbx}: {:?}", info.warnings);
+        assert_eq!(
+            info.clips.keys().collect::<Vec<_>>(),
+            twin.clips.keys().collect::<Vec<_>>(),
+            "{fbx}"
+        );
+        // Blender's FBX export keeps the skinned mesh at the root and its
+        // glTF export puts it under the rig, so nodes pair up by name.
+        let by_name = |info: &ModelInfo| -> BTreeMap<String, String> {
+            info.nodes
+                .iter()
+                .map(|(path, node)| (node.name.clone(), path.clone()))
+                .collect()
+        };
+        let (own_paths, twin_paths) = (by_name(info), by_name(twin));
+        assert_eq!(
+            own_paths.keys().collect::<Vec<_>>(),
+            twin_paths.keys().collect::<Vec<_>>()
+        );
+        // Vertices of the two exports pair up by bind-pose position.
+        let (pairs, _) = match_vertices(&skinned(&store, info, None), &rest_twin);
+        let (mut duration, mut translation, mut rotation, mut scale, mut vertex) =
+            (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
+        let mut local_joints = std::collections::BTreeSet::new();
+        for (name, twin_clip) in &twin.clips {
+            let own = &info.clips[name];
+            duration = duration.max(f64::from((own.duration - twin_clip.duration).abs()));
+            let (a, b) = (
+                clip_payload(&store, info, name),
+                clip_payload(&store, twin, name),
+            );
+            assert_eq!(a.duration, own.duration);
+            let mut moved = 0.0_f64;
+            let first = skinned_posed(&store, info, &pose_at(info, &a, 0.));
+            for step in 0..20 {
+                let time = b.duration * step as f32 / 19.;
+                let (pose_a, pose_b) = (pose_at(info, &a, time), pose_at(twin, &b, time));
+                for (name, path) in &own_paths {
+                    let twin_path = &twin_paths[name];
+                    if info.nodes[path].mesh_id.is_some() {
+                        // The skinned mesh's own node: not a joint, and
+                        // placed differently by the two exporters.
+                        continue;
+                    }
+                    // Blender's FBX exporter turns the armature object 90
+                    // degrees about X and turns its root bone back; its
+                    // glTF exporter does not. So the rig and its root bone
+                    // compare in model space, and the other joints also
+                    // compare locally.
+                    let parent_is_joint = info.nodes[path]
+                        .parent
+                        .as_ref()
+                        .is_some_and(|parent| info.skins[0].joints.contains(parent));
+                    let mut pairs = vec![(
+                        posed_world(info, &pose_a, path).to_scale_rotation_translation(),
+                        posed_world(twin, &pose_b, twin_path).to_scale_rotation_translation(),
+                    )];
+                    if parent_is_joint {
+                        local_joints.insert(name.clone());
+                        let ((t, r, s), (tb, rb, sb)) = (pose_a[path], pose_b[twin_path]);
+                        pairs.push(((s, r, t), (sb, rb, tb)));
+                    }
+                    let is_joint = info.skins[0].joints.contains(path);
+                    for ((s, r, t), (s2, r2, t2)) in pairs {
+                        translation = translation.max((t - t2).abs().max_element());
+                        scale = scale.max((s - s2).abs().max_element());
+                        // The rig object carries that 90 degree turn.
+                        if is_joint {
+                            rotation = rotation.max(turn_between(r, r2));
+                        }
+                    }
+                }
+                let (va, vb) = (
+                    skinned_posed(&store, info, &pose_a),
+                    skinned_posed(&store, twin, &pose_b),
+                );
+                for ((p, &other), start) in va.iter().zip(&pairs).zip(&first) {
+                    vertex = vertex.max((*p - vb[other]).abs().max_element());
+                    moved = moved.max((*p - *start).length());
+                }
+            }
+            assert!(
+                moved > 0.2,
+                "{fbx} {name}: the clip moved nothing ({moved})"
+            );
+        }
+        assert_eq!(
+            local_joints.into_iter().collect::<Vec<_>>(),
+            ["Fore", "Hand"]
+        );
+        println!(
+            "{fbx}: durations {duration:e} s, translation {translation:e}, \
+             rotation {rotation:e} rad, scale {scale:e}, skinned vertices {vertex:e}"
+        );
+        assert!(duration < TOLERANCE, "{fbx}: durations off by {duration}");
+        assert!(
+            translation < TOLERANCE,
+            "{fbx}: translations off by {translation}"
+        );
+        assert!(rotation < TOLERANCE, "{fbx}: rotations off by {rotation}");
+        assert!(scale < TOLERANCE, "{fbx}: scales off by {scale}");
+        assert!(
+            vertex < TOLERANCE,
+            "{fbx}: skinned vertices off by {vertex}"
+        );
+    }
+}

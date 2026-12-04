@@ -193,7 +193,7 @@ Lighting and shadows,flaw,The Beacon Workshop kiln probe changes the cart's ligh
 Lighting and shadows,not verified,An object moving through a Light Probe in a built game (seen at two fixed spots only); MCP bake against a live editor; CPU cost on a quiet machine,P5B-113,small,open
 Lighting and shadows,left out,"Probe grids or volumes, per-pixel sampling, more than one bounce, baked lightmaps, probes lighting particles and foliage",P5B-113,package,open
 Lighting and shadows,flaw,"A large object is lit as a whole from its centre, so it changes light in one step when it crosses a probe's edge",P5B-113,package,open
-Assets and import,left out,"FBX animation, blend shapes, lights and cameras (warned and skipped today); text FBX and versions before 7.0 are refused by name",P5B-117,package,open
+Assets and import,left out,"FBX blend shapes, lights and cameras (warned and skipped today); text FBX and versions before 7.0 are refused by name",P5B-117,package,open
 Assets and import,not verified,"FBX written by Maya, 3ds Max or Mixamo: only Blender 5.3 exports were compared with GLB twins. Needs sample files from the user",P5B-117,user,open
 Assets and import,not verified,"FBX pivots and geometric transforms are tested only with files the tests write; RotationActive, vertex colour space and CullingOff are guesses",P5B-117,small,open
 Assets and import,flaw,"An FBX with a mirrored (negative scale) model, shear or the mixed inherit cases fails to import by name instead of importing",P5B-117,small,open
@@ -267,3 +267,8 @@ Build and platforms,not verified,"An archive destination inside Assets is refuse
 Editor shell,flaw,With several recovery copies the dialog stays open after one Discard; it closes only when none is left,P5B-125,small,open
 Game UI,flaw,"A script can no longer turn every Toggle of a group off: set_on(false) on a grouped Toggle does nothing, following the click rule; there is no allow-none option",P5B-124,small,open
 AI workflow,not verified,"The new skin listing, already-imported reply, Play order text and Game tab message with a real AI client; tools/list is 14,962 bytes of its 15,000 cap",P5B-124,small,open
+Assets and import,not verified,FBX curved keys: tangent slopes are read as value per second with no real file behind it (Blender writes linear keys); frame-rate modes other than 30 fps are also unverified,P5B-123,user,open
+Assets and import,flaw,In an FBX clip a step key inside a linear track becomes a 1 ms ramp with no warning; extrapolation is ignored and curves hold their end values,P5B-123,small,open
+Assets and import,left out,"FBX animation layers beyond the first, animated material values, visibility, lights and cameras are skipped with a warning; inherited-scale types 0 and 2 under animated scale are refused",P5B-123,package,open
+Assets and import,flaw,"Two error texts state old limits: glb.rs says 'at most 8 animation clips' (limit 256) and Clip::decode says '1..96 tracks, at most 8192 keys' (768 and 65,536)",P5B-123,small,open
+AI workflow,flaw,scene_animation_set is not among the advertised tools; an MCP client reaches it only through rot_tools describe and call,P5B-123,small,open

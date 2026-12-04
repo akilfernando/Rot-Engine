@@ -223,3 +223,188 @@ fn skinned_fbx_keeps_its_skin_through_refresh_reopen_and_a_relocated_build() {
     let scene = manifest.load_runtime_scene(&packaged).unwrap();
     assert_eq!(skin_of(scene.scene()), (joints, matrices));
 }
+
+const ANIMATED_ARM: &[u8] =
+    include_bytes!("../../../../rot-assets/tests/fixtures/fbx/animated_arm.fbx");
+
+/// Replace each `L` property holding `from` ticks with `to` ticks: the
+/// stack's span, here.
+fn retime(bytes: &[u8], from: i64, to: i64) -> Vec<u8> {
+    let mut key = vec![b'L'];
+    key.extend(from.to_le_bytes());
+    let mut out = bytes.to_vec();
+    let mut found = 0;
+    while let Some(at) = out.windows(key.len()).position(|w| w == key) {
+        out[at + 1..at + 9].copy_from_slice(&to.to_le_bytes());
+        found += 1;
+    }
+    // LocalStop and ReferenceStop, and the same two in the Takes section.
+    assert_eq!(found, 4);
+    out
+}
+
+/// Joint names and their local transforms as the engine's Animator
+/// samples a clip payload, at one clip time.
+fn engine_pose(clip: &rot_scene::Clip, time: f32) -> BTreeMap<String, rot_scene::Transform> {
+    let mut pose = BTreeMap::new();
+    for (index, track) in clip.tracks().iter().enumerate() {
+        let name = track.node.rsplit('/').next().unwrap().to_owned();
+        let transform = pose
+            .entry(name)
+            .or_insert_with(rot_scene::Transform::default);
+        clip.sample_channel(index, time, transform).unwrap();
+    }
+    pose
+}
+
+/// An animated FBX keeps its clips through a Refresh that shortens one,
+/// reopening the project, placement with an Animator, Save and a build
+/// that has moved with its project gone. Its clips play in the engine as
+/// its GLB twin's do.
+#[test]
+fn animated_fbx_keeps_its_clips_through_refresh_reopen_and_a_relocated_build() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("project");
+    fs::create_dir_all(root.join("Assets")).unwrap();
+    let source = root.join("Assets/Arm.fbx");
+    fs::write(&source, ANIMATED_ARM).unwrap();
+    fs::write(
+        root.join("Assets/Twin.glb"),
+        include_bytes!("../../../../rot-assets/tests/fixtures/fbx/animated_arm.glb"),
+    )
+    .unwrap();
+    let (mut assets, errors) = AssetStore::open_project(&root).unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    let find = |assets: &AssetStore, source: &str| {
+        assets
+            .models()
+            .find(|model| model.source == source)
+            .unwrap()
+            .clone()
+    };
+    let model = find(&assets, "Assets/Arm.fbx");
+    let twin = find(&assets, "Assets/Twin.glb");
+    assert!(model.warnings.is_empty(), "{:?}", model.warnings);
+    assert_eq!(model.clips.keys().collect::<Vec<_>>(), ["Bend", "Wave"]);
+    assert_eq!(model.clips["Bend"].duration, 0.8);
+
+    // The engine's Animator sampler gives the same joint poses for the FBX
+    // clips as for the twin's. Fore and Hand compare locally; the rig and
+    // its root bone are split differently by Blender's two exporters.
+    let decode = |info: &rot_assets::ModelInfo, name: &str| {
+        rot_scene::Clip::decode(assets.clip(&info.clips[name].id).unwrap()).unwrap()
+    };
+    let mut largest = 0.0_f32;
+    for name in ["Bend", "Wave"] {
+        let (own, other) = (decode(&model, name), decode(&twin, name));
+        assert!((own.duration() - other.duration()).abs() < 1e-4);
+        for step in 0..20 {
+            let time = other.duration() * step as f32 / 19.;
+            let (a, b) = (engine_pose(&own, time), engine_pose(&other, time));
+            for joint in ["Fore", "Hand"] {
+                let (a, b) = (&a[joint], &b[joint]);
+                let rotation = |t: &rot_scene::Transform| {
+                    let [x, y, z] = t.rotation;
+                    glam::Quat::from_euler(glam::EulerRot::ZYX, z, y, x)
+                };
+                // Rotations compare as rotations: the sign is free.
+                let (qa, mut qb) = (rotation(a), rotation(b));
+                if qa.dot(qb) < 0. {
+                    qb = -qb;
+                }
+                for difference in a
+                    .translation
+                    .iter()
+                    .zip(b.translation)
+                    .chain(a.scale.iter().zip(b.scale))
+                    .chain(qa.to_array().iter().zip(qb.to_array()))
+                    .map(|(x, y)| (x - y).abs())
+                {
+                    largest = largest.max(difference);
+                }
+            }
+        }
+    }
+    assert!(largest < 1e-4, "engine-sampled joints differ by {largest}");
+    println!("engine-sampled Fore and Hand differ by at most {largest:e}");
+
+    // Refresh after Bend was shortened to 0.5 s: same clips and targets.
+    let second = 46_186_158_000_i64;
+    fs::write(&source, retime(ANIMATED_ARM, second * 4 / 5, second / 2)).unwrap();
+    let refreshed = assets.refresh_glb_at(assets.revision(), &model.id).unwrap();
+    assert_ne!(refreshed.hash, model.hash);
+    assert_eq!(refreshed.clips["Bend"].duration, 0.5);
+    assert_eq!(refreshed.clips["Wave"], model.clips["Wave"]);
+    assert_eq!(refreshed.clips["Bend"].id, model.clips["Bend"].id);
+    assert_eq!(refreshed.clips["Bend"].targets, model.clips["Bend"].targets);
+    let bend = refreshed.clips["Bend"].id.clone();
+    drop(assets);
+    let (assets, errors) = AssetStore::open_project(&root).unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(assets.model(&model.id), Some(&refreshed));
+    let reopened = rot_scene::Clip::decode(assets.clip(&bend).unwrap()).unwrap();
+    assert_eq!(reopened.duration(), 0.5);
+
+    // Placement adds an Animator on the first clip; Save and build.
+    let path = root.join("scene.json");
+    let empty = ComponentScene::from_legacy(&Session::new(Scene::empty("stage")).unwrap()).unwrap();
+    let mut workspace = crate::scene_editor::component_workspace::ComponentWorkspace::new(
+        path.clone(),
+        ComponentSession::new(empty).unwrap(),
+    );
+    let asset_revision = assets.revision().to_string();
+    *workspace.test_parts().1 = Some(assets);
+    workspace.test_adopt_meshes();
+    let revision = workspace.test_parts().0.revision().to_string();
+    let reply = workspace.ai_command(
+        "session",
+        "scene_model_place",
+        &serde_json::json!({
+            "asset_id": model.id,
+            "expected_session_token": "session",
+            "expected_revision": revision,
+            "expected_asset_revision": asset_revision,
+        }),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let placed = workspace.test_parts().0.scene().clone();
+    let animator_clip = |scene: &ComponentScene| {
+        use rot_scene::component_scene::Component;
+        let clips: Vec<String> = scene
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .filter_map(|component| match &component.kind {
+                Component::Animator { binding, .. } => Some(binding.clip.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(clips.len(), 1, "one Animator");
+        clips[0].clone()
+    };
+    assert_eq!(animator_clip(&placed), bend);
+    placed.save_new(&path).unwrap();
+    let assets = workspace.test_parts().1.take().unwrap();
+    let session = ComponentSession::open(&path).unwrap();
+    assert_eq!(animator_clip(session.scene()), bend);
+    let player = directory.path().join(PLAYER);
+    fs::write(&player, b"test player").unwrap();
+    executable_fixture(&player, 0o755);
+    let build = directory.path().join("build");
+    BuildRequest::capture(&session, Some(&assets))
+        .unwrap()
+        .publish(&build, &player, &AtomicBool::new(false))
+        .unwrap();
+    let relocated = directory.path().join("relocated");
+    fs::rename(&build, &relocated).unwrap();
+    fs::rename(&root, directory.path().join("offline-source")).unwrap();
+    let packaged = rot_app::ResourceRoot::new(&relocated).unwrap();
+    let manifest = CreationManifest::load(&packaged).unwrap();
+    let clips = manifest.load_clips(&packaged, &Default::default()).unwrap();
+    let built = clips
+        .get(&bend)
+        .expect("the build carries the Animator's clip");
+    assert_eq!(built.as_ref(), &reopened);
+    let scene = manifest.load_runtime_scene(&packaged).unwrap();
+    assert_eq!(animator_clip(scene.scene()), bend);
+}

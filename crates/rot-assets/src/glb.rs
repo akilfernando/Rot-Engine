@@ -26,10 +26,10 @@ pub(super) const MAX_JSON_BYTES: usize = 2 * 1024 * 1024;
 const MAX_GROUP_LEVELS: usize = 64;
 const MIN_DIELECTRIC_ROUGHNESS: f32 = 0.08;
 pub const MAX_MODEL_CLIPS: usize = 256;
-const MAX_CLIP_TRACKS: usize = 768;
-const MAX_TRACK_KEYS: usize = 1024;
-const MAX_CLIP_KEYS: usize = 65_536;
-const MAX_CLIP_SECONDS: f32 = 600.0;
+pub(crate) const MAX_CLIP_TRACKS: usize = 768;
+pub(crate) const MAX_TRACK_KEYS: usize = 1024;
+pub(crate) const MAX_CLIP_KEYS: usize = 65_536;
+pub(crate) const MAX_CLIP_SECONDS: f32 = 600.0;
 pub const MAX_CLIP_BYTES: usize = 4 * 1024 * 1024;
 type SkinAttributes = (Vec<[u16; 4]>, Vec<[f32; 4]>);
 

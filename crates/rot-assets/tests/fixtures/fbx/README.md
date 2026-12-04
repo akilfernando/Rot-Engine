@@ -14,6 +14,10 @@ Each scene is exported twice: as binary FBX and as GLB, the reference.
 | `quads_concave` | Y up, metres |
 | `skinned_arm` | Y up, metres |
 | `skinned_arm_z_up_cm` | Z up, centimetres; GLB twin `skinned_arm.glb` |
+| `animated_arm` | Y up, metres |
+| `animated_arm_z_up_cm` | Z up, centimetres; GLB twin `animated_arm.glb` |
 
 FBX settings: add_leaf_bones=False, bake_anim=False, embed_textures=True, mesh_smooth_type='OFF', object_types=['ARMATURE', 'EMPTY', 'MESH'], path_mode='COPY', use_mesh_modifiers=False, use_selection=False.
 GLB settings: export_animations=False, export_apply=False, export_format='GLB', export_materials='EXPORT', export_yup=True.
+
+Animated scenes (`animated_arm`) add FBX settings: bake_anim=True, bake_anim_force_startend_keying=True, bake_anim_simplify_factor=0.0, bake_anim_step=1.0, bake_anim_use_all_actions=False, bake_anim_use_all_bones=False, bake_anim_use_nla_strips=True. They add GLB settings: export_anim_slide_to_zero=True, export_animation_mode='NLA_TRACKS', export_animations=True, export_force_sampling=True, export_frame_step=1, export_optimize_animation_size=False.
