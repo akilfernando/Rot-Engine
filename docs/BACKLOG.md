@@ -65,6 +65,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-119](briefs/P5B-119.md) | Own FBX reader, step 2: skinned meshes | Tools | in progress — Opus helper, 2026-12-04 |
 | [P5B-121](briefs/P5B-121.md) | Built-game check of ten features never run outside the editor | Ship | in progress — Opus helper, 2026-12-04 |
+| [P5B-122](briefs/P5B-122.md) | On-screen check of twelve editor features covered by tests only | Tools | in progress — Opus helper, 2026-12-04 |
 
 ### Phase 5B — Production tools
 
