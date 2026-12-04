@@ -268,6 +268,11 @@ The [Linux pilot](guide/ai.md#prompt-an-agent-inside-rot) hosts installed
 Codex and Claude Code. [The implementation decision](decisions/2026-12-04-in-editor-agent.md)
 records how sessions use the editor's existing approval and MCP.
 
+Completed replies render closed code blocks in the same selectable
+transcript as the explanation. A live Codex reply with Lua and JSON was
+checked for wrapping, scrolling and selection in narrow and wide docks.
+[Code in the Agent dock](https://github.com/akilfernando/Rot-Engine/pull/113)
+
 **Pilot exercise.** In Cart Course, select the follow camera and ask
 the agent to keep the player visible by a wall while preserving the field
 of view. Play the corner and try Undo and Redo on the agent's edit.
