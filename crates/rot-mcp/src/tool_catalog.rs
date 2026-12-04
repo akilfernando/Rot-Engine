@@ -21,6 +21,7 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
             | "project_player_edit"
             | "project_localization_edit"
             | "visual_script_source_replace"
+            | super::build_request_tools::REQUEST
             | super::visual_script_tools::CREATE
             | super::visual_script_tools::LUA_CREATE
             | super::visual_script_tools::LUA_PROPOSE

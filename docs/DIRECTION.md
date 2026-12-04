@@ -167,6 +167,15 @@ by the obstacle a creator or a real client actually encounters.
 | Debug and release | Reproduce a named Play Check failure, repair and replay it, then request and verify a relocated standalone build. Use Rot Yard and Canopy Crossing. |
 | Broader polish | Widen based on repeated creator friction. Qualify physical platforms and provider integrations and expand proven guidance through the existing feature docs. |
 
+The Linux debug and release trials reproduced Rot Yard's gate failure,
+reviewed its Lua repair and replayed the original 120 inputs in the
+relocated build. A docked app requested the Canopy Crossing build, the
+creator chose the output, and a fresh turn identified the exact receipt.
+The relocated Canopy build completed its 268-input course replay. The
+editor trials used app-scoped input and the replays ran headlessly.
+[Play Check trial](https://github.com/akilfernando/Rot-Engine/pull/101) ·
+[Build request trial](https://github.com/akilfernando/Rot-Engine/pull/102)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the

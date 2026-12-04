@@ -258,6 +258,7 @@ impl Host {
         #[cfg(target_os = "linux")]
         if let Some(component) = &mut self.editor.component {
             component.clear_lua_review_from_app(name);
+            component.clear_build_request(Some(name));
         }
         let store = &self.editor.ai_trust.store;
         let removed = self.bridge.as_ref().map_or_else(

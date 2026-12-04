@@ -159,6 +159,18 @@ scene or source identity. Keep the input frames and assertions when the
 same behavior is still required. Run the saved check again in the editor
 or ask the app to rerun it. [Rot Yard example](../../examples/rot-yard/README.md)
 
+## Request a standalone build
+
+On Linux, save the scene and let Assets finish importing. Ask an approved
+app to request a build and keep its request ID. The request stays available
+when the app finishes its turn.
+
+Open **AI Connection → Review Build Request**. Check the startup scene and
+build options, choose the destination, and press **Build**. Rot's ordinary
+Build controls show progress and let you cancel. Ask an approved app to
+read the exact request ID to see its outcome and the published folder or
+archive. [Build options](play-and-build.md#package-the-game-on-linux-or-windows)
+
 ## Make a first mechanic
 
 Ask the app to make the Basic 3D cube turn while you hold a button. With

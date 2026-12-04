@@ -108,6 +108,10 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "play_check_start",
     "play_check_cancel",
     "creation_export_inspect",
+    #[cfg(target_os = "linux")]
+    "creation_build_request",
+    #[cfg(target_os = "linux")]
+    "creation_build_request_inspect",
     "scene_persistence_inspect",
     "scene_save",
     "behavior_runtime_inspect",
@@ -715,6 +719,10 @@ impl SceneEditor {
     }
 
     fn queue_replacement(&mut self, target: ReplacementTarget) {
+        #[cfg(target_os = "linux")]
+        if let Some(component) = &self.component {
+            component.cancel_build_for_retirement();
+        }
         self.revoke_connection();
         self.recovery.open = false;
         let parked = self.component.is_some() && matches!(target, ReplacementTarget::Picked(..));
@@ -918,6 +926,10 @@ impl eframe::App for Host {
                 self.editor.return_to_hub();
                 ui.ctx().request_repaint();
             } else if close {
+                #[cfg(target_os = "linux")]
+                if let Some(component) = &self.editor.component {
+                    component.cancel_build_for_retirement();
+                }
                 #[cfg(any(unix, windows))]
                 self.disconnect_adapter();
                 self.editor.recovery.open = false;
