@@ -1,0 +1,441 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "additive-hub",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            9.5,
+            13
+          ],
+          "rotation": [
+            -0.62,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            8,
+            4
+          ],
+          "rotation": [
+            -0.9,
+            0.5,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "kind": {
+              "type": "directional"
+            },
+            "color": [
+              1.0,
+              0.95,
+              0.86
+            ],
+            "intensity": 1.0
+          }
+        ]
+      },
+      {
+        "id": "street",
+        "name": "Street",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.1,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            22,
+            0.2,
+            3
+          ]
+        },
+        "components": [
+          {
+            "id": "street-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.3,
+              0.31,
+              0.34,
+              1
+            ]
+          },
+          {
+            "id": "street-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "courier",
+        "name": "Courier",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.6,
+            1,
+            0.6
+          ]
+        },
+        "components": [
+          {
+            "id": "courier-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.95,
+              0.55,
+              0.15,
+              1
+            ]
+          },
+          {
+            "id": "courier-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "courier-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic"
+          },
+          {
+            "id": "courier-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "courier",
+              "source_id": "asset-additive-courier",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "door-workshop",
+        "name": "Workshop Door",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -6,
+            0.75,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1.5,
+            2.6
+          ]
+        },
+        "components": [
+          {
+            "id": "door-workshop-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.2,
+              0.6,
+              0.65,
+              0.35
+            ]
+          },
+          {
+            "id": "door-workshop-sensor",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "door-workshop-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "door-workshop",
+              "source_id": "asset-additive-door",
+              "enabled": true,
+              "properties": {
+                "room": {
+                  "type": "scene_ref",
+                  "value": "workshop.scene.json"
+                },
+                "spot": {
+                  "type": "object_ref",
+                  "value": "workshop-spot"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "door-garden",
+        "name": "Garden Door",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            6,
+            0.75,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1.5,
+            2.6
+          ]
+        },
+        "components": [
+          {
+            "id": "door-garden-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.35,
+              0.65,
+              0.25,
+              0.35
+            ]
+          },
+          {
+            "id": "door-garden-sensor",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "door-garden-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "door-garden",
+              "source_id": "asset-additive-door",
+              "enabled": true,
+              "properties": {
+                "room": {
+                  "type": "scene_ref",
+                  "value": "garden.scene.json"
+                },
+                "spot": {
+                  "type": "object_ref",
+                  "value": "garden-spot"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workshop-spot",
+        "name": "Workshop Spot",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -6,
+            0,
+            -4.5
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "garden-spot",
+        "name": "Garden Spot",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            6,
+            0,
+            -4.5
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": []
+      }
+    ],
+    "background": [
+      0.1,
+      0.12,
+      0.15
+    ],
+    "ambient": {
+      "color": [
+        0.8,
+        0.88,
+        1.0
+      ],
+      "intensity": 0.3
+    },
+    "gameplay_camera": "camera-camera",
+    "gravity": [
+      0,
+      -9.81,
+      0
+    ]
+  }
+}

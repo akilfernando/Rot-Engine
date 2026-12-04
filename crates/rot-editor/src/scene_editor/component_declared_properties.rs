@@ -101,6 +101,7 @@ pub(in crate::scene_editor) enum ReferenceKind {
     Object,
     Asset,
     Prefab,
+    Scene,
     Sound,
 }
 
@@ -114,6 +115,7 @@ impl ReferenceKind {
             Self::Object => PropertyValue::ObjectRef(id),
             Self::Asset => PropertyValue::AssetRef(id),
             Self::Prefab => PropertyValue::PrefabRef(id),
+            Self::Scene => PropertyValue::SceneRef(id),
             Self::Sound => {
                 let (gain, playback) = match existing {
                     Some(PropertyValue::SoundRef(cue)) => (cue.gain, cue.playback),
@@ -133,6 +135,7 @@ impl ReferenceKind {
             PropertyValue::ObjectRef(id) => Some((Self::Object, id.as_deref())),
             PropertyValue::AssetRef(id) => Some((Self::Asset, id.as_deref())),
             PropertyValue::PrefabRef(id) => Some((Self::Prefab, id.as_deref())),
+            PropertyValue::SceneRef(file) => Some((Self::Scene, file.as_deref())),
             PropertyValue::SoundRef(cue) => Some((Self::Sound, cue.asset_id.as_deref())),
             _ => None,
         }
@@ -144,7 +147,7 @@ impl ReferenceKind {
 
     fn icon(self) -> Icon {
         match self {
-            Self::Object | Self::Prefab => Icon::Object,
+            Self::Object | Self::Prefab | Self::Scene => Icon::Object,
             Self::Asset | Self::Sound => Icon::Mesh,
         }
     }
@@ -154,8 +157,54 @@ impl ReferenceKind {
             Self::Object => Text::ScriptNoneObject,
             Self::Asset => Text::ScriptNoneAsset,
             Self::Prefab => Text::ScriptNonePrefab,
+            Self::Scene => Text::ScriptNoneScene,
             Self::Sound => Text::ScriptNoneSound,
         }
+    }
+}
+
+/// The saved scene files in the project folder, read again at most every two
+/// seconds, for the scene reference picker and MCP checks.
+#[derive(Default)]
+pub(in crate::scene_editor) struct SceneFiles {
+    files: Vec<String>,
+    read: Option<(std::path::PathBuf, std::time::Instant)>,
+}
+
+impl SceneFiles {
+    pub(in crate::scene_editor) fn refresh(&mut self, root: Option<&std::path::Path>, force: bool) {
+        let Some(root) = root else {
+            self.files.clear();
+            self.read = None;
+            return;
+        };
+        if !force
+            && self.read.as_ref().is_some_and(|(read, at)| {
+                read == root && at.elapsed() < std::time::Duration::from_secs(2)
+            })
+        {
+            return;
+        }
+        self.files = std::fs::read_dir(root)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| {
+                let entry = entry.ok()?;
+                let file = entry.file_name().into_string().ok()?;
+                let folded = file.to_ascii_lowercase();
+                (folded.ends_with(".scene.json")
+                    && rot_scene::validate_scene_file(&file).is_ok()
+                    && entry.file_type().is_ok_and(|kind| kind.is_file()))
+                .then_some(file)
+            })
+            .take(4_096)
+            .collect();
+        self.files.sort_unstable();
+        self.read = Some((root.to_owned(), std::time::Instant::now()));
+    }
+
+    pub(in crate::scene_editor) fn files(&self) -> &[String] {
+        &self.files
     }
 }
 
@@ -171,6 +220,8 @@ pub(in crate::scene_editor) struct References<'a> {
     pub(in crate::scene_editor) assets: Option<&'a AssetStore>,
     pub(in crate::scene_editor) prefabs: &'a BTreeMap<String, PrefabFile>,
     pub(in crate::scene_editor) materials: &'a BTreeMap<String, MaterialFile>,
+    /// Saved scene files in the project folder, for scene references.
+    pub(in crate::scene_editor) scenes: &'a [String],
 }
 
 impl<'a> References<'a> {
@@ -182,6 +233,11 @@ impl<'a> References<'a> {
                 .find(|object| object.id == id)
                 .map(|object| object.name.as_str()),
             ReferenceKind::Prefab => self.prefabs.get(id).map(|file| file.source.as_str()),
+            ReferenceKind::Scene => self
+                .scenes
+                .iter()
+                .find(|file| file.as_str() == id)
+                .map(String::as_str),
             ReferenceKind::Asset | ReferenceKind::Sound => {
                 let store = self.assets?;
                 if let Some(info) = store.asset_info(id).filter(|info| {
@@ -214,6 +270,11 @@ impl<'a> References<'a> {
                 .prefabs
                 .values()
                 .map(|file| (file.id.as_str(), file.source.as_str()))
+                .collect(),
+            ReferenceKind::Scene => self
+                .scenes
+                .iter()
+                .map(|file| (file.as_str(), file.as_str()))
                 .collect(),
             ReferenceKind::Asset | ReferenceKind::Sound => {
                 let mut rows = Vec::new();
@@ -325,6 +386,7 @@ pub(in crate::scene_editor) fn controls(
                         | PropertyValue::ObjectRef(_)
                         | PropertyValue::AssetRef(_)
                         | PropertyValue::PrefabRef(_)
+                        | PropertyValue::SceneRef(_)
                 )
             }) {
                 let before = value.clone();
@@ -401,6 +463,7 @@ pub(in crate::scene_editor) fn field(
         PropertyValue::ObjectRef(_)
         | PropertyValue::AssetRef(_)
         | PropertyValue::PrefabRef(_)
+        | PropertyValue::SceneRef(_)
         | PropertyValue::SoundRef(_) => {
             let (kind, id) = ReferenceKind::from_value(value).expect("reference value");
             let (chosen, reveal, sound) = ui_kit::property_row_with_label(ui, name, |ui, label| {
@@ -527,9 +590,11 @@ pub(in crate::scene_editor) fn reference_field(
         target
     };
     let reveal = if target.clicked() && display.is_some() {
-        current.map(|id| match kind {
-            ReferenceKind::Object => Reveal::Object(id.into()),
-            _ => Reveal::Asset(id.into()),
+        current.and_then(|id| match kind {
+            ReferenceKind::Object => Some(Reveal::Object(id.into())),
+            // A scene is a project file, not an asset in the Assets panel.
+            ReferenceKind::Scene => None,
+            _ => Some(Reveal::Asset(id.into())),
         })
     } else {
         None
@@ -735,6 +800,74 @@ mod tests {
         typed_into.sort_unstable();
         typed_into.dedup();
         assert_eq!(typed_into, [0, 1, 2], "every entry can be typed into");
+    }
+
+    #[test]
+    fn the_scene_picker_lists_the_project_s_saved_scenes() {
+        let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let project = tempfile::Builder::new()
+            .prefix("scene-picker-")
+            .tempdir_in(tmp.canonicalize().unwrap())
+            .unwrap();
+        for file in [
+            "hub.scene.json",
+            "Room B.scene.json",
+            "notes.json",
+            ".hidden.scene.json",
+        ] {
+            std::fs::write(project.path().join(file), "{}").unwrap();
+        }
+        std::fs::create_dir(project.path().join("folder.scene.json")).unwrap();
+        let mut scenes = SceneFiles::default();
+        scenes.refresh(Some(project.path()), false);
+        assert_eq!(scenes.files(), ["Room B.scene.json", "hub.scene.json"]);
+        std::fs::write(project.path().join("added.scene.json"), "{}").unwrap();
+        scenes.refresh(Some(project.path()), false);
+        assert_eq!(
+            scenes.files().len(),
+            2,
+            "read again at most every two seconds"
+        );
+        scenes.refresh(Some(project.path()), true);
+        assert_eq!(scenes.files().len(), 3);
+
+        let audio = Default::default();
+        let references = References {
+            revision: 0,
+            audio: &audio,
+            objects: &[],
+            assets: None,
+            prefabs: &BTreeMap::new(),
+            materials: &BTreeMap::new(),
+            scenes: scenes.files(),
+        };
+        assert_eq!(
+            references.choices(ReferenceKind::Scene),
+            [
+                ("Room B.scene.json", "Room B.scene.json"),
+                ("added.scene.json", "added.scene.json"),
+                ("hub.scene.json", "hub.scene.json"),
+            ]
+        );
+        assert_eq!(
+            references.label(ReferenceKind::Scene, "hub.scene.json"),
+            Some("hub.scene.json")
+        );
+        assert_eq!(
+            references.label(ReferenceKind::Scene, "gone.scene.json"),
+            None
+        );
+        let value = PropertyValue::SceneRef(None);
+        assert!(matches!(
+            ReferenceKind::from_value(&value),
+            Some((ReferenceKind::Scene, None))
+        ));
+        assert_eq!(
+            ReferenceKind::Scene.value(Some("hub.scene.json".into()), None),
+            PropertyValue::SceneRef(Some("hub.scene.json".into()))
+        );
+        assert_eq!(ReferenceKind::Scene.empty().plain(), "None (Scene)");
     }
 
     #[test]

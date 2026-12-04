@@ -200,9 +200,9 @@ impl From<&PropertyValue> for ValueDraft {
             PropertyValue::Vec3(v) => Self::Vec3(v.map(|n| n.to_string())),
             PropertyValue::ObjectRef(id) => Self::ObjectRef(id.clone()),
             PropertyValue::SensorRef(id) => Self::ObjectRef(Some(id.clone())),
-            PropertyValue::PrefabRef(id) | PropertyValue::AssetRef(id) => {
-                Self::AssetRef(id.clone())
-            }
+            PropertyValue::PrefabRef(id)
+            | PropertyValue::AssetRef(id)
+            | PropertyValue::SceneRef(id) => Self::AssetRef(id.clone()),
             PropertyValue::SoundRef(sound) => Self::SoundRef {
                 asset_id: sound.asset_id.clone(),
                 gain: sound.gain.to_string(),
@@ -1856,6 +1856,9 @@ fn property_summary(value: &PropertyValue) -> String {
         PropertyValue::ObjectRef(id) => format!("Object: {}", id.as_deref().unwrap_or("None")),
         PropertyValue::PrefabRef(id) | PropertyValue::AssetRef(id) => {
             format!("Asset: {}", id.as_deref().unwrap_or("None"))
+        }
+        PropertyValue::SceneRef(file) => {
+            format!("Scene: {}", file.as_deref().unwrap_or("None"))
         }
         PropertyValue::SoundRef(sound) => format!(
             "Sound: {} · gain {}",

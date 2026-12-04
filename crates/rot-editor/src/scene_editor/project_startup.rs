@@ -442,6 +442,31 @@ impl ProjectDirectory {
         Ok((filename.to_owned(), session.scene().id.clone()))
     }
 
+    /// A saved project scene to bake into another as a part, with the hash
+    /// of its content. The file is read once, without following links.
+    pub(super) fn load_part_scene(
+        &self,
+        filename: &str,
+    ) -> Result<(ComponentScene, String), String> {
+        rot_scene::validate_scene_file(filename).map_err(|error| error.to_string())?;
+        let observed = self.observe()?;
+        let file = observed
+            .open_regular(filename)
+            .map_err(|failure| format!("Couldn't read scene {filename}. {failure}"))?;
+        let expected = stamp(&file)?;
+        let session = ComponentSession::from_open_file(&observed.root.join(filename), file)
+            .map_err(|failure| format!("Couldn't open scene {filename}. {failure}"))?;
+        if observed.child_stamp(filename)? != expected {
+            return Err(CHANGED.into());
+        }
+        observed.verify_settings()?;
+        let scene = session.scene().clone();
+        let mut bytes = Vec::new();
+        scene.write_json(&mut bytes).map_err(error)?;
+        let hash = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&bytes));
+        Ok((scene, hash))
+    }
+
     pub(super) fn read_physics_settings(&self) -> Result<PhysicsSettings, String> {
         let mut observed = Observation::rooted(&self.root, Some(&self.identity))?;
         observed.settings = observed.read_settings()?;

@@ -2266,7 +2266,8 @@ fn property_value(lua: &Lua, property: &PropertyValue) -> mlua::Result<Value> {
         }
         PropertyValue::ObjectRef(id)
         | PropertyValue::AssetRef(id)
-        | PropertyValue::PrefabRef(id) => match id {
+        | PropertyValue::PrefabRef(id)
+        | PropertyValue::SceneRef(id) => match id {
             Some(id) => Value::String(lua.create_string(id)?),
             None => Value::Nil,
         },
@@ -2313,6 +2314,8 @@ fn read_transform(table: &Table) -> mlua::Result<Transform> {
     Ok(transform)
 }
 
+#[cfg(test)]
+mod additive_scene_tests;
 #[cfg(test)]
 mod audio_filter_tests;
 #[cfg(test)]

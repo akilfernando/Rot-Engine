@@ -1,0 +1,243 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "additive-garden",
+    "objects": [
+      {
+        "id": "lawn",
+        "name": "Garden Lawn",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.1,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            6,
+            0.2,
+            4
+          ]
+        },
+        "components": [
+          {
+            "id": "lawn-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.25,
+              0.55,
+              0.22,
+              1
+            ]
+          },
+          {
+            "id": "lawn-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "ball",
+        "name": "Ball",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.5,
+            3,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "ball-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.85,
+              0.2,
+              0.25,
+              1
+            ]
+          },
+          {
+            "id": "ball-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.5
+            }
+          },
+          {
+            "id": "ball-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic"
+          }
+        ]
+      },
+      {
+        "id": "planter",
+        "name": "Planter",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.8,
+            0.4,
+            -1
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            0.8,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "planter-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.6,
+              0.35,
+              0.25,
+              1
+            ]
+          },
+          {
+            "id": "planter-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "planter-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "planter",
+              "source_id": "asset-additive-spin",
+              "enabled": true,
+              "properties": {
+                "degrees_per_second": {
+                  "type": "number",
+                  "value": 30
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "garden-light",
+        "name": "Garden Light",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            2.5,
+            1
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "garden-light-light",
+            "enabled": true,
+            "type": "light",
+            "kind": {
+              "type": "point",
+              "range": 7.0
+            },
+            "color": [
+              0.8,
+              1.0,
+              0.8
+            ],
+            "intensity": 2.0
+          }
+        ]
+      }
+    ]
+  }
+}

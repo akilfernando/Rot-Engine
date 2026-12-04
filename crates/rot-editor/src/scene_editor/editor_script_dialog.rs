@@ -74,6 +74,7 @@ impl ComponentWorkspace {
             assets: self.assets.as_ref(),
             prefabs: &self.prefab_files,
             materials: &self.material_files,
+            scenes: self.scene_files.files(),
         };
         let response = modal
             .frame(editor_theme::dialog_frame(ctx))
@@ -195,6 +196,9 @@ pub(super) fn clamp(value: PropertyValue) -> PropertyValue {
         PropertyValue::ObjectRef(value) => PropertyValue::ObjectRef(id(value)),
         PropertyValue::AssetRef(value) => PropertyValue::AssetRef(id(value)),
         PropertyValue::PrefabRef(value) => PropertyValue::PrefabRef(id(value)),
+        PropertyValue::SceneRef(value) => PropertyValue::SceneRef(
+            value.filter(|file| rot_scene::validate_scene_file(file).is_ok()),
+        ),
         PropertyValue::SoundRef(mut sound) => {
             sound.asset_id = id(sound.asset_id);
             PropertyValue::SoundRef(sound)

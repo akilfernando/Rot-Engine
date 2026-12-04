@@ -36,6 +36,7 @@ pub(super) fn declared(table: Table, noun: &str, limit: usize) -> mlua::Result<D
                 "object" => PropertyValue::ObjectRef(None),
                 "asset" => PropertyValue::AssetRef(None),
                 "prefab" => PropertyValue::PrefabRef(None),
+                "scene" => PropertyValue::SceneRef(None),
                 "sound" => PropertyValue::SoundRef(SoundRef {
                     asset_id: None,
                     gain: 1.0,
