@@ -92,6 +92,8 @@ impl Host {
         if let Some(component) = &mut self.editor.component {
             #[cfg(any(unix, windows))]
             component.poll_ai_scene_list();
+            #[cfg(target_os = "linux")]
+            component.poll_scene_open(ctx, self.editor.ai_status.paused);
             component.poll_runtime(ctx);
             #[cfg(any(target_os = "linux", windows))]
             component.poll_build();
@@ -228,6 +230,16 @@ impl Host {
                 let authority = lease.authority();
                 if op == "project_scene_list" {
                     component.dispatch_ai_scene_list(ctx, &token, &args, lease);
+                    return;
+                }
+                if op == "project_scene_open_request" {
+                    #[cfg(target_os = "linux")]
+                    component.dispatch_scene_open(ctx, &token, &args, lease);
+                    #[cfg(not(target_os = "linux"))]
+                    lease.respond(json!({"ok":false,"error":{
+                        "code":"unsupported_platform",
+                        "message":"Scene open requests are available in the Linux editor. Use File → Project Scenes here."
+                    }}));
                     return;
                 }
                 if matches!(op, "creation_build_request" | "creation_build_request_inspect") {

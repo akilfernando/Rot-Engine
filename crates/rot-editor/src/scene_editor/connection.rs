@@ -52,6 +52,7 @@ impl SceneEditor {
             {
                 component.clear_lua_review();
                 component.clear_build_request(None);
+                component.clear_scene_open_request(None);
             }
         }
         #[cfg(unix)]

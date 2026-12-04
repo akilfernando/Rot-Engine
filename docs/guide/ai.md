@@ -59,6 +59,17 @@ While an app's request runs, the viewport names the app using the editor.
 A successful request or edit leaves a brief completion message. The
 **AI Connection** control shows connected apps and approval requests.
 
+## Open a saved scene requested by an app
+
+On Linux, an approved app can list the project's saved scenes and ask
+you to open one. **AI Connection** shows the app and filename. Choose
+**Open Requested Scene** or **Dismiss Scene Request**. Rot asks what to
+do with unsaved changes in the open scene before switching.
+
+The request opens current-format scenes from this project. An app that
+had **Allow Once** asks for approval again when it connects to the new
+scene. You can continue by hand while it reconnects.
+
 ## Review recent AI edits
 
 Choose **Recent Activity** in **AI Connection** to see which approved app
