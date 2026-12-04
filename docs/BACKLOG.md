@@ -79,6 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-SCENE-LIST](briefs/P5B-AI-SCENE-LIST.md) | List saved project scenes for approved apps | in progress — Sol, 2026-12-04 |
 
 ### Authoring guidance rollout
 
