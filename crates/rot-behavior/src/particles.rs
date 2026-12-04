@@ -1012,6 +1012,7 @@ mod tests {
                     shape: ColliderShape::Sphere { radius: 0.5 },
                     friction: 0.5,
                     bounciness: 0.0,
+                    one_way: None,
                 },
             },
         ]);
@@ -1055,6 +1056,7 @@ mod tests {
                     },
                     friction: 0.5,
                     bounciness: 0.0,
+                    one_way: None,
                 },
             }],
         );

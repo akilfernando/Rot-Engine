@@ -153,6 +153,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "project_localization_inspect",
     "project_localization_edit",
     "project_player_edit",
+    "project_sorting_layers_set",
     "scene_transform",
     "scene_model_place",
     "scene_prefab",
@@ -182,6 +183,10 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "lua_script_source_inspect",
     "lua_script_source_propose",
     "project_scene_list",
+    #[cfg(target_os = "linux")]
+    "project_scene_open_request",
+    #[cfg(target_os = "linux")]
+    "project_scene_create_request",
     "asset_import",
     "asset_refresh",
     "scene_mesh",

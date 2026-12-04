@@ -89,6 +89,8 @@ pub(super) mod component_new_scene;
 mod component_physics_settings;
 #[path = "component_player.rs"]
 mod component_player;
+#[path = "component_sorting_layers.rs"]
+pub(super) mod component_sorting_layers;
 #[path = "component_spot.rs"]
 mod component_spot;
 
@@ -208,6 +210,10 @@ mod lua_review;
 #[cfg(target_os = "linux")]
 #[path = "component_build_review.rs"]
 mod build_review;
+
+#[cfg(target_os = "linux")]
+#[path = "component_scene_request.rs"]
+mod scene_request;
 
 #[cfg(any(unix, windows))]
 #[path = "component_scene_list.rs"]
@@ -505,6 +511,8 @@ pub(super) struct ComponentWorkspace {
     lua_review: lua_review::LuaReview,
     #[cfg(target_os = "linux")]
     build_review: build_review::BuildReview,
+    #[cfg(target_os = "linux")]
+    scene_request_review: scene_request::SceneRequestReview,
     #[cfg(any(unix, windows))]
     ai_scene_list: Option<scene_list::PendingSceneList>,
     #[cfg(target_os = "linux")]
@@ -538,6 +546,8 @@ pub(super) struct ComponentWorkspace {
     physics_debug: component_collider::physics_debug_overlay::Overlay,
     physics_removal: Option<component_physics_settings::LayerRemoval>,
     physics_error: Option<String>,
+    /// What the last Sorting Layers change did, when it needs saying.
+    sorting_notice: Option<String>,
     input_settings_observation: Option<Result<super::project_startup::Observation, String>>,
     gamepads: rot_app::Gamepads,
     gamepad_poll_frame: Option<u64>,
@@ -739,11 +749,6 @@ impl ComponentWorkspace {
                 }
             }
         };
-        let projection = rot_render::component_preview::project_editor_with_world(
-            session.scene(),
-            &BTreeSet::new(),
-            BTreeSet::new(),
-        );
         let startup_project =
             super::project_startup::ProjectDirectory::capture(project_directory(&path));
         let observed_settings = startup_project
@@ -763,6 +768,12 @@ impl ComponentWorkspace {
         if let Some(input) = observed_settings.and_then(|observed| observed.input_settings().ok()) {
             runtime.set_input_settings(input);
         }
+        let projection = rot_render::component_preview::project_editor_with_world(
+            session.scene(),
+            &BTreeSet::new(),
+            BTreeSet::new(),
+            physics_settings.sorting_layers(),
+        );
         let (preview, preview_world) = match projection {
             Ok((preview, world)) => (Ok(preview), world),
             Err(error) => (Err(error), Vec::new()),
@@ -853,6 +864,7 @@ impl ComponentWorkspace {
             physics_debug: Default::default(),
             physics_removal: None,
             physics_error: None,
+            sorting_notice: None,
             input_settings_observation: None,
             gamepads: Default::default(),
             gamepad_poll_frame: None,
@@ -921,6 +933,8 @@ impl ComponentWorkspace {
             lua_review: Default::default(),
             #[cfg(target_os = "linux")]
             build_review: Default::default(),
+            #[cfg(target_os = "linux")]
+            scene_request_review: Default::default(),
             #[cfg(any(unix, windows))]
             ai_scene_list: None,
             #[cfg(target_os = "linux")]
@@ -1968,7 +1982,10 @@ impl ComponentWorkspace {
                 self.view_flags[index] = flags;
             }
         }
-        match rot_render::component_preview::project_editor_with_world(scene, &hidden, locked) {
+        let layers = self.physics_settings.sorting_layers();
+        match rot_render::component_preview::project_editor_with_world(
+            scene, &hidden, locked, layers,
+        ) {
             Ok((preview, world)) => {
                 self.preview = Ok(preview);
                 self.preview_world = world;
@@ -4576,6 +4593,7 @@ impl ComponentWorkspace {
                             .map(|error| error.to_string());
                     }
                     self.show_physics_settings(ui, physics_editable);
+                    self.show_sorting_layers(ui, physics_editable);
                 }
                 ProjectPage::Build => {
                     self.show_build_scenes(ui, editable);

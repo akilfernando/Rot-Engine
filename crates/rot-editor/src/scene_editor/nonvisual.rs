@@ -92,6 +92,8 @@ impl Host {
         if let Some(component) = &mut self.editor.component {
             #[cfg(any(unix, windows))]
             component.poll_ai_scene_list();
+            #[cfg(target_os = "linux")]
+            component.poll_scene_requests(ctx, self.editor.ai_status.paused);
             component.poll_runtime(ctx);
             #[cfg(any(target_os = "linux", windows))]
             component.poll_build();
@@ -212,8 +214,7 @@ impl Host {
     ) {
         if let Some(bridge) = &mut self.bridge {
             bridge.dispatch_request(|nonce, op, args, mut lease| {
-                let editing = !ai_indicator::read_only(op);
-                if self.editor.ai_status.paused && editing {
+                if self.editor.ai_status.paused && !ai_indicator::read_only(op) {
                     // rot-mcp holds the call and asks again until resumed.
                     lease.respond(json!({"ok":false,"error":{"code":"ai_paused","message":"The creator paused AI edits."}}));
                     return;
@@ -224,10 +225,30 @@ impl Host {
                     lease.respond(json!({"ok":false,"error":{"code":"scene_unavailable","message":"Open a scene before sending scene commands."}}));
                     return;
                 };
-                lease.track_work(editing);
+                lease.track_work(ai_indicator::reports_edit(op));
                 let authority = lease.authority();
                 if op == "project_scene_list" {
                     component.dispatch_ai_scene_list(ctx, &token, &args, lease);
+                    return;
+                }
+                if op == "project_scene_create_request" {
+                    #[cfg(target_os = "linux")]
+                    component.dispatch_scene_create(ctx, &token, &args, lease);
+                    #[cfg(not(target_os = "linux"))]
+                    lease.respond(json!({"ok":false,"error":{
+                        "code":"unsupported_platform",
+                        "message":"New scene requests are available in the Linux editor. Use File → New Scene here."
+                    }}));
+                    return;
+                }
+                if op == "project_scene_open_request" {
+                    #[cfg(target_os = "linux")]
+                    component.dispatch_scene_open(ctx, &token, &args, lease);
+                    #[cfg(not(target_os = "linux"))]
+                    lease.respond(json!({"ok":false,"error":{
+                        "code":"unsupported_platform",
+                        "message":"Scene open requests are available in the Linux editor. Use File → Project Scenes here."
+                    }}));
                     return;
                 }
                 if matches!(op, "creation_build_request" | "creation_build_request_inspect") {

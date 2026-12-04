@@ -23,9 +23,9 @@ struct PageRequest {
     expected: Option<String>,
 }
 
-struct Listing {
-    id: String,
-    rows: Vec<SceneRow>,
+pub(super) struct Listing {
+    pub(super) id: String,
+    pub(super) rows: Vec<SceneRow>,
 }
 
 fn failed(code: &str, message: impl Into<String>) -> ListError {
@@ -66,7 +66,7 @@ impl PageRequest {
 }
 
 impl Listing {
-    fn new(scope: &str, rows: Vec<SceneRow>) -> Self {
+    pub(super) fn new(scope: &str, rows: Vec<SceneRow>) -> Self {
         // The continuation identifies the visible inventory, not scene file bytes.
         let mut hash = Sha256::new();
         hash.update((scope.len() as u64).to_le_bytes());

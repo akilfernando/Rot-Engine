@@ -588,16 +588,16 @@ Networking,Simulate lag and packet loss while testing,Network Simulator,Network 
 2D,Play a frame-by-frame sprite animation,Sprite animation clip,Flipbook,common,partial,One frame range per renderer; no named clips or edit-mode preview
 2D,Flip a sprite to face the other way,SpriteRenderer.flipX,Negative sprite scale,common,done,Flip X and Y; SpriteRenderer:set_flip
 2D,Order overlapping sprites,Order in Layer,Translucency Sort Priority,common,done,Sorting Order
-2D,Group draw order into named sorting layers,Sorting Layers,,common,none,follow-ups: sorting layers left out
+2D,Group draw order into named sorting layers,Sorting Layers,,common,done,"Project Settings → Physics → Sorting Layers; Sorting Layer on Sprite, Tilemap and Decal (P5B-133)"
 2D,View the game through an orthographic camera,Orthographic Camera,Orthographic projection,common,done,Object → 2D → 2D Camera
 2D,Edit the scene in a flat 2D view,Scene view 2D mode,Orthographic viewport,common,done,2D button on the Scene view bar
 2D,Give sprites physics bodies and colliders,Rigidbody 2D and Collider 2D,Paper2D sprite collision,common,partial,"3D bodies frozen to the plane; no polygon, edge or composite 2D colliders"
-2D,Make one-way platforms,Platform Effector 2D,,common,none,
+2D,Make one-way platforms,Platform Effector 2D,,common,done,Collider One Way and Tilemap One Way Tiles; drop_through from Lua (P5B-133)
 2D,Paint a level with tiles from a palette,Tilemap and Tile Palette,Paper2D Tile Map editor,common,done,"Tilemap brush, one Undo per stroke; platformer-2d sample"
 2D,Make painted tiles solid,Tilemap Collider 2D,Tile Set collision,common,done,Tilemap Collision merges cells into boxes
-2D,Fill areas of a tilemap with box or bucket tools,Tile Palette Box and Fill tools,Tile Map Fill tool,common,partial,Fill only through MCP paint_tiles; the editor brush paints and erases
+2D,Fill areas of a tilemap with box or bucket tools,Tile Palette Box and Fill tools,Tile Map Fill tool,common,done,"Tile Palette Box and Fill, one Undo step each; MCP flood (P5B-133)"
 2D,Stack several tile layers in one map,Tilemap layers under a Grid,Tile Map layers,common,partial,Separate Tilemap objects only; follow-ups: tilemap layers left out
-2D,Set or clear tiles from script,Tilemap.SetTile,Set Tile,common,partial,Lua reads cells only (Tilemap:get_cell)
+2D,Set or clear tiles from script,Tilemap.SetTile,Set Tile,common,done,Tilemap:set_cell and set_cells; not saved with the game (P5B-133)
 2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,none,follow-ups: rule tiles left out
 2D,Animate tiles,Animated Tile,,advanced,none,
 2D,Light sprites with 2D lights,Light 2D,,advanced,none,

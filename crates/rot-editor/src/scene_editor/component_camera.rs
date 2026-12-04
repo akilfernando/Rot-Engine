@@ -52,7 +52,11 @@ struct AuthoredPreview {
 }
 
 impl PreviewPlan {
-    fn build(source: PreviewSource, scene: &ComponentScene) -> Result<Self, SceneError> {
+    fn build(
+        source: PreviewSource,
+        scene: &ComponentScene,
+        layers: &rot_scene::sorting_layers::SortingLayers,
+    ) -> Result<Self, SceneError> {
         let hierarchy = ObjectHierarchy::build(&scene.objects)?;
         let indices = scene
             .objects
@@ -60,7 +64,7 @@ impl PreviewPlan {
             .enumerate()
             .map(|(index, object)| (object.id.clone(), index))
             .collect();
-        let plan = ComponentDrawPlan::new(scene, &hierarchy, &indices, source.revision)?;
+        let plan = ComponentDrawPlan::new(scene, &hierarchy, &indices, source.revision, layers)?;
         let mut rotations = Vec::new();
         let authored = if source.play.is_none() {
             let local: Vec<_> = scene
@@ -194,7 +198,8 @@ impl ComponentWorkspace {
             .as_ref()
             .is_none_or(|plan| plan.source != source)
         {
-            preview.plan = PreviewPlan::build(source, scene).ok();
+            let layers = self.physics_settings.sorting_layers();
+            preview.plan = PreviewPlan::build(source, scene, layers).ok();
         }
         let Some((pose, draw)) = preview
             .plan

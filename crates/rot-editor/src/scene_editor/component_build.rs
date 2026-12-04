@@ -876,8 +876,12 @@ impl BuildRequest {
                     .check_source(&id, &source)
                     .map_err(|diagnostic| asset_error(diagnostic.message))?;
             }
-            rot_scene::ComponentDrawPlan::build_initial_frame(scene.scene(), 0)
-                .map_err(|error| asset_error(error.to_string()))?
+            rot_scene::ComponentDrawPlan::build_initial_frame(
+                scene.scene(),
+                0,
+                manifest.physics.sorting_layers(),
+            )
+            .map_err(|error| asset_error(error.to_string()))?
         };
         rot_app::Content::from_component_frame(frame, meshes, textures).map_err(asset_error)?;
         let descriptor = serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?;
@@ -2976,6 +2980,7 @@ f 1 2 3
                         shape: ColliderShape::Sphere { radius: 0.25 },
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
+                        one_way: None,
                     },
                 });
                 ScriptMovement::KinematicSphere

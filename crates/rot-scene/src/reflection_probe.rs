@@ -95,7 +95,8 @@ mod tests {
             .enumerate()
             .map(|(i, o)| (o.id.clone(), i))
             .collect();
-        let plan = ComponentDrawPlan::new(&scene, &hierarchy, &ids, 0).unwrap();
+        let plan =
+            ComponentDrawPlan::new(&scene, &hierarchy, &ids, 0, &Default::default()).unwrap();
         let mut world = scene.world_matrices().unwrap();
         let rotations = vec![glam::DQuat::IDENTITY; 2];
         let frame = plan.build_frame(&scene, &world, &rotations).unwrap();

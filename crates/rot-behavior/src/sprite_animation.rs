@@ -2,8 +2,12 @@
 //! Published as the draw frame's sprite table only while some sprite shows
 //! a different cell or flip from its material; otherwise the frame keeps the
 //! draw plan's authored Sorting Orders and this costs one branch.
+//!
+//! With project Sorting Layers beyond Default, the table also carries every
+//! layered draw's sort key, which the draw plan's table leaves out.
 use rot_scene::{
     component_scene::{Component, ComponentScene, ObjectHierarchy},
+    sorting_layers::SortingLayers,
     sprite::{SpriteDraw, SpriteFrame, SpriteRenderer},
 };
 use std::{
@@ -136,10 +140,12 @@ pub(super) struct SpriteRuntime {
     states: Option<Arc<SpriteStates>>,
     /// The last table published, while some sprite differs from its material.
     frame: Option<Arc<SpriteFrame>>,
-    /// Tilemaps' non-zero Sorting Orders, which a published table keeps.
+    /// Tilemaps' non-zero sort keys, which a published table keeps.
     tilemaps: Vec<(String, i32)>,
-    /// Decals' non-zero Sorting Orders by material ID, kept the same way.
+    /// Decals' non-zero sort keys by material ID, kept the same way.
     decals: Vec<(String, i32)>,
+    /// The project's Sorting Layers.
+    layers: SortingLayers,
 }
 
 impl SpriteRuntime {
@@ -151,6 +157,28 @@ impl SpriteRuntime {
 
     pub(super) fn states(&self) -> Option<Arc<SpriteStates>> {
         self.states.clone()
+    }
+
+    /// The table to draw now, or none when the draw plan's own is right.
+    pub(super) fn current(&self) -> Option<Arc<SpriteFrame>> {
+        self.frame.clone()
+    }
+
+    /// Draw in the project's Sorting Layer order from the next published
+    /// table. True when the layers changed.
+    pub(super) fn set_layers(
+        &mut self,
+        layers: &SortingLayers,
+        scene: &Arc<ComponentScene>,
+        hierarchy: &ObjectHierarchy,
+    ) -> bool {
+        if &self.layers == layers {
+            return false;
+        }
+        self.layers = layers.clone();
+        self.scene = Weak::new();
+        self.sync(scene, hierarchy);
+        true
     }
 
     fn sync(&mut self, scene: &Arc<ComponentScene>, hierarchy: &ObjectHierarchy) -> bool {
@@ -167,17 +195,16 @@ impl SpriteRuntime {
             }
             for component in object.components.iter().filter(|item| item.enabled) {
                 if let Component::Tilemap(tilemap) = &component.kind {
-                    if tilemap.sorting_order != 0 {
-                        self.tilemaps
-                            .push((component.id.clone(), tilemap.sorting_order));
+                    let key = tilemap.sort_key(&self.layers);
+                    if key != 0 {
+                        self.tilemaps.push((component.id.clone(), key));
                     }
                 }
                 if let Component::Decal(decal) = &component.kind {
-                    if decal.sorting_order != 0 {
-                        self.decals.push((
-                            rot_scene::decal::Decal::material_id(&component.id),
-                            decal.sorting_order,
-                        ));
+                    let key = decal.sort_key(&self.layers);
+                    if key != 0 {
+                        self.decals
+                            .push((rot_scene::decal::Decal::material_id(&component.id), key));
                     }
                 }
                 let Component::SpriteRenderer(authored) = &component.kind else {
@@ -225,13 +252,14 @@ impl SpriteRuntime {
 
     /// Every changed sprite's cell, beside every sprite's non-zero order.
     fn table(&self) -> Option<Arc<SpriteFrame>> {
-        if !self.sprites.values().any(Sprite::differs) {
+        if !self.sprites.values().any(Sprite::differs) && self.layers.is_default() {
             return None;
         }
+        let layers = &self.layers;
         let draws: HashMap<_, _> = self
             .sprites
             .iter()
-            .filter(|(_, sprite)| sprite.differs() || sprite.authored.sorting_order != 0)
+            .filter(|(_, sprite)| sprite.differs() || sprite.authored.sort_key(layers) != 0)
             .map(|(id, sprite)| {
                 let (flip_x, flip_y) = sprite.flip;
                 let uv = sprite.differs().then(|| {
@@ -241,7 +269,7 @@ impl SpriteRuntime {
                 });
                 let draw = SpriteDraw {
                     uv_transform: uv,
-                    sorting_order: sprite.authored.sorting_order,
+                    sorting_order: sprite.authored.sort_key(layers),
                 };
                 (SpriteRenderer::material_id(id), draw)
             })
@@ -251,10 +279,11 @@ impl SpriteRuntime {
             .iter()
             .map(|(id, order)| (id.as_str(), *order))
             .collect();
-        SpriteFrame::with_material_orders(
+        let table = SpriteFrame::with_material_orders(
             SpriteFrame::with_tilemap_orders(Some(Arc::new(SpriteFrame(draws))), &tilemaps),
             self.decals.clone(),
-        )
+        );
+        table.filter(|table| !table.0.is_empty())
     }
 
     /// Advance playing sprites by `dt`, then apply this tick's script
@@ -414,6 +443,7 @@ mod tests {
                 shape: rot_scene::ColliderShape::Sphere { radius: 0.5 },
                 friction: 0.5,
                 bounciness: 0.0,
+                one_way: None,
             },
         };
         let scene = scene(sheet(twelve_per_second(false)), vec![body, collider]);
@@ -450,6 +480,64 @@ mod tests {
         let mut runtime = engine.reset_component(&plain, 0).unwrap();
         engine.step(&mut runtime).unwrap();
         assert!(runtime.draw_frame().sprites().is_none());
+    }
+
+    #[test]
+    fn sorting_layers_order_play_before_sorting_order_and_follow_live_changes() {
+        use rot_scene::sorting_layers::{SortingLayer, SortingLayers};
+        let behind = SpriteRenderer {
+            sorting_order: 4,
+            sorting_layer: 1,
+            ..sheet(None)
+        };
+        let scene = scene(behind, Vec::new());
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        // Without the layer in the project the sprite draws on Default,
+        // exactly as before: the plan's own table, key 4.
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        engine.step(&mut runtime).unwrap();
+        let world = runtime.component_world.as_ref().unwrap();
+        let table = runtime.draw_frame().sprites().unwrap();
+        assert!(Arc::ptr_eq(table, world.draw_plan.sprites().unwrap()));
+        assert_eq!(table.get("sprite.hero-sprite").unwrap().sorting_order, 4);
+
+        // Add Background (ID 1) behind Default while Play runs.
+        let (layers, id) = SortingLayers::default().added("Background").unwrap();
+        assert_eq!(id, 1);
+        let layers = layers
+            .replaced(vec![
+                SortingLayer {
+                    id: 1,
+                    name: "Background".into(),
+                },
+                layers.get(0).unwrap().clone(),
+            ])
+            .unwrap();
+        let mut settings = runtime.physics_settings().clone();
+        settings.set_sorting_layers(layers.clone());
+        assert!(runtime.set_physics_settings(settings.clone()));
+        let key = |runtime: &Runtime| {
+            runtime
+                .draw_frame()
+                .sprites()
+                .and_then(|table| table.get("sprite.hero-sprite").copied())
+                .map(|draw| draw.sorting_order)
+        };
+        let layered = key(&runtime).unwrap();
+        assert!(layered < -32_768, "behind every Default order: {layered}");
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(key(&runtime), Some(layered));
+
+        // A fresh Play with the same project starts layered, and the key is
+        // the same each run.
+        let session =
+            crate::SceneSession::new(Vec::new(), scene.id.clone()).with_physics_settings(settings);
+        let mut again = engine
+            .reset_component_with_session(&scene, 0, false, session)
+            .unwrap();
+        assert_eq!(key(&again), Some(layered));
+        engine.step(&mut again).unwrap();
+        assert_eq!(key(&again), Some(layered));
     }
 
     #[test]

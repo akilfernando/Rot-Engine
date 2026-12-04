@@ -186,7 +186,9 @@ fn hidden_behavior_mesh_keeps_the_owner_pose_and_enabled_sibling() {
         ComponentScene::from_legacy(&rot_scene::Session::new(original).unwrap()).unwrap();
     authored.objects[0].components[0].enabled = false;
 
-    let frame = rot_scene::ComponentDrawPlan::build_initial_frame(&authored, 0).unwrap();
+    let frame =
+        rot_scene::ComponentDrawPlan::build_initial_frame(&authored, 0, &Default::default())
+            .unwrap();
     let prepared = frame.hierarchy().unwrap();
     let draw = DrawScene {
         prepared: Some(prepared.as_ref()),

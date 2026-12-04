@@ -5,7 +5,7 @@ This inventory covers every external package in the locked workspace resolution,
 Cargo's declared SPDX license expression is metadata supplied by each package. Its presence is not an independent license review or certification.
 Project source licensing does not change the licenses of dependencies.
 
-External locked package versions: **520**. Packages with no discovered readable license text: **74**.
+External locked package versions: **522**. Packages with no discovered readable license text: **74**.
 
 | Package | Version | Cargo source | Declared license expression | Upstream repository |
 | --- | --- | --- | --- | --- |
@@ -326,6 +326,7 @@ External locked package versions: **520**. Packages with no discovered readable 
 | proc-macro2 | 1.0.107 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/proc-macro2](https://github.com/dtolnay/proc-macro2) |
 | profiling | 1.0.18 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/aclysma/profiling](https://github.com/aclysma/profiling) |
 | profiling-procmacros | 1.0.18 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/aclysma/profiling](https://github.com/aclysma/profiling) |
+| pulldown-cmark | 0.13.6 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/raphlinus/pulldown-cmark](https://github.com/raphlinus/pulldown-cmark) |
 | pulseaudio | 0.3.2 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/colinmarc/pulseaudio-rs](https://github.com/colinmarc/pulseaudio-rs) |
 | pxfm | 0.1.30 | `registry+https://github.com/rust-lang/crates.io-index` | `BSD-3-Clause OR Apache-2.0` | [https://github.com/awxkee/pxfm](https://github.com/awxkee/pxfm) |
 | quick-error | 2.0.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [http://github.com/tailhook/quick-error](http://github.com/tailhook/quick-error) |
@@ -421,6 +422,7 @@ External locked package versions: **520**. Packages with no discovered readable 
 | type-map | 0.5.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/kardeiz/type-map](https://github.com/kardeiz/type-map) |
 | typenum | 1.20.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/paholg/typenum](https://github.com/paholg/typenum) |
 | uds_windows | 1.2.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/haraldh/rust_uds_windows](https://github.com/haraldh/rust_uds_windows) |
+| unicase | 2.10.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/seanmonstar/unicase](https://github.com/seanmonstar/unicase) |
 | unicode-general-category | 1.1.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0` | [https://github.com/yeslogic/unicode-general-category](https://github.com/yeslogic/unicode-general-category) |
 | unicode-ident | 1.0.27 | `registry+https://github.com/rust-lang/crates.io-index` | `(MIT OR Apache-2.0) AND Unicode-3.0` | [https://github.com/dtolnay/unicode-ident](https://github.com/dtolnay/unicode-ident) |
 | unicode-properties | 0.1.5 | `registry+https://github.com/rust-lang/crates.io-index` | `(MIT OR Apache-2.0) AND Unicode-3.0` | [https://github.com/unicode-rs/unicode-properties](https://github.com/unicode-rs/unicode-properties) |

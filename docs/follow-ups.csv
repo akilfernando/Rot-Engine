@@ -52,9 +52,9 @@ Extensibility,not verified,No native key press was sent to an editor-script shor
 Extensibility,not verified,"Script Panels: keyboard reach, scale 1.5 and the palette entry not checked natively; tooltips in egui tests only",,user,open
 Extensibility,not verified,`refresh_prefab` inside a rollback is untested,,small,done
 Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Prefab Mode",R-REDO,small,done
-2D,left out,"Tiles set from Lua, rule tiles and animated tiles",,package,open
-2D,left out,Tilemap layers and fill tools,,package,open
-2D,left out,Sorting layers,,package,open
+2D,left out,Rule tiles and animated tiles,,package,open
+2D,left out,Tilemap layers inside one Tilemap,,package,open
+2D,left out,Sorting layers,,package,done
 2D,left out,Named sprite clips and an edit-mode animation preview,,package,open
 2D,left out,A Character Controller plane lock,,small,open
 2D,flaw,`paint_tiles` arguments appear only in `rot_tools describe`,,small,open
@@ -281,7 +281,7 @@ Game view and Play,not verified,The first Run after Save Check showing the old r
 Prefabs,flaw,"The refused inner-prefab save reads 'invalid scene: Not saved: <outer> would break…': a noise prefix, and it does not say the open prefab's edit caused it",P5B-127,small,open
 Materials,flaw,Decal picking: a decal over empty space cannot be clicked; transparent texels inside its box still select it; of two overlapping decals the first wins; MCP pick is unchanged,P5B-127,small,open
 Materials,flaw,"After a broken material instance is repaired, the status bar's 'Some asset imports need attention' stays until the next asset refresh",P5B-127,small,open
-AI workflow,flaw,The Agent transcript shows raw inline Markdown markers around tool names and emphasized values in a completed Codex reply,P5B-AI-SHARED-PLAYER,small,open
+AI workflow,flaw,The Agent transcript shows raw inline Markdown markers around tool names and emphasized values in a completed Codex reply,P5B-AI-SHARED-PLAYER,small,done
 Game view and Play,flaw,Running a stock Play Check during first asset import reports Out of date even though the same saved case passes once import settles,P5B-AI-PLAY-CHECK,small,open
 Extensibility,flaw,"If a prefab refresh cleared history during an editor-script run that began above step 0, its later edit would stay while the Console says 'changed nothing'; a synchronous run cannot reach it",P5B-129,small,open
 Editor shell,flaw,"A new object lands at the Scene view's focus: a Point Light in a fresh scene sits at the origin, not 2 up, and one made while fitted on an object lands inside it",P5B-128,small,open
@@ -295,3 +295,10 @@ Shaders,not verified,"view_direction, fresnel and Mask alpha clipping were probe
 Shaders,flaw,"In a shadow pass view_direction points at the light, so a Mask cut that uses fresnel casts a shadow shaped by the light's angle, not the camera's",P5B-130,small,open
 Shaders,flaw,"A Mask material's shader cutout compiles on a worker; until it is ready, or if it fails, the old texture cutout casts the shadow with only a logged warning",P5B-130,small,open
 Shaders,not verified,Material shaders with a real AI client and typed by hand in the source field; the rim and dissolve samples were seen in a driven window and a headless built game only,P5B-130,user,open
+AI workflow,flaw,An external app twice needed a retry after invalid_arguments on a guarded camera component edit,P5B-AI-EXTERNAL-HANDOFF,small,open
+AI workflow,flaw,Viewport says an edit finished when an app only submits a new scene proposal for review,P5B-AI-SCENE-CREATE,small,done
+2D,flaw,"Sorting Layers sit at the bottom of Project Settings → Physics, under 32 collision layer rows; particles draw on Default and the Timeline preview ignores layers",P5B-133,small,open
+2D,left out,"Tiles a script changes are not saved with the game: the engine keeps no runtime state automatically, so scripts re-apply changes in on_start from host.save",P5B-133,package,open
+2D,left out,One Way Tiles are always one-way up; a one-way contact lands within a fixed 45 degrees of the landing side; no surface arc or side friction. Limits are the helper's choices,P5B-133,user,open
+2D,not verified,A Box drag in the driven window painted a taller rectangle than the drag's screen span (cell mapping unchecked); one-way platforms and fill tools were not tried by a person,P5B-133,user,open
+AI workflow,flaw,"scene_create adds a default cube Mesh Renderer to the new object, which an agent building a 2D ledge must then remove",P5B-133,small,open

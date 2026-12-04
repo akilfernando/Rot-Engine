@@ -282,7 +282,14 @@ impl TimelinePreview {
             plan: None,
             transforms: Transforms::new(scene),
         };
-        let plan = ComponentDrawPlan::new(scene, &preview.hierarchy, &preview.indices, 0)?;
+        let plan = ComponentDrawPlan::new(
+            scene,
+            &preview.hierarchy,
+            &preview.indices,
+            0,
+            // The Timeline preview draws by Sorting Order alone.
+            &Default::default(),
+        )?;
         preview.prepare_marks(timeline, &plan)?;
         Ok(preview)
     }
@@ -326,7 +333,13 @@ impl TimelinePreview {
                 enabled,
             );
             set_priorities(&mut self.scene, &self.authored_priorities, priorities);
-            let plan = ComponentDrawPlan::new(&self.scene, &self.hierarchy, &self.indices, 0)?;
+            let plan = ComponentDrawPlan::new(
+                &self.scene,
+                &self.hierarchy,
+                &self.indices,
+                0,
+                &Default::default(),
+            )?;
             self.plan = Some((index, plan));
         }
         self.transforms

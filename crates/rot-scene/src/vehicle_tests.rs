@@ -48,6 +48,7 @@ fn collider(role: ColliderRole) -> Component {
         },
         friction: 0.5,
         bounciness: 0.0,
+        one_way: None,
     }
 }
 

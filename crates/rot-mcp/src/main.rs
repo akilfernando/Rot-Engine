@@ -20,6 +20,7 @@ mod player_view_tools;
 mod project_scene_tools;
 mod reflection_tools;
 mod runtime_tools;
+mod sorting_layer_tools;
 mod timeline_tools;
 mod tool_catalog;
 mod view_tools;
@@ -556,6 +557,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if name == project_scene_tools::LIST {
         return project_scene_tools::valid(arguments);
     }
+    if project_scene_tools::is_review_request(name) {
+        return project_scene_tools::valid_review_request(name, arguments);
+    }
     if visual_script_tools::supported(name) {
         return visual_script_tools::valid(name, arguments);
     }
@@ -691,6 +695,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if player_view_tools::supported(name) {
         return player_view_tools::valid(name, arguments);
+    }
+    if sorting_layer_tools::supported(name) {
+        return sorting_layer_tools::valid(arguments);
     }
     if localization_tools::supported(name) {
         return localization_tools::valid(name, arguments);
@@ -1497,6 +1504,8 @@ fn tools() -> Value {
     tools.extend(export_tools::list());
     tools.extend(build_request_tools::list());
     tools.push(project_scene_tools::definition());
+    tools.push(project_scene_tools::open_request_definition());
+    tools.push(project_scene_tools::create_request_definition());
     tools.extend(play_check_tools::list());
     tools.extend(persistence_tools::list());
     tools.extend(behavior_tools::list());
@@ -1504,6 +1513,7 @@ fn tools() -> Value {
     tools.extend(hud_tools::list());
     tools.extend(player_view_tools::list());
     tools.extend(localization_tools::list());
+    tools.extend(sorting_layer_tools::list());
     tools.extend(animation_tools::list());
     tools.push(timeline_tools::definition());
     tools.extend(music_tools::list());
@@ -1624,6 +1634,7 @@ fn listed() -> Value {
             // The tool list has no room for the tile arguments; describe has them.
             properties.remove("cells");
             properties.remove("fill");
+            properties.remove("flood");
             properties.insert("operation".into(), json!({"enum":operations}));
             properties.insert(
                 "value".into(),
@@ -2063,7 +2074,7 @@ impl Adapter {
         }
     }
     fn call(&mut self, name: &str, arguments: &Value) -> Value {
-        if build_request_tools::supported(name)
+        if (build_request_tools::supported(name) || project_scene_tools::is_review_request(name))
             && arguments.get("connection").is_some()
             && (self.panel.is_some() || self.discovery.is_none())
         {
@@ -3226,6 +3237,8 @@ mod tests {
                 "creation_build_request",
                 "creation_build_request_inspect",
                 "project_scene_list",
+                "project_scene_open_request",
+                "project_scene_create_request",
                 "play_check_inspect",
                 "play_check_start",
                 "play_check_cancel",
@@ -3257,6 +3270,7 @@ mod tests {
                 "scene_player_view_set",
                 "project_localization_inspect",
                 "project_localization_edit",
+                "project_sorting_layers_set",
                 "scene_animation_set",
                 "scene_timeline_shot_inspect",
                 "project_music_list",

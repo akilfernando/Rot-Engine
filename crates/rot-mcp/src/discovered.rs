@@ -500,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn build_requests_route_with_the_selected_envelope_and_strip_it_from_wire_arguments() {
+    fn review_requests_route_with_the_selected_envelope_and_strip_it_from_wire_arguments() {
         let root = tempfile::tempdir().unwrap();
         let directory = root.path().canonicalize().unwrap().join("rot");
         discovery::prepare(&directory).unwrap();
@@ -534,8 +534,19 @@ mod tests {
             (
                 build_request_tools::REQUEST,
                 json!({"expected_session_token":"session","expected_revision":"1","expected_asset_revision":"0"}),
+                json!({"request_id":17}),
             ),
-            (inspect, json!({"request_id":17})),
+            (inspect, json!({"request_id":17}), json!({"request_id":17})),
+            (
+                project_scene_tools::OPEN_REQUEST,
+                json!({"file":"Second Room.scene.json","expected_listing":"a1".repeat(32),"expected_session_token":"session","expected_revision":"1"}),
+                json!({"file":"Second Room.scene.json","status":"awaiting_creator"}),
+            ),
+            (
+                project_scene_tools::CREATE_REQUEST,
+                json!({"name":"Landing","expected_session_token":"session","expected_revision":"1"}),
+                json!({"name":"Landing","file":"Landing.scene.json","status":"awaiting_creator"}),
+            ),
         ];
         std::thread::scope(|scope| {
             let peer = scope.spawn(|| {
@@ -573,18 +584,17 @@ mod tests {
                     &json!({"capability":"test-capability","binding":binding}),
                 )
                 .unwrap();
-                for (method, args) in &calls {
+                for (method, args, result) in &calls {
                     let request = next_frame(&mut stream);
                     assert_eq!(request["operation"], *method);
                     assert_eq!(&request["arguments"], args);
-                    connection::send(&mut stream, &json!({"ok":true,"result":{"request_id":17}}))
-                        .unwrap();
+                    connection::send(&mut stream, &json!({"ok":true,"result":result})).unwrap();
                 }
             });
-            for (method, args) in &calls {
+            for (method, args, result) in &calls {
                 let mut routed = args.clone();
                 routed["connection"] = binding.clone();
-                assert_eq!(invoke(*method, routed)["result"]["request_id"], 17);
+                assert_eq!(&invoke(*method, routed)["result"], result);
             }
             peer.join().unwrap();
         });

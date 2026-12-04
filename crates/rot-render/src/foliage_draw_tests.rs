@@ -38,7 +38,8 @@ fn foliage_draw_and_capture_keep_one_selectable_owner_and_stable_rows() {
         .unwrap()
         .alpha_mode = rot_scene::AlphaMode::Mask;
     let preview = project(&scene).unwrap();
-    let runtime = rot_scene::ComponentDrawPlan::build_initial_frame(&scene, 0).unwrap();
+    let runtime =
+        rot_scene::ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default()).unwrap();
     let editor = preview.draw_scene();
     let game = DrawScene::from_frame(&runtime);
     assert_eq!(editor.scene.objects.len(), 2);
@@ -137,7 +138,9 @@ fn foliage_draw_and_capture_keep_one_selectable_owner_and_stable_rows() {
             .foliage_rows
             .as_slice()
             .is_empty());
-        let frame = rot_scene::ComponentDrawPlan::build_initial_frame(&disabled, 0).unwrap();
+        let frame =
+            rot_scene::ComponentDrawPlan::build_initial_frame(&disabled, 0, &Default::default())
+                .unwrap();
         assert!(frame.hierarchy().unwrap().foliage_rows().is_empty());
     }
 }

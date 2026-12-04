@@ -896,6 +896,7 @@ impl ComponentScene {
                         shape,
                         friction,
                         bounciness,
+                        ..
                     } => {
                         Collider {
                             enabled: component.enabled,
@@ -1150,6 +1151,7 @@ impl ComponentScene {
                         shape: collider.shape,
                         friction: crate::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
+                        one_way: None,
                     },
                 });
             }
@@ -2319,6 +2321,10 @@ pub enum Component {
             skip_serializing_if = "is_zero_f32"
         )]
         bounciness: f32,
+        /// A platform bodies land on from this side and pass through from
+        /// the others. Absent is an ordinary collider.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        one_way: Option<crate::OneWay>,
     },
     RigidBody {
         #[serde(default, skip_serializing_if = "RigidBodyType::is_dynamic")]
@@ -4503,6 +4509,7 @@ mod tests {
                 shape: ColliderShape::default(),
                 friction: crate::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
+                one_way: None,
             },
         });
         let scene = ComponentScene {

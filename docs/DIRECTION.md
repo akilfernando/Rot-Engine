@@ -167,6 +167,16 @@ by the obstacle a creator or a real client actually encounters.
 | Debug and release | Reproduce a named Play Check failure, repair and replay it, then request and verify a relocated standalone build. Use Rot Yard and Canopy Crossing. |
 | Broader polish | Widen based on repeated creator friction. Qualify physical platforms and provider integrations and expand proven guidance through the existing feature docs. |
 
+In the Linux Cart Course trial, a fresh external Claude Code session
+found the open project, received native approval, and shortened the
+follow camera arm from 4.5 to 3.75 while keeping its 55° field of view.
+The creator started and paused the course, and the app captured Game at
+committed tick 126. Native Undo restored the original arm. After the
+creator saved a 4.0-unit Inspector edit, the app read it, disconnected,
+received fresh approval and read it again in the same editor. Both grants
+were one-time. The separate ChatGPT first-run and physical input remain
+open.
+
 The Linux debug and release trials reproduced Rot Yard's gate failure,
 reviewed its Lua repair and replayed the original 120 inputs in the
 relocated build. A docked app requested the Canopy Crossing build, the
@@ -185,6 +195,19 @@ a fresh turn read that value and shortened it to 0.25. Both saved versions
 passed the same 13-frame named Play Check in the editor with AI connections
 disabled and from the command line. The trial used app-scoped editor input
 and deterministic replay.
+
+In the Linux Two Rooms trial, docked Codex listed both rooms and
+requested Atrium. The creator chose **Open Requested Scene** in AI
+Connection. A new approved turn found the second room's player. A live
+external adapter lost its old document connection and required fresh
+approval. Cancel preserved unsaved work, and a target changed after
+review was refused. [Saved scene handoff](https://github.com/akilfernando/Rot-Engine/pull/106)
+
+A fresh docked turn proposed a third room in Two Rooms. The creator
+renamed it Landing in New Scene and confirmed creation. The editor kept
+the existing rooms and their shared assets, and Landing inherited the
+movement actions. A new approved turn read the saved room in the same
+editor. [New scene handoff](https://github.com/akilfernando/Rot-Engine/pull/107)
 
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated

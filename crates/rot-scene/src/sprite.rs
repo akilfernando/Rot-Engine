@@ -30,6 +30,9 @@ pub struct SpriteRenderer {
     /// Higher draws over lower, before distance is considered.
     #[serde(skip_serializing_if = "is_zero_order")]
     pub sorting_order: i32,
+    /// The project Sorting Layer by ID; layers draw before Sorting Order.
+    #[serde(skip_serializing_if = "crate::sorting_layers::is_default_layer")]
+    pub sorting_layer: u32,
     /// Plays a run of cells without a script.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub animation: Option<SpriteAnimation>,
@@ -59,6 +62,7 @@ impl Default for SpriteRenderer {
             rows: 1,
             frame: 0,
             sorting_order: 0,
+            sorting_layer: 0,
             animation: None,
         }
     }
@@ -120,14 +124,16 @@ impl SpriteFrame {
     /// none when all are 0.
     pub fn sorting_orders<'a>(
         sprites: impl IntoIterator<Item = (&'a str, &'a SpriteRenderer)>,
+        layers: &crate::sorting_layers::SortingLayers,
     ) -> Option<Arc<Self>> {
         let draws: HashMap<_, _> = sprites
             .into_iter()
-            .filter(|(_, sprite)| sprite.sorting_order != 0)
-            .map(|(id, sprite)| {
+            .map(|(id, sprite)| (id, sprite.sort_key(layers)))
+            .filter(|(_, key)| *key != 0)
+            .map(|(id, sorting_order)| {
                 let draw = SpriteDraw {
                     uv_transform: None,
-                    sorting_order: sprite.sorting_order,
+                    sorting_order,
                 };
                 (SpriteRenderer::material_id(id), draw)
             })
@@ -186,6 +192,11 @@ impl SpriteFrame {
 }
 
 impl SpriteRenderer {
+    /// Where it draws among blended draws: Sorting Layer, then Order.
+    pub fn sort_key(&self, layers: &crate::sorting_layers::SortingLayers) -> i32 {
+        layers.sort_key(self.sorting_layer, self.sorting_order)
+    }
+
     /// Largest side of a sprite, in scene units.
     pub const MAX_SIZE: f32 = 10_000.0;
     /// Most columns or rows in a sheet.
@@ -495,8 +506,15 @@ mod tests {
             sorting_order: 3,
             ..SpriteRenderer::default()
         };
-        assert!(SpriteFrame::sorting_orders([("a", &plain)]).is_none());
-        let frame = SpriteFrame::sorting_orders([("a", &plain), ("b", &front)]).unwrap();
+        let none = crate::sorting_layers::SortingLayers::default();
+        assert!(SpriteFrame::sorting_orders([("a", &plain)], &none).is_none());
+        // A layer the project does not have draws as Default, unchanged.
+        let missing = SpriteRenderer {
+            sorting_layer: 4,
+            ..SpriteRenderer::default()
+        };
+        assert!(SpriteFrame::sorting_orders([("a", &missing)], &none).is_none());
+        let frame = SpriteFrame::sorting_orders([("a", &plain), ("b", &front)], &none).unwrap();
         assert_eq!(frame.0.len(), 1);
         assert_eq!(
             frame.get("sprite.b"),
@@ -505,6 +523,21 @@ mod tests {
                 sorting_order: 3
             })
         );
+        // On a layer behind Default, order 3 sorts behind Default's order 0.
+        let (layers, back) = none.added("Background").unwrap();
+        let layers = layers
+            .replaced(vec![
+                layers.get(back).unwrap().clone(),
+                layers.get(0).unwrap().clone(),
+            ])
+            .unwrap();
+        let behind = SpriteRenderer {
+            sorting_layer: back,
+            ..front.clone()
+        };
+        let frame = SpriteFrame::sorting_orders([("a", &plain), ("b", &behind)], &layers).unwrap();
+        assert!(frame.get("sprite.a").is_none());
+        assert!(frame.get("sprite.b").unwrap().sorting_order < 0);
     }
 
     #[test]

@@ -3377,6 +3377,7 @@ mod tests {
                         },
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
+                        one_way: None,
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {
@@ -3451,6 +3452,7 @@ mod tests {
                     },
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
+                    one_way: None,
                 },
             }],
         });
@@ -3478,6 +3480,7 @@ mod tests {
                         },
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
+                        one_way: None,
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {

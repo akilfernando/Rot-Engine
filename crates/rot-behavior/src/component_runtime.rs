@@ -726,8 +726,15 @@ impl ComponentWorld {
         )
         .map_err(|error| topology_diagnostic(authoring, origin, &error.message))?;
         let draw_plan = Arc::new(
-            ComponentDrawPlan::new(&scene, &hierarchy, &object_indices, revision)
-                .map_err(invalid)?,
+            // Sorting Layers join in the sprite table (`SpriteRuntime`).
+            ComponentDrawPlan::new(
+                &scene,
+                &hierarchy,
+                &object_indices,
+                revision,
+                &Default::default(),
+            )
+            .map_err(invalid)?,
         );
         let draw = draw_plan
             .build_frame_with_overrides(&scene, &hierarchy, &world, &rotations, &visual_overrides)
@@ -943,7 +950,8 @@ fn scene_with_write_toggles(
         || !writes.cameras.enabled.is_empty()
         || !writes.cameras.priorities.is_empty()
         || !writes.body_types.is_empty()
-        || !writes.animators_enabled.is_empty();
+        || !writes.animators_enabled.is_empty()
+        || !writes.tiles.is_empty();
     if !has_scene_edits {
         return None;
     }
@@ -977,6 +985,14 @@ fn scene_with_write_toggles(
                 Component::Animator { .. } => {
                     if let Some(&enabled) = writes.animators_enabled.get(&comp.id) {
                         comp.enabled = enabled;
+                    }
+                }
+                // Checked when staged; the whole tick's cells land at once.
+                Component::Tilemap(tilemap) => {
+                    if let Some(edits) = writes.tiles.get(&comp.id) {
+                        if let Ok(cells) = tilemap.painted(edits.iter().copied()) {
+                            tilemap.cells = cells;
+                        }
                     }
                 }
                 _ => {}
@@ -1387,7 +1403,7 @@ impl Runtime {
         if self.physics_settings() == &settings {
             return false;
         }
-        if let Some(world) = &self.component_world {
+        if let Some(world) = &mut self.component_world {
             if let Some(physics) = &world.physics {
                 physics.borrow_mut().sync_collision_layers(
                     &world.scene,
@@ -1396,6 +1412,17 @@ impl Runtime {
                         overrides: world.layer_overrides.as_deref(),
                     },
                 );
+            }
+            let scene = Arc::clone(&world.scene);
+            if world
+                .sprites
+                .set_layers(settings.sorting_layers(), &scene, &world.hierarchy)
+            {
+                let table = world
+                    .sprites
+                    .current()
+                    .or_else(|| world.draw_plan.sprites().cloned());
+                self.draw_frame.set_sprites(table);
             }
         }
         self.scene_flow.set_physics_settings(settings);
@@ -1626,12 +1653,15 @@ impl Engine {
                         shape,
                         friction,
                         bounciness,
+                        one_way,
                     } => {
                         colliders_dirty = true;
                         if existing.enabled == updated.enabled
                             && matches!(&existing.kind, Component::Collider {
-                                role: previous_role, offset: previous_offset, shape: previous_shape, ..
-                            } if (previous_role, previous_offset, previous_shape) == (role, offset, shape))
+                                role: previous_role, offset: previous_offset, shape: previous_shape,
+                                one_way: previous_one_way, ..
+                            } if (previous_role, previous_offset, previous_shape, previous_one_way)
+                                == (role, offset, shape, one_way))
                         {
                             collider_materials.push((updated.id.clone(), *friction, *bounciness));
                         } else {
@@ -1855,6 +1885,8 @@ impl Engine {
                     &next_hierarchy,
                     &world.object_indices,
                     runtime.draw_frame.scene().revision,
+                    // Sorting Layers join in the sprite table (`SpriteRuntime`).
+                    &Default::default(),
                 )
                 .map_err(invalid_commit)?,
             );
@@ -3734,6 +3766,9 @@ impl Engine {
                     phys_mut.apply_lua_writes(&writes.rigid_bodies);
                     phys_mut.apply_joint_motor_writes(&writes.joint_motors);
                     phys_mut.apply_vehicle_inputs(&writes.vehicle_inputs);
+                    for (id, seconds) in &writes.drops {
+                        phys_mut.drop_through(id, *seconds);
+                    }
                 }
                 world.physics = Some(physics_rc);
             }
@@ -3745,6 +3780,12 @@ impl Engine {
             if let Some(presentation) = camera_presentation {
                 presentation.commit(&mut runtime.draw_frame, world, camera_switch);
             }
+            let layered_scene = Arc::clone(&world.scene);
+            world.sprites.set_layers(
+                runtime.scene_flow.physics_settings().sorting_layers(),
+                &layered_scene,
+                &world.hierarchy,
+            );
             world.publish_particles(
                 &mut runtime.draw_frame,
                 0.0,
@@ -5344,6 +5385,9 @@ impl Engine {
                     }
                     physics.apply_joint_motor_writes(&writes.joint_motors);
                     physics.apply_vehicle_inputs(&writes.vehicle_inputs);
+                    for (id, seconds) in &writes.drops {
+                        physics.drop_through(id, *seconds);
+                    }
                 }
                 if simulate && physics.has_simulation() {
                     let water_time = runtime.scene_flow.time() as f32;
@@ -6174,6 +6218,7 @@ mod tests {
                 shape,
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
+                one_way: None,
             },
         }
     }
@@ -6700,6 +6745,7 @@ mod tests {
                         shape: ColliderShape::Sphere { radius: 0.25 },
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
+                        one_way: None,
                     },
                 },
             ],
@@ -7219,6 +7265,7 @@ mod tests {
                     offset: [0.0; 3],
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
+                    one_way: None,
                 },
             }],
         );
@@ -7302,6 +7349,7 @@ mod tests {
                 offset: [0.0; 3],
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
+                one_way: None,
             },
         };
         let box_shape = ColliderShape::Box {
@@ -7783,6 +7831,7 @@ mod tests {
                         shape: ColliderShape::Sphere { radius: 0.5 },
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
+                        one_way: None,
                     },
                 },
                 ComponentInstance {
@@ -7796,6 +7845,7 @@ mod tests {
                         },
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
+                        one_way: None,
                     },
                 },
                 ComponentInstance {
@@ -8201,6 +8251,7 @@ mod tests {
                         shape: ColliderShape::Sphere { radius: 0.5 },
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
+                        one_way: None,
                     },
                 },
                 ComponentInstance {
@@ -8254,6 +8305,7 @@ mod tests {
                     },
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
+                    one_way: None,
                 },
             }],
         });
@@ -8280,6 +8332,7 @@ mod tests {
                     },
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
+                    one_way: None,
                 },
             }],
         });

@@ -174,7 +174,8 @@ impl StartTarget {
             .load_clips(&resources, &Default::default())?
             .clips();
         let scene = runtime_scene.into_scene();
-        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0).map_err(|e| e.to_string())?;
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default())
+            .map_err(|e| e.to_string())?;
         let content = Content::from_component_frame(frame, meshes, textures)?;
         Ok(Self {
             scene,
@@ -247,7 +248,8 @@ impl GenericMotionLab {
         textures: TextureMap,
         fixed_dt: Duration,
     ) -> Result<Self, String> {
-        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0).map_err(|e| e.to_string())?;
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default())
+            .map_err(|e| e.to_string())?;
         let content = Content::from_component_frame(frame, meshes, textures)?;
         Self::with_content(SceneSource::Component(scene), content, fixed_dt)
     }

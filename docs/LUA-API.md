@@ -608,12 +608,22 @@ read the state at callback start.
 ### Tilemap
 
 Use `host.self:component("Tilemap")`, or pass its component ID as the second
-argument. Cells count from 0 at the map's bottom-left corner. Scripts read
-cells; they paint in the editor or through MCP.
+argument. Cells count from 0 at the map's bottom-left corner.
+
+Cells a script sets in Play or in a built game are applied after the tick's
+callbacks: the picture and the colliders change together, and every Tilemap
+the tick changed is rebuilt once. Scripts may set at most 4096 cells per
+tick across all Tilemaps. A cell or tile off the map raises an error that
+names the call, the cell or tile and the map. Changed cells are not saved:
+like moved objects, Play and a built game start again from the scene's
+cells. A script that wants them kept stores them with
+`host.save` and sets them again in `on_start`.
 
 | Signature | Behavior |
 | --- | --- |
-| `Tilemap:get_cell(x, y)` | The tile in a cell: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. |
+| `Tilemap:get_cell(x, y)` | The tile in a cell, including a change set earlier in this tick: 0 when empty or outside the map, otherwise n for the sheet's cell n − 1, counted left to right, then top to bottom. |
+| `Tilemap:set_cell(x, y, tile)` | Sets one cell to `tile`, from 0 (empty) to the sheet's Columns × Rows. `x`, `y` and `tile` are whole numbers. |
+| `Tilemap:set_cells(x0, y0, x1, y1, tile)` | Sets every cell of the rectangle with corners (x0, y0) and (x1, y1), both inside the map, to `tile`. |
 
 ### Water
 
@@ -800,6 +810,7 @@ restores the saved priorities.
 | `RigidBody:set_angular_velocity(vec3)` | Stages a world angular velocity. Use three finite numbers representable as `f32`. |
 | `RigidBody:add_force(vec3)` | Adds a finite world force for this tick. Calls accumulate. |
 | `RigidBody:add_impulse(vec3)` | Adds a finite world impulse for this tick. Calls accumulate. |
+| `RigidBody:drop_through([seconds])` | Lets the body fall through every one-way platform (a Collider with **One Way**, or a Tilemap's **One Way Tiles**) for `seconds`, above 0 and at most 5, 0.25 when omitted, from the next physics step. A later call replaces the time. |
 
 A frozen axis (Freeze Position or Freeze Rotation on the Rigid Body) ignores the matching part of a velocity set by `set_velocity` or `set_angular_velocity`, and of a force or impulse.
 
@@ -825,7 +836,8 @@ A Hinge or Slider joint with **Motor** ticked drives itself at a target velocity
 | `CharacterController.slope_limit_degrees` | Authored climbable slope limit in `[0, 89]` degrees. |
 | `CharacterController.step_height` | Authored maximum step height in `[0, 10]`. |
 | `CharacterController.enabled` | Authored component enabled flag. |
-| `CharacterController:move(delta)` | Stages motion from a finite world-space displacement. Returns `{translation, grounded, sliding, hits}` with the actual displacement and hit Object handles. Requires an enabled controller with a writable pose. |
+| `CharacterController:move(delta)` | Stages motion from a finite world-space displacement. Returns `{translation, grounded, sliding, hits}` with the actual displacement and hit Object handles. Requires an enabled controller with a writable pose. A one-way platform blocks a move only when the controller's lowest point is at or above the platform's landing face. |
+| `CharacterController:drop_through([seconds])` | Lets the controller move through every one-way platform for `seconds`, above 0 and at most 5, 0.25 when omitted, from the next tick's moves. A later call replaces the time. |
 
 ### NavAgent
 

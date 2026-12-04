@@ -154,6 +154,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("shape", &[T::ComponentColliderShape, T::ComponentSize, T::ComponentRadius, T::ComponentHeight, T::ColliderConvex]),
             f("friction", &[T::ColliderFriction]),
             f("bounciness", &[T::ColliderBounciness]),
+            f("one_way", &[T::ColliderOneWay, T::ColliderOneWayOff, T::UiUp, T::UiDown, T::UiLeft, T::UiRight]),
         ],
     },
     Entry {
@@ -165,6 +166,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("color", &[T::UiColor]),
             f("size", &[T::WaterSizeX, T::DecalSizeY, T::WaterSizeZ]),
             f("fade", &[T::DecalFade]),
+            f("sorting_layer", &[T::SortingLayer]),
             f("sorting_order", &[T::SpriteSortingOrder]),
         ],
     },
@@ -346,6 +348,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("columns", &[T::SpriteColumns]),
             f("rows", &[T::SpriteRows]),
             f("frame", &[T::SpriteFrame]),
+            f("sorting_layer", &[T::SortingLayer]),
             f("sorting_order", &[T::SpriteSortingOrder]),
             f("animation", &[T::SpriteAnimation, T::SpriteFps, T::SpriteFirstFrame, T::SpriteLastFrame, T::SpriteLoop, T::SpritePlayOnStart]),
         ],
@@ -363,6 +366,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("height", &[T::UiHeight]),
             e("cells", &[], "Painted with Paint Tiles and Erase Tiles from the Tile Palette."),
             f("collision", &[T::TilemapCollision]),
+            w("one_way_tiles", &[T::TilemapOneWayTiles], "Collision is on"),
+            f("sorting_layer", &[T::SortingLayer]),
             f("sorting_order", &[T::SpriteSortingOrder]),
             f("color", &[T::UiColor]),
         ],
@@ -852,6 +857,10 @@ const SAMPLE_OBJECTS: &[(&str, &str)] = &[
     ("Floor", "particle-collision/fountain.scene.json"),
     ("Level", "platformer-2d/platformer.scene.json"),
     ("Runner", "platformer-2d/platformer.scene.json"),
+    ("Ledge", "platformer-2d/platformer.scene.json"),
+    ("Switch", "platformer-2d/platformer.scene.json"),
+    ("Gate", "platformer-2d/platformer.scene.json"),
+    ("Backdrop", "platformer-2d/platformer.scene.json"),
     ("Director", "timeline/lift-and-door.scene.json"),
 ];
 

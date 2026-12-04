@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub(super) struct NewScene {
     name: String,
     save_as: bool,
+    requested: bool,
     focused: bool,
     error: Option<String>,
 }
@@ -57,32 +58,84 @@ pub(in crate::scene_editor) fn new_scene_id() -> String {
     format!("scene-{:x}-{time:x}-{sequence:x}", std::process::id())
 }
 
+/// The input that opened the dialog can still be present in this frame.
+fn guard_requested_input(ctx: &egui::Context, opening: bool) {
+    ctx.input_mut(|input| {
+        let mut blocked_space = false;
+        input.events.retain(|event| {
+            let follows_blocked_space = std::mem::take(&mut blocked_space);
+            match event {
+                egui::Event::Key {
+                    key: egui::Key::Space,
+                    pressed: true,
+                    repeat,
+                    ..
+                } => {
+                    blocked_space = opening || *repeat;
+                    !blocked_space
+                }
+                egui::Event::Key {
+                    key: egui::Key::Enter,
+                    pressed: true,
+                    repeat,
+                    ..
+                } => !opening && !repeat,
+                egui::Event::Key {
+                    key, pressed: true, ..
+                } if opening => *key == egui::Key::Escape,
+                // The desktop integration sends printable text after its key event.
+                egui::Event::Text(text) => !(opening || follows_blocked_space && text == " "),
+                egui::Event::Cut | egui::Event::Paste(_) | egui::Event::Ime(_) => !opening,
+                _ => true,
+            }
+        });
+    });
+}
+
 impl ComponentWorkspace {
     pub(super) fn begin_new_scene(&mut self) {
-        self.begin_scene_sibling(false);
+        self.begin_scene_sibling(NewScene::default());
     }
 
     pub(super) fn begin_save_scene_as(&mut self) {
-        self.begin_scene_sibling(true);
-    }
-
-    fn begin_scene_sibling(&mut self, save_as: bool) {
-        #[cfg(unix)]
-        if self.pending_save.is_some() {
-            return;
-        }
-        if self.ai_transition_pending() || self.surface_edit_pending() {
-            return;
-        }
-        self.new_scene = Some(NewScene {
-            save_as,
+        self.begin_scene_sibling(NewScene {
+            save_as: true,
             ..NewScene::default()
         });
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn begin_requested_new_scene(&mut self, name: String) -> bool {
+        self.begin_scene_sibling(NewScene {
+            name,
+            requested: true,
+            ..NewScene::default()
+        })
+    }
+
+    pub(super) fn can_begin_scene_sibling(&self) -> bool {
+        #[cfg(unix)]
+        if self.pending_save.is_some() {
+            return false;
+        }
+        !self.ai_transition_pending() && !self.surface_edit_pending()
+    }
+
+    fn begin_scene_sibling(&mut self, draft: NewScene) -> bool {
+        if !self.can_begin_scene_sibling() {
+            return false;
+        }
+        self.new_scene = Some(draft);
         self.error = None;
+        true
     }
 
     pub(super) fn show_new_scene(&mut self, ctx: &egui::Context) -> Option<OpenedScene> {
         let mut draft = self.new_scene.take()?;
+        let opening_requested = draft.requested && !draft.focused;
+        if draft.requested {
+            guard_requested_input(ctx, opening_requested);
+        }
         let dirty = !draft.save_as && self.session.is_dirty();
         let response = egui::Modal::new(egui::Id::unique("component_new_scene"))
             .frame(editor_theme::dialog_frame(ctx))
@@ -136,7 +189,7 @@ impl ComponentWorkspace {
                 if let Some(error) = name_error {
                     ui.colored_label(editor_theme::colors(ui).error, *error);
                 }
-                let ready = path.is_ok();
+                let ready = path.is_ok() && !opening_requested;
                 let enter = (edit.has_focus() || edit.lost_focus())
                     && ui.input_mut(|input| {
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
@@ -279,6 +332,216 @@ mod tests {
             ComponentScene::from_legacy(&Session::new(Scene::empty("original")).unwrap()).unwrap();
         original.save_new(&path).unwrap();
         ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn requested_frame(
+        ctx: &egui::Context,
+        editor: &mut ComponentWorkspace,
+        events: Vec<egui::Event>,
+    ) -> Option<OpenedScene> {
+        let mut opened = None;
+        ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                events,
+                ..Default::default()
+            },
+            |ui| opened = editor.show_new_scene(ui.ctx()),
+        )
+        .textures_delta
+        .clear();
+        opened
+    }
+
+    #[cfg(target_os = "linux")]
+    fn key_event(key: egui::Key, pressed: bool, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            pressed,
+            repeat: false,
+            physical_key: None,
+            modifiers,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn requested_new_scene_prefills_and_cancel_preserves_the_dirty_source() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut editor = workspace(folder.path());
+        let source = fs::read(&editor.path).unwrap();
+        editor.command(Action::CreateCube);
+        assert!(editor.session.is_dirty());
+
+        let ctx = egui::Context::default();
+        editor_theme::configure(&ctx);
+        assert!(editor.begin_requested_new_scene("Landing".into()));
+        assert!(!editor.begin_requested_new_scene("Override".into()));
+        assert_eq!(editor.new_scene.as_ref().unwrap().name, "Landing");
+        assert!(requested_frame(
+            &ctx,
+            &mut editor,
+            vec![
+                egui::Event::Text("carried text".into()),
+                egui::Event::Paste("carried paste".into()),
+            ],
+        )
+        .is_none());
+        assert_eq!(editor.new_scene.as_ref().unwrap().name, "Landing");
+        assert!(requested_frame(
+            &ctx,
+            &mut editor,
+            vec![key_event(egui::Key::Escape, true, egui::Modifiers::NONE)],
+        )
+        .is_none());
+        assert!(editor.new_scene.is_none());
+        assert!(editor.session.is_dirty());
+        assert!(!folder.path().join("Landing.scene.json").exists());
+        assert_eq!(fs::read(&editor.path).unwrap(), source);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn requested_new_scene_requires_fresh_input_and_creates_the_edited_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut editor = workspace(folder.path());
+        let source = fs::read(&editor.path).unwrap();
+        editor.command(Action::CreateCube);
+        assert!(editor.session.is_dirty());
+
+        let ctx = egui::Context::default();
+        editor_theme::configure(&ctx);
+        assert!(editor.begin_requested_new_scene("Landing".into()));
+        let activation = |pressed| {
+            vec![
+                key_event(egui::Key::Enter, pressed, egui::Modifiers::NONE),
+                key_event(egui::Key::Space, pressed, egui::Modifiers::NONE),
+            ]
+        };
+        for _ in 0..2 {
+            let mut events = activation(true);
+            // The second pair is normalized by egui to repeated presses.
+            events.push(egui::Event::Text(" ".into()));
+            assert!(requested_frame(&ctx, &mut editor, events).is_none());
+            assert_eq!(editor.new_scene.as_ref().unwrap().name, "Landing");
+            assert!(!folder.path().join("Landing.scene.json").exists());
+            assert_eq!(fs::read(&editor.path).unwrap(), source);
+            assert!(editor.session.is_dirty());
+        }
+        assert!(requested_frame(&ctx, &mut editor, activation(false)).is_none());
+
+        let name = "Landing – Upper Deck";
+        assert!(requested_frame(
+            &ctx,
+            &mut editor,
+            vec![
+                key_event(egui::Key::A, true, egui::Modifiers::COMMAND),
+                egui::Event::Text(name.into()),
+            ],
+        )
+        .is_none());
+        assert_eq!(editor.new_scene.as_ref().unwrap().name, name);
+        let Some(OpenedScene::Components(path, session)) = requested_frame(
+            &ctx,
+            &mut editor,
+            vec![key_event(egui::Key::Enter, true, egui::Modifiers::NONE)],
+        ) else {
+            panic!("fresh Enter should Save and Create");
+        };
+        assert_eq!(path, folder.path().join("Landing – Upper Deck.scene.json"));
+        assert!(!folder.path().join("Landing.scene.json").exists());
+        assert!(!session.is_dirty());
+        assert!(editor.new_scene.is_none());
+        assert_eq!(
+            ComponentSession::open(&editor.path)
+                .unwrap()
+                .scene()
+                .objects
+                .len(),
+            1
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn requested_new_scene_waits_for_the_pending_save() {
+        use crate::bridge::preparing_test_lease;
+        use crate::scene_editor::persistence_commands::SaveGrant;
+        use serde_json::json;
+        use std::time::{Duration, Instant};
+
+        let folder = tempfile::tempdir().unwrap();
+        let mut editor = workspace(folder.path());
+        let source = fs::read(&editor.path).unwrap();
+        let grant = SaveGrant::new(folder.path()).unwrap();
+        let token = "session";
+        let inspected = editor.inspect_persistence(token, &json!({}), Some(&grant));
+        let state = &inspected["result"];
+        assert_eq!(inspected["ok"], true, "{inspected}");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let (lease, mut reply) = preparing_test_lease(deadline);
+        assert!(editor.can_begin_scene_sibling());
+        editor.dispatch_save(
+            &egui::Context::default(),
+            token,
+            json!({
+                "expected_session_token": state["session_token"],
+                "expected_revision": state["revision"],
+                "expected_persistence_token": state["persistence_token"],
+            }),
+            Some(&grant),
+            lease,
+        );
+
+        assert!(editor.pending_save.is_some());
+        assert!(!editor.can_begin_scene_sibling());
+        assert!(!editor.begin_requested_new_scene("Landing".into()));
+        assert!(editor.new_scene.is_none());
+        while editor.pending_save.is_some() {
+            assert!(
+                Instant::now() < deadline,
+                "test save did not finish preparation"
+            );
+            editor.poll_save(Some(&grant), true);
+            std::thread::yield_now();
+        }
+        assert_eq!(reply().unwrap()["error"]["code"], "ai_paused");
+        assert!(editor.can_begin_scene_sibling());
+        assert_eq!(fs::read(&editor.path).unwrap(), source);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn requested_new_scene_occupied_target_preserves_both_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut editor = workspace(folder.path());
+        let source = fs::read(&editor.path).unwrap();
+        editor.command(Action::CreateCube);
+        let target = folder.path().join("Landing.scene.json");
+        fs::write(&target, b"existing scene").unwrap();
+
+        let ctx = egui::Context::default();
+        editor_theme::configure(&ctx);
+        assert!(editor.begin_requested_new_scene("Landing".into()));
+        assert!(requested_frame(&ctx, &mut editor, vec![]).is_none());
+        assert!(requested_frame(
+            &ctx,
+            &mut editor,
+            vec![key_event(egui::Key::Enter, true, egui::Modifiers::NONE)],
+        )
+        .is_none());
+        assert!(editor
+            .new_scene
+            .as_ref()
+            .unwrap()
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("already exists"));
+        assert_eq!(fs::read(&target).unwrap(), b"existing scene");
+        assert_eq!(fs::read(&editor.path).unwrap(), source);
+        assert!(editor.session.is_dirty());
     }
 
     #[test]

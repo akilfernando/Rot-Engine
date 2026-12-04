@@ -2888,6 +2888,12 @@ pub(super) struct CallbackWrites {
     pub(super) body_types: BTreeMap<String, RigidBodyType>,
     /// Animators scripts switched on or off, by component ID.
     pub(super) animators_enabled: BTreeMap<String, bool>,
+    /// Rigid Bodies and Character Controllers scripts dropped through
+    /// one-way platforms, by component ID, with the seconds.
+    pub(super) drops: BTreeMap<String, f64>,
+    /// Tilemap cells scripts set this tick, by component ID, in order:
+    /// `(x, y, tile)`. At most `lua_tilemap::MAX_SCRIPT_TILES` in all.
+    pub(super) tiles: BTreeMap<String, Vec<(u32, u32, u16)>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -3388,7 +3394,9 @@ impl CurrentCallback {
             || !writes.two_bone_ik_weights.is_empty()
             || !writes.body_types.is_empty()
             || !writes.vehicle_inputs.is_empty()
-            || !writes.animators_enabled.is_empty();
+            || !writes.animators_enabled.is_empty()
+            || !writes.drops.is_empty()
+            || !writes.tiles.is_empty();
         has_other.then_some(writes)
     }
 
@@ -4505,7 +4513,34 @@ impl UserData for RigidBodyHandle {
             entry.has_impulse = true;
             Ok(())
         });
+        methods.add_method("drop_through", |lua, handle, seconds: Option<f64>| {
+            let snapshot = current_callback(lua)?;
+            handle.index_in(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime(
+                    "drop_through requires a RigidBody from the current Play session",
+                )
+            })?;
+            stage_drop(&snapshot, &handle.id, seconds)
+        });
     }
+}
+
+/// Stage a fall through every one-way platform, from the next step.
+fn stage_drop(snapshot: &CallbackSnapshot, id: &str, seconds: Option<f64>) -> mlua::Result<()> {
+    use crate::physics::one_way::{DEFAULT_DROP_SECONDS, MAX_DROP_SECONDS};
+    let seconds = seconds.unwrap_or(DEFAULT_DROP_SECONDS);
+    if !(seconds.is_finite() && seconds > 0.0 && seconds <= MAX_DROP_SECONDS) {
+        return Err(mlua::Error::runtime(format!(
+            "drop_through seconds must be above 0 and at most {MAX_DROP_SECONDS}"
+        )));
+    }
+    snapshot.writes_dirty.set(true);
+    snapshot
+        .writes
+        .borrow_mut()
+        .drops
+        .insert(id.to_owned(), seconds);
+    Ok(())
 }
 
 fn read_physics_vec3(table: &Table, name: &str) -> mlua::Result<[f64; 3]> {
@@ -4927,6 +4962,15 @@ impl UserData for CharacterControllerHandle {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("drop_through", |lua, handle, seconds: Option<f64>| {
+            let snapshot = current_callback(lua)?;
+            handle.index_in(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime(
+                    "drop_through requires a CharacterController from the current Play session",
+                )
+            })?;
+            stage_drop(&snapshot, &handle.id, seconds)
+        });
         methods.add_method("move", |lua, handle, delta_table: Table| {
             let snapshot = current_callback(lua)?;
             let idx = handle.index_in(&snapshot).ok_or_else(|| {

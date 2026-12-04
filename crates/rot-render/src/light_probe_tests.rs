@@ -243,7 +243,7 @@ fn export_workshop(baker: &mut probe_capture::ProbeBaker, output: &std::path::Pa
         .w_axis
         .truncate()
         .to_array();
-    let frame = ComponentDrawPlan::build_initial_frame(&scene, 0).unwrap();
+    let frame = ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default()).unwrap();
     let sh = baker
         .bake_irradiance(
             probe_capture::ProbeCaptureInputs {
