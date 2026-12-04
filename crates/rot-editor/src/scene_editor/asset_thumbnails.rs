@@ -6,14 +6,14 @@ mod tests;
 use super::model_placement::imported_material;
 use eframe::egui;
 use rot_app::{MeshMap, TextureMap};
-use rot_assets::{
-    AssetInfo, AssetKind, AssetStore, MaterialFile, Mesh, ModelInfo, Texture, TextureRole,
-};
-use rot_scene::{MaterialSource, OpaqueMaterial};
+use rot_assets::{AssetInfo, AssetKind, AssetStore, Mesh, ModelInfo, Texture, TextureRole};
+use rot_scene::OpaqueMaterial;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
+#[cfg(test)]
+use {rot_assets::MaterialFile, rot_scene::MaterialSource};
 
 const MAX_EDGE: u32 = 192;
 const MAX_CACHE_ENTRIES: usize = 256;

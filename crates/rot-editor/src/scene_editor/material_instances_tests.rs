@@ -384,3 +384,34 @@ fn the_material_instances_sample_shader_compiles_and_declares_wear() {
     assert_eq!(declared.len(), 1);
     assert_eq!(declared[0].name, "wear");
 }
+
+#[test]
+fn drawing_the_instance_editor_leaves_inherited_colours_inherited() {
+    let Project {
+        _dir: _keep,
+        mut editor,
+        red,
+        ..
+    } = project();
+    editor.begin_material_asset(&red);
+    // An inherited, non-grey tint and emission colour, as in Worn Red.
+    let mut draft = editor.material_draft.take().unwrap();
+    let instance = draft.instance.as_mut().unwrap();
+    instance.overrides.clear(OverrideField::Tint);
+    instance.parent_value.tint = [0.8, 0.1, 0.1];
+    instance.parent_value.emission_color = [0.3, 0.6, 0.15];
+    draft.value = instance.resolve(draft.value.name.clone());
+    editor.material_draft = Some(draft);
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            editor.show_material_draft(ui.ctx())
+        })
+        .textures_delta
+        .clear();
+    }
+    let draft = editor.material_draft.as_ref().unwrap();
+    let overrides = &draft.instance.as_ref().unwrap().overrides;
+    assert!(overrides.keys().is_empty(), "{:?}", overrides.keys());
+    assert_eq!(draft.value.tint, [0.8, 0.1, 0.1]);
+}

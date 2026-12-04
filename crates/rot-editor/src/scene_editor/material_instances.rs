@@ -311,7 +311,15 @@ fn number_control(
 
 fn color_control(text: Text, value: &mut [f32; 3]) -> impl FnMut(&mut egui::Ui, egui::Id) + '_ {
     move |ui, label| {
-        if ui.color_edit_button_rgb(value).labelled_by(label).changed() {
+        // The picker's colour conversion can move a value it only draws, so
+        // keep the stored value unless the person changed it.
+        let mut shown = *value;
+        if ui
+            .color_edit_button_rgb(&mut shown)
+            .labelled_by(label)
+            .changed()
+        {
+            *value = shown;
             component_field::note(ui, text);
         }
     }
