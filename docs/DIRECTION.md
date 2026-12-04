@@ -176,6 +176,16 @@ editor trials used app-scoped input and the replays ran headlessly.
 [Play Check trial](https://github.com/akilfernando/Rot-Engine/pull/101) ·
 [Build request trial](https://github.com/akilfernando/Rot-Engine/pull/102)
 
+In the Linux first-playable trial, docked Codex turned a fresh Basic 3D
+project into a provisional basalt pass with a walkable player and a
+follow camera. The creator reviewed a Lua diff for a single-press dodge.
+Committed inputs verified walking, the dodge, and its collision with a
+blocker. The creator set the dodge distance to 0.35 in the Inspector, then
+a fresh turn read that value and shortened it to 0.25. Both saved versions
+passed the same 13-frame named Play Check in the editor with AI connections
+disabled and from the command line. The trial used app-scoped editor input
+and deterministic replay.
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the
