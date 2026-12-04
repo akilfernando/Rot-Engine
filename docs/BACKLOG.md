@@ -79,7 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| — | Next package follows the rollout evidence | open |
+| [P5B-AGENT-CODE-BLOCKS](briefs/P5B-AGENT-CODE-BLOCKS.md) | Make code blocks readable in completed Agent replies | open |
 
 ### Authoring guidance rollout
 
