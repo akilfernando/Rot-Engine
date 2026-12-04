@@ -423,13 +423,29 @@ impl Reader<'_> {
         for curve in models.values_mut().flatten().flatten().flatten() {
             curve.times = curve.ticks.iter().map(|&t| seconds(t, start)).collect();
         }
+        // Limits are checked as tracks are made, so a clip beyond them stops
+        // before it allocates more than one node's tracks past them.
         let mut tracks = Vec::new();
+        let mut keys = 0_usize;
         for (owner, curves) in &models {
             if curves.iter().flatten().all(Option::is_none) {
                 continue;
             }
             let frame = &self.frames[owner];
-            tracks.extend(node_tracks(frame, curves, duration, rate, clip, notes)?);
+            for track in node_tracks(frame, curves, duration, rate, clip, notes)? {
+                keys += track.times.len();
+                tracks.push(track);
+            }
+            if tracks.len() > MAX_CLIP_TRACKS {
+                return Err(named(format!(
+                    "has more than {MAX_CLIP_TRACKS} tracks, the most Rot holds per clip"
+                )));
+            }
+            if keys > MAX_CLIP_KEYS {
+                return Err(named(format!(
+                    "has more than {MAX_CLIP_KEYS} keys, the most Rot holds per clip"
+                )));
+            }
         }
         if tracks.is_empty() {
             notes.warnings.push(format!(
@@ -438,18 +454,6 @@ impl Reader<'_> {
             return Ok(None);
         }
         tracks.sort_by_key(|track| (track.node, track.property));
-        if tracks.len() > MAX_CLIP_TRACKS {
-            return Err(named(format!(
-                "has {} tracks; Rot holds at most {MAX_CLIP_TRACKS} per clip",
-                tracks.len()
-            )));
-        }
-        let keys: usize = tracks.iter().map(|track| track.times.len()).sum();
-        if keys > MAX_CLIP_KEYS {
-            return Err(named(format!(
-                "has {keys} keys; Rot holds at most {MAX_CLIP_KEYS} per clip"
-            )));
-        }
         check_inherited_scale(&tracks, model, &self.frames, clip)?;
         Ok(Some(tracks))
     }

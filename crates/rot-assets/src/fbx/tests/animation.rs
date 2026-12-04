@@ -835,12 +835,12 @@ fn clips_with_more_tracks_or_keys_than_rot_holds_fail_by_name() {
         2,
     ));
     assert!(
-        message.contains("\"Crowd\": has 771 tracks; Rot holds at most 768"),
+        message.contains("\"Crowd\": has more than 768 tracks"),
         "{message}"
     );
     let message = failure(&many_bones(65, &["Lcl Translation"], 1024));
     assert!(
-        message.contains("\"Crowd\": has 66560 keys; Rot holds at most 65536"),
+        message.contains("\"Crowd\": has more than 65536 keys"),
         "{message}"
     );
 }

@@ -65,8 +65,20 @@ object and bone keeps the axes it had in the source tool.
   bends with its bones in Play and in a built game. Rot keeps the four
   largest bone influences on each vertex and warns once per mesh when it
   drops any. Up to 256 bones per mesh.
-- **What does not import yet.** Animation, blend shapes, lights and
-  cameras. Each one is named in **Import Warnings**; light and camera
+- **Animation.** Each animation take (FBX animation stack) imports as a
+  clip with the take's name and length, and the placed model gets an
+  **Animator**, as with a GLB ([Animate a model](animation.md)). Clips
+  move objects and bones by translation, rotation and scale. Curved keys
+  are resampled at the file's frame rate, and rotation keys are added
+  where a turn between two keys would otherwise cut across the source's
+  Euler curves; each is named once per clip in **Import Warnings**.
+  Only a take's first animation layer imports; further layers and curves
+  on anything else, such as material colors or visibility, are skipped
+  with a warning. A clip fails with its name when a curve is damaged or
+  the clip goes beyond what a Rot clip holds: 600 seconds, 1,024 keys on
+  one object property, 768 animated properties or 65,536 keys in all.
+- **What does not import yet.** Blend shapes, lights and cameras. Each
+  one is named in **Import Warnings**; light and camera
   objects stay as empty objects. Dual-quaternion skinning imports as
   ordinary linear skinning, and a skinned mesh with a geometric offset
   imports unskinned, each with a warning. Text (ASCII) FBX and files
