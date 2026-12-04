@@ -862,6 +862,7 @@ impl RuntimeUi {
             .ok_or("Operation identity exhausted")?;
         let mut expected_tick = None;
         let mut input = None;
+        let opens_play = operation == Operation::Reset && !self.play_view_continues();
         let key = match operation {
             Operation::Reset => {
                 let ctx = self
@@ -885,6 +886,13 @@ impl RuntimeUi {
         };
         if self.pending.is_none() && self.awaiting.is_none() {
             return Err(self.status.clone());
+        }
+        if operation == Operation::Reset {
+            self.restart_play = false;
+            if opens_play {
+                self.play_view_from_editor = false;
+                self.play_view_boundary = true;
+            }
         }
         self.debug.next_operation = id;
         let receipt = Receipt {
