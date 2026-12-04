@@ -202,6 +202,9 @@ struct Chain {
     weight: f32,
     match_rotation: bool,
     enabled: bool,
+    /// A bone has an enabled Dynamic Rigid Body: physics poses the chain,
+    /// as in a ragdoll, so the chain is not solved and not protected.
+    physics: bool,
 }
 
 /// The pose a chain was last solved from and the pose it wrote.
@@ -269,6 +272,18 @@ impl TwoBoneIkRuntime {
                 };
                 let find =
                     |id: &Option<String>| id.as_ref().and_then(|id| indices.get(id).copied());
+                let physics = bones.iter().any(|&bone| {
+                    scene.objects[bone].components.iter().any(|part| {
+                        part.enabled
+                            && matches!(
+                                part.kind,
+                                Component::RigidBody {
+                                    body_type: rot_scene::RigidBodyType::Dynamic,
+                                    ..
+                                }
+                            )
+                    })
+                });
                 chains.push(Chain {
                     id: component.id.clone(),
                     bones,
@@ -277,6 +292,7 @@ impl TwoBoneIkRuntime {
                     weight: ik.weight,
                     match_rotation: ik.match_rotation,
                     enabled: component.enabled,
+                    physics,
                 });
             }
         }
@@ -322,7 +338,7 @@ impl TwoBoneIkRuntime {
     pub(crate) fn protected(&self) -> impl Iterator<Item = usize> + '_ {
         self.chains
             .iter()
-            .filter(|chain| chain.enabled)
+            .filter(|chain| chain.enabled && !chain.physics)
             .flat_map(|chain| chain.bones)
     }
 
@@ -352,7 +368,7 @@ impl TwoBoneIkRuntime {
         for (chain, memory) in self.chains.iter().zip(&mut memory) {
             let Some(target) = chain
                 .target
-                .filter(|_| chain.enabled && enabled(chain.bones[2]))
+                .filter(|_| chain.enabled && !chain.physics && enabled(chain.bones[2]))
             else {
                 continue;
             };
