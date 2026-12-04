@@ -1610,6 +1610,15 @@ impl ComponentWorkspace {
                 }
             }
         }
+        if let Some(status) = self.version_control.status() {
+            for list in ["assets", "models"] {
+                for item in result[list].as_array_mut().into_iter().flatten() {
+                    if let Some(vcs) = item["source"].as_str().and_then(|s| status.asset(s)) {
+                        item["vcs"] = json!(vcs.name());
+                    }
+                }
+            }
+        }
         let prefab_offset = offset("prefab_offset")?;
         if prefab_offset > self.prefab_files.len() {
             return Err(invalid());

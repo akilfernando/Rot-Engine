@@ -266,6 +266,11 @@ impl ComponentWorkspace {
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or(Text::Project.plain());
+                let branch = self
+                    .version_control
+                    .status()
+                    .filter(|status| !status.branch.is_empty() && self.prefab_stage.is_none())
+                    .map_or(String::new(), |status| format!(" ({})", status.branch));
                 let back = ui
                     .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let (context, name, back) = if let Some(stage) = &self.prefab_stage {
@@ -290,11 +295,12 @@ impl ComponentWorkspace {
                             palette.text,
                         );
                         text.append(context, 0.0, project_format.clone());
+                        text.append(&branch, 0.0, project_format.clone());
                         text.append(" / ", 0.0, project_format);
                         text.append(name, 0.0, scene_format.clone());
                         text.append(marker, 0.0, scene_format);
                         ui.add(egui::Label::new(text).truncate())
-                            .on_hover_text(format!("{context} / {name}{marker}"));
+                            .on_hover_text(format!("{context}{branch} / {name}{marker}"));
                         back
                     })
                     .inner;
