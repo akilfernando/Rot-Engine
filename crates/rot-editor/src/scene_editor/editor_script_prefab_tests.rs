@@ -205,3 +205,60 @@ fn applying_to_a_prefab_the_run_did_not_save_needs_overwrite() {
     editor.command(Action::Undo);
     assert_eq!(fs::read(&source).unwrap(), RIVERSIDE_BYTES);
 }
+
+/// The sample Save Kit: a prefab and a CSV under Assets/Kits in one run.
+/// A second run stops at the prefab (the object is now part of one) and
+/// leaves the CSV as it was.
+#[test]
+fn the_sample_save_kit_saves_a_prefab_and_a_csv() {
+    let sample = include_str!("../../../../examples/rot-yard/Editor/save_kit.lua");
+    let (_folder, root, mut editor) = project(&[("save_kit.lua", sample)]);
+    let objects = editor.session.scene().objects.clone();
+    editor.selection = [objects[0].id.clone(), objects[1].id.clone()]
+        .into_iter()
+        .collect();
+    editor.selection_anchor = Some(objects[0].id.clone());
+    let run = |editor: &mut super::super::ComponentWorkspace, kit: &str| {
+        editor.queue_editor_script(
+            "save_kit.lua".into(),
+            vec![("kit".into(), rot_scene::PropertyValue::Text(kit.into()))],
+            rot_behavior::EditorScriptContext::default(),
+            &eframe::egui::Context::default(),
+        );
+        editor.run_queued_editor_script();
+    };
+
+    run(&mut editor, "Yard");
+    assert!(errors(&editor).is_empty(), "{:?}", errors(&editor));
+    assert!(root.join("Assets/Kits/Yard.prefab").is_file());
+    let csv = fs::read_to_string(root.join("Assets/Kits/Yard.csv")).unwrap();
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(lines.len(), 3, "{csv}");
+    assert_eq!(lines[0], "name,x,y,z");
+    assert!(
+        lines[1].starts_with(&format!("\"{}\",", objects[0].name)),
+        "{csv}"
+    );
+    assert_eq!(editor.session.scene().prefabs.len(), 1);
+
+    let after = scene_bytes(&editor);
+    run(&mut editor, "Yard");
+    let failed = errors(&editor);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].starts_with("Save Kit stopped and changed nothing. scene_prefab:"),
+        "{}",
+        failed[0]
+    );
+    assert_eq!(scene_bytes(&editor), after);
+    assert_eq!(
+        fs::read_to_string(root.join("Assets/Kits/Yard.csv")).unwrap(),
+        csv
+    );
+
+    // A name that leaves Kits/ is refused before anything is written.
+    run(&mut editor, "../Escape");
+    assert_eq!(errors(&editor).len(), 2, "{:?}", errors(&editor));
+    assert!(!root.join("Assets/Escape.prefab").exists());
+    assert!(!root.join("Assets/Escape.csv").exists());
+}
