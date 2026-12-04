@@ -95,8 +95,10 @@ The app can discover the component and Lua references with `rot_tools`.
 
 For new behavior, an MCP-only client can create a Visual Script, edit its
 graph and attach it, as in [Make a first mechanic](#make-a-first-mechanic).
-Creating a Lua script uses the Assets pane, and Lua source changes use the
-project files. The editor or `rot-editor --build` starts a component-project
+The [Walk Controller](walk-controller.md) is a Lua starter available in
+Assets and through MCP. An app can propose a change to attached runtime Lua
+for [review in the Linux editor](#review-a-lua-change).
+The editor or `rot-editor --build` starts a component-project
 build, and `creation_export_inspect` reads its status. These distinctions
 matter for chat clients that have no shell. [Build guide](play-and-build.md#package-the-game-on-linux-or-windows)
 
@@ -111,6 +113,21 @@ To edit shipping settings, read `project_player` from the first
 Send the inspected session token, revision and Player fingerprint with
 the complete `profile` you want to keep. Omitted fields use defaults.
 The edit writes to the project settings file and shares **Edit → Undo**.
+
+## Review a Lua change
+
+On Linux, ask your approved app to propose a change to a Script attached in
+the open scene. For example, ask it to make the Walk Controller sprint
+while a bound sprint button is held.
+
+Open **AI Connection → Review Lua Change**. Compare the removed and added
+lines and check the asset path. Choose **Discard**, or stop Play and choose
+**Apply Lua Change**. A proposal stays available when the app finishes its
+turn. If the source has changed, inspect it again before asking for a new
+proposal. Assets confirms the import before the editor reports success.
+
+Connected apps can discover `lua_script_source_inspect` and
+`lua_script_source_propose` through `rot_tools`.
 
 ## Make a first mechanic
 

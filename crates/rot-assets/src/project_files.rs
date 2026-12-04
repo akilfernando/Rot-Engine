@@ -656,7 +656,33 @@ impl AssetStore {
             return Ok(());
         }
         let path = confined_path(&self.root, source, false)?;
-        let entries = load_metadata(&sidecar_path(&path))?;
+        let sidecar = read_bounded(&sidecar_path(&path), MAX_PROJECT_SIDECAR_BYTES)?;
+        self.validate_sidecar_interpretations(source, &accepted, &sidecar)
+    }
+
+    /// Validate the sidecar read under a held directory before replacing
+    /// a managed source. The caller holds the current catalog lock.
+    pub fn verify_registered_source_sidecar(
+        &self,
+        source: &str,
+        sidecar: &[u8],
+    ) -> Result<(), AssetError> {
+        let accepted = self.registered_interpretations(source);
+        if accepted.is_empty() {
+            return Err(error(
+                "The source has no interpretation in the accepted catalog.",
+            ));
+        }
+        self.validate_sidecar_interpretations(source, &accepted, sidecar)
+    }
+
+    fn validate_sidecar_interpretations(
+        &self,
+        source: &str,
+        accepted: &[Metadata],
+        sidecar: &[u8],
+    ) -> Result<(), AssetError> {
+        let entries = parse_metadata(sidecar)?;
         if accepted
             .iter()
             .any(|entry| !entries.iter().any(|metadata| metadata.id == entry.id))

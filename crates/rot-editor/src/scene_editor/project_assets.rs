@@ -31,6 +31,11 @@ use std::sync::{
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+mod lua_source_write;
+#[cfg(target_os = "linux")]
+pub(super) use lua_source_write::{LuaSourceWrite, LuaSourceWriteResult};
+
 pub(super) struct Snapshot {
     pub(super) store: AssetStore,
     pub(super) issues: Vec<ProjectFileIssue>,
@@ -217,6 +222,8 @@ enum Job {
     FileAction(FileJob),
     AssetWrite(Box<AssetJob>),
     VisualScriptWrite(VisualScriptWrite, SyncSender<VisualScriptResult>),
+    #[cfg(target_os = "linux")]
+    LuaSourceWrite(LuaSourceWrite, SyncSender<LuaSourceWriteResult>),
     PublishReflection {
         bytes: Vec<u8>,
         catalog: rot_assets::AssetStateIdentity,
@@ -328,6 +335,16 @@ impl ProjectAssets {
     ) -> Result<Receiver<VisualScriptResult>, String> {
         let (result, reply) = mpsc::sync_channel(1);
         self.submit(Job::VisualScriptWrite(request, result))?;
+        Ok(reply)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn write_lua_source(
+        &self,
+        request: LuaSourceWrite,
+    ) -> Result<Receiver<LuaSourceWriteResult>, String> {
+        let (result, reply) = mpsc::sync_channel(1);
+        self.submit(Job::LuaSourceWrite(request, result))?;
         Ok(reply)
     }
 
@@ -448,6 +465,8 @@ fn run(
         let mut import = None;
         let mut asset_write = None;
         let mut visual_script_write = None;
+        #[cfg(target_os = "linux")]
+        let mut lua_source_write = None;
         let mut reflection_write = None;
         let mut reimport = None;
         #[cfg(target_os = "linux")]
@@ -571,6 +590,16 @@ fn run(
                 }
                 visual_script_write = Some((result, job, outcome));
             }
+            #[cfg(target_os = "linux")]
+            Ok(Job::LuaSourceWrite(job, result)) => {
+                let outcome = lua_source_write::publish(&store, &held_root, &job, active);
+                if outcome.is_ok() {
+                    let path = PathBuf::from(&job.source);
+                    paths.insert(path.clone());
+                    reimport = Some(path);
+                }
+                lua_source_write = Some((result, job, outcome));
+            }
             Ok(Job::PublishReflection {
                 bytes,
                 catalog,
@@ -614,7 +643,7 @@ fn run(
         let operation_pending =
             asset_write.is_some() || visual_script_write.is_some() || reflection_write.is_some();
         #[cfg(target_os = "linux")]
-        let operation_pending = operation_pending || import.is_some();
+        let operation_pending = operation_pending || import.is_some() || lua_source_write.is_some();
         if paths.is_empty() && delivered.is_some() && warning.is_none() && !operation_pending {
             let Some(changed) = watcher.wait(wake).map_err(|err| err.to_string())? else {
                 break;
@@ -774,6 +803,13 @@ fn run(
                     ))
                 }
             });
+            let _ = result.try_send(outcome);
+            _context.request_repaint();
+        }
+        #[cfg(target_os = "linux")]
+        if let Some((result, job, outcome)) = lua_source_write {
+            let outcome =
+                outcome.and_then(|digest| lua_source_write::confirm(&store, &job, digest));
             let _ = result.try_send(outcome);
             _context.request_repaint();
         }
@@ -1568,7 +1604,7 @@ fn create_script(
 // Read one bounded file under an already verified directory, retaining the
 // opened file's identity and change timestamps for the publication check.
 #[cfg(target_os = "linux")]
-fn read_restore_input(
+fn read_source_input(
     parent: &OwnedFd,
     leaf: &str,
     limit: usize,
@@ -1594,14 +1630,14 @@ fn read_restore_input(
         return Err("The file exceeds its size limit.".into());
     }
     let after = at::fstat(&file).map_err(|error| error.to_string())?;
-    if !same_restore_input(&before, &after) {
+    if !same_source_input(&before, &after) {
         return Err("The file changed during verification. Try again.".into());
     }
     Ok((bytes, after))
 }
 
 #[cfg(target_os = "linux")]
-fn same_restore_input(before: &at::Stat, now: &at::Stat) -> bool {
+fn same_source_input(before: &at::Stat, now: &at::Stat) -> bool {
     before.st_ino == now.st_ino
         && before.st_dev == now.st_dev
         && before.st_size == now.st_size
@@ -1626,7 +1662,7 @@ fn restore_missing_source(
     let (destination, leaf) = open_source_folder(root, source)?;
     let identity = at::fstat(&destination).map_err(|error| error.to_string())?;
     let sidecar = format!("{leaf}.rotmeta");
-    let (sidecar_bytes, sidecar_stat) = read_restore_input(
+    let (sidecar_bytes, sidecar_stat) = read_source_input(
         &destination,
         &sidecar,
         rot_assets::MAX_PROJECT_SIDECAR_BYTES,
@@ -1639,7 +1675,7 @@ fn restore_missing_source(
     })?;
     let cached_folder = open_folder(root, cache.parent().expect("cache directory"))
         .map_err(|error| format!("Accepted source cache is unavailable: {error}"))?;
-    let (bytes, _) = read_restore_input(
+    let (bytes, _) = read_source_input(
         &cached_folder,
         cache
             .file_name()
@@ -1678,7 +1714,7 @@ fn restore_missing_source(
                 sidecar.as_str(),
                 at::AtFlags::SYMLINK_NOFOLLOW,
             )
-            .is_ok_and(|now| same_restore_input(&sidecar_stat, &now))
+            .is_ok_and(|now| same_source_input(&sidecar_stat, &now))
             {
                 return Err(error("The import sidecar changed. Check Assets and retry."));
             }

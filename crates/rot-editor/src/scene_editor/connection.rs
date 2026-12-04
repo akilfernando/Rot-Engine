@@ -47,6 +47,8 @@ impl SceneEditor {
         #[cfg(any(unix, windows))]
         if let Some(component) = &mut self.component {
             component.clear_ai_capture();
+            #[cfg(target_os = "linux")]
+            component.clear_lua_review();
         }
         #[cfg(unix)]
         {
@@ -65,6 +67,19 @@ impl SceneEditor {
         {
             false
         }
+    }
+
+    /// Local source writes have their own lifetime, including after peer EOF.
+    pub(super) fn publication_draining(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self
+            .component
+            .as_ref()
+            .is_some_and(|component| component.lua_review_publishing())
+        {
+            return true;
+        }
+        self.connection_draining()
     }
 }
 

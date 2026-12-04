@@ -53,7 +53,11 @@ fn checked_digest(text: &str, expected: &str) -> Result<(), SourceError> {
     }
 }
 
-fn source_page(text: &str, offset: usize, expected: Option<&str>) -> Result<Value, SourceError> {
+pub(super) fn source_page(
+    text: &str,
+    offset: usize,
+    expected: Option<&str>,
+) -> Result<Value, SourceError> {
     // Leave room in the 64 KiB wire limit for JSON escaping and the adapter's
     // second copy of the result in text content, even for control characters.
     const PAGE_BYTES: usize = 4 * 1024;
@@ -80,7 +84,7 @@ fn source_page(text: &str, offset: usize, expected: Option<&str>) -> Result<Valu
     }))
 }
 
-fn byte_offset(value: &Value) -> Result<usize, SourceError> {
+pub(super) fn byte_offset(value: &Value) -> Result<usize, SourceError> {
     value
         .as_u64()
         .and_then(|number| usize::try_from(number).ok())
@@ -92,7 +96,7 @@ fn byte_offset(value: &Value) -> Result<usize, SourceError> {
         })
 }
 
-fn required_string<'a>(args: &'a Value, field: &str) -> Result<&'a str, SourceError> {
+pub(super) fn required_string<'a>(args: &'a Value, field: &str) -> Result<&'a str, SourceError> {
     args[field]
         .as_str()
         .ok_or_else(|| failure("invalid_arguments", format!("{field} must be a string.")))

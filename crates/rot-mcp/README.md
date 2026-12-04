@@ -528,6 +528,19 @@ client changes the file, a stale replacement leaves the newer bytes in place
 and returns `source_changed`. Inspect again before retrying a stale or
 unknown outcome.
 
+## Review a Lua source edit
+
+In the Linux editor, discover `lua_script_source_inspect` and
+`lua_script_source_propose` through `rot_tools`. Inspect the asset ID of an
+attached runtime Lua Script. Continue through `next_offset` with the same
+ID and `expected_source_digest` to read all accepted source.
+
+Propose a full replacement or a UTF-8 byte range using the same
+`expected_*` fields and 56 KiB encoded argument limit as the Visual Script
+route above. An `awaiting_review` result identifies the proposal. The
+creator reviews the diff in **AI Connection** and chooses **Apply** or
+**Discard**. Inspect the current source after the creator applies it.
+
 ## Limits today
 
 - An editor accepts up to eight connections, including sessions awaiting approval.

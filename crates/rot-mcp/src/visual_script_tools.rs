@@ -3,6 +3,8 @@ use serde_json::{json, Value};
 
 const INSPECT: &str = "visual_script_source_inspect";
 const REPLACE: &str = "visual_script_source_replace";
+const LUA_INSPECT: &str = "lua_script_source_inspect";
+pub(super) const LUA_PROPOSE: &str = "lua_script_source_propose";
 pub(super) const CREATE: &str = "visual_script_create";
 pub(super) const LUA_CREATE: &str = "lua_script_create";
 
@@ -13,7 +15,10 @@ const MAX_NAME_BYTES: usize = 128;
 const MAX_FOLDER_BYTES: usize = 256;
 
 pub(super) fn supported(name: &str) -> bool {
-    matches!(name, INSPECT | REPLACE | CREATE | LUA_CREATE)
+    matches!(
+        name,
+        INSPECT | REPLACE | LUA_INSPECT | LUA_PROPOSE | CREATE | LUA_CREATE
+    )
 }
 
 /// A file name without folders: no separators, no leading dot, no controls.
@@ -88,32 +93,39 @@ pub(super) fn list() -> Vec<Value> {
     );
     inspect["dependentRequired"] =
         json!({"offset":["expected_source_digest"],"expected_source_digest":["offset"]});
-    let mut replace = object_schema(
-        json!({
-            "asset_id":asset_id,
-            "expected_session_token":{"type":"string","minLength":1,"maxLength":256},
-            "expected_revision":decimal,
-            "expected_asset_revision":decimal,
-            "expected_source_digest":digest,
-            "start":offset,
-            "end":offset,
-            "text":{"type":"string","maxLength":MAX_ARGUMENT_BYTES,"description":"Original JSON for a whole replacement, or text to insert in [start, end). The complete file must compile. Encoded arguments must fit within 56 KiB."}
-        }),
-        vec![
-            "asset_id",
-            "expected_session_token",
-            "expected_revision",
-            "expected_asset_revision",
-            "expected_source_digest",
-            "text",
-        ],
-    );
-    replace["dependentRequired"] = json!({"start":["end"],"end":["start"]});
+    let replacement = |description: &str| {
+        let mut schema = object_schema(
+            json!({
+                "asset_id":asset_id,
+                "expected_session_token":{"type":"string","minLength":1,"maxLength":256},
+                "expected_revision":decimal,
+                "expected_asset_revision":decimal,
+                "expected_source_digest":digest,
+                "start":offset,
+                "end":offset,
+                "text":{"type":"string","maxLength":MAX_ARGUMENT_BYTES,"description":description}
+            }),
+            vec![
+                "asset_id",
+                "expected_session_token",
+                "expected_revision",
+                "expected_asset_revision",
+                "expected_source_digest",
+                "text",
+            ],
+        );
+        schema["dependentRequired"] = json!({"start":["end"],"end":["start"]});
+        schema
+    };
+    let replace = replacement("Original JSON for a whole replacement, or text to insert in [start, end). The complete file must compile. Encoded arguments must fit within 56 KiB.");
+    let propose = replacement("Lua source for a whole replacement, or text to insert in [start, end). The complete file must compile. Encoded arguments must fit within 56 KiB.");
     vec![
         json!({"name":INSPECT,"inputSchema":inspect,"annotations":{"readOnlyHint":true,"openWorldHint":false}}),
         json!({"name":REPLACE,"inputSchema":replace,"annotations":{"readOnlyHint":false,"openWorldHint":false}}),
         json!({"name":CREATE,"inputSchema":create_schema(false),"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
         json!({"name":LUA_CREATE,"inputSchema":create_schema(true),"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
+        json!({"name":LUA_INSPECT,"inputSchema":inspect,"annotations":{"readOnlyHint":true,"openWorldHint":false}}),
+        json!({"name":LUA_PROPOSE,"inputSchema":propose,"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
     ]
 }
 
@@ -155,25 +167,27 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
     if !bounded("asset_id", MAX_ASSET_ID_BYTES) {
         return false;
     }
-    if name == INSPECT {
+    if matches!(name, INSPECT | LUA_INSPECT) {
         return exact_keys(map, &["asset_id"], &["offset", "expected_source_digest"])
             && match map.get("offset") {
                 Some(offset) => offset.as_u64().is_some() && digest(),
                 None => !map.contains_key("expected_source_digest"),
             };
     }
-    exact_keys(
-        map,
-        &[
-            "asset_id",
-            "expected_session_token",
-            "expected_revision",
-            "expected_asset_revision",
-            "expected_source_digest",
-            "text",
-        ],
-        &["start", "end"],
-    ) && bounded("expected_session_token", 256)
+    matches!(name, REPLACE | LUA_PROPOSE)
+        && exact_keys(
+            map,
+            &[
+                "asset_id",
+                "expected_session_token",
+                "expected_revision",
+                "expected_asset_revision",
+                "expected_source_digest",
+                "text",
+            ],
+            &["start", "end"],
+        )
+        && bounded("expected_session_token", 256)
         && canonical_u64(&args["expected_revision"])
         && canonical_u64(&args["expected_asset_revision"])
         && digest()
@@ -197,7 +211,13 @@ mod tests {
     fn source_operations_discover_and_forward_only_pinned_bounded_requests() {
         let mut server = super::super::tests::ready();
         let call = |name, arguments| json!({"action":"call","name":name,"arguments":arguments});
-        for (name, readonly) in [(INSPECT, true), (REPLACE, false)] {
+        for (name, readonly) in [
+            (INSPECT, true),
+            (REPLACE, false),
+            (LUA_INSPECT, true),
+            (LUA_PROPOSE, false),
+        ] {
+            assert!(!super::super::tool_catalog::advertised(name));
             let describe = super::super::tool_catalog::handle(
                 &mut server,
                 &json!({"action":"describe","name":name}),
@@ -218,13 +238,18 @@ mod tests {
             "expected_revision":1,"expected_asset_revision":9,
             "expected_source_digest":digest,"start":4096,"end":4100,"text":"gate"
         });
-        for (name, args) in [(INSPECT, read), (REPLACE, write.clone())] {
+        for (name, args) in [
+            (INSPECT, read.clone()),
+            (REPLACE, write.clone()),
+            (LUA_INSPECT, read),
+            (LUA_PROPOSE, write.clone()),
+        ] {
             let response = super::super::tool_catalog::handle(
                 &mut server,
                 &call(name, args),
                 &mut |forwarded, args| {
                     assert_eq!(forwarded, name);
-                    if name == REPLACE {
+                    if matches!(name, REPLACE | LUA_PROPOSE) {
                         assert_eq!(args["expected_revision"], "1");
                         assert_eq!(args["expected_asset_revision"], "9");
                     }
@@ -233,22 +258,66 @@ mod tests {
             );
             assert_eq!(response["ok"], true);
         }
-        for (field, value) in [
-            ("expected_session_token", Value::Null),
-            ("expected_source_digest", json!("short")),
-            ("start", json!(4101)),
-            ("text", json!("\u{0000}".repeat(16_000))),
+        for name in [REPLACE, LUA_PROPOSE] {
+            for (field, value) in [
+                ("expected_session_token", Value::Null),
+                ("expected_source_digest", json!("short")),
+                ("start", json!(4101)),
+                ("text", json!("\u{0000}".repeat(16_000))),
+                ("path", json!("Assets/Logic/Walk.lua")),
+            ] {
+                let mut args = write.clone();
+                args[field] = value;
+                let response = super::super::tool_catalog::handle(
+                    &mut server,
+                    &call(name, args),
+                    &mut |_, _| unreachable!(),
+                );
+                assert_eq!(response["error"]["code"], "invalid_arguments");
+            }
+        }
+        for name in [INSPECT, LUA_INSPECT] {
+            assert!(!valid(name, &json!({"asset_id":"logic","offset":1})));
+        }
+    }
+
+    #[test]
+    fn lua_proposals_keep_client_pins_and_return_the_editor_outcome() {
+        let mut server = super::super::tests::ready();
+        server.observe_guards(&json!({"session_token":"new_scene","revision":"9"}));
+        let call = |arguments| json!({"action":"call","name":LUA_PROPOSE,"arguments":arguments});
+        let proposal = json!({
+            "asset_id":"logic","expected_session_token":"prior_scene",
+            "expected_revision":"8","expected_asset_revision":"5",
+            "expected_source_digest":"a".repeat(64),"text":"return {}"
+        });
+        let mut omitted = proposal.clone();
+        omitted.as_object_mut().unwrap().remove("expected_revision");
+        let refused =
+            super::super::tool_catalog::handle(&mut server, &call(omitted), &mut |_, _| {
+                unreachable!("the adapter may not choose a scene revision")
+            });
+        assert_eq!(refused["error"]["code"], "invalid_arguments");
+
+        for editor_outcome in [
+            json!({"ok":false,"error":{"code":"stale_session"}}),
+            json!({"ok":false,"error":{"code":"unsupported_platform"}}),
+            json!({"ok":true,"result":{"status":"awaiting_review","proposal_id":"1"}}),
         ] {
-            let mut args = write.clone();
-            args[field] = value;
+            let mut calls = 0;
             let response = super::super::tool_catalog::handle(
                 &mut server,
-                &call(REPLACE, args),
-                &mut |_, _| unreachable!(),
+                &call(proposal.clone()),
+                &mut |name, args| {
+                    calls += 1;
+                    assert_eq!(name, LUA_PROPOSE);
+                    assert_eq!(args, &proposal);
+                    editor_outcome.clone()
+                },
             );
-            assert_eq!(response["error"]["code"], "invalid_arguments");
+            assert_eq!(calls, 1);
+            assert_eq!(response, editor_outcome);
         }
-        assert!(!valid(INSPECT, &json!({"asset_id":"logic","offset":1})));
     }
 
     #[test]
