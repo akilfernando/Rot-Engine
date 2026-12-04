@@ -67,40 +67,42 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 
 | Area | Level | Common jobs | Missing against Unity and Unreal | Planned |
 | --- | --- | --- | --- | --- |
-| Editor shell | 2 | not listed yet | Commit, revert, diff and history in the editor; native Windows authoring and cross-platform M1 walkthrough | 5A |
-| Hierarchy | 2 | not listed yet | Larger production hierarchies | 5A |
-| Inspector | 2 | not listed yet | Broader multi-object component editing | 5B |
-| Scene view | 2 | not listed yet | None found by the 2026-12-02 check; due a review | 5A |
-| Game view and Play | 2 | not listed yet | Tests written in Lua, more than one check per scene, expectations before the final tick | 5A |
-| Assets and import | 2 | not listed yet | FBX skinning, animation and text files, and FBX from Maya, 3ds Max or Mixamo (unverified); morph targets, a second UV set, and import controls for texture size and mipmaps | 5A, 5B |
+| Editor shell | 2 | 12 of 16 done, 3 partial | Commit, revert, diff and history in the editor; native Windows authoring and cross-platform M1 walkthrough | 5A |
+| Hierarchy | 2 | 15 of 18 done, 1 partial | Larger production hierarchies | 5A |
+| Inspector | 2 | 15 of 19 done, 2 partial | Broader multi-object component editing | 5B |
+| Scene view | 2 | 12 of 17 done, 3 partial | None found by the 2026-12-02 check; due a review | 5A |
+| Game view and Play | 2 | 12 of 15 done, 0 partial | Tests written in Lua, more than one check per scene, expectations before the final tick | 5A |
+| Assets and import | 2 | 9 of 17 done, 7 partial | FBX skinning, animation and text files, and FBX from Maya, 3ds Max or Mixamo (unverified); morph targets, a second UV set, and import controls for texture size and mipmaps | 5A, 5B |
 | Prefabs | 2 | 6 of 10 done, 1 partial | Prefab variants, overrides for every property, scene overrides on an inner prefab | 5B |
-| Materials | 2 | not listed yet | Instances made in code at runtime, a preview in the material editor, and the remaining glTF material extensions | 5B |
-| Shaders | 2 | not listed yet | A normal output, noise and subgraphs in the graph, and per-camera shader settings | 5B |
-| Lighting and shadows | 2 | not listed yet | Baked lightmaps, probe grids and more than one bounce, area lights, soft shadow options | 5B |
-| Post-processing | 2 | not listed yet | Per-camera or volume settings; motion blur, TAA; bokeh shapes and exposure metering choices | 5B |
-| Rendering at scale | 2 | not listed yet | Occlusion by meshes other than large cubes, streaming, an attributed mixed-scene tail | 5A |
-| Scripting | 2 | not listed yet | Lists of numbers and references, and nested Inspector fields | Future scripting work |
+| Materials | 2 | 11 of 15 done, 3 partial | Instances made in code at runtime, a preview in the material editor, and the remaining glTF material extensions | 5B |
+| Shaders | 2 | 6 of 17 done, 7 partial | A normal output, noise and subgraphs in the graph, and per-camera shader settings | 5B |
+| Lighting and shadows | 2 | 10 of 15 done, 2 partial | Baked lightmaps, probe grids and more than one bounce, area lights, soft shadow options | 5B |
+| Post-processing | 2 | 10 of 18 done, 0 partial | Per-camera or volume settings; motion blur, TAA; bokeh shapes and exposure metering choices | 5B |
+| Rendering at scale | 2 | 4 of 9 done, 1 partial | Occlusion by meshes other than large cubes, streaming, an attributed mixed-scene tail | 5A |
+| Scripting | 2 | 14 of 20 done, 4 partial | Lists of numbers and references, and nested Inspector fields | Future scripting work |
 | Physics | 2 | 14 of 17 done, 3 partial | Vehicle gears, an engine curve, anti-roll, drift tuning and wheel effects; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
-| Animation | 2 | not listed yet | Additive layers, 2D trees, vertical root motion, foot placement on ground, look-at and longer IK chains, retargeting | 5B |
-| Audio | 2 | not listed yet | A parametric EQ, compression, effect timing controls, a mixer panel, and Windows listening | 5A, 5B |
-| Input | 2 | not listed yet | Broader physical controller and Windows coverage | 5A |
-| Game UI | 2 | not listed yet | Dropdowns, and caret movement, selection and IME in input fields | Future UI work |
-| Cameras | 2 | not listed yet | Cursor lock with a real mouse, camera rails and volumes | 5A, 5B |
-| Scenes and game flow | 2 | not listed yet | Streaming (a part's assets load with the scene that refers to it), a Canvas or Timeline inside a part, objects that survive a scene change, loading progress | 5B |
-| Save data | 2 | not listed yet | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
-| Particles and effects | 2 | not listed yet | Trails, sub-emitters, hit events, GPU simulation and deeper authoring | 5B |
-| Terrain, foliage, water | 2 | not listed yet | Large worlds (a higher grid limit with chunks and level of detail), floating bodies that right themselves | 5B |
-| Navigation and AI | 2 | not listed yet | Ground under roofs, moving obstacles and behavior trees | 5B |
-| Timeline and cinematics | 2 | not listed yet | Curves, Animator states in Edit preview, clip blending, reusable sequence assets | 5B |
-| Build and platforms | 1 | not listed yet | Physical Windows proof of export and editor, an installer | 5A |
-| Profiling and debugging | 2 | not listed yet | Standalone player capture, profile export and physical Windows verification | 5A |
-| AI workflow | 3 | not listed yet | ChatGPT first-run trial, new gameplay assets and levels, MCP build initiation, physical Windows transport proof | 5A, 5B |
-| Documentation | 2 | not listed yet | Coverage for later phases | Ongoing |
-| Extensibility | 2 | not listed yet | Custom-drawn panels and inspectors, a package registry, MCP access to scripts | 5B |
-| Networking | 1 | not listed yet | UDP gameplay traffic, encryption, prediction | 5B, 6 |
-| 2D | 2 | not listed yet | Sorting layers, rule and animated tiles, tilemap layers, tiles set from Lua, an edit-mode animation preview | 5B, 6 |
-| Visual scripting | 2 | not listed yet | A node canvas, general loops, math, drag to reorder, breakpoints | 5B, 6 |
-| Localization | 2 | not listed yet | Plurals, fonts for non-Latin scripts, edit-mode preview, a separate default-language setting | 5B |
+| Animation | 2 | 11 of 17 done, 3 partial | Additive layers, 2D trees, vertical root motion, foot placement on ground, look-at and longer IK chains, retargeting | 5B |
+| Audio | 2 | 12 of 17 done, 2 partial | A parametric EQ, compression, effect timing controls, a mixer panel, and Windows listening | 5A, 5B |
+| Input | 2 | 7 of 15 done, 4 partial | Broader physical controller and Windows coverage | 5A |
+| Game UI | 2 | 13 of 18 done, 2 partial | Dropdowns, and caret movement, selection and IME in input fields | Future UI work |
+| Cameras | 2 | 10 of 17 done, 3 partial | Cursor lock with a real mouse, camera rails and volumes | 5A, 5B |
+| Scenes and game flow | 2 | 9 of 12 done, 1 partial | Streaming (a part's assets load with the scene that refers to it), a Canvas or Timeline inside a part, objects that survive a scene change, loading progress | 5B |
+| Save data | 2 | 8 of 9 done, 1 partial | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
+| Particles and effects | 2 | 11 of 20 done, 2 partial | Trails, sub-emitters, hit events, GPU simulation and deeper authoring | 5B |
+| Terrain, foliage, water | 2 | 11 of 16 done, 4 partial | Large worlds (a higher grid limit with chunks and level of detail), floating bodies that right themselves | 5B |
+| Navigation and AI | 2 | 9 of 15 done, 1 partial | Ground under roofs, moving obstacles and behavior trees | 5B |
+| Timeline and cinematics | 2 | 8 of 15 done, 5 partial | Curves, Animator states in Edit preview, clip blending, reusable sequence assets | 5B |
+| Build and platforms | 1 | 11 of 17 done, 2 partial | Physical Windows proof of export and editor, an installer | 5A |
+| Profiling and debugging | 2 | 10 of 17 done, 5 partial | Standalone player capture, profile export and physical Windows verification | 5A |
+| AI workflow | 3 | 6 of 11 done, 2 partial | ChatGPT first-run trial, new gameplay assets and levels, MCP build initiation, physical Windows transport proof | 5A, 5B |
+| Documentation | 2 | 4 of 10 done, 5 partial | Coverage for later phases | Ongoing |
+| Extensibility | 2 | 6 of 13 done, 3 partial | Custom-drawn panels and inspectors, a package registry, MCP access to scripts | 5B |
+| Networking | 1 | 9 of 15 done, 2 partial | UDP gameplay traffic, encryption, prediction | 5B, 6 |
+| 2D | 2 | 7 of 16 done, 6 partial | Sorting layers, rule and animated tiles, tilemap layers, tiles set from Lua, an edit-mode animation preview | 5B, 6 |
+| Visual scripting | 2 | 10 of 17 done, 4 partial | A node canvas, general loops, math, drag to reorder, breakpoints | 5B, 6 |
+| Localization | 2 | 8 of 14 done, 2 partial | Plurals, fonts for non-Latin scripts, edit-mode preview, a separate default-language setting | 5B |
+
+Across the 34 areas parity.csv lists 524 common jobs: 330 done, 96 partial and 98 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine
