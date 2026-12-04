@@ -166,7 +166,7 @@ impl Plan {
     }
 }
 
-fn world_center(
+pub(super) fn world_center(
     instance: &Instance,
     center: Vec3,
     joint_bounds: Option<&[Option<(Vec3, Vec3)>]>,

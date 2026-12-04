@@ -328,6 +328,7 @@ pub(super) fn scene_packet(
         sky: scene.sky,
         sky_image: resolve_sky_image(scene, textures),
         reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
+        light_probes: crate::light_probes::Plan::new(draw.light_probes),
         fog: scene.fog,
         post_process: scene.post_process,
         shading_mode: navigation.shading_mode,

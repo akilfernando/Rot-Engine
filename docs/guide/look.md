@@ -112,6 +112,35 @@ scene. Build includes the assigned panorama for the standalone game. Use
 `rot_tools` to describe the guarded MCP operation
 `scene_reflection_probe_bake`.
 
+## Light a room with a Light Probe
+
+Objects take their soft ambient light from the sky, even indoors. A Light
+Probe replaces the sky’s diffuse light inside its radius with the light of
+the room around it.
+
+1. Put an empty object in the middle of the room and choose **Add
+   Component → Light Probe**. Its position is where the room is sampled.
+2. Set **Radius** and **Blend Distance** as for a Reflection Probe. Objects
+   inside the inner sphere take all their ambient light from the probe;
+   across the blend distance it fades back to the sky.
+3. In Edit mode, choose **Bake from Scene**, or **Tools → Bake All Light
+   Probes** to bake every enabled Light Probe in one Undo step. **Intensity**
+   scales the baked light.
+
+**Lighting** shows *Not baked* until the first bake; an unbaked probe
+changes nothing. The bake stores nine numbers in the scene, so a built game
+shows the same light on every machine and never bakes. It captures the room
+with its direct lights and the sky but without other Light Probes, so the
+light has bounced once at most. Bake again after you move the probe or
+change the room’s lights.
+
+Every PBR object uses the probe, moving or not: the two strongest probes
+at the centre of its bounds light it. Only diffuse light changes; specular
+reflections come from the sky or a Reflection Probe. In [Beacon
+Workshop](../../examples/content/beacon-workshop/README.md) the cart loses
+the blue sky fill and picks up the kiln’s amber glow as it rolls through
+the doorway. AI apps bake with `scene_light_probe_bake`.
+
 ## Make a moving stripe with a material graph
 
 Open **Edit Material…**, expand **Surface Shader**, and choose **Edit Graph…**.

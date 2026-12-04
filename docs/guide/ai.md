@@ -137,6 +137,18 @@ mesh renderer, sprite renderer or water. `scene_components_inspect`
 returns the fields; `viewport_screenshot` shows the result in the Surface
 HDR display.
 
+## Light a room with a Light Probe
+
+Add a component of type `light_probe` with `scene_components_edit` and set
+its `radius`, `blend_distance` and `intensity`. Then call
+`scene_light_probe_bake` with `expected_session_token` and
+`expected_revision` from `scene_inspect`, plus `object_id` and
+`component_id` to bake one probe; leave both out to bake every enabled
+Light Probe. The editor renders the room from each probe and stores the
+result in the probe's `sh` field in one Undo step; it fails as stale if
+the scene changes during the bake. Unbaked probes have no `sh` and change
+nothing. `viewport_screenshot` shows the room's light on objects inside.
+
 ## Give a material a surface shader
 
 Discover `material_inspect` and `scene_material_set` through `rot_tools`.

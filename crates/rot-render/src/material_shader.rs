@@ -561,22 +561,18 @@ enum Slot {
 /// first uses it is not held up; until it is ready the material draws as
 /// built in.
 #[derive(Default)]
-pub(crate) struct SurfaceBanks(BTreeMap<(u32, bool), BTreeMap<String, Slot>>);
+pub(crate) struct SurfaceBanks(BTreeMap<(u32, crate::LocalVariant), BTreeMap<String, Slot>>);
 
 /// Validate, compose and compile a source, with the pipelines it needs first.
 fn compile(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
-    target: (u32, bool),
+    target: (u32, crate::LocalVariant),
     source: &str,
     warm: &[WarmKey],
 ) -> Option<ScenePipelines> {
-    let (samples, local_reflections) = target;
-    let surface = if local_reflections {
-        crate::surface_shader_with_reflections()
-    } else {
-        surface_shader()
-    };
+    let (samples, variant) = target;
+    let surface = crate::surface_shader_variant(variant);
     match composed_with_surface(source, surface) {
         Ok(shader) => {
             let reads_depth = surface_shader_reads_depth(source);
@@ -610,7 +606,7 @@ impl SurfaceBanks {
         &mut self,
         device: &wgpu::Device,
         layout: &wgpu::PipelineLayout,
-        target: (u32, bool),
+        target: (u32, crate::LocalVariant),
         source: &str,
         warm: Vec<WarmKey>,
         repaint: &eframe::egui::Context,
@@ -655,10 +651,14 @@ impl SurfaceBanks {
 
     /// The bank for a source, once it has compiled.
     pub(crate) fn get(&self, samples: u32, source: &str) -> Option<&ScenePipelines> {
-        self.get_for((samples, false), source)
+        self.get_for((samples, crate::LocalVariant::default()), source)
     }
 
-    pub(crate) fn get_for(&self, target: (u32, bool), source: &str) -> Option<&ScenePipelines> {
+    pub(crate) fn get_for(
+        &self,
+        target: (u32, crate::LocalVariant),
+        source: &str,
+    ) -> Option<&ScenePipelines> {
         match self.0.get(&target)?.get(source)? {
             Slot::Ready(bank) => bank.as_ref(),
             Slot::Pending(_) => None,

@@ -688,6 +688,34 @@
         ]
       },
       {
+        "id": "kiln-light",
+        "name": "Kiln Light Probe",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [3.2, 0.9, -0.15], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [
+          {
+            "type": "light_probe",
+            "radius": 3.8,
+            "blend_distance": 1.2,
+            "intensity": 1,
+            "sh": [
+              [0.6706, 0.4099, 0.4434],
+              [0.1849, 0.0765, 0.0849],
+              [-0.6393, -0.0614, 0.1213],
+              [0.0885, -0.0031, -0.0507],
+              [0.0496, -0.0055, -0.0432],
+              [-0.3063, -0.0337, 0.063],
+              [0.1704, 0.0336, -0.0074],
+              [-0.1541, -0.0505, -0.026],
+              [0.0324, 0.0042, -0.029]
+            ],
+            "id": "kiln-light-probe",
+            "enabled": true
+          }
+        ]
+      },
+      {
         "id": "hud",
         "name": "Driving Controls",
         "enabled": true,

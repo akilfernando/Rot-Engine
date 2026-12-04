@@ -688,6 +688,7 @@ impl ComponentScene {
                     | Component::TwoBoneIk(_)
                     | Component::UiImage(_) => {}
                     Component::ReflectionProbe(probe) => probe.validate()?,
+                    Component::LightProbe(probe) => probe.validate()?,
                     Component::Timeline(timeline) => timeline.validate(
                         &component.id,
                         &crate::timeline::SceneLookup {
@@ -2232,6 +2233,7 @@ pub enum Component {
     Water(crate::water::Water),
     Decal(crate::decal::Decal),
     ReflectionProbe(crate::ReflectionProbe),
+    LightProbe(crate::LightProbe),
     UiCanvas(crate::game_ui::UiCanvas),
     UiRect(crate::game_ui::UiRect),
     UiText(crate::game_ui::UiText),

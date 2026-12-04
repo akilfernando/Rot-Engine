@@ -242,6 +242,13 @@ impl ComponentWorkspace {
                     self.editor_scripts_menu(ui, blocked);
                     ui.separator();
                     self.menu_action(ui, Action::ReloadEditorScripts);
+                    #[cfg(any(target_os = "linux", windows))]
+                    {
+                        ui.separator();
+                        ui.add_enabled_ui(!blocked, |ui| {
+                            self.menu_action(ui, Action::BakeLightProbes)
+                        });
+                    }
                 });
                 editor_theme::text_menu(ui, Text::ComponentWindowMenu.plain(), |ui| {
                     self.window_panel_items(ui);

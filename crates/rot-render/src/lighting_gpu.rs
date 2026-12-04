@@ -467,6 +467,10 @@ impl LightingGpu {
                     binding: 11,
                     resource: wgpu::BindingResource::TextureView(depth),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 12,
+                    resource: ibl.light.buffer().as_entire_binding(),
+                },
             ],
         })
     }
@@ -595,6 +599,16 @@ impl LightingGpu {
                         sample_type: wgpu::TextureSampleType::Depth,
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 12,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(super::light_probes::ROW_BYTES),
                     },
                     count: None,
                 },

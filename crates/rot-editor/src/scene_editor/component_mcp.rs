@@ -2648,6 +2648,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Camera { .. } => "camera",
         Component::Light { .. } => "light",
         Component::ReflectionProbe(_) => "reflection_probe",
+        Component::LightProbe(_) => "light_probe",
         Component::Animator { .. } => "animator",
         Component::Skin { .. } => "skin",
         Component::AudioSource(_) => "audio_source",

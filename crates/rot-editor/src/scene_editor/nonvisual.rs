@@ -246,6 +246,11 @@ impl Host {
                     component.dispatch_probe_bake(ctx, &token, &args, lease);
                     return;
                 }
+                #[cfg(any(target_os = "linux", windows))]
+                if op == "scene_light_probe_bake" {
+                    component.dispatch_light_probe_bake(ctx, &token, &args, lease);
+                    return;
+                }
                 let app = lease.client_display_name();
                 lease.run_immediate(|| {
                     if matches!(
