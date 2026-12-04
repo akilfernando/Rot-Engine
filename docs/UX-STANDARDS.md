@@ -347,7 +347,7 @@ Starting set. Every key has both; the user will refine the Rot column.
 | Opening a project | Opening project… | Spreading mycelium… |
 | Importing | Importing 12 files… | Breaking down 12 files… |
 | Building | Building… | Fruiting… |
-| Build finished | Build finished in 12 s | Build finished in 12 s. Fruited. |
+| Build finished | Build finished in 12 s | Fruited in 12 s. |
 | AI app connected | Claude Code connected | Claude Code has taken root. |
 | Search with no results | No results | Nothing under this log. |
 | About tagline | (none) | Everything grows from rot. |

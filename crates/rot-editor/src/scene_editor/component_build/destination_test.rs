@@ -51,9 +51,3 @@ fn the_default_destination_is_beside_the_project_and_is_not_made_until_build() {
     let inside = project.join("Builds").join("Harbor Game");
     project_request::refuse_destination_in_assets(&project, &inside).unwrap();
 }
-
-#[test]
-fn the_rot_build_finished_line_keeps_the_functional_words() {
-    let rot = Text::BuildFinished.rot().unwrap();
-    assert!(rot.starts_with("Build finished in {seconds} s"), "{rot}");
-}
