@@ -1,0 +1,1625 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "vehicle-course",
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0
+    },
+    "sky": {
+      "zenith": [
+        0.18,
+        0.42,
+        0.64
+      ],
+      "horizon": [
+        0.49,
+        0.62,
+        0.75
+      ],
+      "ground": [
+        0.12,
+        0.18,
+        0.2
+      ],
+      "intensity": 0.52,
+      "show_backdrop": true
+    },
+    "ambient": {
+      "color": [
+        0.65,
+        0.77,
+        1
+      ],
+      "intensity": 0.16
+    },
+    "gameplay_camera": "chase-view",
+    "actions": {
+      "throttle": {
+        "label": "Throttle",
+        "kind": {
+          "type": "axis1d",
+          "negative": [],
+          "positive": [
+            "w",
+            "arrow_up"
+          ],
+          "gamepad": "right_trigger"
+        }
+      },
+      "reverse": {
+        "label": "Reverse",
+        "kind": {
+          "type": "axis1d",
+          "negative": [],
+          "positive": [
+            "s",
+            "arrow_down"
+          ],
+          "gamepad": "left_trigger"
+        }
+      },
+      "steer": {
+        "label": "Steer",
+        "kind": {
+          "type": "axis1d",
+          "negative": [
+            "a",
+            "arrow_left"
+          ],
+          "positive": [
+            "d",
+            "arrow_right"
+          ],
+          "gamepad": "left_x"
+        }
+      },
+      "brake": {
+        "label": "Brake",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "space"
+          ],
+          "gamepad_buttons": [
+            "south"
+          ]
+        }
+      }
+    },
+    "materials": {
+      "asphalt": {
+        "name": "Blue-gray road",
+        "tint": [
+          0.102,
+          0.142,
+          0.171
+        ],
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.75
+        },
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "wall": {
+        "name": "Concrete",
+        "tint": [
+          0.47,
+          0.55,
+          0.57
+        ],
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.75
+        },
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "steel": {
+        "name": "Steel safeguards",
+        "tint": [
+          0.24,
+          0.33,
+          0.38
+        ],
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.5
+        },
+        "filter": "linear",
+        "address": "repeat",
+        "metallic": 0.35
+      },
+      "orange": {
+        "name": "Safety orange",
+        "tint": [
+          0.92,
+          0.26,
+          0.042
+        ],
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.5
+        },
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "dark": {
+        "name": "Rubber",
+        "tint": [
+          0.059,
+          0.069,
+          0.086
+        ],
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.86
+        },
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "white": {
+        "name": "Road paint",
+        "tint": [
+          0.78,
+          0.83,
+          0.79
+        ],
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.75
+        },
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "green": {
+        "name": "Finish green",
+        "tint": [
+          0.1,
+          0.62,
+          0.22
+        ],
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.6
+        },
+        "filter": "linear",
+        "address": "repeat"
+      }
+    },
+    "objects": [
+      {
+        "id": "chase",
+        "name": "Chase Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "chase-view",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "third_person_follow",
+              "target": "buggy",
+              "pivot_height": 1.2,
+              "arm_distance": 6.5,
+              "elevation_degrees": 12,
+              "vertical_fov_degrees": 55,
+              "probe_radius": 0.25,
+              "recovery_speed": 3
+            }
+          }
+        ]
+      },
+      {
+        "id": "buggy",
+        "name": "Buggy",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.72,
+            40.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "buggy-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "mass": 900.0,
+            "linear_damping": 0.45
+          },
+          {
+            "id": "buggy-box",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.8,
+                0.22,
+                1.55
+              ]
+            }
+          },
+          {
+            "id": "buggy-vehicle",
+            "enabled": true,
+            "type": "vehicle",
+            "max_engine_force": 6500.0,
+            "max_steer_degrees": 28.0,
+            "wheels": [
+              {
+                "object": "wheel-fl",
+                "position": [
+                  -0.95,
+                  0.0,
+                  -1.25
+                ],
+                "radius": 0.38,
+                "stiffness": 32000.0,
+                "damping": 4000.0,
+                "steers": true
+              },
+              {
+                "object": "wheel-fr",
+                "position": [
+                  0.95,
+                  0.0,
+                  -1.25
+                ],
+                "radius": 0.38,
+                "stiffness": 32000.0,
+                "damping": 4000.0,
+                "steers": true
+              },
+              {
+                "object": "wheel-rl",
+                "position": [
+                  -0.95,
+                  0.0,
+                  1.25
+                ],
+                "radius": 0.38,
+                "stiffness": 32000.0,
+                "damping": 4000.0,
+                "drives": true
+              },
+              {
+                "object": "wheel-rr",
+                "position": [
+                  0.95,
+                  0.0,
+                  1.25
+                ],
+                "radius": 0.38,
+                "stiffness": 32000.0,
+                "damping": 4000.0,
+                "drives": true
+              }
+            ]
+          },
+          {
+            "id": "buggy-driver",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "buggy",
+              "source_id": "vehicle-drive",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "buggy-frame",
+        "name": "Frame",
+        "enabled": true,
+        "parent": "buggy",
+        "transform": {
+          "translation": [
+            0,
+            0.02,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.6,
+            0.3,
+            3.1
+          ]
+        },
+        "components": [
+          {
+            "id": "buggy-frame-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "orange"
+          }
+        ]
+      },
+      {
+        "id": "buggy-seat",
+        "name": "Seat",
+        "enabled": true,
+        "parent": "buggy",
+        "transform": {
+          "translation": [
+            0,
+            0.35,
+            0.3
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.0,
+            0.45,
+            1.1
+          ]
+        },
+        "components": [
+          {
+            "id": "buggy-seat-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "dark"
+          }
+        ]
+      },
+      {
+        "id": "buggy-bar",
+        "name": "Roll Bar",
+        "enabled": true,
+        "parent": "buggy",
+        "transform": {
+          "translation": [
+            0,
+            0.75,
+            0.75
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.3,
+            0.1,
+            0.1
+          ]
+        },
+        "components": [
+          {
+            "id": "buggy-bar-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "steel"
+          }
+        ]
+      },
+      {
+        "id": "buggy-nose",
+        "name": "Nose",
+        "enabled": true,
+        "parent": "buggy",
+        "transform": {
+          "translation": [
+            0,
+            0.12,
+            -1.45
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.2,
+            0.25,
+            0.4
+          ]
+        },
+        "components": [
+          {
+            "id": "buggy-nose-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "white"
+          }
+        ]
+      },
+      {
+        "id": "wheel-fl",
+        "name": "Wheel FL",
+        "enabled": true,
+        "parent": "buggy",
+        "transform": {
+          "translation": [
+            -0.95,
+            -0.3,
+            -1.25
+          ],
+          "rotation": [
+            0,
+            0,
+            1.570796327
+          ],
+          "scale": [
+            0.76,
+            0.14,
+            0.76
+          ]
+        },
+        "components": [
+          {
+            "id": "wheel-fl-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "dark"
+          }
+        ]
+      },
+      {
+        "id": "hub-fl",
+        "name": "Hub",
+        "enabled": true,
+        "parent": "wheel-fl",
+        "transform": {
+          "translation": [
+            0,
+            1.02,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.05,
+            0.14
+          ]
+        },
+        "components": [
+          {
+            "id": "hub-fl-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "white"
+          }
+        ]
+      },
+      {
+        "id": "wheel-fr",
+        "name": "Wheel FR",
+        "enabled": true,
+        "parent": "buggy",
+        "transform": {
+          "translation": [
+            0.95,
+            -0.3,
+            -1.25
+          ],
+          "rotation": [
+            0,
+            0,
+            1.570796327
+          ],
+          "scale": [
+            0.76,
+            0.14,
+            0.76
+          ]
+        },
+        "components": [
+          {
+            "id": "wheel-fr-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "dark"
+          }
+        ]
+      },
+      {
+        "id": "hub-fr",
+        "name": "Hub",
+        "enabled": true,
+        "parent": "wheel-fr",
+        "transform": {
+          "translation": [
+            0,
+            -1.02,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.05,
+            0.14
+          ]
+        },
+        "components": [
+          {
+            "id": "hub-fr-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "white"
+          }
+        ]
+      },
+      {
+        "id": "wheel-rl",
+        "name": "Wheel RL",
+        "enabled": true,
+        "parent": "buggy",
+        "transform": {
+          "translation": [
+            -0.95,
+            -0.3,
+            1.25
+          ],
+          "rotation": [
+            0,
+            0,
+            1.570796327
+          ],
+          "scale": [
+            0.76,
+            0.14,
+            0.76
+          ]
+        },
+        "components": [
+          {
+            "id": "wheel-rl-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "dark"
+          }
+        ]
+      },
+      {
+        "id": "hub-rl",
+        "name": "Hub",
+        "enabled": true,
+        "parent": "wheel-rl",
+        "transform": {
+          "translation": [
+            0,
+            1.02,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.05,
+            0.14
+          ]
+        },
+        "components": [
+          {
+            "id": "hub-rl-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "white"
+          }
+        ]
+      },
+      {
+        "id": "wheel-rr",
+        "name": "Wheel RR",
+        "enabled": true,
+        "parent": "buggy",
+        "transform": {
+          "translation": [
+            0.95,
+            -0.3,
+            1.25
+          ],
+          "rotation": [
+            0,
+            0,
+            1.570796327
+          ],
+          "scale": [
+            0.76,
+            0.14,
+            0.76
+          ]
+        },
+        "components": [
+          {
+            "id": "wheel-rr-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "dark"
+          }
+        ]
+      },
+      {
+        "id": "hub-rr",
+        "name": "Hub",
+        "enabled": true,
+        "parent": "wheel-rr",
+        "transform": {
+          "translation": [
+            0,
+            -1.02,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.05,
+            0.14
+          ]
+        },
+        "components": [
+          {
+            "id": "hub-rr-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "white"
+          }
+        ]
+      },
+      {
+        "id": "ground",
+        "name": "Ground",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.25,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            40,
+            0.5,
+            120
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "asphalt"
+          },
+          {
+            "id": "ground-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "bump-1",
+        "name": "Bump",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.04,
+            30.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            8,
+            0.08,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "bump-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "white"
+          },
+          {
+            "id": "bump-1-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "bump-2",
+        "name": "Bump",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.04,
+            26.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            8,
+            0.08,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "bump-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "white"
+          },
+          {
+            "id": "bump-2-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "bump-3",
+        "name": "Bump",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.04,
+            22.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            8,
+            0.08,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "bump-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "white"
+          },
+          {
+            "id": "bump-3-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "ramp",
+        "name": "Ramp",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            1.052614,
+            7.105666
+          ],
+          "rotation": [
+            0.261799388,
+            0,
+            0
+          ],
+          "scale": [
+            7,
+            0.5,
+            10.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ramp-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "wall"
+          },
+          {
+            "id": "ramp-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "platform",
+        "name": "Platform",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            2.08819,
+            -12.659258
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            7,
+            1.0,
+            30.0
+          ]
+        },
+        "components": [
+          {
+            "id": "platform-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "wall"
+          },
+          {
+            "id": "platform-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "rail-w",
+        "name": "Rail",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.6,
+            2.83819,
+            -12.659258
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.2,
+            0.5,
+            30.0
+          ]
+        },
+        "components": [
+          {
+            "id": "rail-w-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "steel"
+          },
+          {
+            "id": "rail-w-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "rail-e",
+        "name": "Rail",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.6,
+            2.83819,
+            -12.659258
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.2,
+            0.5,
+            30.0
+          ]
+        },
+        "components": [
+          {
+            "id": "rail-e-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "steel"
+          },
+          {
+            "id": "rail-e-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "end-wall",
+        "name": "End Wall",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            3.18819,
+            -27.159258
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            7.4,
+            1.2,
+            0.4
+          ]
+        },
+        "components": [
+          {
+            "id": "end-wall-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "steel"
+          },
+          {
+            "id": "end-wall-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "finish",
+        "name": "Finish",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            4.08819,
+            -15.659258
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "finish-sensor",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                3.4,
+                1.5,
+                2.0
+              ]
+            }
+          },
+          {
+            "id": "finish-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "finish",
+              "source_id": "vehicle-finish",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "finish-line",
+        "name": "Finish Line",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            2.59819,
+            -15.659258
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            6.8,
+            0.02,
+            0.6
+          ]
+        },
+        "components": [
+          {
+            "id": "finish-line-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "white"
+          }
+        ]
+      },
+      {
+        "id": "finish-post-w",
+        "name": "Finish Post",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.4,
+            4.08819,
+            -15.659258
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.2,
+            3.0,
+            0.2
+          ]
+        },
+        "components": [
+          {
+            "id": "finish-post-w-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "orange"
+          }
+        ]
+      },
+      {
+        "id": "finish-post-e",
+        "name": "Finish Post",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.4,
+            4.08819,
+            -15.659258
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.2,
+            3.0,
+            0.2
+          ]
+        },
+        "components": [
+          {
+            "id": "finish-post-e-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "orange"
+          }
+        ]
+      },
+      {
+        "id": "finish-flag",
+        "name": "Finish Banner",
+        "enabled": false,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            5.68819,
+            -15.659258
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            6.8,
+            0.5,
+            0.15
+          ]
+        },
+        "components": [
+          {
+            "id": "finish-flag-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "green"
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Course Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            5,
+            0
+          ],
+          "rotation": [
+            -0.9,
+            0.45,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1,
+              0.9,
+              0.72
+            ],
+            "intensity": 2.5,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

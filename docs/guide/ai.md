@@ -151,6 +151,21 @@ A script makes the character go limp with `animator.enabled = false` and
 [Make a ragdoll](physics.md#make-a-ragdoll). `behavior_runtime_step` and
 `behavior_runtime_inspect` show where the bones come to rest.
 
+## Make a car
+
+Add a `vehicle` component with `scene_components_edit` to an object that
+has a Dynamic `rigid_body` and a box `collider`. Leave out `wheels` fields
+you do not need: each wheel takes `position` (the top of its spring in the
+object's space; the car faces `-Z`), and optionally `object` (a child
+object that shows the wheel), `radius`, `rest_length`, `stiffness` (N/m),
+`damping` (N·s/m), `grip`, `steers` and `drives`. The component takes
+`max_engine_force`, `max_brake_force` and `max_steer_degrees`. A wheel
+object cannot hold a `rigid_body` or a blocking `collider`.
+`scene_components_inspect` returns the fields. A script drives the car
+with `throttle`, `brake` and `steer` on `host.self:component("Vehicle")`;
+see [Drive a car with a Vehicle](physics.md#drive-a-car-with-a-vehicle).
+`behavior_runtime_step` and `behavior_runtime_inspect` show where it goes.
+
 ## Give a material a surface shader
 
 Discover `material_inspect` and `scene_material_set` through `rot_tools`.
