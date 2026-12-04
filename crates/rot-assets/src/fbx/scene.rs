@@ -337,12 +337,16 @@ fn decompose(matrix: DMat4, name: &str) -> Result<(DVec3, DQuat, DVec3), AssetEr
     Ok((matrix.w_axis.truncate(), rotation, lengths))
 }
 
+/// Connections from one object to others, in file order, with the OP
+/// property name.
+type Links<'a> = BTreeMap<i64, Vec<(i64, Option<&'a [u8]>)>>;
+
 struct Reader<'a> {
     objects: BTreeMap<i64, &'a Node>,
     /// Child to parents, in file order, with the OP property name.
-    parents: BTreeMap<i64, Vec<(i64, Option<&'a [u8]>)>>,
+    parents: Links<'a>,
     /// Parent to children, in file order, with the OP property name.
-    children: BTreeMap<i64, Vec<(i64, Option<&'a [u8]>)>>,
+    children: Links<'a>,
     templates: BTreeMap<&'a [u8], &'a Node>,
     axes: Axes,
     read_beside: &'a dyn Fn(&str) -> Result<Vec<u8>, AssetError>,
