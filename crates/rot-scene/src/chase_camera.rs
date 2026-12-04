@@ -105,6 +105,40 @@ enum Kind {
     ThirdPersonFollow,
 }
 
+/// A named starting point for the clear arm of a follow camera. Trying one
+/// changes only `arm_distance`; any value in
+/// [`ThirdPersonFollowView::ARM_DISTANCE`] stays available.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FramingExample {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// World units from the pivot when the view is clear.
+    pub arm_distance: f32,
+    pub summary: &'static str,
+    pub trade_off: &'static str,
+}
+
+impl ThirdPersonFollowView {
+    /// Framings to try on the Cart Course, whose sample authors a 4.5-unit
+    /// arm. These are proposed experiments, not validated presets.
+    pub const FRAMING_EXAMPLES: [FramingExample; 2] = [
+        FramingExample {
+            id: "closer",
+            name: "Closer framing",
+            arm_distance: 3.0,
+            summary: "A starting point for seeing more of the subject.",
+            trade_off: "The subject fills more of the frame; less of the route ahead shows.",
+        },
+        FramingExample {
+            id: "wider",
+            name: "Wider framing",
+            arm_distance: 6.0,
+            summary: "A starting point for seeing more of the surroundings.",
+            trade_off: "More of the route shows; walls pull the camera in more often.",
+        },
+    ];
+}
+
 impl ThirdPersonFollowView {
     pub const PIVOT_HEIGHT: RangeInclusive<f32> = -1000.0..=1000.0;
     pub const ARM_DISTANCE: RangeInclusive<f32> = 0.1..=1000.0;
@@ -413,6 +447,31 @@ mod tests {
         scene.objects.push(cart);
         scene.gameplay_camera = Some("chase".into());
         scene
+    }
+
+    #[test]
+    fn framing_examples_change_only_the_arm_and_keep_the_default() {
+        let base = ThirdPersonFollowView::new("cart".into());
+        assert_eq!(base.arm_distance, 4.5, "new cameras keep the sample arm");
+        let mut ids = Vec::new();
+        for example in ThirdPersonFollowView::FRAMING_EXAMPLES {
+            assert!(ThirdPersonFollowView::ARM_DISTANCE.contains(&example.arm_distance));
+            assert_ne!(example.arm_distance, base.arm_distance);
+            for line in [example.name, example.summary, example.trade_off] {
+                assert!(!line.is_empty() && line.chars().count() <= 80, "{line}");
+            }
+            let mut tried = base.clone();
+            tried.arm_distance = example.arm_distance;
+            tried.validate_settings().unwrap();
+            tried.arm_distance = base.arm_distance;
+            assert_eq!(tried, base);
+            ids.push(example.id);
+        }
+        assert_eq!(ids, ["closer", "wider"]);
+        assert_eq!(
+            ThirdPersonFollowView::FRAMING_EXAMPLES.map(|example| example.arm_distance),
+            [3.0, 6.0]
+        );
     }
 
     #[test]

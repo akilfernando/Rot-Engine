@@ -232,3 +232,7 @@ AI workflow,flaw,A real client guessed expected_asset_revision 0 instead of read
 AI workflow,left out,"visual_script_create is Linux only; MCP cannot create a project, a Lua file or a scene, so a chat-only client still starts from an open project",P5B-MCP-BEHAVIOR,package,open
 AI workflow,not verified,"visual_script_create with a ChatGPT or other non-Claude client, and a graph made this way running in a built game",P5B-MCP-BEHAVIOR,small,open
 Lighting and shadows,not verified,Have creators judge the two Harbor Bell looks against the intended moods and choose what to carry into their own scene,P5B-GUIDANCE-LOOK,user,open
+Cameras,not verified,Whether the closer (3) and wider (6) follow-camera framings are good starting points; the values are untried suggestions for a creator to judge,P5B-CAMERA-PRESETS,user,open
+Cameras,not verified,Typing a custom arm and keyboard reach through the framing list in a live window (in-process tests only); a narrow Inspector width,P5B-CAMERA-PRESETS,small,open
+AI workflow,flaw,viewport_screenshot of the Game view fails with viewport_unavailable until a person opens the Game tab; an MCP-only client cannot,P5B-CAMERA-PRESETS,small,open
+AI workflow,flaw,"ui_drive's default staging leaves out Lua files of a sample with no asset catalog, so Play fails until the project is copied whole",P5B-CAMERA-PRESETS,small,open

@@ -101,6 +101,21 @@ view. **Elevation** tilts the arm above or below horizontal in degrees.
 per second. The camera stays behind the target as it turns and looks at
 the pivot. Camera priority and output determine where it appears in **Game**.
 
+### Try a different framing
+
+The **Examples** list beside **Arm Distance** offers two starting points.
+**Closer framing** (3 units) shows more of the target. **Wider framing**
+(6 units) shows more of its surroundings. Each list entry shows its
+distance. Choosing one sets only **Arm Distance**, as typing the value
+would, and Undo reverses it. Escape closes the list without a change.
+Type any other distance, such as 5.2, when neither suits the shot.
+Compare the same Game view, then press **Play** to check how walls pull
+the camera in. The Cart Course authors 4.5.
+
+A connected AI app can describe `topic:camera_framing` using `rot_tools`.
+That reference lists the same values and edits only `view.arm_distance`
+on the camera's complete inspected component.
+
 While stopped, **Game** and **Camera Preview** show the clear arm length.
 During **Play**, solid obstacles pull the camera closer, and it extends
 at the recovery speed once there is room. Open
