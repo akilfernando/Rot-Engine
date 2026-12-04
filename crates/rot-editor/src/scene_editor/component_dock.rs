@@ -2885,6 +2885,7 @@ mod tests {
         };
         let settled = |editor: &ComponentWorkspace| !editor.runtime.play_transition_pending();
 
+        wait(&mut rig, &mut editor, |editor| !editor.assets_loading());
         let first = reset(&mut editor);
         let second = reset(&mut editor);
         assert_ne!(first, second);
