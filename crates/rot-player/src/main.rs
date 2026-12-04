@@ -15,7 +15,9 @@ Usage: rot-player [OPTIONS]
   --creation PATH       Read an app.json creation descriptor and its relative resources
   --creation-info       Print the cumulative runtime profile, including state-driven HUD panels, and exit
   --play-check          Run the packaged play check in isolation; JSON result, exit 2 if unsuccessful
-  --headless            Run fixed ticks and print JSON (script logs go to stderr)
+  --headless            Run fixed ticks and print JSON (script logs go to stderr);
+                        stops early, still printing it, when the game quits or
+                        its Game UI pauses (input.ended: ticks, quit or paused)
   --ticks N             Headless ticks, 0–10000 (default 10)
   --input-frames PATH   Headless creation JSON array, at most 1 MiB and N frames
   --commands PATH       At most 16 typed paused commands after Reset, before ordinary ticks
@@ -29,7 +31,11 @@ Creation mode reads app.json and resources relative to its directory, uses the
 authored fixed tick, and starts running after validation. Without --creation,
 app.json beside the executable selects the packaged creation automatically,
 independent of the working directory. An invalid or missing descriptor is an
-error. --help and --creation-info do not read application content.";
+error. --help and --creation-info do not read application content.
+
+Exit codes: 0 when a run prints its report, including one that ended early;
+2 for bad options, unreadable content or a run error, with the reason on
+standard error; --play-check exits 2 when its check does not pass.";
 
 #[derive(Default)]
 struct Options {
@@ -291,8 +297,16 @@ fn headless_runtime(
     let mut last_supplied = serde_json::Value::Null;
     let mut supplied = 0u64;
     let mut neutral = 0u64;
+    // A game that quits, or pauses in its Game UI and waits for the player,
+    // takes no further input: the replay ends there and still reports.
+    let mut ended = "ticks";
     for _ in 0..ticks {
         if runtime.app().quit_requested() {
+            ended = "quit";
+            break;
+        }
+        if runtime.app().game_ui_session().is_some_and(|ui| ui.paused) {
+            ended = "paused";
             break;
         }
         if let Some(frame) = frames.next() {
@@ -314,6 +328,8 @@ fn headless_runtime(
         "origin": if supplied == 0 { "neutral" } else { "programmatic" },
         "supplied_frames": supplied,
         "neutral_tail_ticks": neutral,
+        "ended": ended,
+        "unused_frames": frames.len(),
         "last_committed_input": input_observation(runtime.app()),
         "last_committed_supplied_input": last_supplied,
     });

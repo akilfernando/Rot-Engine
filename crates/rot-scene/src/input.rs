@@ -517,6 +517,7 @@ impl ActionFrame {
         self.validate_only_against(actions)?;
         Ok(ValidatedActionFrame {
             mouse_position: None,
+            mouse_motion: [0.0; 3],
             binding_view: None,
             gamepad_connected: false,
             values: actions
@@ -543,6 +544,10 @@ pub struct ValidatedActionFrame {
     values: BTreeMap<String, ActionValue>,
     #[serde(skip)]
     mouse_position: Option<MousePosition>,
+    /// The raw mouse X, Y and wheel movement this tick, before Sensitivity,
+    /// when a native snapshot supplied it. Supplied frames carry none.
+    #[serde(skip)]
+    mouse_motion: [f64; 3],
     #[serde(skip)]
     binding_view: Option<std::sync::Arc<SessionBindings>>,
     #[serde(skip)]
@@ -575,6 +580,41 @@ impl ValidatedActionFrame {
 
     pub fn mouse_position(&self) -> Option<MousePosition> {
         self.mouse_position
+    }
+
+    /// Carry a native snapshot's raw mouse movement across a boundary that
+    /// revalidates the values.
+    pub fn with_mouse_motion(mut self, motion: [f64; 3]) -> Self {
+        self.mouse_motion = motion;
+        self
+    }
+
+    pub fn mouse_motion(&self) -> [f64; 3] {
+        self.mouse_motion
+    }
+
+    /// The part of an Axis action's value that came from moving the mouse:
+    /// a distance this tick, where the rest is a rate. Zero when the action
+    /// binds no mouse axis or the frame carries no movement.
+    pub fn mouse_part(&self, id: &str) -> f64 {
+        let Some(ActionKind::Axis1d {
+            mouse: Some(axis),
+            sensitivity,
+            ..
+        }) = self
+            .binding_view
+            .as_ref()
+            .and_then(|bindings| bindings.actions().get(id))
+            .map(|definition| &definition.kind)
+        else {
+            return 0.0;
+        };
+        let raw = match axis {
+            MouseAxis::X => self.mouse_motion[0],
+            MouseAxis::Y => self.mouse_motion[1],
+            MouseAxis::Scroll => self.mouse_motion[2],
+        };
+        raw * f64::from(*sensitivity)
     }
 
     pub fn with_devices(
@@ -905,6 +945,7 @@ impl KeyEventAccumulator {
         InputDevices {
             gamepad_connected: self.gamepad_connected,
             binding_change: self.candidate.take(),
+            mouse_motion: [0.0; 3],
         }
     }
 
@@ -1043,6 +1084,7 @@ impl KeyEventAccumulator {
         ValidatedActionFrame {
             values,
             mouse_position: self.position,
+            mouse_motion: [x, y, scroll],
             binding_view: None,
             gamepad_connected: self.gamepad_connected,
         }

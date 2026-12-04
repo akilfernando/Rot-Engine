@@ -3825,6 +3825,7 @@ impl Engine {
                     )
                 })?
                 .with_mouse_position(mouse_position)
+                .with_mouse_motion(devices.mouse_motion)
                 .with_devices(Arc::clone(&binding_view), devices.gamepad_connected),
         );
         let next = runtime.tick.checked_add(1).ok_or_else(|| {

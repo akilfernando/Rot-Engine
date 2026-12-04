@@ -616,7 +616,7 @@ impl<A: Application> Host<A> {
                 .app()
                 .keyboard_actions()
                 .is_some_and(rot_scene::input::has_mouse_actions);
-        let game_ui = self.runtime.app().has_game_ui_buttons()
+        let game_ui = self.runtime.app().game_ui_takes_pointer()
             || self.runtime.app().game_ui_owns_pointer()
             || self
                 .runtime

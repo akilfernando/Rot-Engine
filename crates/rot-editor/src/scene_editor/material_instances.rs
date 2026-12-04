@@ -8,7 +8,7 @@ use super::{
 use crate::scene_editor::component_field;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
-use rot_assets::MaterialFile;
+use rot_assets::{AssetStatus, MaterialFile, ProjectFileIssue};
 use rot_scene::component_scene::ProjectMaterialEdit;
 use rot_scene::{
     MaterialInstance, MaterialLibrary, MaterialOverrides, MaterialResponse, OpaqueMaterial,
@@ -22,6 +22,7 @@ use std::sync::Arc;
 mod tests;
 
 /// The material editor's state for an instance file.
+#[derive(Clone)]
 pub(in crate::scene_editor) struct InstanceDraft {
     pub(super) parent: String,
     pub(super) parent_name: String,
@@ -30,6 +31,17 @@ pub(in crate::scene_editor) struct InstanceDraft {
     pub(super) overrides: MaterialOverrides,
     /// The parameters the parent's shader declares.
     pub(super) declared: Vec<rot_render::ShaderParameter>,
+    /// Why the instance does not resolve: its parent is missing or broken.
+    pub(super) broken: Option<String>,
+    /// Material files it may take as its parent: ID and name.
+    pub(super) parent_choices: Vec<(String, String)>,
+}
+
+/// What the instance rows asked for besides edits.
+#[derive(Default)]
+pub(super) struct RowsAction {
+    pub(super) open_parent: bool,
+    pub(super) parent: Option<String>,
 }
 
 impl InstanceDraft {
@@ -40,6 +52,14 @@ impl InstanceDraft {
         self.overrides.apply(&mut value);
         value
     }
+}
+
+fn declared_parameters(parent: &OpaqueMaterial) -> Vec<rot_render::ShaderParameter> {
+    parent
+        .surface_shader
+        .as_deref()
+        .and_then(|source| rot_render::surface_shader_parameters(source).ok())
+        .unwrap_or_default()
 }
 
 fn material_library(files: &BTreeMap<String, MaterialFile>) -> MaterialLibrary {
@@ -61,12 +81,40 @@ impl ComponentWorkspace {
             .filter_map(|(id, result)| match result {
                 Ok(resolved) => Some((id, resolved)),
                 Err(error) => {
-                    failures.push((id, error.to_string()));
+                    let reason = match error {
+                        SceneError::Invalid(reason) => reason,
+                        other => other.to_string(),
+                    };
+                    failures.push((id, reason));
                     None
                 }
             })
             .collect();
         failures
+    }
+
+    /// Resolve the accepted files again and move each instance that no
+    /// longer resolves to the broken files, with the reason.
+    pub(in crate::scene_editor) fn settle_broken_materials(&mut self) {
+        for (id, reason) in self.rebuild_material_resolved() {
+            if let Some(file) = self.material_files.remove(&id) {
+                self.broken_material_files.insert(id, (file, reason));
+            }
+        }
+    }
+
+    /// The issues that mark broken instances in Assets.
+    pub(in crate::scene_editor) fn broken_material_issues(&self) -> Vec<ProjectFileIssue> {
+        self.broken_material_files
+            .iter()
+            .map(|(id, (file, reason))| ProjectFileIssue {
+                asset_id: Some(id.clone()),
+                texture_role: None,
+                path: file.source.clone(),
+                status: AssetStatus::Invalid,
+                message: reason.clone(),
+            })
+            .collect()
     }
 
     /// Record that the scene's copies of these materials match their files.
@@ -111,6 +159,19 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn instance_draft(&self, id: &str) -> Option<InstanceDraft> {
+        if let Some((file, reason)) = self.broken_material_files.get(id) {
+            let document = rot_scene::MaterialDocument::read_json(&file.bytes).ok()?;
+            let instance = document.instance()?;
+            return Some(InstanceDraft {
+                parent: instance.parent.clone(),
+                parent_name: instance.parent.clone(),
+                parent_value: self.broken_instance_value(id),
+                overrides: instance.overrides.clone(),
+                declared: Vec::new(),
+                broken: Some(reason.clone()),
+                parent_choices: self.instance_parent_choices(id),
+            });
+        }
         let origin = self.material_resolved.get(id)?.instance.as_ref()?;
         Some(InstanceDraft {
             parent: origin.parent.clone(),
@@ -119,13 +180,62 @@ impl ComponentWorkspace {
                 .unwrap_or_else(|| origin.parent.clone()),
             parent_value: origin.parent_material.clone(),
             overrides: origin.overrides.clone(),
-            declared: origin
-                .parent_material
-                .surface_shader
-                .as_deref()
-                .and_then(|source| rot_render::surface_shader_parameters(source).ok())
-                .unwrap_or_default(),
+            declared: declared_parameters(&origin.parent_material),
+            broken: None,
+            parent_choices: self.instance_parent_choices(id),
         })
+    }
+
+    /// What a broken instance shows until it has a parent again: the open
+    /// scene's last copy of it, else a plain material.
+    fn broken_instance_value(&self, id: &str) -> OpaqueMaterial {
+        self.session
+            .scene()
+            .materials
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| OpaqueMaterial {
+                response: MaterialResponse::dielectric(),
+                ..Default::default()
+            })
+    }
+
+    /// Files an instance may inherit from: every material that resolves,
+    /// except itself and the instances that inherit from it.
+    fn instance_parent_choices(&self, id: &str) -> Vec<(String, String)> {
+        let dependents = rot_scene::material_dependents(&self.material_resolved, id);
+        let mut choices: Vec<(String, String)> = self
+            .material_resolved
+            .keys()
+            .filter(|candidate| *candidate != id && !dependents.contains(*candidate))
+            .map(|candidate| {
+                let name = self
+                    .material_file_name(candidate)
+                    .unwrap_or_else(|| candidate.clone());
+                (candidate.clone(), name)
+            })
+            .collect();
+        choices.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        choices
+    }
+
+    /// Point an open instance draft at another parent: its inherited rows
+    /// show that parent's values from now on.
+    pub(super) fn choose_instance_parent(&self, draft: &mut Draft, parent: &str) {
+        let Some(resolved) = self.material_resolved.get(parent) else {
+            return;
+        };
+        let Some(instance) = draft.instance.as_mut() else {
+            return;
+        };
+        instance.parent = parent.to_owned();
+        instance.parent_name = self
+            .material_file_name(parent)
+            .unwrap_or_else(|| parent.to_owned());
+        instance.parent_value = resolved.material.clone();
+        instance.declared = declared_parameters(&resolved.material);
+        instance.broken = None;
+        draft.value = instance.resolve(draft.value.name.clone());
     }
 
     /// The instances in the open scene that read `asset`, resolved as they
@@ -186,6 +296,7 @@ impl ComponentWorkspace {
         &mut self,
         revision: u64,
         id: &str,
+        parent: &str,
         name: Option<String>,
         overrides: MaterialOverrides,
     ) -> Result<u64, SceneError> {
@@ -195,29 +306,40 @@ impl ComponentWorkspace {
                 Text::ComponentPrefabMaterialSource.plain().into(),
             ));
         }
-        let file = self
-            .material_files
-            .get(id)
-            .cloned()
-            .ok_or_else(|| SceneError::Invalid(format!("Material {id} does not exist.")))?;
-        let resolved = self
-            .material_resolved
-            .get(id)
-            .ok_or_else(|| SceneError::Invalid(Text::MaterialInvalid.plain().into()))?;
-        let origin = resolved.instance.as_ref().ok_or_else(|| {
-            SceneError::Invalid(format!("Material {id} is not a material instance."))
-        })?;
-        let instance = MaterialInstance::new(name.clone(), origin.parent.clone(), overrides)?;
-        let mut value = origin.parent_material.clone();
-        value.name = name;
-        instance.overrides.apply(&mut value);
-        value.validate()?;
-        let previous = resolved.material.clone();
-        self.validate_new_textures(id, &previous, &value)?;
+        // A broken instance is saved the same way once it has a parent.
+        let (file, previous) = match self.material_resolved.get(id) {
+            Some(resolved) => {
+                if resolved.instance.is_none() {
+                    return Err(SceneError::Invalid(format!(
+                        "Material {id} is not a material instance."
+                    )));
+                }
+                let file =
+                    self.material_files.get(id).cloned().ok_or_else(|| {
+                        SceneError::Invalid(format!("Material {id} does not exist."))
+                    })?;
+                (file, resolved.material.clone())
+            }
+            None => {
+                let file = self
+                    .broken_material_files
+                    .get(id)
+                    .map(|(file, _)| file.clone())
+                    .ok_or_else(|| SceneError::Invalid(Text::MaterialInvalid.plain().into()))?;
+                (file, self.broken_instance_value(id))
+            }
+        };
+        let instance = MaterialInstance::new(name, parent, overrides)?;
         let after: Arc<[u8]> = instance.write_json()?.into();
         if file.bytes == after {
             return Ok(revision);
         }
+        // Resolving it as written refuses a missing parent, a cycle and a
+        // chain past the depth limit, naming the chain.
+        let mut library = material_library(&self.material_files);
+        library.insert(id, &file.source, &after, None);
+        let value = library.resolve(id)?.material;
+        self.validate_new_textures(id, &previous, &value)?;
         let next = self.publish_material_file(revision, &file, after, value)?;
         if next != revision {
             self.refresh();
@@ -339,20 +461,60 @@ fn pair_control(text: Text, values: &mut [f32; 2]) -> impl FnMut(&mut egui::Ui, 
 
 /// The rows of an instance in the material editor. Edits change the draft's
 /// value and overrides; returns whether Open Parent was chosen.
-pub(super) fn rows(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
+pub(super) fn rows(ui: &mut egui::Ui, draft: &mut Draft) -> RowsAction {
+    let mut action = RowsAction::default();
     let Some(instance) = draft.instance.as_mut() else {
-        return false;
+        return action;
     };
     let mut open_parent = false;
-    ui_kit::property_row(ui, Text::MaterialParent.plain(), |ui| {
+    ui_kit::property_row_with_label(ui, Text::MaterialParent.plain(), |ui, label| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            open_parent |= ui_kit::button(ui, Text::MaterialOpenParent.plain()).clicked();
+            open_parent |= ui
+                .add_enabled(
+                    instance.broken.is_none(),
+                    egui::Button::new(Text::MaterialOpenParent.plain()),
+                )
+                .clicked();
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.add(egui::Label::new(&instance.parent_name).truncate())
+                let shown = if instance.broken.is_some() {
+                    Text::MaterialParentMissing
+                        .plain()
+                        .replace("{parent}", &instance.parent)
+                } else {
+                    instance.parent_name.clone()
+                };
+                egui::ComboBox::from_id_salt("material_instance_parent")
+                    // The width leaves room for the arrow beside the text.
+                    .width(
+                        (ui.available_width()
+                            - ui.spacing().icon_width
+                            - 2.0 * ui.spacing().item_spacing.x)
+                            .max(ui.spacing().interact_size.x),
+                    )
+                    .selected_text(shown)
+                    .wrap_mode(egui::TextWrapMode::Truncate)
+                    .show_ui(ui, |ui| {
+                        for (id, name) in &instance.parent_choices {
+                            if ui.selectable_label(*id == instance.parent, name).clicked()
+                                && *id != instance.parent
+                            {
+                                action.parent = Some(id.clone());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(label)
                     .on_hover_text(&instance.parent);
             });
         });
     });
+    action.open_parent = open_parent;
+    if let Some(reason) = &instance.broken {
+        // Nothing to inherit until it has a parent again.
+        ui.colored_label(crate::editor_theme::colors(ui).error, reason);
+        ui.label(Text::MaterialChooseParent.plain());
+        return action;
+    }
     let before = draft.value.clone();
     let mut value = draft.value.clone();
     let set = instance.overrides.clone();
@@ -571,7 +733,8 @@ pub(super) fn rows(ui: &mut egui::Ui, draft: &mut Draft) -> bool {
         }
     }
     draft.value = instance.resolve(value.name.clone());
-    open_parent
+    action.open_parent |= open_parent;
+    action
 }
 
 type CommandError = (String, String);
@@ -680,10 +843,11 @@ impl ComponentWorkspace {
                         ),
                     )
                 })?;
+            let parent = origin.parent.clone();
             let name = self.material_resolved[id].material.name.clone();
             let (overrides, name) = wire_overrides(wire, origin.overrides.clone(), name)?;
             let next = self
-                .commit_material_instance(revision, id, name, overrides)
+                .commit_material_instance(revision, id, &parent, name, overrides)
                 .map_err(unavailable)?;
             return Ok(self.instance_report(id, revision, next));
         };

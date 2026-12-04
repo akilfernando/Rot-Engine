@@ -127,7 +127,9 @@ to see the camera pass a wall and follow the cart through a turn.
 Under **Player Look**, pick an **Axis** action for **Yaw Action** and
 another for **Pitch Action**. An action that binds both the mouse and a
 gamepad stick turns the view with either; set the mouse's **Sensitivity**
-on the action. **Look Speed** is degrees per second at full stick.
+on the action. **Look Speed** is degrees per second at full stick. The
+mouse turns by how far it moves: each pixel times Sensitivity turns Look
+Speed ÷ 60 degrees, the same at any tick rate.
 **Pitch Min** and **Pitch Max** limit how far the view tilts. After
 **Recenter Delay** seconds without look input the view returns behind
 the target at **Recenter Speed**; a delay of 0 leaves it where the player
@@ -219,7 +221,9 @@ material changes you make to the door inside the house are kept.
 Inside the open house, the door's **Prefab** section offers **Revert** and
 **Unpack Prefab Instance…**. **Apply** is not available there: open the
 door prefab to change the door. A prefab cannot contain itself, directly
-or through another prefab, and prefabs nest at most eight deep. If an
+or through another prefab, and prefabs nest at most eight deep. Saving
+a prefab that would push a prefab containing it past that is refused,
+naming the outer prefab, and nothing is written. If an
 inner prefab file is deleted, the outer prefab keeps the door's saved
 objects and the Console says which prefab is missing.
 

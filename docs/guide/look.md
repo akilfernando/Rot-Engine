@@ -384,6 +384,8 @@ it. It needs no geometry of its own.
    object. The texture is projected down the object's −Y onto its XZ
    plane: rotate the object to project another way. A selected decal
    shows its box and an arrow along the projection in the Scene view.
+   Click where the decal shows on a surface to select it; a click inside
+   its box where it shows nothing selects what is under the pointer.
 3. **Color** tints the texture; its alpha fades the whole decal. **Fade**
    is the share of the box depth over which the decal fades out at its
    far side, and how gently it fades on surfaces turned away from the
@@ -416,8 +418,11 @@ texture slots always come from the parent.
 
 When you edit the parent, every instance in the open scene follows in the
 same Undo step and keeps the values it overrides. An instance may itself
-be the parent of another, up to four levels. If its parent goes missing,
-**Assets** reports the instance and the scene keeps drawing its last copy.
+be the parent of another, up to four levels. If its parent goes missing
+or breaks, the instance stays in **Assets** marked broken with the reason,
+and the scene keeps drawing its last copy. Open it with **Edit Material…**
+to choose another parent from the **Parent** list, which keeps its
+overrides, or delete it.
 
 Open the
 [material instances sample](../../examples/content/material-instances/instances.scene.json)

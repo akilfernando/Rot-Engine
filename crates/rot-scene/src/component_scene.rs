@@ -1,7 +1,9 @@
 //! Component scene data and hierarchy for C-02. The existing scene loader
 //! remains the entry point until migration and consumer integration land.
 
-pub use crate::chase_camera::{ChaseArm, ChaseLook, FramingExample, ThirdPersonFollowView};
+pub use crate::chase_camera::{
+    ChaseArm, ChaseLook, FramingExample, LookAxis, ThirdPersonFollowView, MOUSE_LOOK_TICK,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Write};

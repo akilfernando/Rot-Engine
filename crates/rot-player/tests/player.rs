@@ -683,6 +683,49 @@ fn packaged_script_load_reload_and_quit_keep_committed_session() {
 }
 
 #[test]
+fn a_headless_replay_that_outlasts_the_game_still_reports() {
+    // The game reaches its goal on its third tick and then pauses in its
+    // Game UI or quits; the replay supplies frames past that point.
+    for (stop, ended, tick) in [
+        ("h.ui.pause(true)", "paused", "3"),
+        ("h.quit()", "quit", "3"),
+        ("", "ticks", "8"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write_empty_package(root, "goal");
+        write_scene_script(
+            root,
+            &format!(
+                "local ticks = 0
+                return {{on_update=function(o,p,dt,h)
+                    ticks = ticks + 1
+                    if ticks == 3 then {stop} end
+                end}}"
+            ),
+        );
+        let frames = root.join("frames.json");
+        fs::write(&frames, serde_json::to_vec(&vec![json!({}); 6]).unwrap()).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rot-player"))
+            .arg("--creation")
+            .arg(root.join("app.json"))
+            .args(["--headless", "--ticks", "8", "--input-frames"])
+            .arg(&frames)
+            .output()
+            .unwrap();
+        let logs = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{ended}: {logs}");
+        let result: Value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|error| panic!("{ended}: no report ({error}); {logs}"));
+        assert_eq!(result["tick"], tick, "{ended}");
+        assert_eq!(result["input"]["ended"], ended, "{result:#}");
+        let used = if ended == "ticks" { 6 } else { 3 };
+        assert_eq!(result["input"]["supplied_frames"], used, "{ended}");
+        assert_eq!(result["input"]["unused_frames"], 6 - used, "{ended}");
+    }
+}
+
+#[test]
 #[ignore = "release timing; run on an idle machine with --release --ignored --nocapture"]
 fn measure_scripted_load_of_5000_renderers() {
     use rot_app::{

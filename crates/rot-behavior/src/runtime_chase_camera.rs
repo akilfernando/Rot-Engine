@@ -2,7 +2,7 @@
 use super::component_runtime::ComponentWorld;
 use super::physics::{CastShapeSpec, PhysicsQueryFilter};
 use crate::Runtime;
-use rot_scene::component_scene::{ChaseLook, TransformCameraPose};
+use rot_scene::component_scene::{ChaseLook, LookAxis, TransformCameraPose};
 use rot_scene::input::{ActionValue, ValidatedActionFrame};
 use rot_scene::{chase_sample, ChaseCameraSample, SceneDrawFrame, SceneError};
 use std::collections::BTreeMap;
@@ -24,10 +24,22 @@ pub(super) struct LookInput<'a> {
 }
 
 impl LookInput<'_> {
-    fn axis(&self, action: Option<&str>) -> f64 {
-        match action.and_then(|id| self.frame?.get(id)) {
-            Some(ActionValue::Axis1d { value }) => *value,
-            _ => 0.0,
+    /// An action's value split into the rate from keys or a stick and the
+    /// distance the mouse moved. A supplied frame carries no mouse movement,
+    /// so its whole value is a rate.
+    fn axis(&self, action: Option<&str>) -> LookAxis {
+        let Some((id, frame)) = action.zip(self.frame) else {
+            return LookAxis::default();
+        };
+        match frame.get(id) {
+            Some(ActionValue::Axis1d { value }) => {
+                let moved = frame.mouse_part(id);
+                LookAxis {
+                    rate: *value - moved,
+                    moved,
+                }
+            }
+            _ => LookAxis::default(),
         }
     }
 }
@@ -75,7 +87,7 @@ impl ComponentWorld {
                 if let Some(aim) = input.writes.and_then(|writes| writes.get(plan.id.as_ref())) {
                     look = plan.view.aim_look(look, aim.yaw, aim.pitch);
                 }
-                look = plan.view.advance_look(
+                look = plan.view.advance_look_moved(
                     look,
                     input.axis(plan.view.look_yaw_action.as_deref()),
                     input.axis(plan.view.look_pitch_action.as_deref()),

@@ -334,20 +334,12 @@ impl ComponentWorkspace {
             .cloned()
             .map(|file| (file.id.clone(), file))
             .collect();
-        // An instance that does not resolve (its parent is missing, or a
-        // cycle) is an issue like a broken file; scenes keep their copy.
-        for (id, error) in self.rebuild_material_resolved() {
-            if let Some(file) = self.material_files.remove(&id) {
-                issues.push(ProjectFileIssue {
-                    asset_id: Some(id.clone()),
-                    texture_role: None,
-                    path: file.source,
-                    status: AssetStatus::Invalid,
-                    message: error,
-                });
-            }
-            files.retain(|file| file.id != id);
-        }
+        // An instance that does not resolve (its parent is missing or
+        // broken, or a cycle) stays listed, marked broken with the reason,
+        // and opens to choose another parent; scenes keep their copy.
+        self.broken_material_files.clear();
+        self.settle_broken_materials();
+        issues.extend(self.broken_material_issues());
         self.material_refresh_pending = true;
     }
 
@@ -554,7 +546,8 @@ impl ComponentWorkspace {
     ) {
         let updated = MaterialFile::from_bytes(edit.asset.clone(), edit.path, edit.after);
         self.material_files.insert(edit.asset.clone(), updated);
-        self.rebuild_material_resolved();
+        self.broken_material_files.remove(&edit.asset);
+        self.settle_broken_materials();
         // The same step changed the scene copies of the file and of the
         // instances that inherit from it.
         let changed = rot_scene::material_dependents(&self.material_resolved, &edit.asset)
@@ -572,21 +565,33 @@ impl ComponentWorkspace {
         {
             return;
         }
-        let (file_id, file_source, value) = {
-            let Some(file) = self.material_files.get(id) else {
-                return;
-            };
-            let Some(resolved) = self.material_resolved.get(id) else {
-                self.error = Some(Text::MaterialInvalid.plain().into());
-                return;
-            };
-            (
-                file.id.clone(),
-                file.source.clone(),
-                resolved.material.clone(),
-            )
-        };
         let instance = self.instance_draft(id);
+        let (file_id, file_source, value) = {
+            if let Some((file, _)) = self.broken_material_files.get(id) {
+                let Some(instance) = &instance else {
+                    self.error = Some(Text::MaterialInvalid.plain().into());
+                    return;
+                };
+                (
+                    file.id.clone(),
+                    file.source.clone(),
+                    instance.parent_value.clone(),
+                )
+            } else {
+                let Some(file) = self.material_files.get(id) else {
+                    return;
+                };
+                let Some(resolved) = self.material_resolved.get(id) else {
+                    self.error = Some(Text::MaterialInvalid.plain().into());
+                    return;
+                };
+                (
+                    file.id.clone(),
+                    file.source.clone(),
+                    resolved.material.clone(),
+                )
+            }
+        };
         self.ensure_material_usage();
         self.material_draft = Some(Draft {
             revision: self.session.revision(),
@@ -890,9 +895,15 @@ impl ComponentWorkspace {
             Intent::Edit(id) | Intent::EditAsset { id, .. } => (id.clone(), None),
         };
         if let Some(instance) = &draft.instance {
+            if instance.broken.is_some() {
+                return Err(SceneError::Invalid(
+                    Text::MaterialChooseParent.plain().into(),
+                ));
+            }
             self.commit_material_instance(
                 draft.revision,
                 &id,
+                &instance.parent,
                 draft.value.name.clone(),
                 instance.overrides.clone(),
             )?;
@@ -940,7 +951,7 @@ impl ComponentWorkspace {
         let enter = draft.opened_frame.is_some_and(|opened| opened != frame)
             && ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::Enter));
         let mut name_submitted = false;
-        let mut open_parent = false;
+        let mut instance_action = material_instances::RowsAction::default();
         let prior = draft.value.clone();
         let prior_overrides = draft
             .instance
@@ -999,7 +1010,7 @@ impl ComponentWorkspace {
                         });
                         draft.value.name = (!name.is_empty()).then_some(name);
                         if draft.instance.is_some() {
-                            open_parent = material_instances::rows(ui, &mut draft);
+                            instance_action = material_instances::rows(ui, &mut draft);
                         } else {
                         ui_kit::property_row_with_label(ui, Text::ComponentTint.plain(), |ui, label| {
                             let mut color = draft.value.tint;
@@ -1222,6 +1233,15 @@ impl ComponentWorkspace {
                 .inner
             });
         let (create, done, save_asset, label) = response.inner;
+        // Choosing a parent saves at once, like any other edit here.
+        let mut prior_instance = None;
+        if let Some(parent) = instance_action.parent.take() {
+            prior_instance.clone_from(&draft.instance);
+            self.choose_instance_parent(&mut draft, &parent);
+        }
+        let parent_changed = prior_instance.as_ref().map(|instance| &instance.parent)
+            != draft.instance.as_ref().map(|instance| &instance.parent)
+            && prior_instance.is_some();
         let escape = response.is_top_modal
             && !response.any_popup_open
             && !egui::Popup::is_any_open(ctx)
@@ -1248,7 +1268,9 @@ impl ComponentWorkspace {
                     && (name_submitted || !ctx.egui_wants_keyboard_input()));
         let overrides_changed =
             draft.instance.as_ref().map(|instance| &instance.overrides) != prior_overrides.as_ref();
-        if submit_create || (!creating && (draft.value != prior || overrides_changed)) {
+        if submit_create
+            || (!creating && (draft.value != prior || overrides_changed || parent_changed))
+        {
             match self.apply_material(&draft) {
                 Ok(()) => {
                     self.error = None;
@@ -1277,14 +1299,17 @@ impl ComponentWorkspace {
                         {
                             instance.overrides = overrides;
                         }
+                        if prior_instance.is_some() {
+                            draft.instance = prior_instance;
+                        }
                     }
                     draft.error = Some(error.to_string());
                 }
             }
             ctx.request_repaint();
         }
-        if open_parent {
-            if let Some(instance) = &draft.instance {
+        if instance_action.open_parent {
+            if let Some(instance) = draft.instance.as_ref().filter(|i| i.broken.is_none()) {
                 self.begin_material_asset(&instance.parent.clone());
                 ctx.request_repaint();
                 return;
