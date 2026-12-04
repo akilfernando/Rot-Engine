@@ -130,8 +130,7 @@ impl ComponentWorkspace {
                                     self.asset_browser.open_new_folder();
                                     ui.close();
                                 }
-                                for (label, template) in
-                                    super::asset_panel::SCRIPT_CREATION_ENTRIES
+                                for (label, template) in super::asset_panel::SCRIPT_CREATION_ENTRIES
                                 {
                                     if ui.button(label.plain()).clicked() {
                                         let folder = self.asset_browser.import_folder();

@@ -3335,7 +3335,7 @@ impl ComponentPicker {
     ) -> Option<AddComponent> {
         let mut add = None;
         let mut enter_script_picker = false;
-        let result = ui.menu_button(label.plain(), |ui| {
+        let contents = |ui: &mut egui::Ui| {
             if self.picking_script {
                 ui.label(Text::ChooseScript.plain());
             }
@@ -3579,8 +3579,21 @@ impl ComponentPicker {
                     ui.close();
                 }
             }
-        });
-        let visible = result.inner.is_some() && add.is_none() && !self.ragdoll;
+        };
+        // Script opens a second page in the same menu. Only a final choice
+        // closes it from inside, so the search field also stays usable.
+        let config = egui::menu::MenuConfig::find(ui)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let (_, popup) = if egui::menu::is_in_menu(ui) {
+            egui::menu::SubMenuButton::new(label.plain())
+                .config(config)
+                .ui(ui, contents)
+        } else {
+            egui::menu::MenuButton::new(label.plain())
+                .config(config)
+                .ui(ui, contents)
+        };
+        let visible = popup.is_some() && add.is_none() && !self.ragdoll;
         self.open = visible && !enter_script_picker;
         if !self.open {
             self.search.clear();
@@ -3595,6 +3608,106 @@ impl ComponentPicker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pointer_script_choice_keeps_picker_open_until_attach_or_dismiss() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        std::fs::create_dir_all(&root).unwrap();
+        let project = tempfile::tempdir_in(root).unwrap();
+        std::fs::create_dir(project.path().join("Assets")).unwrap();
+        std::fs::write(project.path().join("Assets/Walk.lua"), "return {}").unwrap();
+        let mut assets = rot_assets::AssetStore::open(project.path()).unwrap();
+        assets.import("walk", "Assets/Walk.lua").unwrap();
+        let owner = ObjectNode {
+            tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
+            id: "player".into(),
+            name: "Player".into(),
+            enabled: true,
+            parent: None,
+            transform: Default::default(),
+            components: Vec::new(),
+        };
+        let ctx = egui::Context::default();
+        let mut picker = ComponentPicker::default();
+        let mut frame = |events| {
+            let mut added = None;
+            let output = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1200., 1440.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    added = picker.show(ui, &owner, Some(&assets)).or(added.take());
+                },
+            );
+            (added, output.shapes)
+        };
+        let find = |shapes: &[egui::epaint::ClippedShape], label: &str| {
+            shapes.iter().find_map(|shape| match &shape.shape {
+                egui::epaint::Shape::Text(text) if text.galley.job.text == label => {
+                    Some(text.pos + text.galley.size() / 2.)
+                }
+                _ => None,
+            })
+        };
+        let click = |pos| {
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            vec![egui::Event::PointerMoved(pos), button(true), button(false)]
+        };
+        let choose = Text::ChooseScript.plain();
+        let add = Text::ComponentAdd.plain();
+        let script = Text::ComponentScript.plain();
+        // Do not assume a click on Script dismissed the menu. Draw its next
+        // page and then try the three ordinary ways of leaving it.
+        for exit in ["escape", "outside", "attach"] {
+            let (_, shapes) = frame(vec![]);
+            let button = find(&shapes, add).unwrap();
+            frame(click(button));
+            let (_, shapes) = frame(vec![]);
+            let script_button = find(&shapes, script).unwrap();
+            frame(click(script_button));
+            let (_, shapes) = frame(vec![]);
+            assert!(
+                find(&shapes, choose).is_some(),
+                "Script chooser was dismissed"
+            );
+            let choice = match exit {
+                "escape" => vec![egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                "outside" => click(egui::pos2(1100., 1100.)),
+                _ => click(find(&shapes, "Walk.lua").unwrap()),
+            };
+            let (added, _) = frame(choice);
+            if exit == "attach" {
+                assert!(matches!(added, Some(AddComponent::Script { source, owner })
+                    if source == "walk" && owner == "player"));
+            } else {
+                assert!(added.is_none());
+            }
+            let (_, shapes) = frame(vec![]);
+            assert!(
+                find(&shapes, choose).is_none(),
+                "{exit} left the chooser open"
+            );
+        }
+    }
 
     #[test]
     fn skin_joint_list_scrolls_as_one_keyboard_stop_only_when_it_overflows() {
