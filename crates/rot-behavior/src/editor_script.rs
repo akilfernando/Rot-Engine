@@ -345,7 +345,7 @@ fn run(
                 let overwrite = overwrite_option(options)?;
                 let path = path_text(path, "editor.write_asset")?;
                 host.borrow_mut()
-                    .write_asset(&path, &*text.as_bytes(), overwrite)
+                    .write_asset(&path, &text.as_bytes(), overwrite)
                     .map_err(|error| mlua::Error::runtime(format!("editor.write_asset: {error}")))
             })?,
         )?;

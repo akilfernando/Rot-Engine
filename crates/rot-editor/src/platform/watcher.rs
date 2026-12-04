@@ -118,7 +118,7 @@ mod imp {
             self.paths = next;
             // Editor scripts never stop asset watching: a missing or
             // unwatchable Editor/ only means no reload on save.
-            self.editor = inotify::add_watch(&self.fd, &self.root.join("Editor"), CHANGES).ok();
+            self.editor = inotify::add_watch(&self.fd, self.root.join("Editor"), CHANGES).ok();
             Ok(())
         }
 

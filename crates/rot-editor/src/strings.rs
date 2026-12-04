@@ -3204,7 +3204,7 @@ editor_text! {
     ScriptFileTooMany => "a run writes at most {max} files",
     ScriptFileRunBytes => "a run writes at most {max} in all",
     ScriptFileReadsTooMany => "a run reads at most {max} files",
-    ScriptFileNotText => "{path} is not UTF-8 text",
+    ScriptFileNotUtf8 => "{path} is not UTF-8 text",
     ScriptFileMissing => "{path} does not exist",
     ScriptFileError => "{path}: {error}",
     ScriptFileWrote => "{name} wrote {files}. Undo does not change files.",

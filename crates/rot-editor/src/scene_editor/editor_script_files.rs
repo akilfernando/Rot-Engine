@@ -311,7 +311,7 @@ impl RunFiles {
                 .replace("{max}", &megabytes(MAX_FILE_BYTES)));
         }
         if std::str::from_utf8(text).is_err() {
-            return Err(message(Text::ScriptFileNotText, path));
+            return Err(message(Text::ScriptFileNotUtf8, path));
         }
         if self.writes >= MAX_WRITES {
             return Err(Text::ScriptFileTooMany
@@ -391,7 +391,7 @@ impl RunFiles {
         let source = folder.join(checked.name);
         if let Some(staged) = self.staged.iter().find(|staged| staged.path == source) {
             return String::from_utf8(staged.text.clone())
-                .map_err(|_| message(Text::ScriptFileNotText, path));
+                .map_err(|_| message(Text::ScriptFileNotUtf8, path));
         }
         let metadata = match source.symlink_metadata() {
             Ok(metadata) => metadata,
@@ -412,7 +412,7 @@ impl RunFiles {
             .ok_or_else(|| {
                 message(Text::ScriptFileTooLarge, path).replace("{max}", &megabytes(MAX_FILE_BYTES))
             })?;
-        String::from_utf8(bytes).map_err(|_| message(Text::ScriptFileNotText, path))
+        String::from_utf8(bytes).map_err(|_| message(Text::ScriptFileNotUtf8, path))
     }
 
     /// Give each staged file its name, in the order the run wrote them.
