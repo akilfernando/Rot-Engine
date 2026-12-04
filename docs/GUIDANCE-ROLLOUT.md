@@ -24,6 +24,11 @@ and sample values give the agent options; the creator decides what fits the game
    These are proposed first implementations of the agreed rollout. Both
    briefs live in the backlog and contain source pointers and checks.
 
+The creator also endorsed an [in-editor agent panel](DIRECTION.md#work-with-an-agent-inside-the-editor).
+Its proposed camera playtest can reuse Cart Course and its shared-edit checks.
+Plan that pilot separately. The look and movement trials can proceed with
+the existing external MCP client.
+
 ## What the investigation established
 
 The [129-case inventory](guidance-inventory.md) is the complete research
