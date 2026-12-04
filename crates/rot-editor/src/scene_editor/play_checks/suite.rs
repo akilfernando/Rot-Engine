@@ -1,0 +1,808 @@
+//! Run the saved Play Check of every scene in a project, one after another on
+//! one worker thread, for the Play Checks dialog's Run All and for
+//! `rot-editor --test`. Each check runs through the same `execute` as the
+//! open scene's Run Saved Check, on a fresh Engine.
+//!
+//! The project is read from disk, never written: the scenes, settings and
+//! `Assets` folder are copied to a private scratch folder first, because
+//! opening a scene or the asset catalog takes lock files and refreshes the
+//! catalog and import cache in the folder it opens.
+use super::{component_check_assets, execute, state_label, Completion, Snapshot, Work};
+use crate::scene_editor::project_startup::ProjectDirectory;
+use crate::strings::Text;
+use crate::ui_kit::{self as kit, tokens::*};
+use eframe::egui;
+use rot_behavior::play_check::{self as check, Comparison, Expectation, Report, Selection};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc::{self, Receiver, TryRecvError},
+    Arc,
+};
+
+/// The exit code for a project, its scenes or its assets that cannot be read.
+pub(crate) const EXIT_UNREADABLE: u8 = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Outcome {
+    Passed,
+    Failed,
+    ScriptError,
+    Stale,
+    Invalid,
+    TimedOut,
+    Cancelled,
+    NoCheck,
+}
+
+impl Outcome {
+    /// Stale counts as a failure; a scene without a check does not.
+    pub(crate) fn is_failure(self) -> bool {
+        !matches!(self, Self::Passed | Self::NoCheck | Self::Cancelled)
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Passed => Text::PlayChecksOutcomePassed,
+            Self::Failed => Text::PlayChecksOutcomeFailed,
+            Self::ScriptError => Text::PlayChecksOutcomeScriptError,
+            Self::Stale => Text::PlayChecksOutcomeStale,
+            Self::Invalid => Text::PlayChecksOutcomeInvalid,
+            Self::TimedOut => Text::PlayChecksOutcomeTimedOut,
+            Self::Cancelled => Text::PlayChecksOutcomeCancelled,
+            Self::NoCheck => Text::PlayChecksOutcomeNoCheck,
+        }
+        .plain()
+    }
+
+    fn from_refusal(status: &str) -> Self {
+        match status {
+            "stale" => Self::Stale,
+            "cancelled" => Self::Cancelled,
+            _ => Self::Invalid,
+        }
+    }
+}
+
+/// One failed expectation, as the dialog's result rows show it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(crate) struct Failure {
+    pub assertion: usize,
+    pub selection: String,
+    pub expected: String,
+    pub actual: String,
+}
+
+impl Failure {
+    pub(crate) fn text(&self) -> String {
+        format!(
+            "{} {} · {}: {} {}, {} {}",
+            Text::PlayChecksAssertion.plain(),
+            self.assertion,
+            self.selection,
+            Text::Expected.plain().to_lowercase(),
+            self.expected,
+            Text::PlayCheckActual.plain().to_lowercase(),
+            self.actual
+        )
+    }
+}
+
+/// The script file and line of a script error.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(crate) struct ScriptAt {
+    pub file: String,
+    pub line: Option<u32>,
+    /// The asset ID and accepted hash, so the Console can open the file.
+    #[serde(skip)]
+    pub asset: Option<(String, String)>,
+}
+
+impl ScriptAt {
+    fn text(&self) -> String {
+        match self.line {
+            Some(line) => format!("{}:{line}", self.file),
+            None => self.file.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct SceneResult {
+    pub scene: String,
+    pub status: Outcome,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completed_tick: Option<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub failures: Vec<Failure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script: Option<ScriptAt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diagnostic: Option<String>,
+    /// The check's full report, when it ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report: Option<Report>,
+}
+
+impl SceneResult {
+    fn new(scene: &str, status: Outcome) -> Self {
+        Self {
+            scene: scene.to_owned(),
+            status,
+            check: None,
+            completed_tick: None,
+            failures: Vec::new(),
+            script: None,
+            diagnostic: None,
+            report: None,
+        }
+    }
+
+    /// What went wrong, on one line: the failed expectations, the script
+    /// location and message, or the diagnostic.
+    pub(crate) fn detail(&self) -> String {
+        if !self.failures.is_empty() {
+            return self
+                .failures
+                .iter()
+                .map(Failure::text)
+                .collect::<Vec<_>>()
+                .join("; ");
+        }
+        let diagnostic = self
+            .diagnostic
+            .as_deref()
+            .and_then(|text| text.lines().next())
+            .unwrap_or_default();
+        match &self.script {
+            Some(script) if !diagnostic.starts_with(&script.text()) => {
+                format!("{}: {diagnostic}", script.text())
+            }
+            _ => diagnostic.to_owned(),
+        }
+    }
+
+    /// The scene's line in the command-line report and the Console.
+    pub(crate) fn line(&self) -> String {
+        format!("{:<13} {}", self.status.label(), self.description())
+    }
+
+    /// The scene, its check and what went wrong, without the status.
+    fn description(&self) -> String {
+        let mut line = self.scene.clone();
+        if let Some(check) = &self.check {
+            line.push_str(&format!(" · {check}"));
+        }
+        let detail = self.detail();
+        if self.status != Outcome::Passed && !detail.is_empty() {
+            line.push_str(&format!(" · {detail}"));
+        }
+        line
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct Suite {
+    pub project: String,
+    /// Scenes selected for the run; fewer are listed when it was cancelled.
+    pub total: usize,
+    pub scenes: Vec<SceneResult>,
+    pub cancelled: bool,
+    /// Asset import problems found while loading the project.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+impl Suite {
+    pub(crate) fn count(&self, matches: impl Fn(Outcome) -> bool) -> usize {
+        self.scenes
+            .iter()
+            .filter(|scene| matches(scene.status))
+            .count()
+    }
+
+    pub(crate) fn failed(&self) -> bool {
+        self.count(Outcome::is_failure) > 0
+    }
+
+    pub(crate) fn summary(&self) -> String {
+        let mut summary = Text::PlayChecksSuiteSummary
+            .plain()
+            .replace(
+                "{passed}",
+                &self.count(|o| o == Outcome::Passed).to_string(),
+            )
+            .replace("{failed}", &self.count(Outcome::is_failure).to_string())
+            .replace("{none}", &self.count(|o| o == Outcome::NoCheck).to_string());
+        if self.cancelled {
+            summary.push_str(" · ");
+            summary.push_str(
+                &Text::PlayChecksSuiteCancelled
+                    .plain()
+                    .replace(
+                        "{done}",
+                        &self.count(|o| o != Outcome::Cancelled).to_string(),
+                    )
+                    .replace("{total}", &self.total.to_string()),
+            );
+        }
+        summary
+    }
+
+    pub(crate) fn text(&self) -> String {
+        let mut text = String::new();
+        for scene in &self.scenes {
+            text.push_str(&scene.line());
+            text.push('\n');
+        }
+        text.push_str(&self.summary());
+        text.push('\n');
+        text
+    }
+
+    pub(crate) fn json(&self) -> Value {
+        let mut value = json!(self);
+        value["summary"] = json!({
+            "scenes": self.scenes.len(),
+            "passed": self.count(|o| o == Outcome::Passed),
+            "failed": self.count(Outcome::is_failure),
+            "no_check": self.count(|o| o == Outcome::NoCheck),
+        });
+        value
+    }
+
+    /// Console rows: an Error for each failure, with its script location
+    /// when there is one, then one summary line.
+    pub(crate) fn console_entries(&self) -> Vec<crate::console::Entry> {
+        use crate::console::{Entry, Level, Location};
+        let source = Text::PlayChecks.plain();
+        let mut entries: Vec<_> = self
+            .scenes
+            .iter()
+            .filter(|scene| scene.status.is_failure())
+            .map(|scene| Entry {
+                level: Level::Error,
+                source,
+                text: format!("{}: {}", scene.status.label(), scene.description()),
+                location: scene.script.as_ref().and_then(|script| {
+                    Some(Location {
+                        path: script.file.clone(),
+                        line: script.line?,
+                        asset: script.asset.clone(),
+                    })
+                }),
+                repeats: 1,
+            })
+            .collect();
+        entries.push(Entry {
+            level: if self.failed() {
+                Level::Error
+            } else {
+                Level::Info
+            },
+            source,
+            text: format!("{}: {}", Text::PlayChecks.plain(), self.summary()),
+            location: None,
+            repeats: 1,
+        });
+        entries
+    }
+}
+
+/// Progress for the dialog and the command line's stderr.
+pub(crate) enum Progress<'a> {
+    Started {
+        index: usize,
+        total: usize,
+        scene: &'a str,
+    },
+    Finished(&'a SceneResult),
+}
+
+/// Why a run could not start or load the project.
+#[derive(Debug)]
+pub(crate) struct SuiteError {
+    pub exit: u8,
+    pub message: String,
+}
+
+fn unreadable(message: impl ToString) -> SuiteError {
+    SuiteError {
+        exit: EXIT_UNREADABLE,
+        message: message.to_string(),
+    }
+}
+
+/// Run the saved Play Check of every scene in `project`, or of `only`. The
+/// scratch copy is made in `scratch` (the system temporary folder when
+/// `None`) and removed afterwards.
+pub(crate) fn run_project(
+    project: &Path,
+    only: Option<&str>,
+    scratch: Option<&Path>,
+    cancel: &Arc<AtomicBool>,
+    mut progress: impl FnMut(Progress<'_>),
+) -> Result<Suite, SuiteError> {
+    let directory = ProjectDirectory::capture(project)
+        .map_err(|error| unreadable(format!("{}: {error}", project.display())))?;
+    let root = directory.root().to_owned();
+    let mut scenes: Vec<String> = directory
+        .scene_rows("", cancel)
+        .map_err(|error| unreadable(format!("{}: {error}", root.display())))?
+        .into_iter()
+        .map(|row| row.filename)
+        .collect();
+    if let Some(only) = only {
+        scenes.retain(|scene| scene == only);
+        if scenes.is_empty() {
+            return Err(unreadable(format!(
+                "{} has no scene named {only}",
+                root.display()
+            )));
+        }
+    }
+    let mut suite = Suite {
+        project: root.display().to_string(),
+        total: scenes.len(),
+        scenes: Vec::new(),
+        cancelled: cancel.load(Ordering::Acquire),
+        warnings: Vec::new(),
+    };
+    if suite.cancelled {
+        return Ok(suite);
+    }
+    let has_check = |scene: &str| {
+        std::fs::symlink_metadata(check::sidecar_path(&root.join(scene)))
+            .is_ok_and(|meta| meta.is_file())
+    };
+    let checked: Vec<&String> = scenes.iter().filter(|scene| has_check(scene)).collect();
+    let mut loaded = None;
+    if !checked.is_empty() {
+        let folder = match scratch {
+            Some(parent) => tempfile::Builder::new()
+                .prefix("rot-play-checks-")
+                .tempdir_in(parent),
+            None => tempfile::Builder::new()
+                .prefix("rot-play-checks-")
+                .tempdir(),
+        }
+        .map_err(|error| unreadable(format!("Couldn't make a scratch folder: {error}")))?;
+        copy_project(&root, folder.path(), &checked)
+            .map_err(|error| unreadable(format!("Couldn't copy {}: {error}", root.display())))?;
+        let mut store = rot_assets::AssetStore::open(folder.path())
+            .map_err(|error| unreadable(format!("Assets: {error}")))?;
+        suite.warnings =
+            store.update_project_files(&Default::default(), || !cancel.load(Ordering::Acquire));
+        let copy = ProjectDirectory::capture(folder.path()).map_err(unreadable)?;
+        loaded = Some((folder, store, copy));
+    }
+    for (index, scene) in scenes.iter().enumerate() {
+        if cancel.load(Ordering::Acquire) {
+            suite.cancelled = true;
+            break;
+        }
+        progress(Progress::Started {
+            index,
+            total: scenes.len(),
+            scene,
+        });
+        let result = match &loaded {
+            Some((folder, store, copy)) if has_check(scene) => {
+                run_scene(folder.path(), scene, store, copy, cancel)
+            }
+            _ => SceneResult::new(scene, Outcome::NoCheck),
+        };
+        progress(Progress::Finished(&result));
+        if result.status == Outcome::Cancelled {
+            suite.cancelled = true;
+        }
+        suite.scenes.push(result);
+        if suite.cancelled {
+            break;
+        }
+    }
+    Ok(suite)
+}
+
+/// Copy what a check reads: settings, the asset catalog with its import cache
+/// and accepted model generations, the checked scenes with their checks, and
+/// the `Assets` folder.
+fn copy_project(root: &Path, target: &Path, scenes: &[&String]) -> std::io::Result<()> {
+    let mut files = vec![
+        ".rot-project.json".to_owned(),
+        ".rot-assets.json".to_owned(),
+    ];
+    for scene in scenes {
+        files.push((*scene).clone());
+        if let Some(name) = check::sidecar_path(Path::new(scene.as_str())).file_name() {
+            files.push(name.to_string_lossy().into_owned());
+        }
+    }
+    for file in files {
+        let source = root.join(&file);
+        if std::fs::symlink_metadata(&source).is_ok_and(|meta| meta.is_file()) {
+            std::fs::copy(&source, target.join(&file))?;
+        }
+    }
+    // The catalog names accepted model generations in `.rot-models`.
+    for folder in ["Assets", ".rot-cache", ".rot-models", ".rot-behaviors"] {
+        let source = root.join(folder);
+        if std::fs::symlink_metadata(&source).is_ok_and(|meta| meta.is_dir()) {
+            copy_tree(&source, &target.join(folder))?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_tree(source: &Path, target: &Path) -> std::io::Result<()> {
+    std::fs::create_dir(target)?;
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let destination = target.join(entry.file_name());
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &destination)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), destination)?;
+        }
+    }
+    Ok(())
+}
+
+fn run_scene(
+    folder: &Path,
+    scene: &str,
+    store: &rot_assets::AssetStore,
+    project: &ProjectDirectory,
+    cancel: &Arc<AtomicBool>,
+) -> SceneResult {
+    let path = folder.join(scene);
+    let session = match rot_scene::component_scene::ComponentSession::open(&path) {
+        Ok(session) => session,
+        Err(error) => {
+            let mut result = SceneResult::new(scene, Outcome::Invalid);
+            result.diagnostic = Some(format!("Couldn't open {scene}. {error}"));
+            return result;
+        }
+    };
+    let Some(saved) = session.saved_pin() else {
+        let mut result = SceneResult::new(scene, Outcome::Invalid);
+        result.diagnostic = Some(format!("Couldn't open {scene}."));
+        return result;
+    };
+    let snapshot = Snapshot {
+        saved,
+        path,
+        resources: component_check_assets(session.scene(), Some(store)),
+        project: Ok(project.clone()),
+    };
+    match execute(snapshot, Work::Run, cancel.clone()) {
+        Ok(Completion::Ran(report)) => from_report(scene, report, store, &session),
+        Ok(Completion::Refused { status, diagnostic }) => {
+            let mut result = SceneResult::new(scene, Outcome::from_refusal(status));
+            result.diagnostic = Some(diagnostic);
+            result
+        }
+        Ok(_) => unreachable!("a run completes with a report or a refusal"),
+        Err(diagnostic) => {
+            let mut result = SceneResult::new(scene, Outcome::Invalid);
+            result.diagnostic = Some(diagnostic);
+            result
+        }
+    }
+}
+
+fn from_report(
+    scene: &str,
+    report: Report,
+    store: &rot_assets::AssetStore,
+    session: &rot_scene::component_scene::ComponentSession,
+) -> SceneResult {
+    let status = match report.status {
+        check::Status::Passed => Outcome::Passed,
+        check::Status::AssertionFailed => Outcome::Failed,
+        check::Status::InvalidCase => Outcome::Invalid,
+        check::Status::Stale => Outcome::Stale,
+        check::Status::ScriptError => Outcome::ScriptError,
+        check::Status::Cancelled => Outcome::Cancelled,
+        check::Status::TimedOut => Outcome::TimedOut,
+    };
+    let mut result = SceneResult::new(scene, status);
+    result.check = Some(report.name.clone());
+    result.completed_tick = Some(report.completed_tick);
+    result.failures = report
+        .results
+        .iter()
+        .filter(|row| !row.passed)
+        .map(|row| {
+            let (selection, expected) = describe(&row.expectation);
+            let mut actual = row
+                .actual
+                .as_ref()
+                .map(state_label)
+                .unwrap_or_else(|| Text::PlayChecksMissingValue.plain().into());
+            if row.actual_truncated {
+                actual.push('…');
+            }
+            Failure {
+                assertion: row.index + 1,
+                selection,
+                expected,
+                actual,
+            }
+        })
+        .collect();
+    result.script = report.script.as_ref().map(|script| {
+        let info = store.asset_info(&script.source_id);
+        let file = info
+            .map(|info| info.source.clone())
+            .or_else(|| {
+                let files = &session.scene().script_files;
+                files.get(&script.source_id).map(|file| file.path.clone())
+            })
+            .unwrap_or_else(|| script.source_id.clone());
+        ScriptAt {
+            file,
+            line: script.line,
+            asset: info.and_then(|info| Some((info.id.clone(), info.hash.clone()?))),
+        }
+    });
+    result.diagnostic.clone_from(&report.diagnostic);
+    result.report = Some(report);
+    result
+}
+
+/// The selection (with its object or field) and the expected value.
+fn describe(expectation: &Expectation) -> (String, String) {
+    let selection = match &expectation.select {
+        Selection::Tick => Text::CompletedTick.plain().to_owned(),
+        Selection::Translation { object_id } => {
+            format!("{} {object_id}", Text::ObjectLocalTranslation.plain())
+        }
+        Selection::ObjectEnabled { object_id } => {
+            format!("{} {object_id}", Text::ObjectEnabled.plain())
+        }
+        Selection::State { binding_id, field } => {
+            format!("{} {binding_id}.{field}", Text::CreatorState.plain())
+        }
+    };
+    let expected = match &expectation.comparison {
+        Comparison::Equals {
+            expected,
+            tolerance,
+        } => format!(
+            "{}{}",
+            state_label(expected),
+            tolerance
+                .map(|v| format!(" ({} {v})", Text::Tolerance.plain()))
+                .unwrap_or_default()
+        ),
+        Comparison::Range { min, max } => format!("{min}–{max}"),
+    };
+    (selection, expected)
+}
+
+enum Message {
+    Progress(usize, usize),
+    Done(Result<Suite, String>),
+}
+
+struct SuiteJob {
+    cancel: Arc<AtomicBool>,
+    receiver: Receiver<Message>,
+}
+
+/// The dialog's Run All: one worker thread, its progress and the last result.
+#[derive(Default)]
+pub(in crate::scene_editor) struct SuiteRun {
+    job: Option<SuiteJob>,
+    progress: (usize, usize),
+    result: Option<Result<Suite, String>>,
+    /// A finished run whose Console rows are not written yet.
+    unlogged: bool,
+}
+
+impl Drop for SuiteRun {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+impl SuiteRun {
+    pub(super) fn busy(&self) -> bool {
+        self.job.is_some()
+    }
+
+    pub(super) fn cancel(&self) {
+        if let Some(job) = &self.job {
+            job.cancel.store(true, Ordering::Release);
+        }
+    }
+
+    pub(super) fn cancelling(&self) -> bool {
+        self.job
+            .as_ref()
+            .is_some_and(|job| job.cancel.load(Ordering::Acquire))
+    }
+
+    pub(super) fn start(&mut self, project: PathBuf, ctx: Option<egui::Context>) {
+        if self.job.is_some() {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancellation = cancel.clone();
+        let (sender, receiver) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("rot-play-check-suite".into())
+            .spawn(move || {
+                let repaint = || {
+                    if let Some(ctx) = &ctx {
+                        ctx.request_repaint();
+                    }
+                };
+                let result = run_project(&project, None, None, &cancellation, |step| {
+                    if let Progress::Started { index, total, .. } = step {
+                        let _ = sender.send(Message::Progress(index, total));
+                        repaint();
+                    }
+                })
+                .map_err(|error| error.message);
+                let _ = sender.send(Message::Done(result));
+                repaint();
+            });
+        match spawned {
+            Ok(_) => {
+                self.progress = (0, 0);
+                self.result = None;
+                self.job = Some(SuiteJob { cancel, receiver });
+            }
+            Err(error) => self.finish(Err(error.to_string())),
+        }
+    }
+
+    pub(super) fn fail(&mut self, error: String) {
+        self.finish(Err(error));
+    }
+
+    fn finish(&mut self, result: Result<Suite, String>) {
+        self.job = None;
+        self.unlogged = result.is_ok();
+        self.result = Some(result);
+    }
+
+    pub(super) fn poll(&mut self) {
+        let Some(job) = &self.job else { return };
+        loop {
+            match job.receiver.try_recv() {
+                Ok(Message::Progress(index, total)) => self.progress = (index, total),
+                Ok(Message::Done(result)) => return self.finish(result),
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    return self
+                        .finish(Err("The Play Check worker stopped without a result.".into()))
+                }
+            }
+        }
+    }
+
+    /// The Console rows of a run that just finished, once.
+    pub(in crate::scene_editor) fn take_console_entries(&mut self) -> Vec<crate::console::Entry> {
+        if !std::mem::take(&mut self.unlogged) {
+            return Vec::new();
+        }
+        match &self.result {
+            Some(Ok(suite)) => suite.console_entries(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The Results page after Run All: progress, then one row per scene.
+    pub(super) fn show(&self, ui: &mut egui::Ui) {
+        if self.job.is_some() {
+            let (index, total) = self.progress;
+            ui.horizontal(|ui| {
+                kit::motif::spinner(ui, ICON);
+                let title = if self.cancelling() {
+                    Text::PlayChecksCancelling.plain().to_owned()
+                } else if total == 0 {
+                    Text::PlayChecksPreparingAll.plain().to_owned()
+                } else {
+                    Text::PlayChecksRunningAll
+                        .plain()
+                        .replace("{done}", &(index + 1).min(total).to_string())
+                        .replace("{total}", &total.to_string())
+                };
+                kit::section_title(ui, &title);
+            });
+            return;
+        }
+        let suite = match &self.result {
+            None => return,
+            Some(Err(error)) => {
+                kit::status_error(ui, Text::PlayChecksRunFailed.plain());
+                ui.label(error);
+                return;
+            }
+            Some(Ok(suite)) => suite,
+        };
+        kit::section_card(ui)
+            .fill(kit::colors(ui).background)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                let palette = kit::colors(ui);
+                let color = if suite.failed() {
+                    palette.error
+                } else if suite.cancelled {
+                    palette.warning
+                } else {
+                    palette.success
+                };
+                ui.label(
+                    egui::RichText::new(suite.summary())
+                        .font(kit::semibold(TEXT_DIALOG_TITLE))
+                        .color(color),
+                );
+                if suite.scenes.is_empty() {
+                    ui.label(Text::PlayChecksNoScenes.plain());
+                }
+                for (index, scene) in suite.scenes.iter().enumerate() {
+                    ui.add_space(SPACE_XS);
+                    ui.separator();
+                    ui.push_id(("suite_scene", index), |ui| show_scene(ui, scene));
+                }
+            });
+    }
+}
+
+fn show_scene(ui: &mut egui::Ui, scene: &SceneResult) {
+    let palette = kit::colors(ui);
+    let color = match scene.status {
+        Outcome::Passed => palette.success,
+        Outcome::NoCheck => palette.secondary,
+        status if status.is_failure() => palette.error,
+        _ => palette.warning,
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            egui::RichText::new(scene.status.label())
+                .font(kit::semibold(TEXT_BODY))
+                .color(color),
+        );
+        ui.label(&scene.scene);
+        if let Some(check) = &scene.check {
+            ui.label(egui::RichText::new(check).small().weak());
+        }
+    });
+    for failure in &scene.failures {
+        ui.label(format!(
+            "{} {} · {} · {}",
+            Text::PlayChecksAssertion.plain(),
+            failure.assertion,
+            failure.selection,
+            Text::PlayChecksFail.plain()
+        ));
+        for (label, value) in [
+            (Text::Expected, &failure.expected),
+            (Text::PlayCheckActual, &failure.actual),
+        ] {
+            ui.label(format!("{}  {value}", label.plain()));
+        }
+    }
+    if scene.status == Outcome::Stale {
+        ui.label(Text::PlayChecksRefreshSaved.plain())
+            .on_hover_text(scene.diagnostic.as_deref().unwrap_or_default());
+    } else if scene.failures.is_empty() && scene.status != Outcome::Passed {
+        let detail = scene.detail();
+        if !detail.is_empty() {
+            ui.label(egui::RichText::new(detail).small().weak());
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

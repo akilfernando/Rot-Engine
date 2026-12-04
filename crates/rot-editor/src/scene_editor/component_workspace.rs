@@ -1102,6 +1102,9 @@ impl ComponentWorkspace {
 
     pub(super) fn poll_runtime(&mut self, ctx: &egui::Context) {
         self.play_checks.poll();
+        for entry in self.play_checks.suite.take_console_entries() {
+            self.console.push_entry(entry);
+        }
         #[cfg(any(target_os = "linux", windows))]
         self.poll_assets(ctx);
         self.poll_version_control(ctx);
@@ -3014,9 +3017,10 @@ impl ComponentWorkspace {
                 self.open_music_composer();
                 return Handled::Done;
             }
-            Action::PlayChecks => {
+            Action::PlayChecks | Action::RunAllPlayChecks => {
                 self.play_checks
                     .open(self.session.path().map(std::path::Path::to_owned));
+                self.play_checks.run_all_requested = action == Action::RunAllPlayChecks;
                 return Handled::Done;
             }
             Action::ProjectSettings | Action::InputActions => {
@@ -4805,6 +4809,7 @@ impl ComponentWorkspace {
                             | Action::InputActions
                             | Action::ClearPlaySaveData
                             | Action::PlayChecks
+                            | Action::RunAllPlayChecks
                             | Action::ScriptDebugger
                             | Action::DebugContinue
                             | Action::DebugStep

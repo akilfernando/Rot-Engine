@@ -357,6 +357,16 @@ pub struct Report {
     pub completed_tick: u64,
     pub results: Vec<AssertionResult>,
     pub diagnostic: Option<String>,
+    /// The script and line of a script error, when the runtime knows them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script: Option<ScriptLocation>,
+}
+
+/// Where a script error happened: the script's source ID and its line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ScriptLocation {
+    pub source_id: String,
+    pub line: Option<u32>,
 }
 
 impl Report {
@@ -365,7 +375,11 @@ impl Report {
         self.diagnostic = Some(diagnostic.into().chars().take(512).collect());
         self
     }
-    fn script_error(self, failure: Diagnostic) -> Self {
+    fn script_error(mut self, failure: Diagnostic) -> Self {
+        self.script = failure.source_id.as_deref().map(|source| ScriptLocation {
+            source_id: source.to_owned(),
+            line: failure.line,
+        });
         let status = if failure.code == DiagnosticCode::Cancelled {
             Status::Cancelled
         } else {
@@ -526,6 +540,7 @@ fn run_with_source(
         completed_tick: 0,
         results: Vec::new(),
         diagnostic: None,
+        script: None,
     };
     let bytes = match case.encode() {
         Ok(bytes) => bytes,

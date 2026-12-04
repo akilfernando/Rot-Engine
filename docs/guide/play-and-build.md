@@ -37,6 +37,48 @@ when the player reaches the summit flag. See the [Lua Camera API](../LUA-API.md#
 3. Click **Stop** to return to editing. Temporary Play Values are
    discarded.
 
+### Run every Play Check
+
+Each scene can have one saved **Play Check** (**Window → Play Checks…**):
+recorded input frames and the values expected at the final tick. To find
+out whether a change broke another level, choose **Window → Run All Play
+Checks**, or click **Run All** in the Play Checks dialog. The dialog shows
+progress as "3 of 12" and a **Cancel Operation** button. When it finishes,
+it lists every scene in the project folder: **Passed**, **Failed** with each
+failed assertion's expected and actual values, **Script error** with the
+file and line, **Out of date** when the scene, its input actions, scripts or
+assets changed since the check was captured, **Invalid check**, **Timed out**
+or **No check**. The Console gets an error row for each failure and one
+summary line; double-click a script error to open the script at that line.
+
+The checks run on the saved files, one scene after another, each in its own
+isolated preview. Unsaved changes in the open scene are not tested, and the
+dialog says so. A run changes no file in the project: it works on a private
+copy in the system's temporary folder, which it removes afterwards.
+
+To run the same checks from a terminal or a CI job, use `--test`. It opens
+no window and needs no display or graphics device:
+
+```sh
+rot-editor --test ~/Games/Canopy
+rot-editor --test ~/Games/Canopy --scene level-1.scene.json
+rot-editor --test ~/Games/Canopy --json
+```
+
+It prints one line per scene and a summary. `--json` prints one object with
+each scene's `status` (`passed`, `failed`, `script_error`, `stale`,
+`invalid`, `timed_out`, `cancelled` or `no_check`), its failures, the script
+file and line of a script error and the check's full report. Progress and
+asset warnings go to standard error. Ctrl+C stops the run.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | No check failed; scenes without a check do not count |
+| 1 | A check failed, hit a script error, timed out, is invalid or is out of date |
+| 2 | Bad arguments; the usage is printed |
+| 3 | The project, the named scene or its assets can't be read |
+| 130 | Stopped with Ctrl+C |
+
 ## Profile editor frames
 
 Open **Window → Profiler** and click **Record**. In Canopy Crossing, record
