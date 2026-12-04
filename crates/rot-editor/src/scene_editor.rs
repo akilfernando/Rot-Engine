@@ -174,6 +174,8 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "visual_script_create",
     #[cfg(target_os = "linux")]
     "lua_script_create",
+    "lua_script_source_inspect",
+    "lua_script_source_propose",
     "asset_import",
     "asset_refresh",
     "scene_mesh",
@@ -574,7 +576,7 @@ impl SceneEditor {
     }
 
     fn component_close_maintenance(&mut self, ctx: &egui::Context) {
-        if self.connection_draining() {
+        if self.publication_draining() {
             return;
         }
         if let Some(request) = self.component_recovery_close {
@@ -738,7 +740,7 @@ impl SceneEditor {
     }
 
     fn process_recovery_ack(&mut self) {
-        if self.recovery_transition.is_some() && self.connection_draining() {
+        if self.recovery_transition.is_some() && self.publication_draining() {
             return;
         }
         let Some((id, result)) = self.recovery.take_ack() else {

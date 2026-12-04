@@ -23,6 +23,19 @@ use rot_scene::{
 };
 use sha2::{Digest, Sha256};
 
+/// Check runtime source syntax without executing the chunk or providing host APIs.
+pub fn check_lua_syntax(text: &str) -> Result<(), String> {
+    let lua =
+        Lua::new_with(StdLib::NONE, LuaOptions::default()).map_err(|error| error.to_string())?;
+    lua.set_memory_limit(Limits::default().memory_bytes)
+        .map_err(|error| error.to_string())?;
+    lua.load(text)
+        .set_mode(ChunkMode::Text)
+        .into_function()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
 #[cfg(test)]
 mod animation_tests;
 #[cfg(test)]

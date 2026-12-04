@@ -255,6 +255,10 @@ impl Host {
 
     /// Forget an app and disconnect it if it is connected here.
     pub(in crate::scene_editor) fn revoke_app(&mut self, name: &str) {
+        #[cfg(target_os = "linux")]
+        if let Some(component) = &mut self.editor.component {
+            component.clear_lua_review_from_app(name);
+        }
         let store = &self.editor.ai_trust.store;
         let removed = self.bridge.as_ref().map_or_else(
             || crate::trust::Store::revoke(store, name),

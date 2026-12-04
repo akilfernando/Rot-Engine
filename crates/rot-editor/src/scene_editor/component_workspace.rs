@@ -200,6 +200,10 @@ pub(super) mod asset_writes;
 pub(super) mod visual_script_source;
 
 #[cfg(target_os = "linux")]
+#[path = "component_lua_review.rs"]
+mod lua_review;
+
+#[cfg(target_os = "linux")]
 #[path = "component_script_create.rs"]
 mod script_create;
 
@@ -484,6 +488,8 @@ pub(super) struct ComponentWorkspace {
     probe_worker: Option<probe_bake::ProbeWorker>,
     #[cfg(any(target_os = "linux", windows))]
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
+    #[cfg(target_os = "linux")]
+    lua_review: lua_review::LuaReview,
     #[cfg(target_os = "linux")]
     terrain_reply: Option<asset_writes::TerrainReply>,
     /// A script creation waiting for the new file to import.
@@ -890,6 +896,8 @@ impl ComponentWorkspace {
             probe_worker: None,
             #[cfg(any(target_os = "linux", windows))]
             ai_visual_script_write: None,
+            #[cfg(target_os = "linux")]
+            lua_review: Default::default(),
             #[cfg(target_os = "linux")]
             terrain_reply: None,
             #[cfg(target_os = "linux")]
