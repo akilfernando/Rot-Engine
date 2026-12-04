@@ -164,6 +164,11 @@ impl Decal {
         format!("decal.{component_id}")
     }
 
+    /// Whether a draw row's material is a decal's, from [`Self::material_id`].
+    pub fn is_material_id(material_id: &str) -> bool {
+        material_id.starts_with("decal.")
+    }
+
     /// Lit and blended, with the shared decal shader reading the texture
     /// as `texture_a`. Because the shader has a `position` function the
     /// renderer draws the box's back faces with no depth test, so it shows

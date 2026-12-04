@@ -116,6 +116,9 @@ struct AssetRow {
     #[cfg(target_os = "linux")]
     source_restore: Option<SourceRestore>,
     model: bool,
+    /// A material instance whose parent is missing or broken: it still
+    /// opens, to choose another parent.
+    broken_instance: bool,
     registered: bool,
     status: AssetStatus,
     diagnostic: Option<Arc<str>>,
@@ -147,6 +150,7 @@ impl AssetRow {
             #[cfg(target_os = "linux")]
             source_restore: None,
             model: false,
+            broken_instance: false,
             registered: true,
             status,
             diagnostic: None,
@@ -402,6 +406,23 @@ impl Browser {
 
     pub(super) fn take_edit_material(&mut self) -> Option<String> {
         self.edit_material.take()
+    }
+
+    /// A Material row by asset ID: its status and the reason it shows.
+    #[cfg(test)]
+    pub(in crate::scene_editor) fn material_row(
+        &self,
+        id: &str,
+    ) -> Option<(AssetStatus, Option<String>)> {
+        self.rows
+            .iter()
+            .find(|row| row.kind == "Material" && row.id == id)
+            .map(|row| {
+                (
+                    row.status.clone(),
+                    row.diagnostic.as_deref().map(str::to_owned),
+                )
+            })
     }
 
     pub(super) fn take_edit_visual_script(&mut self) -> Option<(String, String)> {
@@ -795,14 +816,18 @@ impl Browser {
                 "Material",
                 AssetStatus::Ready,
             );
-            if let Some(Ok(resolved)) = resolved.remove(&material.id) {
-                row.thumbnail = Recipe::resolved_material(
-                    &revisions,
-                    &material.id,
-                    &resolved.hash,
-                    previous_preview(&material.id),
-                    || Some(resolved.material),
-                );
+            match resolved.remove(&material.id) {
+                Some(Ok(resolved)) => {
+                    row.thumbnail = Recipe::resolved_material(
+                        &revisions,
+                        &material.id,
+                        &resolved.hash,
+                        previous_preview(&material.id),
+                        || Some(resolved.material),
+                    );
+                }
+                Some(Err(_)) => row.broken_instance = true,
+                None => {}
             }
             row
         }));
@@ -1365,6 +1390,7 @@ impl Browser {
                                     && row.can_place(meshes);
                                 let editable_material =
                                     row.kind == "Material" && row.status == AssetStatus::Ready;
+                                let openable_material = editable_material || row.broken_instance;
                                 let visual_script =
                                     rot_assets::visual_script::is_visual_script(&row.source)
                                         .then(|| (row.id.clone(), row.source.clone()));
@@ -1395,7 +1421,7 @@ impl Browser {
                                 } else if response.double_clicked() && !prefab {
                                     if placeable {
                                         place = drag();
-                                    } else if editable_material {
+                                    } else if openable_material {
                                         self.edit_material = Some(row.id.clone());
                                     } else if visual_script.is_some() {
                                         self.edit_visual_script.clone_from(&visual_script);
@@ -1425,7 +1451,7 @@ impl Browser {
                                         place = drag();
                                         ui.close();
                                     }
-                                    if editable_material
+                                    if openable_material
                                         && ui.button(Text::MaterialEditAsset.plain()).clicked()
                                     {
                                         self.edit_material = Some(row.id.clone());
@@ -1503,16 +1529,23 @@ impl Browser {
             };
             let message = if row.kind == "Prefab" && row.status == AssetStatus::Invalid {
                 Text::PrefabInvalid
+            } else if row.broken_instance {
+                Text::MaterialInstanceBroken
             } else if row.kind == "Material" && row.status == AssetStatus::Invalid {
                 Text::MaterialInvalid
             } else {
                 message
             };
+            let recovery = if row.broken_instance {
+                Text::MaterialInstanceRepair
+            } else {
+                recovery
+            };
             ui.colored_label(editor_theme::colors(ui).error, message.plain());
             #[cfg(target_os = "linux")]
             let recovery = row.source_restore.map_or(recovery, SourceRestore::guidance);
             ui.label(recovery.plain());
-            if row.registered {
+            if row.registered && !row.broken_instance {
                 let fallback = if row.last_good_available {
                     Text::AssetLastGoodAvailable
                 } else {
@@ -1554,7 +1587,7 @@ impl Browser {
             }
         });
         if row.kind == "Material"
-            && row.status == AssetStatus::Ready
+            && (row.status == AssetStatus::Ready || row.broken_instance)
             && ui.button(Text::MaterialEditAsset.plain()).clicked()
         {
             self.edit_material = Some(row.id.clone());

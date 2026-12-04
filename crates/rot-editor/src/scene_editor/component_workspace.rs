@@ -457,6 +457,9 @@ pub(super) struct ComponentWorkspace {
     /// Each accepted material file resolved: instances flattened onto
     /// their parents, with effective hashes. Rebuilt with `material_files`.
     material_resolved: BTreeMap<String, rot_scene::ResolvedMaterial>,
+    /// Instance files whose parent is missing or broken, with the reason.
+    /// They stay listed in Assets and open to choose another parent.
+    broken_material_files: BTreeMap<String, (rot_assets::MaterialFile, String)>,
     applied_material_hashes: BTreeMap<String, String>,
     material_refresh_pending: bool,
     prefab_feedback: Option<prefabs::PrefabFeedback>,
@@ -757,6 +760,7 @@ impl ComponentWorkspace {
             prefab_files,
             material_files,
             material_resolved,
+            broken_material_files,
             applied_material_hashes,
         ) = match prior.as_deref_mut() {
             Some(prior) => (
@@ -766,6 +770,7 @@ impl ComponentWorkspace {
                 std::mem::take(&mut prior.prefab_files),
                 std::mem::take(&mut prior.material_files),
                 std::mem::take(&mut prior.material_resolved),
+                std::mem::take(&mut prior.broken_material_files),
                 // What the previous scene's copies matched, not this one's.
                 Default::default(),
             ),
@@ -776,6 +781,7 @@ impl ComponentWorkspace {
                 assets
                     .as_ref()
                     .map_or_else(Default::default, rot_assets::AssetStore::texture_snapshots),
+                Default::default(),
                 Default::default(),
                 Default::default(),
                 Default::default(),
@@ -867,6 +873,7 @@ impl ComponentWorkspace {
             prefab_refresh_pending: false,
             material_files,
             material_resolved,
+            broken_material_files,
             applied_material_hashes,
             material_refresh_pending: false,
             prefab_feedback: None,
@@ -1017,7 +1024,13 @@ impl ComponentWorkspace {
                 editor.adopt_material_files(&mut mats, &mut issues);
                 mats
             } else {
-                editor.material_files.values().cloned().collect()
+                issues.extend(editor.broken_material_issues());
+                editor
+                    .material_files
+                    .values()
+                    .chain(editor.broken_material_files.values().map(|(file, _)| file))
+                    .cloned()
+                    .collect()
             };
             editor
                 .asset_browser

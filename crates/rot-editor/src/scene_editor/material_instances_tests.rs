@@ -207,8 +207,114 @@ fn a_parent_edit_refreshes_its_instances_in_one_undo_step_and_reconcile_follows_
         .iter()
         .all(|issue| issue.message.contains("missing") && issue.message.contains(&metal)));
     assert!(!editor.material_files.contains_key(&red));
+    assert!(editor.broken_material_files.contains_key(&red));
     editor.reconcile_materials();
     assert_eq!(scene_copy(&editor, &red).metallic, 0.1);
+}
+
+#[test]
+fn an_instance_without_its_parent_stays_listed_broken_and_can_be_repaired() {
+    let Project {
+        _dir: _keep,
+        root,
+        mut editor,
+        red,
+        renderers,
+        ..
+    } = project();
+    std::fs::remove_file(root.join("Assets/Materials/Metal.material.json")).unwrap();
+    let (mut files, mut issues) = editor.assets.as_ref().unwrap().read_project_materials();
+    editor.adopt_material_files(&mut files, &mut issues);
+    let store = editor.assets.take().unwrap();
+    editor
+        .asset_browser
+        .refresh(&store, Vec::new(), &issues, &[], &files);
+    editor.assets = Some(store);
+
+    // Listed under its own asset ID, marked broken with the reason.
+    let (status, reason) = editor
+        .asset_browser
+        .material_row(&red)
+        .expect("the Red instance is still a Material row");
+    assert_eq!(status, rot_assets::AssetStatus::Invalid);
+    assert!(reason.is_some_and(|reason| reason.contains("missing")));
+    // The object that uses it keeps its reference and its last copy.
+    let (object, _) = &renderers[0];
+    let uses = |editor: &ComponentWorkspace| {
+        editor.session.scene().objects.iter().any(|candidate| {
+            &candidate.id == object
+                && candidate.components.iter().any(|component| {
+                    matches!(&component.kind, Component::MeshRenderer { material: Some(id), .. } if *id == red)
+                })
+        })
+    };
+    assert!(uses(&editor));
+    assert_eq!(editor.session.scene().materials[&red].tint, [0.8, 0.1, 0.1]);
+
+    // It opens in the material editor, which says why it is broken.
+    editor.begin_material_asset(&red);
+    let draft = editor.material_draft.take().expect("the editor opens");
+    let instance = draft.instance.as_ref().unwrap();
+    assert!(instance
+        .broken
+        .as_deref()
+        .is_some_and(|why| why.contains("missing")));
+    // Nothing resolves to choose from yet: Blue lost the same parent.
+    assert!(instance.parent_choices.is_empty());
+    // Applying without a parent is refused and writes nothing.
+    let source = root.join("Assets/Materials/Red.material.json");
+    let bytes = std::fs::read(&source).unwrap();
+    assert!(editor.apply_material(&draft).is_err());
+    assert_eq!(std::fs::read(&source).unwrap(), bytes);
+
+    // Add a plain Steel material and choose it as Red's parent.
+    let steel = MaterialSource::new(OpaqueMaterial {
+        name: Some("Steel".into()),
+        metallic: 0.9,
+        ..parent_material(0.9)
+    })
+    .unwrap()
+    .write_json()
+    .unwrap();
+    write(&root, "Assets/Materials/Steel.material.json", &steel);
+    let issues = read_files(&mut editor);
+    assert_eq!(issues.len(), 2, "Red and Blue are still broken: {issues:?}");
+    let steel = editor
+        .material_files
+        .values()
+        .find(|file| file.source.ends_with("Steel.material.json"))
+        .unwrap()
+        .id
+        .clone();
+    editor.begin_material_asset(&red);
+    let mut draft = editor.material_draft.take().unwrap();
+    let instance = draft.instance.as_ref().unwrap();
+    assert_eq!(
+        instance.parent_choices,
+        [(steel.clone(), "Steel".to_owned())]
+    );
+    editor.choose_instance_parent(&mut draft, &steel);
+    let revision = editor.session.revision();
+    editor.apply_material(&draft).unwrap();
+    assert_eq!(editor.session.revision(), revision + 1);
+    let document = MaterialDocument::read_json(&std::fs::read(&source).unwrap()).unwrap();
+    let saved = document.instance().unwrap();
+    assert_eq!(saved.parent, steel);
+    assert_eq!(
+        saved.overrides,
+        tinted([0.8, 0.1, 0.1]),
+        "its overrides are kept"
+    );
+    assert!(editor.material_resolved.contains_key(&red));
+    assert!(!editor.broken_material_files.contains_key(&red));
+    let copy = &editor.session.scene().materials[&red];
+    assert_eq!(copy.tint, [0.8, 0.1, 0.1]);
+    assert_eq!(copy.metallic, 0.9);
+    assert!(uses(&editor));
+    // One Undo step puts the broken file back.
+    assert!(editor.history_step(revision + 1, true).is_ok());
+    assert_eq!(std::fs::read(&source).unwrap(), bytes);
+    assert!(editor.broken_material_files.contains_key(&red));
 }
 
 #[test]

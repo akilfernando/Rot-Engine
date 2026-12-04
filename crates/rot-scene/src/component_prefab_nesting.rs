@@ -104,6 +104,42 @@ impl PrefabLibrary {
         resolver.file(inner, &mut stack).map(|_| ())
     }
 
+    /// Refuse saving `asset` as `bytes` when that would make a prefab that
+    /// contains it a cycle or nest deeper than the limit. The refusal names
+    /// that outer prefab. Prefabs that did not resolve before are left alone.
+    pub fn check_save(&self, asset: &str, bytes: Arc<[u8]>) -> Result<(), SceneError> {
+        let before = Resolver::new(self);
+        let outers: Vec<&str> = self
+            .files
+            .keys()
+            .map(String::as_str)
+            .filter(|outer| {
+                *outer != asset
+                    && before
+                        .file(outer, &mut Vec::new())
+                        .is_ok_and(|entry| entry.is_some_and(|entry| entry.files.contains(asset)))
+            })
+            .collect();
+        if outers.is_empty() {
+            return Ok(());
+        }
+        let after = self.with_file(asset, self.name(asset), bytes);
+        let resolver = Resolver::new(&after);
+        for outer in outers {
+            if let Err(error) = resolver.file(outer, &mut Vec::new()) {
+                let detail = match error {
+                    SceneError::Invalid(detail) => detail,
+                    other => other.to_string(),
+                };
+                return Err(SceneError::Invalid(format!(
+                    "Not saved: {} would break. {detail}",
+                    self.name(outer)
+                )));
+            }
+        }
+        Ok(())
+    }
+
     fn name<'a>(&'a self, asset: &'a str) -> &'a str {
         self.files
             .get(asset)

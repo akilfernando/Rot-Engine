@@ -212,9 +212,10 @@ impl Clip {
             || file.tracks.iter().map(|t| t.times.len()).sum::<usize>() > MAX_CLIP_KEYS
             || !(file.duration > 0. && file.duration <= MAX_CLIP_SECONDS)
         {
-            return Err(invalid(
-                "animation clip requires 1..96 tracks, at most 8192 keys and a duration within 0..600 s",
-            ));
+            return Err(invalid(format!(
+                "animation clip requires 1..{MAX_CLIP_TRACKS} tracks, at most {MAX_CLIP_KEYS} keys \
+                 and a duration within 0..{MAX_CLIP_SECONDS} s"
+            )));
         }
         let mut seen = BTreeSet::new();
         for track in &file.tracks {
@@ -1410,6 +1411,27 @@ mod tests {
         ] {
             assert!(Clip::decode(bytes).is_err());
         }
+    }
+
+    #[test]
+    fn clip_decode_refusal_states_the_current_limits() {
+        // One track more than the limit, each with one key.
+        let tracks: Vec<String> = (0..=MAX_CLIP_TRACKS)
+            .map(|index| {
+                format!(
+                    r#"{{"node":"N{index}","property":"translation","interpolation":"linear","times":[0.0],"values":[[0.0,0.0,0.0]]}}"#
+                )
+            })
+            .collect();
+        let bytes = format!(
+            r#"{{"format":"rot-clip","version":1,"duration":1.0,"tracks":[{}]}}"#,
+            tracks.join(",")
+        );
+        let error = Clip::decode(bytes.as_bytes()).unwrap_err().to_string();
+        for limit in [MAX_CLIP_TRACKS, MAX_CLIP_KEYS] {
+            assert!(error.contains(&limit.to_string()), "{limit}: {error}");
+        }
+        assert!(error.contains(&format!("{MAX_CLIP_SECONDS}")), "{error}");
     }
 
     #[test]

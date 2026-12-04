@@ -2991,7 +2991,9 @@ impl Decoder<'_> {
 
     fn animations(&mut self) -> Result<(), AssetError> {
         if self.doc.animations.len() > MAX_MODEL_CLIPS {
-            return Err(error("GLB models support at most 8 animation clips"));
+            return Err(error(format!(
+                "GLB models support at most {MAX_MODEL_CLIPS} animation clips"
+            )));
         }
         for (anim_index, animation) in self.doc.animations.iter().enumerate() {
             let clean: String = animation
