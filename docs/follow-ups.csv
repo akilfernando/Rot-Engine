@@ -305,3 +305,8 @@ AI workflow,flaw,"scene_create adds a default cube Mesh Renderer to the new obje
 AI workflow,left out,Creating a plain Lua asset for a custom mechanic through MCP still requires the native Assets menu,P5B-AI-ROOM-TRANSITION,small,open
 Game view and Play,flaw,Adding a script used only in the starting room also makes the unchanged Atrium Play Check stale,P5B-AI-ROOM-TRANSITION,package,open
 Game view and Play,left out,Saved Play Checks cannot follow a runtime scene switch or assert the active runtime scene,P5B-AI-ROOM-TRANSITION,package,open
+Input,left out,Rumble does not play in the editor's Play view: requests are not taken out of the editor's worker. It plays in built games and rot-player windows,P5B-134,small,open
+Input,not verified,"Rumble has never run on a real controller: tests use a recording stand-in. Check a short buzz on Space in the Input Modes sample, and that it stops on pause, focus loss and unplug",P5B-134,user,open
+Input,flaw,"An off control set still lets a Chase Camera's look action take mouse motion (the camera reads it separately); set changes are refused outside a tick, so on_start cannot switch sets",P5B-134,small,open
+Input,flaw,"Raw Ctrl and Alt keys reach scripts only when some action in the scene binds them; the MCP frame schema caps entries at 256, so 256 actions plus raw keys fail a schema-checking client",P5B-134,small,open
+Input,not verified,"2D Axis, raw keys and control sets were proved with supplied frames, not a real keyboard or stick; a Control Set name was never typed into its field (the driver cannot focus it)",P5B-134,user,open
