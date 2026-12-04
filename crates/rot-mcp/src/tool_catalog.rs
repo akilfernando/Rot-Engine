@@ -23,6 +23,7 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
             | "visual_script_source_replace"
             | super::visual_script_tools::CREATE
             | super::visual_script_tools::LUA_CREATE
+            | super::visual_script_tools::LUA_PROPOSE
     ) || super::music_tools::mutates(name)
         || name == super::timeline_tools::SHOT_INSPECT
         || name == super::reflection_tools::BAKE

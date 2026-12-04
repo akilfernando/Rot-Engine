@@ -33,6 +33,10 @@ impl Host {
         }
         #[cfg(target_os = "linux")]
         self.tick_agent_panel(ctx);
+        #[cfg(target_os = "linux")]
+        if let Some(component) = &mut self.editor.component {
+            component.poll_lua_review(ctx, self.editor.ai_status.paused);
+        }
         #[cfg(any(unix, windows))]
         {
             self.poll_connection(ctx);
@@ -209,6 +213,22 @@ impl Host {
                 };
                 lease.track_work(editing);
                 let authority = lease.authority();
+                if matches!(op, "lua_script_source_inspect" | "lua_script_source_propose") {
+                    #[cfg(target_os = "linux")]
+                    if op == "lua_script_source_inspect" {
+                        if !lease.is_expired() {
+                            lease.respond(component.inspect_lua_source(&token, &args));
+                        }
+                    } else {
+                        component.dispatch_lua_proposal(ctx, &token, &args, lease);
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    lease.respond(json!({"ok":false,"error":{
+                        "code":"unsupported_platform",
+                        "message":"Reviewed Lua proposals are available in the Linux editor."
+                    }}));
+                    return;
+                }
                 #[cfg(unix)]
                 if matches!(op, "scene_save" | "scene_persistence_inspect") {
                     let grant = authority.as_ref().and_then(crate::bridge::Authority::key)

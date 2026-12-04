@@ -185,6 +185,10 @@ impl Host {
                         egui::ScrollArea::vertical()
                             .id_salt("connection_settings")
                             .show(ui, |ui| {
+                                #[cfg(target_os = "linux")]
+                                if let Some(component) = &mut self.editor.component {
+                                    component.show_lua_review_entry(ui);
+                                }
                                 self.connection_status_ui(ui);
                                 self.binding_controls_ui(ui, &mut state);
                             });
@@ -197,6 +201,10 @@ impl Host {
             if let Some(return_focus) = state.return_focus.take() {
                 ctx.memory_mut(|memory| memory.request_focus(return_focus));
             }
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(component) = &mut self.editor.component {
+            component.show_lua_review(&ctx);
         }
         ctx.data_mut(|data| data.insert_temp(id, state));
     }

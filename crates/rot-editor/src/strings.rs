@@ -2154,6 +2154,8 @@ editor_text! {
     AiConnection => "AI Connection",
     AiActivity => "Recent Activity",
     AiActivityBack => "Connection Settings",
+    AiReviewLuaChange => "Review Lua Change",
+    AiApplyLuaChange => "Apply Lua Change",
     AiActivityEmpty => "No Recent AI Edits",
     AiActivityApp => "AI app",
     AiActivityRevision => "Edit #{number}",

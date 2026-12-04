@@ -7,6 +7,11 @@ impl Host {
         let Some(component) = &mut self.editor.component else {
             return;
         };
+        let request = component.agent_panel.take_request();
+        if matches!(request, Some(Request::Stop)) {
+            self.stop_panel_turn();
+            return;
+        }
         if let Some(finished) = component.agent_panel.poll() {
             self.editor.agent_panel_document = None;
             if let Some(bridge) = &self.bridge {
@@ -18,8 +23,7 @@ impl Host {
         let Some(component) = &mut self.editor.component else {
             return;
         };
-        match component.agent_panel.take_request() {
-            Some(Request::Stop) => self.stop_panel_turn(),
+        match request {
             Some(Request::Send { provider, prompt }) if component.agent_panel_visible() => {
                 if let Err(error) = self.start_panel_turn(ctx, provider, prompt) {
                     self.editor
@@ -134,13 +138,16 @@ impl Host {
 
     pub(super) fn stop_panel_turn(&mut self) {
         self.editor.agent_panel_document = None;
-        let Some(panel) = self.editor.component.as_mut().map(|c| &mut c.agent_panel) else {
+        let Some(component) = self.editor.component.as_mut() else {
             return;
         };
-        if let (Some(bridge), Some(app)) = (&self.bridge, panel.active_app()) {
-            bridge.end_panel_turn(app);
+        if let Some(app) = component.agent_panel.active_app().map(str::to_owned) {
+            component.clear_lua_review_from_app(&app);
+            if let Some(bridge) = &self.bridge {
+                bridge.end_panel_turn(&app);
+            }
         }
-        panel.stop();
+        component.agent_panel.stop();
     }
 }
 

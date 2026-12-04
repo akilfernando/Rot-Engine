@@ -115,6 +115,8 @@ type EndpointRecord = (Locator, PathBuf, EndpointIdentity);
 
 struct AuthorityState {
     live: bool,
+    #[cfg(target_os = "linux")]
+    explicitly_disconnected: bool,
     approved: bool,
     owner: Option<PeerKey>,
     /// The AI app's name and trust token, as its adapter presented them.
@@ -133,6 +135,16 @@ struct AuthorityState {
     generation: Option<Arc<Generation>>,
 }
 impl AuthorityState {
+    #[cfg(target_os = "linux")]
+    fn review_origin_valid(&self) -> bool {
+        !self.explicitly_disconnected
+            && self
+                .generation
+                .as_ref()
+                .is_none_or(|group| !group.retired.load(Ordering::Acquire))
+            && self.trust_valid()
+    }
+
     fn admitted(&self) -> bool {
         self.open() && self.approved && self.trust_valid()
     }
@@ -189,6 +201,8 @@ impl Authority {
                 client: None,
                 remembered: false,
                 activity: None,
+                #[cfg(target_os = "linux")]
+                explicitly_disconnected: false,
                 active_work: 0,
                 working_since: None,
                 last_request: None,
@@ -243,6 +257,10 @@ impl Authority {
             }
         }
         state.live = false;
+        #[cfg(target_os = "linux")]
+        {
+            state.explicitly_disconnected = true;
+        }
         true
     }
 
@@ -289,6 +307,44 @@ impl Authority {
         self.state.lock().ok()?.owner.clone()
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn client_name(&self) -> Option<String> {
+        self.state
+            .lock()
+            .ok()?
+            .client
+            .as_ref()
+            .map(|(name, _)| name.clone())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn explicitly_disconnected(&self) -> bool {
+        self.state
+            .lock()
+            .map_or(true, |state| state.explicitly_disconnected)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn review_origin_valid(&self) -> bool {
+        self.state
+            .lock()
+            .is_ok_and(|state| state.review_origin_valid())
+    }
+
+    /// Order local source admission against explicit revocation of the origin.
+    /// Normal peer EOF leaves an already admitted proposal available for review.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn admit_local_review<T>(&self, admit: impl FnOnce() -> T) -> Option<T> {
+        let _policy = self
+            .generation
+            .as_ref()
+            .map(|group| group.consent.0.lock())
+            .transpose()
+            .ok()?;
+        let state = self.state.lock().ok()?;
+        state.review_origin_valid().then(admit)
+    }
+
     fn start_request(&self) {
         if let Ok(mut state) = self.state.lock() {
             state.requests += 1;
@@ -326,6 +382,51 @@ impl Authority {
         }
         pending.lease.try_commit().ok()
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn local_source_review_distinguishes_eof_from_explicit_disconnect() {
+    let ended = Authority::with_generation(Some(Arc::new(Generation::default())), false);
+    ended.revoke();
+    assert!(!ended.live());
+    assert_eq!(
+        ended.admit_local_review(|| "local apply"),
+        Some("local apply")
+    );
+
+    let disconnected = Authority::with_generation(Some(Arc::new(Generation::default())), false);
+    assert!(disconnected.disconnect(true));
+    assert!(disconnected.explicitly_disconnected());
+    assert_eq!(
+        disconnected.admit_local_review(|| panic!("cancelled review must not apply")),
+        None::<()>,
+    );
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn local_source_review_honors_revocation_in_the_shared_trust_store() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("trust.json");
+    let name = "code-review-client";
+    let token = "b".repeat(64);
+    crate::trust::Store::allow(&path, name, &token).unwrap();
+    let ended = Authority::with_generation(Some(Arc::new(Generation::default())), false);
+    {
+        let mut state = ended.state.lock().unwrap();
+        state.remembered = true;
+        state.client = Some((name.into(), token));
+        state.trust = Some(path.clone());
+    }
+    ended.revoke();
+    assert_eq!(
+        ended.admit_local_review(|| "local apply"),
+        Some("local apply")
+    );
+    crate::trust::Store::revoke(&path, name).unwrap();
+    assert!(!ended.review_origin_valid());
+    assert_eq!(ended.admit_local_review(|| ()), None);
 }
 
 enum Phase {
@@ -1177,6 +1278,10 @@ impl Bridge {
             if let Ok(mut state) = peer.state.lock() {
                 if state.client.as_ref().is_some_and(|(app, _)| app == name) {
                     state.live = false;
+                    #[cfg(target_os = "linux")]
+                    {
+                        state.explicitly_disconnected = true;
+                    }
                 }
             }
         }
@@ -1918,7 +2023,7 @@ pub(crate) mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn panel_stop_fences_queued_edit_and_leaves_external_peer_live() {
+    fn panel_finish_fences_queued_edit_and_leaves_external_peer_live() {
         let mut bridge = Bridge::start(egui::Context::default()).unwrap();
         let (external, handshake) = approved(&bridge);
         let name = "rot-panel-codex-0123456789abcdef01234567";
@@ -1942,15 +2047,8 @@ pub(crate) mod tests {
         );
         let (peer, _) = bridge.pending_peer(true).unwrap();
         bridge.approve_named(&peer.key, true).unwrap().unwrap();
-        assert!(
-            !bridge
-                .peer_for(&peer.key)
-                .unwrap()
-                .state
-                .lock()
-                .unwrap()
-                .remembered
-        );
+        let origin = bridge.peer_for(&peer.key).unwrap();
+        assert!(!origin.state.lock().unwrap().remembered);
         assert!(panel.poll_approval().unwrap());
 
         let edit = std::thread::spawn(move || panel.call("scene_components_edit", &json!({})));
@@ -1960,6 +2058,11 @@ pub(crate) mod tests {
             Some("scene_components_edit")
         );
         bridge.end_panel_turn(name);
+        assert!(!origin.authorized());
+        assert_eq!(
+            origin.admit_local_review(|| "creator decision"),
+            Some("creator decision")
+        );
         bridge.dispatch_command(|_, _, _| panic!("stopped turn applied a queued edit"));
         assert_eq!(edit.join().unwrap()["ok"], false);
         assert!(client(&secret).poll_approval().is_err());
