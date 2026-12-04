@@ -62,30 +62,31 @@ impl KinematicOwner {
         indices: &HashMap<String, usize>,
         hierarchy: &rot_scene::component_scene::ObjectHierarchy,
         colliders: &[spatial::ComponentColliderSlot],
-    ) -> HashMap<usize, &'static str> {
-        let mut protected = HashMap::from([(
+    ) -> super::lua_component::Protections {
+        let mut protected: super::lua_component::Protections = HashMap::from([(
             indices[&self.object_id],
-            "this write would move the kinematic actor outside its controller",
+            "this write would move the kinematic actor outside its controller".into(),
         )]);
         for slot in colliders {
             if slot.collider.role == rot_scene::ColliderRole::Blocker {
                 protected
                     .entry(slot.owner_index)
-                    .or_insert("this write would move a stationary kinematic blocker");
+                    .or_insert("this write would move a stationary kinematic blocker".into());
             }
         }
         for property in authoring.bindings[&self.binding_id].properties.values() {
             if let PropertyValue::SensorRef(id) = property {
                 protected
                     .entry(indices[id])
-                    .or_insert("this write would move a stationary kinematic sensor");
+                    .or_insert("this write would move a stationary kinematic sensor".into());
             }
         }
         // A local write also moves descendants. Propagate from leaves to roots
         // so common ancestors of many colliders are visited only once.
         for &index in hierarchy.order.iter().rev() {
-            if let (Some(parent), Some(&reason)) = (hierarchy.parents[index], protected.get(&index))
+            if let (Some(parent), Some(reason)) = (hierarchy.parents[index], protected.get(&index))
             {
+                let reason = reason.clone();
                 protected.entry(parent).or_insert(reason);
             }
         }

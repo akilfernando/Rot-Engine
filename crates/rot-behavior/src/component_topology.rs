@@ -202,6 +202,7 @@ impl ObjectSession {
                     Component::Animator { .. } => "Animator",
                     Component::Joint { .. } => "Joint",
                     Component::TwoBoneIk(_) => "TwoBoneIk",
+                    Component::Vehicle(_) => "Vehicle",
                     Component::CharacterController { .. } => "CharacterController",
                     Component::MeshRenderer { .. }
                     | Component::Foliage(_)
@@ -535,6 +536,14 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                     for id in [&mut ik.target, &mut ik.pole] {
                         if id.as_ref().is_some_and(|id| !live.contains(id)) {
                             *id = None;
+                        }
+                    }
+                }
+                Component::Vehicle(vehicle) => {
+                    // A destroyed wheel object leaves its wheel unseen.
+                    for wheel in &mut vehicle.wheels {
+                        if wheel.object.as_ref().is_some_and(|id| !live.contains(id)) {
+                            wheel.object = None;
                         }
                     }
                 }

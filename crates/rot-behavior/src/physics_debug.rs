@@ -33,6 +33,18 @@ pub struct Joint {
     pub axis: Option<[f64; 3]>,
 }
 
+/// A Vehicle wheel: its suspension top and where the tyre meets the
+/// ground, or would at full extension when it is in the air.
+#[derive(Clone, Debug)]
+pub struct Wheel {
+    /// The Vehicle's object.
+    pub object: String,
+    pub top: [f64; 3],
+    pub bottom: [f64; 3],
+    pub grounded: bool,
+    pub layer: u8,
+}
+
 #[derive(Debug, Default)]
 pub struct Snapshot {
     pub tick: u64,
@@ -45,6 +57,8 @@ pub struct Snapshot {
     /// The edges of the ground a Nav Agent can stand on, as world-space
     /// segments. Empty until an agent has asked for a path.
     pub walkable: Vec<[[f64; 3]; 2]>,
+    /// Every Vehicle's wheels.
+    pub wheels: Vec<Wheel>,
     pub truncated: bool,
 }
 

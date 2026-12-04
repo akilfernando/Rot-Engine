@@ -167,6 +167,13 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "TwoBoneIk",
     )?;
+    check_userdata(
+        lua.create_userdata(super::vehicle::VehicleHandle {
+            session: Weak::new(),
+            id: String::new(),
+        })?,
+        "Vehicle",
+    )?;
     for kind in [
         "UiText",
         "UiImage",

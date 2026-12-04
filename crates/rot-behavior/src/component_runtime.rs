@@ -660,13 +660,16 @@ impl ComponentWorld {
         protections.extend(
             animated_objects
                 .iter()
-                .map(|&index| (index, "an Animator controls this Transform")),
+                .map(|&index| (index, "an Animator controls this Transform".into())),
         );
         protections.extend(
             TwoBoneIkRuntime::new(&scene, &hierarchy, &object_indices)
                 .protected()
-                .map(|index| (index, super::two_bone_ik::PROTECTED)),
+                .map(|index| (index, super::two_bone_ik::PROTECTED.into())),
         );
+        protections.extend(super::physics::vehicle::wheel_protections(
+            &scene, &hierarchy,
+        ));
         let scene = Arc::new(scene);
         let lookup = Rc::new(ObjectLookup::new(
             Rc::clone(session),
@@ -1632,7 +1635,8 @@ impl Engine {
                     }
                     Component::RigidBody { .. }
                     | Component::Joint { .. }
-                    | Component::CharacterController { .. } => {
+                    | Component::CharacterController { .. }
+                    | Component::Vehicle(_) => {
                         physics_dirty = true;
                     }
                     Component::Light { .. } => {
@@ -2232,7 +2236,11 @@ impl Engine {
                     }
                     Arc::new(slots)
                 };
-                let protections = if colliders_changed || ik_patched {
+                let vehicle_patched = patch
+                    .components
+                    .iter()
+                    .any(|(_, component)| matches!(component.kind, Component::Vehicle(_)));
+                let protections = if colliders_changed || ik_patched || vehicle_patched {
                     let mut p =
                         runtime
                             .kinematic_owner
@@ -2247,15 +2255,19 @@ impl Engine {
                             });
                     for animation in world_mut.animations.iter() {
                         animation.for_each_target_index(|idx| {
-                            p.insert(idx, "an Animator controls this Transform");
+                            p.insert(idx, "an Animator controls this Transform".into());
                         });
                     }
                     p.extend(
                         world_mut
                             .two_bone_ik
                             .protected()
-                            .map(|index| (index, super::two_bone_ik::PROTECTED)),
+                            .map(|index| (index, super::two_bone_ik::PROTECTED.into())),
                     );
+                    p.extend(super::physics::vehicle::wheel_protections(
+                        &world_mut.scene,
+                        &world_mut.hierarchy,
+                    ));
                     p
                 } else {
                     mods.lookup.raw_protections()
@@ -3199,13 +3211,16 @@ impl Engine {
                 protected.extend(
                     animated_objects
                         .iter()
-                        .map(|&index| (index, "an Animator controls this Transform")),
+                        .map(|&index| (index, "an Animator controls this Transform".into())),
                 );
                 protected.extend(
                     two_bone_ik
                         .protected()
-                        .map(|index| (index, super::two_bone_ik::PROTECTED)),
+                        .map(|index| (index, super::two_bone_ik::PROTECTED.into())),
                 );
+                protected.extend(super::physics::vehicle::wheel_protections(
+                    scene, &hierarchy,
+                ));
                 let slots_meta: Arc<Vec<SlotMeta>> = Arc::new(
                     scripts
                         .iter()
@@ -3711,6 +3726,7 @@ impl Engine {
                     }
                     phys_mut.apply_lua_writes(&writes.rigid_bodies);
                     phys_mut.apply_joint_motor_writes(&writes.joint_motors);
+                    phys_mut.apply_vehicle_inputs(&writes.vehicle_inputs);
                 }
                 world.physics = Some(physics_rc);
             }
@@ -3896,9 +3912,10 @@ impl Engine {
                     .borrow_mut();
                 let water_time = runtime.scene_flow.time() as f32;
                 physics.apply_water(&world_mut.scene, &world_mut.world_matrices, water_time);
+                physics.update_vehicles(dt);
                 physics.step(dt);
                 let mut staged_local: Option<Vec<Transform>> = None;
-                let moved = physics.write_back_transforms(
+                let mut moved = physics.write_back_transforms(
                     &world_mut.hierarchy,
                     &world_mut.world_matrices,
                     &world_mut.world_rotations,
@@ -3906,6 +3923,15 @@ impl Engine {
                     &mut staged_local,
                     |committed| world_mut.spare_local.clone_from(committed),
                 )?;
+                if physics.has_vehicles() {
+                    moved |= physics.pose_wheels(
+                        &world_mut.scene,
+                        &world_mut.world_matrices,
+                        &world_mut.local_transforms,
+                        &mut staged_local,
+                        |committed| world_mut.spare_local.clone_from(committed),
+                    )?;
+                }
                 (moved, staged_local)
             };
             if moved {
@@ -5296,19 +5322,30 @@ impl Engine {
                         ));
                     }
                     physics.apply_joint_motor_writes(&writes.joint_motors);
+                    physics.apply_vehicle_inputs(&writes.vehicle_inputs);
                 }
                 if simulate && physics.has_simulation() {
                     let water_time = runtime.scene_flow.time() as f32;
                     physics.apply_water(&world_mut.scene, &world_mut.world_matrices, water_time);
+                    physics.update_vehicles(dt);
                     physics.step(dt);
-                    physics.write_back_transforms(
+                    let moved = physics.write_back_transforms(
                         &world_mut.hierarchy,
                         &world_mut.world_matrices,
                         &world_mut.world_rotations,
                         &world_mut.local_transforms,
                         &mut post_physics_local,
                         |committed| world_mut.spare_local.clone_from(committed),
-                    )?
+                    )?;
+                    let wheels = physics.has_vehicles()
+                        && physics.pose_wheels(
+                            &world_mut.scene,
+                            &world_mut.world_matrices,
+                            &world_mut.local_transforms,
+                            &mut post_physics_local,
+                            |committed| world_mut.spare_local.clone_from(committed),
+                        )?;
+                    moved || wheels
                 } else {
                     false
                 }
