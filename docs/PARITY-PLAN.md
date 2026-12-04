@@ -64,7 +64,7 @@ small projects need. **4** parity for the common jobs.
 
 | Area | Level | Works today | Missing for the common jobs | Planned |
 | --- | --- | --- | --- | --- |
-| Editor shell | 2 | Docked panels, saved layouts, standard menus, Play toolbar, command palette, shortcuts, Preferences, Rot and Plain styles. The user completed the six-task Linux walkthrough | Native Windows authoring and cross-platform M1 walkthrough | 5A |
+| Editor shell | 2 | Docked panels, saved layouts, standard menus, Play toolbar, command palette, shortcuts, Preferences, Rot and Plain styles. The user completed the six-task Linux walkthrough. In a Git repository the Assets pane and scene list mark modified, new and conflicted files and the title shows the branch, read-only | Commit, revert, diff and history in the editor; native Windows authoring and cross-platform M1 walkthrough | 5A |
 | Hierarchy | 2 | Search, drag to reparent and reorder, multi-select, rename, duplicate, hide, lock, type icons and more space for names | Larger production hierarchies | 5A |
 | Inspector | 2 | Immediate field commits with Undo; reset, copy, paste and reorder components; live Transform scrub; math in fields; multi-edit for common components including Point and Spot Lights, declared script fields and reference pickers | Broader multi-object component editing | 5B |
 | Scene view | 2 | Gizmos, local and world, pivot modes, grid and angle snap, orbit, pan, fly, frame, view presets, box select, 11 view modes, stats, collider outlines in edit and Play, pickable speaker icons with range guides | None found by the 2026-12-02 check; due a review | 5A |
@@ -172,7 +172,7 @@ package until the queue has been through once.
 7. Material instances. Landed in `P5B-110`.
 8. Ragdolls.
 9. Diffuse light probes.
-10. Version control status in the editor.
+10. Version control status in the editor. Landed in `P5B-112`, read-only.
 11. Vehicles.
 12. An in-editor test runner.
 
