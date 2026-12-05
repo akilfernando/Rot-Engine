@@ -277,11 +277,11 @@ See [the decision](decisions/2026-12-04-in-editor-agent.md).
 
 `scene_editor/component_capture.rs` owns capture tickets and the visible
 viewport readback. `component_offscreen_capture.rs` pins the document,
-assets and paused Play frame for an explicit Game capture while its
-pane is inactive. The capture uses Game's frame selection and registers
-its world packets with the visible view packets in `rot-render`. The
-renderer prepares those assets together and composites the requested
-image into a private readback target.
+assets and paused Play frame for an inactive Game capture or a Canvas-only
+Game capture. It uses the same frame selection as Game. Camera captures
+register their world packets with the visible view packets in `rot-render`.
+Canvas-only captures paint the overlay onto black. A visible Canvas capture
+uses the pane's content size. Both use a private, bounded readback target.
 
 ### 4.4 Add user-facing text
 

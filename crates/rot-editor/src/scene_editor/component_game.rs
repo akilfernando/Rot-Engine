@@ -1,4 +1,4 @@
-//! The Game pane presents an authored or running draw frame through the player camera.
+//! The Game pane presents an authored or running draw frame and its game UI.
 use super::*;
 use crate::behavior_worker::Frame;
 #[cfg(any(unix, windows))]
@@ -34,6 +34,8 @@ pub(super) struct GameView {
     /// when first drawn and again after the settings change.
     project_fonts: Option<rot_app::game_fonts::LoadedFonts>,
     pub(super) font_revision: u64,
+    #[cfg(any(unix, windows))]
+    pub(super) canvas_capture_size: Option<[u32; 2]>,
     pub(super) was_in_play: bool,
     pub(super) before_play: Option<Pane>,
     pub(super) maximized: Option<egui_tiles::Tree<Pane>>,
@@ -107,6 +109,8 @@ impl Default for GameView {
             project_quality: None,
             project_fonts: None,
             font_revision: 0,
+            #[cfg(any(unix, windows))]
+            canvas_capture_size: None,
             was_in_play: false,
             before_play: None,
             maximized: None,
@@ -201,6 +205,7 @@ pub(super) struct GameCaptureFrame {
     pub(super) hud: Option<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>,
     pub(super) fonts: Option<Arc<rot_app::game_fonts::GameFonts>>,
     pub(super) camera: Option<rot_scene::component_scene::TransformCameraPose>,
+    pub(super) draws_world: bool,
     pub(super) size: [u32; 2],
     pub(super) timeline_preview: bool,
     pub(super) runtime_frame: Option<(RunKey, u64, u64)>,
@@ -213,7 +218,7 @@ fn capture_size(
     aspect: GameAspect,
     max_size: [u32; 2],
 ) -> Result<[u32; 2], &'static str> {
-    if size.width == 0 || size.height == 0 || max_size.contains(&0) {
+    if size.width == 0 || size.height == 0 {
         return Err("invalid_capture_size");
     }
     // Free uses the project's window ratio when there is no visible pane.
@@ -222,6 +227,14 @@ fn capture_size(
         egui::vec2(size.width as f32, size.height as f32),
     );
     let output = aspect_rect(rect, 1.0, aspect.ratio(size)).size();
+    fit_capture_size(output, max_size)
+}
+
+#[cfg(any(unix, windows))]
+fn fit_capture_size(output: egui::Vec2, max_size: [u32; 2]) -> Result<[u32; 2], &'static str> {
+    if max_size.contains(&0) || output.x <= 0.0 || output.y <= 0.0 {
+        return Err("invalid_capture_size");
+    }
     let scale = (max_size[0] as f32 / output.x)
         .min(max_size[1] as f32 / output.y)
         .min(1.0);
@@ -286,6 +299,9 @@ impl ComponentWorkspace {
         &mut self,
         max_size: [u32; 2],
     ) -> Result<[u32; 2], &'static str> {
+        if let Some([width, height]) = self.capture.visible_canvas_size() {
+            return fit_capture_size(egui::vec2(width as f32, height as f32), max_size);
+        }
         capture_size(
             self.game_project_size(),
             self.workspace.prefs.game_aspect,
@@ -316,7 +332,8 @@ impl ComponentWorkspace {
         );
         let (draw, source) = game_draw_frame(frame, timeline, self.game_view.preview.as_ref())
             .ok_or("game_frame_unavailable")?;
-        if !draw.has_screen_camera_outputs() && !has_game_camera(draw) {
+        let draws_world = draw.has_screen_camera_outputs() || has_game_camera(draw);
+        if !draws_world && draw.ui().is_none() {
             return Err("game_camera_unavailable");
         }
         let runtime = frame.filter(|_| source == GameFrameSource::Runtime);
@@ -338,7 +355,11 @@ impl ComponentWorkspace {
                 .and_then(|preview| preview.static_hud())
                 .map(|(hud, rows)| (hud.clone(), rows.clone()))
         };
-        let camera = game_camera(draw, ctx);
+        let camera = if draws_world {
+            game_camera(draw, ctx)
+        } else {
+            None
+        };
         let draw = draw.clone();
         let fonts = draw.ui().map(|_| self.game_project_fonts().fonts.clone());
         Ok(GameCaptureFrame {
@@ -346,6 +367,7 @@ impl ComponentWorkspace {
             hud,
             fonts,
             camera,
+            draws_world,
             size,
             timeline_preview: source == GameFrameSource::Timeline,
             runtime_frame,
@@ -358,6 +380,10 @@ impl ComponentWorkspace {
         ui: &mut egui::Ui,
         blocked: bool,
     ) -> Option<PaintedViewport> {
+        #[cfg(any(unix, windows))]
+        {
+            self.game_view.canvas_capture_size = None;
+        }
         if self.prefab_stage.is_some() {
             self.game_view.canvas_design.exit();
             ui.weak(Text::PrefabGameUnavailable.plain());
@@ -415,12 +441,16 @@ impl ComponentWorkspace {
         let draw = drawn.as_deref();
         let camera = draw.and_then(|draw| game_camera(draw, &ctx));
         let split = draw.is_some_and(SceneDrawFrame::has_screen_camera_outputs);
-        let valid =
-            draw.is_some_and(|frame| split || has_game_camera(frame)) && output.is_positive();
+        let draws_world = draw.is_some_and(|frame| split || has_game_camera(frame));
+        let valid = draws_world && output.is_positive();
         if (!valid || split) && self.game_view.navigation.frame_debugger.is_some() {
             self.frame_debugger.unavailable();
         }
         let canvas = draw.and_then(SceneDrawFrame::ui).cloned();
+        #[cfg(any(unix, windows))]
+        if !draws_world && canvas.is_some() && ui.clip_rect().intersect(output).is_positive() {
+            self.game_view.canvas_capture_size = rot_render::game_screen_pixels(output, dpi);
+        }
         let buttons = canvas
             .as_ref()
             .is_some_and(rot_scene::game_ui::UiFrame::has_buttons);
@@ -887,6 +917,23 @@ mod tests {
             capture_size(DEFAULT_WINDOW_SIZE, GameAspect::Free, [0, 480]),
             Err("invalid_capture_size"),
         );
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn a_camera_free_scene_without_canvas_cannot_be_captured() {
+        use rot_scene::{component_scene::ComponentScene, Session};
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("empty.scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::authored_empty("empty")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let session = ComponentSession::open(&path).unwrap();
+        let mut editor = ComponentWorkspace::new(path, session);
+        let frame = editor.game_capture_frame(&egui::Context::default(), [512, 512]);
+        assert!(matches!(frame, Err("game_camera_unavailable")));
     }
 
     #[test]
