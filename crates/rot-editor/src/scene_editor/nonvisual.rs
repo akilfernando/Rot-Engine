@@ -36,7 +36,7 @@ impl Host {
         #[cfg(target_os = "linux")]
         if let Some(component) = &mut self.editor.component {
             component.poll_script_review(ctx, self.editor.ai_status.paused);
-            component.poll_asset_handoff(ctx);
+            component.poll_handoff(ctx);
         }
         #[cfg(target_os = "linux")]
         if self.editor.component_recovery_close.is_some() || self.component_replacement_pending() {
@@ -232,14 +232,20 @@ impl Host {
                     component.dispatch_ai_scene_list(ctx, &token, &args, lease);
                     return;
                 }
-                if op == "asset_reveal_request" {
+                if matches!(op, "asset_reveal_request" | "scene_object_reveal_request") {
                     #[cfg(target_os = "linux")]
-                    component.dispatch_asset_handoff(ctx, &token, &args, lease);
+                    component.dispatch_handoff(ctx, &token, op, &args, lease);
                     #[cfg(not(target_os = "linux"))]
-                    lease.respond(json!({"ok":false,"error":{
-                        "code":"unsupported_platform",
-                        "message":"Asset reveal requests are available in the Linux editor. Select the asset in Assets here."
-                    }}));
+                    {
+                        let message = if op == "scene_object_reveal_request" {
+                            "Object reveal requests are available in the Linux editor. Select the object in Hierarchy here."
+                        } else {
+                            "Asset reveal requests are available in the Linux editor. Select the asset in Assets here."
+                        };
+                        lease.respond(json!({"ok":false,"error":{
+                            "code":"unsupported_platform", "message":message
+                        }}));
+                    }
                     return;
                 }
                 if op == "project_scene_create_request" {

@@ -536,8 +536,8 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if name == project_start::NAME {
         return project_start::valid(arguments);
     }
-    if name == asset_reveal_tools::REQUEST {
-        return asset_reveal_tools::valid(arguments);
+    if asset_reveal_tools::supported(name) {
+        return asset_reveal_tools::valid(name, arguments);
     }
     if let Some(binding) = arguments.get("connection") {
         if !binding
@@ -1629,6 +1629,7 @@ fn tools() -> Value {
     }
     tools.extend(component_tools::list());
     tools.extend(hierarchy_tools::list());
+    tools.push(asset_reveal_tools::object_definition());
     tools.extend(material_tools::list());
     tools.extend(lighting_tools::list());
     tools.extend(view_tools::list());
@@ -3501,6 +3502,7 @@ mod tests {
                 "scene_place_on_ground",
                 "scene_group_create",
                 "scene_reparent",
+                "scene_object_reveal_request",
                 "material_inspect",
                 "scene_material_set",
                 "scene_material_assign",

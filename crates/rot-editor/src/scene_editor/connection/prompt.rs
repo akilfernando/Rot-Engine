@@ -260,7 +260,7 @@ impl Host {
             component.clear_script_review_from_app(name);
             component.clear_build_request(Some(name));
             component.clear_scene_requests(Some(name));
-            component.clear_asset_handoff(Some(name));
+            component.clear_handoff(Some(name));
         }
         let store = &self.editor.ai_trust.store;
         let removed = self.bridge.as_ref().map_or_else(

@@ -14,7 +14,7 @@ impl Host {
         }
         if let Some((finished, completed)) = component.agent_panel.poll() {
             if !completed {
-                component.clear_asset_handoff(Some(&finished));
+                component.clear_handoff(Some(&finished));
             }
             self.editor.agent_panel_document = None;
             if let Some(bridge) = &self.bridge {
@@ -153,7 +153,7 @@ impl Host {
             component.clear_script_review_from_app(&app);
             component.clear_build_request(Some(&app));
             component.clear_scene_requests(Some(&app));
-            component.clear_asset_handoff(Some(&app));
+            component.clear_handoff(Some(&app));
             if let Some(bridge) = &self.bridge {
                 bridge.end_panel_turn(&app);
             }
