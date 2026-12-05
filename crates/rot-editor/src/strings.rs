@@ -3357,6 +3357,12 @@ editor_text! {
     ImportScaleUnchecked => "Import Scale not changed: {reason}.",
     ImportScaleChecking => "Checking saved scenes and prefabs for this model…",
     ImportScalePlaced => "Remove this model from the open scene before changing its Import Scale.",
+    // Visual Scripts: button events, loops and calculations (P5B-144)
+    VisualScriptChooseInputAction => "Choose Input Action",
+    VisualScriptNoInputActions => "No matching Input actions in this scene",
+    VisualScriptIndex => "Index",
+    VisualScriptCalculate => "Calculate",
+    VisualScriptOperation => "Operation",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

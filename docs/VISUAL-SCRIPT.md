@@ -17,7 +17,7 @@ Unknown keys are refused with the path to the key, and the asset is Invalid unti
 
 ## Values and conditions
 
-A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); `{ "var": name }`; or `{ "get": "dt" | "time" | "axis" | "button", "name" }` (`axis` and `button` need an Input action `name`; `button` is true while held). A condition is `{ "left", "op": "==" | "!=" | "<" | "<=" | ">" | ">=", "right" }` or a Boolean value.
+A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); `{ "var": name }`; or `{ "get": "dt" | "time" | "axis" | "button", "name" }` (`axis` and `button` need an Input action `name`; `button` is true while held), or `{ "get": "index" }` inside a `repeat`: the innermost Repeat's run, counting from 1. A condition is `{ "left", "op": "==" | "!=" | "<" | "<=" | ">" | ">=", "right" }` or a Boolean value.
 
 ## Events
 
@@ -36,6 +36,37 @@ Each event is `{ "on", "actions": [...] }`. An event with a `wait` runs its acti
 | `on: value_changed` | When a player changes this Canvas Slider or Input Field. | `actions`: List of actions to run in order. | `{ "on": "value_changed", "actions": [{ "do": "log", "message": "Changed" }] }` |
 | `on: animation_event` | When Animator or Timeline playback on this object crosses the named event. | `name`: Event marker name.<br>`actions`: List of actions to run in order. | `{ "on": "animation_event", "name": "step", "actions": [{ "do": "play_sound", "sound": "hit" }] }` |
 | `on: event` | When any script emits the named event (`emit`, or `host.emit` in Lua). | `name`: Event name.<br>`actions`: List of actions to run in order. | `{ "on": "event", "name": "open", "actions": [{ "do": "set_enabled", "value": false }] }` |
+| `on: button_pressed` | Once, on the tick an Input action's button goes down. Keyboard, mouse and gamepad alike. | `action`: Name of a button Input action, as in Project Settings › Input Actions.<br>`actions`: List of actions to run in order. | `{ "on": "button_pressed", "action": "jump", "actions": [{ "do": "add", "var": "count", "value": 1 }] }` |
+| `on: button_released` | Once, on the tick an Input action's button goes up. | `action`: Name of a button Input action, as in Project Settings › Input Actions.<br>`actions`: List of actions to run in order. | `{ "on": "button_released", "action": "jump", "actions": [{ "do": "log", "message": "Up" }] }` |
+
+`button_pressed` and `button_released` read the same recorded input as Lua's `host.button(action).pressed` and `.released`, so a replay or Play Check runs them the same way. A button in a control set that is off does not fire. `action` must name a button Input action; an unknown name stops the script with an error naming it.
+
+## Calculations
+
+A value can be `{ "calc": operation, "args": [ ... ] }`: an operation on number or vector values, which can be calculations too, at most 8 inside one another. Each operand must be the type the operation takes there; a mismatch is refused with the path to the operand, such as `events[0].actions[0].value.args[1]: Scale takes a number here, found an [x, y, z] vector`. The editor reads a calculation out, such as `speed × 2 + 1`.
+
+When a result is not a finite number (division or remainder by zero, an overflow, normalizing a zero vector) it is 0, or `[0, 0, 0]` for a vector, and the Console shows one warning for that place, such as `On Update › Set Variable (events[0].actions[0].value): division by zero; using 0`. `random` uses the game's seeded random numbers, so a replay gives the same values.
+
+| Operation | Takes | Gives | Result | Example |
+| --- | --- | --- | --- | --- |
+| `add` | number, number (or vector, vector, giving a vector) | number | Two numbers or two vectors added. | `{ "calc": "add", "args": [{ "var": "speed" }, 2] }` |
+| `subtract` | number, number (or vector, vector, giving a vector) | number | The second number or vector taken from the first. | `{ "calc": "subtract", "args": [{ "var": "speed" }, 2] }` |
+| `multiply` | number, number | number | Two numbers multiplied. | `{ "calc": "multiply", "args": [{ "var": "speed" }, 2] }` |
+| `divide` | number, number | number | The first number divided by the second. By zero: 0 and a warning. | `{ "calc": "divide", "args": [{ "var": "speed" }, 2] }` |
+| `remainder` | number, number | number | What is left after dividing; it has the sign of the second number. By zero: 0. | `{ "calc": "remainder", "args": [{ "var": "speed" }, 2] }` |
+| `min` | number, number | number | The smaller of two numbers. | `{ "calc": "min", "args": [{ "var": "speed" }, 2] }` |
+| `max` | number, number | number | The larger of two numbers. | `{ "calc": "max", "args": [{ "var": "speed" }, 2] }` |
+| `abs` | number | number | The number without its sign. | `{ "calc": "abs", "args": [{ "var": "speed" }] }` |
+| `round` | number | number | The nearest whole number; halves round away from zero. | `{ "calc": "round", "args": [{ "var": "speed" }] }` |
+| `floor` | number | number | The whole number at or below. | `{ "calc": "floor", "args": [{ "var": "speed" }] }` |
+| `ceil` | number | number | The whole number at or above. | `{ "calc": "ceil", "args": [{ "var": "speed" }] }` |
+| `clamp` | number, number, number | number | The number kept between a minimum and a maximum. | `{ "calc": "clamp", "args": [{ "var": "speed" }, 2, 3] }` |
+| `random` | number, number | number | A number from the first up to the second, from the game's seeded random. | `{ "calc": "random", "args": [{ "var": "speed" }, 2] }` |
+| `scale` | vector, number | vector | A vector multiplied by a number. | `{ "calc": "scale", "args": [{ "var": "aim" }, 2] }` |
+| `length` | vector | number | A vector's length. | `{ "calc": "length", "args": [{ "var": "aim" }] }` |
+| `distance` | vector, vector | number | The distance between two points. | `{ "calc": "distance", "args": [{ "var": "aim" }, [0, 1, 0]] }` |
+| `normalize` | vector | vector | A vector in the same direction with length 1. A zero vector gives zero. | `{ "calc": "normalize", "args": [{ "var": "aim" }] }` |
+| `dot` | vector, vector | number | The dot product of two vectors. | `{ "calc": "dot", "args": [{ "var": "aim" }, [0, 1, 0]] }` |
 
 ## Actions
 
@@ -59,7 +90,11 @@ Each action is `{ "do", ... }`.
 | `do: emit` | Sends a named event to every script listening for it. | `event`: Event name.<br>`payload` (optional): Any value. | `{ "do": "emit", "event": "open", "payload": 1 }` |
 | `do: if` | Runs `then` when the condition holds, otherwise `else`. | `condition`: A condition.<br>`then`: Actions.<br>`else` (optional): Actions. | `{ "do": "if", "condition": { "left": { "var": "count" }, "op": ">=", "right": 3 }, "then": [{ "do": "log", "message": "Three" }], "else": [] }` |
 | `do: for_each_tagged` | Runs the actions once for each object with the tag, in scene order. | `tag`: Text value matched exactly.<br>`actions`: Actions for each match. | `{ "do": "for_each_tagged", "tag": "gate", "actions": [{ "do": "move", "target": "$current", "by": [0, 2, 0], "per_second": false }] }` |
+| `do: repeat` | Runs the actions a number of times. Index counts from 1. | `times`: Number of times. A fraction is rounded down; 0 or less runs nothing.<br>`actions`: Actions to repeat. | `{ "do": "repeat", "times": 3, "actions": [{ "do": "log", "message": { "get": "index" } }] }` |
+| `do: while` | Runs the actions again and again while the condition holds. | `condition`: Checked before each run.<br>`actions`: Actions to repeat. | `{ "do": "while", "condition": { "left": { "var": "count" }, "op": "<", "right": 3 }, "actions": [{ "do": "add", "var": "count", "value": 1 }] }` |
 
 `for_each_tagged` takes one snapshot of matching objects when the loop begins. Its body runs in scene order and skips an empty result. Use `"$current"` as a `target` within that body. A nested loop uses its own Current Object until it ends. Waits pause the event's sequence and keep the original membership. Actions targeting a removed Current Object are skipped.
+
+`repeat` and `while` share one limit: their actions run at most 10000 times in all each time an event runs, in one tick. At the limit the loop stops, the event goes on after it, and the Console shows one warning for that loop, such as `On Update › While (events[0].actions[1]): stopped after 10000 loop steps in one tick`. A `wait` inside starts the count again. Loops can be inside one another at most 8 deep; a file with more is refused with the path to the ninth.
 
 The generated Lua starts with a `-- Generated from` comment and marks each action with `-- events[E].actions[N]`, so a Console error line can be traced back to the file.

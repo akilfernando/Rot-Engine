@@ -490,3 +490,269 @@ fn project_visual_script_is_a_script_whose_text_is_the_compiled_lua() {
     assert_eq!(info.status, AssetStatus::Invalid);
     assert!(store.ready_script(&info.id).is_none());
 }
+
+/// FNV-1a, to pin the bytes the samples compiled to before P5B-144.
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+#[test]
+fn existing_files_save_and_compile_byte_for_byte() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/content");
+    // The Lua each compiled to, and the text the editor saved for each,
+    // before button events, loops, calculations and Game Variables. The
+    // files are written by hand, so the editor's saved text is its own
+    // layout of the same script; that saved text reloads to itself.
+    for (file, lua_pin, saved_pin) in [
+        (
+            "visual-script/Assets/Gate.vscript",
+            (2606, 0xd3ec_4b3c_7bcb_e386),
+            (666, 0x6ec3_4e73_0d40_c088),
+        ),
+        (
+            "visual-script/Assets/Spinner.vscript",
+            (1906, 0xbfe4_be19_dd6c_c389),
+            (203, 0x1fc6_d412_9eed_44e7),
+        ),
+        (
+            "shutter-puzzle/Assets/Shutters.vscript",
+            (2443, 0xa741_81a7_74d3_8971),
+            (717, 0xc35b_d8e9_9f14_fb98),
+        ),
+    ] {
+        let json = std::fs::read_to_string(format!("{root}/{file}")).unwrap();
+        let lua = compile(&json).unwrap();
+        assert_eq!((lua.len(), fnv(lua.as_bytes())), lua_pin, "{file}");
+        let saved = VisualScript::parse(&json).unwrap().to_json();
+        assert_eq!((saved.len(), fnv(saved.as_bytes())), saved_pin, "{file}");
+        assert_eq!(VisualScript::parse(&saved).unwrap().to_json(), saved);
+        assert_eq!(compile(&saved).unwrap(), lua, "{file}");
+    }
+}
+
+#[test]
+fn button_events_run_in_on_update_from_the_ticks_input() {
+    let lua = compile(
+        r#"{ "events": [
+            { "on": "update", "actions": [{ "do": "log", "message": "tick" }] },
+            { "on": "button_pressed", "action": "jump", "actions": [{ "do": "log", "message": "down" }] },
+            { "on": "button_released", "action": "jump", "actions": [
+                { "do": "wait", "seconds": 1 }, { "do": "log", "message": "up" }] }
+        ] }"#,
+    )
+    .unwrap();
+    assert_eq!(lua.matches("on_update = function").count(), 1);
+    let pressed = lua
+        .find(
+            "        if host.button(\"jump\").pressed then\n            -- events[1].actions[0]\n",
+        )
+        .unwrap();
+    assert!(lua.find("host.log(text(\"tick\"))").unwrap() < pressed);
+    assert!(lua.contains(
+        "        if host.button(\"jump\").released then\n            host.start_coroutine(function()\n"
+    ));
+    for (json, expected) in [
+        (
+            r#"{ "events": [{ "on": "button_pressed", "action": "", "actions": [] }] }"#,
+            "events[0].action: names are 1 to 128 bytes",
+        ),
+        (
+            r#"{ "events": [{ "on": "button_released", "actions": [] }] }"#,
+            "events[0]: on \"button_released\" needs \"action\"",
+        ),
+        (
+            r#"{ "events": [{ "on": "button_pressed", "action": 3, "actions": [] }] }"#,
+            "events[0].action: expected a name in quotes",
+        ),
+    ] {
+        let message = failure(json);
+        assert!(message.starts_with(expected), "{json}\n{message}");
+    }
+}
+
+#[test]
+fn loops_count_index_share_a_step_limit_and_check_their_depth() {
+    let lua = compile(
+        r#"{ "events": [{ "on": "start", "actions": [
+            { "do": "repeat", "times": 3, "actions": [
+                { "do": "repeat", "times": 2, "actions": [{ "do": "log", "message": { "get": "index" } }] },
+                { "do": "log", "message": { "get": "index" } }
+            ] },
+            { "do": "while", "condition": false, "actions": [{ "do": "wait", "seconds": 1 }] }
+        ] }] }"#,
+    )
+    .unwrap();
+    for part in [
+        "local warned = {}\n",
+        "            local steps = 0\n",
+        "for index1 = 1, 3.0 do\n",
+        "for index2 = 1, 2.0 do\n",
+        "host.log(text(index2))\n",
+        "host.log(text(index1))\n",
+        "while false do\n",
+        "if steps >= 10000 then\n",
+        "warn_once(host, \"events[0].actions[1]\", \"On Start › While (events[0].actions[1]): stopped after 10000 loop steps in one tick\")\n",
+        "host.wait(1.0)\n                steps = 0\n",
+    ] {
+        assert!(lua.contains(part), "{part}\n{lua}");
+    }
+    let refused = |json: &str| compile(json).unwrap_err().to_string();
+    assert_eq!(
+        refused(
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "log", "message": { "get": "index" } }] }] }"#
+        ),
+        "events[0].actions[0].message: Index exists only inside Repeat actions"
+    );
+    assert_eq!(
+        refused(
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "while", "condition": true, "actions": [{ "do": "log", "message": { "get": "index" } }] }] }] }"#
+        ),
+        "events[0].actions[0].actions[0].message: Index exists only inside Repeat actions"
+    );
+    assert!(refused(r#"{ "events": [{ "on": "start", "actions": [{ "do": "repeat", "times": true, "actions": [] }] }] }"#)
+        .starts_with("events[0].actions[0].times: expected a number"));
+    // Eight loops inside one another compile; a ninth is refused by its path.
+    let nested = |depth: usize| {
+        let mut action = r#"{ "do": "log", "message": "deep" }"#.to_owned();
+        for _ in 0..depth {
+            action = format!(r#"{{ "do": "repeat", "times": 1, "actions": [{action}] }}"#);
+        }
+        format!(r#"{{ "events": [{{ "on": "start", "actions": [{action}] }}] }}"#)
+    };
+    assert!(compile(&nested(8)).is_ok());
+    assert_eq!(
+        refused(&nested(9)),
+        format!(
+            "events[0].actions[0]{}: loops are inside one another more than 8 deep",
+            ".actions[0]".repeat(8)
+        )
+    );
+    // A file without loops has no step counting.
+    let plain = compile(
+        r#"{ "events": [{ "on": "start", "actions": [{ "do": "wait", "seconds": 1 }] }] }"#,
+    )
+    .unwrap();
+    assert!(
+        !plain.contains("steps") && !plain.contains("warn_once"),
+        "{plain}"
+    );
+}
+
+fn with_calc(value: &str) -> String {
+    format!(
+        r#"{{ "variables": [{{ "name": "speed", "value": 2 }}, {{ "name": "aim", "value": [1, 0, 0] }},
+            {{ "name": "label", "value": "x" }}],
+            "events": [{{ "on": "start", "actions": [{{ "do": "log", "message": {value} }}] }}] }}"#
+    )
+}
+
+#[test]
+fn calculations_save_read_out_and_compile_for_every_operation() {
+    for op in CalcOp::ALL {
+        let example = calc_example(op);
+        let json = with_calc(&example);
+        let script = VisualScript::parse(&json).unwrap();
+        assert!(script.to_json().contains(&example), "{example}");
+        let lua = script
+            .compile()
+            .unwrap_or_else(|failure| panic!("{example}: {failure}"));
+        assert!(
+            lua.contains("local function finite(host, n, at)"),
+            "{example}"
+        );
+    }
+    let value = |json: &str| {
+        let script = VisualScript::parse(&with_calc(json)).unwrap();
+        let Some(Arg::Actions(actions)) = script.events[0].arg("actions") else {
+            panic!("actions");
+        };
+        let Some(Arg::Value(expr)) = actions[0].arg("message") else {
+            panic!("message");
+        };
+        expr.clone()
+    };
+    for (json, words) in [
+        (
+            r#"{ "calc": "add", "args": [{ "calc": "multiply", "args": [{ "var": "speed" }, 2] }, 1] }"#,
+            "speed × 2 + 1",
+        ),
+        (
+            r#"{ "calc": "multiply", "args": [{ "calc": "add", "args": [{ "var": "speed" }, 1] }, 2] }"#,
+            "(speed + 1) × 2",
+        ),
+        (
+            r#"{ "calc": "subtract", "args": [10, { "calc": "subtract", "args": [{ "var": "speed" }, 1] }] }"#,
+            "10 − (speed − 1)",
+        ),
+        (
+            r#"{ "calc": "clamp", "args": [{ "var": "speed" }, 0, 10] }"#,
+            "clamp(speed, 0, 10)",
+        ),
+        (
+            r#"{ "calc": "scale", "args": [{ "var": "aim" }, 0.5] }"#,
+            "aim × 0.5",
+        ),
+    ] {
+        assert_eq!(sentence(&value(json)), words);
+    }
+}
+
+#[test]
+fn calculations_check_types_arity_and_depth_by_path() {
+    for (json, expected) in [
+        (
+            r#"{ "calc": "add", "args": [1, { "var": "aim" }] }"#,
+            "events[0].actions[0].message.args[1]: Add takes a number here, found an [x, y, z] vector",
+        ),
+        (
+            r#"{ "calc": "scale", "args": [{ "var": "aim" }, { "var": "aim" }] }"#,
+            "events[0].actions[0].message.args[1]: Scale takes a number here, found an [x, y, z] vector",
+        ),
+        (
+            r#"{ "calc": "length", "args": [3] }"#,
+            "events[0].actions[0].message.args[0]: Length takes an [x, y, z] vector here, found a number",
+        ),
+        (
+            r#"{ "calc": "abs", "args": [{ "var": "label" }] }"#,
+            "events[0].actions[0].message.args[0]: expected a number or an [x, y, z] vector, found text",
+        ),
+        (
+            r#"{ "calc": "divide", "args": [1] }"#,
+            "events[0].actions[0].message.args: \"divide\" takes 2 values",
+        ),
+        (
+            r#"{ "calc": "power", "args": [1, 2] }"#,
+            "events[0].actions[0].message.calc: expected one of add, subtract,",
+        ),
+        (
+            r#"{ "calc": "add", "args": [1, 2], "by": 3 }"#,
+            "events[0].actions[0].message.by: unknown key",
+        ),
+    ] {
+        let message = failure(&with_calc(json));
+        assert!(message.starts_with(expected), "{json}\n{message}");
+    }
+    // A number field refuses a vector result, by the action's key.
+    assert!(failure(
+        r#"{ "variables": [{ "name": "aim", "value": [1, 0, 0] }], "events": [{ "on": "start", "actions": [
+            { "do": "wait", "seconds": { "calc": "normalize", "args": [{ "var": "aim" }] } }] }] }"#
+    )
+    .starts_with("events[0].actions[0].seconds: expected a number, found an [x, y, z] vector"));
+    let nested = |depth: usize| {
+        let mut value = "1".to_owned();
+        for _ in 0..depth {
+            value = format!(r#"{{ "calc": "abs", "args": [{value}] }}"#);
+        }
+        with_calc(&value)
+    };
+    assert!(compile(&nested(8)).is_ok());
+    assert_eq!(
+        failure(&nested(9)),
+        format!(
+            "events[0].actions[0].message{}: calculations are inside one another more than 8 deep",
+            ".args[0]".repeat(8)
+        )
+    );
+}
