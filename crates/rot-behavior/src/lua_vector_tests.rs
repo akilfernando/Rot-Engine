@@ -247,6 +247,43 @@ fn a_creators_own_global_of_the_same_name_wins_in_their_script() {
     assert_number(&lua, &env, "vec3.length({0, 3, 4})", 5.0);
 }
 
+/// The platformer's follow camera now places itself with
+/// `vec3.add(origin, vec3.scale(pullback, fraction))`. It gives the same
+/// bits as the arithmetic it replaced, so its replays cannot change.
+#[test]
+fn the_follow_camera_rewrite_gives_the_same_bits_as_before() {
+    let (lua, env) = sandbox();
+    let checked: i64 = eval(
+        &lua,
+        &env,
+        r#"
+        local checked = 0
+        local values = {0, -0.0, 1e-300, 0.1, -2.5, 3.75, 6.2, 13, 1e9, -7.123456789}
+        for _, a in ipairs(values) do for _, b in ipairs(values) do
+            for _, f in ipairs({0, 0.07, 0.5, 1, 0.999999, 1.25}) do
+                local origin = {a, b + 1.12, -a}
+                local horizontal, height = b * math.cos(a), b * math.sin(a)
+                local pullback = {horizontal * math.sin(b), height, horizontal * math.cos(b)}
+                local before = {
+                    origin[1] + pullback[1] * f,
+                    origin[2] + height * f,
+                    origin[3] + pullback[3] * f,
+                }
+                local after = vec3.add(origin, vec3.scale(pullback, f))
+                for axis = 1, 3 do
+                    local x, y = string.format("%a", before[axis]), string.format("%a", after[axis])
+                    if x ~= y then error(axis .. ": " .. x .. " ~= " .. y) end
+                end
+                checked = checked + 1
+            end
+        end end
+        return checked
+        "#,
+    )
+    .unwrap();
+    assert_eq!(checked, 600);
+}
+
 /// Rotations covering each axis, both signs, and the gimbal-lock cases
 /// where the Y angle is a quarter turn.
 fn rotation_grid() -> Vec<[f64; 3]> {

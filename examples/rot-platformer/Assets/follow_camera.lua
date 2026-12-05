@@ -29,11 +29,7 @@ return {
         -- Push in immediately at obstacles. Ease out when the view clears.
         current_distance = math.min(available, current_distance + 7 * dt)
         local fraction = current_distance / distance
-        transform.translation = {
-            origin[1] + pullback[1] * fraction,
-            origin[2] + height * fraction,
-            origin[3] + pullback[3] * fraction,
-        }
+        transform.translation = vec3.add(origin, vec3.scale(pullback, fraction))
         -- Obstacles shorten the camera arm without steering the view.
         transform.rotation[1] = -math.atan(0.20 + height, 1.05 + horizontal)
         transform.rotation[2] = yaw
