@@ -1,4 +1,4 @@
-use super::gain::{Curve, GainSound, LevelControl};
+use super::gain::{BusGainBuilder, Curve, GainSound, LevelControl};
 use super::{OutputStatus, PlaybackGuard, MAX_ACTIVE_VOICES};
 use crate::audio::device::OutputStream;
 use glam::{Mat3, Quat, Vec3};
@@ -22,7 +22,7 @@ use kira::{
 use rot_assets::{AssetError, ResolvedSound, SoundDecoder, SoundStream};
 use rot_scene::audio_mixer::LOW_PASS_RANGE;
 use rot_scene::{
-    audio_mixer::{AudioMixerState, MASTER_BUS, UI_BUS},
+    audio_mixer::{AudioMixerState, BusFade, MASTER_BUS, UI_BUS},
     component_audio::{AudioFrame, AudioPose, AudioSource, Variation},
 };
 use std::{
@@ -347,9 +347,54 @@ struct BusTrack {
     track: TrackHandle,
     handles: BusHandles,
     spatial_pages: Vec<TrackHandle>,
-    volume: f32,
+    volume: BusVolume,
     effects: BusEffects,
     paused: bool,
+}
+
+/// How long a bus takes to reach a plain new volume, so it does not click.
+const BUS_VOLUME_SECONDS: f32 = 0.05;
+
+/// A bus's volume and fades, set through its `BusGain` effect, with the
+/// volume and fade last sent.
+struct BusVolume {
+    gain: Arc<LevelControl>,
+    volume: f32,
+    serial: u64,
+}
+
+impl BusVolume {
+    /// A bus heard at `level` now, on its way to `volume` if it is fading.
+    fn new(level: f32, volume: f32, fade: Option<&BusFade>) -> Self {
+        let mut bus = Self {
+            gain: LevelControl::new(level),
+            volume: level,
+            serial: 0,
+        };
+        bus.set(volume, fade, None);
+        bus
+    }
+
+    /// Ramp to `volume`: over what is left of a new fade, or the short ramp
+    /// for a plain change. `start` jumps first, for a mixer that has not
+    /// heard the earlier changes.
+    fn set(&mut self, volume: f32, fade: Option<&BusFade>, start: Option<f32>) {
+        let seconds = match fade {
+            Some(fade) if fade.serial != self.serial => {
+                self.serial = fade.serial;
+                Some((fade.seconds - fade.elapsed).max(0.0))
+            }
+            Some(_) => None,
+            None => (self.volume != volume || start.is_some()).then_some(BUS_VOLUME_SECONDS),
+        };
+        if let Some(seconds) = seconds {
+            match start {
+                Some(start) => self.gain.ramp_from(start, volume, seconds, Curve::Linear),
+                None => self.gain.ramp(volume, seconds, Curve::Linear),
+            }
+        }
+        self.volume = volume;
+    }
 }
 
 /// The effect settings of one bus.
@@ -369,11 +414,10 @@ const ECHO_FEEDBACK_DB: f32 = -7.0;
 
 /// A bus track with its filters, its echo and its reverb, each unheard
 /// until the bus asks for it.
-fn bus_track_builder(volume: f32, effects: BusEffects) -> (TrackBuilder, BusHandles) {
+fn bus_track_builder(gain: &Arc<LevelControl>, effects: BusEffects) -> (TrackBuilder, BusHandles) {
     let low_pass = effects.low_pass;
     let high_pass = effects.high_pass;
     let mut builder = TrackBuilder::new()
-        .volume(db(volume))
         .sound_capacity(MAX_ACTIVE_VOICES * 2)
         .sub_track_capacity(MAX_ACTIVE_VOICES / 4);
     let high_filter = builder.add_effect(
@@ -402,6 +446,8 @@ fn bus_track_builder(volume: f32, effects: BusEffects) -> (TrackBuilder, BusHand
             .mix(Mix(effects.echo)),
     );
     let reverb = builder.add_effect(ReverbBuilder::new().mix(Mix(effects.reverb)));
+    // Last, so the bus volume and its fades scale what the effects give.
+    builder.add_effect(BusGainBuilder(Arc::clone(gain)));
     (
         builder,
         BusHandles {
@@ -417,7 +463,7 @@ impl BusTrack {
     fn new(
         track: TrackHandle,
         handles: BusHandles,
-        volume: f32,
+        volume: BusVolume,
         effects: BusEffects,
         paused: bool,
     ) -> Self {
@@ -429,11 +475,11 @@ impl BusTrack {
             effects,
             paused: false,
         };
-        bus.configure(volume, effects, paused);
+        bus.configure(effects, paused);
         bus
     }
 
-    fn configure(&mut self, volume: f32, effects: BusEffects, paused: bool) {
+    fn configure(&mut self, effects: BusEffects, paused: bool) {
         let low_pass = effects.low_pass;
         if self.effects.reverb != effects.reverb {
             self.handles
@@ -444,10 +490,6 @@ impl BusTrack {
         if self.effects.echo != effects.echo {
             self.handles.echo.set_mix(Mix(effects.echo), VOLUME_TWEEN);
             self.effects.echo = effects.echo;
-        }
-        if self.volume != volume {
-            self.volume = volume;
-            self.track.set_volume(db(volume), VOLUME_TWEEN);
         }
         if self.effects.low_pass != low_pass {
             // Fade the filter in and out so a change does not click; a new
@@ -559,6 +601,20 @@ fn bus_volume(mixer: &AudioMixerState, id: &str) -> f32 {
         .map_or(1.0, |bus| bus.volume)
 }
 
+/// The volume a bus track applies, with its fade. Master's is on the main
+/// track, so a source routed to Master has a track at 1.
+fn bus_target(mixer: &AudioMixerState, id: &str) -> (f32, f32, Option<BusFade>) {
+    if id == MASTER_BUS {
+        (1.0, 1.0, None)
+    } else {
+        (
+            mixer.level(id),
+            bus_volume(mixer, id),
+            mixer.fades.get(id).copied(),
+        )
+    }
+}
+
 fn bus_paused(hard_paused: bool, game_paused: bool, bus: &str) -> bool {
     hard_paused || (game_paused && bus != UI_BUS)
 }
@@ -571,6 +627,10 @@ pub(super) struct Device<B: Backend = OutputStream> {
     clips: BTreeMap<String, Arc<StaticSoundData>>,
     voices: Vec<Voice>,
     buses: BTreeMap<String, BusTrack>,
+    /// Master's volume and fades, on the main track.
+    master: BusVolume,
+    /// Whether Master has heard the mixer yet.
+    master_heard: bool,
     mixer: Arc<AudioMixerState>,
     hard_paused: bool,
     game_paused: bool,
@@ -594,9 +654,12 @@ impl<B: Backend> Device<B> {
     {
         // Kira recycles resources on its audio callback. Spare backend slots
         // let a new voice start even when a stopped voice is still retiring.
+        let master = BusVolume::new(1.0, 1.0, None);
+        let mut main_track_builder = MainTrackBuilder::new().sound_capacity(0);
+        main_track_builder.add_effect(BusGainBuilder(Arc::clone(&master.gain)));
         let mut settings = AudioManagerSettings {
             backend_settings: settings,
-            main_track_builder: MainTrackBuilder::new().sound_capacity(0),
+            main_track_builder,
             ..AudioManagerSettings::default()
         };
         settings.capacities.sub_track_capacity = MAX_ACTIVE_VOICES * 4;
@@ -612,6 +675,8 @@ impl<B: Backend> Device<B> {
             clips: BTreeMap::new(),
             voices: Vec::with_capacity(MAX_ACTIVE_VOICES),
             buses: BTreeMap::new(),
+            master,
+            master_heard: false,
             mixer: Arc::default(),
             hard_paused: false,
             game_paused: false,
@@ -643,27 +708,24 @@ impl<B: Backend> Device<B> {
             return;
         }
         if changed {
-            let gain = bus_volume(mixer, MASTER_BUS);
-            if gain != bus_volume(&self.mixer, MASTER_BUS) {
-                let tween = if self.buses.is_empty() {
-                    IMMEDIATE
-                } else {
-                    VOLUME_TWEEN
-                };
-                self.manager.main_track().set_volume(db(gain), tween);
-            }
+            // A mixer that has heard nothing yet starts at the level reached.
+            let start = (!self.master_heard).then(|| mixer.level(MASTER_BUS));
+            self.master_heard = true;
+            self.master.set(
+                bus_volume(mixer, MASTER_BUS),
+                mixer.fades.get(MASTER_BUS),
+                start,
+            );
             self.mixer = Arc::clone(mixer);
         }
+        // Master's fade waits while the host holds every bus.
+        self.master.gain.hold(hard_paused);
         self.hard_paused = hard_paused;
         self.game_paused = game_paused;
         for (id, bus) in &mut self.buses {
-            let volume = if id == MASTER_BUS {
-                1.0
-            } else {
-                bus_volume(mixer, id)
-            };
+            let (_, volume, fade) = bus_target(mixer, id);
+            bus.volume.set(volume, fade.as_ref(), None);
             bus.configure(
-                volume,
                 bus_effects(mixer, id),
                 bus_paused(hard_paused, game_paused, id),
             );
@@ -674,13 +736,10 @@ impl<B: Backend> Device<B> {
         if self.buses.contains_key(id) {
             return true;
         }
-        let volume = if id == MASTER_BUS {
-            1.0
-        } else {
-            bus_volume(&self.mixer, id)
-        };
+        let (level, volume, fade) = bus_target(&self.mixer, id);
+        let volume = BusVolume::new(level, volume, fade.as_ref());
         let effects = bus_effects(&self.mixer, id);
-        let (builder, handles) = bus_track_builder(volume, effects);
+        let (builder, handles) = bus_track_builder(&volume.gain, effects);
         let Ok(track) = self.manager.add_sub_track(builder) else {
             return false;
         };
@@ -1715,4 +1774,6 @@ mod tests {
     }
 
     mod fades;
+
+    mod bus_fades;
 }

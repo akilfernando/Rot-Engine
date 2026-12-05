@@ -6,7 +6,12 @@
 //! reached. The latest command wins. Nothing here allocates on the audio
 //! thread, and a ramp costs the same for every sample.
 use super::mixer::db;
-use kira::{info::Info, sound::Sound, Frame, Panning};
+use kira::{
+    effect::{Effect, EffectBuilder},
+    info::Info,
+    sound::Sound,
+    Frame, Panning,
+};
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     Arc,
@@ -29,8 +34,11 @@ pub(super) enum Curve {
 /// Commands for one level, shared by the main thread and the audio thread.
 #[derive(Debug)]
 pub(super) struct LevelControl {
-    /// Target bits (32), milliseconds (22), curve (1), sequence (9).
+    /// Target bits (32), milliseconds (22), curve (1), start (1),
+    /// sequence (8).
     command: AtomicU64,
+    /// Where a command with the start bit begins, as f32 bits.
+    start: AtomicU32,
     sequence: AtomicU32,
     /// While set the ramp waits where it is.
     hold: AtomicBool,
@@ -42,6 +50,7 @@ impl LevelControl {
     pub(super) fn new(level: f32) -> Arc<Self> {
         Arc::new(Self {
             command: AtomicU64::new(0),
+            start: AtomicU32::new(0),
             sequence: AtomicU32::new(0),
             hold: AtomicBool::new(false),
             reached: AtomicU32::new(level.to_bits()),
@@ -51,17 +60,31 @@ impl LevelControl {
     /// Move to `target` over `seconds` from wherever the level is when the
     /// audio thread reads this. 0 seconds uses the short de-click ramp.
     pub(super) fn ramp(&self, target: f32, seconds: f32, curve: Curve) {
+        self.send(None, target, seconds, curve);
+    }
+
+    /// The same from a given level, for a reader that has not heard this
+    /// level's earlier commands, such as a mixer opened in a fade.
+    pub(super) fn ramp_from(&self, start: f32, target: f32, seconds: f32, curve: Curve) {
+        self.send(Some(start), target, seconds, curve);
+    }
+
+    fn send(&self, start: Option<f32>, target: f32, seconds: f32, curve: Curve) {
+        if let Some(start) = start {
+            self.start.store(start.to_bits(), Ordering::Release);
+        }
         let seconds = if seconds > 0.0 {
             seconds
         } else {
             DECLICK_SECONDS
         };
         let millis = ((seconds * 1000.0).round() as u32).clamp(1, MAX_MILLIS);
-        // Sequence 1..=511, never 0, so no command packs to the initial 0.
-        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed) % 511 + 1;
+        // Sequence 1..=255, never 0, so no command packs to the initial 0.
+        let sequence = self.sequence.fetch_add(1, Ordering::Relaxed) % 255 + 1;
         let packed = u64::from(target.max(0.0).to_bits()) << 32
             | u64::from(millis) << 10
             | u64::from(curve == Curve::EqualPower) << 9
+            | u64::from(start.is_some()) << 8
             | u64::from(sequence);
         self.command.store(packed, Ordering::Release);
     }
@@ -100,11 +123,11 @@ impl Ramp {
         }
     }
 
-    /// Start from a level already reached and a command already applied.
-    fn resume(control: &LevelControl) -> Self {
-        let mut ramp = Self::new(control.reached());
-        ramp.seen = control.command.load(Ordering::Acquire);
-        ramp
+    /// A new reader starts at the level reached and takes the latest
+    /// command from there. A path that joins during a ramp therefore runs
+    /// that ramp's full length again from where the level is.
+    fn join(control: &LevelControl) -> Self {
+        Self::new(control.reached())
     }
 
     /// Take a new command, if there is one, at the start of a block.
@@ -115,6 +138,9 @@ impl Ramp {
         }
         self.seen = packed;
         let millis = (packed >> 10) as u32 & MAX_MILLIS;
+        if packed >> 8 & 1 == 1 {
+            self.level = f32::from_bits(control.start.load(Ordering::Acquire));
+        }
         self.from = self.level;
         self.to = f32::from_bits((packed >> 32) as u32);
         self.curve = if packed >> 9 & 1 == 1 {
@@ -179,8 +205,8 @@ impl GainSound {
         pan: Panning,
         publish: bool,
     ) -> Self {
-        let level = Ramp::resume(&level_control);
-        let factor = Ramp::resume(&factor_control);
+        let level = Ramp::join(&level_control);
+        let factor = Ramp::join(&factor_control);
         Self {
             inner,
             level_control,
@@ -239,6 +265,58 @@ impl Sound for GainSound {
 
     fn finished(&self) -> bool {
         self.inner.finished()
+    }
+}
+
+/// A bus's volume and fades, the last effect on its track. A plain change
+/// ramps over 50 ms; a fade over its seconds. It waits while its track is
+/// paused, and Master's waits while `hold` is set.
+pub(super) struct BusGain {
+    control: Arc<LevelControl>,
+    ramp: Ramp,
+    steady: (f32, f32),
+}
+
+pub(super) struct BusGainBuilder(pub(super) Arc<LevelControl>);
+
+impl EffectBuilder for BusGainBuilder {
+    type Handle = ();
+
+    fn build(self) -> (Box<dyn Effect>, Self::Handle) {
+        let ramp = Ramp::join(&self.0);
+        (
+            Box::new(BusGain {
+                control: self.0,
+                ramp,
+                steady: (f32::NAN, 1.0),
+            }),
+            (),
+        )
+    }
+}
+
+impl Effect for BusGain {
+    fn process(&mut self, input: &mut [Frame], dt: f64, _: &Info) {
+        self.ramp.poll(&self.control, dt);
+        let hold = self.control.hold.load(Ordering::Acquire);
+        if self.ramp.idle() || hold {
+            let level = self.ramp.level();
+            if self.steady.0 != level {
+                self.steady = (level, db(level).as_amplitude());
+            }
+            if self.steady.1 != 1.0 {
+                for frame in input.iter_mut() {
+                    *frame *= self.steady.1;
+                }
+            }
+        } else {
+            for frame in input.iter_mut() {
+                *frame *= self.ramp.next();
+            }
+        }
+        self.control
+            .reached
+            .store(self.ramp.level().to_bits(), Ordering::Release);
     }
 }
 

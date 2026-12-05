@@ -265,3 +265,73 @@ fn fade_arguments_are_checked_by_name() {
         assert!(runtime.audio_batch().is_none(), "{call}");
     }
 }
+
+#[test]
+fn a_bus_fade_reports_the_level_reached_and_saves_its_target() {
+    use crate::SceneSession;
+    use rot_support::save_data::SaveStore;
+
+    let temp = tempfile::tempdir().unwrap();
+    let store = SaveStore::for_game(&temp.path().canonicalize().unwrap(), "Fades").unwrap();
+    let scene = scene(
+        r#"
+        if f == 1 then h.audio.fade_bus("Music", 0.2, 1) end
+        if f == 31 then h.log(string.format("music %.4f", h.audio.bus_volume("Music"))) end
+        if f == 32 then h.audio.fade_bus("Music", 1, 0.5) end
+        if f == 33 then h.log(string.format("turned %.4f", h.audio.bus_volume("Music"))) end
+        if f == 40 then h.audio.set_paused(true) end
+        if f == 70 then h.log(string.format("paused %.4f", h.audio.bus_volume("Music"))) end
+        if f == 100 then h.audio.set_bus_volume("Music", 0.7) end
+        if f == 101 then h.log(string.format("set %.4f", h.audio.bus_volume("Music"))) end
+        "#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(
+            &scene,
+            0,
+            false,
+            SceneSession::new(Vec::new(), "fades".into()).with_save_store(store.clone()),
+        )
+        .unwrap();
+    let mut logs = Vec::new();
+    let mut saved_mid_fade = None;
+    for tick in 1..=110 {
+        engine.step(&mut runtime).unwrap();
+        logs.extend(runtime.script_logs().iter().map(|log| log.message.clone()));
+        if tick == 10 {
+            let mixer = runtime.audio_mixer();
+            assert_eq!(mixer.settings.buses[1].volume, 0.2);
+            assert!(mixer.fades.contains_key("music"));
+            runtime.flush_saves();
+            saved_mid_fade = Some(store.load("default").unwrap().data["rot.settings"].clone());
+        }
+    }
+    let value = |label: &str| -> f32 {
+        logs.iter()
+            .find_map(|line| line.strip_prefix(&format!("{label} ")))
+            .unwrap_or_else(|| panic!("{label} in {logs:?}"))
+            .parse()
+            .unwrap()
+    };
+    eprintln!(
+        "bus fade: {} half way, {} after turning, {} while paused",
+        value("music"),
+        value("turned"),
+        value("paused")
+    );
+    assert!((value("music") - 0.6).abs() < 0.02);
+    // The second fade starts from where the first got to.
+    assert!((value("turned") - value("music")).abs() < 0.05);
+    // Game audio pause holds the Music bus's fade short of its target.
+    let held = value("paused");
+    assert!(held < 1.0 && held > value("turned"), "{held}");
+    // A plain volume ends the fade.
+    assert_eq!(value("set"), 0.7);
+    assert!(runtime.audio_mixer().fades.is_empty());
+    // What was saved mid-fade is the target, not the level on the way.
+    let saved = saved_mid_fade.unwrap()["volumes"]["music"]
+        .as_f64()
+        .unwrap();
+    assert_eq!(saved as f32, 0.2);
+}

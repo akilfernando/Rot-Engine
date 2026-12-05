@@ -202,8 +202,16 @@ pub(super) fn crossfade(
     )
 }
 
-/// `host.audio.crossfade`, kept with the AudioSource calls it is made of.
+/// `host.audio.fade_bus` and `host.audio.crossfade`.
 pub(super) fn add_audio_fades(lua: &Lua, audio: &mlua::Table) -> mlua::Result<()> {
+    audio.raw_set(
+        "fade_bus",
+        lua.create_function(|lua, (name, volume, seconds): (LuaString, f64, f64)| {
+            current_callback(lua)?
+                .scene
+                .fade_bus(name.to_str()?.as_ref(), volume, seconds)
+        })?,
+    )?;
     audio.raw_set(
         "crossfade",
         lua.create_function(

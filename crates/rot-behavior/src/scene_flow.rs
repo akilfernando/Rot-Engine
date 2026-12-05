@@ -231,7 +231,7 @@ impl SceneSession {
     pub fn with_audio_settings(mut self, settings: AudioMixerSettings) -> Self {
         self.mixer = Arc::new(AudioMixerState {
             settings,
-            paused: false,
+            ..AudioMixerState::default()
         });
         self
     }
@@ -325,6 +325,25 @@ impl SceneFlow {
 
     pub(super) fn mixer(&self) -> &Arc<AudioMixerState> {
         &self.session.mixer
+    }
+
+    /// Count a tick of unscaled time on each bus fade. A fade waits while
+    /// its bus is paused: game audio pause holds every bus but UI and
+    /// Master, as the mixer's bus tracks stop.
+    pub(super) fn advance_bus_fades(&mut self, dt: f64, game_paused: bool) {
+        if self.session.mixer.fades.is_empty() || dt <= 0.0 {
+            return;
+        }
+        let mixer = Arc::make_mut(&mut self.session.mixer);
+        mixer.fades.retain(|id, fade| {
+            let held = game_paused
+                && id != rot_scene::audio_mixer::UI_BUS
+                && id != rot_scene::audio_mixer::MASTER_BUS;
+            if !held {
+                fade.elapsed += dt as f32;
+            }
+            fade.elapsed < fade.seconds
+        });
     }
 
     /// The current language's strings, for the Canvas to show.
@@ -504,10 +523,11 @@ impl SceneFlow {
         let paused = writes.mixer_paused.unwrap_or(self.session.mixer.paused);
         let changes_volume = !writes.bus_volume.is_empty()
             && self.session.mixer.settings.buses.iter().any(|bus| {
-                writes
-                    .bus_volume
-                    .get(&bus.id)
-                    .is_some_and(|volume| *volume != bus.volume)
+                writes.bus_volume.get(&bus.id).is_some_and(|volume| {
+                    *volume != bus.volume
+                        || writes.bus_fade.contains_key(&bus.id)
+                        || self.session.mixer.fades.contains_key(&bus.id)
+                })
             });
         let changes_filter = self.session.mixer.settings.buses.iter().any(|bus| {
             writes
@@ -528,11 +548,32 @@ impl SceneFlow {
                     .is_some_and(|amount| *amount != bus.echo)
         });
         if changes_volume || changes_filter || paused != self.session.mixer.paused {
+            let reached: HashMap<String, f32> = writes
+                .bus_fade
+                .keys()
+                .map(|id| (id.clone(), self.session.mixer.level(id)))
+                .collect();
             let mixer = Arc::make_mut(&mut self.session.mixer);
             mixer.paused = paused;
             for bus in &mut mixer.settings.buses {
                 if let Some(volume) = writes.bus_volume.get(&bus.id) {
                     bus.volume = *volume;
+                    // A fade starts from the level reached; a plain volume
+                    // ends any fade.
+                    if let Some(seconds) = writes.bus_fade.get(&bus.id) {
+                        mixer.fade_serial += 1;
+                        mixer.fades.insert(
+                            bus.id.clone(),
+                            rot_scene::audio_mixer::BusFade {
+                                from: reached[&bus.id],
+                                seconds: *seconds,
+                                elapsed: 0.0,
+                                serial: mixer.fade_serial,
+                            },
+                        );
+                    } else {
+                        mixer.fades.remove(&bus.id);
+                    }
                 }
                 if let Some(cutoff) = writes.bus_low_pass.get(&bus.id) {
                     bus.low_pass_hz = *cutoff;
@@ -587,6 +628,8 @@ pub(super) struct SceneWrites {
     scale: Option<f64>,
     request: Option<SceneRequest>,
     bus_volume: HashMap<String, f32>,
+    /// Seconds over which a bus moves to its `bus_volume`.
+    bus_fade: HashMap<String, f32>,
     /// A bus's new low-pass cutoff, or `None` to clear it.
     bus_low_pass: HashMap<String, Option<f32>>,
     /// The same for its high-pass.
@@ -870,7 +913,7 @@ impl SceneCallback {
     }
 
     pub(super) fn bus_volume(&self, name: &str) -> mlua::Result<f32> {
-        Ok(self.bus(name)?.volume)
+        Ok(self.mixer.level(&self.bus(name)?.id))
     }
 
     pub(super) fn set_bus_volume(&self, name: &str, volume: f64) -> mlua::Result<()> {
@@ -880,10 +923,9 @@ impl SceneCallback {
             ));
         }
         let id = self.bus(name)?.id.clone();
-        self.writes
-            .borrow_mut()
-            .bus_volume
-            .insert(id, volume as f32);
+        let mut writes = self.writes.borrow_mut();
+        writes.bus_fade.remove(&id);
+        writes.bus_volume.insert(id, volume as f32);
         Ok(())
     }
 
@@ -983,6 +1025,23 @@ impl SceneCallback {
             .borrow_mut()
             .bus_high_pass
             .insert(id, cutoff.map(|hz| hz as f32));
+        Ok(())
+    }
+
+    /// `host.audio.fade_bus`: move a bus to `volume` over `seconds`. The
+    /// volume is staged as the bus's volume, so a save keeps the target.
+    pub(super) fn fade_bus(&self, name: &str, volume: f64, seconds: f64) -> mlua::Result<()> {
+        let max = f64::from(rot_scene::component_audio::MAX_FADE_SECONDS);
+        if !(0.0..=max).contains(&seconds) {
+            return Err(mlua::Error::runtime(format!(
+                "fade seconds must be between 0 and {max}"
+            )));
+        }
+        self.set_bus_volume(name, volume)?;
+        if seconds > 0.0 {
+            let id = self.bus(name)?.id.clone();
+            self.writes.borrow_mut().bus_fade.insert(id, seconds as f32);
+        }
         Ok(())
     }
 

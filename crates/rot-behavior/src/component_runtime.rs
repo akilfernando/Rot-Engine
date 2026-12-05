@@ -5604,6 +5604,12 @@ impl Engine {
             .draw_frame
             .set_ui_strings(runtime.scene_flow.ui_strings());
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
+        let audio_paused = runtime.scene_flow.mixer().paused
+            || runtime.ui_session.paused
+            || runtime.scene_flow.scale() == 0.0;
+        runtime
+            .scene_flow
+            .advance_bus_fades(if simulate { unscaled_dt } else { 0.0 }, audio_paused);
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,
