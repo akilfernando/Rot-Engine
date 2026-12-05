@@ -369,12 +369,38 @@ fn property_tracks_round_trip_are_left_out_when_empty_and_are_validated() {
 
 #[test]
 fn old_timeline_scenes_load_and_save_byte_for_byte() {
-    // Written by the editor: saving it again gives the same bytes.
+    // Written by the editor, with property tracks: saving it again gives
+    // the same bytes.
     let source = include_bytes!("../../../examples/content/timeline/lift-and-door.scene.json");
     let scene = ComponentScene::read_json(source.as_slice()).unwrap();
     let mut saved = Vec::new();
     scene.write_json(&mut saved).unwrap();
     assert_eq!(saved.trim_ascii_end(), source.trim_ascii_end());
+    // The sample as it was before property tracks (the same scene without
+    // them and without the title they fade; these bytes equal the sample
+    // file before P5B-137). It saves byte for byte and gains no field.
+    let mut old_scene = scene.clone();
+    old_scene
+        .objects
+        .retain(|object| !matches!(object.id.as_str(), "title" | "title-canvas"));
+    let mut removed = 0;
+    for part in old_scene.objects.iter_mut().flat_map(|o| &mut o.components) {
+        if let Component::Timeline(timeline) = &mut part.kind {
+            removed += std::mem::take(&mut timeline.property_tracks).len();
+        }
+    }
+    assert_eq!(removed, 2);
+    let mut old = Vec::new();
+    old_scene.write_json(&mut old).unwrap();
+    assert!(!String::from_utf8(old.clone())
+        .unwrap()
+        .contains("property_tracks"));
+    let mut saved = Vec::new();
+    ComponentScene::read_json(old.as_slice())
+        .unwrap()
+        .write_json(&mut saved)
+        .unwrap();
+    assert_eq!(saved, old);
     // Written by hand: the Timelines read back the same and gain nothing.
     for source in [
         include_bytes!("../../../examples/content/signal-run/signal-run.scene.json").as_slice(),

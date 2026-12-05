@@ -93,7 +93,43 @@ timeline through the [Timeline API](../LUA-API.md#timeline). Open the
 for a lift that carries a ball, a door that opens, a script that hears
 two events, a lamp switched on while the lift is up, a chime, a cut to
 a second camera and a walker the timeline switches from idling to
-walking and back. Keys hold position, rotation and scale only.
+walking and back.
+
+## Dim a light or fade a title
+
+A property track keys one value of one component: a light's intensity or
+colour, a mesh's tint, a camera's field of view, a sound's volume, pitch
+or looping, a sprite's frame, or a Game UI text or image colour, which
+holds its opacity. The timeline sample dims the sun while the lift is up
+and fades its title in over the first second.
+
+1. Select the object with the **Timeline**. Under **Property Tracks**,
+   pick the **Component** to change, such as the sun's light, then its
+   **Field**, such as `intensity`. Fields that cannot be keyed are greyed
+   out; hover one to see why. Choose **Add Property Track**. The track
+   starts with one key at 0 holding the field's present value.
+2. Choose **Add Key** under the track. The key lands one second after the
+   last and holds the field's present value. Open it to change its
+   **Time** and **Value**. **Use Present Value** copies the field's value
+   into a key you already have.
+3. **Ease** shapes the stretch to the next key, as for transform keys. A
+   colour changes each channel on its own. A toggle and a whole number,
+   such as a sprite's frame, hold until the next key. A value outside the
+   field's range is held to it, as the Inspector holds it.
+4. The sheet shows the track as a row named after its object and field.
+   Drag its keys as you drag transform keys. Click in the ruler or choose
+   **Preview**: the Scene view and the Inspector show the values at that
+   moment, and the **Window → Timeline** pane shows them in Game. The
+   scene is not changed; **Exit Preview** shows the saved values again.
+5. Press **Play**. Each tick the timeline plays, it writes the value where
+   the matching script setter writes, such as `Light:set_intensity`. A
+   script that calls that setter in the same tick wins for that tick.
+
+If the object, the component or the field is removed, the track says
+that it does nothing and why, and is skipped in play. Deleting the object or
+removing the component removes its tracks with it; **Undo** brings them
+back. An AI app edits `property_tracks` through `scene_components_edit`,
+which refuses a new track on a field that cannot be keyed.
 
 ## Direct a camera sequence
 
@@ -124,8 +160,12 @@ editing workflows share Undo and the ordinary scene build.
 
 ## Limits
 
-- Keys hold position, rotation and scale only. There are no curves for
-  other values.
+- Property tracks key numbers, whole numbers, toggles and colours of the
+  fields Play can change, listed above. Text, vectors, references to
+  assets and fields inside lists cannot be keyed. There is no curve
+  editor; keys are shaped only by their ease.
+- **Preview** shows a keyed sound's volume, pitch and looping nowhere,
+  and the Game view does not show a keyed sprite frame.
 - Keys are moved one at a time: there is no multi-select.
 - **Preview** does not run physics, scripts or sounds, and does not preview
   Animator states.

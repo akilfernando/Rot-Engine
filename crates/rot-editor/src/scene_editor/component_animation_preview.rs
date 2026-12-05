@@ -1382,13 +1382,14 @@ mod tests {
         {
             visited.push(editor.current_animation_preview().unwrap().seconds);
         }
-        assert_eq!(visited, [1.0, 2.5, 3.5, 4.5, 6.0]);
+        // The sample's property tracks add the title's key at 5 s.
+        assert_eq!(visited, [1.0, 2.5, 3.5, 4.5, 5.0, 6.0]);
         editor
             .step_animation_preview_key("director", &component, PreviewKey::Previous)
             .unwrap();
-        assert_eq!(editor.current_animation_preview().unwrap().seconds, 4.5);
+        assert_eq!(editor.current_animation_preview().unwrap().seconds, 5.0);
         let controls = editor.current_animation_preview().unwrap().controls();
-        assert_eq!((controls.seconds, controls.duration), (4.5, 6.0));
+        assert_eq!((controls.seconds, controls.duration), (5.0, 6.0));
 
         assert!(editor
             .seek_animation_preview("director", &component, 6.5)
@@ -1454,6 +1455,9 @@ mod tests {
             for track in &mut timeline.tracks {
                 track.keys.retain(|key| key.time <= 2.0);
             }
+            for track in &mut timeline.property_tracks {
+                track.keys.retain(|key| key.time <= 2.0);
+            }
             for event in &mut timeline.events {
                 event.time = event.time.min(2.0);
             }
@@ -1502,6 +1506,7 @@ mod tests {
             refused(&|scene| {
                 if let Component::Timeline(timeline) = &mut timeline_of(scene).kind {
                     timeline.tracks.clear();
+                    timeline.property_tracks.clear();
                 }
             }),
             "animation_disabled",
@@ -1621,11 +1626,11 @@ mod tests {
             editor.restore_previewed_values(shown);
             assert!(!editor.inspector_changed(), "nothing to commit");
         }
-        // Key steps include the property track's keys.
+        // Key steps include property tracks' keys: the title's at 5 s.
         editor
             .step_animation_preview_key("director", &component, PreviewKey::Previous)
             .unwrap();
-        assert_eq!(editor.current_animation_preview().unwrap().seconds, 4.5);
+        assert_eq!(editor.current_animation_preview().unwrap().seconds, 5.0);
         // The scene's own projection and the session never changed.
         assert_eq!(lamp_intensity(editor.preview.as_ref().unwrap()), 3.0);
         assert_eq!(editor.session.revision(), revision);
@@ -1717,7 +1722,7 @@ mod tests {
         assert_eq!(with, without);
         assert!(!open);
         assert!(
-            !String::from_utf8(with).unwrap().contains("property_tracks"),
+            !String::from_utf8(with).unwrap().contains("\"lamp-light\""),
             "the lamp's track went with it"
         );
     }

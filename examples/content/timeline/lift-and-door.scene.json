@@ -815,6 +815,76 @@
                 "state": "Idle",
                 "crossfade": 0.25
               }
+            ],
+            "property_tracks": [
+              {
+                "target": "sun",
+                "component": "sun-light",
+                "field": "intensity",
+                "keys": [
+                  {
+                    "time": 0.0,
+                    "value": 0.85,
+                    "ease": "smooth"
+                  },
+                  {
+                    "time": 2.5,
+                    "value": 0.3
+                  },
+                  {
+                    "time": 4.5,
+                    "value": 0.3,
+                    "ease": "smooth"
+                  },
+                  {
+                    "time": 6.0,
+                    "value": 0.85
+                  }
+                ]
+              },
+              {
+                "target": "title",
+                "component": "title-text",
+                "field": "color",
+                "keys": [
+                  {
+                    "time": 0.0,
+                    "value": [
+                      1.0,
+                      1.0,
+                      1.0,
+                      0.0
+                    ]
+                  },
+                  {
+                    "time": 1.0,
+                    "value": [
+                      1.0,
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "time": 5.0,
+                    "value": [
+                      1.0,
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  },
+                  {
+                    "time": 6.0,
+                    "value": [
+                      1.0,
+                      1.0,
+                      1.0,
+                      0.0
+                    ]
+                  }
+                ]
+              }
             ]
           },
           {
@@ -1181,6 +1251,101 @@
               1.0
             ],
             "material": "model-18ed79ecd0733854-0-material-0"
+          }
+        ]
+      },
+      {
+        "id": "title-canvas",
+        "name": "Title Canvas",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-canvas-ui",
+            "enabled": true,
+            "type": "ui_canvas",
+            "sort_order": 0,
+            "reference_height": 360.0
+          }
+        ]
+      },
+      {
+        "id": "title",
+        "name": "Title",
+        "enabled": true,
+        "parent": "title-canvas",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "title-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              -160.0,
+              -72.0
+            ],
+            "offset_max": [
+              160.0,
+              -24.0
+            ]
+          },
+          {
+            "id": "title-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Lift and Door",
+            "key": "",
+            "font_size": 28.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              0.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
           }
         ]
       }
