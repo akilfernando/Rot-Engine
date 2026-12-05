@@ -5,6 +5,7 @@ use std::{
 
 use rot_app::creation::{CreationManifest, DESCRIPTOR_NAME};
 use rot_app::{Application, Content, HostOptions, ResourceRoot, Runtime};
+use rot_player::log_file::{self, Level};
 use rot_player::player::{self, PlayerApp};
 use rot_scene::input::{ActionFrame, ActionMap};
 use rot_support::strict_json;
@@ -25,6 +26,8 @@ Usage: rot-player [OPTIONS]
   --frames N            Close native window after 1–10000 frames
   --development         Show native development controls and diagnostics
                         (a Development Build starts this way without the flag)
+  --debug-draw          Draw the lines and shapes scripts draw with host.debug;
+                        ROT_DEBUG_DRAW=1 does the same. Off by default
   -h, --help            Show help
 
 Creation mode reads app.json and resources relative to its directory, uses the
@@ -48,6 +51,7 @@ struct Options {
     input_frames: Option<PathBuf>,
     commands: Option<PathBuf>,
     hud_activations: Option<PathBuf>,
+    debug_draw: bool,
 }
 
 fn parse() -> Result<Option<Options>, String> {
@@ -63,6 +67,7 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
             "--headless" => options.headless = true,
             "--development" => options.development = true,
             "--play-check" => options.play_check = true,
+            "--debug-draw" => options.debug_draw = true,
             "--ticks" | "--frames" | "--creation" | "--input-frames" | "--commands"
             | "--hud-activations" => {
                 let value = args
@@ -108,6 +113,7 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
     if options.play_check
         && (options.headless
             || options.development
+            || options.debug_draw
             || options.frames.is_some()
             || options.ticks.is_some()
             || options.input_frames.is_some()
@@ -426,7 +432,17 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         textures,
         tick_duration,
     )?;
+    app.set_debug_draw(debug_draw_requested(&options));
     let game_name = manifest.save_game_name();
+    if !options.headless {
+        let path = start_log(
+            &manifest,
+            descriptor,
+            &game_name,
+            debug_draw_requested(&options),
+        );
+        app.set_log_path(path.map(|path| path.display().to_string()));
+    }
     let store = rot_support::platform::dirs::data_dir()
         .ok_or_else(|| "No absolute per-user application data directory is available.".to_owned())
         .and_then(|base| {
@@ -435,7 +451,13 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         });
     match store {
         Ok(store) => app.set_save_store(store),
-        Err(error) => eprintln!("[Save] {error} Saves will stay in memory."),
+        Err(error) => {
+            eprintln!("[Save] {error} Saves will stay in memory.");
+            log_file::line(
+                Level::Warning,
+                &format!("[Save] {error} Saves will stay in memory."),
+            );
+        }
     }
     app.set_sounds(manifest.load_sounds(&root)?);
     app.set_input_settings(manifest.input);
@@ -447,10 +469,10 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         match root.read_optional(STRINGS_FILE, MAX_FILE_BYTES) {
             Ok(Some(bytes)) => match StringTable::parse_bytes(&bytes) {
                 Ok(table) => app.set_string_table(std::sync::Arc::new(table)),
-                Err(error) => eprintln!("[Localization] {error}"),
+                Err(error) => localization_problem(&error),
             },
             Ok(None) => {}
-            Err(error) => eprintln!("[Localization] {error}"),
+            Err(error) => localization_problem(&error),
         }
         // A headless run is a check or a replay: it starts in the project's
         // default language whatever the machine's language is.
@@ -467,7 +489,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
                 root.read(path, limit)
             });
         for problem in &fonts.problems {
-            eprintln!("[Localization] {problem}");
+            localization_problem(problem);
         }
         app.set_game_fonts(fonts.fonts);
     }
@@ -594,6 +616,82 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             player_icon,
         )
     }
+}
+
+fn localization_problem(problem: &dyn std::fmt::Display) {
+    eprintln!("[Localization] {problem}");
+    log_file::line(Level::Warning, &format!("[Localization] {problem}"));
+}
+
+/// Opens the game's log next to its saves and writes the start-up facts.
+/// Only a native window run writes it; `--headless` and Play Check runs
+/// and editor Play do not. The path is printed once.
+fn start_log(
+    manifest: &CreationManifest,
+    descriptor: &Path,
+    game_name: &str,
+    debug_draw: bool,
+) -> Option<PathBuf> {
+    let folder = rot_support::platform::dirs::data_dir()
+        // The save folder's rules: a game name that cannot name a folder has none.
+        .filter(|base| rot_support::save_data::SaveStore::for_game(base, game_name).is_ok())
+        .map(|base| base.join(game_name).join("logs"));
+    let path = log_file::start(folder.as_deref())?;
+    eprintln!("[Log] {}", path.display());
+    log_file::install_panic_hook();
+    log_file::fact("Game", &manifest.title);
+    log_file::fact(
+        "Version",
+        manifest
+            .player
+            .product_version
+            .as_deref()
+            .unwrap_or("not set"),
+    );
+    log_file::fact(
+        "Built",
+        &std::fs::metadata(descriptor)
+            .and_then(|metadata| metadata.modified())
+            .map_or_else(|_| "unknown".into(), utc_time),
+    );
+    log_file::fact("Engine", concat!("Rot ", env!("CARGO_PKG_VERSION")));
+    log_file::fact("System", std::env::consts::OS);
+    log_file::fact("Debug Draw", if debug_draw { "on" } else { "off" });
+    Some(path)
+}
+
+/// `YYYY-MM-DD HH:MM UTC` without a date library.
+fn utc_time(time: std::time::SystemTime) -> String {
+    let seconds = time
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let (days, rest) = (seconds / 86_400, seconds % 86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's method).
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02} UTC",
+        rest / 3600,
+        rest % 3600 / 60
+    )
+}
+
+/// Script debug shapes are drawn only when asked for, so a shipped game
+/// never shows them by accident: `--debug-draw` or `ROT_DEBUG_DRAW=1`.
+fn debug_draw_requested(options: &Options) -> bool {
+    options.debug_draw || std::env::var_os("ROT_DEBUG_DRAW").is_some_and(|value| value == "1")
 }
 
 /// A native window opens in development mode for `--development` or a
@@ -739,8 +837,11 @@ fn main() {
         eprintln!(
             "Rot Engine player: {error}\nFix the authored scene/package/options and retry. See --help."
         );
+        log_file::line(Level::Error, &format!("Rot Engine player: {error}"));
         std::process::exit(2);
     }
+    log_file::line(Level::Info, "The game closed.");
+    log_file::flush();
 }
 
 #[cfg(test)]
@@ -767,6 +868,19 @@ mod tests {
         assert!(options(&["--development", "--headless"]).is_err());
         assert!(options(&["--development", "--play-check"]).is_err());
         assert!(options(&["--play-check", "--creation", "app.json"]).is_ok());
+        assert!(!options(&[]).unwrap().unwrap().debug_draw);
+        assert!(options(&["--debug-draw"]).unwrap().unwrap().debug_draw);
+        assert!(
+            options(&["--debug-draw", "--headless"])
+                .unwrap()
+                .unwrap()
+                .debug_draw
+        );
+        assert!(options(&["--debug-draw", "--play-check"]).is_err());
+        let day = |seconds| utc_time(std::time::UNIX_EPOCH + Duration::from_secs(seconds));
+        assert_eq!(day(0), "1970-01-01 00:00 UTC");
+        assert_eq!(day(951_782_400), "2000-02-29 00:00 UTC");
+        assert_eq!(day(1_796_428_800 + 46_860), "2026-12-05 13:01 UTC");
         assert!(options(&["--creation", "missing/app.json", "--help"])
             .unwrap()
             .is_none());

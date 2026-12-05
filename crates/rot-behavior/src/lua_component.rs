@@ -1301,6 +1301,8 @@ fn build_host_table(
     host.raw_set("net", crate::lua_net::namespace(lua)?)?;
     host.raw_set("quality", crate::lua_quality::namespace(lua)?)?;
     host.raw_set("post", crate::lua_post::namespace(lua)?)?;
+    host.raw_set("debug", crate::lua_debug_draw::namespace(lua)?)?;
+    host.raw_set("log_path", crate::lua_debug_draw::log_path(lua)?)?;
 
     let get_self = lua.create_function(|lua, ()| {
         let snapshot = current_callback(lua)?;
@@ -2367,15 +2369,9 @@ fn format_lua_log(value: Value) -> mlua::Result<String> {
     Ok(text[..end].to_owned())
 }
 
-pub(super) fn push_script_log(lua: &Lua, level: ScriptLogLevel, value: Value) -> mlua::Result<()> {
-    let snapshot = current_callback(lua)?;
-    let mut logs = snapshot.logs.borrow_mut();
-    if logs.len() >= MAX_LOGS_PER_TICK {
-        return Ok(());
-    }
-    let slot = snapshot.active_slot();
-    let message = format_lua_log(value)?;
-    let location = (1..=8)
+/// The project script and line of the Lua code calling into the host.
+pub(super) fn script_location(lua: &Lua) -> Option<(String, u32)> {
+    (1..=8)
         .map_while(|depth| {
             lua.inspect_stack(depth, |frame| {
                 let source = frame.source().source?;
@@ -2389,7 +2385,18 @@ pub(super) fn push_script_log(lua: &Lua, level: ScriptLogLevel, value: Value) ->
             })
         })
         .flatten()
-        .next();
+        .next()
+}
+
+pub(super) fn push_script_log(lua: &Lua, level: ScriptLogLevel, value: Value) -> mlua::Result<()> {
+    let snapshot = current_callback(lua)?;
+    let mut logs = snapshot.logs.borrow_mut();
+    if logs.len() >= MAX_LOGS_PER_TICK {
+        return Ok(());
+    }
+    let slot = snapshot.active_slot();
+    let message = format_lua_log(value)?;
+    let location = script_location(lua);
     logs.push(ScriptLog {
         binding_id: slot.component_id.clone(),
         object_id: slot.owner_id.clone(),

@@ -724,6 +724,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: std::sync::atomic::AtomicBool::new(false),
+                debug_lines: None,
                 quality: Default::default(),
             };
             let started = std::time::Instant::now();

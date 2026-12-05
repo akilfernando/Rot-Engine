@@ -75,6 +75,8 @@ impl TexturePackets {
                 // as the screen colour shader does.
                 let scene = SceneCallback {
                     post_extras: Default::default(),
+                    // Debug shapes are for the screen, not render textures.
+                    debug_lines: None,
                     ..scene
                 };
                 Some(Producer {

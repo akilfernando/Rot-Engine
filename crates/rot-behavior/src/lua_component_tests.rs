@@ -4524,3 +4524,6 @@ mod camera_shake_tests;
 
 #[path = "lua_screen_position_tests.rs"]
 mod screen_position_tests;
+
+#[path = "debug_draw_tests.rs"]
+mod debug_draw_tests;

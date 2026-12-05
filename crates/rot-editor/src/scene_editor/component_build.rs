@@ -959,6 +959,8 @@ pub(super) struct BuildUi {
     /// The last finished build's warnings: scenes left out, missing prefabs.
     warnings: Vec<String>,
     notice_closed: bool,
+    /// Where the last finished build writes its log on this computer.
+    log_path: Option<PathBuf>,
     show_failure: bool,
     details_open: bool,
 }
@@ -1011,6 +1013,7 @@ struct BuildWorker {
     request_id: Option<u64>,
     /// What this build will report beside its result.
     warnings: Vec<String>,
+    log_path: Option<PathBuf>,
 }
 
 impl Drop for BuildWorker {
@@ -1267,6 +1270,9 @@ impl BuildUi {
                 result["elapsed_ms"] = (ended.elapsed.as_millis() as u64).into();
             }
             result["development"] = self.built_development.into();
+            if let Some(log_path) = &self.log_path {
+                result["log_file"] = log_path.display().to_string().into();
+            }
             if !self.warnings.is_empty() {
                 result["warnings"] = json!(self.warnings);
             }
@@ -1311,6 +1317,7 @@ impl BuildUi {
         #[cfg(target_os = "linux")]
         let request_id = worker.request_id;
         let warnings = worker.warnings.clone();
+        let log_path = worker.log_path.clone();
         self.ended = Some(BuildEnd {
             elapsed: worker.started.elapsed(),
             at: Instant::now(),
@@ -1354,11 +1361,9 @@ impl BuildUi {
             self.startup = None;
         }
         self.finished_line.clear();
-        self.warnings = if matches!(outcome, BuildOutcome::Built | BuildOutcome::Launched) {
-            warnings
-        } else {
-            Vec::new()
-        };
+        let delivered = matches!(outcome, BuildOutcome::Built | BuildOutcome::Launched);
+        self.log_path = log_path.filter(|_| delivered);
+        self.warnings = if delivered { warnings } else { Vec::new() };
         if let (BuildOutcome::Built, Some(destination), Some(ended)) =
             (&outcome, self.destination(), &self.ended)
         {
@@ -1912,6 +1917,7 @@ impl BuildUi {
         let mut request = self.capture_project_request(session, assets)?;
         request.development = self.development;
         let warnings = self.warnings(session, &request);
+        let log_path = request.log_path();
         let player = project_request::player_beside_editor()?;
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
@@ -1954,8 +1960,27 @@ impl BuildUi {
             #[cfg(target_os = "linux")]
             request_id,
             warnings,
+            log_path,
         })
     }
+}
+
+impl BuildRequest {
+    /// Where the built game writes its log on this computer: the save
+    /// folder's data folder and game name, then `logs/player.log`.
+    fn log_path(&self) -> Option<PathBuf> {
+        let name = rot_support::save_data::game_directory_name(
+            self.game_name
+                .as_deref()
+                .unwrap_or(self.scene.scene().id.as_str()),
+        );
+        game_log_path(rot_support::platform::dirs::data_dir()?, &name)
+    }
+}
+
+fn game_log_path(data: PathBuf, game_name: &str) -> Option<PathBuf> {
+    rot_support::save_data::SaveStore::for_game(&data, game_name).ok()?;
+    Some(data.join(game_name).join("logs").join("player.log"))
 }
 
 #[cfg(test)]
@@ -2409,6 +2434,7 @@ mod tests {
             run: false,
             request_id: None,
             warnings: Vec::new(),
+            log_path: None,
         });
         let running = ui.inspect();
         assert_eq!(running["state"], "compressing");
@@ -3773,6 +3799,7 @@ f 1 2 3
                 #[cfg(target_os = "linux")]
                 request_id: None,
                 warnings: Vec::new(),
+                log_path: None,
             });
             assert_eq!(ui.inspect()["state"], "building");
             assert!(sender.send(result).is_ok());
