@@ -247,41 +247,34 @@ fn a_creators_own_global_of_the_same_name_wins_in_their_script() {
     assert_number(&lua, &env, "vec3.length({0, 3, 4})", 5.0);
 }
 
-/// The platformer's follow camera now places itself with
-/// `vec3.add(origin, vec3.scale(pullback, fraction))`. It gives the same
-/// bits as the arithmetic it replaced, so its replays cannot change.
+/// The Belt Crossing courier now measures its stick input with
+/// `vec3.length({x, 0, z})`. It gives the same bits as the
+/// `math.sqrt(x * x + z * z)` it replaced, so its replay cannot change.
 #[test]
-fn the_follow_camera_rewrite_gives_the_same_bits_as_before() {
+fn the_courier_rewrite_gives_the_same_bits_as_before() {
     let (lua, env) = sandbox();
     let checked: i64 = eval(
         &lua,
         &env,
         r#"
         local checked = 0
-        local values = {0, -0.0, 1e-300, 0.1, -2.5, 3.75, 6.2, 13, 1e9, -7.123456789}
-        for _, a in ipairs(values) do for _, b in ipairs(values) do
-            for _, f in ipairs({0, 0.07, 0.5, 1, 0.999999, 1.25}) do
-                local origin = {a, b + 1.12, -a}
-                local horizontal, height = b * math.cos(a), b * math.sin(a)
-                local pullback = {horizontal * math.sin(b), height, horizontal * math.cos(b)}
-                local before = {
-                    origin[1] + pullback[1] * f,
-                    origin[2] + height * f,
-                    origin[3] + pullback[3] * f,
-                }
-                local after = vec3.add(origin, vec3.scale(pullback, f))
-                for axis = 1, 3 do
-                    local x, y = string.format("%a", before[axis]), string.format("%a", after[axis])
-                    if x ~= y then error(axis .. ": " .. x .. " ~= " .. y) end
-                end
-                checked = checked + 1
+        local values = {0, -0.0, 1e-300, 1e-160, 0.1, -0.7071067811865476, 0.3, -1,
+            1, 2.5, -7.123456789, 1e154, 1e200}
+        for _, x in ipairs(values) do for _, z in ipairs(values) do
+            local before = math.max(1, math.sqrt(x * x + z * z))
+            local after = math.max(1, vec3.length({x, 0, z}))
+            local raw_before, raw_after = math.sqrt(x * x + z * z), vec3.length({x, 0, z})
+            for _, pair in ipairs({{before, after}, {raw_before, raw_after}}) do
+                local p, q = string.format("%a", pair[1]), string.format("%a", pair[2])
+                if p ~= q then error(x .. ", " .. z .. ": " .. p .. " ~= " .. q) end
             end
+            checked = checked + 1
         end end
         return checked
         "#,
     )
     .unwrap();
-    assert_eq!(checked, 600);
+    assert_eq!(checked, 169);
 }
 
 /// Rotations covering each axis, both signs, and the gimbal-lock cases
