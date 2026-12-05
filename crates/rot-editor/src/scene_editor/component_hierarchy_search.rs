@@ -95,6 +95,34 @@ impl ComponentWorkspace {
         ctx.request_repaint();
     }
 
+    /// After Find Uses opened this scene for one of its objects, select it
+    /// and scroll the Hierarchy to it. A pending reveal for another scene
+    /// (the open was refused or another scene opened) is dropped.
+    pub(super) fn reveal_after_open(&mut self) {
+        let Some((path, object)) = self.asset_browser.uses_reveal.take() else {
+            return;
+        };
+        let same = |a: &std::path::Path, b: &std::path::Path| {
+            a == b
+                || matches!(
+                    (a.canonicalize(), b.canonicalize()),
+                    (Ok(a), Ok(b)) if a == b
+                )
+        };
+        if same(&path, &self.path)
+            && self
+                .session
+                .scene()
+                .objects
+                .iter()
+                .any(|item| item.id == object)
+        {
+            self.hierarchy_search.clear();
+            self.hierarchy_search_reveal = Some(object.clone());
+            self.select(Some(object));
+        }
+    }
+
     /// A nonempty search replaces the visible tree without changing its state.
     pub(super) fn show_hierarchy_search(
         &mut self,

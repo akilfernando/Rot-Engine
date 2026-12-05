@@ -3391,7 +3391,12 @@ editor_text! {
     PrefabApplyAllTitle => "Apply All Overrides",
     PrefabApplyAllEffect => "Apply {count} values to {prefab}. These files use it:",
     PrefabRevertAllHistory => "Revert All Overrides",
-    PrefabApplyAllSkipped => "{count} values stay on the instance: their rows say why.",
+    ProjectUsesInside => "inside {prefab}",
+    ProjectUsesSelectHover => "Select it in the open scene.",
+    ProjectUsesOpenSceneHover => "Open this scene and select it.",
+    ProjectUsesOpenPrefabHover => "Open this prefab in Prefab Mode and select it.",
+    ProjectUsesSelectAll => "Select All Instances",
+    ProjectUsesSelectAllHover => "Select every instance of this prefab in the open scene.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

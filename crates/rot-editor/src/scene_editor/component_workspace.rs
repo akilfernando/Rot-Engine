@@ -1106,6 +1106,7 @@ impl ComponentWorkspace {
                 .first()
                 .map(|object| object.id.clone()),
         );
+        editor.reveal_after_open();
         editor.load_editor_scripts();
         editor
     }
@@ -5313,6 +5314,9 @@ impl ComponentWorkspace {
             if !cancel && opened.is_none() {
                 self.open_path = Some(path);
             } else {
+                if cancel {
+                    self.asset_browser.uses_reveal = None;
+                }
                 self.browser = Default::default();
                 self.error = None;
             }

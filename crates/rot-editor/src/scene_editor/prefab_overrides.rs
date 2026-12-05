@@ -316,22 +316,13 @@ impl ComponentWorkspace {
             .filter(|row| row.apply_blocked.is_none())
             .count();
         #[cfg(target_os = "linux")]
-        let uses = {
-            let open = super::component_project_uses::open_scene_uses(
-                self.session.scene(),
-                &asset,
-                &source,
-            );
-            Some(super::component_project_uses::Search::start(
-                _ctx,
-                super::project_directory(&self.path).to_owned(),
-                asset.clone(),
-                source.clone(),
-                open,
-                self.session.is_dirty(),
-                false,
-            ))
-        };
+        let uses = Some(self.uses_search(
+            _ctx,
+            super::project_directory(&self.path).to_owned(),
+            asset.clone(),
+            source.clone(),
+            false,
+        ));
         self.prefab_overrides.apply_all = Some(ApplyAll {
             root: root.to_owned(),
             asset,
@@ -392,6 +383,7 @@ impl ComponentWorkspace {
         }
         if apply || enter {
             let result = self.change_all_overrides(&draft.root, true);
+            // Rows Apply cannot take stay listed with their reason.
             self.report_prefab_result(Text::PrefabApply, result);
             return;
         }
