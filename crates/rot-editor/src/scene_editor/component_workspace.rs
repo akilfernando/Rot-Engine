@@ -4860,7 +4860,6 @@ impl ComponentWorkspace {
         if ctx.input(|input| !input.focused || input.pointer.any_pressed()) {
             self.scene_clipboard_focus = false;
         }
-        self.runtime.input_escape(&ctx);
         self.warn_missing_sky_panorama();
         self.warn_unusable_lookup_table();
         self.run_queued_editor_script();
@@ -4872,15 +4871,32 @@ impl ComponentWorkspace {
             .is_some_and(ProjectSwitch::choosing)
             && !ctx.input(|input| input.viewport().close_requested())
         {
+            self.runtime.input_escape(&ctx);
+            #[cfg(target_os = "linux")]
+            self.agent_panel.finish_dock_pass();
             return self.show_project_switch(ui);
         }
+        #[cfg(target_os = "linux")]
+        let capture_dialog = {
+            let available = self.agent_panel.capture_dialog_open()
+                && self.agent_scene_available()
+                && self.agent_dock_displayed();
+            self.agent_panel.show_capture_dialog(&ctx, available)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let capture_dialog = false;
+        if !capture_dialog {
+            self.runtime.input_escape(&ctx);
+        }
         let popup_was_open = egui::Popup::is_any_open(&ctx);
-        if self.hierarchy_rename.as_ref().is_some_and(|draft| {
-            draft.focus
-                || draft.field_id.is_some_and(|id| {
-                    ctx.memory(|memory| memory.has_focus(id) || memory.had_focus_last_frame(id))
-                })
-        }) && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        if !capture_dialog
+            && self.hierarchy_rename.as_ref().is_some_and(|draft| {
+                draft.focus
+                    || draft.field_id.is_some_and(|id| {
+                        ctx.memory(|memory| memory.has_focus(id) || memory.had_focus_last_frame(id))
+                    })
+            })
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             let draft = self
                 .hierarchy_rename
@@ -4926,7 +4942,8 @@ impl ComponentWorkspace {
         self.poll_runtime(&ctx);
         self.update_sequencer(&ctx);
         self.validate_animation_preview();
-        if self.current_animation_preview().is_some()
+        if !capture_dialog
+            && self.current_animation_preview().is_some()
             && !self.play_checks.open
             && !self.hierarchy_search.is_active()
             && !self.close_pending
@@ -4942,7 +4959,8 @@ impl ComponentWorkspace {
         {
             self.clear_animation_preview();
         }
-        let blocked = self.visual_script.is_some()
+        let blocked = capture_dialog
+            || self.visual_script.is_some()
             || self.clear_play_save_data_pending
             || self.close_pending
             || self.prefab_stage_exit_pending()

@@ -7,7 +7,7 @@ use std::sync::{
     mpsc, Arc, OnceLock,
 };
 
-const MAX_PNG: usize = 40_000;
+pub(super) const MAX_PNG: usize = 40_000;
 static NEXT_CAPTURE: AtomicU64 = AtomicU64::new(1);
 static READBACK_BUSY: AtomicBool = AtomicBool::new(false);
 
