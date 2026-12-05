@@ -207,9 +207,60 @@ pause menu, a row of icons and a grid of slots built this way.
    heart_image:set_fill(health / 3)
    ```
 
+## Stretch a panel without blurring its corners
+
+Set an Image's **Draw As** to **Sliced** and give its **Border Left**,
+**Right**, **Top** and **Bottom** in texture pixels. The corners keep
+their size in Canvas units, the edges stretch along one axis and the
+middle along both. Untick **Fill Center** for a frame with a hollow middle. On a
+rectangle smaller than its borders, the borders shrink in proportion.
+Each pair of borders must fit within the texture; the Inspector and MCP
+refuse a pair that does not. `scripts/make_ui_panel.py` writes a rounded
+panel texture whose borders are 10 pixels.
+
+## Offer a list of choices
+
+Choose **Object → UI → Dropdown**. It makes a box that shows the chosen
+option and opens a list of all of them. Edit the options in the
+Inspector; each can have a localization key. **Value** is the option
+chosen when Play starts, counted from 0.
+
+In Play, click the box, or focus it and press Enter, Space or the
+gamepad's South button. The list opens below the box, or above it when it
+does not fit below and there is more room above. It shows up to six
+rows; scroll with the wheel, the arrow keys or the gamepad. Click a row
+or press Enter to choose. Escape, the gamepad's East button or a click
+outside closes it without a change.
+Choosing a different option runs the Dropdown's `on_value_changed`; read
+`host.self:component("UiDropdown").value`, counted from 1, as the
+[Lua API](../LUA-API.md#canvas-dropdowns) describes.
+
+## Move, resize and fade from a script
+
+A Rect Transform's **Opacity** fades it and everything under it. At 0 it
+draws nothing and takes no clicks or focus. From a script, a `UiRect`
+handle reads and sets `position`, `size` and `opacity` in the Inspector's
+units, and `move_to`, `resize_to` and `fade_to` change them over game
+time with a linear, smooth or step ease. A newer call replaces a running
+one from where it is. Changes pause with the game and follow its time
+scale, so a replay gives the same values. See the
+[Lua API](../LUA-API.md#canvas-position-size-and-opacity).
+
+The [Toggle sample](../../examples/content/ui-toggle/options.scene.json)
+slides a sliced panel in and fades it up as Play starts, and its
+Subtitle size Dropdown sets the line below it.
+
+## Choose a font for a text
+
+List fonts under **Game Fonts** in **Edit → Project Settings →
+Localization**. A Text's or Input Field's **Font** then offers
+**Default** and each of them. The chosen font draws first; a character it
+lacks comes from the rest of the list, then the built-in font. If a font
+is later removed from the list, the Text draws with the default and the
+game's log warns once, naming the Text and the font.
+
 ## Limits
 
-- There is no Dropdown control.
 - An **Input Field** is one line with the caret at the end: no selection,
   copy, paste, IME or masking.
 - A **Layout Group** has no wrapping, flexible sizes, fit to content or
@@ -217,3 +268,9 @@ pause menu, a row of icons and a grid of slots built this way.
 - Scrolling has no inertia or overscroll. Below 6 units of trailing
   padding the scroll bar covers the children; the Inspector warns.
 - A script cannot turn every Toggle of a group off.
+- A Dropdown chooses one option; there is no multiple choice, search or
+  images in the list.
+- A Sliced Image does not tile its edges or middle, and has no pixels-per-
+  unit setting: borders are always texture pixels times the Canvas scale.
+- Timed changes have three eases and no delay or sequence; at most 1024
+  run at once.

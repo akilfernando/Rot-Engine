@@ -52,11 +52,22 @@ const P5B_152_FIELDS: &[&str] = &[
 /// The samples whose committed bytes are the editor's own output.
 const EDITOR_WRITTEN: &[&str] = &["localization"];
 
+/// Objects this package added to the Toggle sample to show its fields; the
+/// rest of that scene is as before and must save without them.
+const P5B_152_SAMPLE_OBJECTS: &[&str] = &["panel", "size-label", "subtitle-size", "size-note"];
+
 #[test]
 fn existing_ui_scenes_save_the_same_fields_and_bytes() {
     let mut same_bytes = Vec::new();
     for (name, source) in SAMPLES {
-        let scene = ComponentScene::read_json(*source).unwrap();
+        let mut scene = ComponentScene::read_json(*source).unwrap();
+        if *name == "ui-toggle" {
+            let before = scene.objects.len();
+            scene
+                .objects
+                .retain(|object| !P5B_152_SAMPLE_OBJECTS.contains(&object.id.as_str()));
+            assert_eq!(before - scene.objects.len(), P5B_152_SAMPLE_OBJECTS.len());
+        }
         let mut saved = Vec::new();
         scene.write_json(&mut saved).unwrap();
         // Saving what was saved gives the same bytes.
