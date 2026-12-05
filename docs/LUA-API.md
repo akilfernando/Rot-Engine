@@ -142,7 +142,7 @@ An assigned sound becomes a table with `asset_id` and `gain`. To play it, call
 `nil`. Kinematic Sphere Sensor References remain available to
 `host.sensor_crossing`.
 
-A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.
+A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets, the [`vec3` and `euler`](#vector-and-rotation-maths) libraries and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.
 
 ## Project modules and random numbers
 
@@ -160,6 +160,61 @@ from `m` through `n`, inclusive. `math.randomseed(seed [, second_seed])`
 sets the shared Play random sequence explicitly. Play starts with the same
 seed on each run. Use `host.randomize()` when you want an operating-system
 seed.
+
+## Vector and rotation maths
+
+Every script and module has two read-only libraries, `vec3` and `euler`,
+without `require`. They take the plain tables scripts already use, a
+1-based table of three finite numbers, and return a new table of the same
+shape, so a result can go straight into `transform` or any host call.
+They never change their arguments.
+
+```lua
+on_update = function(transform, props, dt, host)
+    local target = props.target.transform.translation
+    transform.translation = vec3.move_towards(transform.translation, target, props.speed * dt)
+    transform.rotation = euler.look(vec3.sub(target, transform.translation))
+end,
+```
+
+A rotation is the transform's own `rotation`: radians about the fixed X
+axis, then Y, then Z, the same conversion the engine uses for every
+transform. The engine is right-handed with Y up. An object's forward is
+`-Z`, its right `+X` and its up `+Y`, as for cameras, lights and vehicles.
+Angles are radians; use `math.deg` and `math.rad` to convert. A rotation
+result has each angle in `[-pi, pi]`; two different results can describe
+the same orientation.
+
+An argument that is not a table of three finite numbers, or a number
+that is not finite, raises an error naming the call and the argument,
+such as `vec3.add: argument 2 (b) needs a table of three finite numbers`.
+Each call is one native function: it costs one instruction of the
+instruction budget. If a script assigns its own global `vec3` or `euler`,
+its own value wins in that script; other scripts keep the library.
+
+| Signature | Description |
+| --- | --- |
+| `vec3.add(a, b)` | Returns `a + b`. |
+| `vec3.sub(a, b)` | Returns `a - b`. |
+| `vec3.scale(v, s)` | Returns `v` multiplied by the number `s`. |
+| `vec3.dot(a, b)` | Returns the dot product, a number. |
+| `vec3.cross(a, b)` | Returns the cross product. `vec3.cross({1, 0, 0}, {0, 1, 0})` is `{0, 0, 1}`. |
+| `vec3.length(v)` | Returns the length of `v`. |
+| `vec3.distance(a, b)` | Returns the distance between two points. |
+| `vec3.normalize(v)` | Returns `v` scaled to length 1. A zero vector returns `{0, 0, 0}`. |
+| `vec3.lerp(a, b, t)` | Returns the point `t` of the way from `a` to `b`. `t` is clamped to `[0, 1]`. |
+| `vec3.move_towards(current, target, max_distance)` | Returns `current` moved at most `max_distance` towards `target`, without passing it. |
+| `vec3.angle(a, b)` | Returns the angle between two directions in radians, from `0` to `pi`. A zero vector gives `0`. |
+| `vec3.project(v, onto)` | Returns the part of `v` along `onto`. A zero `onto` returns `{0, 0, 0}`. |
+| `vec3.reflect(v, normal)` | Returns `v` reflected off a surface with this normal. The normal need not have length 1; a zero normal returns `v`. |
+| `euler.rotate(rotation, v)` | Returns `v` turned by `rotation`. |
+| `euler.forward(rotation)` | Returns the forward direction, `-Z`, of an object with this rotation. |
+| `euler.right(rotation)` | Returns the right direction, `+X`, of an object with this rotation. |
+| `euler.up(rotation)` | Returns the up direction, `+Y`, of an object with this rotation. |
+| `euler.look(direction [, up])` | Returns a rotation whose forward is `direction` and whose up is as close to `up` as it can be. `up` defaults to `{0, 1, 0}`. Looking straight along `up`, the up comes from `+Z`. A zero direction returns `{0, 0, 0}`. |
+| `euler.between(from, to)` | Returns the rotation that turns direction `from` onto direction `to` by the shortest arc. A zero vector returns `{0, 0, 0}`. |
+| `euler.angle(a, b)` | Returns the angle between two rotations in radians, from `0` to `pi`. |
+| `euler.slerp(a, b, t)` | Returns the rotation `t` of the way from `a` to `b` along the shortest arc. `t` is clamped to `[0, 1]`. |
 
 ## Host API
 
