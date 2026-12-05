@@ -3967,7 +3967,10 @@ impl ComponentWorkspace {
         target: Option<&str>,
         direction: Option<rot_render::ViewPreset>,
     ) -> Result<rot_render::CameraState, &'static str> {
-        if self.runtime.in_play_mode() {
+        // In Play, Frame Selected fits the running scene as this frame
+        // draws it; framing from a preset direction still needs Stop.
+        let running = self.runtime.in_play_mode();
+        if running && direction.is_some() {
             return Err("Stop Play to frame scene objects.");
         }
         let aspect = self.viewport_aspect.ok_or("Open the Scene view first.")?;
@@ -3996,6 +3999,25 @@ impl ComponentWorkspace {
         }
         if ids.is_empty() {
             return Err("Choose an object to frame.");
+        }
+        if running {
+            let frame = self
+                .runtime
+                .displayed_frame()
+                .and_then(|frame| frame.draw_frame.as_ref())
+                .ok_or("Wait for the first running frame to frame scene objects.")?;
+            let camera = rot_render::component_preview::framed_camera_in_frame(
+                frame,
+                &ids,
+                lights.into_iter(),
+                &self.meshes,
+                aspect,
+                self.navigation.camera,
+            )
+            .ok_or("The selected objects are not in the running scene.")?;
+            self.navigation.camera = Some(camera);
+            self.navigation.clear_fit_error = true;
+            return Ok(camera);
         }
         let camera = self
             .current_animation_preview()

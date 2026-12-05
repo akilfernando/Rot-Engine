@@ -419,31 +419,15 @@ impl ComponentPreview {
         current: Option<CameraState>,
         direction: Option<ViewPreset>,
     ) -> Option<CameraState> {
-        let draw = self.draw_scene();
-        let included = |object: &Object| mesh_owner_ids.contains(object.id.as_str());
-        let mut objects = draw
-            .ordinary_objects()
-            .filter(|(object, _)| included(object))
-            .peekable();
-        let lights = light_component_ids
-            .filter_map(|id| self.scene.lighting.light(id))
-            .filter(|light| light.enabled)
-            .map(|light| DVec3::from(light.transform.translation.map(f64::from)));
-        let mut points = lights
-            .chain(draw.lod_fit_points(meshes, included))
-            .chain(draw.foliage_fit_points(meshes, included))
-            .peekable();
-        if objects.peek().is_none() && points.peek().is_none() {
-            return None;
-        }
-        let generated = &self.generated;
-        let fit = Camera::fit_objects_with_points(objects, points, meshes, generated, aspect)?;
-        let mut camera = current.map_or(fit, Camera::from_state);
-        camera.frame(fit);
-        if let Some(direction) = direction {
-            camera.set_preset(direction);
-        }
-        camera.checked_matrices(aspect).map(|_| camera.state())
+        framed_camera_in(
+            self.draw_scene(),
+            mesh_owner_ids,
+            light_component_ids,
+            meshes,
+            aspect,
+            current,
+            direction,
+        )
     }
 
     /// Query the same draw objects, world matrices and picking locks as the
@@ -458,7 +442,64 @@ impl ComponentPreview {
         let (view_projection, [x, y]) = sample(matrices, rect, position)?;
         super::pick(self.draw_scene(), meshes, view_projection, x, y)
     }
+}
 
+/// Fit the requested objects and lights as a running scene's draw frame
+/// shows them this frame, as Frame Selected does while editing.
+pub fn framed_camera_in_frame<'a>(
+    frame: &rot_scene::SceneDrawFrame,
+    mesh_owner_ids: &std::collections::HashSet<&str>,
+    light_component_ids: impl Iterator<Item = &'a str>,
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+    aspect: f32,
+    current: Option<CameraState>,
+) -> Option<CameraState> {
+    framed_camera_in(
+        DrawScene::from_frame(frame),
+        mesh_owner_ids,
+        light_component_ids,
+        meshes,
+        aspect,
+        current,
+        None,
+    )
+}
+
+fn framed_camera_in<'a>(
+    draw: DrawScene<'_>,
+    mesh_owner_ids: &std::collections::HashSet<&str>,
+    light_component_ids: impl Iterator<Item = &'a str>,
+    meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+    aspect: f32,
+    current: Option<CameraState>,
+    direction: Option<ViewPreset>,
+) -> Option<CameraState> {
+    let included = |object: &Object| mesh_owner_ids.contains(object.id.as_str());
+    let mut objects = draw
+        .ordinary_objects()
+        .filter(|(object, _)| included(object))
+        .peekable();
+    let lights = light_component_ids
+        .filter_map(|id| draw.scene.lighting.light(id))
+        .filter(|light| light.enabled)
+        .map(|light| DVec3::from(light.transform.translation.map(f64::from)));
+    let mut points = lights
+        .chain(draw.lod_fit_points(meshes, included))
+        .chain(draw.foliage_fit_points(meshes, included))
+        .peekable();
+    if objects.peek().is_none() && points.peek().is_none() {
+        return None;
+    }
+    let fit = Camera::fit_objects_with_points(objects, points, meshes, draw.generated, aspect)?;
+    let mut camera = current.map_or(fit, Camera::from_state);
+    camera.frame(fit);
+    if let Some(direction) = direction {
+        camera.set_preset(direction);
+    }
+    camera.checked_matrices(aspect).map(|_| camera.state())
+}
+
+impl ComponentPreview {
     /// Object pick with optional world-space surface detail on the winning row.
     pub fn capture_pick_at(
         &self,

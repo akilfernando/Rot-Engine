@@ -1,4 +1,5 @@
 use super::*;
+use eframe::egui;
 use crate::workspace::Workspace;
 use rot_scene::component_scene::{
     Component, ComponentInstance, ComponentScene, ComponentSession, Geometry, ObjectNode,
@@ -202,4 +203,110 @@ fn both_commands_refuse_with_a_reason() {
     );
     assert_eq!(editor.session.scene(), &before);
     assert_eq!(editor.session.revision(), 0);
+}
+
+const RUNNER: &str = r#"return {
+    on_update = function(transform, _, _, host)
+        transform.translation[1] = 40
+        host.self:set_transform(transform)
+    end,
+}"#;
+
+/// Frame Selected during Play fits the object where the running game has
+/// it this frame, not where the scene file puts it; framing from a preset
+/// direction and both move commands still wait for Stop.
+#[test]
+fn frame_selected_in_play_frames_the_running_pose() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("runner.lua"), RUNNER).unwrap();
+    let path = folder.path().join("play.scene.json");
+    let mut scene =
+        ComponentScene::from_legacy(&Session::new(Scene::empty("play")).unwrap()).unwrap();
+    let mut runner = object("runner", None, Transform::default());
+    runner.components.push(
+        serde_json::from_value(serde_json::json!({
+            "id":"runner-script","enabled":true,"type":"script","source_kind":"asset",
+            "binding":{"object_id":"runner","enabled":true,"source_id":"runner","properties":{}}
+        }))
+        .unwrap(),
+    );
+    scene.objects = vec![runner, object("still", None, Transform::default())];
+    scene.save_new(&path).unwrap();
+    let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+    editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
+    let mut store = rot_assets::AssetStore::open(folder.path()).unwrap();
+    store.import("runner", "runner.lua").unwrap();
+    editor.assets = Some(store);
+    editor.viewport_aspect = Some(1.5);
+    editor.selection = ["runner".to_owned()].into_iter().collect();
+    let authored = editor.frame_objects(None, None).unwrap();
+    assert!(authored.target[0].abs() < 1.0, "{authored:?}");
+
+    let ctx = egui::Context::default();
+    let mut time = 0.0;
+    let mut frame = |editor: &mut ComponentWorkspace| {
+        time += 1.0 / 60.0;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1600.0, 1000.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            },
+            |ui| {
+                editor.show_workspace(ui, true);
+            },
+        );
+        output.textures_delta.clear();
+    };
+    editor.command(Action::Play);
+    frame(&mut editor);
+    // The running game advances while the Game view is drawn.
+    editor.show_pane(super::super::Pane::Game, false);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let running = loop {
+        frame(&mut editor);
+        // No Scene view is drawn here; give framing its shape.
+        editor.viewport_aspect = Some(1.5);
+        let shown = editor
+            .runtime
+            .displayed_frame()
+            .is_some_and(|shown| shown.draw_frame.is_some());
+        if let Some(camera) = shown
+            .then(|| editor.frame_objects(None, None).ok())
+            .flatten()
+            .filter(|camera| camera.target[0] > 39.0)
+        {
+            break camera;
+        }
+        let attempt = editor.frame_objects(None, None);
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{} {attempt:?}",
+            editor.runtime.status
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    assert!(editor.runtime.in_play_mode());
+    assert!((running.target[0] - 40.0).abs() < 1.0, "{running:?}");
+    assert_eq!(editor.navigation.camera, Some(running));
+    // The scene file is untouched by the running pose and by framing.
+    assert_eq!(editor.session.revision(), 0);
+    assert_eq!(
+        editor.session.scene().objects[0].transform.translation,
+        [0.0; 3]
+    );
+    assert_eq!(
+        editor.frame_objects(None, Some(rot_render::ViewPreset::Top)),
+        Err("Stop Play to frame scene objects.")
+    );
+    assert_eq!(
+        editor.view_move_refusal(Action::MoveToView),
+        Some(Text::ViewMoveStopPlay)
+    );
+    editor.command(Action::Play);
+    frame(&mut editor);
 }
