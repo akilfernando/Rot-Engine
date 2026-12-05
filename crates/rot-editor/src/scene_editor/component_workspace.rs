@@ -1256,19 +1256,24 @@ impl ComponentWorkspace {
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or(&self.session.scene().id);
+        use super::agent_panel::selection::{self, Selection};
         let objects = &self.session.scene().objects;
-        let selection = self
-            .selected_index
-            .filter(|&index| !self.view_flags.get(index).is_some_and(|flags| flags.hidden))
-            .filter(|&index| {
-                std::iter::successors(Some(index), |&ancestor| self.parents[ancestor])
-                    .all(|ancestor| objects[ancestor].enabled)
-            })
-            .and_then(|index| objects.get(index))
-            .map(|object| super::agent_panel::Selection {
-                id: &object.id,
-                name: &object.name,
-            });
+        let selected = &self.selection;
+        let parents = &self.parents;
+        let view_flags = &self.view_flags;
+        let hidden = |index: usize| view_flags.get(index).is_some_and(|flags| flags.hidden);
+        let resolve = || selection::group(objects, selected, parents, &hidden);
+        let selection = match selected.len() {
+            0 => None,
+            1 => self
+                .selected_index
+                .and_then(|index| selection::object(objects, parents, &hidden, index))
+                .map(Selection::Single),
+            count => Some(Selection::Group {
+                count,
+                resolve: &resolve,
+            }),
+        };
         let can_send = enabled && !env.transform_active;
         let can_save_conversation = self.can_manage_saved_conversation();
         ui.add_enabled_ui(enabled, |ui| {
