@@ -1,9 +1,12 @@
 //! Asynchronous editor-owned playback tooling; no VM work in this adapter.
 use serde_json::{json, Map, Value};
 
+pub(super) const AUDIO_INSPECT: &str = "behavior_runtime_audio_inspect";
+
 const TOOLS: &[(&str, &str, &[&str])] = &[
     ("behavior_runtime_state", "Read at most16 captured committed state fields from one binding. Pin inspect.frame_run_id, committed tick, source hash (nullable) and default-schema hash. Supply expected_commit_revision for captured runs, including historical reads. Explicitly labelled historical frames remain readable after errors or Stop. Changed-frame continuation rejects. Read-only snapshot access.", &["expected_run_id","expected_tick","binding_id","source_hash","schema_hash"]),
     ("behavior_runtime_inspect", "Inspect cached runtime state, bounded object and group-local transform pages and scalar operation receipts. Input metadata describes the accepted map/ownership epoch; last_committed_input describes only a matching committed tick, never current physical keys. Historical input details are available only while the current retained frame matches that receipt. Never waits on scripts.", &[]),
+    (AUDIO_INSPECT, "Read the base and effective reverb target for one mixer bus on the current committed Play tick.", &["bus_id","expected_run_id"]),
     ("behavior_runtime_reset", "Queue an authored snapshot Reset. Returns operation/run identity immediately; inspect completion. Unfinished source is preserved on failure.", &[]),
     ("behavior_runtime_play", "Queue fixed-step playback for the inspected run. Does not change authored data.", &["expected_run_id"]),
     ("behavior_runtime_pause", "Pause between atomic ticks.", &["expected_run_id"]),
@@ -26,7 +29,10 @@ pub fn supported(name: &str) -> bool {
 fn read_only(name: &str) -> bool {
     matches!(
         name,
-        "behavior_runtime_inspect" | "behavior_runtime_state" | "script_debugger_inspect"
+        "behavior_runtime_inspect"
+            | "behavior_runtime_state"
+            | AUDIO_INSPECT
+            | "script_debugger_inspect"
     )
 }
 fn fields(name: &str) -> Option<Vec<&'static str>> {
@@ -40,6 +46,7 @@ fn optional(name: &str) -> &'static [&'static str] {
     match name {
         "behavior_runtime_inspect" => &["offset", "operation_id"],
         "behavior_runtime_state" => &["offset", "expected_commit_revision"],
+        AUDIO_INSPECT => &["expected_tick"],
         "behavior_runtime_step" => INPUT_FIELDS,
         "script_debugger_inspect" => &["expected_run_id", "expected_stop_id", "offset"],
         "script_debugger_breakpoint" => &["expected_source_hash", "enabled"],
@@ -163,7 +170,7 @@ fn shape(field: &str) -> Value {
             json!({"type":"string","pattern":"^[0-9a-f]{64}$"})
         }
         "input_frame" => input_frame_schema(),
-        "asset_id" => {
+        "asset_id" | "bus_id" => {
             json!({"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9_.-]+$"})
         }
         "line" => json!({"type":"string","pattern":"^[1-9][0-9]*$","maxLength":10}),
@@ -253,13 +260,9 @@ pub fn valid(name: &str, args: &Value) -> bool {
             "enabled" => value.is_boolean(),
             "operation" => matches!(value.as_str(), Some("set" | "remove")),
             "mode" => matches!(value.as_str(), Some("step" | "continue")),
-            "asset_id" => value.as_str().is_some_and(|id| {
-                !id.is_empty()
-                    && id.len() <= 128
-                    && id
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
-            }),
+            "asset_id" | "bus_id" => value
+                .as_str()
+                .is_some_and(|id| rot_scene::validate_id(id).is_ok()),
             "input_frame" => valid_input_frame(value),
             "source_hash" | "schema_hash" | "expected_map_identity" | "expected_source_hash" => {
                 value.as_str().is_some_and(|s| {
@@ -284,6 +287,101 @@ pub fn valid(name: &str, args: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_inspection_is_hidden_read_only_and_forwards_exact_pins() {
+        use super::super::{tests::ready, tool_catalog, tool_description};
+
+        let mut server = ready();
+        server.observe_guards(&json!({"session_token":"other-scene","revision":"6"}));
+        let request = |arguments| {
+            serde_json::to_vec(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"rot_tools","arguments":arguments}}))
+            .unwrap()
+        };
+        let list = server
+            .handle(&request(json!({"action":"list"})), |_, _| unreachable!())
+            .unwrap();
+        assert!(list["result"]["structuredContent"]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == AUDIO_INSPECT));
+        assert!(!tool_catalog::advertised(AUDIO_INSPECT));
+        assert!(tool_description("behavior_runtime_inspect").contains(AUDIO_INSPECT));
+
+        let description = server
+            .handle(
+                &request(json!({"action":"describe","name":AUDIO_INSPECT})),
+                |_, _| unreachable!(),
+            )
+            .unwrap();
+        let described = &description["result"]["structuredContent"]["result"];
+        assert_eq!(described["annotations"]["readOnlyHint"], true);
+        assert_eq!(
+            described["inputSchema"]["required"],
+            json!([
+                "bus_id",
+                "expected_run_id",
+                "expected_session_token",
+                "expected_revision",
+            ])
+        );
+        assert_eq!(
+            described["inputSchema"]["properties"]["expected_tick"]["type"],
+            "string"
+        );
+
+        let call = |arguments| {
+            request(json!({"action":"call","name":AUDIO_INSPECT,"arguments":arguments}))
+        };
+        let base = json!({"bus_id":"sfx","expected_run_id":"1:2:3",
+            "expected_session_token":"session","expected_revision":"3"});
+        let mut tick = base.clone();
+        tick["expected_tick"] = json!("9007199254740993");
+        for missing in fields(AUDIO_INSPECT).unwrap() {
+            let mut args = tick.clone();
+            args.as_object_mut().unwrap().remove(missing);
+            let response = server.handle(&call(args), |_, _| unreachable!()).unwrap();
+            assert_eq!(
+                response["result"]["structuredContent"]["error"]["code"],
+                "invalid_arguments"
+            );
+        }
+        for (field, value) in [
+            ("bus_id", json!("Audio/SFX")),
+            ("expected_run_id", json!("")),
+            ("expected_tick", json!("01")),
+            ("expected_tick", json!("18446744073709551616")),
+            ("expected_commit_revision", json!("2")),
+        ] {
+            let mut args = tick.clone();
+            args[field] = value;
+            let response = server.handle(&call(args), |_, _| unreachable!()).unwrap();
+            assert_eq!(
+                response["result"]["structuredContent"]["error"]["code"],
+                "invalid_arguments"
+            );
+        }
+
+        let stale = json!({"ok":false,"error":{"code":"stale_run"}});
+        let mix = json!({"ok":true,"result":{"run_id":"1:2:3","tick":"9007199254740993",
+            "commit_revision":"4","output_status":"paused","listener_position":[0,1,0],
+            "bus_id":"sfx","base_reverb":0.0,"target_reverb":0.7}});
+        for (args, outcome) in [(base, stale), (tick, mix)] {
+            let mut calls = 0;
+            let response = server
+                .handle(&call(args.clone()), |name, forwarded| {
+                    calls += 1;
+                    assert_eq!(name, AUDIO_INSPECT);
+                    assert_eq!(forwarded, &args);
+                    outcome.clone()
+                })
+                .unwrap();
+            assert_eq!(calls, 1);
+            assert_eq!(response["result"]["structuredContent"], outcome);
+        }
+    }
 
     #[test]
     fn project_debugger_is_discoverable_and_forwards_guarded_control() {
