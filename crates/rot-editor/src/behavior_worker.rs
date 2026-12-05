@@ -123,17 +123,41 @@ pub(super) struct AudioReport {
 
 #[derive(Clone, Debug)]
 pub(super) struct CommittedAudioMix {
+    commit: AudioCommit,
+    pub snapshot: MixSnapshot,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct AudioCommit {
     tick: u64,
     revision: u64,
     scene_visit: Option<u64>,
-    pub snapshot: MixSnapshot,
 }
 
 impl CommittedAudioMix {
     pub fn matches(&self, frame: &Frame) -> bool {
-        self.tick == frame.tick
-            && self.revision == frame.commit_revision
-            && self.scene_visit == frame.scene_visit.as_ref().map(|visit| visit.number)
+        self.commit
+            == (AudioCommit {
+                tick: frame.tick,
+                revision: frame.commit_revision,
+                scene_visit: frame.scene_visit.as_ref().map(|visit| visit.number),
+            })
+    }
+
+    fn capture(
+        previous: Option<Self>,
+        commit: Option<AudioCommit>,
+        output: &AudioOutput,
+    ) -> Option<Self> {
+        match commit {
+            Some(commit) if previous.as_ref().is_none_or(|mix| mix.commit != commit) => {
+                Some(Self {
+                    commit,
+                    snapshot: output.mix_snapshot(),
+                })
+            }
+            _ => previous,
+        }
     }
 }
 
@@ -1487,7 +1511,7 @@ impl Execution {
         if !self.audio_enabled || !active(shared, key) {
             return;
         }
-        let mix = if let Some(runtime) = &self.runtime {
+        let commit = if let Some(runtime) = &self.runtime {
             self.audio.frame(runtime.draw_frame(), Instant::now());
             self.audio.set_mixer(
                 runtime.audio_mixer(),
@@ -1504,19 +1528,18 @@ impl Execution {
                 );
                 self.audio_last_batch = Some(Arc::new(batch.clone()));
             }
-            Some(CommittedAudioMix {
+            Some(AudioCommit {
                 tick: runtime.tick(),
                 revision: runtime.commit_revision(),
                 scene_visit: self.scene_visit.as_ref().map(|visit| visit.number),
-                snapshot: self.audio.mix_snapshot(),
             })
         } else {
             None
         };
-        self.report_audio(shared, key, mix);
+        self.report_audio(shared, key, commit);
     }
 
-    fn report_audio(&mut self, shared: &Shared, key: RunKey, mix: Option<CommittedAudioMix>) {
+    fn report_audio(&mut self, shared: &Shared, key: RunKey, commit: Option<AudioCommit>) {
         if !self.audio_enabled || !active(shared, key) {
             return;
         }
@@ -1525,13 +1548,13 @@ impl Execution {
             .audio_report
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        // Pause updates output status without replacing the fixed-tick listener
-        // with a later interpolated presentation pose.
-        let committed_mix = mix.or_else(|| {
-            slot.as_mut()
-                .filter(|(owner, _)| *owner == key)
-                .and_then(|(_, report)| report.committed_mix.take())
-        });
+        // Changing playback state can republish the same tick with a newer
+        // interpolated listener. Keep the input captured for that commit.
+        let previous = slot
+            .as_mut()
+            .filter(|(owner, _)| *owner == key)
+            .and_then(|(_, report)| report.committed_mix.take());
+        let committed_mix = CommittedAudioMix::capture(previous, commit, &self.audio);
         let report = AudioReport {
             status,
             last_batch: self.audio_last_batch.clone(),
@@ -3385,6 +3408,49 @@ mod tests {
     use rot_behavior::{DiagnosticCode, LANGUAGE_ID};
     use rot_scene::{BehaviorBinding, BehaviorSource, Object, PropertyValue};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn republishing_a_commit_keeps_its_listener_until_the_next_commit() {
+        use rot_scene::component_scene::{TransformCameraPose, TransformProjection};
+
+        let frame = |x| {
+            rot_scene::SceneDrawFrame::new(Scene::empty("listener"), None).with_transform_camera(
+                Some(TransformCameraPose {
+                    eye: [x, 0.0, 0.0],
+                    forward: [0.0, 0.0, -1.0],
+                    up: [0.0, 1.0, 0.0],
+                    projection: TransformProjection::Perspective {
+                        vertical_fov_degrees: 60.0,
+                    },
+                    aspect_ratio: None,
+                    clip: None,
+                }),
+            )
+        };
+        let commit = AudioCommit {
+            tick: 1,
+            revision: 1,
+            scene_visit: None,
+        };
+        let mut output = AudioOutput::default();
+        output.frame(&frame(1.0), Instant::now());
+        let first = CommittedAudioMix::capture(None, Some(commit), &output);
+
+        output.frame(&frame(2.0), Instant::now());
+        let paused = CommittedAudioMix::capture(first, None, &output);
+        let resumed = CommittedAudioMix::capture(paused, Some(commit), &output);
+        assert_eq!(
+            resumed.as_ref().unwrap().snapshot.listener_position,
+            Some([1.0, 0.0, 0.0])
+        );
+
+        let next = AudioCommit {
+            revision: 2,
+            ..commit
+        };
+        let captured = CommittedAudioMix::capture(resumed, Some(next), &output).unwrap();
+        assert_eq!(captured.snapshot.listener_position, Some([2.0, 0.0, 0.0]));
+    }
 
     fn fixture(fail: bool) -> (Arc<Scene>, Arc<Authoring>) {
         let mut scene = Scene::empty("worker-test");
