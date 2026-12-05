@@ -31,7 +31,7 @@ static GUIDES: &[AuthoringGuide] = &[
         guide_path: "docs/guide/walk-controller.md",
         terms: &[
             "walk", "walking", "controller", "movement", "move", "moving", "locomotion", "wasd",
-            "character", "keyboard",
+            "character", "keyboard", "collision", "third person",
         ],
     },
     AuthoringGuide {
@@ -45,7 +45,7 @@ static GUIDES: &[AuthoringGuide] = &[
         guide_path: "docs/guide/scene.md#set-up-a-third-person-camera",
         terms: &[
             "camera", "cameras", "framing", "frame", "follow", "chase", "cart", "course", "closer",
-            "wider",
+            "wider", "arm distance", "third person",
         ],
     },
     AuthoringGuide {
@@ -64,8 +64,8 @@ static GUIDES: &[AuthoringGuide] = &[
     },
 ];
 
-/// Find guides by case-insensitive words, in index order. Any matching word
-/// includes that guide so one search can cover several authoring tasks.
+/// Find guides by case-insensitive words and phrases, in index order. A query
+/// can cover several authoring tasks.
 /// An empty search returns the complete index. Oversized searches return none.
 pub fn search(query: &str) -> Vec<&'static AuthoringGuide> {
     if query.chars().take(QUERY_LIMIT + 1).count() > QUERY_LIMIT {
@@ -74,17 +74,24 @@ pub fn search(query: &str) -> Vec<&'static AuthoringGuide> {
     if query.trim().is_empty() {
         return GUIDES.iter().collect();
     }
+    let words: Vec<_> = query
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
     GUIDES
         .iter()
         .filter(|guide| {
-            query
-                .split(|character: char| !character.is_alphanumeric())
-                .any(|word| {
-                    guide
-                        .terms
-                        .iter()
-                        .any(|term| term.eq_ignore_ascii_case(word))
-                })
+            guide.terms.iter().any(|term| {
+                let parts = term.split_ascii_whitespace();
+                let count = parts.clone().count();
+                count > 0
+                    && words.windows(count).any(|window| {
+                        window
+                            .iter()
+                            .zip(parts.clone())
+                            .all(|(word, part)| part.eq_ignore_ascii_case(word))
+                    })
+            })
         })
         .collect()
 }
@@ -110,6 +117,10 @@ mod tests {
         assert_eq!(topics("CAMERA and movement"), all[..2]);
         assert_eq!(topics("warm, overcast"), all[2..]);
         assert_eq!(topics("walk"), all[..1]);
+        assert_eq!(topics("collision"), all[..1]);
+        assert_eq!(topics("Arm Distance"), all[1..2]);
+        assert_eq!(topics("THIRD-person"), all[..2]);
+        assert!(topics("third in first person").is_empty());
         assert!(topics("fireworks").is_empty());
         assert!(topics("scamERAS").is_empty());
         assert!(topics("...").is_empty());

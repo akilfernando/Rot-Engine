@@ -1,8 +1,8 @@
 //! What tools/list shows: one or two plain sentences per tool, in the
 //! creator vocabulary. The per-module texts are the detailed contracts.
 pub const DESCRIPTIONS: &[(&str, &str)] = &[
-    ("rot_tools", "topic:authoring_guides. Animation, timeline, input, localization, build, Visual Script."),
-    ("project_list", "List the open Rot Engine editors with their project folder and scene."),
+    ("rot_tools", "topic:authoring_guides. Animation, timeline, input, translation/localization, build, Visual Script review."),
+    ("project_list", "List open Rot editors with project folder and scene."),
     ("project_scene_list", "List saved project scenes with open, startup and start destination markers. build_position is the one-based position in Scenes in Build, null for an unlisted scene, or omitted when the catalog is unavailable. Continue with next_offset and listing. Start with empty arguments after listing_changed."),
     ("project_scene_open_request", "Ask the creator to open a saved sibling scene in the Linux editor. Use the exact file and listing from project_scene_list and the current scene guards. Returns awaiting_creator for review in AI Connection."),
     ("project_scene_create_request", "Suggest a new scene name in the Linux editor. Supply the current scene guards. Returns awaiting_creator with the proposed name and filename. The creator can edit the name in New Scene before creating it."),
