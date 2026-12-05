@@ -2177,9 +2177,10 @@ mod tests {
             }
         }}));
         host.latest_run = Some(Ok(1));
-        let output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+        let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
             host.show_results(ui);
         });
+        output.textures_delta.clear();
         let labels: Vec<_> = output
             .shapes
             .iter()
