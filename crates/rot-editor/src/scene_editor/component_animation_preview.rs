@@ -164,6 +164,8 @@ struct Values {
     tracks: Vec<(TimelinePropertyTrack, ResolvedProperty)>,
     scene: ComponentScene,
     hidden: BTreeSet<String>,
+    /// Left out by Isolate Selection: drawn not at all, lights kept.
+    lights_only: BTreeSet<String>,
     locked: BTreeSet<String>,
     layers: SortingLayers,
     /// Owner index, component index, field and value at the previewed time.
@@ -184,9 +186,10 @@ impl Values {
             self.shown
                 .push((found.owner, found.component, track.field.clone(), value));
         }
-        rot_render::component_preview::project_editor_with_world(
+        rot_render::component_preview::project_editor_keeping_lights(
             &self.scene,
             &self.hidden,
+            &self.lights_only,
             self.locked.clone(),
             &self.layers,
         )
@@ -541,11 +544,14 @@ impl AnimationPreview {
                 let tracks = timeline_property::resolve_all(scene, timeline);
                 (!tracks.is_empty()).then(|| {
                     let mut hidden = BTreeSet::new();
+                    let mut lights_only = BTreeSet::new();
                     let mut locked = BTreeSet::new();
                     for (index, flags) in editor.view_flags.iter().enumerate() {
                         let id = &scene.objects[index].id;
-                        if flags.hidden {
+                        if flags.eye {
                             hidden.insert(id.clone());
+                        } else if flags.hidden {
+                            lights_only.insert(id.clone());
                         }
                         if flags.locked {
                             locked.insert(id.clone());
@@ -555,6 +561,7 @@ impl AnimationPreview {
                         tracks,
                         scene: scene.clone(),
                         hidden,
+                        lights_only,
                         locked,
                         layers: editor.physics_settings.sorting_layers().clone(),
                         shown: Vec::new(),

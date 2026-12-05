@@ -216,6 +216,14 @@ impl ComponentWorkspace {
                         |ui| self.menu_action(ui, Action::SaveAsPrefab),
                     );
                     self.menu_action(ui, Action::SetGameCameraFromView);
+                    for action in [Action::MoveToView, Action::AlignWithView] {
+                        let refusal = self.view_move_refusal(action);
+                        ui.add_enabled_ui(refusal.is_none(), |ui| {
+                            self.menu_action(ui, action);
+                        })
+                        .response
+                        .on_disabled_hover_text(refusal.map_or("", |reason| reason.plain()));
+                    }
                     let objects = &self.session.scene().objects;
                     if let Some(index) = objects
                         .iter()
@@ -229,6 +237,13 @@ impl ComponentWorkspace {
                         }
                     }
                     self.view_menu(ui);
+                    ui.separator();
+                    ui.add_enabled_ui(self.isolate_refusal().is_none(), |ui| {
+                        self.menu_action(ui, Action::IsolateSelection);
+                    });
+                    ui.add_enabled_ui(self.isolating(), |ui| {
+                        self.menu_action(ui, Action::ExitIsolation);
+                    });
                 });
                 ui.add_enabled_ui(self.can_add_components(blocked), |ui| {
                     if let Some(kind) = self.draft.as_ref().and_then(|draft| {

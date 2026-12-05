@@ -2,6 +2,7 @@
 use super::ComponentWorkspace;
 use crate::scene_editor::lighting_viewport;
 use crate::strings::Text;
+use crate::workspace::{SceneIcon, SceneIcons};
 use eframe::egui;
 use rot_scene::{
     component_scene::{Component, ComponentScene},
@@ -22,12 +23,16 @@ enum Kind {
 
 impl Kind {
     fn label(self) -> Text {
+        self.icon().label()
+    }
+
+    fn icon(self) -> SceneIcon {
         match self {
-            Self::Camera => Text::ComponentCamera,
-            Self::Point => Text::LabelCreateLight,
-            Self::Spot => Text::LabelCreateSpotLight,
-            Self::Directional => Text::LabelCreateDirectionalLight,
-            Self::Audio => Text::AudioSource,
+            Self::Camera => SceneIcon::Camera,
+            Self::Point => SceneIcon::PointLight,
+            Self::Spot => SceneIcon::SpotLight,
+            Self::Directional => SceneIcon::DirectionalLight,
+            Self::Audio => SceneIcon::AudioSource,
         }
     }
 }
@@ -43,6 +48,15 @@ pub(super) struct Guides {
     audio_ranges: Vec<(usize, [f32; 2])>,
     /// Audio Reverb Zones, outlined while their object is selected.
     reverb_zones: Vec<(usize, rot_scene::audio_zone::AudioReverbZone)>,
+}
+
+impl Guides {
+    /// The icons of the kinds View Presets -> Scene Icons leaves on.
+    fn shown(&self, kinds: SceneIcons) -> impl Iterator<Item = &Guide> {
+        self.icons
+            .iter()
+            .filter(move |guide| kinds.shows(guide.kind.icon()))
+    }
 }
 
 pub(super) fn guides(
@@ -129,7 +143,8 @@ impl ComponentWorkspace {
         accepts_input: bool,
     ) -> Option<Marker> {
         let guides = &self.component_markers;
-        let show_icons = self.workspace.prefs.show_scene_icons && !guides.icons.is_empty();
+        let kinds = self.workspace.prefs.scene_icons;
+        let show_icons = guides.shown(kinds).next().is_some();
         let show_ranges = !(guides.audio_ranges.is_empty() && guides.reverb_zones.is_empty())
             && !self.selection.is_empty();
         if !show_icons && !show_ranges {
@@ -184,7 +199,7 @@ impl ComponentWorkspace {
             return None;
         }
         let mut winner = None;
-        for guide in &guides.icons {
+        for guide in guides.shown(kinds) {
             let flags = self
                 .view_flags
                 .get(guide.owner)
@@ -495,6 +510,47 @@ mod tests {
                 (1, 2, Kind::Point)
             ],
         );
+    }
+
+    #[test]
+    fn icon_kinds_switched_off_are_neither_drawn_nor_hovered() {
+        let scene = scene();
+        let guides = guides(
+            &scene,
+            &[(0, 0), (1, 0), (2, 0), (3, 1)],
+            &[None, None, None, Some(2)],
+        );
+        let kinds = |icons: SceneIcons| {
+            guides
+                .shown(icons)
+                .map(|guide| (guide.owner, guide.slot, guide.kind))
+                .collect::<Vec<_>>()
+        };
+        let mut lights_off = SceneIcons::ALL;
+        lights_off.set(SceneIcon::PointLight, false);
+        assert_eq!(
+            kinds(lights_off),
+            [
+                (0, 0, Kind::Camera),
+                (1, 0, Kind::Audio),
+                (1, 1, Kind::Audio)
+            ]
+        );
+        let mut cameras_only = SceneIcons::NONE;
+        cameras_only.set(SceneIcon::Camera, true);
+        assert_eq!(kinds(cameras_only), [(0, 0, Kind::Camera)]);
+        assert!(kinds(SceneIcons::NONE).is_empty());
+        assert_eq!(kinds(SceneIcons::ALL).len(), 4);
+        // Every drawn kind has its own tick.
+        for kind in [
+            Kind::Camera,
+            Kind::Point,
+            Kind::Spot,
+            Kind::Directional,
+            Kind::Audio,
+        ] {
+            assert!(SceneIcon::ALL.contains(&kind.icon()));
+        }
     }
 
     #[test]
