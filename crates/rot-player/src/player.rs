@@ -561,6 +561,11 @@ impl PlayerApp {
         self.needs_reset = true;
     }
 
+    /// The project's fonts for game text, in order.
+    pub fn set_game_fonts(&mut self, fonts: Arc<rot_app::game_fonts::GameFonts>) {
+        self.ui_painter.set_fonts(fonts);
+    }
+
     /// The project's quality levels; the game starts at its level until
     /// the player's saved choice or a script says otherwise.
     pub fn set_quality_settings(&mut self, settings: rot_scene::quality::QualitySettings) {

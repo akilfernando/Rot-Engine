@@ -255,7 +255,9 @@ impl From<String> for BuildFailure {
 }
 
 use super::script_prefab_assets::ScriptPrefabs;
+mod fonts;
 mod placed_prefabs;
+use fonts::{pack_fonts, PACKED_FONTS};
 use placed_prefabs::PlacedPrefabs;
 #[cfg(test)]
 #[path = "component_build/placed_prefab_tests.rs"]
@@ -486,6 +488,7 @@ impl BuildRequest {
             None
         };
         let icon = icon.as_deref();
+        let fonts = pack_fonts(&mut self.player, &self.project_root)?;
         let profile = self.player.clone();
         let prefab_pins = placed_prefabs::pins(&self)?;
         let prefab_root = self.project_root.clone();
@@ -540,6 +543,12 @@ impl BuildRequest {
         if let Some((bytes, _)) = &strings {
             fs::write(stage.join(rot_scene::localization::STRINGS_FILE), bytes)
                 .map_err(|error| error.to_string())?;
+        }
+        if !fonts.is_empty() {
+            fs::create_dir(stage.join(PACKED_FONTS)).map_err(|error| error.to_string())?;
+            for (name, bytes) in &fonts {
+                fs::write(stage.join(name), bytes).map_err(|error| error.to_string())?;
+            }
         }
         cancelled()?;
         report(BuildStage::CopyingPlayer);

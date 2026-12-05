@@ -14,6 +14,41 @@ pub struct LocalizationSettings {
     /// string for it. Unset: the Text's authored text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_language: Option<String>,
+    /// Font files for game text, in order: a character the first lacks
+    /// comes from the next, then from the built-in font. Paths are relative
+    /// to the project, such as `Assets/Fonts/NotoSansJP.ttf`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<String>,
+}
+
+/// At most this many fonts are listed.
+pub const MAX_FONTS: usize = 8;
+/// The font files that can be listed.
+pub const FONT_EXTENSIONS: &[&str] = &["ttf", "otf", "ttc"];
+const MAX_FONT_PATH_BYTES: usize = 512;
+
+/// Check a listed font's path: relative, inside the project, with a font
+/// file's extension. Reading the file is the host's job.
+pub fn validate_font_path(path: &str) -> Result<(), String> {
+    let extension = path
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase());
+    if path.is_empty()
+        || path.len() > MAX_FONT_PATH_BYTES
+        || path.starts_with('/')
+        || path.contains(['\\', '\0', ':'])
+        || path
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return Err(
+            "the path must be a file inside the project, such as Assets/Fonts/Name.ttf".into(),
+        );
+    }
+    if !extension.is_some_and(|extension| FONT_EXTENSIONS.contains(&extension.as_str())) {
+        return Err("only .ttf, .otf and .ttc files are fonts".into());
+    }
+    Ok(())
 }
 
 impl LocalizationSettings {
@@ -37,6 +72,15 @@ impl LocalizationSettings {
                         super::MAX_LANGUAGE_BYTES
                     ));
                 }
+            }
+        }
+        if self.fonts.len() > MAX_FONTS {
+            return Err(format!("At most {MAX_FONTS} fonts can be listed"));
+        }
+        for (index, path) in self.fonts.iter().enumerate() {
+            validate_font_path(path).map_err(|error| format!("Font {path}: {error}"))?;
+            if self.fonts[..index].contains(path) {
+                return Err(format!("Font {path} is listed twice"));
             }
         }
         Ok(())
@@ -259,6 +303,7 @@ mod tests {
         let default = LocalizationSettings {
             default_language: Some("fr".into()),
             fallback_language: Some("en".into()),
+            ..Default::default()
         };
         assert_eq!(default.start_language(&names, none).as_deref(), Some("fr"));
         assert_eq!(
@@ -272,6 +317,7 @@ mod tests {
         let missing = LocalizationSettings {
             default_language: Some("de".into()),
             fallback_language: Some("de".into()),
+            ..Default::default()
         };
         assert_eq!(missing.start_language(&names, none).as_deref(), Some("en"));
         assert_eq!(missing.fallback(&names), None);
@@ -288,14 +334,45 @@ mod tests {
         assert!(LocalizationSettings::default().is_default());
         let bad = LocalizationSettings {
             default_language: Some(" en".into()),
-            fallback_language: None,
+            ..Default::default()
         };
         assert!(bad.validate().is_err());
         let long = LocalizationSettings {
             default_language: None,
             fallback_language: Some("x".repeat(33)),
+            ..Default::default()
         };
         assert!(long.validate().is_err());
+        let fonts = |paths: &[&str]| LocalizationSettings {
+            fonts: paths.iter().map(|path| (*path).to_owned()).collect(),
+            ..Default::default()
+        };
+        let listed = fonts(&["Assets/Fonts/A.ttf", "Assets/B.OTF", "Assets/C.ttc"]);
+        assert_eq!(listed.validate(), Ok(()));
+        assert_eq!(
+            serde_json::to_string(&listed).unwrap(),
+            r#"{"fonts":["Assets/Fonts/A.ttf","Assets/B.OTF","Assets/C.ttc"]}"#
+        );
+        for (paths, error) in [
+            (&["/etc/a.ttf"][..], "inside the project"),
+            (&["Assets/../a.ttf"], "inside the project"),
+            (&["Assets\\a.ttf"], "inside the project"),
+            (&["C:/a.ttf"], "inside the project"),
+            (&["Assets//a.ttf"], "inside the project"),
+            (&[""], "inside the project"),
+            (&["Assets/a.woff2"], "only .ttf, .otf and .ttc"),
+            (&["Assets/a"], "only .ttf, .otf and .ttc"),
+            (&["Assets/a.ttf", "Assets/a.ttf"], "listed twice"),
+        ] {
+            let failure = fonts(paths).validate().unwrap_err();
+            assert!(failure.contains(error), "{paths:?}: {failure}");
+        }
+        let many: Vec<String> = (0..=MAX_FONTS).map(|n| format!("Assets/{n}.ttf")).collect();
+        let many = LocalizationSettings {
+            fonts: many,
+            ..Default::default()
+        };
+        assert!(many.validate().unwrap_err().contains("At most 8"));
         assert!(serde_json::from_str::<LocalizationSettings>(r#"{"other":1}"#).is_err());
     }
 }

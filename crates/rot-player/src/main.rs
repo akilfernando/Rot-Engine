@@ -460,6 +460,16 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             rot_support::platform::locale::system_languages()
         };
         app.set_localization(manifest.player.localization.clone(), system);
+        // A listed font that is missing or broken is named here and left
+        // out; its characters come from the next font or the built-in one.
+        let fonts =
+            rot_app::game_fonts::load(&manifest.player.localization.fonts, |path, limit| {
+                root.read(path, limit)
+            });
+        for problem in &fonts.problems {
+            eprintln!("[Localization] {problem}");
+        }
+        app.set_game_fonts(fonts.fonts);
     }
     app.set_clips(manifest.load_clips(&root, &Default::default())?);
     let routed = transition.is_some() || catalog.scenes.len() > 1;

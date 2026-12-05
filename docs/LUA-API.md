@@ -544,6 +544,15 @@ results never depend on the machine. A key the shown language has no
 string for uses the **Fallback Language** when one is set, else the Text's
 authored text.
 
+Canvas Text and Input Fields draw with the fonts listed under **Game Fonts**
+on the same page, in order, then with the built-in font. The list is kept
+as `player.localization.fonts` in `.rot-project.json`: up to 8 `.ttf`,
+`.otf` or `.ttc` files inside the project, each at most 64 MiB; a
+collection uses its first font. Build packs them into the game's `fonts`
+folder. A listed font that is missing or cannot be read is named in the
+error output of a built game and on the Localization page, and its characters
+come from the next font. Fonts need no script.
+
 Scripts can also register strings with `host.locale.add`, merged over the
 file. Every Canvas Text whose **Localization Key** has a string in the
 current language shows that string; a Text set with `set_text` keeps the

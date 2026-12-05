@@ -192,6 +192,7 @@ fn settings(default: Option<&str>, fallback: Option<&str>) -> LocalizationSettin
     LocalizationSettings {
         default_language: default.map(Into::into),
         fallback_language: fallback.map(Into::into),
+        ..Default::default()
     }
 }
 

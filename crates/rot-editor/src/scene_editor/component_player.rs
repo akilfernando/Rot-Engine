@@ -285,6 +285,7 @@ impl ComponentWorkspace {
         self.build_scenes_settings = None;
         self.game_view.project_size = None;
         self.game_view.project_quality = None;
+        self.game_view.project_fonts = None;
         self.startup_settings = None;
         self.error = None;
         self.localization_player_changed();

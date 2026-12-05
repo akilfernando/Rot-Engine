@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 pub mod format;
 pub mod language;
 pub mod plural;
-pub use language::{LanguageTag, LocalizationSettings};
+pub use language::{
+    validate_font_path, LanguageTag, LocalizationSettings, FONT_EXTENSIONS, MAX_FONTS,
+};
 
 /// The file name at the project root and at the build root.
 pub const STRINGS_FILE: &str = "strings.csv";
