@@ -32,6 +32,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "two_bone_ik",
     "ui_button",
     "ui_canvas",
+    "ui_dropdown",
     "ui_image",
     "ui_input_field",
     "ui_layout",
@@ -174,6 +175,7 @@ pub fn catalog() -> Value {
     let button = crate::game_ui::UiButton::default();
     let slider = crate::game_ui::UiSlider::default();
     let toggle = crate::game_ui::UiToggle::default();
+    let dropdown = crate::game_ui::UiDropdown::default();
     let field = crate::game_ui::UiInputField::default();
     let mut catalog = json!({
         "audio_listener": {},
@@ -279,6 +281,19 @@ pub fn catalog() -> Value {
             "highlighted": optional("RGBA", toggle.highlighted, "Tint when hovered or focused. Channels 0..1."),
             "pressed": optional("RGBA", toggle.pressed, "Tint while held. Channels 0..1."),
             "disabled": optional("RGBA", toggle.disabled, "Tint when Interactable is off. Channels 0..1.")
+        },
+        "ui_dropdown": {
+            "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas, and no Button, Slider, Input Field or Toggle there. The same-object Image is the box."),
+            "options": optional("array", dropdown.options, "At most 64 of {text, key}. text is at most 256 characters; key, when set, is a Localization Key whose string shows instead."),
+            "value": optional("integer", 0, "The chosen option, counted from 0, below the number of options. Scripts read it from 1; on_value_changed runs when a player chooses another."),
+            "font_size": optional("number", 20, "Canvas units. 1..1024."),
+            "text_color": optional("RGBA", dropdown.text_color, "Option text and arrow. Channels 0..1."),
+            "list_color": optional("RGBA", dropdown.list_color, "The open list's background. Channels 0..1."),
+            "highlight_color": optional("RGBA", dropdown.highlight_color, "The marked row of the open list. Channels 0..1."),
+            "normal": optional("RGBA", dropdown.normal, "Multiplies the dropdown and its descendants. Channels 0..1."),
+            "highlighted": optional("RGBA", dropdown.highlighted, "Tint when hovered or focused. Channels 0..1."),
+            "pressed": optional("RGBA", dropdown.pressed, "Tint while held. Channels 0..1."),
+            "disabled": optional("RGBA", dropdown.disabled, "Tint when Interactable is off. Channels 0..1.")
         },
         "ui_slider": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the track."),
@@ -606,6 +621,7 @@ mod tests {
             Component::UiSlider(_) => "ui_slider",
             Component::UiInputField(_) => "ui_input_field",
             Component::UiToggle(_) => "ui_toggle",
+            Component::UiDropdown(_) => "ui_dropdown",
             Component::AiController(_) => "ai_controller",
             Component::NavAgent(_) => "nav_agent",
             Component::NavLink(_) => "nav_link",
@@ -720,6 +736,7 @@ mod tests {
             Component::UiSlider(Default::default()),
             Component::UiInputField(Default::default()),
             Component::UiToggle(Default::default()),
+            Component::UiDropdown(Default::default()),
             Component::NavAgent(Default::default()),
             Component::NavLink(Default::default()),
             Component::NavArea(Default::default()),

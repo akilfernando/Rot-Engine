@@ -10,6 +10,10 @@ use rot_scene::{
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 
+#[path = "game_ui_dropdown.rs"]
+mod dropdown;
+pub(crate) use dropdown::ListGeometry;
+
 /// Whether an input field has the keyboard in this pass. True for the frame
 /// that recorded it and the next, so a reader that runs earlier in a pass
 /// than the Game UI still sees it.
@@ -38,6 +42,8 @@ struct Hit {
     full: Rect,
     /// The scrolling group that clips this control, as an index into the views.
     view: Option<usize>,
+    /// A dropdown's value as it shows, from 0, and how many options it has.
+    dropdown: Option<(u32, usize)>,
 }
 
 /// A scrolling group on screen this frame.
@@ -188,6 +194,14 @@ pub struct GameUiNavigation {
     /// The scrolling group whose thumb is under the pointer.
     thumb_hover: Option<String>,
     scroll_sync: HashMap<String, ScrollSync>,
+    /// The open Dropdown list, if any: one at a time.
+    list: Option<dropdown::OpenList>,
+    /// The Game content of the last layout: where a list may open.
+    screen: Option<Rect>,
+    /// The last script request to open or close a list that was followed.
+    previous_dropdown: Option<u64>,
+    /// Where the pointer is in this pass.
+    hover_pos: Option<Pos2>,
 }
 
 #[derive(Default)]
@@ -224,6 +238,7 @@ impl GameUiNavigation {
     }
 
     pub fn hide_buttons(&mut self) {
+        self.list = None;
         self.hits.clear();
         self.canvases.clear();
         self.focus = None;
@@ -232,6 +247,7 @@ impl GameUiNavigation {
     }
 
     pub fn cancel_input(&mut self) {
+        self.list = None;
         self.pressed = None;
         self.drag = None;
         self.thumb_hover = None;
@@ -562,6 +578,7 @@ impl GameUiNavigation {
     ) {
         self.hits.clear();
         self.views.clear();
+        self.screen = Some(screen.intersect(clip));
         let mut canvases = HashSet::new();
         let mut newly_enabled = None;
         if let Some(frame) = frame.filter(|frame| frame.takes_pointer()) {
@@ -642,6 +659,9 @@ impl GameUiNavigation {
                         toggle: frame.toggle_on(button),
                         full,
                         view,
+                        dropdown: frame
+                            .dropdown_value(button)
+                            .map(|value| (value, frame.dropdown_options(button).len())),
                     });
                 }
                 canvases.insert(layer.canvas.clone());
@@ -685,6 +705,7 @@ impl GameUiNavigation {
         self.sync_scroll();
         self.clamp_scroll();
         self.show_focus();
+        self.sync_list(session);
     }
 
     /// Hold each group within its range when its content or size changed:
@@ -803,6 +824,14 @@ impl GameUiNavigation {
     /// What activating a control reports: a toggle flips, a button clicks.
     /// The toggle shows its new state until the runtime answers.
     fn activate(&mut self, owner: String, input: &mut GameUiInput) {
+        if self
+            .hits
+            .iter()
+            .any(|hit| hit.owner == owner && hit.dropdown.is_some())
+        {
+            self.toggle_dropdown(owner);
+            return;
+        }
         let toggle = self
             .hits
             .iter_mut()
@@ -898,7 +927,11 @@ impl GameUiNavigation {
         }
         ctx.input_mut(|input| {
             let hover = input.pointer.hover_pos();
+            self.hover_pos = hover;
             input.events.retain(|event| {
+                if self.list_open() && self.list_event(event, pointer, keyboard, &mut result) {
+                    return false;
+                }
                 match *event {
                     // The wheel scrolls the innermost list under the pointer.
                     egui::Event::MouseWheel { unit, delta, .. } if pointer => {
@@ -1140,6 +1173,7 @@ impl GameUiNavigation {
             if let Some(owner) = self.field().map(|(owner, _)| owner.to_owned()) {
                 self.pad_in_field(owner, pad, session, &mut result);
             }
+            self.list_pad(pad, session, &mut result);
             pad.events.retain(|event| match *event {
                 GamepadEvent::Button(GamepadButton::Start, pressed) if session.menu_enabled => {
                     if pressed {
@@ -1253,6 +1287,7 @@ mod tests {
                 slider: None,
                 input: None,
                 toggle: None,
+                dropdown: None,
             }),
         })
         .collect();
@@ -1365,6 +1400,7 @@ mod tests {
                     slider: None,
                     input: None,
                     toggle: None,
+                    dropdown: None,
                 }),
             });
         }
@@ -1526,6 +1562,7 @@ mod tests {
                 slider: None,
                 input: None,
                 toggle,
+                dropdown: None,
             }),
         };
         UiFrame {
@@ -1655,6 +1692,7 @@ mod tests {
                 slider,
                 input: None,
                 toggle: None,
+                dropdown: None,
             }),
         };
         UiFrame {
@@ -1918,6 +1956,7 @@ mod tests {
                     slider: None,
                     input,
                     toggle: None,
+                    dropdown: None,
                 }),
             };
         UiFrame {
@@ -2198,6 +2237,7 @@ mod tests {
                 slider: None,
                 input: None,
                 toggle: None,
+                dropdown: None,
             })
         };
         let mut rows = vec![UiRow {
@@ -2688,6 +2728,7 @@ mod tests {
                 slider: None,
                 input: None,
                 toggle: None,
+                dropdown: None,
             }),
             scroll: None,
             clip: Some(parent),

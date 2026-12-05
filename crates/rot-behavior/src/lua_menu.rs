@@ -7,6 +7,8 @@ pub(crate) struct UiWrites {
     pub menu_enabled: Option<bool>,
     pub start: bool,
     pub quit: bool,
+    /// A Dropdown's object and whether its list should open or close.
+    pub dropdown: Option<(String, bool)>,
 }
 
 impl UiWrites {
@@ -16,6 +18,7 @@ impl UiWrites {
             && self.menu_enabled.is_none()
             && !self.start
             && !self.quit
+            && self.dropdown.is_none()
     }
 
     pub fn commit(&self, runtime: &mut crate::Runtime, revision: u64) {
@@ -27,6 +30,9 @@ impl UiWrites {
         }
         if let Some(enabled) = self.menu_enabled {
             runtime.ui_session.menu_enabled = enabled;
+        }
+        if let Some((owner, open)) = &self.dropdown {
+            runtime.ui_session.dropdown = Some((revision, owner.clone(), *open));
         }
         runtime.ui_effect.start |= self.start;
         runtime.ui_effect.quit |= self.quit;
@@ -55,6 +61,7 @@ pub(in crate::lua_component) fn namespace(lua: &Lua) -> mlua::Result<Table> {
                             | Component::UiSlider(_)
                             | Component::UiToggle(_)
                             | Component::UiInputField(_)
+                            | Component::UiDropdown(_)
                     )
                 })
             {

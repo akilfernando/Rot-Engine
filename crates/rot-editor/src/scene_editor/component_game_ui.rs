@@ -8,6 +8,7 @@ use rot_scene::game_ui::{
     UiAlignX, UiAlignY, UiButton, UiCanvas, UiFillDirection, UiImage, UiImageDrawAs, UiInputField,
     UiRect, UiSlider, UiText, UiToggle,
 };
+use rot_scene::game_ui::{UiDropdown, UiDropdownOption};
 use std::ops::RangeInclusive;
 
 impl ComponentWorkspace {
@@ -60,6 +61,8 @@ impl ComponentWorkspace {
                 Action::CreateUiToggle => Some(Component::UiImage(UiImage::default())),
                 // An input field's background: a light box the text sits on.
                 Action::CreateUiInputField => Some(Component::UiImage(UiImage::default())),
+                // A dropdown's box: a light box its choice is written on.
+                Action::CreateUiDropdown => Some(Component::UiImage(UiImage::default())),
                 Action::CreateUiImage => Some(Component::UiImage(UiImage::default())),
                 _ => unreachable!("UI creation action"),
             };
@@ -105,7 +108,8 @@ impl ComponentWorkspace {
                         offset_max: [12.0, 12.0],
                         ..UiRect::default()
                     }
-                } else if action == Action::CreateUiInputField {
+                } else if action == Action::CreateUiInputField || action == Action::CreateUiDropdown
+                {
                     // Unity's default input field is a 160 by 30 box.
                     UiRect {
                         offset_min: [-80.0, -15.0],
@@ -131,6 +135,13 @@ impl ComponentWorkspace {
                         &id,
                         "input",
                         Component::UiInputField(UiInputField::default()),
+                    ));
+                }
+                if action == Action::CreateUiDropdown {
+                    components.push(component(
+                        &id,
+                        "dropdown",
+                        Component::UiDropdown(UiDropdown::default()),
                     ));
                 }
                 if action == Action::CreateUiToggle {
@@ -908,6 +919,133 @@ pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInp
     for (label, tint) in [
         (Text::UiTextColor, &mut value.text_color),
         (Text::UiPlaceholderColor, &mut value.placeholder_color),
+        (Text::UiNormalTint, &mut value.normal),
+        (Text::UiHighlightedTint, &mut value.highlighted),
+        (Text::UiPressedTint, &mut value.pressed),
+        (Text::UiDisabledTint, &mut value.disabled),
+    ] {
+        color(ui, label, tint);
+    }
+}
+
+/// A Dropdown: Interactable, its options with their keys, the chosen one,
+/// and how it draws.
+pub(in crate::scene_editor) fn dropdown_fields(ui: &mut egui::Ui, value: &mut UiDropdown) {
+    if ui
+        .checkbox(&mut value.interactable, Text::UiInteractable.plain())
+        .changed()
+    {
+        component_field::note(ui, Text::UiInteractable);
+    }
+    let count = value.options.len();
+    let mut remove = None;
+    for (index, option) in value.options.iter_mut().enumerate() {
+        let title = Text::UiOptionNumber
+            .plain()
+            .replace("{n}", &(index + 1).to_string());
+        ui_kit::property_row_with_label(ui, &title, |ui, label| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let response = ui
+                    .add(egui::Button::new("\u{00d7}").small())
+                    .on_hover_text(Text::UiRemoveOption.plain());
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        true,
+                        Text::UiRemoveOption.plain(),
+                    )
+                });
+                if response.clicked() {
+                    remove = Some(index);
+                }
+                let width = ui.available_width();
+                let id = ui.make_persistent_id(("dropdown-option", index));
+                component_field::text_with_id(ui, id, &mut option.text, |edit| {
+                    edit.char_limit(UiDropdownOption::MAX_CHARS)
+                        .desired_width(width)
+                })
+                .labelled_by(label);
+            });
+        });
+        let key = Text::UiOptionKey
+            .plain()
+            .replace("{n}", &(index + 1).to_string());
+        ui_kit::property_row_with_label(ui, &key, |ui, label| {
+            let width = ui.available_width();
+            let id = ui.make_persistent_id(("dropdown-option-key", index));
+            component_field::text_with_id(ui, id, &mut option.key, |edit| {
+                edit.char_limit(rot_scene::game_ui::MAX_UI_KEY_BYTES)
+                    .desired_width(width)
+            })
+            .labelled_by(label)
+            .on_hover_text(Text::UiLocalizationKeyHint.plain());
+        });
+    }
+    if let Some(index) = remove {
+        value.options.remove(index);
+        component_field::note(ui, Text::UiRemoveOption);
+    }
+    if ui
+        .add_enabled(
+            count < UiDropdown::MAX_OPTIONS,
+            egui::Button::new(Text::UiAddOption.plain()),
+        )
+        .on_disabled_hover_text(Text::UiOptionsFull.plain())
+        .clicked()
+    {
+        value.options.push(UiDropdownOption {
+            text: Text::UiOptionNumber
+                .plain()
+                .replace("{n}", &(value.options.len() + 1).to_string()),
+            key: String::new(),
+        });
+        component_field::note(ui, Text::UiAddOption);
+    }
+    let last = value.options.len().saturating_sub(1) as u32;
+    value.value = value.value.min(last);
+    ui_kit::property_row_with_label(ui, Text::UiDropdownValue.plain(), |ui, label_id| {
+        let focus = ComboFocus::capture(ui, "ui-dropdown-value");
+        let caption = value
+            .options
+            .get(value.value as usize)
+            .map_or("", |option| option.text.as_str())
+            .to_owned();
+        let mut chosen = false;
+        let response = egui::ComboBox::from_id_salt("ui-dropdown-value")
+            .width(ui.available_width())
+            .truncate()
+            .selected_text(caption)
+            .show_ui(ui, |ui| {
+                for (index, option) in value.options.iter().enumerate() {
+                    if ui
+                        .selectable_label(value.value as usize == index, &option.text)
+                        .clicked()
+                    {
+                        value.value = index as u32;
+                        chosen = true;
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(label_id)
+            .on_hover_text(Text::UiDropdownValue.plain());
+        focus.restore(ui, &response, chosen);
+        if chosen {
+            component_field::note(ui, Text::UiDropdownValue);
+        }
+    });
+    number(
+        ui,
+        Text::UiFontSize,
+        &mut value.font_size,
+        1.0,
+        1.0..=1024.0,
+    );
+    color(ui, Text::UiTextColor, &mut value.text_color);
+    color(ui, Text::UiListColor, &mut value.list_color);
+    color(ui, Text::UiHighlightColor, &mut value.highlight_color);
+    for (label, tint) in [
         (Text::UiNormalTint, &mut value.normal),
         (Text::UiHighlightedTint, &mut value.highlighted),
         (Text::UiPressedTint, &mut value.pressed),

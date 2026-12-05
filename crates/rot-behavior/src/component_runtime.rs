@@ -897,6 +897,9 @@ fn build_trial_overrides(
             if changes.position.is_some() {
                 entry.position = changes.position;
             }
+            if changes.options.is_some() {
+                entry.options.clone_from(&changes.options);
+            }
             visual_changed |= previous != *entry;
         }
         if !writes.cameras.fovs.is_empty() {
@@ -1796,7 +1799,8 @@ impl Engine {
                     | Component::UiButton(_)
                     | Component::UiSlider(_)
                     | Component::UiToggle(_)
-                    | Component::UiInputField(_) => {
+                    | Component::UiInputField(_)
+                    | Component::UiDropdown(_) => {
                         if next_overrides.ui.contains_key(&updated.id) {
                             let entries = Arc::make_mut(&mut next_overrides.ui);
                             let entry = entries.get_mut(&updated.id).expect("existing UI override");
@@ -1848,16 +1852,22 @@ impl Engine {
                                         overrides_changed |= entry.text.take().is_some();
                                     }
                                 }
+                                (Component::UiDropdown(before), Component::UiDropdown(after)) => {
+                                    if before.interactable != after.interactable {
+                                        overrides_changed |= entry.interactable.take().is_some();
+                                    }
+                                    // Authored options or value replace the Play ones.
+                                    if (&before.options, before.value)
+                                        != (&after.options, after.value)
+                                    {
+                                        overrides_changed |= entry.value.take().is_some();
+                                        overrides_changed |= entry.options.take().is_some();
+                                    }
+                                }
                                 _ => unreachable!("component kind checked"),
                             }
-                            if entry.text.is_none()
-                                && entry.values.is_none()
-                                && entry.color.is_none()
-                                && entry.fill.is_none()
-                                && entry.interactable.is_none()
-                                && entry.value.is_none()
-                                && entry.position.is_none()
-                            {
+                            // Every field: an entry with any Play value stays.
+                            if *entry == rot_scene::game_ui::UiOverride::default() {
                                 entries.remove(&updated.id);
                             }
                         }

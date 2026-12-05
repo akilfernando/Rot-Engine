@@ -328,6 +328,17 @@ impl GameUiPainter {
                         rgba(multiply_color(slider.handle_color, tint)),
                     );
                 }
+                // A dropdown draws its chosen option and an arrow over its
+                // own box Image.
+                if let Some((button, dropdown)) = row
+                    .button
+                    .as_ref()
+                    .and_then(|button| Some((button, button.dropdown.as_ref()?)))
+                {
+                    crate::game_ui_dropdown_paint::paint_caption(
+                        painter, rect, scale, ui, button, dropdown, &family, tint,
+                    );
+                }
             }
             // An input field draws its text, or its placeholder while empty,
             // over its own background Image, with a caret while it is typed in.
@@ -451,6 +462,28 @@ impl GameUiPainter {
                             kind,
                         );
                     }
+                }
+                // The open list of a Dropdown draws over every row of its
+                // Canvas and is clipped only by the Game content.
+                for (row, rect) in layer.rows.iter().zip(&self.rects) {
+                    let Some((button, dropdown)) = row
+                        .button
+                        .as_ref()
+                        .and_then(|button| Some((button, button.dropdown.as_ref()?)))
+                    else {
+                        continue;
+                    };
+                    let Some(list) = navigation.open_list(&button.owner) else {
+                        continue;
+                    };
+                    // The tints of the controls above it; not its own state tint.
+                    let tint = row
+                        .parent
+                        .and_then(|parent| self.tints.get(parent).copied())
+                        .unwrap_or([1.0; 4]);
+                    crate::game_ui_dropdown_paint::paint_list(
+                        &painter, *rect, screen, scale, ui, button, dropdown, &family, tint, list,
+                    );
                 }
             }
         }
@@ -775,11 +808,11 @@ pub(crate) fn slider_handle(
 
 const SLIDER_HANDLE: f32 = 12.0;
 
-fn multiply_color(color: [f32; 4], tint: [f32; 4]) -> [f32; 4] {
+pub(crate) fn multiply_color(color: [f32; 4], tint: [f32; 4]) -> [f32; 4] {
     std::array::from_fn(|channel| color[channel] * tint[channel])
 }
 
-fn rgba(value: [f32; 4]) -> Color32 {
+pub(crate) fn rgba(value: [f32; 4]) -> Color32 {
     let [r, g, b, a] = value.map(|v| (v * 255.0).round() as u8);
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }

@@ -494,7 +494,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField` or `UiDropdown`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -997,6 +997,34 @@ the simulation tick. A script's own change does not emit it.
 | `UiLayout.scroll` | How far the group has scrolled along its direction, from 0 at the start to 1 at the end, including a position set earlier in the same callback. Assign a finite number to move it; it is kept between 0 and 1. |
 
 The position lasts for the Play session; it is not saved with the scene.
+
+### Canvas dropdowns
+
+Put a Dropdown and Rect Transform on an object under a Canvas. Access it
+through `object:component("UiDropdown")`. A player opens its list with a
+click, or with Enter, Space or the gamepad's South button while it has
+focus. Up and Down on the arrows, the D-pad or the left stick move the
+marked option, the wheel scrolls a list longer than six rows, and a click,
+Enter, Space or South chooses. A click outside, Escape or East closes the
+list and keeps the value. Choosing another option stores it, runs the
+object's enabled scripts' `on_value_changed` callbacks and emits
+`ui_value_changed` with the Dropdown's Object, in one commit that does not
+advance the simulation tick. Choosing the option it shows does neither.
+
+| Signature | Behavior |
+| --- | --- |
+| `UiDropdown.value` | The chosen option counted from 1, so `options[value]` is its text, including a value set earlier in the same callback; 0 while it has no options. |
+| `UiDropdown.options` | A new list of the option texts. |
+| `UiDropdown.interactable` | Whether the Dropdown can be focused or opened. |
+| `UiDropdown:set_value(index)` | Stages the option from 1 to the number of options; another number is an error. It does not run `on_value_changed`. |
+| `UiDropdown:set_options(list)` | Stages at most 64 options, each a string or `{text = ..., key = ...}` whose Localization Key shows its string when there is one. The value stays, or moves to the last option when fewer are left. It does not run `on_value_changed`. |
+| `UiDropdown:set_interactable(enabled)` | Stages whether the Dropdown can be focused or opened. Disabling it closes its list and applies its Disabled Tint. |
+| `UiDropdown:show()` | Opens its list and gives it focus, as a player's click does. |
+| `UiDropdown:hide()` | Closes its list if it is open. |
+
+One list is open at a time. It also closes when focus moves away, when the
+Dropdown is disabled or removed, and when the scene changes or Play ends.
+When Play ends, the authored options and value return.
 
 ### Camera
 

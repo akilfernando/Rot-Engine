@@ -638,11 +638,119 @@ impl UiInputField {
     }
 }
 
+/// One choice of a Dropdown: its text, or the current language's string for
+/// its key when there is one.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiDropdownOption {
+    pub text: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub key: String,
+}
+
+impl UiDropdownOption {
+    /// Longest option text, in characters.
+    pub const MAX_CHARS: usize = 256;
+
+    pub fn is_valid(&self) -> bool {
+        self.text.chars().count() <= Self::MAX_CHARS
+            && !self.text.chars().any(char::is_control)
+            && self.key.len() <= MAX_UI_KEY_BYTES
+            && !self.key.chars().any(char::is_control)
+    }
+}
+
+/// A list of choices that opens over the Canvas, like Unity's Dropdown. The
+/// same-object Image is its box; it paints the chosen option's text and an
+/// arrow, and while open its list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiDropdown {
+    pub interactable: bool,
+    pub options: Vec<UiDropdownOption>,
+    /// The chosen option, counted from 0.
+    pub value: u32,
+    pub font_size: f32,
+    pub text_color: [f32; 4],
+    /// The open list's background.
+    pub list_color: [f32; 4],
+    /// The row under the pointer or keyboard focus in the open list.
+    pub highlight_color: [f32; 4],
+    pub normal: [f32; 4],
+    pub highlighted: [f32; 4],
+    pub pressed: [f32; 4],
+    pub disabled: [f32; 4],
+}
+
+impl Default for UiDropdown {
+    fn default() -> Self {
+        let tints = UiButton::default();
+        let option = |text: &str| UiDropdownOption {
+            text: text.into(),
+            key: String::new(),
+        };
+        Self {
+            interactable: true,
+            options: vec![option("Option A"), option("Option B"), option("Option C")],
+            value: 0,
+            font_size: 20.0,
+            text_color: [0.1, 0.1, 0.1, 1.0],
+            list_color: [1.0; 4],
+            highlight_color: [0.78, 0.86, 1.0, 1.0],
+            normal: tints.normal,
+            highlighted: tints.highlighted,
+            pressed: tints.pressed,
+            disabled: tints.disabled,
+        }
+    }
+}
+
+impl UiDropdown {
+    /// Most options a Dropdown may hold.
+    pub const MAX_OPTIONS: usize = 64;
+    /// Rows the open list shows before it scrolls.
+    pub const VISIBLE_ROWS: usize = 6;
+
+    pub fn is_valid(&self) -> bool {
+        Self::valid_options(&self.options)
+            && (self.value as usize) < self.options.len().max(1)
+            && (1.0..=1024.0).contains(&self.font_size)
+            && [
+                self.text_color,
+                self.list_color,
+                self.highlight_color,
+                self.normal,
+                self.highlighted,
+                self.pressed,
+                self.disabled,
+            ]
+            .into_iter()
+            .all(valid_color)
+    }
+
+    pub fn valid_options(options: &[UiDropdownOption]) -> bool {
+        options.len() <= Self::MAX_OPTIONS && options.iter().all(UiDropdownOption::is_valid)
+    }
+
+    fn tints(&self) -> UiButton {
+        UiButton {
+            interactable: self.interactable,
+            normal: self.normal,
+            highlighted: self.highlighted,
+            pressed: self.pressed,
+            disabled: self.disabled,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UiSession {
     pub paused: bool,
     pub menu_enabled: bool,
     pub focus: Option<(u64, String)>,
+    /// A script's last request to open (true) or close a Dropdown's list:
+    /// the request's revision and the Dropdown's object.
+    pub dropdown: Option<(u64, String, bool)>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -681,7 +789,7 @@ pub(crate) fn validate_ui(
     components: &[crate::component_scene::ComponentInstance],
     root: bool,
 ) -> Result<(), SceneError> {
-    let mut kinds = [0usize; 9];
+    let mut kinds = [0usize; 10];
     for item in components {
         let (kind, valid) = match &item.kind {
             Component::UiCanvas(value) => {
@@ -735,6 +843,7 @@ pub(crate) fn validate_ui(
             Component::UiLayout(value) => (6, value.is_valid()),
             Component::UiInputField(value) => (7, value.is_valid()),
             Component::UiToggle(value) => (8, value.is_valid()),
+            Component::UiDropdown(value) => (9, value.is_valid()),
             _ => continue,
         };
         if !valid {
@@ -767,6 +876,17 @@ pub(crate) fn validate_ui(
             "A Toggle requires a Rect Transform on the same object.".into(),
         ));
     }
+    if kinds[9] > 0 && kinds[1] == 0 {
+        return Err(SceneError::Invalid(
+            "A Dropdown requires a Rect Transform on the same object.".into(),
+        ));
+    }
+    if kinds[9] == 1 && kinds[4] + kinds[5] + kinds[7] + kinds[8] > 0 {
+        return Err(SceneError::Invalid(
+            "A Dropdown cannot share an object with a Button, a Slider, an Input Field or a Toggle."
+                .into(),
+        ));
+    }
     let interactive = [kinds[4], kinds[5], kinds[7], kinds[8]];
     if interactive.iter().sum::<usize>() > 1 && interactive.iter().all(|count| *count <= 1) {
         return Err(SceneError::Invalid(
@@ -796,6 +916,8 @@ pub struct UiOverride {
     /// Where a script placed the centre of this Text's or Image's object, in
     /// physical pixels from the top left of the Game content.
     pub position: Option<[f32; 2]>,
+    /// A Dropdown's options from `set_options`.
+    pub options: Option<Arc<[UiDropdownOption]>>,
 }
 
 #[derive(Clone, Debug)]
@@ -816,6 +938,8 @@ pub struct ButtonEntry {
     pub input: Option<UiInputField>,
     /// Present when it is a toggle.
     pub toggle: Option<UiToggle>,
+    /// Present when it is a dropdown.
+    pub dropdown: Option<UiDropdown>,
 }
 
 /// A Layout Group row whose children scroll inside it.
@@ -948,6 +1072,7 @@ impl UiDrawPlan {
                                 slider: None,
                                 input: None,
                                 toggle: None,
+                                dropdown: None,
                             });
                         }
                         Component::UiSlider(slider) => {
@@ -958,6 +1083,7 @@ impl UiDrawPlan {
                                 slider: Some(slider.clone()),
                                 input: None,
                                 toggle: None,
+                                dropdown: None,
                             });
                         }
                         Component::UiInputField(field) => {
@@ -968,6 +1094,7 @@ impl UiDrawPlan {
                                 slider: None,
                                 input: Some(field.clone()),
                                 toggle: None,
+                                dropdown: None,
                             });
                         }
                         Component::UiToggle(toggle) => {
@@ -978,6 +1105,18 @@ impl UiDrawPlan {
                                 slider: None,
                                 input: None,
                                 toggle: Some(toggle.clone()),
+                                dropdown: None,
+                            });
+                        }
+                        Component::UiDropdown(dropdown) => {
+                            button = Some(ButtonEntry {
+                                id: component.id.clone(),
+                                owner: object.id.clone(),
+                                style: dropdown.tints(),
+                                slider: None,
+                                input: None,
+                                toggle: None,
+                                dropdown: Some(dropdown.clone()),
                             });
                         }
                         _ => {}
@@ -1118,8 +1257,53 @@ impl UiFrame {
     /// toggles do not click.
     pub fn button(&self, owner: &str) -> Option<&ButtonEntry> {
         self.interactive(owner).filter(|entry| {
-            entry.slider.is_none() && entry.input.is_none() && entry.toggle.is_none()
+            entry.slider.is_none()
+                && entry.input.is_none()
+                && entry.toggle.is_none()
+                && entry.dropdown.is_none()
         })
+    }
+
+    /// An interactable Dropdown on this object, with its settings.
+    pub fn dropdown(&self, owner: &str) -> Option<(&ButtonEntry, &UiDropdown)> {
+        let entry = self.interactive(owner)?;
+        Some((entry, entry.dropdown.as_ref()?))
+    }
+
+    /// A Dropdown's options now: a script's, else the authored ones.
+    pub fn dropdown_options<'a>(&'a self, entry: &'a ButtonEntry) -> &'a [UiDropdownOption] {
+        self.overrides
+            .get(&entry.id)
+            .and_then(|change| change.options.as_deref())
+            .or_else(|| {
+                entry
+                    .dropdown
+                    .as_ref()
+                    .map(|dropdown| dropdown.options.as_slice())
+            })
+            .unwrap_or_default()
+    }
+
+    /// A Dropdown's chosen option now, from 0: the Play value, else the
+    /// authored one, kept within its options.
+    pub fn dropdown_value(&self, entry: &ButtonEntry) -> Option<u32> {
+        let dropdown = entry.dropdown.as_ref()?;
+        let value = self
+            .overrides
+            .get(&entry.id)
+            .and_then(|change| change.value)
+            .map_or(dropdown.value, |value| value.max(0.0) as u32);
+        let count = self.dropdown_options(entry).len() as u32;
+        Some(value.min(count.saturating_sub(1)))
+    }
+
+    /// What an option shows: the current language's string for its key,
+    /// else its text.
+    pub fn option_text<'a>(&'a self, option: &'a UiDropdownOption) -> &'a str {
+        (!option.key.is_empty())
+            .then(|| self.strings.get(&option.key))
+            .flatten()
+            .map_or(&option.text, String::as_str)
     }
 
     /// An interactable Toggle on this object, with its settings.

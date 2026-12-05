@@ -2164,6 +2164,7 @@ mod tests {
                             slider: None,
                             input,
                             toggle: None,
+                            dropdown: None,
                         }),
                     }],
                 }],

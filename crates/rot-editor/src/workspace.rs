@@ -110,6 +110,7 @@ pub(super) enum Action {
     CreateUiSlider,
     CreateUiToggle,
     CreateUiInputField,
+    CreateUiDropdown,
     GroupSelection,
     PlaceSelectionOnGround,
     SaveAsPrefab,
@@ -184,7 +185,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 128 + cfg!(target_os = "linux") as usize] = [
+    pub const ALL: [Self; 129 + cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -256,6 +257,7 @@ impl Action {
         Self::CreateUiSlider,
         Self::CreateUiToggle,
         Self::CreateUiInputField,
+        Self::CreateUiDropdown,
         Self::GroupSelection,
         Self::PlaceSelectionOnGround,
         Self::SaveAsPrefab,
@@ -390,6 +392,7 @@ impl Action {
             Self::CreateUiSlider => Text::UiSlider.plain(),
             Self::CreateUiToggle => Text::UiToggle.plain(),
             Self::CreateUiInputField => Text::UiInputField.plain(),
+            Self::CreateUiDropdown => Text::UiDropdown.plain(),
             Self::GroupSelection => Text::LabelGroupSelection.plain(),
             Self::PlaceSelectionOnGround => Text::LabelPlaceSelectionOnGround.plain(),
             Self::SaveAsPrefab => Text::SaveAsPrefab.plain(),
@@ -524,6 +527,7 @@ impl Action {
             Self::CreateUiSlider => "Create UI Slider",
             Self::CreateUiToggle => "Create UI Toggle",
             Self::CreateUiInputField => "Create UI Input Field",
+            Self::CreateUiDropdown => "Create UI Dropdown",
             Self::GroupSelection => "Group selection",
             Self::PlaceSelectionOnGround => "Place selection on ground",
             Self::SaveAsPrefab => "Save as prefab",
@@ -856,6 +860,7 @@ impl Default for Preferences {
                         Action::CreateUiSlider,
                         Action::CreateUiToggle,
                         Action::CreateUiInputField,
+                        Action::CreateUiDropdown,
                         Action::CreateDirectionalLight,
                         Action::CreateSpotLight,
                         Action::GameCamera,

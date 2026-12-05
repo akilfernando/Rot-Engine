@@ -24,6 +24,12 @@ impl Engine {
                         // The one that is on in a group stays on.
                         ui.toggle_on(entry) != Some(*value >= 0.5)
                             && (*value >= 0.5 || toggle.group.is_empty())
+                    }) || ui.dropdown(owner).is_some_and(|(entry, _)| {
+                        // A dropdown accepts another of its options.
+                        let index = value.round();
+                        index >= 0.0
+                            && (index as usize) < ui.dropdown_options(entry).len()
+                            && ui.dropdown_value(entry) != Some(index as u32)
                     })
                 }),
                 // An input field accepts text it may hold that differs from what it shows.

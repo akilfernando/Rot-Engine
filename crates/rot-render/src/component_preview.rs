@@ -910,6 +910,7 @@ pub fn project_editor_with_world(
                 | Component::UiButton(_)
                 | Component::UiSlider(_)
                 | Component::UiToggle(_)
+                | Component::UiDropdown(_)
                 | Component::UiInputField(_)
                 | Component::NavLink(_)
                 | Component::NavArea(_)

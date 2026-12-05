@@ -41,6 +41,7 @@ pub(super) enum AddComponent {
     UiToggle,
     UiInputField,
     UiLayout,
+    UiDropdown,
     NavAgent,
     NavLink,
     NavArea,
@@ -83,6 +84,7 @@ impl AddComponent {
             Self::UiToggle => Text::UiToggle,
             Self::UiInputField => Text::UiInputField,
             Self::UiLayout => Text::UiLayout,
+            Self::UiDropdown => Text::UiDropdown,
             Self::NavAgent => Text::NavAgent,
             Self::NavLink => Text::NavLink,
             Self::NavArea => Text::NavArea,
@@ -134,6 +136,7 @@ impl AddComponent {
                 Self::UiToggle => Component::UiToggle(Default::default()),
                 Self::UiInputField => Component::UiInputField(Default::default()),
                 Self::UiLayout => Component::UiLayout(Default::default()),
+                Self::UiDropdown => Component::UiDropdown(Default::default()),
                 Self::NavAgent => Component::NavAgent(Default::default()),
                 Self::NavLink => Component::NavLink(Default::default()),
                 Self::NavArea => Component::NavArea(Default::default()),
@@ -406,6 +409,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiToggle(_) => Text::UiToggle,
         Component::UiInputField(_) => Text::UiInputField,
         Component::UiLayout(_) => Text::UiLayout,
+        Component::UiDropdown(_) => Text::UiDropdown,
         Component::NavAgent(_) => Text::NavAgent,
         Component::NavLink(_) => Text::NavLink,
         Component::NavArea(_) => Text::NavArea,
@@ -624,6 +628,7 @@ pub(super) fn components(
                 | Component::NetSync(_)
                 | Component::Timeline(_)
                 | Component::UiLayout(_)
+                | Component::UiDropdown(_)
                 | Component::Script {
                     source_kind: Some(_),
                     ..
@@ -1356,6 +1361,7 @@ pub(super) fn components(
             Component::UiToggle(value) => component_game_ui::toggle_fields(ui, value),
             Component::UiInputField(value) => component_game_ui::input_fields(ui, value),
             Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
+            Component::UiDropdown(value) => component_game_ui::dropdown_fields(ui, value),
             Component::NavArea(value) => {
                 super::component_workspace::component_navigation::area_fields(ui, value);
             }
@@ -3487,6 +3493,7 @@ impl ComponentPicker {
                 AddComponent::UiToggle,
                 AddComponent::UiInputField,
                 AddComponent::UiLayout,
+                AddComponent::UiDropdown,
                 AddComponent::Collider,
                 AddComponent::RigidBody,
                 AddComponent::Joint,
@@ -3512,6 +3519,7 @@ impl ComponentPicker {
                         | AddComponent::UiSlider
                         | AddComponent::UiToggle
                         | AddComponent::UiInputField
+                        | AddComponent::UiDropdown
                 ) && (!owner
                     .components
                     .iter()
@@ -3523,6 +3531,7 @@ impl ComponentPicker {
                                 | Component::UiSlider(_)
                                 | Component::UiToggle(_)
                                 | Component::UiInputField(_)
+                                | Component::UiDropdown(_)
                         )
                     }))
                 {

@@ -2807,6 +2807,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::UiToggle(_) => "ui_toggle",
         Component::UiInputField(_) => "ui_input_field",
         Component::UiLayout(_) => "ui_layout",
+        Component::UiDropdown(_) => "ui_dropdown",
         Component::NavAgent(_) => "nav_agent",
         Component::NavLink(_) => "nav_link",
         Component::NavArea(_) => "nav_area",

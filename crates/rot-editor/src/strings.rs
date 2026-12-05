@@ -3464,6 +3464,15 @@ editor_text! {
     UiBorderTop => "Border Top",
     UiBorderBottom => "Border Bottom",
     UiFillCenter => "Fill Center",
+    UiDropdown => "Dropdown",
+    UiDropdownValue => "Value",
+    UiOptionNumber => "Option {n}",
+    UiOptionKey => "Option {n} Key",
+    UiAddOption => "Add Option",
+    UiRemoveOption => "Remove Option",
+    UiOptionsFull => "A Dropdown holds 64 options at most.",
+    UiListColor => "List Color",
+    UiHighlightColor => "Highlight Color",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

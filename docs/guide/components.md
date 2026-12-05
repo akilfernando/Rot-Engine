@@ -121,6 +121,24 @@ Projects a texture down onto the opaque surfaces inside a box. Inspector header:
 | Sorting Layer | `sorting_layer` | integer | Sorting Layer ID, as sprite_renderer | `0` |
 | Sorting Order | `sorting_order` | integer | -32768..32767, as sprite_renderer: a higher order draws over a lower one where decals overlap | `0` |
 
+## Dropdown
+
+Lets a player choose one of a list of options that opens over a Game UI. Inspector header: **Dropdown**. Catalog type: `ui_dropdown`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Interactable | `interactable` | boolean | Requires a Rect Transform on the same object under a Canvas, and no Button, Slider, Input Field or Toggle there. The same-object Image is the box. | `true` |
+| Add Option, Option {n}, Option {n} Key, Remove Option | `options` | array | At most 64 of {text, key}. text is at most 256 characters; key, when set, is a Localization Key whose string shows instead. | Long; see `topic:components` |
+| Value | `value` | integer | The chosen option, counted from 0, below the number of options. Scripts read it from 1; on_value_changed runs when a player chooses another. | `0` |
+| Font Size | `font_size` | number | Canvas units. 1..1024. | `20` |
+| Text Color | `text_color` | RGBA | Option text and arrow. Channels 0..1. | Long; see `topic:components` |
+| List Color | `list_color` | RGBA | The open list's background. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Highlight Color | `highlight_color` | RGBA | The marked row of the open list. Channels 0..1. | `[0.7799999713897705,0.8600000143051147,1.0,1.0]` |
+| Normal Tint | `normal` | RGBA | Multiplies the dropdown and its descendants. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Highlighted Tint | `highlighted` | RGBA | Tint when hovered or focused. Channels 0..1. | Long; see `topic:components` |
+| Pressed Tint | `pressed` | RGBA | Tint while held. Channels 0..1. | Long; see `topic:components` |
+| Disabled Tint | `disabled` | RGBA | Tint when Interactable is off. Channels 0..1. | Long; see `topic:components` |
+
 ## Foliage
 
 Draws many copies of one mesh painted onto a terrain. Inspector header: **Foliage**. Catalog type: `foliage`.

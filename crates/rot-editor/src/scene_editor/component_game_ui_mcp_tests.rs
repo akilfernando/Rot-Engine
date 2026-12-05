@@ -114,3 +114,76 @@ fn mcp_sets_a_sliced_image_and_refuses_borders_wider_than_its_texture() {
     let catalog = rot_scene::component_catalog::catalog();
     assert_eq!(catalog["ui_image"]["draw_as"]["default"], "simple");
 }
+
+#[test]
+fn create_ui_dropdown_makes_a_box_with_three_options_and_mcp_edits_it() {
+    use crate::scene_editor::component_help::type_key;
+    let project = tempfile::tempdir().unwrap();
+    let mut editor = editor(project.path());
+    editor.command(Action::CreateUiDropdown);
+    let object = editor
+        .session
+        .scene()
+        .objects
+        .iter()
+        .find(|object| object.name == "Dropdown")
+        .unwrap()
+        .clone();
+    let kinds: Vec<_> = object
+        .components
+        .iter()
+        .map(|component| type_key(&component.kind))
+        .collect();
+    assert_eq!(kinds, ["ui_rect", "ui_image", "ui_dropdown"]);
+    let Component::UiDropdown(dropdown) = &object.components[2].kind else {
+        panic!("a Dropdown");
+    };
+    assert_eq!(dropdown, &UiDropdown::default());
+    assert_eq!(dropdown.options.len(), 3);
+    // Options with a Localization Key and a value, through MCP.
+    let replace = |value: u32| {
+        json!([{
+            "operation": "replace",
+            "object_id": object.id,
+            "component": {
+                "id": object.components[2].id,
+                "enabled": true,
+                "type": "ui_dropdown",
+                "options": [
+                    {"text": "Low"},
+                    {"text": "High", "key": "quality.high"}
+                ],
+                "value": value,
+            }
+        }])
+    };
+    let refused = edit(&mut editor, replace(2));
+    assert!(
+        refused["error"].is_object(),
+        "a value past the options: {refused}"
+    );
+    let accepted = edit(&mut editor, replace(1));
+    assert_eq!(accepted["ok"], true, "{accepted}");
+    let inspected = editor.ai_command(
+        "session",
+        "scene_components_inspect",
+        &json!({ "object_id": object.id, "component_id": object.components[2].id }),
+    );
+    let read = inspected.to_string();
+    assert!(
+        read.contains(r#"{"text":"Low"}"#) && read.contains(r#""key":"quality.high""#),
+        "{inspected}"
+    );
+    assert!(read.contains(r#""value":1"#), "{inspected}");
+    // A Dropdown cannot join a Button on one object.
+    let button = edit(
+        &mut editor,
+        json!([{
+            "operation": "add",
+            "object_id": object.id,
+            "component": {"id": "extra-button", "enabled": true, "type": "ui_button"}
+        }]),
+    );
+    assert!(button["error"].is_object(), "{button}");
+    assert!(editor.save());
+}

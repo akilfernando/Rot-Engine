@@ -156,6 +156,7 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         | Component::Timeline(_)
         | Component::LightProbe(_)
         | Component::UiLayout(_)
+        | Component::UiDropdown(_)
         | Component::Light { .. }
         | Component::Collider { .. }
         | Component::RigidBody { .. }
