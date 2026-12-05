@@ -1602,11 +1602,18 @@ mod tests {
                     crate::component_scene::ComponentScene::read_json(bytes.as_slice()).unwrap();
                 let mut saved = Vec::new();
                 scene.write_json(&mut saved).unwrap();
-                // None of the new fields is written at its default, and a
+                // None of the new fields is written at its default, so a
+                // sample that does not author one does not gain it, and a
                 // second save is identical to the first.
                 let text = String::from_utf8_lossy(&saved);
+                let source = String::from_utf8_lossy(&bytes);
                 for key in ["parameter_y", "threshold_y", "blending", "reference_time"] {
-                    assert!(!text.contains(key), "{} gained {key}", path.display());
+                    assert_eq!(
+                        text.contains(key),
+                        source.contains(key),
+                        "{} {key}",
+                        path.display()
+                    );
                 }
                 let again =
                     crate::component_scene::ComponentScene::read_json(saved.as_slice()).unwrap();
