@@ -1039,6 +1039,7 @@ impl ComponentDrawPlan {
         base.sky = scene.sky;
         base.sky_image.clone_from(&scene.sky_image);
         base.fog = scene.fog;
+        base.shadow_distance = scene.shadow_distance;
         base.post_process.clone_from(&scene.post_process);
         base.screen_color = scene.screen_color.clone();
         let mut cameras = BTreeMap::new();

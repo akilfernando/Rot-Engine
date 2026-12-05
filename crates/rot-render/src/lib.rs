@@ -3322,6 +3322,7 @@ fn render_draw_scene_to(
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: debug_lines::with_pieces(draw.debug_shapes),
             quality: navigation.quality,
+            shadow_distance: scene.shadow_distance,
         });
         let callback = if let Some(producers) = producers {
             render_views::RegisteredCallback::TexturedScene(callback, Arc::new(producers))
@@ -5556,6 +5557,8 @@ struct SceneCallback {
     quality: rot_scene::quality::ResolvedQuality,
     /// `host.debug` shapes with line pieces to draw over the scene.
     debug_lines: Option<Arc<rot_scene::debug_draw::DebugShapes>>,
+    /// The scene's Shadow Distance in metres; None keeps the automatic reach.
+    shadow_distance: Option<f32>,
 }
 impl SceneCallback {
     /// What the view draws, by identity: each group's material binding,
@@ -6132,6 +6135,7 @@ impl SceneCallback {
                 timestamps: timing.map(|t| &t.queries),
                 shader_time: self.lighting.uniform.ambient[3],
                 max_sun_size: self.quality.shadow_resolution,
+                reach: self.shadow_distance,
             },
             &mut updated_local_lights,
             debugger.as_mut(),
@@ -7243,7 +7247,7 @@ mod tests {
             size_of::<shadow_gpu::CsmShadowUniform>(),
             shadow_gpu::CSM_UNIFORM_BYTES as usize
         );
-        assert_eq!(size_of::<shadow_gpu::CsmShadowUniform>(), 368);
+        assert_eq!(size_of::<shadow_gpu::CsmShadowUniform>(), 384);
         assert_eq!(
             size_of::<shadow_gpu::LocalShadowEntry>(),
             shadow_gpu::LOCAL_SHADOW_ENTRY_BYTES as usize

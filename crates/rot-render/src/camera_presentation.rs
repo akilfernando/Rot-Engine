@@ -376,6 +376,7 @@ pub(super) fn scene_packet(
         prepared: std::sync::atomic::AtomicBool::new(false),
         quality: navigation.quality,
         debug_lines: crate::debug_lines::with_pieces(draw.debug_shapes),
+        shadow_distance: scene.shadow_distance,
     }
 }
 

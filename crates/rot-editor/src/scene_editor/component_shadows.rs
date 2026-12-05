@@ -46,3 +46,82 @@ pub(super) fn cast_shadows_field(ui: &mut egui::Ui, mode: &mut CastShadows) -> b
     }
     before != *mode
 }
+
+/// The Shadow Distance a cleared Automatic box starts from, in metres.
+const FIRST_SHADOW_DISTANCE: f32 = 60.0;
+
+/// The Scene Display dialog's Shadow Distance, as typed.
+pub(super) struct ShadowDistanceDraft {
+    automatic: bool,
+    metres: String,
+}
+
+impl ShadowDistanceDraft {
+    pub(super) fn new(value: Option<f32>) -> Self {
+        Self {
+            automatic: value.is_none(),
+            metres: format!("{}", value.unwrap_or(FIRST_SHADOW_DISTANCE)),
+        }
+    }
+
+    pub(super) fn value(&self) -> Result<Option<f32>, Text> {
+        if self.automatic {
+            return Ok(None);
+        }
+        let metres = self
+            .metres
+            .trim()
+            .parse::<f32>()
+            .map_err(|_| Text::ShadowDistanceInvalid)?;
+        rot_scene::validate_shadow_distance(Some(metres))
+            .map(|()| Some(metres))
+            .map_err(|_| Text::ShadowDistanceInvalid)
+    }
+}
+
+/// **Shadow Distance**: an **Automatic** box and the metres when it is clear.
+pub(super) fn edit_shadow_distance(ui: &mut egui::Ui, draft: &mut ShadowDistanceDraft) {
+    ui_kit::property_row_with_label(ui, Text::ShadowDistance.plain(), |ui, label| {
+        ui.horizontal(|ui| {
+            let automatic = ui
+                .checkbox(&mut draft.automatic, Text::ShadowDistanceAuto.plain())
+                .on_hover_text(Text::ShadowDistanceAutoHint.plain());
+            if automatic.changed() {
+                component_field::note(ui, Text::ShadowDistance);
+            }
+            if !draft.automatic {
+                let before = draft.metres.clone();
+                let width = ui.available_width();
+                let _field = component_field::text(ui, &mut draft.metres, |field| {
+                    field.char_limit(16).desired_width(width)
+                })
+                .labelled_by(label)
+                .on_hover_text(Text::ShadowDistanceHint.plain());
+                #[cfg(test)]
+                component_field::remember_test_field(ui, Text::ShadowDistance, _field.id);
+                if draft.metres != before {
+                    component_field::note(ui, Text::ShadowDistance);
+                }
+            }
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shadow_distance_draft_reads_automatic_metres_and_rejects_out_of_range() {
+        let automatic = ShadowDistanceDraft::new(None);
+        assert_eq!(automatic.value(), Ok(None));
+        let mut draft = ShadowDistanceDraft::new(Some(10.0));
+        assert_eq!(draft.value(), Ok(Some(10.0)));
+        for bad in ["", "0.5", "1001", "far", "NaN"] {
+            draft.metres = bad.into();
+            assert_eq!(draft.value(), Err(Text::ShadowDistanceInvalid), "{bad}");
+        }
+        draft.automatic = true;
+        assert_eq!(draft.value(), Ok(None));
+    }
+}

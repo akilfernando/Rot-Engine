@@ -94,6 +94,13 @@ pub(super) fn sun(shadow: SunShadow) -> ObjectNode {
 }
 
 pub(super) fn scene(objects: Vec<ObjectNode>) -> ComponentScene {
+    scene_within(objects, None)
+}
+
+pub(super) fn scene_within(
+    objects: Vec<ObjectNode>,
+    shadow_distance: Option<f32>,
+) -> ComponentScene {
     let mut scene = ComponentScene::from_legacy(
         &Session::new(rot_scene::Scene::empty("shadow-controls")).unwrap(),
     )
@@ -106,6 +113,7 @@ pub(super) fn scene(objects: Vec<ObjectNode>) -> ComponentScene {
         intensity: 0.1,
     });
     scene.objects = objects;
+    scene.shadow_distance = shadow_distance;
     scene
 }
 
@@ -285,4 +293,80 @@ fn cast_shadows_gpu_probe() {
         on.shadow_draw_calls
     );
     assert_eq!(only.shadow_draw_calls, on.shadow_draw_calls);
+}
+
+#[ignore = "requires GPU Vulkan adapter"]
+#[test]
+fn shadow_distance_gpu_probe() {
+    let harness = harness();
+    // Looking down a long floor: a cube 20 m ahead of the camera.
+    let view = View {
+        eye: Vec3::new(0.0, 3.0, 4.0),
+        target: Vec3::new(0.0, 0.0, -16.0),
+    };
+    let cube_at = Vec3::new(0.0, 0.5, -16.0);
+    let beside = Vec3::new(-0.62, 0.0, -16.0);
+    let near_beside = Vec3::new(-0.62, 0.0, -1.0);
+    let shot = |distance: Option<f32>| {
+        let cube = |id: &str, at_z: f32| {
+            node(
+                id,
+                at([0.0, 0.5, at_z], [1.0; 3]),
+                vec![renderer(
+                    &format!("{id}-mesh"),
+                    Geometry::Cube,
+                    [0.9, 0.9, 0.9, 1.0],
+                    CastShadows::On,
+                )],
+            )
+        };
+        let shadow = SunShadow {
+            enabled: true,
+            ..SunShadow::default()
+        };
+        shoot(
+            &harness,
+            &scene_within(
+                vec![
+                    sun(shadow),
+                    floor([40.0, 80.0], [0.0, -20.0]),
+                    cube("far", cube_at.z),
+                    cube("near", -1.0),
+                ],
+                distance,
+            ),
+            view,
+        )
+    };
+    let lit = {
+        let shadow = SunShadow::default();
+        shoot(
+            &harness,
+            &scene_within(vec![sun(shadow), floor([40.0, 80.0], [0.0, -20.0])], None),
+            view,
+        )
+    };
+    let automatic = shot(None);
+    let ten = shot(Some(10.0));
+    let depth = (beside - view.eye).dot((view.target - view.eye).normalize());
+    let [open, auto_far, ten_far] = [&lit, &automatic, &ten].map(|shot| shot.brightness(beside));
+    let [auto_near, ten_near] = [&automatic, &ten].map(|shot| shot.brightness(near_beside));
+    eprintln!(
+        "GPU probe: Shadow Distance floor beside a cube {depth:.1} m away: unshadowed {open}, automatic {auto_far}, 10 m {ten_far}; \
+         beside a cube 5 m away: unshadowed {}, automatic {auto_near}, 10 m {ten_near}",
+        lit.brightness(near_beside)
+    );
+    assert!(depth > 19.0);
+    assert!(
+        open - auto_far >= 40,
+        "automatic shades the far floor: {open} vs {auto_far}"
+    );
+    assert!(
+        (ten_far - open).abs() <= 6,
+        "10 m leaves the far floor lit: {ten_far} vs {open}"
+    );
+    assert!(
+        lit.brightness(near_beside) - ten_near >= 40,
+        "10 m still shades the near floor: {ten_near}"
+    );
 }

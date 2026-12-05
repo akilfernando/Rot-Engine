@@ -884,6 +884,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 timestamps: None,
                 shader_time: 0.0,
                 max_sun_size: None,
+                reach: None,
             },
             &mut [],
             None,

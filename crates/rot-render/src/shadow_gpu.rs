@@ -5,7 +5,7 @@ mod capture;
 use crate::frustum::{skinned_world_aabb, world_aabb, Frustum};
 use crate::lighting_gpu::{LocalLightGpu, LocalShadowCaster};
 use crate::shadow_math::{
-    fit_cascaded_directional_shadows, fit_directional_shadow, fit_point_shadow_faces,
+    fit_cascaded_directional_shadows_within, fit_directional_shadow, fit_point_shadow_faces,
     fit_spot_shadow, ShadowFitError, MAX_CSM_CASCADES,
 };
 use rot_scene::SunShadow;
@@ -38,6 +38,9 @@ pub(super) struct CsmShadowUniform {
     csm_flags: [f32; 4],
     /// x: atlas enabled (>0.5), y: inv atlas size, z: active tile count, w: reserved.
     atlas_info: [f32; 4],
+    /// x: Sun filter radius in texels (0 keeps the 3x3 filter), y: view depth
+    /// where the fade to unshadowed starts (0 keeps the cut at the reach).
+    soft: [f32; 4],
 }
 
 impl Default for CsmShadowUniform {
@@ -48,6 +51,7 @@ impl Default for CsmShadowUniform {
             bias_params: [[0.0; 4]; MAX_CSM_CASCADES],
             csm_flags: [0.0; 4],
             atlas_info: [0.0, 1.0 / ATLAS_SIZE as f32, 0.0, 0.0],
+            soft: [0.0; 4],
         }
     }
 }
@@ -319,6 +323,18 @@ pub(super) struct Request<'a> {
     pub shader_time: f32,
     /// The largest Sun shadow map the player's quality level allows.
     pub max_sun_size: Option<u32>,
+    /// The scene's Shadow Distance in metres; None keeps the automatic reach.
+    pub reach: Option<f32>,
+}
+
+/// The view depth where Sun shadows start to fade: the last
+/// [`rot_scene::SHADOW_FADE_FRACTION`] of an authored Shadow Distance. The
+/// automatic reach keeps its cut, so scenes at defaults draw as before.
+pub(super) fn fade_start(reach: Option<f32>, max_dist: f32) -> f32 {
+    match reach {
+        Some(_) => max_dist * (1.0 - rot_scene::SHADOW_FADE_FRACTION),
+        None => 0.0,
+    }
 }
 
 /// A Sun map size no larger than the quality level's cap.
@@ -1105,12 +1121,13 @@ impl ShadowGpu {
                         );
                     }
                     let size = self.csm_active.as_ref().map_or(desired, |map| map.size);
-                    match fit_cascaded_directional_shadows(
+                    match fit_cascaded_directional_shadows_within(
                         &corners,
                         request.direction,
                         request.camera_view,
                         request.camera_projection,
                         size,
+                        request.reach,
                     ) {
                         Ok((cascades, max_dist)) => {
                             if self.csm_active.is_none() && self.csm_retiring.is_none() {
@@ -1129,6 +1146,7 @@ impl ShadowGpu {
                                 frame.units_per_texel = Some(first.world_units_per_texel);
                                 csm_uniform.csm_flags =
                                     [1.0, cascades.len() as f32, max_dist, 0.15];
+                                csm_uniform.soft[1] = fade_start(request.reach, max_dist);
                                 for (i, cascade) in cascades.iter().enumerate() {
                                     csm_uniform.matrices[i] =
                                         cascade.view_projection.to_cols_array();
@@ -1703,6 +1721,7 @@ mod tests {
                 prepared: AtomicBool::new(false),
                 debug_lines: None,
                 quality: Default::default(),
+                shadow_distance: None,
             };
             let bytes = selection_probe::render_sized(
                 device,
@@ -2371,6 +2390,7 @@ mod tests {
                 prepared: AtomicBool::new(false),
                 debug_lines: None,
                 quality: Default::default(),
+                shadow_distance: None,
             };
             selection_probe::render_sized(
                 device,

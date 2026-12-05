@@ -34,6 +34,7 @@ pub(super) fn empty_component_scene(id: &str) -> ComponentScene {
         hud: Default::default(),
         gameplay_camera: None,
         gravity: None,
+        shadow_distance: None,
     }
 }
 

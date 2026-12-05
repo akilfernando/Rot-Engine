@@ -102,6 +102,9 @@ struct CsmShadowUniform {
     bias_params: array<vec4<f32>, 4>,
     csm_flags: vec4<f32>,
     atlas_info: vec4<f32>,
+    // x: Sun filter radius in shadow texels (0 keeps the 3x3 filter),
+    // y: view depth where shadows start to fade (0 cuts off at the reach).
+    soft: vec4<f32>,
 };
 struct LocalShadowEntry {
     view_projection: mat4x4<f32>,
@@ -154,7 +157,18 @@ fn csm_cascade_index(view_depth: f32) -> u32 {
     return cascade;
 }
 
+// Shadow Distance fades the last part of the reach instead of cutting off.
 fn csm_sun_visibility(world: vec3<f32>, normal: vec3<f32>, view_depth: f32) -> f32 {
+    let vis = csm_cascaded_visibility(world, normal, view_depth);
+    let fade_start = csm_shadow.soft.y;
+    if fade_start > 0.0 && view_depth > fade_start {
+        let reach = max(csm_shadow.csm_flags.z - fade_start, 1e-4);
+        return mix(vis, 1.0, clamp((view_depth - fade_start) / reach, 0.0, 1.0));
+    }
+    return vis;
+}
+
+fn csm_cascaded_visibility(world: vec3<f32>, normal: vec3<f32>, view_depth: f32) -> f32 {
     let count = u32(max(csm_shadow.csm_flags.y, 1.0));
     let cascade = csm_cascade_index(view_depth);
     if cascade >= count {

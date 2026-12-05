@@ -139,6 +139,11 @@ impl ComponentPreview {
         scene.screen_color = screen_color;
     }
 
+    /// A Shadow Distance edit leaves draw rows, poses and asset bindings intact.
+    pub fn set_shadow_distance(&mut self, shadow_distance: Option<f32>) {
+        Arc::make_mut(&mut self.scene).shadow_distance = shadow_distance;
+    }
+
     pub fn draw_matrices(&self) -> &[Mat4] {
         &self.matrices
     }
@@ -672,6 +677,7 @@ pub fn project_editor_with_world(
     scene.background = component_scene.background;
     scene.sky = component_scene.sky;
     scene.fog = component_scene.fog;
+    scene.shadow_distance = component_scene.shadow_distance;
     scene.post_process.clone_from(&component_scene.post_process);
     scene.screen_color = component_scene.screen_color.clone();
     let selection = component_scene.camera_selection(&hierarchy);

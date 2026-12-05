@@ -66,3 +66,36 @@ fn scenes_without_shadow_controls_save_byte_for_byte() {
         "only {identical} example scenes saved byte for byte"
     );
 }
+
+#[test]
+fn shadow_distance_is_one_undoable_edit_within_its_range() {
+    use crate::component_scene::ComponentSession;
+    use crate::{Scene, Session};
+    let scene =
+        ComponentScene::from_legacy(&Session::new(Scene::authored_empty("distance")).unwrap())
+            .unwrap();
+    let mut session = ComponentSession::new(scene).unwrap();
+    for bad in [0.5, 1000.5, f32::NAN, f32::INFINITY] {
+        assert!(session.set_shadow_distance(0, Some(bad)).is_err(), "{bad}");
+    }
+    assert_eq!(session.set_shadow_distance(0, None).unwrap(), 0);
+    let one = session.set_shadow_distance(0, Some(10.0)).unwrap();
+    assert_eq!(session.scene().shadow_distance, Some(10.0));
+    let mut saved = Vec::new();
+    session.scene().write_json(&mut saved).unwrap();
+    let text = String::from_utf8(saved.clone()).unwrap();
+    assert!(text.contains("\"shadow_distance\""), "{text}");
+    assert_eq!(
+        ComponentScene::read_json(saved.as_slice())
+            .unwrap()
+            .shadow_distance,
+        Some(10.0)
+    );
+    let back = session.undo(one).unwrap();
+    assert_eq!(session.scene().shadow_distance, None);
+    session.redo(back).unwrap();
+    assert_eq!(session.scene().shadow_distance, Some(10.0));
+    let mut bad = session.scene().clone();
+    bad.shadow_distance = Some(5000.0);
+    assert!(bad.validate().is_err());
+}

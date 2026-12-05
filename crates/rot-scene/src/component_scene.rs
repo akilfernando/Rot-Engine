@@ -113,6 +113,10 @@ pub struct ComponentScene {
     pub gameplay_camera: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gravity: Option<[f32; 3]>,
+    /// How far from the camera Sun shadows reach, in metres. None keeps the
+    /// automatic reach.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow_distance: Option<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -654,6 +658,7 @@ impl ComponentScene {
         }
         validate_action_map(&self.actions)?;
         self.hud.validate()?;
+        crate::shadows::validate_shadow_distance(self.shadow_distance)?;
         if let Some(gravity) = self.gravity {
             if !gravity
                 .iter()
@@ -1363,6 +1368,7 @@ impl ComponentScene {
             hud: authoring.hud.clone(),
             gameplay_camera,
             gravity: None,
+            shadow_distance: None,
         };
         converted.validate()?;
         Ok(converted)
@@ -4603,6 +4609,7 @@ mod tests {
             hud: Hud::default(),
             gameplay_camera: None,
             gravity: None,
+            shadow_distance: None,
         };
         let mut bytes = Vec::new();
         scene.write_json(&mut bytes).unwrap();
@@ -4675,6 +4682,7 @@ mod tests {
             hud: Hud::default(),
             gameplay_camera: None,
             gravity: None,
+            shadow_distance: None,
         };
         let mut bytes = Vec::new();
         scene.write_json(&mut bytes).unwrap();

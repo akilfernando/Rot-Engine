@@ -47,6 +47,27 @@ impl CastShadows {
     }
 }
 
+/// The shortest and longest Shadow Distance, in metres.
+pub const SHADOW_DISTANCE_RANGE: std::ops::RangeInclusive<f32> = 1.0..=1000.0;
+
+/// Sun shadows fade over this last fraction of the Shadow Distance.
+pub const SHADOW_FADE_FRACTION: f32 = 0.1;
+
+/// A Shadow Distance a scene may hold: unset, or finite in
+/// [`SHADOW_DISTANCE_RANGE`].
+pub fn validate_shadow_distance(distance: Option<f32>) -> Result<(), crate::SceneError> {
+    match distance {
+        Some(metres) if !SHADOW_DISTANCE_RANGE.contains(&metres) => {
+            Err(crate::SceneError::Invalid(format!(
+                "shadow_distance must be in {}..={} metres",
+                SHADOW_DISTANCE_RANGE.start(),
+                SHADOW_DISTANCE_RANGE.end()
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Cast modes aligned with projected renderer rows. No vector is allocated
 /// while every row casts and is drawn, so scenes at defaults carry nothing.
 #[derive(Clone, Debug, Default, PartialEq)]

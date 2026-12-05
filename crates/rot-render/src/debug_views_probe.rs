@@ -150,6 +150,7 @@ fn shading_debug_views_gpu_probe() {
             prepared: AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            shadow_distance: None,
         };
         selection_probe::render_sized(&device, &queue, resources, &cb, COLOR, size)
     };
@@ -694,6 +695,7 @@ fn frame_debugger_gpu_probe() {
                 prepared: AtomicBool::new(false),
                 debug_lines: None,
                 quality: Default::default(),
+                shadow_distance: None,
             };
             selection_probe::render_surface(
                 &device,

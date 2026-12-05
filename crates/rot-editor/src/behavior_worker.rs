@@ -5627,6 +5627,7 @@ mod tests {
             hud: Default::default(),
             gameplay_camera: None,
             gravity: None,
+            shadow_distance: None,
         };
         let mut light_obj = ObjectNode {
             tags: Vec::new(),

@@ -1000,6 +1000,7 @@ pub(super) struct Draft {
     fog: FogDraft,
     post_process: PostProcessDraft,
     shader: ShaderDraft,
+    shadows: crate::scene_editor::component_shadows::ShadowDistanceDraft,
     opened_frame: Option<u64>,
     error: Option<String>,
 }
@@ -1034,6 +1035,9 @@ impl ComponentWorkspace {
                 ..PostProcessDraft::new(self.session.scene().post_process.clone())
             },
             shader: ShaderDraft::new(self.session.scene().screen_color.clone()),
+            shadows: crate::scene_editor::component_shadows::ShadowDistanceDraft::new(
+                self.session.scene().shadow_distance,
+            ),
             opened_frame: None,
             error: None,
         }
@@ -1175,6 +1179,27 @@ impl ComponentWorkspace {
             #[cfg(any(unix, windows))]
             self.invalidate_display_capture();
             self.observe_runtime();
+        }
+        Ok(next)
+    }
+
+    fn commit_shadow_distance(
+        &mut self,
+        revision: u64,
+        shadow_distance: Option<f32>,
+    ) -> Result<u64, SceneError> {
+        let next = self
+            .session
+            .set_shadow_distance(revision, shadow_distance)?;
+        if revision != next {
+            if let Ok(preview) = &mut self.preview {
+                preview.set_shadow_distance(shadow_distance);
+            }
+            #[cfg(any(unix, windows))]
+            self.invalidate_display_capture();
+            self.observe_runtime();
+            self.session
+                .label_edit(revision, Text::ShadowDistance.plain());
         }
         Ok(next)
     }
@@ -1342,6 +1367,10 @@ impl ComponentWorkspace {
                     edit_background(ui, &mut draft.background);
                     edit_sky(ui, &mut draft.sky);
                     edit_fog(ui, &mut draft.fog);
+                    crate::scene_editor::component_shadows::edit_shadow_distance(
+                        ui,
+                        &mut draft.shadows,
+                    );
                     edit_post_process(ui, &mut draft.post_process);
                     draft.shader.edit(ui)
                 })
@@ -1427,6 +1456,21 @@ impl ComponentWorkspace {
                 }
             }
             Err(invalid) => error = Some(invalid.plain().to_owned()),
+        }
+        if error.is_none() {
+            match draft.shadows.value() {
+                Ok(distance) if distance != self.session.scene().shadow_distance => {
+                    match self.commit_shadow_distance(draft.value.revision, distance) {
+                        Ok(revision) => {
+                            draft.value.revision = revision;
+                            draft.error = None;
+                        }
+                        Err(err) => error = Some(err.to_string()),
+                    }
+                }
+                Ok(_) => {}
+                Err(invalid) => error = Some(invalid.plain().to_owned()),
+            }
         }
         if let Some(error) = error {
             let shader = draft.shader;
@@ -1859,7 +1903,7 @@ mod tests {
         assert!(fully_visible(&start, Text::ScenePostVignette).is_none());
         let vignette = component_field::test_field(&ctx, Text::ScenePostVignette).unwrap();
         let mut focused_last = false;
-        for _ in 0..42 {
+        for _ in 0..46 {
             frame(true);
             frame(false);
             let shapes = frame(false);
