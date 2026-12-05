@@ -80,7 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AI-AUDIO-MIX-READBACK](briefs/P5B-AI-AUDIO-MIX-READBACK.md) | Inspect the effective reverb target during Play | open |
+| [P5B-AI-AUDIO-MIX-READBACK](briefs/P5B-AI-AUDIO-MIX-READBACK.md) | Inspect the effective reverb target during Play | in progress — Sol, 2026-12-05 |
 
 ### Authoring guidance rollout
 
