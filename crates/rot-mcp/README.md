@@ -105,6 +105,11 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   from `asset_inspect`. Use a separate asset ID if the source is also used
   as Base Color. When the import is ready, set `roughness_texture` on the
   shared material, keeping the existing response and scalar roughness.
+- To find the current source path and import status for a known mesh,
+  texture, sound or script ID from `asset_inspect`'s `assets` list,
+  call `rot_tools` with `action: "call"`, `name: "asset_entry_inspect"`
+  and `arguments: {"asset_id":"<id>"}`. The result includes the
+  registered row and current asset revision.
 - To find uses of one exact v23 texture, call
   `asset_inspect {"usage_asset_id":"<texture-id>"}` with the ID from the
   catalog or a material slot. The reply lists material IDs and slots, exact
