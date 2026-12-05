@@ -290,6 +290,14 @@ pub struct LocalShadow {
     pub depth_bias_texels: f32,
     #[serde(default, deserialize_with = "deserialize_shadow_bias")]
     pub normal_bias_texels: f32,
+    /// Widens the shadow edge filter: 0 is the sharp 3x3 filter, 1 spreads
+    /// it over [`MAX_SOFTNESS_TEXELS`] shadow texels.
+    #[serde(
+        default,
+        skip_serializing_if = "is_sharp",
+        deserialize_with = "deserialize_softness"
+    )]
+    pub softness: f32,
 }
 
 impl Default for LocalShadow {
@@ -298,6 +306,7 @@ impl Default for LocalShadow {
             enabled: false,
             depth_bias_texels: default_local_depth_bias(),
             normal_bias_texels: 0.0,
+            softness: 0.0,
         }
     }
 }
@@ -308,7 +317,7 @@ impl LocalShadow {
     }
 
     pub fn validate(&self) -> Result<(), SceneError> {
-        if [self.depth_bias_texels, self.normal_bias_texels]
+        (if [self.depth_bias_texels, self.normal_bias_texels]
             .into_iter()
             .all(|bias| bias.is_finite() && (0.0..=4.0).contains(&bias))
         {
@@ -317,7 +326,8 @@ impl LocalShadow {
             Err(SceneError::Invalid(
                 "Local shadow depth/normal bias must be finite in 0..=4 shadow texels".into(),
             ))
-        }
+        })?;
+        validate_softness(self.softness)
     }
 }
 
@@ -352,6 +362,44 @@ pub struct SunShadow {
     pub depth_bias_texels: f32,
     #[serde(deserialize_with = "deserialize_shadow_bias")]
     pub normal_bias_texels: f32,
+    /// Widens the shadow edge filter: 0 is the sharp 3x3 filter, 1 spreads
+    /// it over [`MAX_SOFTNESS_TEXELS`] shadow texels.
+    #[serde(
+        default,
+        skip_serializing_if = "is_sharp",
+        deserialize_with = "deserialize_softness"
+    )]
+    pub softness: f32,
+}
+
+/// The filter radius, in shadow texels, at Softness 1.
+pub const MAX_SOFTNESS_TEXELS: f32 = 4.0;
+
+fn is_sharp(softness: &f32) -> bool {
+    *softness == 0.0
+}
+
+fn deserialize_softness<'de, D>(deserializer: D) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = f64::deserialize(deserializer)?;
+    if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+        return Err(serde::de::Error::custom(
+            "shadow softness must be finite in 0..=1",
+        ));
+    }
+    Ok(value as f32)
+}
+
+fn validate_softness(softness: f32) -> Result<(), SceneError> {
+    if (0.0..=1.0).contains(&softness) {
+        Ok(())
+    } else {
+        Err(SceneError::Invalid(
+            "shadow softness must be finite in 0..=1".into(),
+        ))
+    }
 }
 
 fn deserialize_shadow_bias<'de, D>(deserializer: D) -> Result<f32, D::Error>
@@ -376,6 +424,7 @@ impl Default for SunShadow {
             // default sun; see `sun_shadow_default_bias_gpu_probe`.
             depth_bias_texels: 0.5,
             normal_bias_texels: 1.0,
+            softness: 0.0,
         }
     }
 }
@@ -386,7 +435,7 @@ impl SunShadow {
     }
 
     pub fn validate(&self) -> Result<(), SceneError> {
-        if [self.depth_bias_texels, self.normal_bias_texels]
+        (if [self.depth_bias_texels, self.normal_bias_texels]
             .into_iter()
             .all(|bias| bias.is_finite() && (0.0..=4.0).contains(&bias))
         {
@@ -395,7 +444,8 @@ impl SunShadow {
             Err(SceneError::Invalid(
                 "Sun shadow depth/normal bias must be finite in 0..=4 shadow texels".into(),
             ))
-        }
+        })?;
+        validate_softness(self.softness)
     }
 }
 
@@ -443,6 +493,7 @@ mod tests {
                     quality: ShadowQuality::Standard,
                     depth_bias_texels: 0.15,
                     normal_bias_texels: 0.0,
+                    softness: 0.0,
                 }
             }
         );
@@ -536,6 +587,7 @@ mod tests {
             quality: ShadowQuality::High,
             depth_bias_texels: 1.25,
             normal_bias_texels: 0.5,
+            softness: 0.0,
         };
         let value = serde_json::to_value(LightKind::Directional { shadow: disabled }).unwrap();
         assert_eq!(value["shadow"]["quality"], "high");
@@ -794,6 +846,7 @@ mod tests {
                     enabled: true,
                     depth_bias_texels: 0.15,
                     normal_bias_texels: 0.0,
+                    softness: 0.0,
                 },
             }
         );

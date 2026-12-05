@@ -509,6 +509,7 @@ mod tests {
                 pbr_params: [0., 1., 1., 0.],
                 pbr_maps: [0.; 4],
             }],
+            casts_shadows: true,
         };
 
         let project_pixel = |vp: Mat4, world: Vec3| -> (usize, usize) {
@@ -572,6 +573,7 @@ mod tests {
                 prepared: std::sync::atomic::AtomicBool::new(false),
                 debug_lines: None,
                 quality: Default::default(),
+                shadow_distance: None,
             };
             selection_probe::render_sized(device, queue, resources, &cb, COLOR, [width, height])
         };

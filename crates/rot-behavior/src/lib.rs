@@ -624,10 +624,17 @@ impl Runtime {
                                 }
                             }
                         }
-                        rot_scene::component_scene::Component::MeshRenderer { tint, .. } => {
+                        rot_scene::component_scene::Component::MeshRenderer {
+                            tint,
+                            cast_shadows,
+                            ..
+                        } => {
                             if let Some(ov) = overrides.meshes.get(&component.id) {
                                 if let Some(rgba) = ov.tint {
                                     *tint = rgba;
+                                }
+                                if let Some(mode) = ov.cast_shadows {
+                                    *cast_shadows = mode;
                                 }
                                 if let Some(enabled) = ov.enabled {
                                     component.enabled = enabled;
@@ -2475,6 +2482,8 @@ mod input_host_tests;
 mod joint_motor_tests;
 #[cfg(test)]
 mod kinematic_tests;
+#[cfg(test)]
+mod lua_cast_shadows_tests;
 #[cfg(test)]
 mod lua_component_tests;
 #[cfg(test)]

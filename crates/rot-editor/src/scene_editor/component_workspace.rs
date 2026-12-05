@@ -2577,6 +2577,7 @@ impl ComponentWorkspace {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cast_shadows: Default::default(),
                 },
             })
             .into_iter()
@@ -6421,6 +6422,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 }],
             ),
@@ -7372,6 +7374,7 @@ mod tests {
             quality: ShadowQuality::High,
             depth_bias_texels: 0.35,
             normal_bias_texels: 1.25,
+            softness: 0.0,
         };
         configured.kind = Component::Light {
             color: [0.98, 0.96, 0.75],
@@ -8434,6 +8437,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: Some("m1".into()),
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 },
                 ComponentInstance {

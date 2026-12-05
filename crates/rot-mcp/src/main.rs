@@ -1763,6 +1763,7 @@ fn listed() -> Value {
                 "radius",
                 "blend_distance",
                 "yaw_degrees",
+                "cast_shadows",
             ] {
                 component.as_object_mut().unwrap().remove(field);
             }

@@ -2488,6 +2488,7 @@ struct MeshSlot {
     owner: usize,
     authored_enabled: bool,
     authored_tint: [f32; 4],
+    authored_cast_shadows: rot_scene::CastShadows,
 }
 
 #[derive(Debug)]
@@ -2616,7 +2617,9 @@ impl ObjectLookup {
                             authored_color: *color,
                         });
                     }
-                    Component::MeshRenderer { tint, .. } => {
+                    Component::MeshRenderer {
+                        tint, cast_shadows, ..
+                    } => {
                         first_mesh_indices.entry(index).or_insert(meshes.len());
                         mesh_indices.insert(component.id.clone(), meshes.len());
                         meshes.push(MeshSlot {
@@ -2624,6 +2627,7 @@ impl ObjectLookup {
                             owner: index,
                             authored_enabled: component.enabled,
                             authored_tint: *tint,
+                            authored_cast_shadows: *cast_shadows,
                         });
                     }
                     Component::Camera {
@@ -2837,6 +2841,10 @@ impl ObjectLookup {
     pub(super) fn authored_mesh(&self, id: &str) -> ([f32; 4], bool) {
         let slot = &self.meshes[self.mesh_indices[id]];
         (slot.authored_tint, slot.authored_enabled)
+    }
+
+    pub(super) fn authored_cast_shadows(&self, id: &str) -> rot_scene::CastShadows {
+        self.meshes[self.mesh_indices[id]].authored_cast_shadows
     }
 }
 
@@ -3055,6 +3063,15 @@ impl CallbackSnapshot {
         let tint = ov.and_then(|o| o.tint).unwrap_or(mesh.authored_tint);
         let enabled = ov.and_then(|o| o.enabled).unwrap_or(mesh.authored_enabled);
         (tint, enabled)
+    }
+
+    /// A renderer's Cast Shadows after this Play session's committed writes.
+    fn mesh_cast_shadows(&self, mesh: &MeshSlot) -> rot_scene::CastShadows {
+        self.visual_overrides
+            .meshes
+            .get(&mesh.id)
+            .and_then(|o| o.cast_shadows)
+            .unwrap_or(mesh.authored_cast_shadows)
     }
 
     fn set_active_camera(&self, index: usize, seconds: f64) -> mlua::Result<()> {
@@ -4097,6 +4114,14 @@ impl UserData for MeshRendererHandle {
                 .index_in(&snapshot)
                 .map(|index| snapshot.mesh_state(&snapshot.lookup.meshes[index]).1))
         });
+        fields.add_field_method_get("cast_shadows", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.index_in(&snapshot).map(|index| {
+                snapshot
+                    .mesh_cast_shadows(&snapshot.lookup.meshes[index])
+                    .name()
+            }))
+        });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -4134,6 +4159,30 @@ impl UserData for MeshRendererHandle {
                 .entry(handle.id.clone())
                 .or_default()
                 .enabled = Some(enabled);
+            Ok(())
+        });
+        methods.add_method("set_cast_shadows", |lua, handle, mode: Value| {
+            let snapshot = current_callback(lua)?;
+            handle.index_in(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime(
+                    "set_cast_shadows requires a MeshRenderer from the current Play session",
+                )
+            })?;
+            let mode = match &mode {
+                Value::String(text) => rot_scene::CastShadows::from_name(&text.to_string_lossy()),
+                _ => None,
+            }
+            .ok_or_else(|| {
+                mlua::Error::runtime("set_cast_shadows expects \"on\", \"off\" or \"shadows_only\"")
+            })?;
+            snapshot.writes_dirty.set(true);
+            snapshot
+                .writes
+                .borrow_mut()
+                .meshes
+                .entry(handle.id.clone())
+                .or_default()
+                .cast_shadows = Some(mode);
             Ok(())
         });
     }

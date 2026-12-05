@@ -153,6 +153,7 @@ fn project(root: &Path) -> (ComponentSession, AssetStore) {
                 tint: [1.0; 4],
                 material: Some("floor-material".into()),
                 lod_levels: Vec::new(),
+                cast_shadows: Default::default(),
             },
         }],
     ));
