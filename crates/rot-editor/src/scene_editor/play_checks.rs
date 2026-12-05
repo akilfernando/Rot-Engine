@@ -1448,7 +1448,9 @@ impl Host {
                         .flatten()
                         .filter(|row| row["passed"] == true)
                         .count()
-                        + usize::from(scene_load.is_some_and(|load| load["passed"] == true));
+                        + usize::from(scene_load.is_some_and(|load| {
+                            load.get("passed").and_then(Value::as_bool) == Some(true)
+                        }));
                     let counts = Text::PlayChecksAssertCount
                         .plain()
                         .replace("{passed}", &passed.to_string())
@@ -1462,11 +1464,11 @@ impl Host {
                         ("expected", Text::Expected),
                         ("actual", Text::PlayCheckActual),
                     ] {
-                        if let Some(file) = load[field]["file"].as_str() {
+                        if let Some(file) = load.get(field).and_then(|room| room["file"].as_str()) {
                             ui.label(format!("{}  {file}", heading.plain()));
                         }
                     }
-                    if let Some(frame) = load["transition_frame"].as_u64() {
+                    if let Some(frame) = load.get("transition_frame").and_then(Value::as_u64) {
                         ui.label(
                             Text::PlayChecksSceneLoadFrame
                                 .plain()
@@ -2158,6 +2160,50 @@ mod tests {
         // by tick 120. The checked-in case is pinned to today's Rot Yard
         // content, so it runs as saved.
         saved_sample_check_passes("rot-yard", "Rot Yard", "lift.scene.json");
+    }
+
+    #[test]
+    fn result_shows_the_starting_room_when_the_replay_did_not_cross() {
+        let mut host = Host {
+            latest_run: Some(Ok(1)),
+            ..Host::default()
+        };
+        host.receipts.push_back(json!({"operation_id":"1","report":{
+            "name":"Doorway crossing",
+            "status":"assertion_failed",
+            "completed_tick":21,
+            "results":[],
+            "scene_load":{
+                "expected":{"file":"Atrium.scene.json"},
+                "actual":{"file":"scene.json"},
+                "passed":false
+            }
+        }}));
+        let output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+            host.show_results(ui);
+        });
+        let labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.job.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        for expected in [
+            "Assertion failed",
+            "0 of 1 assertions passed",
+            "Expected  Atrium.scene.json",
+            "Actual  scene.json",
+        ] {
+            assert!(
+                labels.contains(&expected),
+                "missing {expected:?}: {labels:?}"
+            );
+        }
+        assert!(!labels
+            .iter()
+            .any(|label| label.starts_with("Crossed at frame")));
     }
 
     #[test]
