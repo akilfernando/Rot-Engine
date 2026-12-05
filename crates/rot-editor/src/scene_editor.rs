@@ -183,6 +183,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "lua_script_create",
     "lua_script_source_inspect",
     "lua_script_source_propose",
+    "visual_script_source_propose",
     "project_scene_list",
     #[cfg(target_os = "linux")]
     "project_scene_open_request",

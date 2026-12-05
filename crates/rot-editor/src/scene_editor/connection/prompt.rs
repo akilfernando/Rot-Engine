@@ -257,7 +257,7 @@ impl Host {
     pub(in crate::scene_editor) fn revoke_app(&mut self, name: &str) {
         #[cfg(target_os = "linux")]
         if let Some(component) = &mut self.editor.component {
-            component.clear_lua_review_from_app(name);
+            component.clear_script_review_from_app(name);
             component.clear_build_request(Some(name));
             component.clear_scene_requests(Some(name));
         }

@@ -35,7 +35,7 @@ impl Host {
         self.tick_agent_panel(ctx);
         #[cfg(target_os = "linux")]
         if let Some(component) = &mut self.editor.component {
-            component.poll_lua_review(ctx, self.editor.ai_status.paused);
+            component.poll_script_review(ctx, self.editor.ai_status.paused);
         }
         #[cfg(target_os = "linux")]
         if self.editor.component_recovery_close.is_some() || self.component_replacement_pending() {
@@ -265,19 +265,32 @@ impl Host {
                     }}));
                     return;
                 }
-                if matches!(op, "lua_script_source_inspect" | "lua_script_source_propose") {
+                if matches!(
+                    op,
+                    "lua_script_source_inspect" | "lua_script_source_propose" | "visual_script_source_propose"
+                ) {
                     #[cfg(target_os = "linux")]
                     if op == "lua_script_source_inspect" {
                         if !lease.is_expired() {
                             lease.respond(component.inspect_lua_source(&token, &args));
                         }
                     } else {
-                        component.dispatch_lua_proposal(ctx, &token, &args, lease);
+                        use super::project_assets::ReviewedScriptKind;
+                        let kind = if op == "visual_script_source_propose" {
+                            ReviewedScriptKind::VisualScript
+                        } else {
+                            ReviewedScriptKind::Lua
+                        };
+                        component.dispatch_script_proposal(kind, ctx, &token, &args, lease);
                     }
                     #[cfg(not(target_os = "linux"))]
                     lease.respond(json!({"ok":false,"error":{
                         "code":"unsupported_platform",
-                        "message":"Reviewed Lua proposals are available in the Linux editor."
+                        "message":if op == "visual_script_source_propose" {
+                            "Reviewed Visual Script proposals are available in the Linux editor."
+                        } else {
+                            "Reviewed Lua proposals are available in the Linux editor."
+                        }
                     }}));
                     return;
                 }

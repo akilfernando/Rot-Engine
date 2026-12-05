@@ -187,7 +187,7 @@ impl Host {
                             .show(ui, |ui| {
                                 #[cfg(target_os = "linux")]
                                 if let Some(component) = &mut self.editor.component {
-                                    component.show_lua_review_entry(ui);
+                                    component.show_script_review_entry(ui);
                                     component.show_build_review_entry(ui);
                                     if component.show_scene_request(ui) {
                                         state.open = false;
@@ -209,7 +209,7 @@ impl Host {
         }
         #[cfg(target_os = "linux")]
         if let Some(component) = &mut self.editor.component {
-            component.show_lua_review(&ctx);
+            component.show_script_review(&ctx);
         }
         ctx.data_mut(|data| data.insert_temp(id, state));
     }

@@ -750,7 +750,7 @@ impl ComponentWorkspace {
 
     pub(super) fn asset_publish_pending(&self) -> bool {
         #[cfg(target_os = "linux")]
-        if self.lua_review_publishing() {
+        if self.script_review_publishing() {
             return true;
         }
         self.ai_visual_script_write.is_some()
