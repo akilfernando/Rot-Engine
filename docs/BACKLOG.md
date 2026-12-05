@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-COMPONENT-EDIT-GUIDE](briefs/P5B-AI-COMPONENT-EDIT-GUIDE.md) | Find the exact fields for a component edit | open |
 
 ### Authoring guidance rollout
 
