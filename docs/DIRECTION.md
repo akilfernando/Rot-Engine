@@ -242,6 +242,13 @@ positions. The builds before and after matched both reports. The
 earlier listing could no longer be used to browse the next page or
 request a scene open. [Build scene listing](https://github.com/akilfernando/Rot-Engine/pull/112)
 
+A Two Rooms replay showed why each saved Play Check was out of date.
+The starting room had scene and resource changes. Atrium had only
+resource changes. Docked Codex quoted the starting room’s diagnostic.
+After the creator refreshed that saved identity, the original case
+passed both assertions at tick 4 in the editor and from the terminal.
+[Play Check readiness](https://github.com/akilfernando/Rot-Engine/pull/114)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the

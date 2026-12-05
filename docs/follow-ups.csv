@@ -282,7 +282,7 @@ Prefabs,flaw,"The refused inner-prefab save reads 'invalid scene: Not saved: <ou
 Materials,flaw,Decal picking: a decal over empty space cannot be clicked; transparent texels inside its box still select it; of two overlapping decals the first wins; MCP pick is unchanged,P5B-127,small,open
 Materials,flaw,"After a broken material instance is repaired, the status bar's 'Some asset imports need attention' stays until the next asset refresh",P5B-127,small,open
 AI workflow,flaw,The Agent transcript shows raw inline Markdown markers around tool names and emphasized values in a completed Codex reply,P5B-AI-SHARED-PLAYER,small,done
-Game view and Play,flaw,Running a stock Play Check during first asset import reports Out of date even though the same saved case passes once import settles,P5B-AI-PLAY-CHECK,small,open
+Game view and Play,flaw,Running a stock Play Check during first asset import reports Out of date even though the same saved case passes once import settles,P5B-AI-PLAY-CHECK,small,done
 Extensibility,flaw,"If a prefab refresh cleared history during an editor-script run that began above step 0, its later edit would stay while the Console says 'changed nothing'; a synchronous run cannot reach it",P5B-129,small,open
 Editor shell,flaw,"A new object lands at the Scene view's focus: a Point Light in a fresh scene sits at the origin, not 2 up, and one made while fitted on an object lands inside it",P5B-128,small,open
 Editor shell,left out,"Assets or prefabs dropped into the view, paste and MCP creation still place at the origin or their own point, not the view focus",P5B-128,small,open
