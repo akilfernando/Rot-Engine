@@ -1049,11 +1049,28 @@ controls.
 | `UiRect.opacity` | Its own opacity from 0 to 1, not counting its parents'. |
 | `UiRect:set_position(x, y)` | Stages the centre offset; each number is finite and within -1000000 to 1000000. |
 | `UiRect:set_size(width, height)` | Stages the size past the anchors, with the same range. |
-| `UiRect:set_opacity(opacity)` | Stages an opacity from 0 to 1. |
+| `UiRect:set_opacity(opacity)` | Stages an opacity from 0 to 1. It stops a running fade. |
+| `UiRect.moving` | Whether a `move_to` is running. |
+| `UiRect.resizing` | Whether a `resize_to` is running. |
+| `UiRect.fading` | Whether a `fade_to` is running. |
+| `UiRect:move_to(x, y, seconds [, ease])` | Moves the position from where it is now to `x, y` over `seconds` of game time. |
+| `UiRect:resize_to(width, height, seconds [, ease])` | Changes the size the same way. |
+| `UiRect:fade_to(opacity, seconds [, ease])` | Changes the opacity the same way. |
+
+`set_position` and `set_size` also stop a running change of that value.
+A timed change takes 0 to 3600 seconds; 0 sets the value at once. The
+ease is `"linear"` (the default), `"smooth"` or `"step"`, as on Timeline
+keys; `"step"` holds the start until the time is up. Each change advances
+with the fixed tick by game time, before scripts run, so it pauses with
+the game, follows the time scale, and a replay of the same ticks gives the
+same values. A newer call for the same value replaces the running one and
+starts from where the value is. At most 1024 changes run at once in a
+game; one more is an error.
 
 When Play ends, the authored values return. An authored move or resize
 of the Rect Transform during Play replaces the script's position and
-size; an authored opacity replaces the script's opacity.
+size and stops their changes; an authored opacity replaces the script's
+opacity and stops its fade.
 
 ### Camera
 

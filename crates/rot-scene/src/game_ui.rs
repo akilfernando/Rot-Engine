@@ -673,6 +673,52 @@ impl UiInputField {
     }
 }
 
+/// The longest a timed change may take, in seconds.
+pub const MAX_UI_TWEEN_SECONDS: f32 = 3600.0;
+/// The most timed changes that may run at once in a game.
+pub const MAX_UI_TWEENS: usize = 1024;
+
+/// A value moving over time on the fixed tick: from where it was when the
+/// change began to where it goes, shaped by one of the Timeline's eases.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UiTween {
+    pub from: [f32; 2],
+    pub to: [f32; 2],
+    pub seconds: f32,
+    pub elapsed: f32,
+    pub ease: crate::timeline::TimelineEase,
+}
+
+impl UiTween {
+    /// The value after `elapsed` seconds; `to` once the time is up.
+    pub fn sample(&self) -> [f32; 2] {
+        if self.elapsed >= self.seconds {
+            return self.to;
+        }
+        let shaped = self
+            .ease
+            .shape((self.elapsed / self.seconds).clamp(0.0, 1.0));
+        std::array::from_fn(|axis| self.from[axis] + (self.to[axis] - self.from[axis]) * shaped)
+    }
+}
+
+/// A Rect Transform's running timed changes: at most one per value.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UiTweens {
+    pub position: Option<UiTween>,
+    pub size: Option<UiTween>,
+    pub opacity: Option<UiTween>,
+}
+
+impl UiTweens {
+    pub fn running(&self) -> usize {
+        [self.position, self.size, self.opacity]
+            .iter()
+            .filter(|tween| tween.is_some())
+            .count()
+    }
+}
+
 /// One choice of a Dropdown: its text, or the current language's string for
 /// its key when there is one.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -961,6 +1007,9 @@ pub struct UiOverride {
     pub size: Option<[f32; 2]>,
     /// A Rect Transform's opacity, from a script.
     pub opacity: Option<f32>,
+    /// A Rect Transform's running timed changes. `Some` with none running
+    /// clears them when merged.
+    pub tweens: Option<UiTweens>,
 }
 
 #[derive(Clone, Debug)]

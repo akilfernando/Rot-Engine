@@ -909,6 +909,9 @@ fn build_trial_overrides(
             if changes.opacity.is_some() {
                 entry.opacity = changes.opacity;
             }
+            if let Some(tweens) = changes.tweens {
+                entry.tweens = (tweens.running() > 0).then_some(tweens);
+            }
             visual_changed |= previous != *entry;
         }
         if !writes.cameras.fovs.is_empty() {
@@ -1891,9 +1894,19 @@ impl Engine {
                                     ) {
                                         overrides_changed |= entry.anchored.take().is_some();
                                         overrides_changed |= entry.size.take().is_some();
+                                        if let Some(tweens) = &mut entry.tweens {
+                                            overrides_changed |= tweens.position.take().is_some();
+                                            overrides_changed |= tweens.size.take().is_some();
+                                        }
                                     }
                                     if before.opacity != after.opacity {
                                         overrides_changed |= entry.opacity.take().is_some();
+                                        if let Some(tweens) = &mut entry.tweens {
+                                            overrides_changed |= tweens.opacity.take().is_some();
+                                        }
+                                    }
+                                    if entry.tweens.is_some_and(|tweens| tweens.running() == 0) {
+                                        entry.tweens = None;
                                     }
                                 }
                                 _ => unreachable!("component kind checked"),
@@ -4237,6 +4250,15 @@ impl Engine {
                 sprites: world.sprites.states().as_deref(),
             },
         );
+        // Timed Rect Transform changes advance on game time, as Timeline
+        // tracks do, before scripts run.
+        if simulate {
+            ui_tween::step(
+                world.visual_overrides.ui.iter(),
+                dt as f32,
+                &mut timeline_writes.properties.ui,
+            );
+        }
         let mut staged_animator_states =
             (!world.animations.is_empty()).then(|| world.animator_states.clone());
         let mut single_clip_times = if world.animations.is_empty() {
@@ -8670,3 +8692,6 @@ return {
         assert!(err_set.message.contains("outside its controller"));
     }
 }
+
+#[path = "ui_tween.rs"]
+mod ui_tween;
