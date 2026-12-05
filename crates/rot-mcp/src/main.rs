@@ -13,6 +13,7 @@ mod lighting_tools;
 mod localization_tools;
 mod material_tools;
 mod music_tools;
+mod nav_tools;
 mod panel;
 mod persistence_tools;
 mod play_check_tools;
@@ -748,6 +749,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if name == timeline_tools::SHOT_INSPECT {
         return timeline_tools::valid(arguments);
+    }
+    if name == nav_tools::PATH {
+        return nav_tools::valid(arguments);
     }
     if hud_tools::supported(name) {
         return hud_tools::valid(name, arguments);
@@ -1647,6 +1651,7 @@ fn tools() -> Value {
     tools.extend(music_tools::list());
     tools.push(reflection_tools::definition());
     tools.push(reflection_tools::light_definition());
+    tools.push(nav_tools::definition());
     tools.extend(visual_script_tools::list());
     tools.push(json!({"name":"viewport_screenshot","description":"","inputSchema":object_schema(json!({"view":view_tools::view_schema()}),vec![]),"annotations":{"readOnlyHint":true}}));
     tools.push(json!({"name":"project_disconnect","description":"","inputSchema":object_schema(json!({}),vec![])}));
@@ -3566,6 +3571,7 @@ mod tests {
                 "project_music_export_midi",
                 "scene_reflection_probe_bake",
                 "scene_light_probe_bake",
+                "scene_nav_path",
                 "visual_script_source_inspect",
                 "visual_script_source_replace",
                 "visual_script_source_propose",

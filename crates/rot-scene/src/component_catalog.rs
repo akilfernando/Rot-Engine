@@ -18,6 +18,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "light_probe",
     "mesh_renderer",
     "nav_agent",
+    "nav_area",
     "nav_link",
     "net_sync",
     "particle_system",
@@ -220,6 +221,12 @@ pub fn catalog() -> Value {
             "end": optional("array", [1.0, 0.0, 0.0], "Local landing position [x,y,z], horizontally separated from Start."),
             "bidirectional": optional("boolean", false, "Allow travel from End back to Start."),
             "arc_height": optional("number", 0.5, "Finite nonnegative height above the takeoff-to-landing line, in world units.")
+        },
+        "nav_area": {
+            "center": optional("array", [0.0, 0.0, 0.0], "Local centre of the box [x,y,z]. Finite."),
+            "size": optional("array", [1.0, 1.0, 1.0], "Local full width, height and depth [x,y,z], each above 0 and at most 10000. Scaled with the object."),
+            "cost": optional("number", 1.0, "Each unit walked inside counts as this many when Nav Agents and host.nav queries choose a route: above 1 to avoid, below 1 to prefer. 0.1..100. Speed is unchanged. Where areas overlap, the highest cost applies."),
+            "blocked": optional("boolean", false, "No walkable ground inside the box or within an agent's radius of it; wins over any cost where areas overlap. Scripts change cost, blocked and enabled through the NavArea handle during Play.")
         },
         "net_sync": {
             "send_rate": optional("integer", 20, "Pose updates per second while the object moves. 1..60."),
@@ -595,6 +602,7 @@ mod tests {
             Component::AiController(_) => "ai_controller",
             Component::NavAgent(_) => "nav_agent",
             Component::NavLink(_) => "nav_link",
+            Component::NavArea(_) => "nav_area",
             Component::NetSync(_) => "net_sync",
             Component::Timeline(_) => "timeline",
             Component::TwoBoneIk(_) => "two_bone_ik",
@@ -707,6 +715,7 @@ mod tests {
             Component::UiToggle(Default::default()),
             Component::NavAgent(Default::default()),
             Component::NavLink(Default::default()),
+            Component::NavArea(Default::default()),
             Component::NetSync(Default::default()),
             Component::Timeline(crate::timeline::Timeline {
                 property_tracks: vec![crate::timeline_property::TimelinePropertyTrack {
