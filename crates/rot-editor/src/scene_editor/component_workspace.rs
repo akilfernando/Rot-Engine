@@ -119,6 +119,9 @@ use component_dock::{LayoutKind, Pane};
 #[path = "component_chrome.rs"]
 mod component_chrome;
 
+#[path = "component_authoring_guides.rs"]
+mod component_authoring_guides;
+
 #[path = "component_project_switch.rs"]
 mod component_project_switch;
 use component_project_switch::ProjectSwitch;
@@ -659,6 +662,7 @@ pub(super) struct ComponentWorkspace {
     material_usage: component_material::Usage,
     asset_uses: Option<std::sync::Arc<component_asset_uses::AssetUses>>,
     asset_uses_dialog: Option<component_asset_uses::Dialog>,
+    authoring_guides: Option<component_authoring_guides::Dialog>,
     asset_use_reveal: Option<(usize, String)>,
     edit_scene_during_play: bool,
     live_inspector: component_live::LiveInspectorState,
@@ -1028,6 +1032,7 @@ impl ComponentWorkspace {
             material_usage: component_material::Usage::default(),
             asset_uses: None,
             asset_uses_dialog: None,
+            authoring_guides: None,
             asset_use_reveal: None,
             edit_scene_during_play: false,
             live_inspector: Default::default(),
@@ -3693,6 +3698,10 @@ impl ComponentWorkspace {
                 self.url_request = Some(component_commands::DOCUMENTATION_URL.into());
                 return Handled::Done;
             }
+            Action::AuthoringGuides => {
+                self.authoring_guides = Some(component_authoring_guides::Dialog::default());
+                return Handled::Done;
+            }
             Action::About => {
                 self.about_requested = true;
                 return Handled::Done;
@@ -4865,7 +4874,6 @@ impl ComponentWorkspace {
         if ctx.input(|input| !input.focused || input.pointer.any_pressed()) {
             self.scene_clipboard_focus = false;
         }
-        self.runtime.input_escape(&ctx);
         self.warn_missing_sky_panorama();
         self.warn_unusable_lookup_table();
         self.run_queued_editor_script();
@@ -4877,15 +4885,34 @@ impl ComponentWorkspace {
             .is_some_and(ProjectSwitch::choosing)
             && !ctx.input(|input| input.viewport().close_requested())
         {
+            self.runtime.input_escape(&ctx);
+            #[cfg(target_os = "linux")]
+            self.agent_panel.finish_dock_pass();
             return self.show_project_switch(ui);
         }
+        let guides_open = self.show_authoring_guides(&ctx);
+        #[cfg(target_os = "linux")]
+        let capture_dialog = {
+            let available = self.agent_panel.capture_dialog_open()
+                && self.agent_scene_available()
+                && self.agent_dock_displayed();
+            self.agent_panel.show_capture_dialog(&ctx, available)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let capture_dialog = false;
+        let workspace_modal_open = guides_open || capture_dialog;
+        if !workspace_modal_open {
+            self.runtime.input_escape(&ctx);
+        }
         let popup_was_open = egui::Popup::is_any_open(&ctx);
-        if self.hierarchy_rename.as_ref().is_some_and(|draft| {
-            draft.focus
-                || draft.field_id.is_some_and(|id| {
-                    ctx.memory(|memory| memory.has_focus(id) || memory.had_focus_last_frame(id))
-                })
-        }) && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        if !workspace_modal_open
+            && self.hierarchy_rename.as_ref().is_some_and(|draft| {
+                draft.focus
+                    || draft.field_id.is_some_and(|id| {
+                        ctx.memory(|memory| memory.has_focus(id) || memory.had_focus_last_frame(id))
+                    })
+            })
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             let draft = self
                 .hierarchy_rename
@@ -4931,7 +4958,8 @@ impl ComponentWorkspace {
         self.poll_runtime(&ctx);
         self.update_sequencer(&ctx);
         self.validate_animation_preview();
-        if self.current_animation_preview().is_some()
+        if !workspace_modal_open
+            && self.current_animation_preview().is_some()
             && !self.play_checks.open
             && !self.hierarchy_search.is_active()
             && !self.close_pending
@@ -4947,7 +4975,8 @@ impl ComponentWorkspace {
         {
             self.clear_animation_preview();
         }
-        let blocked = self.visual_script.is_some()
+        let blocked = workspace_modal_open
+            || self.visual_script.is_some()
             || self.clear_play_save_data_pending
             || self.close_pending
             || self.prefab_stage_exit_pending()
@@ -5118,6 +5147,7 @@ impl ComponentWorkspace {
                             | Action::MusicComposer
                             | Action::ProjectSettings
                             | Action::InputActions
+                            | Action::AuthoringGuides
                             | Action::ClearPlaySaveData
                             | Action::PlayChecks
                             | Action::RunAllPlayChecks

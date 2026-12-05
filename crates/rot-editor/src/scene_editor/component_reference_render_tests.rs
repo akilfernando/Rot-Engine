@@ -176,3 +176,45 @@ fn help_documentation_opens_the_guide_through_the_same_opener() {
         "{opened:?}"
     );
 }
+
+#[test]
+fn authoring_guides_filter_and_open_the_reference_without_editing_the_scene() {
+    use crate::workspace::Action;
+
+    let _ = crate::platform::shell::take_opened();
+    let mut rig = Rig::new(|_| {});
+    rig.editor.command(Action::CreateCube);
+    let revision = rig.editor.session.revision();
+    let scene = rig.editor.session.scene().clone();
+    assert!(rig.editor.session.is_dirty());
+
+    rig.editor.command(Action::AuthoringGuides);
+    rig.frame(vec![]);
+    rig.frame(vec![egui::Event::Text("FRAMING".into())]);
+    assert!(text_at(&mut rig, "Walk Controller").is_none());
+    let framing = text_at(&mut rig, "Third-person camera framing").expect("filtered guide link");
+    click(&mut rig, framing);
+    assert_eq!(
+        crate::platform::shell::take_opened(),
+        [format!(
+            "{}/blob/main/docs/guide/scene.md#set-up-a-third-person-camera",
+            env!("CARGO_PKG_REPOSITORY")
+        )],
+    );
+
+    let key = |key, modifiers| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    };
+    let control = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    rig.frame(vec![key(egui::Key::Z, control)]);
+    rig.frame(vec![key(egui::Key::S, control)]);
+    rig.frame(vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    assert!(rig.editor.authoring_guides.is_none());
+    assert_eq!(rig.editor.session.revision(), revision);
+    assert_eq!(rig.editor.session.scene(), &scene);
+    assert!(rig.editor.session.is_dirty());
+}

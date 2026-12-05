@@ -802,6 +802,8 @@ impl ComponentWorkspace {
                     ui,
                 );
             });
+        #[cfg(target_os = "linux")]
+        self.agent_panel.finish_dock_pass();
         if let Some(mut game_tree) = game_tree {
             if focused_view(&game_tree, self.focused_view) == Pane::Scene {
                 activate_view(&mut tree, Pane::Scene);
@@ -1027,6 +1029,13 @@ impl ComponentWorkspace {
             tile_of(tree, Pane::Agent)
                 .is_some_and(|id| tree.is_visible(id) && !self.closing_tabs.contains(&id))
         })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn agent_dock_displayed(&self) -> bool {
+        self.dock
+            .as_ref()
+            .is_some_and(|tree| !self.game_should_maximize(tree) && view_visible(tree, Pane::Agent))
     }
 
     pub(super) fn game_view_active(&self) -> bool {

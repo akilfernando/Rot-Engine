@@ -4,7 +4,8 @@ use super::{
     domain_error, exact_keys, object_schema, tool_definition, tool_definitions, tool_description,
     Server, SCENE_GUARDS,
 };
-use serde_json::{json, Value};
+use rot_support::authoring_guides::{search, QUERY_LIMIT};
+use serde_json::{json, Map, Value};
 
 const LUA_TOPIC: &str = "topic:lua_api";
 const COMPONENT_TOPIC: &str = "topic:components";
@@ -13,6 +14,7 @@ const EDITOR_CONTEXT_TOPIC: &str = "topic:editor_context";
 const WALK_CONTROLLER_TOPIC: &str = "topic:walk_controller";
 const HARBOR_BELL_LIGHTING_TOPIC: &str = "topic:harbor_bell_lighting";
 const CAMERA_FRAMING_TOPIC: &str = "topic:camera_framing";
+const AUTHORING_GUIDES_TOPIC: &str = "topic:authoring_guides";
 
 pub(super) fn explicit_scene_guards(name: &str) -> bool {
     matches!(
@@ -90,6 +92,28 @@ pub(super) fn definition() -> Value {
     })
 }
 
+fn describe_authoring_guides(args: &Map<String, Value>) -> Option<Value> {
+    if !exact_keys(args, &["action", "name"], &["arguments"]) || args["action"] != "describe" {
+        return None;
+    }
+    let query = match args.get("arguments") {
+        None => "",
+        Some(arguments) => {
+            let arguments = arguments.as_object()?;
+            if !exact_keys(arguments, &[], &["query"]) {
+                return None;
+            }
+            arguments.get("query").map_or(Some(""), Value::as_str)?
+        }
+    };
+    if query.chars().take(QUERY_LIMIT + 1).count() > QUERY_LIMIT {
+        return None;
+    }
+    Some(json!({"ok":true,"result":{
+        "name":AUTHORING_GUIDES_TOPIC,"format":"json","content":{"entries":search(query)}
+    }}))
+}
+
 pub(super) fn handle(
     server: &mut Server,
     args: &Value,
@@ -118,12 +142,21 @@ pub(super) fn handle(
             {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript events, actions and the source review workflow."},
             {"name":HARBOR_BELL_LIGHTING_TOPIC,"description":"Compare cool overcast and warm low sun in Harbor Bell, then tune stone roughness."},
             {"name":WALK_CONTROLLER_TOPIC,"description":"Create a Walk Controller in Basic 3D, then bind controls, fit collision and test a third-person route."},
-            {"name":CAMERA_FRAMING_TOPIC,"description":"Follow-camera framings to try: arm distances, trade-offs and the guarded edit."}
+            {"name":CAMERA_FRAMING_TOPIC,"description":"Follow-camera framings to try: arm distances, trade-offs and the guarded edit."},
+            {"name":AUTHORING_GUIDES_TOPIC,"description":"Find guides for movement, camera framing and lighting. Describe with optional arguments.query."}
         ]}});
     }
     let Some(name) = args["name"].as_str() else {
         return invalid();
     };
+    if name == AUTHORING_GUIDES_TOPIC {
+        return describe_authoring_guides(map).unwrap_or_else(|| {
+            domain_error(
+                "invalid_arguments",
+                &format!("Use describe with an optional arguments.query string up to {QUERY_LIMIT} characters."),
+            )
+        });
+    }
     if matches!(
         name,
         LUA_TOPIC
@@ -340,6 +373,7 @@ mod tests {
             HARBOR_BELL_LIGHTING_TOPIC,
             WALK_CONTROLLER_TOPIC,
             CAMERA_FRAMING_TOPIC,
+            AUTHORING_GUIDES_TOPIC,
         ] {
             assert!(topics.iter().any(|topic| topic["name"] == name));
             let refused = catalog(json!({"action":"call","name":name,"arguments":{}}));
@@ -415,6 +449,46 @@ mod tests {
                 }]
             })
         ));
+    }
+
+    #[test]
+    fn authoring_guide_describe_searches_the_shared_index_without_editor_access() {
+        let mut server = super::super::tests::ready();
+        let mut catalog = |args| {
+            invoke(&mut server, "rot_tools", args, &mut |_, _| {
+                panic!("the authoring index must stay local")
+            })
+        };
+        let describe = |arguments: Value| json!({"action":"describe","name":AUTHORING_GUIDES_TOPIC,"arguments":arguments});
+        let all = catalog(json!({"action":"describe","name":AUTHORING_GUIDES_TOPIC}));
+        assert_eq!(all["ok"], true);
+        assert_eq!(all["result"]["format"], "json");
+        assert_eq!(all["result"]["content"]["entries"], json!(search("")));
+        assert_eq!(catalog(describe(json!({}))), all);
+        assert_eq!(catalog(describe(json!({"query":" \t"}))), all);
+
+        let query = "MOVEMENT and camera";
+        let matches = catalog(describe(json!({"query":query})));
+        let entries = &matches["result"]["content"]["entries"];
+        assert_eq!(entries, &json!(search(query)));
+        assert_eq!(entries[0]["topic"], WALK_CONTROLLER_TOPIC);
+        assert_eq!(entries[1]["topic"], CAMERA_FRAMING_TOPIC);
+        assert_eq!(entries.as_array().unwrap().len(), 2);
+        assert!(entries[0].get("terms").is_none());
+        let unknown = catalog(describe(json!({"query":"fireworks"})));
+        assert_eq!(unknown["result"]["content"]["entries"], json!([]));
+
+        for malformed in [
+            describe(Value::Null),
+            describe(json!({"query":22})),
+            describe(json!({"query":"movement","scene":"example"})),
+            describe(json!({"query":"é".repeat(QUERY_LIMIT + 1)})),
+            json!({"name":AUTHORING_GUIDES_TOPIC}),
+            json!({"action":"describe","name":AUTHORING_GUIDES_TOPIC,"query":"movement"}),
+            json!({"action":"describe","name":WALK_CONTROLLER_TOPIC,"arguments":{"query":"move"}}),
+        ] {
+            assert_eq!(catalog(malformed)["error"]["code"], "invalid_arguments");
+        }
     }
 
     #[test]
