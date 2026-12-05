@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-SHARED-LUA](briefs/P5B-AI-SHARED-LUA.md) | Review and verify one shared Lua module change across two scenes | open |
 
 ### Authoring guidance rollout
 
