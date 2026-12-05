@@ -4095,6 +4095,10 @@ mod scene_part_test;
 #[path = "component_build/editor_scripts_test.rs"]
 mod editor_scripts_test;
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "component_build/lua_completion_test.rs"]
+mod lua_completion_test;
+
 #[cfg(test)]
 #[path = "component_build/script_replay_test.rs"]
 mod script_replay_test;

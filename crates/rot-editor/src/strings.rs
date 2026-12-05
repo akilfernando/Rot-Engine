@@ -3444,6 +3444,15 @@ editor_text! {
     GameWindowProjectSettings => "Project settings",
     GameWindowVsyncOn => "Vertical Sync On",
     GameWindowVsyncOff => "Vertical Sync Off",
+    // Lua completion files (P5B-150)
+    AssetLuaCompletionFiles => "Lua Completion Files",
+    AssetLuaCompletionHover => "Write .luarc.json and rot-lua-api.lua for a Lua language server.",
+    LuaCompletionWritten => "Wrote .luarc.json and rot-lua-api.lua in the project folder.",
+    LuaCompletionFailed => "The files could not be written: {error}",
+    LuaCompletionReplace => "Replace {files}?",
+    LuaCompletionReplaceDetail => "The editor did not write this file. Replacing it loses its contents.",
+    LuaCompletionReplaceButton => "Replace",
+    LuaCompletionClose => "Close",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

@@ -248,6 +248,8 @@ mod probe_bake;
 #[path = "component_model_placement.rs"]
 mod model_placement;
 
+#[path = "lua_completion.rs"]
+pub(super) mod lua_completion;
 #[path = "prefab_marks.rs"]
 mod prefab_marks;
 #[path = "prefab_overrides.rs"]
@@ -721,6 +723,8 @@ pub(super) struct ComponentWorkspace {
     prefab_marks: prefab_marks::Marks,
     /// The Inspector's Overrides list and its Apply All question.
     prefab_overrides: prefab_overrides::State,
+    /// Assets > Create > Lua Completion Files: its question or result.
+    lua_completion: lua_completion::State,
 }
 
 pub(super) fn project_directory(scene_path: &std::path::Path) -> &std::path::Path {
@@ -1084,6 +1088,7 @@ impl ComponentWorkspace {
             revoke_ai_connection: false,
             prefab_marks: Default::default(),
             prefab_overrides: Default::default(),
+            lua_completion: Default::default(),
         };
         if let Some(assets) = editor.assets.take() {
             let mut issues = Vec::new();
@@ -5255,6 +5260,7 @@ impl ComponentWorkspace {
         self.show_collider_fit(&ctx);
         self.show_unpack_prefab(&ctx);
         self.show_apply_all_overrides(&ctx);
+        self.show_lua_completion(&ctx);
         self.open_requested_prefab_stage(&ctx);
         self.show_prefab_stage_exit(&ctx);
         self.asset_use_reveal = None;

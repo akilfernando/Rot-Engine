@@ -561,35 +561,40 @@ pub(super) mod tests {
         let mut scene =
             ComponentScene::from_legacy(&Session::new(Scene::empty("lists")).unwrap()).unwrap();
         let mut owner = object("owner", None);
-        owner.components.push(rot_scene::component_scene::ComponentInstance {
-            id: "spawner".into(),
-            enabled: true,
-            kind: Component::Script {
-                binding: BehaviorBinding {
-                    target: BindingTarget::Object("owner".into()),
-                    source_id: "spawner".into(),
-                    enabled: true,
-                    properties: BTreeMap::from([
-                        (
-                            "waves".to_owned(),
-                            PropertyValue::PrefabList(vec![Some("door".into()), None]),
-                        ),
-                        (
-                            "rooms".to_owned(),
-                            PropertyValue::SceneList(vec![None, Some("room.scene.json".into())]),
-                        ),
-                        (
-                            "boss".to_owned(),
-                            PropertyValue::PrefabRef(Some("house".into())),
-                        ),
-                    ]),
-                    state_defaults: BTreeMap::new(),
-                    commands: BTreeMap::new(),
+        owner
+            .components
+            .push(rot_scene::component_scene::ComponentInstance {
+                id: "spawner".into(),
+                enabled: true,
+                kind: Component::Script {
+                    binding: BehaviorBinding {
+                        target: BindingTarget::Object("owner".into()),
+                        source_id: "spawner".into(),
+                        enabled: true,
+                        properties: BTreeMap::from([
+                            (
+                                "waves".to_owned(),
+                                PropertyValue::PrefabList(vec![Some("door".into()), None]),
+                            ),
+                            (
+                                "rooms".to_owned(),
+                                PropertyValue::SceneList(vec![
+                                    None,
+                                    Some("room.scene.json".into()),
+                                ]),
+                            ),
+                            (
+                                "boss".to_owned(),
+                                PropertyValue::PrefabRef(Some("house".into())),
+                            ),
+                        ]),
+                        state_defaults: BTreeMap::new(),
+                        commands: BTreeMap::new(),
+                    },
+                    source_kind: None,
+                    movement: ScriptMovement::Ordinary,
                 },
-                source_kind: None,
-                movement: ScriptMovement::Ordinary,
-            },
-        });
+            });
         scene.objects.push(owner);
         let refs = references(&scene, |_| None);
         assert_eq!(

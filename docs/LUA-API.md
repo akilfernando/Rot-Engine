@@ -232,6 +232,23 @@ its own value wins in that script; other scripts keep the library.
 | `euler.angle(a, b)` | Returns the angle between two rotations in radians, from `0` to `pi`. |
 | `euler.slerp(a, b, t)` | Returns the rotation `t` of the way from `a` to `b` along the shortest arc. `t` is clamped to `[0, 1]`. |
 
+## Completion files for a code editor
+
+**Assets → Create → Lua Completion Files** writes `.luarc.json` and
+`rot-lua-api.lua` in the project folder. A Lua language server in your code
+editor reads them to complete and check the functions on this page. The
+annotations are made from this page's signature rows when the files are
+written, so write them again after updating Rot. To have a callback's
+arguments typed, put the table in a local first:
+`---@type RotScript` on its own line, then `local script = { ... }` and
+`return script`.
+
+The editor marks both files as its own. It replaces its own files without
+asking and asks before it replaces a file it did not write. Builds and asset
+packages never include them. `.luarc.json` sets Lua 5.4, the closest version a
+language server knows, and turns off the libraries a Script cannot use, such as
+`io` and `os`.
+
 ## Host API
 
 ### Input, objects and audio
