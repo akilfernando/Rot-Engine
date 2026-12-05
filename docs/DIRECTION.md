@@ -397,6 +397,15 @@ slot in order and Undo restored the four original entries. The same
 34 advertised tools took 14,168 bytes, down from 14,997.
 [Component edit guidance](https://github.com/akilfernando/Rot-Engine/pull/132)
 
+A plain Waypoints request reordered only the Walker’s existing stops.
+Exact Script inspection gave Codex the edit operation and reference kind.
+The paired Linux turn used 11 calls and 135,579 response bytes, down from
+13 calls and 193,189 bytes. It made one broad schema request and received
+no refusal. Native Undo restored the original order. Manual Inspector
+moves recreated the saved scene byte for byte. The Lua file and other
+authored files stayed unchanged.
+[Lua list edit guidance](https://github.com/akilfernando/Rot-Engine/pull/138)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the
