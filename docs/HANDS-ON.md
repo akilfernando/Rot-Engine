@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 55 open rows of size `user` in
+This covers all 56 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-05. They are of two kinds:
 
-- **Hands-on checks** (43 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (44 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to Q,
-  grouped so each project is opened once. About 135 minutes of checks plus
+  grouped so each project is opened once. About 137 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Decisions and supplies** (12 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
@@ -361,6 +361,7 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/nested-prefabs ~/ro
 - Do: 1. Type a new **Scale** in the Inspector. 2. Look at the Flame's row in the Hierarchy and at **Overrides** in the Inspector. 3. Click **Revert**. 4. Change the Scale again, click **Apply All** and read the dialog, then **Cancel**.
 - Works: The row gains **Changed** and the list shows "Flame · Scale"; **Revert** restores the value and the list reads **No overrides**; the dialog names the files that use the prefab; Undo steps back one action at a time.
 - Fault: No mark or row appears, **Revert** leaves the value, the dialog lists no files, or one Undo steps back more or less than one action.
+- Also covers (P5B-153): "Nobody has dragged an asset into the Scene view by hand or used Isolate Selection". While here (2 min, needs an editor from main after P5B-153): 1. Drag **Lantern.prefab** from Assets onto the stall's counter, then onto the ground, then into empty sky. 2. Select one **Market Stall** and choose **View Presets → Isolate Selection**, then **Exit Isolation**. Works: the lantern rests on whatever is under the pointer and each drop is one Undo step; only the stall is drawn while the **Isolation View** notice shows, and everything returns. Fault: a drop lands at the origin or sinks into a surface, or objects stay hidden after leaving.
 
 ## Q. Graphics Settings copy (`~/rot-hands-on/graphics-settings`, open `settings.scene.json`)
 

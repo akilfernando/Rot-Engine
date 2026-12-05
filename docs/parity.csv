@@ -73,10 +73,10 @@ Scene view,"Look from top, front or side, in perspective or orthographic",Scene 
 Scene view,"Switch draw modes such as wireframe, unlit and lighting buffers",Draw Mode,View Modes,common,done,11 shading modes
 Scene view,Set the camera move speed,Scene camera settings,Camera Speed,common,done,Fly Speed
 Scene view,Read scene statistics,Statistics,Stat commands,common,done,
-Scene view,Show or hide icons and gizmos by type,Gizmos menu,Show flags,common,partial,One switch for all scene icons; no per-type toggles
-Scene view,Drag a model or prefab from the assets into the view,Drag and drop,Drag and drop,common,partial,Places at the scene origin rather than where dropped
-Scene view,Move the selected object or camera to the current view,Align With View,Snap Object to View,common,partial,Sets the game camera from the view only
-Scene view,Hide everything except the selection,Isolation view,Hide Unselected,common,none,
+Scene view,Show or hide icons and gizmos by type,Gizmos menu,Show flags,common,done,"Scene Icons submenu: Camera, three light kinds and Audio Source, Show All, Hide All (P5B-153)"
+Scene view,Drag a model or prefab from the assets into the view,Drag and drop,Drag and drop,common,done,"Lands on the surface under the pointer, else the ground, else at the pivot depth (P5B-153)"
+Scene view,Move the selected object or camera to the current view,Align With View,Snap Object to View,common,done,"Move to View, Align with View and Set Game Camera from View (P5B-153)"
+Scene view,Hide everything except the selection,Isolation view,Hide Unselected,common,done,Isolate Selection (Shift+H) with a notice and Exit Isolation; lights keep lighting (P5B-153)
 Scene view,Save and recall view positions,,Bookmarks (Ctrl+number),advanced,none,
 Scene view,Show several viewports at once,Multiple Scene views,Viewport layouts,advanced,none,
 Scene view,Measure a distance in the view,,Measure (middle-drag),advanced,none,
