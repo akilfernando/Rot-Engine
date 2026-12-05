@@ -632,11 +632,11 @@ Localization,Let the player switch language while the game runs,LocalizationSett
 Localization,Remember the player's chosen language,Player Pref Locale Selector,Saved culture setting,common,done,Saved with the game's settings (P5B-73)
 Localization,Look up a translated string from script,GetLocalizedString,FText::FromStringTable,common,done,host.locale.text
 Localization,Hand translations to translators and bring them back,CSV and XLIFF import/export,PO export and import,common,done,The table is a plain CSV file
-Localization,Set a default and fallback language,Fallback locale,Native culture,common,partial,First column is the default; no separate setting or fallback chain
-Localization,Start in the player's system language,System Locale Selector,Culture from OS,common,none,
-Localization,Insert numbers and names into a translated sentence,Smart Strings,FText::Format,common,partial,By hand in Lua; no format arguments in the table
-Localization,Translate plural forms correctly,Smart Strings plural,FText plural forms,common,none,Open follow-up
-Localization,"Show Chinese, Japanese, Korean and other non-Latin text",TMP font fallback,Composite Font,common,none,Open follow-up
+Localization,Set a default and fallback language,Fallback locale,Native culture,common,done,Default Language and Fallback Language in Project Settings (P5B-140)
+Localization,Start in the player's system language,System Locale Selector,Culture from OS,common,partial,Linux matches system languages to columns named as tags; Windows reports none (P5B-140)
+Localization,Insert numbers and names into a translated sentence,Smart Strings,FText::Format,common,done,{name} places: host.locale.format and UiText:set_values (P5B-140)
+Localization,Translate plural forms correctly,Smart Strings plural,FText plural forms,common,done,"{count, plural, one {...} other {...}}; rules for 22 languages (P5B-140)"
+Localization,"Show Chinese, Japanese, Korean and other non-Latin text",TMP font fallback,Composite Font,common,done,"Game Fonts list of project font files, packed into builds; no font is bundled (P5B-140)"
 Localization,Preview a language in the editor,Localization Scene Controls,Preview Language,common,none,Open follow-up
 Localization,"Swap images, sounds or other assets per language",Asset Table,Localized assets,advanced,none,
 Localization,Find all text that needs translation automatically,,Gather Text,advanced,none,
