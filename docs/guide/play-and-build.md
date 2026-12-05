@@ -57,6 +57,9 @@ assets changed since the check was captured, **Invalid check**, **Timed out**
 or **No check**. The Console gets an error row for each failure and one
 summary line; double-click a script error to open the script at that line.
 
+An **Out of date** result shows its reason. If Assets is still importing,
+wait for it to finish before running the open scene's saved check.
+
 The checks run on the saved files, one scene after another, each in its own
 isolated preview. Unsaved changes in the open scene are not tested, and the
 dialog says so. A run changes no file in the project: it works on a private

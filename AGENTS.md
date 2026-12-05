@@ -39,8 +39,8 @@ into another owner's document if you need one; put your text in your own.
 | `follow-ups.csv` | Shared | Append rows; change the status only of your own packages' rows |
 | `ARCHITECTURE.md`, `STATUS.md` | Shared | Small edits |
 
-Do not read `docs/archive/`, `docs/evidence/`, `docs/HISTORY.md`,
-`docs/ROADMAP.md`, `docs/ROADMAP-REVIEW.md`, `docs/workflow/` or old files in
+Do not read `docs/archive/` (it holds the old roadmap, its review and the
+project history), `docs/evidence/`, `docs/workflow/` or old files in
 `docs/plans/` unless something links you to a specific section. They are
 history, they are large, and they describe ways of working that no longer
 apply. Check the code before believing any document about what the code does.

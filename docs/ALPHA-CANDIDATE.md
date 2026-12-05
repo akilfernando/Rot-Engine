@@ -8,7 +8,7 @@ Reconciled2026-11-09. The candidate identities, compatibility inventories and ex
 
 ## Qualification versus product capability
 
-The user-requested2026-11-05 [quality-first roadmap realignment](ROADMAP.md#quality-first-capability-sequence) supersedes finish-M9-first/no-feature-expansion scheduling. This matrix remains the retained prototype qualification track, not proof of the expanded creator-ready product baseline. Missing visual authoring and other capability workflows are explicitly allocated in the roadmap. Before freezing a future creator-ready release, define its advertised capability contract from delivered slices and qualify that exact candidate using these gates. No old snapshot is retroactively certified for new features, and no human/platform/resource/compatibility requirement is waived.
+The user-requested2026-11-05 [quality-first roadmap realignment](archive/ROADMAP.md#quality-first-capability-sequence) supersedes finish-M9-first/no-feature-expansion scheduling. This matrix remains the retained prototype qualification track, not proof of the expanded creator-ready product baseline. Missing visual authoring and other capability workflows are explicitly allocated in the roadmap. Before freezing a future creator-ready release, define its advertised capability contract from delivered slices and qualify that exact candidate using these gates. No old snapshot is retroactively certified for new features, and no human/platform/resource/compatibility requirement is waived.
 
 ## Candidate identity and gate ownership
 

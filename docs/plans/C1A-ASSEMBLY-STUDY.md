@@ -8,7 +8,7 @@ Proposed2026-11-07 after accepted [V3b](../evidence/V3B-readiness.md), source `2
 
 ## Priority review supersedes the initial recommendation
 
-2026-11-07: after the user challenges priority, root/Astra retain this document as a **candidate**, not the selected highest-priority next goal. The [reassessment](../ROADMAP-REVIEW.md#c1a-priority-challenged-and-reassessed--2026-11-07) favors investigating a creator-authored interactive application/input-action workflow for the broad product ambition. Grouping remains valuable when assembly manipulation is the next creation’s bottleneck. The scope below is unchanged as an alternative; no approval, goal activation or implementation is inferred.
+2026-11-07: after the user challenges priority, root/Astra retain this document as a **candidate**, not the selected highest-priority next goal. The [reassessment](../archive/ROADMAP-REVIEW.md#c1a-priority-challenged-and-reassessed--2026-11-07) favors investigating a creator-authored interactive application/input-action workflow for the broad product ambition. Grouping remains valuable when assembly manipulation is the next creation’s bottleneck. The scope below is unchanged as an alternative; no approval, goal activation or implementation is inferred.
 
 ## Proposed creator outcome
 

@@ -96,7 +96,7 @@ A fresh Build2 default editor opens the canonical115scene with MCP/inspection op
 
 ## Root/Astra acceptance and handoff
 
-**Bounded F3b is accepted2026-11-10.** Root and Astra review the original contract against source, real creator/repair/recovery workflows, exact delivery/input/appearance, frozen costs and final ownership. No remaining F3b gate requires work. [Milestone evaluation](../ROADMAP-REVIEW.md#f3b-interactive-controls-evaluation--2026-11-10).
+**Bounded F3b is accepted2026-11-10.** Root and Astra review the original contract against source, real creator/repair/recovery workflows, exact delivery/input/appearance, frozen costs and final ownership. No remaining F3b gate requires work. [Milestone evaluation](../archive/ROADMAP-REVIEW.md#f3b-interactive-controls-evaluation--2026-11-10).
 
 | Contract | Final evidence |
 | --- | --- |

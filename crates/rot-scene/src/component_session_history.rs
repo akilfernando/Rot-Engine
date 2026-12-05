@@ -53,8 +53,9 @@ impl ComponentSession {
     /// `label` and `origin`. Undo applies the newest changes first, so the
     /// joined entry keeps that order and the oldest entry's saved state.
     /// Returns false, leaving the entries separate, when there is nothing to
-    /// join, the redo stack is not empty, or an entry also edits a prefab or
-    /// project file (those publish one file per step).
+    /// join, the redo stack is not empty, or an entry also edits a project
+    /// file (those publish one file per step). Prefab files join: Undo of
+    /// the joined step writes each back, newest first.
     pub fn squash_history_since(
         &mut self,
         len: usize,
@@ -65,25 +66,27 @@ impl ComponentSession {
             || !self.redo.is_empty()
             || self.undo[len..]
                 .iter()
-                .any(|entry| entry.prefab_file.is_some() || entry.project_file.is_some())
+                .any(|entry| entry.project_file.is_some())
         {
             return false;
         }
         let run = self.undo.split_off(len);
         let state = run[0].state;
         let creation_revision = run[run.len() - 1].creation_revision;
-        let changes = run
-            .into_iter()
-            .rev()
-            .flat_map(|entry| entry.changes)
-            .collect();
+        // Undo walks the run backwards: newest step's changes and files first.
+        let mut changes = Vec::new();
+        let mut prefab_files = Vec::new();
+        for entry in run.into_iter().rev() {
+            changes.extend(entry.changes);
+            prefab_files.extend(entry.prefab_files);
+        }
         self.undo.push(HistoryEntry {
             label: Some(label.into()),
             origin,
             creation_revision,
             changes,
             state,
-            prefab_file: None,
+            prefab_files,
             project_file: None,
         });
         true

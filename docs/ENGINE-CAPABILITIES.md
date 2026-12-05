@@ -2,7 +2,7 @@
 
 > **Superseded 2026-11-17.** The current capability inventory is in the parity plan. Kept as history; do not use it to choose or plan work. See [PARITY-PLAN](PARITY-PLAN.md#2-where-we-are).
 
-Updated2026-11-10. Root/Astra strategic assessment, with state/UI rows reconciled against accepted F2a source `6e44269`, F3a source `7b89344` F3b production source `2eb37a8` and accepted F3c product source `01fe8f9`. Other rows retain their recorded subsystem evidence. This is a product gap inventory and proposed dependency order, not an approved implementation schedule, feature-parity promise or evidence of support. [STATUS](STATUS.md) owns verified deliveries; [ROADMAP](ROADMAP.md) owns milestones.
+Updated2026-11-10. Root/Astra strategic assessment, with state/UI rows reconciled against accepted F2a source `6e44269`, F3a source `7b89344` F3b production source `2eb37a8` and accepted F3c product source `01fe8f9`. Other rows retain their recorded subsystem evidence. This is a product gap inventory and proposed dependency order, not an approved implementation schedule, feature-parity promise or evidence of support. [STATUS](STATUS.md) owns verified deliveries; [ROADMAP](archive/ROADMAP.md) owns milestones.
 
 For a current cross-engine view, see the
 [November 16 feature parity comparison](research/MATURE-ENGINE-PARITY.md).
@@ -10,7 +10,7 @@ The inventory below retains its dated observations. The cumulative source
 and qualification records supersede its older flat-scene baseline. Bounded
 hierarchy authoring, Undo/Redo and Save/reopen are installed locally, with
 explicit runtime/export limits. See [STATUS](STATUS.md) and the current
-[roadmap](ROADMAP.md) for delivery and the proposed next slice.
+[roadmap](archive/ROADMAP.md) for delivery and the proposed next slice.
 
 ## Confirmed direction versus proposed scope
 
@@ -53,7 +53,7 @@ Primary sources accessed2026-11-05: [Godot mesh LOD](https://docs.godotengine.or
 
 ## Current allocation and acceptance
 
-The user subsequently requested Astra's roadmap realignment and a targeted quality-first session goal. [ROADMAP.md](ROADMAP.md#quality-first-capability-sequence) now owns the working capability sequence and qualification track; [V1](plans/V1-TEXTURED-MATERIALS.md) owns the first accepted bounded implementation contract; [V1 acceptance](evidence/V1-readiness.md) records its actual limits. This inventory is not a competing schedule. PumpBench's separately recorded focused keyboard check now passes within [its native injected-input limits](creations/PUMPBENCH.md#focused-native-keyboard-completion--2026-11-05); this closes that finite obligation without qualifying V1 or M9.
+The user subsequently requested Astra's roadmap realignment and a targeted quality-first session goal. [ROADMAP.md](archive/ROADMAP.md#quality-first-capability-sequence) now owns the working capability sequence and qualification track; [V1](plans/V1-TEXTURED-MATERIALS.md) owns the first accepted bounded implementation contract; [V1 acceptance](evidence/V1-readiness.md) records its actual limits. This inventory is not a competing schedule. PumpBench's separately recorded focused keyboard check now passes within [its native injected-input limits](creations/PUMPBENCH.md#focused-native-keyboard-completion--2026-11-05); this closes that finite obligation without qualifying V1 or M9.
 
 The working sequence is root/Astra-selected under the user’s realignment authorization, not user-selected individual architecture or a waiver of existing M9 adoption gates. Every selected capability includes creator interaction, scripting/Rust access where relevant, guarded MCP operations, persistence/recovery, standalone delivery, documentation and proportionate verification. Do not reduce MCP parity to setting raw numbers without useful observation/diagnostics. No public release is authorized by this assessment.
 
@@ -65,7 +65,7 @@ Actual code d163569 retains relative diffuse output clamped into an Rgba8UnormSr
 
 ## Post-V3b next-goal planning — 2026-11-07
 
-Accepted V3b adds scalar×linear roughness-data images under the0035/0036 boundaries; it does not add normals/tangents, metallic/environment reflections or richer scene composition. Actual source still has flat mesh objects with positive Euler TRS, separately stored light transforms and object-only Lua transform resolution. Root/Astra recommend [C1a Assembly Study](plans/C1A-ASSEMBLY-STUDY.md): nested transform-only Group parents, unchanged nonuniform mesh leaves, attached point lights and local hinge behavior through both editor and MCP. After the user challenges priority, root/Astra retain this as a candidate, with creator-authored interaction the revised default direction for investigation; see [reassessment](ROADMAP-REVIEW.md#c1a-priority-challenged-and-reassessed--2026-11-07). This is planning only, not delivered hierarchy or an activated goal. The bounded Group/uniform-scale rule is an explicit proposed product constraint; general affine object parenting/prefabs remain separate, and the early gate must replan if it cannot serve the creator naturally.
+Accepted V3b adds scalar×linear roughness-data images under the0035/0036 boundaries; it does not add normals/tangents, metallic/environment reflections or richer scene composition. Actual source still has flat mesh objects with positive Euler TRS, separately stored light transforms and object-only Lua transform resolution. Root/Astra recommend [C1a Assembly Study](plans/C1A-ASSEMBLY-STUDY.md): nested transform-only Group parents, unchanged nonuniform mesh leaves, attached point lights and local hinge behavior through both editor and MCP. After the user challenges priority, root/Astra retain this as a candidate, with creator-authored interaction the revised default direction for investigation; see [reassessment](archive/ROADMAP-REVIEW.md#c1a-priority-challenged-and-reassessed--2026-11-07). This is planning only, not delivered hierarchy or an activated goal. The bounded Group/uniform-scale rule is an explicit proposed product constraint; general affine object parenting/prefabs remain separate, and the early gate must replan if it cannot serve the creator naturally.
 
 
 ## I1a selected recommendation — 2026-11-07
@@ -99,16 +99,16 @@ Before calling that scope customer-ready, require an independent creator to buil
 
 ## F1 capability checkpoint — 2026-11-09
 
-Root/Astra retain source3c8fc8f for bounded creator-defined runtime state, with direct editing/native MCP, raw-draft recovery, exact standalone and named cost evidence. This supersedes the per-run-state gap in the earlier customer-readiness starting assessment. Lifecycle/runtime UI, composition/content/physics/audio/player data/devices and remaining visual/scale/platform work retain separate contracts. The existing optional initial export view is distinct from general authored scene-camera/tracking/presentation ownership. [F1 evaluation](ROADMAP-REVIEW.md#f1-runtime-state-evaluation--2026-11-09).
+Root/Astra retain source3c8fc8f for bounded creator-defined runtime state, with direct editing/native MCP, raw-draft recovery, exact standalone and named cost evidence. This supersedes the per-run-state gap in the earlier customer-readiness starting assessment. Lifecycle/runtime UI, composition/content/physics/audio/player data/devices and remaining visual/scale/platform work retain separate contracts. The existing optional initial export view is distinct from general authored scene-camera/tracking/presentation ownership. [F1 evaluation](archive/ROADMAP-REVIEW.md#f1-runtime-state-evaluation--2026-11-09).
 
 ## F3a capability checkpoint — 2026-11-10
 
-Accepted F3a supplies reusable passive live text through ordinary editor/native MCP, raw-draft recovery, history and exact exported delivery. Sampled NVIDIA native appearance/resize is qualified after the user-authorized reboot; earlier Intel black-capture cause remains unresolved. F3b below subsequently supplies authored controls and commands during Play. Broader composition, content, physics/animation, audio, player persistence and platform gaps retain their separate scope. [F3a evaluation](ROADMAP-REVIEW.md#post-reboot-f3a-acceptance).
+Accepted F3a supplies reusable passive live text through ordinary editor/native MCP, raw-draft recovery, history and exact exported delivery. Sampled NVIDIA native appearance/resize is qualified after the user-authorized reboot; earlier Intel black-capture cause remains unresolved. F3b below subsequently supplies authored controls and commands during Play. Broader composition, content, physics/animation, audio, player persistence and platform gaps retain their separate scope. [F3a evaluation](archive/ROADMAP-REVIEW.md#post-reboot-f3a-acceptance).
 
 
 ## F3b capability checkpoint — 2026-11-10
 
-Accepted F3b supplies one reusable button→creator command→state/HUD workflow during Play/Pause through ordinary editor/native MCP and exact standalone delivery. It retains one corner group/up to32total labels/buttons, static captions and explicit typed constants. Actual broken-reference repair, raw argument recovery, compact/scaled keyboard editing, pointer/focus/lifecycle cancellation and visible errors qualify. Button-enabled generic applications use one completed UI-frame input buffer. Frozen CPU references and the finite default-editor resource probe pass within their named scope. F3c below subsequently implements bounded state-driven panels and conditions. General nested/freeform layout, additional widgets, richer lifecycle/content/audio/physics and broader device/platform qualification need separate contracts. [F3b evaluation](ROADMAP-REVIEW.md#f3b-interactive-controls-evaluation--2026-11-10).
+Accepted F3b supplies one reusable button→creator command→state/HUD workflow during Play/Pause through ordinary editor/native MCP and exact standalone delivery. It retains one corner group/up to32total labels/buttons, static captions and explicit typed constants. Actual broken-reference repair, raw argument recovery, compact/scaled keyboard editing, pointer/focus/lifecycle cancellation and visible errors qualify. Button-enabled generic applications use one completed UI-frame input buffer. Frozen CPU references and the finite default-editor resource probe pass within their named scope. F3c below subsequently implements bounded state-driven panels and conditions. General nested/freeform layout, additional widgets, richer lifecycle/content/audio/physics and broader device/platform qualification need separate contracts. [F3b evaluation](archive/ROADMAP-REVIEW.md#f3b-interactive-controls-evaluation--2026-11-10).
 
 ## F3c accepted checkpoint — 2026-11-10
 

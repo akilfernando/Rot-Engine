@@ -5,7 +5,7 @@ Research checkpoint 2026-11-16. Rusterize baseline is cumulative commit
 engine, with desktop/Linux as the first qualification target. The user requested
 parity research and prioritization. The reference set, tiers and proposed order
 are research choices. Existing product requirements and approvals remain in
-[product direction](../DIRECTION.md) and the [roadmap](../ROADMAP.md).
+[product direction](../DIRECTION.md) and the [roadmap](../archive/ROADMAP.md).
 
 ## Method
 

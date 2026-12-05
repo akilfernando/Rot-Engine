@@ -2,8 +2,10 @@
 //! when the creator runs them from the Tools menu. They use the gameplay
 //! sandbox (no `io`, `os`, `load`, `require` or `debug`), plus `print` and an
 //! `editor` table that reaches the scene only through an allowlist of the
-//! operations AI apps use. The instruction budget is the only stop, because
-//! a script runs on the editor's UI thread.
+//! operations AI apps use, and the project's Assets folder only through
+//! `editor.write_asset` and `editor.read_asset`, whose paths and sizes the
+//! editor checks. Game scripts never get this table. The instruction budget
+//! is the only stop, because a script runs on the editor's UI thread.
 use std::cell::{Cell, RefCell};
 
 use mlua::{Function, MultiValue, Value};
@@ -15,9 +17,10 @@ use crate::lua_json::{to_json, to_lua, JsonLimits};
 use crate::script_properties::{declared, ordered};
 use crate::{DiagnosticCode, Engine, Limits, Phase};
 
-/// Scene operations an editor script may call. Anything that writes a file,
-/// saves, builds, plays or undoes is absent and refused by name.
-pub const EDITOR_SCRIPT_OPERATIONS: [&str; 15] = [
+/// Scene operations an editor script may call. Anything that saves,
+/// imports, builds, plays or undoes is absent and refused by name. Text
+/// files go through `editor.write_asset` instead.
+pub const EDITOR_SCRIPT_OPERATIONS: [&str; 16] = [
     "scene_inspect",
     "scene_components_inspect",
     "asset_inspect",
@@ -33,6 +36,8 @@ pub const EDITOR_SCRIPT_OPERATIONS: [&str; 15] = [
     "scene_components_edit",
     "scene_mesh",
     "scene_model_place",
+    // Only `action = "save"` and `"apply"`; the editor refuses the rest.
+    "scene_prefab",
 ];
 
 const INSTRUCTIONS: u64 = 10_000_000;
@@ -66,6 +71,14 @@ pub trait EditorScriptHost {
     /// A line `editor.report` or `editor.report_object` added during a run
     /// from the Script Panels pane. Other runs print instead.
     fn report(&mut self, line: EditorScriptReportLine);
+    /// `editor.write_asset(path, text, { overwrite = true })`: create or
+    /// replace one text file under the project's Assets folder. `path` is
+    /// relative to Assets; the editor checks it, the size and the run's
+    /// totals, and keeps the file only if the run succeeds.
+    fn write_asset(&mut self, path: &str, text: &[u8], overwrite: bool) -> Result<(), String>;
+    /// `editor.read_asset(path)`: one UTF-8 text file under Assets, with
+    /// what this run wrote to it.
+    fn read_asset(&mut self, path: &str) -> Result<String, String>;
 }
 
 /// One line of a panel run's report. `object` is set by
@@ -320,7 +333,38 @@ fn run(
         main.set_environment(environment)?;
         let (_, run) = declaration(main.call::<Value>(())?)?;
 
-        let editor = lua.create_table_with_capacity(0, 5)?;
+        let editor = lua.create_table_with_capacity(0, 7)?;
+        editor.raw_set(
+            "write_asset",
+            scope.create_function(|_, (path, text, options): (Value, Value, Value)| {
+                let (Value::String(path), Value::String(text)) = (&path, &text) else {
+                    return Err(mlua::Error::runtime(
+                        "editor.write_asset needs a path and a text, such as (\"Data/levels.lua\", text)",
+                    ));
+                };
+                let overwrite = overwrite_option(options)?;
+                let path = path_text(path, "editor.write_asset")?;
+                host.borrow_mut()
+                    .write_asset(&path, &text.as_bytes(), overwrite)
+                    .map_err(|error| mlua::Error::runtime(format!("editor.write_asset: {error}")))
+            })?,
+        )?;
+        editor.raw_set(
+            "read_asset",
+            scope.create_function(|lua, path: Value| {
+                let Value::String(path) = &path else {
+                    return Err(mlua::Error::runtime(
+                        "editor.read_asset needs a path, such as \"Data/levels.lua\"",
+                    ));
+                };
+                let path = path_text(path, "editor.read_asset")?;
+                let text = host
+                    .borrow_mut()
+                    .read_asset(&path)
+                    .map_err(|error| mlua::Error::runtime(format!("editor.read_asset: {error}")))?;
+                lua.create_string(text)
+            })?,
+        )?;
         editor.raw_set(
             "report",
             scope.create_function(|_, text: Value| report(None, text))?,
@@ -410,6 +454,34 @@ fn run(
                 .message,
         )
     })
+}
+
+/// A path argument as text. The editor checks what it names.
+fn path_text(path: &mlua::LuaString, call: &str) -> mlua::Result<String> {
+    path.to_str()
+        .map(|path| path.to_owned())
+        .map_err(|_| mlua::Error::runtime(format!("{call}: the path is not UTF-8 text")))
+}
+
+/// `editor.write_asset`'s optional third argument: `{ overwrite = true }`.
+fn overwrite_option(options: Value) -> mlua::Result<bool> {
+    let invalid =
+        || mlua::Error::runtime("editor.write_asset options are { overwrite = true } or nothing");
+    let table = match options {
+        Value::Nil => return Ok(false),
+        Value::Table(table) => table,
+        _ => return Err(invalid()),
+    };
+    let mut overwrite = false;
+    for pair in table.pairs::<Value, Value>() {
+        match pair? {
+            (Value::String(key), Value::Boolean(value)) if *key.as_bytes() == *b"overwrite" => {
+                overwrite = value;
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    Ok(overwrite)
 }
 
 fn arguments_error() -> mlua::Error {

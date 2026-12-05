@@ -395,6 +395,20 @@ fn stale_checks_and_script_errors_fail_with_their_reason() {
     assert_eq!(json["scenes"][4]["report"]["status"], "script_error");
     assert_eq!(json["scenes"][2]["status"], "no_check");
     assert!(json["scenes"][2].get("report").is_none());
+
+    let diagnostic = stale.diagnostic.as_deref().unwrap().to_owned();
+    let ctx = egui::Context::default();
+    let mut host = Host::default();
+    host.open(None);
+    host.showing_suite = true;
+    host.suite.finish(Ok(suite));
+    paint(&ctx, &mut host);
+    paint(&ctx, &mut host);
+    let texts = paint(&ctx, &mut host);
+    assert!(texts.iter().any(|text| text == &diagnostic), "{texts:?}");
+    assert!(texts
+        .iter()
+        .any(|text| text == Text::PlayChecksRefreshSaved.plain()));
 }
 
 #[test]
@@ -506,7 +520,7 @@ fn paint(ctx: &egui::Context, host: &mut Host) -> Vec<String> {
         },
         |_| {
             host.show(ctx, None, &Default::default(), |_| {
-                Err("Save the scene first.".into())
+                panic!("Run All prepares its own snapshot")
             })
         },
     );

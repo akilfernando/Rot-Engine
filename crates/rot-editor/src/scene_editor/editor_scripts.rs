@@ -4,6 +4,10 @@
 //! one Undo step named after the script. A failed run is undone and leaves
 //! no history: a Redo pending before it is still there afterwards.
 //!
+//! A run may write text files under Assets (`editor_script_files.rs`). They
+//! are not part of Undo: they take their names when the run succeeds, the
+//! Console lists them, and a run that fails puts Assets back as it was.
+//!
 //! What a file declares (its name, `arguments` and `inspector` buttons) is
 //! read once per file text. Menus, the arguments dialog and the Inspector
 //! draw from that data; Lua runs only when the creator chooses a command,
@@ -23,8 +27,12 @@ use std::path::Path;
 pub(in crate::scene_editor) mod buttons;
 #[path = "editor_script_dialog.rs"]
 mod dialog;
+#[path = "editor_script_files.rs"]
+mod files;
 #[path = "editor_script_panel.rs"]
 mod panel;
+#[path = "editor_script_reload.rs"]
+mod reload;
 #[path = "editor_script_shortcuts.rs"]
 mod shortcuts;
 
@@ -41,6 +49,9 @@ struct Entry {
     length: u64,
     text: String,
     declaration: Result<EditorScriptDeclaration, String>,
+    /// The text on disk that did not load. `text` and `declaration` are
+    /// the last version that did, which keeps working until the file loads.
+    broken: Option<String>,
 }
 
 /// A chosen command, run at the start of the next frame.
@@ -64,13 +75,17 @@ pub(in crate::scene_editor) struct EditorScripts {
     queued: Option<Run>,
     panel: panel::Panel,
     shortcuts: shortcuts::Shortcuts,
+    /// Reload on save: what the Assets watcher saw change in `Editor/`.
+    save_reload: reload::SaveReload,
 }
 
 impl EditorScripts {
     /// Reread `<project>/Editor/`. Unchanged files keep their evaluated name;
-    /// new or changed ones are evaluated again. Returns Console messages for
+    /// new or changed ones are evaluated again; `force` evaluates every
+    /// file again. A file that no longer loads keeps its last version that
+    /// did, and its error is reported once. Returns Console messages for
     /// files that could not be listed.
-    fn scan(&mut self, project: &Path) -> Vec<String> {
+    fn scan(&mut self, project: &Path, force: bool) -> Vec<String> {
         let mut messages = Vec::new();
         let folder = project.join(FOLDER);
         let mut files: Vec<_> = match std::fs::read_dir(&folder) {
@@ -106,9 +121,14 @@ impl EditorScripts {
                     length,
                     text: String::new(),
                     declaration: Err(message),
+                    broken: None,
                 });
                 continue;
             }
+            // The last version of this file that loaded, if any.
+            let working = previous
+                .iter()
+                .position(|entry| entry.file == file && entry.declaration.is_ok());
             let text = match std::fs::read_to_string(folder.join(&file)) {
                 Ok(text) => text,
                 Err(error) => {
@@ -116,18 +136,30 @@ impl EditorScripts {
                         named(Text::EditorScriptNotLoaded.plain())
                             .replace("{error}", &error.to_string()),
                     );
+                    // Half-written text that is not UTF-8 yet: keep using
+                    // the last version that loaded.
+                    if let Some(index) = working {
+                        self.entries.push(previous.swap_remove(index));
+                    }
                     continue;
                 }
             };
             let known = previous.iter().position(|entry| {
-                entry.file == file && entry.length == length && entry.text == text
+                entry.file == file
+                    && match &entry.broken {
+                        Some(broken) => *broken == text,
+                        None => entry.length == length && entry.text == text,
+                    }
             });
-            let entry = match known {
+            let entry = match known.filter(|_| !force) {
                 Some(index) => previous.swap_remove(index),
                 None => {
                     let declaration =
                         rot_behavior::inspect_editor_script(&format!("{FOLDER}/{file}"), &text);
                     match &declaration {
+                        Err(error) if working.is_some() => messages.push(
+                            named(Text::EditorScriptKeptPrevious.plain()).replace("{error}", error),
+                        ),
                         Err(error) => messages.push(
                             named(Text::EditorScriptNotLoaded.plain()).replace("{error}", error),
                         ),
@@ -138,11 +170,19 @@ impl EditorScripts {
                             }))
                         }
                     }
-                    Entry {
-                        file,
-                        length,
-                        text,
-                        declaration,
+                    match (declaration, working) {
+                        (Err(_), Some(index)) => {
+                            let mut kept = previous.swap_remove(index);
+                            kept.broken = Some(text);
+                            kept
+                        }
+                        (declaration, _) => Entry {
+                            file,
+                            length,
+                            text,
+                            declaration,
+                            broken: None,
+                        },
                     }
                 }
             };
@@ -204,7 +244,14 @@ impl EditorScripts {
 impl ComponentWorkspace {
     /// Read the project's editor scripts, as the project opens.
     pub(super) fn load_editor_scripts(&mut self) {
-        let messages = self.editor_scripts.scan(project_directory(&self.path));
+        self.scan_editor_scripts(false);
+    }
+
+    /// Read `Editor/` again; `force` evaluates every file again.
+    fn scan_editor_scripts(&mut self, force: bool) {
+        let messages = self
+            .editor_scripts
+            .scan(project_directory(&self.path), force);
         self.editor_scripts.forget_missing_panels();
         for message in messages {
             self.console
@@ -214,9 +261,8 @@ impl ComponentWorkspace {
 
     /// Tools → Reload Editor Scripts: evaluate every file again.
     pub(super) fn reload_editor_scripts(&mut self) {
-        self.editor_scripts.entries.clear();
         self.editor_scripts.shortcuts.forget_warnings();
-        self.load_editor_scripts();
+        self.scan_editor_scripts(true);
         let count = self.editor_scripts.listed().count();
         self.console.push(
             Level::Info,
@@ -348,6 +394,7 @@ impl ComponentWorkspace {
             return;
         };
         let (text, name) = (entry.text.clone(), declaration.name.clone());
+        let broken = entry.broken.clone();
         if !self.editor_scripts_runnable() {
             let reason = self
                 .editor_script_block()
@@ -359,8 +406,10 @@ impl ComponentWorkspace {
             }
             return;
         }
-        // Run exactly the text whose declaration was shown.
-        if read_script(project_directory(&self.path), &run.file).as_deref() != Some(text.as_str()) {
+        // Run exactly the text whose declaration was shown. While the file
+        // on disk does not load, that is the last version that did.
+        let disk = read_script(project_directory(&self.path), &run.file);
+        if disk.as_deref() != Some(text.as_str()) && (broken.is_none() || disk != broken) {
             let message = Text::EditorScriptChanged.plain().replace("{name}", &name);
             if run.panel {
                 self.editor_scripts.panel.failed(&run.file, message.clone());
@@ -380,6 +429,8 @@ impl ComponentWorkspace {
         let mut host = Host {
             editor: self,
             report: Vec::new(),
+            files: files::RunFiles::default(),
+            prefabs: Vec::new(),
         };
         let result = match (run.panel, &run.context.button) {
             (true, Some(button)) => rot_behavior::run_editor_panel_script(
@@ -398,7 +449,13 @@ impl ComponentWorkspace {
             ),
         };
         let report = std::mem::take(&mut host.report);
+        // Files take their names only when the script has finished, and
+        // before its scene steps are joined: a file that cannot be written
+        // fails the run, and a run that fails after this puts them back.
+        let mut files = std::mem::take(&mut host.files);
+        let result = result.and_then(|()| files.commit());
         let outcome = self.finish_editor_script(start, &name, selection, result);
+        self.finish_editor_script_files(&name, &mut files, outcome.is_none());
         if run.panel {
             match outcome {
                 None => self.editor_scripts.panel.succeeded(&run.file, report),
@@ -453,6 +510,36 @@ impl ComponentWorkspace {
         Some(message)
     }
 
+    /// Say which files a successful run wrote, or put back the files of a
+    /// run that failed and say which could not be put back.
+    fn finish_editor_script_files(
+        &mut self,
+        name: &str,
+        files: &mut files::RunFiles,
+        succeeded: bool,
+    ) {
+        if succeeded {
+            let written = files.written();
+            if !written.is_empty() {
+                let line = Text::ScriptFileWrote
+                    .plain()
+                    .replace("{name}", name)
+                    .replace("{files}", &files::file_list(&written));
+                self.console
+                    .push(Level::Info, Text::EditorScriptSource.plain(), line);
+            }
+            return;
+        }
+        let left = files.roll_back();
+        if !left.is_empty() {
+            self.console.push(
+                Level::Error,
+                Text::EditorScriptSource.plain(),
+                files::left_message(&left),
+            );
+        }
+    }
+
     /// Undo what a failed run committed, forget those steps, bring back the
     /// Redo held before the run, and restore the selection, then refresh as
     /// the Undo command does. If a step could not be undone, the run's
@@ -504,6 +591,68 @@ struct Host<'a> {
     editor: &'a mut ComponentWorkspace,
     /// A panel run's report, kept only if the run succeeds.
     report: Vec<rot_behavior::EditorScriptReportLine>,
+    /// What the run wrote and read under Assets.
+    files: files::RunFiles,
+    /// Prefab assets this run saved: applying to them needs no overwrite.
+    prefabs: Vec<String>,
+}
+
+impl Host<'_> {
+    /// `scene_prefab` from a script saves a new prefab or applies an
+    /// override to one, under the rules for files: the source path is
+    /// checked as `editor.write_asset` checks one, missing folders are made
+    /// (and removed if the run fails), each counts as a written file, and
+    /// applying to a prefab the run did not save needs `overwrite = true`.
+    /// The prefab file itself is part of the run's Undo step.
+    fn check_prefab_call(
+        &mut self,
+        map: &mut serde_json::Map<String, Value>,
+    ) -> Result<(), String> {
+        let overwrite = match map.remove("overwrite") {
+            None => false,
+            Some(Value::Bool(overwrite)) => overwrite,
+            Some(_) => return Err(Text::ScriptPrefabOverwriteValue.plain().into()),
+        };
+        let project = project_directory(&self.editor.path).to_path_buf();
+        match map.get("action").and_then(Value::as_str) {
+            Some("save") => {
+                if let Some(source) = map.get("source") {
+                    let source = source.as_str().unwrap_or_default();
+                    self.files.prefab_folder(&project, source)?;
+                }
+                self.files.count_write()
+            }
+            Some("apply") => {
+                let object = map.get("object_id").and_then(Value::as_str);
+                let asset = self
+                    .editor
+                    .session
+                    .scene()
+                    .prefabs
+                    .values()
+                    .find(|link| {
+                        link.parts
+                            .values()
+                            .any(|part| Some(part.object.as_str()) == object)
+                    })
+                    .map(|link| link.asset.clone());
+                if let Some(asset) = &asset {
+                    if !overwrite && !self.prefabs.contains(asset) {
+                        let source = self
+                            .editor
+                            .prefab_files
+                            .get(asset)
+                            .map_or(asset.as_str(), |file| file.source.as_str());
+                        return Err(Text::ScriptPrefabOverwrite
+                            .plain()
+                            .replace("{source}", source));
+                    }
+                }
+                self.files.count_write()
+            }
+            _ => Err(Text::ScriptPrefabAction.plain().into()),
+        }
+    }
 }
 
 impl rot_behavior::EditorScriptHost for Host<'_> {
@@ -562,6 +711,9 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
         let map = args
             .as_object_mut()
             .ok_or(Text::EditorScriptRefused.plain())?;
+        if operation == "scene_prefab" {
+            self.check_prefab_call(map)?;
+        }
         if !inspect || map.contains_key("expected_revision") {
             map.insert("expected_session_token".into(), json!(SESSION_TOKEN));
         }
@@ -577,6 +729,11 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
                 .editor
                 .route_ai_command(SESSION_TOKEN, operation, &args)
                 .map_err(|(code, message)| format!("{message} ({code})"))?;
+            if operation == "scene_prefab" && args["action"] == "save" {
+                if let Some(asset) = result["asset_id"].as_str() {
+                    self.prefabs.push(asset.to_owned());
+                }
+            }
             // Continuation pages pin the revision, as they do for AI apps.
             if let Some(result) = result.as_object_mut() {
                 result.insert(
@@ -602,8 +759,24 @@ impl rot_behavior::EditorScriptHost for Host<'_> {
     fn report(&mut self, line: rot_behavior::EditorScriptReportLine) {
         self.report.push(line);
     }
+
+    fn write_asset(&mut self, path: &str, text: &[u8], overwrite: bool) -> Result<(), String> {
+        let project = project_directory(&self.editor.path).to_path_buf();
+        self.files.write(&project, path, text, overwrite)
+    }
+
+    fn read_asset(&mut self, path: &str) -> Result<String, String> {
+        let project = project_directory(&self.editor.path).to_path_buf();
+        self.files.read(&project, path)
+    }
 }
 
 #[cfg(test)]
+#[path = "editor_script_prefab_tests.rs"]
+mod prefab_tests;
+#[cfg(test)]
 #[path = "editor_scripts_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "editor_script_write_tests.rs"]
+mod write_tests;

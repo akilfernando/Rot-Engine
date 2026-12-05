@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 const ASSETS: &str = "Assets";
 const CATALOG: &str = ".rot-assets.json";
+const EDITOR: &str = "Editor";
 
 enum Message {
     Event(notify::Result<Event>),
@@ -65,6 +66,10 @@ pub struct AssetWatcher {
     assets: PathBuf,
     assets_id: Option<Identity>,
     folders: BTreeSet<PathBuf>,
+    /// Whether `Editor/` is watched (not recursively).
+    editor_watched: bool,
+    /// Changes to `Editor/*.lua` since `take_editor_events`.
+    editor_events: usize,
 }
 
 impl AssetWatcher {
@@ -95,6 +100,8 @@ impl AssetWatcher {
             assets: root.join(ASSETS),
             assets_id: None,
             folders: BTreeSet::new(),
+            editor_watched: false,
+            editor_events: 0,
         };
         watcher.watch_root()?;
         watcher.rebuild(false)?;
@@ -114,7 +121,28 @@ impl AssetWatcher {
             .map_err(notify_error)
     }
 
+    /// Watch `Editor/` again after it appeared, moved or was replaced. A
+    /// folder that cannot be watched only means no reload on save.
+    fn watch_editor(&mut self) {
+        let editor = self.root.join(EDITOR);
+        let backend = self.backend.as_mut().expect("active backend");
+        if self.editor_watched {
+            let _ = backend.unwatch(&editor);
+            self.editor_watched = false;
+        }
+        if matches!(direct_metadata(&editor), Ok(Some(metadata)) if metadata.is_dir()) {
+            self.editor_watched = backend.watch(&editor, RecursiveMode::NonRecursive).is_ok();
+        }
+    }
+
+    /// How many times a `.lua` file in `Editor/`, or the folder itself,
+    /// changed since the last call.
+    pub fn take_editor_events(&mut self) -> usize {
+        std::mem::take(&mut self.editor_events)
+    }
+
     fn rebuild(&mut self, force: bool) -> io::Result<()> {
+        self.watch_editor();
         let identity = match file_identity::open_directory(&self.assets) {
             Ok(file) => Some(Identity::from_file(&file)?),
             // The project root stays watched if Assets does not exist or is a reparse point.
@@ -184,7 +212,7 @@ impl AssetWatcher {
             if self.overflow.swap(false, Ordering::AcqRel) {
                 rescan = true;
             }
-            if rescan || !changed.is_empty() {
+            if rescan || !changed.is_empty() || self.editor_events > 0 {
                 deadline.get_or_insert_with(|| Instant::now() + Duration::from_millis(100));
             }
             let message = match deadline {
@@ -216,6 +244,7 @@ impl AssetWatcher {
         if rescan {
             changed.insert(PathBuf::from(ASSETS));
             changed.insert(PathBuf::from(CATALOG));
+            self.editor_events += 1;
         }
         if folders_changed || rescan {
             self.rebuild(rescan)?;
@@ -223,7 +252,7 @@ impl AssetWatcher {
         Ok(Some(changed))
     }
 
-    fn record(&self, event: Event, changed: &mut BTreeSet<PathBuf>) -> io::Result<bool> {
+    fn record(&mut self, event: Event, changed: &mut BTreeSet<PathBuf>) -> io::Result<bool> {
         let topology = event.kind.is_create()
             || event.kind.is_remove()
             || matches!(event.kind, EventKind::Modify(ModifyKind::Name(_)));
@@ -237,6 +266,21 @@ impl AssetWatcher {
             };
             if relative == Path::new(CATALOG) {
                 changed.insert(relative.to_path_buf());
+                continue;
+            }
+            if relative == Path::new(EDITOR) {
+                if topology {
+                    self.editor_events += 1;
+                    folders_changed = true;
+                }
+                continue;
+            }
+            if let Ok(inside) = relative.strip_prefix(EDITOR) {
+                if inside.iter().all(visible)
+                    && inside.extension() == Some(std::ffi::OsStr::new("lua"))
+                {
+                    self.editor_events += 1;
+                }
                 continue;
             }
             if relative == Path::new(ASSETS) {
@@ -284,6 +328,9 @@ impl Drop for AssetWatcher {
             // Unwatch acknowledges cancellation before the editor worker can exit.
             if self.assets_id.is_some() {
                 let _ = backend.unwatch(&self.assets);
+            }
+            if self.editor_watched {
+                let _ = backend.unwatch(&self.root.join(EDITOR));
             }
             let _ = backend.unwatch(&self.root);
             drop(backend);

@@ -3,7 +3,7 @@
 2026-11-16. Requested research assimilation after static GLB delivery; inspected
 cumulative source `b012e50`. This is Astra's strategic recommendation, not user
 approval of every statement in the supplied report or an implementation result.
-The canonical schedule is [ROADMAP](../ROADMAP.md); the next bounded proposal is
+The canonical schedule is [ROADMAP](../archive/ROADMAP.md); the next bounded proposal is
 [repeatable play checks](../plans/REPEATABLE-PLAY-CHECKS.md).
 
 ## Provenance and reliability
