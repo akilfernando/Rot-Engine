@@ -249,6 +249,16 @@ After the creator refreshed that saved identity, the original case
 passed both assertions at tick 4 in the editor and from the terminal.
 [Play Check readiness](https://github.com/akilfernando/Rot-Engine/pull/114)
 
+A cold tool discovery trial sent 12 plain requests to each client. Codex
+CLI 0.173.0 used the intended hidden command on all ten hidden-command
+requests in each run. Claude Code 2.1.335 used it on seven baseline
+requests and all ten with the added discovery hints. Three cold French
+translation attempts per adapter produced zero baseline edits and three
+verified edits with the hints. The full advertised response is 14,997
+bytes under the 15,000-byte cap. Follow-ups for direct animation command
+advertising, operation-specific component fields and tile arguments stay
+open. [Tool discovery trial and counts](https://github.com/akilfernando/Rot-Engine/pull/115)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the
