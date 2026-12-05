@@ -156,6 +156,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "project_localization_edit",
     "project_player_edit",
     "project_sorting_layers_set",
+    "project_lua_completion_write",
     "scene_transform",
     "scene_model_place",
     "scene_prefab",

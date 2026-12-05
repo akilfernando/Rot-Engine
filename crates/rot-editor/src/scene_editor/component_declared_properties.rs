@@ -95,7 +95,7 @@ impl ComponentWorkspace {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub(in crate::scene_editor) enum ReferenceKind {
     Object,
@@ -142,6 +142,20 @@ impl ReferenceKind {
     }
 
     /// The kind of each entry of a list of references.
+    /// A list of this kind of reference; there are no lists of sounds.
+    pub(in crate::scene_editor) fn list(
+        self,
+        entries: Vec<Option<String>>,
+    ) -> Option<PropertyValue> {
+        match self {
+            Self::Object => Some(PropertyValue::ObjectList(entries)),
+            Self::Asset => Some(PropertyValue::AssetList(entries)),
+            Self::Prefab => Some(PropertyValue::PrefabList(entries)),
+            Self::Scene => Some(PropertyValue::SceneList(entries)),
+            Self::Sound => None,
+        }
+    }
+
     pub(in crate::scene_editor) fn of_list(value: &PropertyValue) -> Option<Self> {
         match value {
             PropertyValue::ObjectList(_) => Some(Self::Object),

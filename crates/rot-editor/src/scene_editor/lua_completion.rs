@@ -22,6 +22,8 @@ const REFERENCE: &str = include_str!("../../../../docs/LUA-API.md");
 /// The annotations file, at the project root beside `.luarc.json`.
 pub(in crate::scene_editor) const ANNOTATIONS_FILE: &str = "rot-lua-api.lua";
 pub(in crate::scene_editor) const LUARC_FILE: &str = ".luarc.json";
+/// The hidden MCP operation, through `rot_tools`.
+pub(super) const OPERATION: &str = "project_lua_completion_write";
 /// The first line of the annotations file the editor writes.
 pub(in crate::scene_editor) const ANNOTATIONS_MARK: &str = "---@meta rot-lua-api";
 /// The key that marks a `.luarc.json` the editor wrote.
@@ -418,6 +420,29 @@ impl super::ComponentWorkspace {
                     .replace("{error}", &error.to_string()),
             ),
         };
+    }
+
+    /// `project_lua_completion_write` through `rot_tools`. A file the editor
+    /// did not write is never replaced here; the creator decides in the
+    /// editor.
+    pub(super) fn ai_lua_completion(
+        &mut self,
+    ) -> Result<serde_json::Value, (&'static str, String)> {
+        let root = super::project_directory(&self.path).to_path_buf();
+        match write(&root, false) {
+            Ok(Outcome::Written) => Ok(serde_json::json!({
+                "written": [LUARC_FILE, ANNOTATIONS_FILE],
+            })),
+            Ok(Outcome::NotOurs(files)) => Err((
+                "file_not_ours",
+                format!(
+                    "{} exists and the editor did not write it. Ask the creator to use \
+                     Assets > Create > Lua Completion Files in the editor.",
+                    files.join(" and ")
+                ),
+            )),
+            Err(error) => Err(("write_failed", error.to_string())),
+        }
     }
 
     pub(super) fn show_lua_completion(&mut self, ctx: &egui::Context) {

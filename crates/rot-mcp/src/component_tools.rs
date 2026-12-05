@@ -195,12 +195,12 @@ pub(super) fn list() -> [Value; 2] {
         object_schema(json!({"operation":{"const":"fit_box_to_mesh"},"object_id":id,"component_id":id,"renderer_component_id":id}),vec!["operation","object_id","component_id"]),
         object_schema(json!({"operation":{"const":"fit_capsule_to_mesh"},"object_id":id,"component_id":id,"renderer_component_id":id}),vec!["operation","object_id","component_id"]),
         object_schema(json!({"operation":{"const":"fit_sphere_to_mesh"},"object_id":id,"component_id":id,"renderer_component_id":id}),vec!["operation","object_id","component_id"]),
-        object_schema(json!({"operation":{"const":"set_script_number"},"object_id":id,"component_id":id,"name":id,"value":{"type":["number","null"]}}),vec!["operation","object_id","component_id","name","value"]),
+        object_schema(json!({"operation":{"const":"set_script_number"},"object_id":id,"component_id":id,"name":id,"value":{"anyOf":[{"type":["number","null"]},{"type":"array","items":{"type":"number"},"maxItems":64,"description":"A list of numbers, declared { \"number\", ... }."}]}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_bool"},"object_id":id,"component_id":id,"name":id,"value":{"type":["boolean","null"]}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_vec3"},"object_id":id,"component_id":id,"name":id,"value":{"type":["array","null"],"items":{"type":"number"},"minItems":3,"maxItems":3}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_text"},"object_id":id,"component_id":id,"name":id,"value":{"type":["string","null"],"maxLength":1024}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_text_list"},"object_id":id,"component_id":id,"name":id,"value":{"type":["array","null"],"items":{"type":"string","maxLength":1024},"maxItems":64}}),vec!["operation","object_id","component_id","name","value"]),
-        object_schema(json!({"operation":{"const":"set_script_reference"},"object_id":id,"component_id":id,"name":id,"reference_kind":{"enum":["object","asset","prefab","scene","sound"]},"value":{"anyOf":[id,{"type":"string","minLength":1,"maxLength":255,"description":"A scene reference names a saved scene file, such as room.scene.json."},{"type":"null"}]}}),vec!["operation","object_id","component_id","name","reference_kind","value"]),
+        object_schema(json!({"operation":{"const":"set_script_reference"},"object_id":id,"component_id":id,"name":id,"reference_kind":{"enum":["object","asset","prefab","scene","sound"]},"value":{"anyOf":[id,{"type":"string","minLength":1,"maxLength":255,"description":"A scene reference names a saved scene file, such as room.scene.json."},{"type":"null"},{"type":"array","maxItems":64,"items":{"type":["string","null"],"minLength":1,"maxLength":255},"description":"A list of references, declared { \"object\" } and so on (not sound); null is an empty entry."}]}}),vec!["operation","object_id","component_id","name","reference_kind","value"]),
         object_schema(json!({"operation":{"const":"set_tags"},"object_id":id,"tags":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":128}}}),vec!["operation","object_id","tags"]),
         object_schema(json!({"operation":{"const":"set_layer"},"object_id":id,"layer":{"type":"string","minLength":1,"maxLength":128,"description":"Exact layer name from scene_inspect project_physics."}}),vec!["operation","object_id","layer"]),
         object_schema(json!({"operation":{"const":"set_enabled"},"object_id":id,"component_id":id,"enabled":{"type":"boolean"}}),vec!["operation","object_id","component_id","enabled"])
@@ -384,6 +384,19 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                                                 })
                                                             })
                                                     }),
+                                                "set_script_number" if edit["value"].is_array() => {
+                                                    edit["value"].as_array().is_some_and(
+                                                        |entries| {
+                                                            entries.len()
+                                                            <= rot_scene::MAX_PROPERTY_LIST_ENTRIES
+                                                            && entries.iter().all(|entry| {
+                                                                entry
+                                                                    .as_f64()
+                                                                    .is_some_and(f64::is_finite)
+                                                            })
+                                                        },
+                                                    )
+                                                }
                                                 "set_script_vec3" => {
                                                     edit["value"].as_array().is_some_and(|axes| {
                                                         axes.len() == 3
@@ -417,11 +430,24 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                             Some("object" | "asset" | "prefab" | "scene" | "sound")
                                         )
                                         && (edit["value"].is_null()
-                                            || id(&edit["value"])
-                                            || (edit["reference_kind"] == "scene"
-                                                && edit["value"].as_str().is_some_and(|file| {
-                                                    rot_scene::validate_scene_file(file).is_ok()
-                                                })))
+                                            || reference_entry(
+                                                &edit["reference_kind"],
+                                                &edit["value"],
+                                            )
+                                            || (edit["reference_kind"] != "sound"
+                                                && edit["value"].as_array().is_some_and(
+                                                    |entries| {
+                                                        entries.len()
+                                                            <= rot_scene::MAX_PROPERTY_LIST_ENTRIES
+                                                            && entries.iter().all(|entry| {
+                                                                entry.is_null()
+                                                                    || reference_entry(
+                                                                        &edit["reference_kind"],
+                                                                        entry,
+                                                                    )
+                                                            })
+                                                    },
+                                                )))
                                 }
                                 Some("set_tags") => {
                                     exact_keys(op, &["operation", "object_id", "tags"], &[])
@@ -536,6 +562,14 @@ pub(super) fn accept_property_name(args: &mut Value) {
             }
         }
     }
+}
+
+/// One reference: a stable ID, or a scene's file name.
+fn reference_entry(kind: &Value, value: &Value) -> bool {
+    value.as_str().is_some_and(|text| {
+        rot_scene::validate_id(text).is_ok()
+            || (kind == "scene" && rot_scene::validate_scene_file(text).is_ok())
+    })
 }
 
 #[cfg(test)]
