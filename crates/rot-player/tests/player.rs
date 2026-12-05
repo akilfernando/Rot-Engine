@@ -360,6 +360,7 @@ fn missing_corrupt_symlink_and_play_check_failures_exit_with_code_two() {
                 tolerance: Some(1e-4),
             },
         }],
+        scene_load: None,
     };
     fs::write(
         check_dir.join(rot_behavior::play_check::PACKAGED_PATH),

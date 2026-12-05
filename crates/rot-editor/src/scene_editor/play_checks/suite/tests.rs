@@ -78,7 +78,7 @@ impl Project {
         let snapshot = Snapshot {
             saved: session.saved_pin().unwrap(),
             path,
-            resources: component_check_assets(session.scene(), Some(&store)),
+            assets: Some(Arc::new(store.play_snapshot())),
             project: ProjectDirectory::capture(&self.root),
         };
         match execute(snapshot, Work::Capture, Arc::default()).unwrap() {
@@ -90,6 +90,7 @@ impl Project {
     /// Save a check that runs `ticks` empty frames and expects that tick.
     pub(crate) fn check(&self, name: &str, ticks: usize, expected_tick: f64) {
         let case = PlayCheck {
+            scene_load: None,
             format: check::FORMAT.into(),
             version: check::VERSION,
             name: format!("{name} check"),
@@ -257,6 +258,7 @@ fn a_failed_object_assertion_reports_its_tick_and_world_position() {
         .save_new(project.root.join("jump.scene.json"))
         .unwrap();
     let case = PlayCheck {
+        scene_load: None,
         format: check::FORMAT.into(),
         version: check::VERSION,
         name: "jump check".into(),
@@ -322,6 +324,86 @@ fn a_failed_object_assertion_reports_its_tick_and_world_position() {
         "{}",
         suite.text()
     );
+}
+
+#[test]
+fn a_filtered_scene_load_check_copies_its_destination_and_detects_a_saved_edit() {
+    let project = Project::new();
+    project.scene(
+        "start",
+        Some(r#"return { on_update = function(_, _, _, host) host.load_scene("other.scene.json") end }"#),
+    );
+    project.scene("other", None);
+    let start = project.root.join("start.scene.json");
+    let other = project.root.join("other.scene.json");
+    let mut other_document: Value =
+        serde_json::from_slice(&std::fs::read(&other).unwrap()).unwrap();
+    other_document["scene"]["id"] = json!("other-room");
+    std::fs::write(&other, serde_json::to_vec(&other_document).unwrap()).unwrap();
+    let session = ComponentSession::open(&start).unwrap();
+    let directory = ProjectDirectory::capture(&project.root).unwrap();
+    directory
+        .edit_build_scenes(vec![
+            ("start.scene.json".into(), session.scene().id.clone()),
+            ("other.scene.json".into(), "other-room".into()),
+        ])
+        .unwrap();
+    let (store, _) = rot_assets::AssetStore::open_project(&project.root).unwrap();
+    let before_capture = project.files();
+    let completion = execute(
+        Snapshot {
+            saved: session.saved_pin().unwrap(),
+            path: start.clone(),
+            assets: Some(Arc::new(store.play_snapshot())),
+            project: Ok(directory),
+        },
+        Work::CaptureSceneLoad {
+            file: "other.scene.json".into(),
+            previous_scene_id: None,
+        },
+        Arc::default(),
+    )
+    .unwrap();
+    let Completion::CapturedSceneLoad(identity, scene_load) = completion else {
+        panic!("expected a captured destination");
+    };
+    assert_eq!(project.files(), before_capture);
+    let case = PlayCheck {
+        format: check::FORMAT.into(),
+        version: check::VERSION,
+        name: "Reach other room".into(),
+        identity,
+        scene_load: Some(scene_load),
+        frames: vec![ActionFrame::default()],
+        expectations: Vec::new(),
+    };
+    std::fs::write(check::sidecar_path(&start), case.encode().unwrap()).unwrap();
+    assert!(!check::sidecar_path(&other).exists());
+    let before_run = project.files();
+    let suite = project.run(Some("start.scene.json"));
+    assert_eq!(statuses(&suite), [("start.scene.json", Outcome::Passed)]);
+    let load = suite.scenes[0]
+        .report
+        .as_ref()
+        .unwrap()
+        .scene_load
+        .as_ref()
+        .unwrap();
+    assert_eq!(load.actual.file, "other.scene.json");
+    assert_eq!(load.actual.scene_id, "other-room");
+    assert_eq!(load.transition_frame, Some(1));
+    assert_eq!(project.files(), before_run);
+
+    other_document["scene"]["objects"][0]["name"] = json!("Edited in the other room");
+    std::fs::write(&other, serde_json::to_vec(&other_document).unwrap()).unwrap();
+    let suite = project.run(Some("start.scene.json"));
+    assert_eq!(statuses(&suite), [("start.scene.json", Outcome::Stale)]);
+    assert!(suite.scenes[0]
+        .diagnostic
+        .as_deref()
+        .unwrap()
+        .contains("Destination other.scene.json changed"));
+    assert!(suite.scenes[0].report.is_none());
 }
 
 #[test]

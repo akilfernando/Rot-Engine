@@ -2947,6 +2947,12 @@ editor_text! {
 
     // Play Checks
     PlayChecksCapturedTheSavedScene => "Captured the saved scene. Save the check to keep it.",
+    PlayChecksCapturedSceneLoad => "Captured the saved rooms and Scenes in Build. Save the check to keep them.",
+    PlayChecksSceneLoadDestination => "Expected destination",
+    PlayChecksSceneLoadOptional => "Optional saved scene filename",
+    PlayChecksSceneLoadNeedsCapture => "Capture Saved Scene to verify this destination before saving.",
+    PlayChecksSceneLoad => "Scene load",
+    PlayChecksSceneLoadFrame => "Crossed at frame {frame}",
     PlayChecksNewCheckAddInput => "New check. Add input and expected values, then Save Check.",
 
     // Player View

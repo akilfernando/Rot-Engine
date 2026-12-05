@@ -8118,6 +8118,7 @@ mod tests {
                     tolerance: Some(1e-6),
                 },
             }],
+            scene_load: None,
         };
         let report = play_check::run_component(
             &scene,

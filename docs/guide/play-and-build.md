@@ -60,10 +60,24 @@ summary line; double-click a script error to open the script at that line.
 An **Out of date** result shows its reason. If Assets is still importing,
 wait for it to finish before running the open scene's saved check.
 
+To check a doorway between saved scenes, open **Edit Check** on its
+starting scene. Enter the exact filename from **Scenes in Build** in
+**Expected destination**. Use the same input map in both scenes and a
+single Lua scene load. Choose scenes without additive parts for this
+check. Click **Capture Saved Scene**, then **Save Check**. The captured
+scene list and both rooms’ saved content identify the route.
+
+Replay the input frames that reach the doorway. The result shows the
+expected room, the actual final room and the frame that crossed.
+Any other assertions read the final scene. A change to either room
+or the scene list can make the check **Out of date**. Reopen the saved
+check and capture again to keep the same inputs and expectations.
+
 The checks run on the saved files, one scene after another, each in its own
 isolated preview. Unsaved changes in the open scene are not tested, and the
 dialog says so. A run changes no file in the project: it works on a private
-copy in the system's temporary folder, which it removes afterwards.
+snapshot. Run All and terminal runs use a private copy in the system's
+temporary folder, which they remove afterwards.
 
 To run the same checks from a terminal or a CI job, use `--test`. It opens
 no window and needs no display or graphics device:

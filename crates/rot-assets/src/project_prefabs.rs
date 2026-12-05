@@ -135,6 +135,26 @@ pub fn verify_project_prefab(
     id: &str,
     expected: &[u8],
 ) -> Result<(), AssetError> {
+    verify_project_prefab_inner(project_root, source, id, expected, true)
+}
+
+/// Observe a captured prefab without creating the project asset lock.
+pub fn verify_project_prefab_read_only(
+    project_root: &Path,
+    source: &str,
+    id: &str,
+    expected: &[u8],
+) -> Result<(), AssetError> {
+    verify_project_prefab_inner(project_root, source, id, expected, false)
+}
+
+fn verify_project_prefab_inner(
+    project_root: &Path,
+    source: &str,
+    id: &str,
+    expected: &[u8],
+    lock: bool,
+) -> Result<(), AssetError> {
     if !source.starts_with("Assets/")
         || !source.ends_with(".prefab")
         || source.split('/').any(|part| part.starts_with('.'))
@@ -143,7 +163,7 @@ pub fn verify_project_prefab(
     }
     validate_id(id)?;
     let root = fs::canonicalize(project_root)?;
-    let _lock = super::super::lock(&root)?;
+    let _lock = lock.then(|| super::super::lock(&root)).transpose()?;
     let path = confined_path(&root, source, false)?;
     verify_prefab_bytes(&path, &sidecar_path(&path), &metadata(id.into()), expected)
 }
@@ -231,4 +251,22 @@ fn write_bytes(staged: &mut tempfile::NamedTempFile, bytes: &[u8]) -> Result<(),
     staged.write_all(bytes)?;
     staged.as_file().sync_all()?;
     Ok(())
+}
+
+#[test]
+fn observing_a_captured_prefab_leaves_the_project_lock_absent() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    fs::create_dir(root.join("Assets")).unwrap();
+    let source = "Assets/Door.prefab";
+    let path = root.join(source);
+    let bytes = b"captured prefab bytes";
+    fs::write(&path, bytes).unwrap();
+    write_metadata(&sidecar_path(&path), None, &[metadata("door".into())]).unwrap();
+
+    verify_project_prefab_read_only(root, source, "door", bytes).unwrap();
+    assert!(!root.join(".rot-assets.lock").exists());
+    fs::write(&path, b"modified prefab bytes").unwrap();
+    assert!(verify_project_prefab_read_only(root, source, "door", bytes).is_err());
+    assert!(!root.join(".rot-assets.lock").exists());
 }
