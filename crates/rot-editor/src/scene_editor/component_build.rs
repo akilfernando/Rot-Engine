@@ -1372,10 +1372,10 @@ impl BuildUi {
             self.startup = None;
         }
         self.finished_line.clear();
-        self.warnings = if matches!(outcome, BuildOutcome::Built | BuildOutcome::Launched) {
-            warnings
-        } else {
+        self.warnings = if matches!(outcome, BuildOutcome::Cancelled | BuildOutcome::Failed(_)) {
             Vec::new()
+        } else {
+            warnings
         };
         if let (BuildOutcome::Built, Some(destination), Some(ended)) =
             (&outcome, self.destination(), &self.ended)
@@ -1392,6 +1392,16 @@ impl BuildUi {
         #[cfg(target_os = "linux")]
         if let Some(id) = request_id {
             self.record_requested_build(id);
+        }
+    }
+
+    fn show_warnings(&self, ui: &mut egui::Ui) {
+        for warning in &self.warnings {
+            ui.label(
+                egui::RichText::new(warning)
+                    .size(ui_kit::tokens::TEXT_SMALL)
+                    .color(editor_theme::colors(ui).warning),
+            );
         }
     }
 
@@ -1494,6 +1504,7 @@ impl BuildUi {
                     self.outcome.as_ref().filter(|_| self.show_failure)
                 {
                     Self::show_failure(ui, failure, &mut self.details_open);
+                    self.show_warnings(ui);
                     if let Some(error) = self.show_folder(ui) {
                         self.folder_open_error = Some(error);
                     }
@@ -3828,7 +3839,7 @@ f 1 2 3
             Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
                 directory: host_build::open_directory(&output).unwrap(),
-                check_warning: None,
+                check_warning: Some("Play Check was left out.".into()),
             })),
             false,
         );
@@ -3850,6 +3861,7 @@ f 1 2 3
             json!({"state":"launch_failed", "published":true, "output_format":"folder", "archive_bytes":null,
                 "development":false, "files":1, "bytes":"33",
                 "largest":[{"path":APPLICATION, "bytes":"33"}],
+                "warnings":["Play Check was left out."],
                 "player_window": super::super::project_startup::player_context(&PlayerWindow::default(), "scene"),
                 "failure":{
                 "code":"launch_failed",

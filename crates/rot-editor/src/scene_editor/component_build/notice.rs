@@ -201,13 +201,7 @@ impl BuildUi {
                             )
                             .on_hover_text(&full);
                             self.show_size_report(ui);
-                            for warning in &self.warnings {
-                                ui.label(
-                                    egui::RichText::new(warning)
-                                        .size(TEXT_SMALL)
-                                        .color(editor_theme::colors(ui).warning),
-                                );
-                            }
+                            self.show_warnings(ui);
                             ui.add_space(SPACE_S);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                                 let label = if *archive {

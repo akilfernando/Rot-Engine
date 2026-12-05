@@ -1,3 +1,5 @@
+#![cfg(any(target_os = "linux", windows))]
+
 use rot_app::creation::{
     component_play_check::{encode_stamp, STAMP_PATH},
     CreationManifest, DESCRIPTOR_NAME,
@@ -15,14 +17,10 @@ fn cooked_play_check_replays_and_keeps_lua_saves_isolated() {
     let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
     fs::create_dir_all(tmp).unwrap();
     let directory = tempfile::tempdir_in(tmp).unwrap();
-    let home = directory.path().canonicalize().unwrap();
-    let package = home.join("application");
+    let workspace = directory.path().canonicalize().unwrap();
+    let package = workspace.join("application");
     fs::create_dir_all(package.join("resources")).unwrap();
-    let data = if cfg!(target_os = "macos") {
-        home.join("Library/Application Support")
-    } else {
-        home.join("data")
-    };
+    let data = workspace.join("data");
     let slot = data.join("Cooked Check/saves/default.json");
     let seed = br#"{"format":"rot-save","version":1,"data":{"counter":99}}"#;
     fs::create_dir_all(slot.parent().unwrap()).unwrap();
@@ -46,9 +44,12 @@ fn cooked_play_check_replays_and_keeps_lua_saves_isolated() {
     }});
     scene["objects"] = json!([{
         "id": "actor", "name": "Actor", "enabled": true, "transform": Transform::default(),
-        "components": [{"id": "actor-script", "enabled": true, "type": "script", "binding": {
-            "object_id": "actor", "source_id": "entry", "enabled": true, "properties": {}
-        }}]
+        "components": [
+            {"id": "actor-script", "enabled": true, "type": "script", "binding": {
+                "object_id": "actor", "source_id": "entry", "enabled": true, "properties": {}
+            }},
+            {"id": "latch-source", "enabled": false, "type": "audio_source", "clip": "latch"}
+        ]
     }]);
     let scene: ComponentScene = serde_json::from_value(scene).unwrap();
     let cooked = cooked_scene::encode(
@@ -62,10 +63,14 @@ fn cooked_play_check_replays_and_keeps_lua_saves_isolated() {
     .unwrap();
     let scene_file = package.join("scene.rotscene");
     fs::write(&scene_file, &cooked).unwrap();
+    let sound = include_bytes!("../../../examples/rot-yard/Assets/Gate Latch.wav");
+    let sound_file = package.join("resources/latch.wav");
+    fs::write(&sound_file, sound).unwrap();
     let manifest_json = json!({
-        "format": "rot-application", "version": 5, "title": "check",
+        "format": "rot-application", "version": 6, "title": "check",
         "game_name": "Cooked Check", "scene": "scene.rotscene", "development": true,
-        "tick_nanos": 16_666_667, "meshes": {}, "texture_roles": {}
+        "tick_nanos": 16_666_667, "meshes": {}, "texture_roles": {},
+        "sounds": {"latch":"resources/latch.wav"}
     });
     let manifest_file = package.join(DESCRIPTOR_NAME);
     fs::write(&manifest_file, manifest_json.to_string()).unwrap();
@@ -105,11 +110,9 @@ fn cooked_play_check_replays_and_keeps_lua_saves_isolated() {
         let run = Command::new(env!("CARGO_BIN_EXE_rot-player"))
             .args(["--play-check", "--creation"])
             .arg(package.join(DESCRIPTOR_NAME))
-            .current_dir(&home)
+            .current_dir(&workspace)
             .env("XDG_DATA_HOME", &data)
             .env("APPDATA", &data)
-            .env("HOME", &home)
-            .env("USERPROFILE", &home)
             .output()
             .unwrap();
         assert_eq!(
@@ -146,6 +149,22 @@ fn cooked_play_check_replays_and_keeps_lua_saves_isolated() {
         json!({"type":"vec3","value":[2.,0.,0.]})
     );
     assert_eq!(passed["results"][0]["passed"], true);
+
+    // A same-size sample change still decodes and would not affect this assertion.
+    let original = manifest.load_sounds(&root).unwrap();
+    let mut altered = sound.to_vec();
+    *altered.last_mut().unwrap() ^= 1;
+    fs::write(&sound_file, &altered).unwrap();
+    let altered_metadata = manifest.load_sounds(&root).unwrap();
+    assert_eq!(
+        original["latch"].metadata(),
+        altered_metadata["latch"].metadata()
+    );
+    let stale_resource = run(2);
+    assert_eq!(stale_resource["status"], "stale");
+    assert_eq!(stale_resource["completed_tick"], 0);
+    assert_eq!(stale_resource["results"], json!([]));
+    fs::write(&sound_file, sound).unwrap();
 
     case.expectations[0].comparison = Comparison::Equals {
         expected: rot_scene::StateValue::Vec3([3., 0., 0.]),

@@ -74,6 +74,11 @@ impl BuildPlayCheck {
             source
                 .with_verified_saved(|| ())
                 .map_err(|error| error.to_string())?;
+            if read_case(&self.path)? != bytes {
+                return Err(
+                    "The saved check changed while building. Build again to include it.".into(),
+                );
+            }
             Ok((bytes, stamp))
         })();
         if cancel.load(Ordering::Relaxed) {
