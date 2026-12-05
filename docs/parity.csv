@@ -335,19 +335,19 @@ Game UI,Anchor elements to screen edges or stretch them with the screen,Rect Tra
 Game UI,Scale the UI with the screen resolution,Canvas Scaler,DPI Scaling,common,done,Reference Height only; no width or match mode
 Game UI,Lay out and resize UI elements visually in the editor,Rect Tool,UMG Designer,common,done,Edit Canvas in the Game view
 Game UI,"Show text with a size, color, alignment and wrapping",TextMeshPro Text,Text Block,common,done,UiText
-Game UI,Use your own fonts for game text,TMP Font Asset,Font asset,common,partial,Project-wide Game Fonts list of up to 8 fonts (P5B-140); a Text cannot choose one
+Game UI,Use your own fonts for game text,TMP Font Asset,Font asset,common,done,Game Fonts list of up to 8 with fallback (P5B-140); a Text or Input Field chooses its Font (P5B-152)
 Game UI,Show images and sprites,Image,Image,common,done,UiImage with a Base Color texture
 Game UI,Show a health or progress bar that fills,Image (Filled),Progress Bar,common,done,Fill and Fill Direction; set_fill from Lua
-Game UI,Stretch a framed panel without distorting its corners,Image (Sliced),Brush Draw As Box,common,none,
+Game UI,Stretch a framed panel without distorting its corners,Image (Sliced),Brush Draw As Box,common,done,Image Draw As Sliced with four Borders and Fill Center; edges do not tile (P5B-152)
 Game UI,Make buttons with hover and pressed looks that run code on click,Button,Button,common,done,UiButton tints and on_click
 Game UI,Add a slider for a value such as volume,Slider,Slider,common,done,UiSlider; examples/content/ui-slider
 Game UI,Add checkboxes and one-of-several radio choices,Toggle and Toggle Group,Check Box,common,done,UiToggle Group; set_on ignores the group (follow-up)
 Game UI,Let the player type a name or other text,Input Field,Editable Text Box,common,partial,"No caret movement, selection, copy and paste or IME"
-Game UI,Offer a drop-down list of choices,Dropdown,Combo Box,common,none,Dropdown is an open follow-up
+Game UI,Offer a drop-down list of choices,Dropdown,Combo Box,common,done,"Dropdown: up to 64 options with localization keys; pointer, keys and gamepad (P5B-152)"
 Game UI,"Stack elements in a row, column or grid",Layout Groups,"Vertical Box, Horizontal Box, Uniform Grid",common,done,UiLayout; examples/content/ui-layout
 Game UI,Scroll a list that is longer than its box,Scroll Rect,Scroll Box,common,done,P5B-101; no inertia or overscroll
 Game UI,Move between controls with keys or a gamepad,Event System navigation,Widget focus navigation,common,done,"Tab, arrows, D-pad and stick; scripting.md"
-Game UI,"Animate UI elements, such as a fade or slide in",Animator on UI,Widget Animations,common,partial,Lua sets color and fill only; no moving a Rect Transform or keyed UI animation
+Game UI,"Animate UI elements, such as a fade or slide in",Animator on UI,Widget Animations,common,done,"UiRect move_to, resize_to, fade_to with three eases, and Opacity; no keyed UI animation (P5B-152)"
 Game UI,Style a single text with mixed colors or bold words,Rich Text tags,Rich Text Block,advanced,none,
 Game UI,Size an element to fit its content,Content Size Fitter,Size To Content,advanced,none,Fit to content is an open Layout follow-up
 Game UI,Clip children to any panel's bounds,RectMask2D,Clip to Bounds,advanced,partial,Only a scrolling Layout Group clips

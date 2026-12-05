@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 56 open rows of size `user` in
+This covers all 57 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-05. They are of two kinds:
 
-- **Hands-on checks** (44 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (45 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to Q,
-  grouped so each project is opened once. About 137 minutes of checks plus
+  grouped so each project is opened once. About 139 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Decisions and supplies** (12 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
@@ -212,6 +212,7 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Slider: drag it, then focus it and use the arrows (it sets Music volume). 2. Toggle: click it, then Enter or Space (it mutes all sound). 3. Input Field: click, type a name, Backspace, Enter. 4. **File → Build…** each one to `builds/<name>`.
 - Works: Each control responds on the first click. Typed text appears with no editor shortcuts firing, and Enter shows the greeting.
 - Fault: Keys reach the editor (gizmo or Delete), the first click is swallowed, or the slider jumps or stalls.
+- Also covers (P5B-152): "Nobody has opened a Dropdown or watched a panel slide in on screen". While here (2 min, needs an editor from main after P5B-152): in `ui-toggle/options.scene.json`, press **Play**, click **Game**, and watch the **Subtitle Panel**; then click the **Subtitle size** box, choose **Large**, open it again and press Escape. Works: the panel slides up and fades in once with its corners undistorted; the list opens over the panel, the line below reads "Subtitles are Large", and Escape closes the list without changing it. Fault: the panel pops in, corners stretch, the list is hidden behind other rows, or a click outside does not close it.
 
 ### G4. Cameras — Whether the closer (3) and wider (6) follow-camera framings are good starting points; the values are untried suggestions for a creator to judge (2 min)
 - Open: `~/rot-hands-on/chase-camera`, `cart-course.scene.json`. Select **Chase Camera**.
