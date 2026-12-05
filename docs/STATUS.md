@@ -36,8 +36,8 @@ Play started by an AI app keeps the current pane and dock layout.
 On Linux, apps can create Lua starters and propose Lua or Visual Script
 changes for review in AI Connection.
 Approved apps list saved scenes and Build order and find assets by ID.
-On Linux, apps can request New Project or check readiness and request a build.
-The creator confirms the new project and chooses the build destination.
+On Linux, apps can offer an asset to reveal, request New Project or check and request Build.
+Creators confirm new projects and choose build destinations.
 `rot_tools` indexes commands, components and [Lua](LUA-API.md). Help → Documentation
 opens the [guide](guide/README.md). Compare two skies and sun settings at fixed exposure in the
 [Harbor Bell exercise](guide/harbor-bell-lighting.md), also in `rot_tools`.

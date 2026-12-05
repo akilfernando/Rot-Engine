@@ -389,3 +389,4 @@ Build and platforms,not verified,"Borderless from host.window was never confirme
 Build and platforms,left out,"Exclusive fullscreen (winit ignores it on Wayland), choosing a monitor, and the refresh rate (host.window.get reports nil)",P5B-148,package,open
 Build and platforms,not verified,Vertical sync off asks for an unsynced present mode and falls back to synced where the compositor offers nothing else; whether frames stop waiting was not measured; only DPI scale 1 was run,P5B-148,small,open
 Build and platforms,flaw,Window mode warnings such as 'The desktop did not confirm fullscreen.' are set but shown nowhere; the Low button has a focus ring at a second start of the Graphics Settings sample,P5B-148,small,open
+AI workflow,left out,Creator-controlled asset handoff in the Windows editor,P5B-AI-ASSET-HANDOFF,package,open

@@ -412,6 +412,16 @@ the scene conversation until the creator returned. The Linux trial used
 app-scoped input and left the sample files unchanged.
 [Resume a saved scene conversation](https://github.com/akilfernando/Rot-Engine/pull/125)
 
+In Step Practice, docked Codex offered the Visual Script attached to Cube.
+Ground and a different asset with the same filename stayed selected until
+the creator chose Show in Assets. Rot focused the exact graph in Tuning.
+The creator opened it with Edit Visual Script. The same native action
+worked in AI Connection. Dismiss, disconnect and stale offers preserved
+the selection. An offer waited through maximized Play, and releasing a
+held click on a replacement offer did not select it. The scene and
+graph bytes stayed unchanged in the docked Linux trial.
+[Take over an asset edit](https://github.com/akilfernando/Rot-Engine/pull/129)
+
 **Pilot exercise.** In Cart Course, select the follow camera and ask
 the agent to keep the player visible by a wall while preserving the field
 of view. Play the corner and try Undo and Redo on the agent's edit.
