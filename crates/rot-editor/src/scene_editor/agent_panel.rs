@@ -7,8 +7,8 @@ mod conversation;
 mod game_capture;
 pub(in crate::scene_editor) mod process;
 mod reply;
-use conversation::SavedConversation;
-pub(in crate::scene_editor) use conversation::SavedSceneKey;
+pub(in crate::scene_editor) use conversation::{ConversationAction, SavedSceneKey};
+use conversation::{ConversationState, SavedConversation};
 use game_capture::{CaptureView, GameCapture};
 use process::Running;
 pub(in crate::scene_editor) use process::{find_executable, Provider, TurnConfig};
@@ -28,6 +28,7 @@ const ACTION_WIDTH: f32 = 64.0;
 pub(in crate::scene_editor) enum Request {
     Send { provider: Provider, prompt: String },
     Stop,
+    Conversation(ConversationAction),
 }
 
 #[derive(Clone, Copy)]
@@ -68,6 +69,7 @@ pub(in crate::scene_editor) struct AgentPanel {
     recent: VecDeque<Turn>,
     error: Option<String>,
     scene_conversations: VecDeque<(SavedSceneKey, SavedConversation)>,
+    conversation_state: ConversationState,
     reset_composer: bool,
     capture_view: CaptureView,
 }
@@ -84,6 +86,7 @@ impl Default for AgentPanel {
             recent: VecDeque::new(),
             error: None,
             scene_conversations: VecDeque::new(),
+            conversation_state: ConversationState::default(),
             reset_composer: true,
             capture_view: CaptureView::default(),
         }
@@ -172,6 +175,7 @@ impl AgentPanel {
         });
         self.draft.clear();
         self.error = None;
+        self.conversation_state.feedback = None;
         Ok(())
     }
 
@@ -271,6 +275,7 @@ impl AgentPanel {
         scene: &str,
         selection: Option<Selection<'_>>,
         can_send: bool,
+        can_save_conversation: bool,
     ) {
         if self.executables.is_none() {
             self.executables =
@@ -303,6 +308,40 @@ impl AgentPanel {
                     .response
                     .on_hover_text(Text::AgentPanelProvider.plain());
             });
+            let menu = ui.menu_button(Text::AgentConversationMenu.plain(), |ui| {
+                let disabled_hint = if busy {
+                    Text::AgentConversationFinishTurn
+                } else if !can_save_conversation {
+                    Text::AgentConversationSaveScene
+                } else {
+                    Text::AgentConversationEmpty
+                };
+                if ui
+                    .add_enabled(
+                        can_save_conversation && !busy && self.has_conversation_text(),
+                        egui::Button::new(Text::AgentConversationSave.plain()),
+                    )
+                    .on_hover_text(Text::AgentConversationSaveHint.plain())
+                    .on_disabled_hover_text(disabled_hint.plain())
+                    .clicked()
+                {
+                    self.request = Some(Request::Conversation(ConversationAction::Save));
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
+                        can_save_conversation,
+                        egui::Button::new(Text::AgentConversationForget.plain()),
+                    )
+                    .on_hover_text(Text::AgentConversationForgetHint.plain())
+                    .on_disabled_hover_text(Text::AgentConversationSaveScene.plain())
+                    .clicked()
+                {
+                    self.request = Some(Request::Conversation(ConversationAction::Forget));
+                    ui.close();
+                }
+            });
+            crate::editor_theme::paint_focus_ring(ui, &menu.response);
             let scene = Text::AgentPanelScene.plain().replace("{scene}", scene);
             ui.add(egui::Label::new(RichText::new(&scene).weak()).truncate())
                 .on_hover_text(scene);
@@ -372,6 +411,12 @@ impl AgentPanel {
                 if let Some(error) = &self.error {
                     ui.colored_label(ui.visuals().error_fg_color, Text::AgentPanelProblem.plain());
                     ui.label(error);
+                }
+                if let Some(feedback) = &self.conversation_state.feedback {
+                    match feedback {
+                        Ok(message) => ui.weak(message),
+                        Err(message) => ui.colored_label(ui.visuals().error_fg_color, message),
+                    };
                 }
             });
 
@@ -584,7 +629,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    panel.show(ui, scene, Some(object), true);
+                    panel.show(ui, scene, Some(object), true, true);
                 },
             );
             output.textures_delta.clear();
@@ -636,7 +681,7 @@ mod tests {
                     events,
                     ..Default::default()
                 },
-                |ui| panel.show(ui, "Scene", None, true),
+                |ui| panel.show(ui, "Scene", None, true, true),
             );
             output.textures_delta.clear();
         };

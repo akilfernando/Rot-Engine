@@ -311,6 +311,37 @@ impl ProjectDirectory {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn conversation_identity(&self) -> Result<[u64; 2], String> {
+        self.verify()?;
+        Ok(self.identity.device_and_inode())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn verify_conversation_scene(
+        &self,
+        saved: &rot_scene::component_scene::SavedComponentPin,
+    ) -> Result<(), String> {
+        let changed = crate::strings::Text::AgentConversationSceneChanged.plain();
+        let name = saved.path().file_name().ok_or(changed)?;
+        let observed = Observation::rooted(&self.root, Some(&self.identity))?;
+        if !same_project_parent(saved.path(), &observed.root, &observed.identity) {
+            return Err(changed.into());
+        }
+        let file = observed.open_regular(name).map_err(|_| changed)?;
+        let before = stamp(&file).map_err(|_| changed)?;
+        if !saved.matches_open_file(file).map_err(error)?
+            || observed
+                .open_regular(name)
+                .ok()
+                .and_then(|file| stamp(&file).ok())
+                != Some(before)
+        {
+            return Err(changed.into());
+        }
+        observed.verify_root()
+    }
+
     /// The name a build of this project gives its game: the folder's name,
     /// as the build's `game_name` and the player's save folder use it.
     pub(crate) fn game_name(&self) -> String {
@@ -1023,13 +1054,13 @@ impl Observation {
         })
     }
 
-    fn open_regular(&self, name: &str) -> io::Result<File> {
+    fn open_regular(&self, name: impl AsRef<Path>) -> io::Result<File> {
         #[cfg(unix)]
         {
             use rustix::fs::{openat, Mode, OFlags};
             openat(
                 &self.directory,
-                name,
+                name.as_ref(),
                 OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
                 Mode::empty(),
             )
@@ -2383,6 +2414,35 @@ mod tests {
             .save_new(path)
             .unwrap();
         ComponentSession::open(path).unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn conversation_save_refuses_replaced_scene_bytes_without_creating_a_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.scene.json");
+        let session = scene(&path, "alpha");
+        let saved = session.saved_pin().unwrap();
+        let project = ProjectDirectory::capture(dir.path()).unwrap();
+        let lock = dir.path().join(".a.scene.json.rot-lock");
+        fs::remove_file(&lock).unwrap();
+        project.verify_conversation_scene(&saved).unwrap();
+        assert!(!lock.exists());
+
+        let mut bytes = fs::read(&path).unwrap();
+        let id = bytes
+            .windows(5)
+            .position(|bytes| bytes == b"alpha")
+            .unwrap();
+        bytes[id..id + 5].copy_from_slice(b"bravo");
+        let replacement = dir.path().join("replacement.scene.json");
+        fs::write(&replacement, bytes).unwrap();
+        fs::rename(replacement, path).unwrap();
+        assert_eq!(
+            project.verify_conversation_scene(&saved).unwrap_err(),
+            crate::strings::Text::AgentConversationSceneChanged.plain()
+        );
+        assert!(!lock.exists());
     }
 
     #[test]

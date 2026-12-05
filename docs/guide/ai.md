@@ -29,6 +29,13 @@ and unsent prompt. Rot remembers up to 16 other scenes while the editor
 stays open. If you discard unsaved scene changes on leaving, the scene's
 current conversation and draft also go away.
 
+To keep a copy after closing Rot, save the scene, then choose
+**Conversation → Save Conversation** in Agent. Rot stores the recent
+messages and unsent prompt on this machine. Reopen the same saved scene
+to pick them up. A follow-up turn still asks for project access.
+**Forget Saved Conversation** removes the saved copy and keeps the open
+conversation available.
+
 Completed replies format code blocks and inline code. Select reply text
 directly in the dock.
 
