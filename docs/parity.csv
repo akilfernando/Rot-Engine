@@ -125,13 +125,13 @@ Assets and import,Tag assets with labels to group and filter them,Asset Labels,C
 Prefabs,Save an object tree as a reusable asset,Prefab asset,Blueprint class from selected actors,common,done,"Save as Prefab in the Object menu, the palette and the Hierarchy menu"
 Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint actor instance,common,done,Refresh on scene switch is repaired in P5B-118
 Prefabs,Edit the asset in isolation,Prefab Mode,Blueprint Editor,common,done,P5B-75
-Prefabs,"See, apply or revert a change made on one instance",Overrides dropdown,Reset to Default on a property,common,partial,"Transform, tint, material, tags and script values only"
+Prefabs,"See, apply or revert a change made on one instance",Overrides dropdown,Reset to Default on a property,common,done,Overrides list with Apply and Revert per value and for all; other edits are refused (P5B-145)
 Prefabs,Put one prefab inside another,Nested Prefabs,Child Actor Component,common,done,P5B-104
 Prefabs,Make a variant that inherits from a base,Prefab Variant,Child Blueprint class,common,none,
 Prefabs,Break the link and keep the objects,Unpack,,common,done,
 Prefabs,Create instances from script at runtime,Instantiate,SpawnActor,common,done,Spawns a prefab subtree from Lua
-Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,none,
-Prefabs,Find every scene and object that uses a prefab,Find References In Scene,Reference Viewer,common,none,
+Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,done,"Italic names with Prefab, Nested Prefab, Missing Prefab and Changed text tags; no icon (P5B-145)"
+Prefabs,Find every scene and object that uses a prefab,Find References In Scene,Reference Viewer,common,done,"Find Uses names each instance by scene, prefab and Hierarchy path (P5B-145)"
 Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,none,
 Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,none,
 Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,none,
@@ -335,7 +335,7 @@ Game UI,Anchor elements to screen edges or stretch them with the screen,Rect Tra
 Game UI,Scale the UI with the screen resolution,Canvas Scaler,DPI Scaling,common,done,Reference Height only; no width or match mode
 Game UI,Lay out and resize UI elements visually in the editor,Rect Tool,UMG Designer,common,done,Edit Canvas in the Game view
 Game UI,"Show text with a size, color, alignment and wrapping",TextMeshPro Text,Text Block,common,done,UiText
-Game UI,Use your own fonts for game text,TMP Font Asset,Font asset,common,none,UiText has no font field; one built-in font
+Game UI,Use your own fonts for game text,TMP Font Asset,Font asset,common,partial,Project-wide Game Fonts list of up to 8 fonts (P5B-140); a Text cannot choose one
 Game UI,Show images and sprites,Image,Image,common,done,UiImage with a Base Color texture
 Game UI,Show a health or progress bar that fills,Image (Filled),Progress Bar,common,done,Fill and Fill Direction; set_fill from Lua
 Game UI,Stretch a framed panel without distorting its corners,Image (Sliced),Brush Draw As Box,common,none,
