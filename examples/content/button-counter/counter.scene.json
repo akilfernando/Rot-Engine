@@ -1,0 +1,247 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "button-counter",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            2.5,
+            9.0
+          ],
+          "rotation": [
+            -0.15,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.6,
+            -0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 0.85,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "ground",
+        "name": "Ground",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            12.0,
+            1.0,
+            8.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.32,
+              0.36,
+              0.3,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "counter",
+        "name": "Counter",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.0,
+            0.75,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "counter-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.25,
+              0.55,
+              0.85,
+              1.0
+            ]
+          },
+          {
+            "id": "counter-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "counter",
+              "source_id": "asset-b7c3e1a95d2f4a6c8e0b1d3f",
+              "enabled": true,
+              "properties": {
+                "door": {
+                  "type": "object_ref",
+                  "value": "door"
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "door",
+        "name": "Door",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.5,
+            1.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.0,
+            2.0,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "door-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.38,
+              0.22,
+              1.0
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": {
+      "press": {
+        "label": "Press",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "space"
+          ],
+          "mouse_buttons": [
+            "left"
+          ],
+          "gamepad_buttons": [
+            "south"
+          ]
+        }
+      }
+    },
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.15
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}
