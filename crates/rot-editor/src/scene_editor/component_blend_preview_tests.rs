@@ -172,3 +172,122 @@ fn a_blend_preview_keeps_its_place_in_the_loop_when_the_point_moves() {
         .preview_blend_point(&owner, &component, "Missing", [0.0, 0.0])
         .is_err());
 }
+
+/// Through the agent tools alone: a one-parameter tree becomes a
+/// two-parameter tree, gains an additive layer, and a bad layout is refused.
+#[test]
+fn agent_edits_turn_a_one_parameter_tree_into_two_and_add_an_additive_layer() {
+    use serde_json::{json, Value};
+
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("scene.json");
+    ComponentScene::from_legacy(&Session::new(Scene::empty("agent")).unwrap())
+        .unwrap()
+        .save_new(&path)
+        .unwrap();
+    std::fs::write(
+        folder.path().join("rig.glb"),
+        animated_glb(AnimatedFixture {
+            second_clip_name: Some("Raise"),
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    let mut assets = rot_assets::AssetStore::open(folder.path()).unwrap();
+    let model = assets.import_glb_at(0, "rig", "rig.glb").unwrap();
+    let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+    editor.meshes = assets.mesh_snapshots();
+    editor.assets = Some(assets.project_snapshot());
+    let owner = editor.place_model("rig", None, None).unwrap();
+    let asset_revision = editor.assets.as_ref().unwrap().revision().to_string();
+    let swing = model.clips["Swing"].id.clone();
+    let raise = model.clips["Raise"].id.clone();
+    // The placed Animator as the edit tool takes it.
+    let mut component = serde_json::to_value(
+        editor.session.scene().objects[0]
+            .components
+            .iter()
+            .find(|component| matches!(component.kind, Component::Animator { .. }))
+            .unwrap(),
+    )
+    .unwrap();
+    let edit = |editor: &mut ComponentWorkspace, component: &Value, revision: u64| {
+        editor.ai_command(
+            "session",
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"session","expected_revision":revision.to_string(),
+                "expected_asset_revision":asset_revision,
+                "edits":[{"operation":"replace","object_id":owner,"component":component}]
+            }),
+        )
+    };
+    component["state_machine"] = json!({
+        "entry_state":"Move",
+        "parameters":{"move_x":{"type":"float"},"move_y":{"type":"float"}},
+        "states":[{"name":"Move","blend":{"parameter":"move_x","children":[
+            {"clip":swing,"threshold":0},{"clip":raise,"threshold":1}
+        ]}}]
+    });
+    let reply = edit(&mut editor, &component, 1);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let one_parameter = editor.session.scene().clone();
+
+    let mut two = component.clone();
+    two["state_machine"]["states"][0]["blend"] = json!({
+        "parameter":"move_x","parameter_y":"move_y","children":[
+            {"clip":swing,"threshold":0},{"clip":raise,"threshold":0,"threshold_y":1},
+            {"clip":swing,"threshold":1,"threshold_y":1}
+        ]
+    });
+    two["state_machine"]["layers"] = json!([{"name":"Breathe","clip":raise,
+        "mask_root":"Rig/Arm","weight":0.5,"blending":"additive","reference_time":0.25}]);
+    // Two clips at one position are refused by name and change nothing.
+    let mut same = two.clone();
+    same["state_machine"]["states"][0]["blend"]["children"][2]["threshold"] = json!(0);
+    let refused = edit(&mut editor, &same, 2);
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("two clips at the same position"),
+        "{refused}"
+    );
+    assert_eq!(editor.session.scene(), &one_parameter);
+
+    let reply = edit(&mut editor, &two, 2);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let Component::Animator {
+        state_machine: Some(machine),
+        ..
+    } = &editor.session.scene().objects[0].components[0].kind
+    else {
+        panic!("missing state machine")
+    };
+    let blend = machine.states[0].blend.as_ref().unwrap();
+    assert_eq!(blend.parameter_y.as_deref(), Some("move_y"));
+    assert_eq!(blend.children[2].threshold_y, 1.0);
+    assert_eq!(
+        machine.layers[0].blending,
+        rot_scene::AnimatorLayerBlending::Additive
+    );
+    assert_eq!(machine.layers[0].reference_time, Some(0.25));
+    // The edit reads back through the same tool and shares Undo.
+    let inspect = editor.ai_command(
+        "session",
+        "scene_components_inspect",
+        &json!({"object_id":owner,"component_id":component["id"]}),
+    );
+    let read = inspect.to_string();
+    for field in [
+        r#""parameter_y":"move_y""#,
+        r#""threshold_y":1.0"#,
+        r#""blending":"additive""#,
+        r#""reference_time":0.25"#,
+    ] {
+        assert!(read.contains(field), "{field}: {inspect}");
+    }
+    editor.session.undo(3).unwrap();
+    assert_eq!(editor.session.scene(), &one_parameter);
+}
