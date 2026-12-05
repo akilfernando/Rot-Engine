@@ -362,6 +362,15 @@ Linux trial used app-scoped input and moved the source project away
 before running the build. This slice checks the saved startup scene.
 [Check a relocated Development Build](https://github.com/akilfernando/Rot-Engine/pull/124)
 
+The shared guide index lists Walk Controller, third-person framing and
+Harbor Bell in Help and `rot_tools`. With no project open, a fresh Codex
+turn read the index and the two relevant details in three calls and
+18,706 response bytes. The same movement and camera request on the previous
+adapter took four calls and 43,311 bytes, including a refused scene read.
+Both turns answered the request. Cart Course verified the compact Linux
+guide view, keyboard use and unchanged sample files with AI disabled.
+[Shared authoring guides](https://github.com/akilfernando/Rot-Engine/pull/131)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the
