@@ -779,9 +779,7 @@ impl PrefabSource {
                             }
                         }
                         for value in binding.properties.values_mut() {
-                            if let PropertyValue::ObjectRef(Some(id))
-                            | PropertyValue::SensorRef(id) = value
-                            {
+                            for id in value.object_ids_mut() {
                                 *id = scene_id(id)?;
                             }
                         }
@@ -968,10 +966,10 @@ impl PrefabSource {
                     })
                     .ok_or_else(|| invalid("The prefab Script is missing."))?;
                 // A scene object ID means nothing inside the prefab file.
-                if matches!(
-                    value,
-                    Some(PropertyValue::ObjectRef(Some(_)) | PropertyValue::SensorRef(_))
-                ) {
+                if value
+                    .as_ref()
+                    .is_some_and(|value| value.object_ids().next().is_some())
+                {
                     return Err(invalid(
                         "An object reference can't be applied. Change it in the prefab.",
                     ));
@@ -1200,7 +1198,11 @@ impl PrefabSource {
                     )));
                 }
                 Component::TwoBoneIk(ik)
-                    if ik.target.iter().chain(&ik.pole).any(|id| !ids.contains(id.as_str())) =>
+                    if ik
+                        .target
+                        .iter()
+                        .chain(&ik.pole)
+                        .any(|id| !ids.contains(id.as_str())) =>
                 {
                     return Err(invalid(format!(
                         "Two Bone IK {} reaches for an object outside the prefab.",
@@ -1220,7 +1222,11 @@ impl PrefabSource {
                     )));
                 }
                 Component::Animator {
-                    root_motion: Some(crate::RootMotion { target: Some(target), .. }),
+                    root_motion:
+                        Some(crate::RootMotion {
+                            target: Some(target),
+                            ..
+                        }),
                     ..
                 } if !ids.contains(target.as_str()) => {
                     return Err(invalid(format!(
@@ -1228,16 +1234,24 @@ impl PrefabSource {
                         component.id
                     )));
                 }
-                Component::Script { binding, .. } if binding.target == BindingTarget::Application => {
+                Component::Script { binding, .. }
+                    if binding.target == BindingTarget::Application =>
+                {
                     return Err(SceneError::Invalid(format!(
                         "Application script {} cannot belong to a prefab.",
                         component.id
                     )));
                 }
-                Component::Script { binding, .. } if binding.properties.values().any(|value| {
-                    matches!(value, PropertyValue::ObjectRef(Some(id)) | PropertyValue::SensorRef(id) if !ids.contains(id.as_str()))
-                }) => {
-                    return Err(invalid(format!("Script {} references an object outside the prefab.", component.id)));
+                Component::Script { binding, .. }
+                    if binding
+                        .properties
+                        .values()
+                        .any(|value| value.object_ids().any(|id| !ids.contains(id))) =>
+                {
+                    return Err(invalid(format!(
+                        "Script {} references an object outside the prefab.",
+                        component.id
+                    )));
                 }
                 _ => {}
             }
@@ -1280,6 +1294,10 @@ impl PrefabSource {
 #[cfg(test)]
 #[path = "component_prefab_override_tests.rs"]
 mod override_tests;
+
+#[cfg(test)]
+#[path = "component_script_list_tests.rs"]
+mod script_list_tests;
 
 #[cfg(test)]
 mod tests {

@@ -12,6 +12,7 @@ mod hierarchy_tools;
 mod hud_tools;
 mod lighting_tools;
 mod localization_tools;
+mod lua_completion_tools;
 mod material_tools;
 mod music_tools;
 mod nav_tools;
@@ -757,6 +758,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if name == nav_tools::PATH {
         return nav_tools::valid(arguments);
+    }
+    if name == lua_completion_tools::WRITE {
+        return lua_completion_tools::valid(arguments);
     }
     if hud_tools::supported(name) {
         return hud_tools::valid(name, arguments);
@@ -1658,6 +1662,7 @@ fn tools() -> Value {
     tools.push(reflection_tools::definition());
     tools.push(reflection_tools::light_definition());
     tools.push(nav_tools::definition());
+    tools.push(lua_completion_tools::definition());
     tools.extend(visual_script_tools::list());
     tools.push(json!({"name":"viewport_screenshot","description":"","inputSchema":object_schema(json!({"view":view_tools::view_schema()}),vec![]),"annotations":{"readOnlyHint":true}}));
     tools.push(json!({"name":"project_disconnect","description":"","inputSchema":object_schema(json!({}),vec![])}));
@@ -3580,6 +3585,7 @@ mod tests {
                 "scene_reflection_probe_bake",
                 "scene_light_probe_bake",
                 "scene_nav_path",
+                "project_lua_completion_write",
                 "visual_script_source_inspect",
                 "visual_script_source_replace",
                 "visual_script_source_propose",

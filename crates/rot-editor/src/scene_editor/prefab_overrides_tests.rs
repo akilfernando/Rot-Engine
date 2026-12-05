@@ -239,6 +239,14 @@ fn material_and_script_rows_and_a_reference_that_cannot_be_applied() {
                         "target".to_owned(),
                         rot_scene::PropertyValue::ObjectRef(Some("frame".into())),
                     ),
+                    (
+                        "stops".to_owned(),
+                        rot_scene::PropertyValue::ObjectList(vec![None, Some("frame".into())]),
+                    ),
+                    (
+                        "models".to_owned(),
+                        rot_scene::PropertyValue::AssetList(vec![Some("rock".into())]),
+                    ),
                 ]
                 .into(),
                 state_defaults: Default::default(),
@@ -275,6 +283,21 @@ fn material_and_script_rows_and_a_reference_that_cannot_be_applied() {
                     "target".to_owned(),
                     Some(rot_scene::PropertyValue::ObjectRef(Some("frame".into()))),
                 ),
+                // A list naming an object is blocked as a single reference
+                // is; a list of assets is not.
+                (
+                    "stops".to_owned(),
+                    Some(rot_scene::PropertyValue::ObjectList(vec![
+                        None,
+                        Some("frame".into()),
+                    ])),
+                ),
+                (
+                    "models".to_owned(),
+                    Some(rot_scene::PropertyValue::AssetList(vec![Some(
+                        "rock".into(),
+                    )])),
+                ),
             ]
             .into(),
         )]
@@ -299,12 +322,14 @@ fn material_and_script_rows_and_a_reference_that_cannot_be_applied() {
         summary,
         [
             ("Door · Material", false),
+            ("Door · Script models", false),
             ("Door · Script speed", false),
+            ("Door · Script stops", true),
             ("Door · Script target", true),
         ]
     );
     assert_eq!(
-        rows[2].property,
+        rows[4].property,
         PrefabProperty::Script("door-script".into(), "target".into())
     );
 }
