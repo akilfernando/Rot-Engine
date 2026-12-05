@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 54 open rows of size `user` in
+This covers all 55 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-05. They are of two kinds:
 
-- **Hands-on checks** (42 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (43 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to Q,
-  grouped so each project is opened once. About 132 minutes of checks plus
+  grouped so each project is opened once. About 135 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Decisions and supplies** (12 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
@@ -157,6 +157,7 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Stopped, open **Edit → Project Settings… → Audio**. On **SFX** (the cue's bus), set **Reverb** to 0.6, press **Play** and listen, then **Stop**. 2. Repeat with Reverb 0 and **Echo** 0.6, then with **Low Pass** ticked, then with **High Pass** ticked. 3. Leave Echo at 0.6, **File → Save**, then **File → Build…** to `~/rot-hands-on/builds/harbor-bell`.
 - Works: Reverb rings on, Echo repeats about ⅓ s later and gets quieter, Low Pass muffles, and High Pass thins. There are no clicks or crackle.
 - Fault: No audible change, distortion, a loud pop at Play or Stop, or the sound continuing after Stop.
+- Also covers (P5B-151): "Nobody has listened to clip variations, a fade, a crossfade or an Audio Reverb Zone". While here (3 min, **plays sound**, needs an editor from main after P5B-151): press **Play** and listen as the Walker moves along the pier and into the Boathouse. Works: footsteps differ in pitch and loudness and no clip plays twice running; the music changes smoothly to the Boathouse track and back with no dip or click; steps ring inside the Boathouse and dry out as it leaves. Fault: identical steps, a gap or jump in the music, or no change in reverb.
 
 ### D2. Lighting and shadows — Have creators judge the two Harbor Bell looks against the intended moods and choose what to carry into their own scene (5 min)
 - Do: 1. Follow docs/guide/harbor-bell-lighting.md "In the editor": **Edit → Scene Display → Sky & IBL**, choose the **Procedural Sky** preset **Studio**, then **Done**. Then **Evening Sun** color `223, 236, 255`, **Intensity** 0.65, Rotation X/Y −50/−40. 2. Look at **Game**. 3. Repeat with **Sunset**, `255, 215, 166`, 3.2, and −20/35.

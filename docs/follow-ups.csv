@@ -400,3 +400,7 @@ Scripting,flaw,"A one-entry text list of exactly number, object, asset, prefab o
 Scripting,not verified,vec3 and euler calls were timed in a debug build only (vec3.add 4.6 µs against 0.43 µs written out in Lua); reference-list rows cut long names at the default Inspector width,P5B-150,small,open
 AI workflow,flaw,list_property_guidance was missing from scene_components_inspect output in the P5B-150 smoke run; not looked into,P5B-150,small,open
 AI workflow,not verified,Whether plain docked editing requests discover scoped component edit fields consistently,P5B-AI-COMPONENT-EDIT-GUIDE,small,open
+Audio,not verified,"Nobody has listened to clip variations, a fade, a crossfade or an Audio Reverb Zone; tests measure rendered audio, and Play was not driven in the editor so no run could sound",P5B-151,user,open
+Audio,left out,"Variation picks are unweighted with no sequence mode and come from a per-source stream seeded by the component ID, so every Play session picks the same order; a zone sets reverb amount only",P5B-151,small,open
+Audio,flaw,"Harbor Bell gained a Walker, a Boathouse and two music loops for P5B-151; the lighting guide's two looks were not judged again with them in the scene",P5B-151,small,open
+Audio,not verified,"The Scene view outline of a zone was captured only from the default far camera; fades follow unscaled tick time and wait while the game is paused, checked in tests only",P5B-151,small,open
