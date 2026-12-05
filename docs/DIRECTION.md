@@ -448,6 +448,13 @@ The [Linux pilot](guide/ai.md#prompt-an-agent-inside-rot) hosts installed
 Codex and Claude Code. [The implementation decision](decisions/2026-12-04-in-editor-agent.md)
 records how sessions use the editor's existing approval and MCP.
 
+On Linux, a disposable connector that exited during initialization
+made Agent show its restart instruction before any approval. After
+reopening the same Waypoints scene with the working connector, docked
+Codex received a fresh Allow Once and found Walker in one read-only
+call. The project files stayed unchanged.
+[Agent startup feedback](https://github.com/akilfernando/Rot-Engine/pull/141)
+
 Completed replies render closed code blocks in the same selectable
 transcript as the explanation. A live Codex reply with Lua and JSON was
 checked for wrapping, scrolling and selection in narrow and wide docks.
