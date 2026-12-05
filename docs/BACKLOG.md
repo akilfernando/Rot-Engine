@@ -86,7 +86,9 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 Phase 5B. The creator assigned rollout leadership to a separate Sol session.
 Use the [handoff](GUIDANCE-ROLLOUT.md) for dependencies and later work.
 
-The two initial trials are complete. Review their results via the [handoff](GUIDANCE-ROLLOUT.md#decisions-after-the-first-two-packages).
+| Package | Outcome | Status |
+| --- | --- | --- |
+| [P5B-GUIDANCE-INDEX](briefs/P5B-GUIDANCE-INDEX.md) | Find the same authoring guides in the editor and MCP | open |
 
 - **Phase 6 — High end and reach.**
 
