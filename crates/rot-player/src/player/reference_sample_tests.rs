@@ -509,6 +509,204 @@ fn root_motion_sample_walks_its_route_from_the_clip_and_stops_at_the_wall() {
     assert!(root.rotation[1].abs() < 1e-6, "{root:?}");
 }
 
+/// The Directions scene's bone poses at one tick, worked out from the clips
+/// alone: the blend point and normalised time Play reports, the published
+/// blend weights, and the Breathe layer added from its first frame inside
+/// Torso. Returns (object index, expected pose) for every bone.
+fn directions_expected(
+    run: &Run,
+    clips: &rot_behavior::Clips,
+) -> Vec<(usize, rot_scene::Transform)> {
+    use rot_scene::component_scene::Component;
+    use rot_scene::{blend_space::BlendSpace, LayerPoseSample, MotionPoseSample, PoseSample};
+    let scene = game(run).component_scene().unwrap();
+    let animator = scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .find_map(|component| match &component.kind {
+            Component::Animator {
+                binding,
+                state_machine: Some(machine),
+                ..
+            } => Some((binding, machine)),
+            _ => None,
+        })
+        .unwrap();
+    let (binding, machine) = animator;
+    let index = |id: &str| scene.objects.iter().position(|o| o.id == id).unwrap();
+    let bones: Vec<usize> = binding.targets.values().map(|id| index(id)).collect();
+    let mut touched = bones.clone();
+    touched.sort_unstable();
+    let local = touched
+        .iter()
+        .enumerate()
+        .map(|(local, &object)| (object, local))
+        .collect();
+    let authored: Vec<_> = scene.objects.iter().map(|o| o.transform.clone()).collect();
+    let tracks = |clip: &rot_scene::Clip, inside: &dyn Fn(&str) -> bool| -> Vec<(usize, usize)> {
+        clip.tracks()
+            .iter()
+            .enumerate()
+            .filter(|(_, track)| inside(&track.node))
+            .map(|(channel, track)| (channel, index(&binding.targets[&track.node])))
+            .collect()
+    };
+    let snapshot = &game(run).animator_snapshots()[0];
+    let float = |name: &str| match snapshot.params[name] {
+        rot_behavior::RuntimeParamValue::Float(value) => f64::from(value),
+        _ => unreachable!(),
+    };
+    let blend = machine.states[0].blend.as_ref().unwrap();
+    let space = BlendSpace::new(
+        blend
+            .children
+            .iter()
+            .map(|child| [child.threshold, child.threshold_y]),
+    )
+    .unwrap();
+    let mut weights = Vec::new();
+    space.weights([float("move_x"), float("move_y")], &mut weights);
+    let child_tracks: Vec<_> = blend
+        .children
+        .iter()
+        .map(|child| tracks(&clips[&child.clip], &|_| true))
+        .collect();
+    let phase = f64::from(snapshot.normalized_time);
+    let motion =
+        MotionPoseSample::weighted(blend.children.iter().zip(&child_tracks).zip(&weights).map(
+            |((child, tracks), weight)| {
+                let clip = &clips[&child.clip];
+                (
+                    PoseSample {
+                        clip,
+                        tracks,
+                        seconds: phase * f64::from(clip.duration()),
+                        looping: true,
+                    },
+                    *weight,
+                )
+            },
+        ))
+        .unwrap();
+    let layer = &machine.layers[0];
+    let mask = format!("{}/", layer.mask_root);
+    let layer_clip = &clips[&layer.clip];
+    let layer_tracks = tracks(layer_clip, &|node| {
+        node == layer.mask_root || node.starts_with(&mask)
+    });
+    let mut out = authored.clone();
+    rot_scene::apply_layered_motion_poses_with(
+        &authored,
+        &touched,
+        &local,
+        None,
+        motion,
+        1.0,
+        [LayerPoseSample {
+            sample: PoseSample {
+                clip: layer_clip,
+                tracks: &layer_tracks,
+                seconds: run.tick() as f64 * DT.as_secs_f64(),
+                looping: true,
+            },
+            weight: float("breathe"),
+            additive_reference: Some(0.0),
+        }],
+        &mut Default::default(),
+        &mut out,
+    )
+    .unwrap();
+    bones
+        .into_iter()
+        .map(|bone| (bone, out[bone].clone()))
+        .collect()
+}
+
+#[test]
+fn root_motion_directions_sample_blends_on_two_parameters_with_breathing_added() {
+    // examples/content/root-motion/directions.scene.json: Assets/steer.lua
+    // holds each point for 120 ticks: (0, 0), (0, 1), (1, 0), (0, -1),
+    // (-1, 0), then (0.5, 0.5).
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/root-motion");
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&tmp).unwrap();
+    let temp = tempfile::Builder::new()
+        .prefix("directions-clips-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &temp.path().join("Assets"));
+    let (assets, _) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+    let clips = rot_behavior::decode_clips(&assets.clip_snapshots()).unwrap();
+    let points = [
+        [0.0, 0.0],
+        [0.0, 1.0],
+        [1.0, 0.0],
+        [0.0, -1.0],
+        [-1.0, 0.0],
+        [0.5, 0.5],
+    ];
+
+    let record = || {
+        let mut run = play("root-motion", "directions.scene.json");
+        let mut seen = Vec::new();
+        for (hold, point) in points.iter().enumerate() {
+            // Late in each hold, and one tick past its middle.
+            for tick in [hold as u64 * 120 + 61, hold as u64 * 120 + 110] {
+                while run.tick() < tick {
+                    run.step().unwrap();
+                }
+                let snapshot = &game(&run).animator_snapshots()[0];
+                let float = |name: &str| match snapshot.params[name] {
+                    rot_behavior::RuntimeParamValue::Float(value) => value,
+                    _ => unreachable!(),
+                };
+                assert_eq!([float("move_x"), float("move_y")], *point, "tick {tick}");
+                let poses = game(&run).component_transforms().unwrap();
+                for (bone, expected) in directions_expected(&run, &clips) {
+                    let actual = &poses[bone];
+                    for axis in 0..3 {
+                        for (a, e) in [
+                            (actual.translation[axis], expected.translation[axis]),
+                            (actual.rotation[axis], expected.rotation[axis]),
+                            (actual.scale[axis], expected.scale[axis]),
+                        ] {
+                            assert!(
+                                (a - e).abs() < 1e-4,
+                                "tick {tick} at {point:?}: bone {bone} is {actual:?}, expected {expected:?}"
+                            );
+                        }
+                    }
+                }
+                seen.push(poses.to_vec());
+            }
+        }
+        seen
+    };
+    let first = record();
+    // Leaning forward at (0, 1) and back at (0, -1) differ; the hips, outside
+    // the Breathe mask, never take Breathe's 0.2 m rise.
+    let torso = |sample: &[rot_scene::Transform]| {
+        let scene = ComponentScene::read_json(
+            fs::File::open(example.join("directions.scene.json")).unwrap(),
+        )
+        .unwrap();
+        let at = |id: &str| scene.objects.iter().position(|o| o.id == id).unwrap();
+        (
+            sample[at("walker-rig-torso")].rotation[0],
+            sample[at("walker-rig-hips")].translation[1],
+        )
+    };
+    let (forward, forward_hips) = torso(&first[2]);
+    let (back, back_hips) = torso(&first[6]);
+    assert!(forward > back + 0.1, "lean {forward} vs {back}");
+    for hips in [forward_hips, back_hips] {
+        assert!(hips < 0.97, "the hips stay at about 0.95 m: {hips}");
+    }
+    // A second run from the same files poses every object identically.
+    assert_eq!(record(), first);
+}
+
 #[test]
 fn two_bone_ik_sample_keeps_the_hand_on_the_swinging_lever() {
     let position = |run: &Run, id: &str| {

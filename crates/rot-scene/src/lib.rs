@@ -55,6 +55,7 @@ pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformReques
 mod animation;
 pub mod audio_mixer;
 mod authoring;
+pub mod blend_space;
 pub mod camera_look_at;
 pub mod camera_output;
 pub mod camera_screen;
@@ -103,6 +104,7 @@ pub use animation::{
     MAX_ANIMATOR_STATES, MAX_ANIMATOR_TRANSITIONS, MAX_CLIP_BYTES, MAX_TRANSITION_CONDITIONS,
     MAX_TRANSITION_DURATION_SECS,
 };
+pub use animation::{apply_layered_motion_poses_with, AnimatorLayerBlending, LayerPoseSample};
 pub use material_asset::{
     MaterialSource, MAX_SHADER_PARAMETER_NAME_BYTES, MAX_SHADER_PARAMETER_VALUES,
 };
