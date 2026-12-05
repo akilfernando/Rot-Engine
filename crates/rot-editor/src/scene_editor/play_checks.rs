@@ -2164,10 +2164,7 @@ mod tests {
 
     #[test]
     fn result_shows_the_starting_room_when_the_replay_did_not_cross() {
-        let mut host = Host {
-            latest_run: Some(Ok(1)),
-            ..Host::default()
-        };
+        let mut host = Host::default();
         host.receipts.push_back(json!({"operation_id":"1","report":{
             "name":"Doorway crossing",
             "status":"assertion_failed",
@@ -2179,6 +2176,7 @@ mod tests {
                 "passed":false
             }
         }}));
+        host.latest_run = Some(Ok(1));
         let output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
             host.show_results(ui);
         });
