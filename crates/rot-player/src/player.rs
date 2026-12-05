@@ -1958,11 +1958,19 @@ mod tests {
     /// The localization menu's title, Play, Quit and the toggle's label, as
     /// the Canvas paints them.
     fn localization_shown(runtime: &rot_app::Runtime<PlayerApp>) -> Vec<String> {
+        localization_texts(
+            runtime,
+            &["title-text", "play-text", "quit-text", "french-label-text"],
+        )
+    }
+
+    /// What the Canvas paints for these Texts.
+    fn localization_texts(runtime: &rot_app::Runtime<PlayerApp>, ids: &[&str]) -> Vec<String> {
         use rot_scene::game_ui::UiElement;
         let game = runtime.app().runtime.as_ref().unwrap();
         let ui = game.draw_frame().ui().unwrap();
-        ["title-text", "play-text", "quit-text", "french-label-text"]
-            .into_iter()
+        ids.iter()
+            .copied()
             .map(|wanted| {
                 ui.plan
                     .layers
@@ -2024,6 +2032,49 @@ mod tests {
         assert_eq!(
             localization_shown(&runtime),
             ["Rot Yard", "Play", "Quit", "French"]
+        );
+    }
+
+    #[test]
+    fn localization_sample_fills_a_name_and_a_plural_in_each_language() {
+        let temp = tempfile::tempdir().unwrap();
+        let scene = localization_menu(temp.path());
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let mut app = PlayerApp::from_component_scene(
+            "Menu".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        let strings = localization_strings();
+        assert_eq!(strings.languages, ["en", "fr", "ja"]);
+        app.set_string_table(strings);
+        // The machine's language does not matter: none is passed in, and the
+        // project's default is Japanese.
+        app.set_localization(
+            rot_scene::localization::LocalizationSettings {
+                default_language: Some("ja".into()),
+                ..Default::default()
+            },
+            Default::default(),
+        );
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        let shown = |runtime: &rot_app::Runtime<PlayerApp>| {
+            localization_texts(runtime, &["play-text", "coins-text", "welcome-text"])
+        };
+        assert_eq!(shown(&runtime), ["プレイ", "コイン2枚", "ようこそ、Ada"]);
+        choose_french(&mut runtime, true);
+        assert_eq!(shown(&runtime), ["Jouer", "3 pièces", "Bienvenue, Ada"]);
+        choose_french(&mut runtime, false);
+        assert_eq!(shown(&runtime), ["Play", "4 coins", "Welcome, Ada"]);
+        let logs = &runtime.app().runtime.as_ref().unwrap().script_logs();
+        assert!(
+            logs.iter()
+                .all(|log| log.level == rot_behavior::ScriptLogLevel::Info),
+            "{logs:?}"
         );
     }
 

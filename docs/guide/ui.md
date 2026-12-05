@@ -123,7 +123,8 @@ beside a translation to restore that fallback. Read a string in Lua with
 `host.locale.text("menu.play")`. The
 [Lua API](../LUA-API.md#localization) has the details, and the
 [localization sample](../../examples/content/localization/menu.scene.json)
-switches a menu between English and French with a Toggle, with its
+switches a menu between English and French with a Toggle, fills a name and
+a coin count, and has a Japanese column, with its
 strings in [strings.csv](../../examples/content/localization/strings.csv).
 
 A translation can carry values and plurals. Write a place such as
