@@ -201,13 +201,7 @@ impl BuildUi {
                             )
                             .on_hover_text(&full);
                             self.show_size_report(ui);
-                            for warning in &self.warnings {
-                                ui.label(
-                                    egui::RichText::new(warning)
-                                        .size(TEXT_SMALL)
-                                        .color(editor_theme::colors(ui).warning),
-                                );
-                            }
+                            self.show_warnings(ui);
                             ui.add_space(SPACE_S);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                                 let label = if *archive {
@@ -396,6 +390,7 @@ mod tests {
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
                 directory: super::super::host_build::open_directory(&output).unwrap(),
+                check_warning: None,
             })))
             .unwrap();
         build.poll();
@@ -441,6 +436,7 @@ mod tests {
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
                 directory: super::super::host_build::open_directory(&output).unwrap(),
+                check_warning: None,
             })))
             .unwrap();
         build.poll();
@@ -499,6 +495,7 @@ mod tests {
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
                 directory: super::super::host_build::open_directory(&output).unwrap(),
+                check_warning: None,
             })))
             .unwrap();
         build.poll();
@@ -573,6 +570,7 @@ mod tests {
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
                 directory: super::super::host_build::open_directory(&output).unwrap(),
+                check_warning: None,
             })))
             .unwrap();
         build.poll();
@@ -605,6 +603,7 @@ mod tests {
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
                 directory: super::super::host_build::open_directory(&output).unwrap(),
+                check_warning: None,
             })))
             .unwrap();
         normal.poll();

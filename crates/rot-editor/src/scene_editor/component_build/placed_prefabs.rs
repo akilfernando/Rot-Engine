@@ -79,6 +79,14 @@ impl PlacedPrefabs {
             })
     }
 
+    pub(super) fn refreshes(&self, source: &SavedComponentPin) -> bool {
+        source.scene().prefabs.values().any(|placed| {
+            self.sources
+                .get(&placed.asset)
+                .is_none_or(|resolved| resolved.hash != placed.source_hash)
+        })
+    }
+
     pub(super) fn files(&self) -> impl Iterator<Item = &PrefabFile> {
         self.files.values()
     }
