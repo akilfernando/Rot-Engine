@@ -80,7 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AI-PROJECT-START](briefs/P5B-AI-PROJECT-START.md) | Open the native New Project form from an external AI app | open |
+| [P5B-AI-PROJECT-START](briefs/P5B-AI-PROJECT-START.md) | Open the native New Project form from an external AI app | in progress — Sol, 2026-12-05 |
 
 ### Authoring guidance rollout
 
