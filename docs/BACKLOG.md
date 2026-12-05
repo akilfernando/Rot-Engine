@@ -65,6 +65,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-143](briefs/P5B-143.md) | Debugging: lines and shapes drawn from a script; a log file for built games | Tools | in progress — Opus helper, 2026-12-05 |
 | [P5B-144](briefs/P5B-144.md) | Visual Scripts: button events, counted loops, arithmetic and game variables | Play | in progress — Opus helper, 2026-12-05 |
+| [P5B-146](briefs/P5B-146.md) | Navigation: path queries from script, areas that cost more or block, a drawn path | World | in progress — Opus helper, 2026-12-05 |
 
 ### Phase 5B — Production tools
 
