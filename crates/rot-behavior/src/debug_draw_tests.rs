@@ -408,6 +408,7 @@ fn a_play_check_is_the_same_with_and_without_draw_calls() {
                         tolerance: Some(1000.0),
                     },
                 }],
+                scene_load: None,
             };
             play_check::run_component(
                 &scene,
