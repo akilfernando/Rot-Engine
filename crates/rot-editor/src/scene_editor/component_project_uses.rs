@@ -15,7 +15,7 @@ use std::{
 
 pub(in crate::scene_editor) use super::project_uses_scan as scan;
 
-use scan::{FileKind, ProjectUses, Query};
+use scan::{FileKind, InstanceUse, Instances, ProjectUses, Query};
 
 /// One running or finished search.
 pub(in crate::scene_editor) struct Search {
@@ -28,6 +28,9 @@ pub(in crate::scene_editor) struct Search {
     cancel: Arc<AtomicBool>,
     /// Show the Find Uses window; a Delete search only feeds its dialog.
     pub(in crate::scene_editor) window: bool,
+    /// Offer Select All Instances: a Find Uses window over an open scene,
+    /// not a prefab open in Prefab Mode.
+    select_all: bool,
 }
 
 impl Drop for Search {
@@ -52,18 +55,75 @@ pub(in crate::scene_editor) enum Pick {
     OpenScene(String),
     Select(String),
     OpenSceneUses,
+    /// Open a saved scene, then select this object in it.
+    OpenSceneObject(String, String),
+    /// Open a prefab in Prefab Mode, then select this object in it.
+    OpenPrefabObject(String, String),
+    /// Select this object in the open scene.
+    SelectObject(String),
+    /// Select these objects in the open scene.
+    SelectAll(Vec<String>),
+}
+
+/// An instance row's text: `Lantern · Market Stall`, with `inside Market
+/// Stall` when another prefab placed in the file brings it.
+fn instance_label(instance: &InstanceUse) -> String {
+    let path = if instance.path.is_empty() {
+        Text::ComponentSceneRoot.plain().to_owned()
+    } else {
+        let prefix = if instance.path_truncated {
+            "… / "
+        } else {
+            ""
+        };
+        format!("{prefix}{}", instance.path.join(" / "))
+    };
+    let mut text = format!("{} · {path}", instance.name);
+    if let Some(inside) = &instance.inside {
+        text.push_str(" · ");
+        text.push_str(
+            &Text::ProjectUsesInside
+                .plain()
+                .replace("{prefab}", super::prefab_marks::display_name(inside)),
+        );
+    }
+    text
+}
+
+/// An indented instance row. Outside the Find Uses window (the Delete and
+/// Apply All dialogs) it is text to read, not a control.
+fn instance_row(ui: &mut egui::Ui, instance: &InstanceUse, hover: Option<Text>) -> bool {
+    ui.horizontal(|ui| {
+        ui.add_space(crate::ui_kit::tokens::SPACE_L);
+        match hover {
+            Some(hover) => ui
+                .selectable_label(false, instance_label(instance))
+                .on_hover_text(hover.plain())
+                .clicked(),
+            None => {
+                ui.label(instance_label(instance));
+                false
+            }
+        }
+    })
+    .inner
 }
 
 impl Search {
-    pub(in crate::scene_editor) fn start(
+    /// Start the search on a background thread. With `instances` (a
+    /// prefab) it also lists the prefab's instances.
+    pub(in crate::scene_editor) fn start_with(
         ctx: &egui::Context,
         root: PathBuf,
-        id: String,
-        source: String,
-        open_scene: usize,
-        unsaved: bool,
+        (id, source): (String, String),
+        (open_scene, unsaved): (usize, bool),
         window: bool,
+        instances: Option<Instances>,
     ) -> Self {
+        let select_all = window
+            && instances
+                .as_ref()
+                .is_some_and(|instances| instances.open_scene.is_some());
         let result = Arc::new(Mutex::new(None));
         let cancel = Arc::new(AtomicBool::new(false));
         let (sink, stop, ctx, query_id, query_source) = (
@@ -76,12 +136,13 @@ impl Search {
         let spawned = std::thread::Builder::new()
             .name("rot-find-uses".into())
             .spawn(move || {
-                let found = scan::find(
+                let found = scan::find_with(
                     &root,
                     &Query {
                         id: &query_id,
                         source: &query_source,
                     },
+                    instances.as_ref(),
                     &|| stop.load(Ordering::Relaxed),
                 );
                 if let Ok(mut slot) = sink.lock() {
@@ -105,6 +166,7 @@ impl Search {
             result,
             cancel,
             window,
+            select_all,
         }
     }
 
@@ -122,17 +184,46 @@ impl Search {
             });
             return None;
         };
-        if self.open_scene > 0 {
+        if self.open_scene > 0 || !result.open_instances.is_empty() {
             let label = if self.unsaved {
                 Text::ProjectUsesOpenSceneUnsaved
             } else {
                 Text::ProjectUsesOpenScene
             };
-            if ui
-                .selectable_label(false, format!("{} · {}", label.plain(), self.open_scene))
-                .clicked()
-            {
+            let label = if self.open_scene > 0 {
+                format!("{} · {}", label.plain(), self.open_scene)
+            } else {
+                label.plain().to_owned()
+            };
+            if ui.selectable_label(false, label).clicked() {
                 pick = Some(Pick::OpenSceneUses);
+            }
+            for instance in &result.open_instances {
+                if instance_row(
+                    ui,
+                    instance,
+                    self.window.then_some(Text::ProjectUsesSelectHover),
+                ) {
+                    pick = Some(Pick::SelectObject(instance.object.clone()));
+                }
+            }
+            if self.select_all && !result.open_instances.is_empty() {
+                let select = ui
+                    .horizontal(|ui| {
+                        ui.add_space(crate::ui_kit::tokens::SPACE_L);
+                        crate::ui_kit::button(ui, Text::ProjectUsesSelectAll.plain())
+                            .on_hover_text(Text::ProjectUsesSelectAllHover.plain())
+                    })
+                    .inner;
+                if select.clicked() {
+                    pick = Some(Pick::SelectAll(
+                        result
+                            .open_instances
+                            .iter()
+                            .map(|instance| instance.object.clone())
+                            .collect(),
+                    ));
+                }
             }
         }
         egui::ScrollArea::vertical()
@@ -140,9 +231,12 @@ impl Search {
             .id_salt("project_uses_rows")
             .show(ui, |ui| {
                 for row in &result.uses {
-                    let clicked = ui
-                        .selectable_label(false, row_label(row.kind, &row.file, row.count))
-                        .clicked();
+                    let mut label = row_label(row.kind, &row.file, row.count);
+                    if row.count == 0 {
+                        // Only instances inside another prefab name it here.
+                        label.truncate(label.len() - " · 0".len());
+                    }
+                    let clicked = ui.selectable_label(false, label).clicked();
                     if clicked {
                         pick = match row.kind {
                             FileKind::Scene => Some(Pick::OpenScene(row.file.clone())),
@@ -151,6 +245,19 @@ impl Search {
                             }
                             FileKind::ProjectSettings => None,
                         };
+                    }
+                    let hover = match row.kind {
+                        FileKind::Scene => Text::ProjectUsesOpenSceneHover,
+                        _ => Text::ProjectUsesOpenPrefabHover,
+                    };
+                    for instance in &row.instances {
+                        if instance_row(ui, instance, self.window.then_some(hover)) {
+                            let (file, object) = (row.file.clone(), instance.object.clone());
+                            pick = Some(match row.kind {
+                                FileKind::Scene => Pick::OpenSceneObject(file, object),
+                                _ => Pick::OpenPrefabObject(file, object),
+                            });
+                        }
                     }
                 }
             });
@@ -194,16 +301,82 @@ impl ComponentWorkspace {
         let Some(root) = self.assets.as_ref().map(|store| store.root().to_owned()) else {
             return;
         };
-        let open_scene = open_scene_uses(self.session.scene(), &id, &source);
-        self.asset_browser.project_uses = Some(Search::start(
+        self.asset_browser.project_uses = Some(self.uses_search(ctx, root, id, source, window));
+    }
+
+    /// What a prefab search needs: the prefab files the editor holds and,
+    /// outside Prefab Mode, the open scene. `None` for any other asset.
+    pub(in crate::scene_editor) fn prefab_instances_query(
+        &self,
+        id: &str,
+        open_scene: Option<Value>,
+    ) -> Option<Instances> {
+        self.prefab_files.contains_key(id).then(|| Instances {
+            prefabs: self
+                .prefab_files
+                .values()
+                .map(|file| (file.id.clone(), file.source.clone(), file.bytes.clone()))
+                .collect(),
+            // In Prefab Mode the open document is the prefab, not a scene.
+            open_scene: open_scene.filter(|_| self.prefab_stage.is_none()),
+        })
+    }
+
+    /// A search for the asset `id` at `source`. For a prefab it also lists
+    /// the prefab's instances in the saved files and the open scene.
+    pub(in crate::scene_editor) fn uses_search(
+        &self,
+        ctx: &egui::Context,
+        root: PathBuf,
+        id: String,
+        source: String,
+        window: bool,
+    ) -> Search {
+        let value = serde_json::to_value(self.session.scene()).ok();
+        let open_scene = value.as_ref().map_or(0, |value| {
+            scan::count(
+                value,
+                &Query {
+                    id: &id,
+                    source: &source,
+                },
+            )
+        });
+        let instances = self.prefab_instances_query(&id, value);
+        Search::start_with(
             ctx,
             root,
-            id,
-            source,
-            open_scene,
-            self.session.is_dirty(),
+            (id, source),
+            (open_scene, self.session.is_dirty()),
             window,
-        ));
+            instances,
+        )
+    }
+
+    /// Select `ids` in the open scene, as Select All does for the Hierarchy.
+    pub(in crate::scene_editor) fn select_instances(&mut self, ids: Vec<String>) {
+        if self.prefab_stage.is_some() {
+            return;
+        }
+        let present: std::collections::HashSet<&str> = self
+            .session
+            .scene()
+            .objects
+            .iter()
+            .map(|object| object.id.as_str())
+            .collect();
+        let ids: Vec<String> = ids
+            .into_iter()
+            .filter(|id| present.contains(id.as_str()))
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        self.asset_browser.selected = None;
+        self.hierarchy_search_reveal = ids.first().cloned();
+        self.selection_anchor = ids.first().cloned();
+        self.selection = ids.into_iter().collect();
+        self.rebuild_draft();
     }
 
     pub(in crate::scene_editor) fn show_project_uses(&mut self, ctx: &egui::Context) {
@@ -227,7 +400,25 @@ impl ComponentWorkspace {
                 close = ui.button(Text::TextureUsesClose.plain()).clicked();
             });
         close |= ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        let id = search.id.clone();
+        close |= self.pick_project_use(pick, ctx);
+        if close {
+            self.asset_browser.project_uses = None;
+        }
+    }
+
+    /// Act on a Find Uses row. True when the window should close.
+    pub(in crate::scene_editor) fn pick_project_use(
+        &mut self,
+        pick: Option<Pick>,
+        ctx: &egui::Context,
+    ) -> bool {
+        let id = self
+            .asset_browser
+            .project_uses
+            .as_ref()
+            .map(|search| search.id.clone())
+            .unwrap_or_default();
+        let mut close = false;
         match pick {
             Some(Pick::OpenScene(file)) => {
                 if let Some(store) = self.assets.as_ref() {
@@ -239,6 +430,50 @@ impl ComponentWorkspace {
                 if let Some(row) = self.asset_browser.row_id_for(&file) {
                     self.asset_browser.selected = Some(row);
                 }
+                close = true;
+            }
+            Some(Pick::OpenSceneObject(file, object)) => {
+                let path = super::project_directory(&self.path).join(file);
+                let here = path == self.path
+                    && self.prefab_stage.is_none()
+                    && self
+                        .session
+                        .scene()
+                        .objects
+                        .iter()
+                        .any(|item| item.id == object);
+                if here {
+                    self.select_and_reveal_hierarchy(object, ctx);
+                } else {
+                    // The Open Scene path asks about unsaved changes first.
+                    self.open_path = Some(path.display().to_string());
+                    self.asset_browser.uses_reveal = Some((path, object));
+                }
+                close = true;
+            }
+            Some(Pick::OpenPrefabObject(file, object)) => {
+                let asset = self
+                    .prefab_files
+                    .values()
+                    .find(|prefab| prefab.source == file)
+                    .map(|prefab| prefab.id.clone());
+                if let Some(asset) = asset {
+                    let result = self.open_prefab_stage(&asset);
+                    if result.is_ok() {
+                        self.select_and_reveal_hierarchy(object, ctx);
+                    }
+                    self.report_prefab_result(Text::PrefabOpenError, result);
+                }
+                close = true;
+            }
+            Some(Pick::SelectObject(object)) => {
+                if self.prefab_stage.is_none() {
+                    self.select_and_reveal_hierarchy(object, ctx);
+                }
+                close = true;
+            }
+            Some(Pick::SelectAll(ids)) => {
+                self.select_instances(ids);
                 close = true;
             }
             Some(Pick::OpenSceneUses) => {
@@ -260,9 +495,7 @@ impl ComponentWorkspace {
             }
             None => {}
         }
-        if close {
-            self.asset_browser.project_uses = None;
-        }
+        close
     }
 
     /// The asset's project path from the catalog, its models, or the
@@ -274,6 +507,7 @@ impl ComponentWorkspace {
             .map(|info| info.source.clone())
             .or_else(|| store.model(id).map(|model| model.source.clone()))
             .or_else(|| self.asset_browser.row_source_for(id))
+            .or_else(|| self.prefab_files.get(id).map(|file| file.source.clone()))
     }
 
     /// MCP `asset_find_uses` and `asset_import_scale`. Find Uses reads the
@@ -363,28 +597,63 @@ impl ComponentWorkspace {
                     "reimport": "The Assets watcher re-imports the asset from its sidecar.",
                 }));
             }
-            let found = scan::find(
+            let open_value = serde_json::to_value(self.session.scene()).ok();
+            let instances = self.prefab_instances_query(&id, open_value);
+            let found = scan::find_with(
                 &root,
                 &Query {
                     id: &id,
                     source: &source,
                 },
+                instances.as_ref(),
                 &|| false,
             );
             let open = open_scene_uses(self.session.scene(), &id, &source);
+            // Instances of a prefab, only when there are any.
+            let listed = |instances: &[InstanceUse]| {
+                (!instances.is_empty()).then(|| {
+                    instances
+                        .iter()
+                        .map(|instance| {
+                            let mut item = json!({
+                                "object_id": instance.object,
+                                "name": instance.name,
+                                "path": instance.path,
+                            });
+                            if instance.path_truncated {
+                                item["path_truncated"] = json!(true);
+                            }
+                            if let Some(inside) = &instance.inside {
+                                item["inside_prefab"] = json!(inside);
+                            }
+                            item
+                        })
+                        .collect::<Vec<_>>()
+                })
+            };
             let kind = |kind: FileKind| match kind {
                 FileKind::Scene => "scene",
                 FileKind::Prefab => "prefab",
                 FileKind::Material => "material",
                 FileKind::ProjectSettings => "project_settings",
             };
+            let mut open_scene = json!({"uses": open, "unsaved_changes": self.session.is_dirty()});
+            if let Some(instances) = listed(&found.open_instances) {
+                open_scene["instances"] = json!(instances);
+            }
             Ok(json!({
                 "asset_id": id,
                 "source": source,
-                "open_scene": {"uses": open, "unsaved_changes": self.session.is_dirty()},
-                "files": found.uses.iter().map(|row| json!({
-                    "kind": kind(row.kind), "file": row.file, "uses": row.count,
-                })).collect::<Vec<_>>(),
+                "open_scene": open_scene,
+                "files": found.uses.iter().map(|row| {
+                    let mut file = json!({
+                        "kind": kind(row.kind), "file": row.file, "uses": row.count,
+                    });
+                    if let Some(instances) = listed(&row.instances) {
+                        file["instances"] = json!(instances);
+                    }
+                    file
+                }).collect::<Vec<_>>(),
                 "unreadable": found.unreadable.iter().map(|(file, reason)| json!({
                     "file": file, "reason": reason,
                 })).collect::<Vec<_>>(),
@@ -395,3 +664,7 @@ impl ComponentWorkspace {
         self.ai_response(token, result)
     }
 }
+
+#[cfg(test)]
+#[path = "project_uses_instances_tests.rs"]
+mod instance_tests;

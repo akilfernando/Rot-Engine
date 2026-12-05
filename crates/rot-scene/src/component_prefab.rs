@@ -52,6 +52,13 @@ pub enum PrefabProperty {
     Tint(String),
     /// Stable Mesh Renderer ID from the scene instance.
     Material(String),
+    /// The object's tags.
+    Tags,
+    /// The object's physics layer.
+    Layer,
+    /// One Script property: the Script's stable component ID from the scene
+    /// instance, then the property name.
+    Script(String, String),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -216,6 +223,25 @@ impl PrefabInstance {
                     .remove(source)
                     .ok_or_else(|| invalid("This prefab property has no override."))?;
                 PrefabProperty::Material(source.clone())
+            }
+            PrefabProperty::Tags if part.tag_override.take().is_some() => PrefabProperty::Tags,
+            PrefabProperty::Layer if part.layer_override.take().is_some() => PrefabProperty::Layer,
+            PrefabProperty::Script(id, name) => {
+                let source = part
+                    .components
+                    .iter()
+                    .find_map(|(source, actual)| (actual == id).then_some(source))
+                    .ok_or_else(|| invalid("The prefab Script is missing."))?;
+                let values = part
+                    .script_overrides
+                    .get_mut(source)
+                    .filter(|values| values.contains_key(name))
+                    .ok_or_else(|| invalid("This prefab property has no override."))?;
+                values.remove(name);
+                if values.is_empty() {
+                    part.script_overrides.remove(source);
+                }
+                PrefabProperty::Script(source.clone(), name.clone())
             }
             _ => return Err(invalid("This prefab property has no override.")),
         };
@@ -926,6 +952,43 @@ impl PrefabSource {
                 *material = Some(next.clone());
                 scene.materials.insert(next, local.clone());
             }
+            (PrefabProperty::Tags, PrefabProperty::Tags) => object.tags.clone_from(&instance.tags),
+            (PrefabProperty::Layer, PrefabProperty::Layer) => {
+                object.set_layer_assignment(instance.layer_assignment())
+            }
+            (PrefabProperty::Script(source, name), PrefabProperty::Script(id, _)) => {
+                let value = instance
+                    .components
+                    .iter()
+                    .find_map(|component| match &component.kind {
+                        Component::Script { binding, .. } if component.id == *id => {
+                            Some(binding.properties.get(&name).cloned())
+                        }
+                        _ => None,
+                    })
+                    .ok_or_else(|| invalid("The prefab Script is missing."))?;
+                // A scene object ID means nothing inside the prefab file.
+                if matches!(
+                    value,
+                    Some(PropertyValue::ObjectRef(Some(_)) | PropertyValue::SensorRef(_))
+                ) {
+                    return Err(invalid(
+                        "An object reference can't be applied. Change it in the prefab.",
+                    ));
+                }
+                let target = object
+                    .components
+                    .iter_mut()
+                    .find(|component| component.id == source)
+                    .map(|component| &mut component.kind);
+                let Some(Component::Script { binding, .. }) = target else {
+                    return Err(invalid("The prefab Script is missing."));
+                };
+                match value {
+                    Some(value) => binding.properties.insert(name, value),
+                    None => binding.properties.remove(&name),
+                };
+            }
             _ => return Err(invalid("Incompatible prefab property.")),
         }
         Self::from_shared_document(edited.scene)
@@ -1212,6 +1275,10 @@ impl PrefabSource {
         &self.root
     }
 }
+
+#[cfg(test)]
+#[path = "component_prefab_override_tests.rs"]
+mod override_tests;
 
 #[cfg(test)]
 mod tests {

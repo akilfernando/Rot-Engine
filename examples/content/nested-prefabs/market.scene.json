@@ -629,12 +629,168 @@
             ]
           }
         ]
+      },
+      {
+        "id": "prefab-3c102e136b624b44cec4432400f31dd6f08c3b621f74b0b300250c19008383d5",
+        "name": "Left Post",
+        "enabled": true,
+        "parent": "east-stall",
+        "transform": {
+          "translation": [
+            -1.2,
+            1.17,
+            -0.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.12,
+            2.34,
+            0.12
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-09ad1461d6e168d3cf79da59c87acc6130cb91f56120506fe274df14833eec91",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.36,
+              0.2,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-d115408b041d8efaacef26429f1ef1a731acdb6e29d80ecc5844ad5390e7e3c9",
+        "name": "Right Post",
+        "enabled": true,
+        "parent": "east-stall",
+        "transform": {
+          "translation": [
+            1.2,
+            1.17,
+            -0.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.12,
+            2.34,
+            0.12
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-ea9ab0e8e7a0fe7415fd8eed1be8aa4f3012536c58f6fa0dcdcbd0478e1077fd",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.36,
+              0.2,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-ecefaf3b1ac1dd958a06b8d96497184d250a97b4738be7713f71ea9a1ab8a317",
+        "name": "Left Post",
+        "enabled": true,
+        "parent": "west-stall",
+        "transform": {
+          "translation": [
+            -1.2,
+            1.17,
+            -0.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.12,
+            2.34,
+            0.12
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-a3e784e20d2a3c437e6eb6c7b8c16a3315a98f1f6d26c6ef55fd2e602634f339",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.36,
+              0.2,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prefab-5ce2c4f6ccdb301e0fb43b82c4efbd84639f6a5212367a932138b4c791e679a4",
+        "name": "Right Post",
+        "enabled": true,
+        "parent": "west-stall",
+        "transform": {
+          "translation": [
+            1.2,
+            1.17,
+            -0.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.12,
+            2.34,
+            0.12
+          ]
+        },
+        "components": [
+          {
+            "id": "prefab-adbb48aacd90aa3efe245b8748d5eb38013be6b1691d7ccd76fd3ec04c475d3b",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.36,
+              0.2,
+              1.0
+            ]
+          }
+        ]
       }
     ],
     "prefabs": {
       "east-stall": {
         "asset": "prefab-nested-stall",
-        "source_hash": "582312a2cea764be4758a71ecb24d46cd77a034d2313e9988633beed0fbe64d4",
+        "source_hash": "6bc40eb83bea5092555215ee07c0059a067470530aa58186fafee6c7846471e6",
         "source_root": "stall",
         "parts": {
           "awning": {
@@ -647,6 +803,18 @@
             "object": "prefab-c16a8275f769b9748752e635df8fdaaf5aafcd36f33c11812557b3ee02a1e483",
             "components": {
               "counter-renderer": "prefab-980abee8bc7e688704a5678c3139bf3402657a62184c74811c4f9b9fbe169be9"
+            }
+          },
+          "post-left": {
+            "object": "prefab-3c102e136b624b44cec4432400f31dd6f08c3b621f74b0b300250c19008383d5",
+            "components": {
+              "post-left-renderer": "prefab-09ad1461d6e168d3cf79da59c87acc6130cb91f56120506fe274df14833eec91"
+            }
+          },
+          "post-right": {
+            "object": "prefab-d115408b041d8efaacef26429f1ef1a731acdb6e29d80ecc5844ad5390e7e3c9",
+            "components": {
+              "post-right-renderer": "prefab-ea9ab0e8e7a0fe7415fd8eed1be8aa4f3012536c58f6fa0dcdcbd0478e1077fd"
             }
           },
           "prefab-2e913557d99bbee8cac8b6365b5b517822bde48414274d664bb99b6065deef68": {
@@ -696,7 +864,7 @@
       },
       "west-stall": {
         "asset": "prefab-nested-stall",
-        "source_hash": "582312a2cea764be4758a71ecb24d46cd77a034d2313e9988633beed0fbe64d4",
+        "source_hash": "6bc40eb83bea5092555215ee07c0059a067470530aa58186fafee6c7846471e6",
         "source_root": "stall",
         "parts": {
           "awning": {
@@ -709,6 +877,18 @@
             "object": "prefab-eba477007df0bc0018df79e5bbf3548b16a321a3c71c48c36da6c594987c6e44",
             "components": {
               "counter-renderer": "prefab-9c5f098f369e41c5467b6eb896a678201a90c4c14d1ba7d031e56b62591e2da4"
+            }
+          },
+          "post-left": {
+            "object": "prefab-ecefaf3b1ac1dd958a06b8d96497184d250a97b4738be7713f71ea9a1ab8a317",
+            "components": {
+              "post-left-renderer": "prefab-a3e784e20d2a3c437e6eb6c7b8c16a3315a98f1f6d26c6ef55fd2e602634f339"
+            }
+          },
+          "post-right": {
+            "object": "prefab-5ce2c4f6ccdb301e0fb43b82c4efbd84639f6a5212367a932138b4c791e679a4",
+            "components": {
+              "post-right-renderer": "prefab-adbb48aacd90aa3efe245b8748d5eb38013be6b1691d7ccd76fd3ec04c475d3b"
             }
           },
           "prefab-2e913557d99bbee8cac8b6365b5b517822bde48414274d664bb99b6065deef68": {
