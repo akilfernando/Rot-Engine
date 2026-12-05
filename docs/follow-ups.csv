@@ -359,4 +359,9 @@ AI workflow,not verified,Script-positioned Canvas geometry across different Game
 AI workflow,flaw,Inactive Game capture repeats CPU Canvas texture conversion when the renderer retries,P5B-AI-GAME-HUD-CAPTURE,package,open
 Game view and Play,left out,Recording a Play Check that spans a room load,P5B-AI-RECORD-PLAY-CHECK,package,open
 Game view and Play,left out,Recording pointer-driven Game UI and device events outside the current Play Check frame format,P5B-AI-RECORD-PLAY-CHECK,package,open
-AI workflow,left out,"Reuse an existing Project Hub or coordinate pending New Project windows across local AI apps",P5B-AI-PROJECT-START,package,open
+AI workflow,left out,Reuse an existing Project Hub or coordinate pending New Project windows across local AI apps,P5B-AI-PROJECT-START,package,open
+Assets and import,left out,"A model's Import Scale is refused while any scene or prefab places it; placed copies are not rescaled, because a copy has no per-node link back to its model",P5B-142,package,open
+Assets and import,left out,"Scenes (kept at the project root) and fonts cannot be moved; a move is refused when a Lua require, editor script or setting names the file by path, and is not an Undo step",P5B-142,small,open
+Assets and import,flaw,"Find Uses matches text, so an unrelated string equal to an asset ID is counted; the MCP asset_find_uses scan runs on the UI thread (300 scenes took 272 ms in a debug build)",P5B-142,small,open
+Assets and import,left out,A texture's compression format cannot be chosen; an editor older than P5B-142 marks a sidecar that sets a new texture or scale field invalid,P5B-142,small,open
+Assets and import,not verified,"Import Scale was not driven in a window or through MCP in a live editor (tests only); the 4,096-file scan limit has no test; the platformer's Pixel tiles were not compared by capture",P5B-142,small,open
