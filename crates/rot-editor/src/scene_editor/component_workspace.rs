@@ -148,13 +148,16 @@ mod component_asset_uses;
 #[path = "component_sensor.rs"]
 pub(super) mod component_sensor;
 
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_import_scale.rs"]
+pub(super) mod component_import_scale;
+#[cfg(target_os = "linux")]
+#[path = "component_project_uses.rs"]
+pub(super) mod component_project_uses;
 #[path = "component_sound_audition.rs"]
 pub(super) mod component_sound_audition;
 #[path = "component_texture_settings.rs"]
 pub(super) mod component_texture_settings;
-#[cfg(any(target_os = "linux", windows))]
-#[path = "component_import_scale.rs"]
-pub(super) mod component_import_scale;
 #[path = "component_music_composer.rs"]
 pub(super) mod music_composer;
 #[cfg(any(target_os = "linux", windows))]
@@ -5141,6 +5144,8 @@ impl ComponentWorkspace {
         self.show_prefab_stage_exit(&ctx);
         self.asset_use_reveal = None;
         self.show_asset_uses(&ctx);
+        #[cfg(target_os = "linux")]
+        self.show_project_uses(&ctx);
         if let Some(document) = self.confirm_project_switch(&ctx) {
             return Some(document);
         }

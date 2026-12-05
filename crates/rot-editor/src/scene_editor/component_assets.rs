@@ -40,6 +40,7 @@ enum ContextAction {
     Rename(PathBuf),
     Move { id: String, source: PathBuf },
     Delete(PathBuf),
+    FindUses { id: String, source: String },
 }
 
 #[cfg(target_os = "linux")]
@@ -282,6 +283,9 @@ pub(in crate::scene_editor) struct Browser {
     #[cfg(target_os = "linux")]
     focus_file_name: bool,
     version_control: Option<Arc<VersionControl>>,
+    /// The Find Uses search, also shown by the Delete dialog.
+    #[cfg(target_os = "linux")]
+    pub(super) project_uses: Option<super::component_project_uses::Search>,
 }
 
 impl Default for Browser {
@@ -315,11 +319,29 @@ impl Default for Browser {
             #[cfg(target_os = "linux")]
             focus_file_name: false,
             version_control: None,
+            #[cfg(target_os = "linux")]
+            project_uses: None,
         }
     }
 }
 
 impl Browser {
+    /// The asset ID of the row for `source`, if one is listed.
+    pub(super) fn row_id_for(&self, source: &str) -> Option<String> {
+        self.rows
+            .iter()
+            .find(|row| row.source == source)
+            .map(|row| row.id.clone())
+    }
+
+    /// The project path of the listed row with asset ID `id`.
+    pub(super) fn row_source_for(&self, id: &str) -> Option<String> {
+        self.rows
+            .iter()
+            .find(|row| row.id == id)
+            .map(|row| row.source.clone())
+    }
+
     /// Marks rows changed in Git; `None` clears the marks.
     pub(super) fn set_version_control(&mut self, status: Option<Arc<VersionControl>>) {
         self.version_control = status;
@@ -514,6 +536,7 @@ impl Browser {
                                 .selectable(true),
                         );
                     }
+                    ui.weak(Text::AssetMoveNoUndo.plain());
                     ui.horizontal(|ui| {
                         submit = ui
                             .add_enabled_ui(folder.is_some(), |ui| {
@@ -649,6 +672,14 @@ impl Browser {
                 } else {
                     if let FileDialog::Delete(source) = &dialog {
                         ui.label(source.display().to_string());
+                        if let Some(search) = self
+                            .project_uses
+                            .as_ref()
+                            .filter(|search| Path::new(&search.source) == source)
+                        {
+                            ui.label(Text::ProjectUsesDeleteWarning.plain());
+                            let _ = search.list_ui(ui);
+                        }
                     }
                     ui.label(Text::AssetTrashQuestion.plain());
                     true
@@ -1658,18 +1689,15 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
     let supported = rot_assets::AssetStore::project_source_limit(&row.source).is_ok();
     let duplicate = supported && row.status != AssetStatus::Missing;
     let can_move = duplicate && source.starts_with("Assets");
+    // Every kind in Assets moves: imported assets and models by their
+    // sidecar ID, materials and prefabs by theirs. The move itself refuses
+    // a file something still names by its path.
     let can_move_folder = can_move
-        && row.registered
         && row.status == AssetStatus::Ready
-        && source
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| {
-                matches!(
-                    extension,
-                    "obj" | "terrain" | "lua" | "wav" | "ogg" | "mp3" | "flac"
-                )
-            });
+        && (row.registered
+            || row.model
+            || row.source.ends_with(rot_assets::MATERIAL_EXTENSION)
+            || row.source.ends_with(".prefab"));
     let action = if row.source_restore == Some(SourceRestore::Candidate)
         && ui.button(Text::AssetRestoreMissingSource.plain()).clicked()
     {
@@ -1748,6 +1776,17 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         Some(ContextAction::Delete(source.to_owned()))
     } else if ui.button(Text::AssetShowInFileManager.plain()).clicked() {
         Some(ContextAction::Reveal(row.folder.clone()))
+    } else if ui
+        .add_enabled(
+            row.status != AssetStatus::Missing,
+            egui::Button::new(Text::ProjectUsesCommand.plain()),
+        )
+        .clicked()
+    {
+        Some(ContextAction::FindUses {
+            id: row.id.clone(),
+            source: row.source.clone(),
+        })
     } else {
         None
     };
@@ -2033,8 +2072,19 @@ impl ComponentWorkspace {
                 ctx.request_repaint();
             }
             Some(ContextAction::Delete(source)) => {
+                if let Some(id) = source
+                    .to_str()
+                    .and_then(|path| self.asset_browser.row_id_for(path))
+                {
+                    let path = source.to_string_lossy().into_owned();
+                    self.begin_project_uses(ctx, id, path, false);
+                }
                 self.asset_browser
                     .start_file_dialog(FileDialog::Delete(source));
+                ctx.request_repaint();
+            }
+            Some(ContextAction::FindUses { id, source }) => {
+                self.begin_project_uses(ctx, id, source, true);
                 ctx.request_repaint();
             }
             Some(ContextAction::Reveal(folder)) => {
