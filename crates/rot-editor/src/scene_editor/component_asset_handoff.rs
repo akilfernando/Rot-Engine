@@ -5,9 +5,11 @@ use crate::strings::Text;
 use eframe::egui;
 use rot_assets::AssetStateIdentity;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 const TRUST_CHECK_INTERVAL: Duration = Duration::from_millis(500);
+static NEXT_OFFER_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Default)]
 pub(super) struct AssetHandoff {
@@ -17,6 +19,7 @@ pub(super) struct AssetHandoff {
 }
 
 struct Offer {
+    id: u64,
     authority: Authority,
     app: Option<String>,
     label: String,
@@ -60,10 +63,9 @@ impl ComponentWorkspace {
             })),
         );
         lease.run_immediate(|| {
-            self.asset_handoff = AssetHandoff {
-                pending: Some(offer),
-                ..AssetHandoff::default()
-            };
+            self.asset_handoff.pending = Some(offer);
+            self.asset_handoff.notice = None;
+            self.asset_handoff.next_trust_check = None;
             ctx.request_repaint_after(TRUST_CHECK_INTERVAL);
             response
         });
@@ -140,6 +142,7 @@ impl ComponentWorkspace {
             .client_display_name()
             .unwrap_or_else(|| "AI app".into());
         Ok(Offer {
+            id: NEXT_OFFER_ID.fetch_add(1, Ordering::Relaxed),
             app: authority.client_name(),
             authority,
             label,
@@ -197,10 +200,9 @@ impl ComponentWorkspace {
     }
 
     fn withdraw_asset_handoff(&mut self, notice: Text) {
-        self.asset_handoff = AssetHandoff {
-            notice: Some(notice.plain().into()),
-            ..AssetHandoff::default()
-        };
+        self.asset_handoff.pending = None;
+        self.asset_handoff.notice = Some(notice.plain().into());
+        self.asset_handoff.next_trust_check = None;
     }
 
     pub(in crate::scene_editor) fn clear_asset_handoff(&mut self, app: Option<&str>) {
@@ -234,21 +236,26 @@ impl ComponentWorkspace {
             Text::AiAssetHandoffBusy
         };
         let (reveal, dismiss) = ui
-            .horizontal_wrapped(|ui| {
-                let reveal = ui
-                    .add_enabled(
-                        can_reveal,
-                        egui::Button::new(Text::AiShowAssetInAssets.plain()),
-                    )
-                    .on_disabled_hover_text(unavailable.plain());
-                crate::editor_theme::paint_focus_ring(ui, &reveal);
-                let dismiss = ui.button(Text::DismissError.plain());
-                crate::editor_theme::paint_focus_ring(ui, &dismiss);
-                (reveal.clicked(), dismiss.clicked())
+            .push_id(("asset_handoff", offer.id), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let reveal = ui
+                        .add_enabled(
+                            can_reveal,
+                            egui::Button::new(Text::AiShowAssetInAssets.plain()),
+                        )
+                        .on_disabled_hover_text(unavailable.plain());
+                    crate::editor_theme::paint_focus_ring(ui, &reveal);
+                    let dismiss = ui.button(Text::DismissError.plain());
+                    crate::editor_theme::paint_focus_ring(ui, &dismiss);
+                    (reveal.clicked(), dismiss.clicked())
+                })
+                .inner
             })
             .inner;
         if dismiss {
-            self.asset_handoff = AssetHandoff::default();
+            self.asset_handoff.pending = None;
+            self.asset_handoff.notice = None;
+            self.asset_handoff.next_trust_check = None;
         }
         reveal && self.accept_asset_handoff()
     }
@@ -401,5 +408,73 @@ mod tests {
             editor.asset_handoff.notice.as_deref(),
             Some(Text::AiAssetHandoffStale.plain())
         );
+    }
+
+    #[test]
+    fn releasing_the_pointer_on_a_replacement_offer_keeps_it_pending() {
+        let root = tempfile::tempdir().unwrap();
+        let mut editor = workspace(root.path());
+        let (staged, _) = submit(&mut editor, "test-app", "decoy");
+        assert_eq!(staged["ok"], true, "{staged}");
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        ctx.enable_accesskit();
+        let draw = |editor: &mut ComponentWorkspace, events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 700.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    editor.show_asset_handoff(ui);
+                },
+            )
+        };
+        let initial = draw(&mut editor, Vec::new());
+        let tree = initial.platform_output.accesskit_update.unwrap();
+        let (_, button) = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(Text::AiShowAssetInAssets.plain()))
+            .unwrap();
+        let bounds = button.bounds().unwrap();
+        let position = egui::pos2(
+            ((bounds.x0 + bounds.x1) / 2.0) as f32,
+            ((bounds.y0 + bounds.y1) / 2.0) as f32,
+        );
+        let pointer_button = |pressed| egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        draw(
+            &mut editor,
+            vec![egui::Event::PointerMoved(position), pointer_button(true)],
+        );
+        adopt_catalog(&mut editor, AssetStore::open(root.path()).unwrap());
+        editor.asset_browser.selected = Some("decoy".into());
+        let (replacement, _) = submit(&mut editor, "test-app", "target");
+        assert_eq!(replacement["ok"], true, "{replacement}");
+        draw(&mut editor, vec![pointer_button(false)]);
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some("decoy"));
+        assert_eq!(
+            editor
+                .asset_handoff
+                .pending
+                .as_ref()
+                .map(|offer| offer.asset_id.as_str()),
+            Some("target")
+        );
+
+        draw(&mut editor, vec![pointer_button(true)]);
+        draw(&mut editor, vec![pointer_button(false)]);
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some("target"));
+        assert!(editor.asset_handoff.pending.is_none());
     }
 }
