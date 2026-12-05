@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-SCENE-CONTINUITY](briefs/P5B-AGENT-SCENE-CONTINUITY.md) | Resume the docked conversation on returning to a saved scene | open |
 
 ### Authoring guidance rollout
 
