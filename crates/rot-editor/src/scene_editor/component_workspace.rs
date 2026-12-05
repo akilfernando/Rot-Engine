@@ -132,6 +132,8 @@ mod component_commands;
 mod component_hud;
 #[path = "component_placement.rs"]
 mod component_placement;
+#[path = "scene_drop.rs"]
+mod scene_drop;
 #[path = "component_ragdoll.rs"]
 mod component_ragdoll;
 #[path = "component_two_d.rs"]
@@ -4265,7 +4267,24 @@ impl ComponentWorkspace {
             if let Some(asset) =
                 AssetDrag::released(ui, &interaction.response).filter(|_| frame.is_none())
             {
-                self.place_asset(&asset, None);
+                let (pointer, ctrl) = ui.input(|input| {
+                    (
+                        input.pointer.interact_pos().or(input.pointer.hover_pos()),
+                        input.modifiers.ctrl,
+                    )
+                });
+                if let Some(pointer) = pointer {
+                    let view = scene_drop::ViewDrop {
+                        matrices: (interaction.view, interaction.projection),
+                        rect: interaction.rect,
+                        pointer,
+                        pivot: self.navigation.camera.map(|camera| camera.target),
+                        snap: self.transform_tool.snap || ctrl,
+                    };
+                    self.place_asset_in_view(&asset, view);
+                } else {
+                    self.place_asset(&asset, None);
+                }
             } else if sculpting {
                 // The brush owns clicks and drags in the view.
             } else if let Some(ids) = interaction.box_selection {
