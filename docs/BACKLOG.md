@@ -80,7 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-
+| [P5B-AI-LUA-LIST-EDIT-GUIDANCE](briefs/P5B-AI-LUA-LIST-EDIT-GUIDANCE.md) | Find the edit for an existing Lua list | in progress — Sol, 2026-12-06 |
 
 ### Authoring guidance rollout
 
