@@ -769,14 +769,17 @@ mod tests {
                         clip: String::new(),
                         blend: Some(AnimatorBlendTree {
                             parameter: "speed".into(),
+                            parameter_y: None,
                             children: vec![
                                 AnimatorBlendChild {
                                     clip: "idle".into(),
                                     threshold: 0.0,
+                                    threshold_y: 0.0,
                                 },
                                 AnimatorBlendChild {
                                     clip: "run".into(),
                                     threshold: 1.0,
+                                    threshold_y: 0.0,
                                 },
                             ],
                         }),

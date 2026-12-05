@@ -158,14 +158,17 @@ pub(super) fn fields(
                 .unwrap_or(first);
             state.blend = Some(AnimatorBlendTree {
                 parameter: parameters[0].into(),
+                parameter_y: None,
                 children: vec![
                     AnimatorBlendChild {
                         clip: first.1.clone(),
                         threshold: 0.0,
+                        threshold_y: 0.0,
                     },
                     AnimatorBlendChild {
                         clip: second.1.clone(),
                         threshold: 1.0,
+                        threshold_y: 0.0,
                     },
                 ],
             });
@@ -327,6 +330,7 @@ fn blend_fields(
             AnimatorBlendChild {
                 clip: choice.1.clone(),
                 threshold,
+                threshold_y: 0.0,
             },
         );
         changed = true;

@@ -55,6 +55,7 @@ pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformReques
 mod animation;
 pub mod audio_mixer;
 mod authoring;
+pub mod blend_space;
 pub mod camera_look_at;
 pub mod camera_output;
 pub mod camera_screen;

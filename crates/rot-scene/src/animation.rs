@@ -1,5 +1,6 @@
 //! Authored binding of one imported transform clip to a placed hierarchy, and
 //! deterministic sampling of the delivered `rot-clip` payload.
+use crate::blend_space::{BlendSpace, BlendSpaceError};
 use crate::{validate_id, Scene, SceneDelta, SceneError, Session};
 use glam::{DQuat, EulerRot};
 use serde::{Deserialize, Serialize};
@@ -493,11 +494,17 @@ pub struct PoseSample<'a> {
     pub looping: bool,
 }
 
-/// One motion pose, sampled from a clip or blended between two neighboring clips.
-#[derive(Clone, Copy, Debug)]
+/// One motion pose, sampled from a clip, blended between two neighboring
+/// clips, or blended over the clips of a two-parameter tree.
+#[derive(Clone, Debug)]
 pub struct MotionPoseSample<'a> {
     pub first: PoseSample<'a>,
     pub second: Option<(PoseSample<'a>, f64)>,
+    /// Further clips, each blended over the pose so far by its factor: its
+    /// weight over the sum of the weights up to and including it. Blending
+    /// `first` then each clip in turn this way gives every clip its weight.
+    /// Empty except in a two-parameter tree.
+    pub more: Vec<(PoseSample<'a>, f64)>,
 }
 
 impl<'a> From<PoseSample<'a>> for MotionPoseSample<'a> {
@@ -505,7 +512,28 @@ impl<'a> From<PoseSample<'a>> for MotionPoseSample<'a> {
         Self {
             first,
             second: None,
+            more: Vec::new(),
         }
+    }
+}
+
+impl<'a> MotionPoseSample<'a> {
+    /// The pose of clips with weights that sum to one, in the order given.
+    /// Clips with no weight are left out. `None` when no clip has weight.
+    pub fn weighted(clips: impl IntoIterator<Item = (PoseSample<'a>, f64)>) -> Option<Self> {
+        let mut clips = clips.into_iter().filter(|(_, weight)| *weight > 0.0);
+        let (first, mut total) = clips.next()?;
+        let more = clips
+            .map(|(sample, weight)| {
+                total += weight;
+                (sample, weight / total)
+            })
+            .collect();
+        Some(Self {
+            first,
+            second: None,
+            more,
+        })
     }
 }
 
@@ -588,21 +616,21 @@ pub fn apply_layered_motion_poses<'a>(
         );
     };
     let sample_motion =
-        |motion: MotionPoseSample<'_>, poses: &mut Vec<PoseTrs>, child: &mut Vec<PoseTrs>| {
+        |motion: &MotionPoseSample<'_>, poses: &mut Vec<PoseTrs>, child: &mut Vec<PoseTrs>| {
             sample_clip(motion.first, poses);
-            if let Some((second, alpha)) = motion.second {
-                sample_clip(second, child);
+            for &(next, alpha) in motion.second.iter().chain(&motion.more) {
+                sample_clip(next, child);
                 for (first, &second) in poses.iter_mut().zip(child.iter()) {
                     *first = first.blend(second, alpha);
                 }
             }
         };
     let alpha = alpha.clamp(0.0, 1.0);
-    if let Some(from) = from.filter(|_| alpha <= 0.0) {
+    if let Some(from) = from.as_ref().filter(|_| alpha <= 0.0) {
         sample_motion(from, &mut scratch.to, &mut scratch.child);
     } else {
-        sample_motion(to, &mut scratch.to, &mut scratch.child);
-        if let Some(from) = from.filter(|_| alpha < 1.0) {
+        sample_motion(&to, &mut scratch.to, &mut scratch.child);
+        if let Some(from) = from.as_ref().filter(|_| alpha < 1.0) {
             sample_motion(from, &mut scratch.from, &mut scratch.child);
             for (to, &from) in scratch.to.iter_mut().zip(&scratch.from) {
                 *to = from.blend(*to, alpha);
@@ -726,11 +754,17 @@ impl AnimatorState {
     }
 }
 
-/// A one-dimensional blend tree driven by a Float parameter.
+/// A blend tree driven by one Float parameter, or by two when `parameter_y`
+/// is set.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnimatorBlendTree {
     pub parameter: String,
+    /// A second Float parameter. With it each child has a position
+    /// (`threshold`, `threshold_y`) and the weights come from gradient band
+    /// interpolation; see [`crate::blend_space`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parameter_y: Option<String>,
     pub children: Vec<AnimatorBlendChild>,
 }
 
@@ -738,7 +772,29 @@ pub struct AnimatorBlendTree {
 #[serde(deny_unknown_fields)]
 pub struct AnimatorBlendChild {
     pub clip: String,
+    /// The child's threshold, or its X position in a two-parameter tree.
     pub threshold: f32,
+    /// The child's Y position in a two-parameter tree.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub threshold_y: f32,
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
+}
+
+impl AnimatorBlendTree {
+    /// The clip positions of a two-parameter tree, checked; `None` for a
+    /// one-parameter tree.
+    pub fn space(&self) -> Option<Result<BlendSpace, BlendSpaceError>> {
+        self.parameter_y.as_ref().map(|_| {
+            BlendSpace::new(
+                self.children
+                    .iter()
+                    .map(|child| [child.threshold, child.threshold_y]),
+            )
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -796,6 +852,43 @@ pub struct AnimatorStateMachine {
     pub transitions: Vec<AnimatorTransition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<AnimatorLayer>,
+}
+
+fn validate_blend_space(
+    machine: &AnimatorStateMachine,
+    owner: &str,
+    state: &str,
+    blend: &AnimatorBlendTree,
+    space: Result<BlendSpace, BlendSpaceError>,
+) -> Result<(), SceneError> {
+    let parameter_y = blend.parameter_y.as_deref().unwrap_or_default();
+    if !matches!(
+        machine.parameters.get(parameter_y),
+        Some(AnimatorParam::Float { .. })
+    ) {
+        return Err(invalid(format!(
+            "Animator blend tree in state {state:?} on {owner} requires Float parameter_y {parameter_y:?}"
+        )));
+    }
+    let clip = |index: usize| blend.children[index].clip.as_str();
+    space.map(|_| ()).map_err(|error| {
+        invalid(match error {
+            BlendSpaceError::TooFewClips => format!(
+                "Animator blend tree in state {state:?} on {owner} requires at least two clips"
+            ),
+            BlendSpaceError::SamePosition(a, b) => format!(
+                "Animator blend tree in state {state:?} on {owner} has two clips at the same \
+                 position, #{a} {:?} and #{b} {:?}; move one of them",
+                clip(a),
+                clip(b)
+            ),
+            BlendSpaceError::NotFinite(index) => format!(
+                "Animator blend tree in state {state:?} on {owner} requires a finite position \
+                 for clip #{index} {:?}",
+                clip(index)
+            ),
+        })
+    })
 }
 
 fn validate_animator_name(name: &str, kind: &str, owner: &str) -> Result<(), SceneError> {
@@ -862,7 +955,14 @@ impl AnimatorStateMachine {
                         state.name, blend.parameter
                     )));
                 }
-                if blend.children.len() < 2
+                if let Some(space) = blend.space() {
+                    validate_blend_space(self, owner, &state.name, blend, space)?;
+                } else if blend.children.iter().any(|child| child.threshold_y != 0.0) {
+                    return Err(invalid(format!(
+                        "Animator blend tree in state {:?} on {owner} has threshold_y positions; set parameter_y or remove them",
+                        state.name
+                    )));
+                } else if blend.children.len() < 2
                     || blend
                         .children
                         .iter()
@@ -1343,6 +1443,156 @@ mod tests {
         let state: AnimatorState = serde_json::from_value(legacy.clone()).unwrap();
         assert_eq!(state.motion_clip_ids().collect::<Vec<_>>(), ["idle"]);
         assert_eq!(serde_json::to_value(state).unwrap(), legacy);
+    }
+
+    /// P5B-147: every checked-in scene with an Animator saves back byte for
+    /// byte, so the optional two-parameter and additive fields are not written
+    /// at their defaults.
+    #[test]
+    fn example_animators_save_back_unchanged_without_the_new_fields() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let mut pending = vec![root];
+        let mut checked = Vec::new();
+        while let Some(folder) = pending.pop() {
+            for entry in std::fs::read_dir(&folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                if !path.to_string_lossy().ends_with(".scene.json") {
+                    continue;
+                }
+                let bytes = std::fs::read(&path).unwrap();
+                if !String::from_utf8_lossy(&bytes).contains("\"type\": \"animator\"") {
+                    continue;
+                }
+                let scene =
+                    crate::component_scene::ComponentScene::read_json(bytes.as_slice()).unwrap();
+                let mut saved = Vec::new();
+                scene.write_json(&mut saved).unwrap();
+                // None of the new fields is written at its default, and a
+                // second save is identical to the first.
+                let text = String::from_utf8_lossy(&saved);
+                for key in ["parameter_y", "threshold_y", "blending", "reference_time"] {
+                    assert!(!text.contains(key), "{} gained {key}", path.display());
+                }
+                let again =
+                    crate::component_scene::ComponentScene::read_json(saved.as_slice()).unwrap();
+                let mut resaved = Vec::new();
+                again.write_json(&mut resaved).unwrap();
+                assert!(resaved == saved, "{}", path.display());
+                // Each Animator holds the same values as the file. The samples
+                // were written by other tools, with key orders and empty lists
+                // the scene writer does not keep, so whole files are not
+                // compared with the checked-in text.
+                fn trimmed(value: &serde_json::Value) -> serde_json::Value {
+                    match value {
+                        serde_json::Value::Object(map) => map
+                            .iter()
+                            .filter(|(_, v)| {
+                                !(v.as_array().is_some_and(Vec::is_empty)
+                                    || v.as_object().is_some_and(serde_json::Map::is_empty))
+                            })
+                            .map(|(k, v)| (k.clone(), trimmed(v)))
+                            .collect(),
+                        serde_json::Value::Array(items) => items.iter().map(trimmed).collect(),
+                        // A hand-written 0 reads back as 0.0.
+                        serde_json::Value::Number(number) => number.as_f64().into(),
+                        other => other.clone(),
+                    }
+                }
+                let animators = |bytes: &[u8]| {
+                    let file: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+                    file["scene"]["objects"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .flat_map(|object| object["components"].as_array().unwrap().clone())
+                        .filter(|component| component["type"] == "animator")
+                        .map(|component| trimmed(&component))
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(animators(&bytes), animators(&saved), "{}", path.display());
+                checked.push(path);
+            }
+        }
+        assert!(checked.len() >= 4, "{checked:?}");
+    }
+
+    #[test]
+    fn two_parameter_tree_round_trips_and_names_what_it_refuses() {
+        let json = serde_json::json!({
+            "entry_state": "Move",
+            "parameters": {
+                "x": { "type": "float", "default": 0.0 },
+                "y": { "type": "float", "default": 0.0 }
+            },
+            "states": [{
+                "name": "Move",
+                "blend": { "parameter": "x", "parameter_y": "y", "children": [
+                    { "clip": "idle", "threshold": 0.0 },
+                    { "clip": "walk", "threshold": 0.0, "threshold_y": 1.0 },
+                    { "clip": "strafe", "threshold": 1.0 }
+                ] },
+                "looping": true
+            }]
+        });
+        let machine: AnimatorStateMachine = serde_json::from_value(json.clone()).unwrap();
+        machine.validate("rig").unwrap();
+        // Zero Y positions are left out, as one-parameter trees always were.
+        assert_eq!(serde_json::to_value(&machine).unwrap(), json);
+        let blend = machine.states[0].blend.as_ref().unwrap();
+        assert_eq!(blend.children[1].threshold_y, 1.0);
+        assert!(blend.space().unwrap().is_ok());
+
+        let refuse = |edit: &dyn Fn(&mut AnimatorStateMachine), wanted: &str| {
+            let mut bad = machine.clone();
+            edit(&mut bad);
+            let error = bad.validate("rig").unwrap_err().to_string();
+            assert!(error.contains(wanted), "{error}");
+        };
+        refuse(
+            &|m| {
+                let blend = m.states[0].blend.as_mut().unwrap();
+                blend.children[2].threshold = 0.0;
+                blend.children[2].threshold_y = 1.0;
+            },
+            "two clips at the same position, #1 \"walk\" and #2 \"strafe\"",
+        );
+        refuse(
+            &|m| m.states[0].blend.as_mut().unwrap().children.truncate(1),
+            "requires at least two clips",
+        );
+        refuse(
+            &|m| {
+                m.parameters
+                    .insert("y".into(), AnimatorParam::Int { default: 0 });
+            },
+            "requires Float parameter_y \"y\"",
+        );
+        refuse(
+            &|m| m.states[0].blend.as_mut().unwrap().children[0].threshold = f32::NAN,
+            "requires a finite position for clip #0 \"idle\"",
+        );
+        // A one-parameter tree may not carry Y positions it would ignore.
+        refuse(
+            &|m| {
+                let blend = m.states[0].blend.as_mut().unwrap();
+                blend.parameter_y = None;
+                blend.children[1].threshold = 0.5;
+            },
+            "has threshold_y positions; set parameter_y or remove them",
+        );
+        // In a two-parameter tree X positions need not rise.
+        let mut unordered = machine.clone();
+        unordered.states[0]
+            .blend
+            .as_mut()
+            .unwrap()
+            .children
+            .reverse();
+        unordered.validate("rig").unwrap();
     }
 
     #[test]

@@ -1035,14 +1035,17 @@ fn animator_threshold_keeps_order_and_escape_discards_input() {
                         clip: "walk".into(),
                         blend: Some(AnimatorBlendTree {
                             parameter: "speed".into(),
+                            parameter_y: None,
                             children: vec![
                                 AnimatorBlendChild {
                                     clip: "walk".into(),
                                     threshold: 0.0,
+                                    threshold_y: 0.0,
                                 },
                                 AnimatorBlendChild {
                                     clip: "run".into(),
                                     threshold: 1.0,
+                                    threshold_y: 0.0,
                                 },
                             ],
                         }),
