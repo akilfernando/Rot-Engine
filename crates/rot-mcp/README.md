@@ -650,6 +650,9 @@ If paused, step the run once. `behavior_runtime_inspect.last_committed_input`
 then reports the applied input, including the merged tap. An explicit
 input Step receipt separately reports submitted and committed frame hashes.
 
+For a named Button or Axis, see the guarded Step request, Button edges and
+committed result in [Verify a game action in Play](../../docs/guide/agent-context.md#verify-a-game-action-in-play).
+
 ### Saved Play Checks
 
 Create and save a case from **Window → Play Checks…** in a supported flat

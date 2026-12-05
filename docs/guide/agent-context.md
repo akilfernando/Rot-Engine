@@ -35,3 +35,48 @@ The client's tools list contains the common operations. For additional
 ones, use `rot_tools` with `{"action":"list"}`, then `describe` for a
 schema or `call` to use the operation. Availability depends on the open
 document and project access. A discovery topic itself reads no project data.
+
+## Verify a game action in Play
+
+1. Use `scene_inspect` for the object ID, `session_token` and `revision`.
+   Call `rot_tools` with
+   `{"action":"call","name":"behavior_inspect","arguments":{"kind":"actions"}}`
+   to find the action `id` and kind in `page.items`. Pass `page.next_offset`
+   as a decimal string to read more. Key names such as `space` are
+   bindings. Use the action ID as the key in `input_frame`.
+2. To start a fresh paused run, call `behavior_runtime_reset` with
+   `expected_session_token` and `expected_revision` from the scene read.
+   Poll `behavior_runtime_inspect` with the returned `operation_id`. Wait
+   for `operation.state` to be `completed`. Inspect a ready, paused run
+   with `busy` false, `input.status` equal to `available` and `input.claimed`
+   false.
+3. Send one `behavior_runtime_step` per input frame. Include the scene
+   guards and copy `run_id` to `expected_run_id`, `tick` to `expected_tick`,
+   `input.map_identity` to `expected_map_identity`, and `input.epoch` to
+   `expected_input_epoch`. Keep the inspected strings. In each example
+   below, replace `jump` with the action ID you found.
+
+   | Tick | `input_frame` |
+   | --- | --- |
+   | Press | `{"jump":{"type":"button","held":true,"pressed":true,"released":false}}` |
+   | Hold | `{"jump":{"type":"button","held":true,"pressed":false,"released":false}}` |
+   | Release | `{"jump":{"type":"button","held":false,"pressed":false,"released":true}}` |
+
+   Each Button supplies all three booleans. A neutral Step needs only the
+   run and scene guards. For `axis1d`, use `value` with `-1`, `0` or `1`
+   for a keyboard-only axis. Mouse axes take finite deltas and gamepad
+   axes without a mouse source accept fractions from `-1` to `1`. For
+   `axis2d`, use `x` and `y` with a combined length of at most `1` for a
+   keyboard or gamepad pair. Use
+   `{"$keys":{"type":"keys","held":["space"],"pressed":["space"]}}`
+   for raw-key consumers such as `host.key_pressed`. The key lists
+   `held`, `pressed` and `released` are optional. A named action needs
+   its own entry even when the same key is bound to it.
+4. Inspect each returned `operation_id` before sending the next frame.
+   On completion, match `last_committed_input.tick` to the receipt's
+   `operation.committed_input.tick` and the inspected tick. Read the
+   action in `last_committed_input.frame` and the matching object's
+   `transform` in `objects`. Copy fresh input guards for the next Step.
+   If the receipt is missing or unverified, report the uncertainty and
+   stop the sequence. When finished, call `behavior_runtime_stop` with
+   the current run ID.
