@@ -381,3 +381,4 @@ Prefabs,not verified,The override in the Overrides captures was made through MCP
 Navigation and AI,left out,"Every agent sees every Navigation Area: no per-agent area mask or per-agent costs; cost changes route choice only, never speed",P5B-146,small,open
 Navigation and AI,flaw,host.nav queries in on_start return nil because the ground exists only from the first tick; ground is kept for at most 16 agent sizes,P5B-146,small,open
 Navigation and AI,not verified,Navigation Paths and areas were not run in a built game (off by design; the optional built run was skipped); captures are injected events,P5B-146,small,open
+AI workflow,left out,Creator review of Visual Script proposals in the Windows editor,P5B-AI-VISUAL-SCRIPT-REVIEW,package,open

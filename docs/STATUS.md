@@ -33,8 +33,8 @@ Scene identifies the active AI app. Undo History attributes edits.
 Approved apps can capture stopped or paused Game and Canvas-only menus
 while Scene stays active.
 Play started by an AI app keeps the current pane and dock layout.
-On Linux, approved apps can create plain Lua starters and propose project
-Lua changes for review in AI Connection.
+On Linux, apps can create Lua starters and propose Lua or Visual Script
+changes for review in AI Connection.
 Approved apps list saved scenes and Build order and find assets by ID.
 On Linux, apps can request New Project or check readiness and request a build.
 The creator confirms the new project and chooses the build destination.
