@@ -4515,3 +4515,6 @@ mod quality_tests;
 
 #[path = "lua_component_post_tests.rs"]
 mod post_tests;
+
+#[path = "debug_draw_tests.rs"]
+mod debug_draw_tests;

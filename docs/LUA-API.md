@@ -240,6 +240,7 @@ fresh session.
 | `host.net` | Read-only namespace for hosting, joining and messages between running games. See [Networking](#networking). |
 | `host.quality` | Read-only namespace for the player's graphics quality. See [Graphics quality](#graphics-quality). |
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
+| `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
 | `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
 | `host.time_scale()` | Returns the committed time scale. A new value applies from the next tick. |
@@ -419,6 +420,38 @@ message for the full text and use **Open Source** to inspect the project file.
 The scheduler counts waits after the tick's callbacks. A coroutine started by a callback can resume that tick if the wait is due. A coroutine that yields during its scheduled resume waits until a later scheduler pass.
 
 Event names are 1 to 128 UTF-8 bytes. Payloads can be `nil`, booleans, finite numbers, UTF-8 strings up to 4,096 bytes, live Object handles, or plain tables with a maximum nesting depth of four and 64 keys in total. Each table key and value is subject to the same type and size checks. Logs accept `nil`, booleans, finite numbers and UTF-8 strings. They are truncated to 512 bytes, with entries after 64 per tick dropped.
+
+### Debug drawing
+
+Draw a line, ray, box, sphere or label from a script to see what the game is
+thinking, like Unity's `Debug.DrawLine` or Unreal's `DrawDebugLine`.
+
+| Signature | Behavior |
+| --- | --- |
+| `host.debug.line(from, to, options)` | A line between two points. |
+| `host.debug.ray(origin, direction, options)` | A line from `origin` to `origin + direction`; the direction's length is the line's length. |
+| `host.debug.box(center, size, options)` | The edges of a box lined up with the world axes. `size` is its full width, height and depth, each 0 or more. |
+| `host.debug.sphere(center, radius, options)` | Three circles of 24 pieces, one around each world axis. `radius` is 0 to 1,000,000. |
+| `host.debug.text(position, text, options)` | A label centred on the point, drawn with the Game UI's text. Strings, numbers and booleans; at most 256 bytes. |
+
+Points are `{x, y, z}` tables, or `{x, y}` on the 2D plane at z 0, each
+within 1,000,000 units of 0. `options` is optional:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `color` | `{1, 1, 1}` | Red, green, blue and an optional alpha, 0 to 1 as on screen. Values outside are clamped. |
+| `duration` | `0`: one tick | Seconds of game time the shape stays. It holds while the game is paused or at time scale 0. At most 600. |
+| `depth_test` | `false`: on top | `true` hides the shape behind nearer geometry. |
+
+Calls never raise an error and never change the game: a replay, a Play
+Check and a networked game run the same with and without them. A shape with
+a value that is not a finite number, too far from 0 or of the wrong type is
+not drawn, and the first such call in each script shows one warning that
+names the script. A frame shows at most 2,048 shapes, counting those that
+last from earlier ticks; further calls are dropped with one warning per
+Play. Shapes are committed with the callback pass, so a script error drops
+that tick's shapes. They clear when Play stops, on Reset and on a scene
+change.
 
 ## Handles
 

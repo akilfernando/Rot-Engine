@@ -72,6 +72,8 @@ pub struct SceneDrawFrame {
     /// Post-processing a script set while the game runs, drawn instead of
     /// the scene's own. Never saved.
     post_override: Option<Arc<crate::PostProcess>>,
+    /// Shapes scripts drew with `host.debug`, shown while the game runs.
+    debug_shapes: Option<Arc<crate::debug_draw::DebugShapes>>,
 }
 
 impl SceneDrawFrame {
@@ -97,6 +99,7 @@ impl SceneDrawFrame {
             meshes: Default::default(),
             shader_time: 0.0,
             post_override: None,
+            debug_shapes: None,
         }
     }
 
@@ -123,6 +126,7 @@ impl SceneDrawFrame {
             meshes: Default::default(),
             shader_time: 0.0,
             post_override: None,
+            debug_shapes: None,
         }
     }
 
@@ -181,6 +185,26 @@ impl SceneDrawFrame {
 
     pub fn set_post_override(&mut self, post: Option<Arc<crate::PostProcess>>) {
         self.post_override = post;
+    }
+
+    /// Shapes scripts drew with `host.debug`, if any are showing.
+    pub fn debug_shapes(&self) -> Option<&Arc<crate::debug_draw::DebugShapes>> {
+        self.debug_shapes.as_ref()
+    }
+
+    pub fn set_debug_shapes(&mut self, shapes: Option<Arc<crate::debug_draw::DebugShapes>>) {
+        self.debug_shapes = shapes;
+    }
+
+    /// The same frame without debug shapes, for a view that hides them.
+    pub fn without_debug_shapes(&self) -> std::borrow::Cow<'_, Self> {
+        if self.debug_shapes.is_none() {
+            std::borrow::Cow::Borrowed(self)
+        } else {
+            let mut frame = self.clone();
+            frame.debug_shapes = None;
+            std::borrow::Cow::Owned(frame)
+        }
     }
 
     pub fn audio(&self) -> Option<&Arc<crate::component_audio::AudioFrame>> {

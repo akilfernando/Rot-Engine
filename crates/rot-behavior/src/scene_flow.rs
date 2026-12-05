@@ -108,6 +108,11 @@ impl Quality {
 }
 
 impl SceneSession {
+    /// Whether this session continues a running game in a new scene.
+    pub(super) fn is_scene_change(&self) -> bool {
+        self.previous_bindings.is_some()
+    }
+
     /// Entries are (file key, scene name). Requests resolve to the supplied file key.
     pub fn new(entries: Vec<(String, String)>, current_file: String) -> Self {
         Self {
@@ -230,6 +235,8 @@ pub(super) struct SceneFlow {
     pub(super) net: crate::net::NetSession,
     /// Post-processing scripts set in this scene; a new scene starts without.
     post: Rc<crate::lua_post::PostState>,
+    /// Shapes `host.debug` drew in this scene; a new scene starts without.
+    debug: crate::debug_draw::DebugDraw,
 }
 
 impl Default for SceneFlow {
@@ -250,7 +257,14 @@ impl SceneFlow {
             request: None,
             net: Default::default(),
             post: Rc::default(),
+            debug: Default::default(),
         }
+    }
+
+    /// Whether `host.debug` calls queue shapes in this scene, and the
+    /// session's once-only warnings.
+    pub(super) fn seed_debug(&mut self, enabled: bool, warned: Rc<crate::debug_draw::Warned>) {
+        self.debug = crate::debug_draw::DebugDraw::new(enabled, warned);
     }
 
     /// Start from the scene's own post-processing.
@@ -265,6 +279,7 @@ impl SceneFlow {
             Rc::make_mut(&mut self.post).follow_base(frame);
         }
         self.post.publish(frame, self.session.time);
+        self.debug.publish(frame);
     }
 
     pub(super) fn session_for(
@@ -324,6 +339,7 @@ impl SceneFlow {
 
     pub(super) fn advance(&mut self, dt: f64) {
         self.session.time += dt;
+        self.debug.advance(self.session.time);
     }
 
     pub(super) fn snapshot(&self, time: f64, unscaled_dt: f64) -> SceneCallback {
@@ -341,6 +357,7 @@ impl SceneFlow {
             quality: self.session.quality,
             net: self.net.view(),
             post: Rc::clone(&self.post),
+            debug: self.debug.view(time),
             writes: RefCell::default(),
         }
     }
@@ -520,6 +537,8 @@ impl SceneFlow {
         if !writes.post.is_empty() {
             Rc::make_mut(&mut self.post).commit(writes.post);
         }
+        self.debug
+            .commit(std::mem::take(&mut writes.debug), self.session.time);
         if let Some(request) = writes.request {
             if self.request != Some(SceneRequest::Quit) {
                 self.request = Some(request);
@@ -549,6 +568,8 @@ pub(super) struct SceneWrites {
     post: Vec<rot_scene::post_effects::PostOverride>,
     saves: SaveUpdates,
     net: crate::net::NetWrites,
+    /// Shapes `host.debug` drew in this pass.
+    debug: Vec<crate::debug_draw::Staged>,
 }
 
 pub(super) struct SceneCallback {
@@ -565,10 +586,30 @@ pub(super) struct SceneCallback {
     quality: Quality,
     net: crate::net::NetView,
     post: Rc<crate::lua_post::PostState>,
+    /// `None` while debug drawing is off.
+    debug: Option<crate::debug_draw::DebugView>,
     writes: RefCell<SceneWrites>,
 }
 
 impl SceneCallback {
+    /// The debug drawing view, or `None` while it is off.
+    pub(super) fn debug(&self) -> Option<&crate::debug_draw::DebugView> {
+        self.debug.as_ref()
+    }
+
+    /// Stage a `host.debug` shape; `false` once the frame is full.
+    pub(super) fn stage_debug(&self, staged: crate::debug_draw::Staged) -> bool {
+        let Some(view) = &self.debug else {
+            return true;
+        };
+        let debug = &mut self.writes.borrow_mut().debug;
+        if view.kept + debug.len() >= rot_scene::debug_draw::MAX_SHAPES {
+            return false;
+        }
+        debug.push(staged);
+        true
+    }
+
     pub(super) fn net(&self) -> &crate::net::NetView {
         &self.net
     }
