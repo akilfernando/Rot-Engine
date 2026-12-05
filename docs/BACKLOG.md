@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-PLAYER-HISTORY-CONFLICT](briefs/P5B-AI-PLAYER-HISTORY-CONFLICT.md) | Identify Player settings conflicts in history | in progress — Sol, 2026-12-06 |
 
 ### Authoring guidance rollout
 
