@@ -149,7 +149,7 @@ impl NavGrid {
         })
     }
 
-    pub(super) fn bind_links(&mut self, slots: &[NavLinkSlot<'_>]) {
+    pub(crate) fn bind_links(&mut self, slots: &[NavLinkSlot<'_>]) {
         if slots.is_empty() {
             return;
         }

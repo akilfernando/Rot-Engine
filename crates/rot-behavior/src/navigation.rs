@@ -35,7 +35,7 @@ pub(crate) use areas::{
 use areas::{AreaBox, AreaCache, REPLAN_PER_TICK};
 #[cfg(test)]
 pub(crate) use query::{path_of as query_path_of, PathStatus};
-pub(crate) use query::{NavPath, NavQueries, Skipped as QuerySkipped, MAX_NEAREST};
+pub(crate) use query::{path_on, NavPath, NavQueries, Skipped as QuerySkipped, MAX_NEAREST};
 
 type Cell = (usize, usize);
 type SearchPath = (Vec<Cell>, Vec<Option<usize>>);

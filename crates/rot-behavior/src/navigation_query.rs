@@ -287,6 +287,11 @@ impl NavQueries {
 }
 
 /// The path a plan describes, with its start on the ground.
+/// One `host.nav.path` search on ground already baked, outside Play.
+pub(crate) fn path_on(grid: &NavGrid, from: [f64; 3], to: [f64; 3]) -> NavPath {
+    path_of(grid, from, grid.plan(from, to, PATH_LIMIT, &mut 0))
+}
+
 pub(crate) fn path_of(grid: &NavGrid, from: [f64; 3], plan: Plan) -> NavPath {
     let Plan::Route { route, complete } = plan else {
         return NavPath::unreachable();

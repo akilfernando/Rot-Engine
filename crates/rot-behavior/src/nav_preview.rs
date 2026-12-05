@@ -11,7 +11,7 @@ use rot_scene::Transform;
 use super::component_runtime::validate_component_colliders;
 pub use super::navigation::NavLinkBindingStatus;
 use super::navigation::{
-    area_boxes, skipped, AreaStates, GridKey, NavAreaSlot, NavGrid, NavLinkSlot,
+    area_boxes, path_on, skipped, AreaStates, GridKey, NavAreaSlot, NavGrid, NavLinkSlot,
 };
 use super::physics::{CollisionLayers, PhysicsState};
 use super::spatial::collider_slots;
@@ -56,46 +56,11 @@ pub fn walkable_outline(
         }
     };
     stopped()?;
-    let hierarchy = scene.validate().map_err(|error| error.to_string())?;
-    let local: Vec<Transform> = scene
-        .objects
-        .iter()
-        .map(|object| object.transform.clone())
-        .collect();
-    let (mut world, mut rotations) = (Vec::new(), Vec::new());
-    scene
-        .resolve_world_matrices_into(&hierarchy, &local, &mut world)
-        .map_err(|error| error.to_string())?;
-    scene.resolve_world_rotations_into(&hierarchy, &local, &mut rotations);
-    let colliders = collider_slots(scene, &hierarchy.effectively_enabled);
-    validate_component_colliders(
-        scene,
-        &colliders,
-        &local,
-        &world,
-        &rotations,
-        &hierarchy.parents,
-        Phase::Setup,
-    )
-    .map_err(|error| error.message)?;
-    stopped()?;
-    let settings = PhysicsSettings::default();
-    let physics = PhysicsState::build(
-        scene,
-        &hierarchy,
-        &local,
-        &world,
-        &rotations,
-        &colliders,
-        meshes,
-        Limits::default().fixed_dt,
-        false,
-        CollisionLayers {
-            settings: &settings,
-            overrides: None,
-        },
-    )
-    .map_err(|error| error.message)?;
+    let Authored {
+        hierarchy,
+        world,
+        physics,
+    } = authored(scene, meshes, &stopped)?;
 
     let mut owners = Vec::new();
     let mut agents: Vec<(GridKey, NavAgent)> = Vec::new();
@@ -147,6 +112,153 @@ pub fn walkable_outline(
         }
     }
     Ok(preview)
+}
+
+/// The scene as authored, placed and with its colliders built.
+struct Authored {
+    hierarchy: rot_scene::component_scene::ObjectHierarchy,
+    world: Vec<glam::DMat4>,
+    physics: Option<PhysicsState>,
+}
+
+fn authored(
+    scene: &ComponentScene,
+    meshes: &CollisionMeshes,
+    stopped: &dyn Fn() -> Result<(), String>,
+) -> Result<Authored, String> {
+    let hierarchy = scene.validate().map_err(|error| error.to_string())?;
+    let local: Vec<Transform> = scene
+        .objects
+        .iter()
+        .map(|object| object.transform.clone())
+        .collect();
+    let (mut world, mut rotations) = (Vec::new(), Vec::new());
+    scene
+        .resolve_world_matrices_into(&hierarchy, &local, &mut world)
+        .map_err(|error| error.to_string())?;
+    scene.resolve_world_rotations_into(&hierarchy, &local, &mut rotations);
+    let colliders = collider_slots(scene, &hierarchy.effectively_enabled);
+    validate_component_colliders(
+        scene,
+        &colliders,
+        &local,
+        &world,
+        &rotations,
+        &hierarchy.parents,
+        Phase::Setup,
+    )
+    .map_err(|error| error.message)?;
+    stopped()?;
+    let settings = PhysicsSettings::default();
+    let physics = PhysicsState::build(
+        scene,
+        &hierarchy,
+        &local,
+        &world,
+        &rotations,
+        &colliders,
+        meshes,
+        Limits::default().fixed_dt,
+        false,
+        CollisionLayers {
+            settings: &settings,
+            overrides: None,
+        },
+    )
+    .map_err(|error| error.message)?;
+    Ok(Authored {
+        hierarchy,
+        world,
+        physics,
+    })
+}
+
+/// A path through the scene as authored, as `host.nav.path` finds it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuthoredPath {
+    /// `complete`, `partial` or `unreachable`.
+    pub status: &'static str,
+    pub points: Vec<[f64; 3]>,
+    pub length: f64,
+}
+
+/// Which agent's size a path is found for.
+pub enum PathAgent<'a> {
+    /// The default agent with this radius.
+    Radius(f32),
+    /// A Nav Agent component's radius and slope limit.
+    Component(&'a str),
+    Default,
+}
+
+/// Find the path an agent at `from` would take to `to` in the scene as
+/// authored: the same ground, areas, links and search as `host.nav.path`
+/// in the first tick of Play. Errors name a missing agent component.
+pub fn authored_path(
+    scene: &ComponentScene,
+    meshes: &CollisionMeshes,
+    from: [f64; 3],
+    to: [f64; 3],
+    agent: PathAgent<'_>,
+) -> Result<AuthoredPath, String> {
+    let settings = match agent {
+        PathAgent::Default => NavAgent::default(),
+        PathAgent::Radius(radius) => NavAgent {
+            radius,
+            ..NavAgent::default()
+        },
+        PathAgent::Component(id) => scene
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .find_map(|component| match &component.kind {
+                Component::NavAgent(agent) if component.id == id => Some(agent.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| format!("No Nav Agent component has the ID {id}."))?,
+    };
+    let Authored {
+        hierarchy,
+        world,
+        physics,
+    } = authored(scene, meshes, &|| Ok(()))?;
+    let unreachable = AuthoredPath {
+        status: "unreachable",
+        points: Vec::new(),
+        length: 0.0,
+    };
+    let Some(physics) = physics else {
+        return Ok(unreachable);
+    };
+    let owners = scene
+        .objects
+        .iter()
+        .enumerate()
+        .filter_map(|(owner, object)| {
+            object
+                .components
+                .iter()
+                .any(|component| matches!(component.kind, Component::NavAgent(_)))
+                .then_some(owner)
+        });
+    let skip = skipped(owners, &hierarchy.parents);
+    let Some(mut grid) = NavGrid::bake_from(&physics, &skip, &settings, None) else {
+        return Ok(unreachable);
+    };
+    let enabled = |owner: usize| hierarchy.effectively_enabled[owner];
+    grid.apply_areas(&area_boxes(
+        &NavAreaSlot::collect(scene),
+        &AreaStates::new(),
+        &world,
+        enabled,
+    ));
+    grid.bind_links(&NavLinkSlot::collect(scene, &world, enabled));
+    let path = path_on(&grid, from, to);
+    Ok(AuthoredPath {
+        status: path.status.name(),
+        points: path.points,
+        length: path.length,
+    })
 }
 
 /// The enabled Navigation Areas of a scene as authored, placed by
@@ -397,6 +509,78 @@ mod tests {
         assert_eq!(outlines[0].cost, 4.0);
         assert_eq!(outlines[0].corners[0], [1.0, -0.5, -2.0]);
         assert_eq!(outlines[0].corners[7], [3.0, 0.5, 2.0]);
+    }
+
+    /// The editor's path through the scene as authored is the one a script
+    /// gets from host.nav.path on Play's first tick, point for point.
+    #[test]
+    fn an_authored_path_equals_the_scripts_first_tick_path() {
+        let mut scene = base_scene();
+        scene.objects.push(box_object(
+            "floor",
+            [0.0, -0.5, 0.0],
+            [10.0, 0.5, 10.0],
+            None,
+        ));
+        scene
+            .objects
+            .push(box_object("wall", [0.0, 1.0, 2.0], [0.5, 1.0, 3.0], None));
+        let mut mud = box_object("mud", [0.0, 0.0, -3.0], [0.5; 3], None);
+        mud.components = vec![ComponentInstance {
+            id: "mud-area".into(),
+            enabled: true,
+            kind: Component::NavArea(rot_scene::navigation::NavArea {
+                size: [4.0, 1.0, 4.0],
+                cost: 3.0,
+                ..Default::default()
+            }),
+        }];
+        scene.objects.push(mud);
+        let asker = crate::navigation_tests::agent(
+            &mut scene,
+            "asker",
+            [8.0, 0.5, 8.0],
+            r#"return { on_update = function(_, _, _, host)
+                if host.frame() == 1 then
+                    local path = host.nav.path({-6, 0, 0}, {6, 0, 0})
+                    local text = path.status .. string.format(" %.12f", path.length)
+                    for _, p in ipairs(path.points) do
+                        text = text .. string.format(" %.12f,%.12f,%.12f", p[1], p[2], p[3])
+                    end
+                    host.log(text)
+                end
+            end }"#,
+        );
+        scene.objects.push(asker);
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        engine.step(&mut runtime).unwrap();
+        let logged = runtime.script_logs()[0].message.clone();
+
+        let found = authored_path(
+            &scene,
+            &CollisionMeshes::default(),
+            [-6.0, 0.0, 0.0],
+            [6.0, 0.0, 0.0],
+            PathAgent::Component("asker-nav"),
+        )
+        .unwrap();
+        let mut text = format!("{} {:.12}", found.status, found.length);
+        for p in &found.points {
+            text += &format!(" {:.12},{:.12},{:.12}", p[0], p[1], p[2]);
+        }
+        assert_eq!(text, logged);
+        assert!(found.points.len() > 2, "round the wall: {text}");
+        assert_eq!(
+            authored_path(
+                &scene,
+                &CollisionMeshes::default(),
+                [0.0; 3],
+                [1.0; 3],
+                PathAgent::Component("missing"),
+            ),
+            Err("No Nav Agent component has the ID missing.".into())
+        );
     }
 
     #[test]

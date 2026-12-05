@@ -102,4 +102,5 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("scene_player_view_set", "Set the game camera (null clears), update a fixed view/component_id, activate an existing camera, or capture the painted orthographic Scene view."),
     ("scene_animation_set", "Edit clip, speed or trigger, or control component_id animation preview."),
     ("scene_timeline_shot_inspect", "Evaluate a Timeline's directed Camera at the supplied seconds. Read the source and target Camera IDs, blend weight and pose without changing the scene or Play."),
+    ("scene_nav_path", "Find the path a Nav Agent at from would walk to to in the scene as authored, as host.nav.path does on Play's first tick, with Navigation Areas and Links. Returns status (complete, partial or unreachable), points and length. Pass radius or agent_component_id for an agent's size. Changes nothing."),
 ];

@@ -15,6 +15,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 #[path = "component_timeline_mcp.rs"]
 mod timeline_mcp;
 
+#[path = "component_nav_path_mcp.rs"]
+mod nav_path_mcp;
+
 fn history_edit_label(op: &str) -> Text {
     match op {
         "scene_transform" | "scene_transform_many" | "scene_copy_local_transform" => {
@@ -301,6 +304,10 @@ impl ComponentWorkspace {
         let revision = self.session.revision();
         if op == "scene_timeline_shot_inspect" {
             return timeline_mcp::inspect(self.session.scene(), token, revision, args);
+        }
+        if op == nav_path_mcp::NAME {
+            let meshes = std::sync::Arc::new(self.meshes.clone());
+            return nav_path_mcp::path(self.session.scene(), &meshes, token, revision, args);
         }
         if op == "behavior_inspect" {
             if args["kind"].as_str() != Some("actions") {
