@@ -488,7 +488,7 @@ impl UserData for UiTextHandle {
             });
             drop(snapshot);
             if let Some(template) = template.filter(|_| !values.is_empty()) {
-                let done = rot_scene::localization::format::format(&template, &values);
+                let done = rot_scene::localization::format::format(&template, &values, &language);
                 crate::lua_locale::report(lua, &key, &language, &done.problems)?;
             }
             Ok(())

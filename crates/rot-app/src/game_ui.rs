@@ -1072,6 +1072,7 @@ mod tests {
             }),
             overrides: Arc::default(),
             strings: Arc::default(),
+            language: Arc::default(),
         };
         let textures = TextureMap::from([(
             "pixel".into(),

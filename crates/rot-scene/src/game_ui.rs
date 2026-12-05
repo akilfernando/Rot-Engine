@@ -1002,6 +1002,8 @@ pub struct UiFrame {
     pub overrides: Arc<BTreeMap<String, UiOverride>>,
     /// The current language's strings, by localization key.
     pub strings: Arc<BTreeMap<String, String>>,
+    /// The current language, whose rules choose plural forms.
+    pub language: Arc<str>,
 }
 
 impl UiFrame {
@@ -1018,7 +1020,7 @@ impl UiFrame {
             if let Some(text) = self.strings.get(&value.key) {
                 return match entry.and_then(|entry| entry.values.as_deref()) {
                     Some(values) if !values.is_empty() => {
-                        crate::localization::format::format(text, values).text
+                        crate::localization::format::format(text, values, &self.language).text
                     }
                     _ => Cow::Borrowed(text),
                 };

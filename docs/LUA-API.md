@@ -588,6 +588,39 @@ per session as a Console warning that names the key and the language. The
 result is cut at 16 KiB. A value with a wrong name or type is the script's
 error.
 
+#### Plurals
+
+A plural place chooses a form by a whole number and the shown language's
+plural rules. `#` in a form is the number, and `\#` writes `#`:
+
+```text
+key,en,fr,ru
+coins,"{count, plural, =0 {No coins} one {# coin} other {# coins}}","{count, plural, one {# pièce} other {# pièces}}","{count, plural, one {# монета} few {# монеты} many {# монет} other {# монеты}}"
+```
+
+```lua
+host.self:component("UiText"):set_values({ count = 3 })
+```
+
+The forms are `zero`, `one`, `two`, `few`, `many` and `other`, plus `=N`
+for one exact number. `other` is required. An exact number is tried first,
+then the language's category, then `other`, so a form the language does
+not use is never chosen. Use `=0` for exactly zero: only Arabic has a
+`zero` category. A cell with commas needs quotes in `strings.csv`. Forms can hold places and other plural places,
+four deep.
+
+Rules are built in for Arabic (`ar`), Chinese (`zh`), Czech (`cs`), Dutch
+(`nl`), English (`en`), Finnish (`fi`), French (`fr`), German (`de`),
+Indonesian (`id`), Italian (`it`), Japanese (`ja`), Korean (`ko`), Polish
+(`pl`), Portuguese (`pt`; `pt-PT` has its own), Russian (`ru`), Slovak
+(`sk`), Spanish (`es`), Swedish (`sv`), Thai (`th`), Turkish (`tr`),
+Ukrainian (`uk`) and Vietnamese (`vi`). The language is read from the
+column name as a tag, so `fr-CA` uses French; any other language, and a
+column name that is not a tag, uses `other`. Only whole numbers choose a
+form. A value that is not one, such as `1.5` or `"many"`, uses `other`
+and is reported like a missing value. A string from the fallback language
+uses the shown language's rules.
+
 ### Graphics quality
 
 A game starts at the **Quality** level set in Project Settings → Player.

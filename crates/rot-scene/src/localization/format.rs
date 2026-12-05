@@ -1,8 +1,12 @@
 //! Values in strings. A string names its places in braces, such as
-//! `{count} coins for {name}`, and a script supplies the values. `\{`, `\}`
-//! and `\\` write a brace or a backslash. Strings are creator and translator
-//! input: a malformed string is shown as written with one problem, a place
-//! with no value is shown as written, and the result is bounded.
+//! `{count} coins for {name}`, and a script supplies the values. A plural
+//! place picks a form by the language's plural category of a whole number:
+//! `{count, plural, =0 {No coins} one {# coin} other {# coins}}`, where `#`
+//! is the number. `\{`, `\}`, `\#` and `\\` write the character itself.
+//! Strings are creator and translator input: a malformed string is shown as
+//! written with one problem, a place with no value is shown as written, and
+//! the result is bounded.
+use super::plural::{self, PluralCategory};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -12,6 +16,8 @@ pub const MAX_VALUES: usize = 64;
 pub const MAX_VALUE_NAME_BYTES: usize = 64;
 /// The longest result, the same as a Text allows.
 pub const MAX_OUTPUT_BYTES: usize = crate::game_ui::MAX_UI_TEXT_BYTES;
+/// Plural places can hold plural places this deep.
+pub const MAX_PLURAL_DEPTH: usize = 4;
 
 /// One value for a place.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +38,20 @@ impl FormatValue {
             Self::Number(value) => {
                 let _ = write!(out, "{value}");
             }
+        }
+    }
+
+    /// The value as a whole number, if it is one.
+    fn whole(&self) -> Option<i64> {
+        match self {
+            Self::Integer(value) => Some(*value),
+            Self::Number(value)
+                if value.fract() == 0.0 && (i64::MIN as f64..i64::MAX as f64).contains(value) =>
+            {
+                Some(*value as i64)
+            }
+            Self::Text(text) => text.trim().parse().ok(),
+            Self::Number(_) => None,
         }
     }
 }
@@ -57,18 +77,19 @@ pub fn valid_name(name: &str) -> bool {
 
 /// Check a string's syntax without values.
 pub fn check(template: &str) -> Result<(), String> {
-    Parser::new(template).message(false).map(|_| ())
+    Parser::new(template).message(0).map(|_| ())
 }
 
-/// Fill a string's places. A malformed string comes back as written.
-pub fn format<'a>(template: &'a str, values: &FormatValues) -> Formatted<'a> {
+/// Fill a string's places, choosing plural forms by `language`'s rules. A
+/// malformed string comes back as written.
+pub fn format<'a>(template: &'a str, values: &FormatValues, language: &str) -> Formatted<'a> {
     if !template.contains(['{', '}', '\\']) {
         return Formatted {
             text: Cow::Borrowed(template),
             problems: Vec::new(),
         };
     }
-    let parts = match Parser::new(template).message(false) {
+    let parts = match Parser::new(template).message(0) {
         Ok(parts) => parts,
         Err(problem) => {
             return Formatted {
@@ -77,12 +98,16 @@ pub fn format<'a>(template: &'a str, values: &FormatValues) -> Formatted<'a> {
             }
         }
     };
-    let mut out = Output::default();
-    out.parts(&parts, values);
+    let mut out = Output {
+        language,
+        ..Output::default()
+    };
+    out.parts(&parts, values, None);
     let Output {
         mut text,
         mut problems,
         truncated,
+        ..
     } = out;
     if truncated {
         let mut end = MAX_OUTPUT_BYTES;
@@ -101,20 +126,33 @@ pub fn format<'a>(template: &'a str, values: &FormatValues) -> Formatted<'a> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Selector {
+    Exact(i64),
+    Category(PluralCategory),
+}
+
 #[derive(Debug, PartialEq)]
 enum Part<'a> {
     Text(Cow<'a, str>),
     Value(&'a str),
+    /// `#` inside a plural form.
+    Number,
+    Plural {
+        name: &'a str,
+        forms: Vec<(Selector, Vec<Part<'a>>)>,
+    },
 }
 
 #[derive(Default)]
-struct Output {
+struct Output<'l> {
+    language: &'l str,
     text: String,
     problems: Vec<String>,
     truncated: bool,
 }
 
-impl Output {
+impl Output<'_> {
     fn push(&mut self, text: &str) {
         if self.truncated {
             return;
@@ -125,10 +163,18 @@ impl Output {
         }
     }
 
-    fn parts(&mut self, parts: &[Part<'_>], values: &FormatValues) {
+    fn problem(&mut self, problem: String) {
+        if !self.problems.contains(&problem) {
+            self.problems.push(problem);
+        }
+    }
+
+    /// `number` is what `#` shows in the innermost plural form.
+    fn parts(&mut self, parts: &[Part<'_>], values: &FormatValues, number: Option<&str>) {
         for part in parts {
             match part {
                 Part::Text(text) => self.push(text),
+                Part::Number => self.push(number.unwrap_or("#")),
                 Part::Value(name) => match values.get(*name) {
                     Some(value) => {
                         let mut text = String::new();
@@ -137,9 +183,49 @@ impl Output {
                     }
                     None => {
                         self.push(&format!("{{{name}}}"));
-                        self.problems.push(format!("no value for {{{name}}}"));
+                        self.problem(format!("no value for {{{name}}}"));
                     }
                 },
+                Part::Plural { name, forms } => {
+                    let value = values.get(*name);
+                    let whole = value.and_then(FormatValue::whole);
+                    let shown = match value {
+                        Some(value) => {
+                            let mut text = String::new();
+                            value.write(&mut text);
+                            text
+                        }
+                        None => format!("{{{name}}}"),
+                    };
+                    match (value, whole) {
+                        (None, _) => self.problem(format!("no value for {{{name}}}")),
+                        (Some(_), None) => {
+                            self.problem(format!("{{{name}}} is not a whole number"));
+                        }
+                        _ => {}
+                    }
+                    let category = whole.map(|number| plural::category(self.language, number));
+                    let form = forms
+                        .iter()
+                        .find(|(selector, _)| {
+                            whole.is_some_and(|number| *selector == Selector::Exact(number))
+                        })
+                        .or_else(|| {
+                            forms.iter().find(|(selector, _)| {
+                                category.is_some_and(|category| {
+                                    *selector == Selector::Category(category)
+                                })
+                            })
+                        })
+                        .or_else(|| {
+                            forms.iter().find(|(selector, _)| {
+                                *selector == Selector::Category(PluralCategory::Other)
+                            })
+                        });
+                    if let Some((_, form)) = form {
+                        self.parts(form, values, Some(&shown));
+                    }
+                }
             }
         }
     }
@@ -174,9 +260,17 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Text and places up to the end, or up to an unmatched `}` inside a
-    /// form (left for the caller).
-    fn message(&mut self, in_form: bool) -> Result<Vec<Part<'a>>, String> {
+    fn word(&mut self, allowed: impl Fn(char) -> bool) -> &'a str {
+        let start = self.position;
+        while self.peek().is_some_and(&allowed) {
+            self.bump();
+        }
+        &self.source[start..self.position]
+    }
+
+    /// Text and places up to the end, or, inside a plural form (`depth` above
+    /// 0), up to the form's closing `}`, which is left for the caller.
+    fn message(&mut self, depth: usize) -> Result<Vec<Part<'a>>, String> {
         let mut parts = Vec::new();
         let mut text = String::new();
         let mut start = self.position;
@@ -195,13 +289,13 @@ impl<'a> Parser<'a> {
             let here = self.position;
             match self.peek() {
                 None => {
-                    if in_form {
+                    if depth > 0 {
                         return Err("a { is not closed".into());
                     }
                     flush(&mut parts, &mut text, escaped, start, here);
                     return Ok(parts);
                 }
-                Some('}') if in_form => {
+                Some('}') if depth > 0 => {
                     flush(&mut parts, &mut text, escaped, start, here);
                     return Ok(parts);
                 }
@@ -209,7 +303,14 @@ impl<'a> Parser<'a> {
                 Some('{') => {
                     flush(&mut parts, &mut text, escaped, start, here);
                     escaped = false;
-                    parts.push(self.place()?);
+                    parts.push(self.place(depth)?);
+                    start = self.position;
+                }
+                Some('#') if depth > 0 => {
+                    flush(&mut parts, &mut text, escaped, start, here);
+                    escaped = false;
+                    self.bump();
+                    parts.push(Part::Number);
                     start = self.position;
                 }
                 Some('\\') => {
@@ -220,7 +321,7 @@ impl<'a> Parser<'a> {
                         escaped = true;
                     }
                     match next {
-                        Some(c @ ('{' | '}' | '\\')) => {
+                        Some(c @ ('{' | '}' | '\\' | '#')) => {
                             self.bump();
                             text.push(c);
                         }
@@ -237,18 +338,11 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `{name}`.
-    fn place(&mut self) -> Result<Part<'a>, String> {
+    /// `{name}` or `{name, plural, forms}`.
+    fn place(&mut self, depth: usize) -> Result<Part<'a>, String> {
         self.bump();
         self.skip_spaces();
-        let start = self.position;
-        while self
-            .peek()
-            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
-        {
-            self.bump();
-        }
-        let name = &self.source[start..self.position];
+        let name = self.word(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
         if !valid_name(name) {
             return Err(match self.peek() {
                 None => "a { is not closed".into(),
@@ -258,104 +352,77 @@ impl<'a> Parser<'a> {
         self.skip_spaces();
         match self.bump() {
             Some('}') => Ok(Part::Value(name)),
+            Some(',') => self.plural(name, depth),
             None => Err("a { is not closed".into()),
             Some(_) => Err(format!("{{{name} must be closed with }}")),
         }
     }
+
+    /// The rest of `{name, plural, =0 {…} one {…} other {…}}` after the
+    /// first comma.
+    fn plural(&mut self, name: &'a str, depth: usize) -> Result<Part<'a>, String> {
+        let usage = || format!("write {{{name}, plural, one {{# item}} other {{# items}}}}");
+        self.skip_spaces();
+        if self.word(|c| c.is_ascii_alphabetic()) != "plural" {
+            return Err(usage());
+        }
+        self.skip_spaces();
+        if self.bump() != Some(',') {
+            return Err(usage());
+        }
+        if depth >= MAX_PLURAL_DEPTH {
+            return Err(format!(
+                "plural places can be nested at most {MAX_PLURAL_DEPTH} deep"
+            ));
+        }
+        let mut forms = Vec::new();
+        loop {
+            self.skip_spaces();
+            let selector = match self.peek() {
+                None => return Err("a { is not closed".into()),
+                Some('}') => {
+                    self.bump();
+                    break;
+                }
+                Some('=') => {
+                    self.bump();
+                    let digits = self.word(|c| c.is_ascii_digit() || c == '-');
+                    Selector::Exact(
+                        digits
+                            .parse()
+                            .map_err(|_| format!("={digits} is not a whole number"))?,
+                    )
+                }
+                Some(_) => {
+                    let word = self.word(|c| c.is_ascii_alphabetic());
+                    if word.is_empty() {
+                        return Err(usage());
+                    }
+                    Selector::Category(PluralCategory::parse(word).ok_or_else(|| {
+                        format!("{word} is not a plural form; use zero, one, two, few, many, other or =N")
+                    })?)
+                }
+            };
+            self.skip_spaces();
+            if self.bump() != Some('{') {
+                return Err(format!(
+                    "{{{name}: each plural form needs its text in braces"
+                ));
+            }
+            let form = self.message(depth + 1)?;
+            self.bump();
+            forms.push((selector, form));
+        }
+        if !forms
+            .iter()
+            .any(|(selector, _)| *selector == Selector::Category(PluralCategory::Other))
+        {
+            return Err(format!("{{{name}, plural}} needs an other form"));
+        }
+        Ok(Part::Plural { name, forms })
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn values(pairs: &[(&str, FormatValue)]) -> FormatValues {
-        pairs
-            .iter()
-            .map(|(name, value)| ((*name).to_owned(), value.clone()))
-            .collect()
-    }
-
-    fn text(value: &str) -> FormatValue {
-        FormatValue::Text(value.into())
-    }
-
-    #[test]
-    fn places_are_filled_by_name() {
-        let given = values(&[
-            ("name", text("Ada")),
-            ("count", FormatValue::Integer(3)),
-            ("ratio", FormatValue::Number(0.5)),
-            ("whole", FormatValue::Number(2.0)),
-        ]);
-        let done = format("{name} has {count} coins, {ratio} {whole} { name }", &given);
-        assert_eq!(done.text, "Ada has 3 coins, 0.5 2 Ada");
-        assert!(done.problems.is_empty());
-        let plain = format("No places here", &given);
-        assert!(matches!(plain.text, Cow::Borrowed("No places here")));
-        assert_eq!(
-            format("{a.b_1}", &values(&[("a.b_1", text("x"))])).text,
-            "x"
-        );
-    }
-
-    #[test]
-    fn braces_and_backslashes_are_escaped() {
-        let given = values(&[("n", FormatValue::Integer(1))]);
-        let done = format(r"\{n\} is {n}, a \\ and a \q", &given);
-        assert_eq!(done.text, r"{n} is 1, a \ and a \q");
-        assert!(done.problems.is_empty());
-        assert_eq!(format(r"end\", &given).text, r"end\");
-    }
-
-    #[test]
-    fn a_missing_value_is_shown_as_written_and_reported() {
-        let done = format("Hello {name}, {count}", &values(&[("count", text("2"))]));
-        assert_eq!(done.text, "Hello {name}, 2");
-        assert_eq!(done.problems, ["no value for {name}"]);
-    }
-
-    #[test]
-    fn malformed_strings_are_shown_as_written_with_one_problem() {
-        let given = values(&[("name", text("Ada"))]);
-        for (source, problem) in [
-            ("Hello {name", "a { is not closed"),
-            ("Hello {", "a { is not closed"),
-            ("Hello }", "a } has no matching {"),
-            ("Hello {}", "a place needs a name such as {count}"),
-            ("Hello {na me}", "{na must be closed with }"),
-            ("Hello {n-1}", "{n must be closed with }"),
-            ("Hello {日本}", "a place needs a name such as {count}"),
-        ] {
-            let done = format(source, &given);
-            assert_eq!(done.text, source);
-            assert_eq!(done.problems, [problem], "{source}");
-            assert_eq!(check(source), Err(problem.to_owned()));
-        }
-        assert_eq!(check("ok {name} \\{"), Ok(()));
-    }
-
-    #[test]
-    fn the_result_is_bounded() {
-        let long = "x".repeat(MAX_OUTPUT_BYTES);
-        let given = values(&[("v", text(&long))]);
-        let done = format("é{v}{v}{v}", &given);
-        assert!(done.text.len() <= MAX_OUTPUT_BYTES);
-        assert!(done.text.starts_with('é'));
-        assert_eq!(done.problems.len(), 1);
-        assert!(done.problems[0].contains("cut"));
-        let wide = "é".repeat(MAX_OUTPUT_BYTES / 2);
-        let done = format("x{v}", &values(&[("v", text(&wide))]));
-        assert!(done.text.len() <= MAX_OUTPUT_BYTES);
-    }
-
-    #[test]
-    fn no_input_panics() {
-        let given = values(&[("a", FormatValue::Number(f64::NAN))]);
-        for junk in [
-            "{", "}", "{{", "}}", "\\", "{a", "{a}", "{ a ", "\\{", "{\\}", "é{a}é",
-        ] {
-            let _ = format(junk, &given);
-            let _ = check(junk);
-        }
-    }
-}
+#[path = "format_tests.rs"]
+mod tests;

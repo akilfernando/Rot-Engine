@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 pub mod format;
 pub mod language;
+pub mod plural;
 pub use language::{LanguageTag, LocalizationSettings};
 
 /// The file name at the project root and at the build root.

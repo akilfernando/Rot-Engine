@@ -25,7 +25,7 @@ pub(super) fn register(lua: &Lua, locale: &Table) -> mlua::Result<()> {
             };
             let language = snapshot.scene.locale_language();
             drop(snapshot);
-            let done = format::format(&template, &values);
+            let done = format::format(&template, &values, &language);
             report(lua, key.as_ref(), &language, &done.problems)?;
             lua.create_string(done.text.as_ref()).map(Some)
         })?,

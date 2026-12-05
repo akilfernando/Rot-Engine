@@ -442,3 +442,56 @@ fn set_values_needs_a_text_with_a_key() {
         .expect_err("set_values on a Text without a key fails");
     assert!(error.to_string().contains("Localization Key"), "{error}");
 }
+
+#[test]
+fn plural_forms_follow_the_shown_language_in_scripts_and_on_the_canvas() {
+    let table = Arc::new(
+        StringTable::parse(concat!(
+            "key,en,fr,ru\n",
+            "menu.play,\"{n, plural, one {# coin} other {# coins}}\",",
+            "\"{n, plural, one {# pièce} other {# pièces}}\",",
+            "\"{n, plural, one {# монета} few {# монеты} many {# монет} other {# монеты}}\"\n",
+        ))
+        .unwrap(),
+    );
+    let scene = menu(Some(
+        r#"local step = 0
+        return {
+            on_start = function(_, _, host)
+                host.self:component("UiText"):set_values({ n = 0 })
+                local said = {}
+                for _, language in ipairs({ "en", "fr", "ru" }) do
+                    host.locale.set(language)
+                    for _, n in ipairs({ 0, 1, 2, 5, 21 }) do
+                        said[#said + 1] = host.locale.format("menu.play", { n = n })
+                    end
+                end
+                host.log(table.concat(said, "|"))
+                host.locale.set("en")
+            end,
+            on_update = function(_, _, _, host)
+                step = step + 1
+                if step == 1 then host.locale.set("fr")
+                elseif step == 2 then host.locale.set("ru")
+                elseif step == 3 then host.self:component("UiText"):set_values({ n = 22 }) end
+            end,
+        }"#,
+    ));
+    let session = SceneSession::new(Vec::new(), "locale-table".into()).with_string_table(table);
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(&scene, 0, false, session)
+        .unwrap();
+    assert_eq!(
+        runtime.script_logs()[0].message,
+        "0 coins|1 coin|2 coins|5 coins|21 coins|\
+         0 pièce|1 pièce|2 pièces|5 pièces|21 pièces|\
+         0 монет|1 монета|2 монеты|5 монет|21 монета"
+    );
+    let mut seen = vec![shown(&runtime)];
+    for _ in 0..3 {
+        engine.step(&mut runtime).unwrap();
+        seen.push(shown(&runtime));
+    }
+    assert_eq!(seen, ["0 coins", "0 pièce", "0 монет", "22 монеты"]);
+}

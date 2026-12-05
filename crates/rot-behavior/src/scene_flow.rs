@@ -29,6 +29,8 @@ pub(super) struct Locale {
     /// The current language's table, over the fallback language's; empty
     /// when it has none.
     current: Arc<BTreeMap<String, String>>,
+    /// `language`, shared with drawn frames for their plural rules.
+    shown: Arc<str>,
     /// The project's fallback language, when it is one of `tables`.
     fallback: Option<String>,
     /// The system's languages, read once by the host before the run.
@@ -40,6 +42,9 @@ pub(super) struct Locale {
 
 impl Locale {
     fn refresh(&mut self) {
+        if *self.shown != *self.language {
+            self.shown = Arc::from(self.language.as_str());
+        }
         let own = self.tables.get(&self.language).cloned().unwrap_or_default();
         let fallback = self
             .fallback_language()
@@ -278,8 +283,8 @@ impl SceneFlow {
     }
 
     /// The current language's strings, for the Canvas to show.
-    pub(super) fn ui_strings(&self) -> &Arc<BTreeMap<String, String>> {
-        &self.session.locale.current
+    pub(super) fn ui_strings(&self) -> (&Arc<BTreeMap<String, String>>, &Arc<str>) {
+        (&self.session.locale.current, &self.session.locale.shown)
     }
 
     /// The language shown now.
