@@ -2384,6 +2384,16 @@ impl ComponentWorkspace {
         let parents = std::cell::LazyCell::new(|| {
             super::component_sensor::parent_ids(&self.session.scene().objects)
         });
+        // The scene as these edits leave it, for property tracks to name.
+        let edited = std::cell::LazyCell::new(|| {
+            let mut objects = self.session.scene().objects.clone();
+            for object in &changed {
+                if let Some(slot) = objects.iter_mut().find(|slot| slot.id == object.id) {
+                    slot.clone_from(object);
+                }
+            }
+            objects
+        });
         for object in &changed {
             let before = originals[object.id.as_str()];
             for asset in crate::scene_editor::component_lod::new_imported(before, object) {
@@ -2427,6 +2437,35 @@ impl ComponentWorkspace {
                     if !unchanged {
                         view.validate_look_actions(&self.session.scene().actions, &component.id)
                             .map_err(|error| ("invalid_arguments", error.to_string()))?;
+                    }
+                }
+                // A new or changed property track must name a field Play
+                // can change; one left as it was may stay broken.
+                if let Component::Timeline(timeline) = &component.kind {
+                    let prior = before
+                        .components
+                        .iter()
+                        .find_map(|prior| match &prior.kind {
+                            Component::Timeline(timeline) if prior.id == component.id => {
+                                Some(timeline.property_tracks.as_slice())
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or_default();
+                    for track in &timeline.property_tracks {
+                        if prior.contains(track) {
+                            continue;
+                        }
+                        track.resolve_in(&edited).map_err(|problem| {
+                            (
+                                "invalid_arguments",
+                                format!(
+                                    "Property track {}.{} cannot play: {problem}. Key a number, \
+                                     toggle or colour that Play changes; see topic:components.",
+                                    track.component, track.field
+                                ),
+                            )
+                        })?;
                     }
                 }
                 if let Component::Animator { start_playback, .. } = &component.kind {
