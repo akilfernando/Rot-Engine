@@ -199,6 +199,8 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         "UiToggle",
         "UiInputField",
         "UiLayout",
+        "UiDropdown",
+        "UiRect",
     ] {
         check_userdata(super::game_ui::documentation_handle(&lua, kind)?, kind)?;
     }

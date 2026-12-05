@@ -498,6 +498,341 @@
             "wrap": true
           }
         ]
+      },
+      {
+        "id": "panel",
+        "name": "Subtitle Panel",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "panel-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -210.0,
+              -340.0
+            ],
+            "offset_max": [
+              210.0,
+              -130.0
+            ]
+          },
+          {
+            "id": "panel-image",
+            "enabled": true,
+            "type": "ui_image",
+            "texture": "asset-3c8e51a07d2f4b96e1a05c72",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right",
+            "draw_as": "sliced",
+            "border": [
+              10.0,
+              10.0,
+              10.0,
+              10.0
+            ]
+          },
+          {
+            "id": "panel-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "panel",
+              "source_id": "asset-9a4d27e6c1b0f38d5e72a164",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "size-label",
+        "name": "Subtitle Size Label",
+        "enabled": true,
+        "parent": "panel",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "size-label-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -180.0,
+              45.0
+            ],
+            "offset_max": [
+              180.0,
+              85.0
+            ]
+          },
+          {
+            "id": "size-label-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Subtitle size",
+            "font_size": 24.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "subtitle-size",
+        "name": "Subtitle Size",
+        "enabled": true,
+        "parent": "panel",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "subtitle-size-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -120.0,
+              -15.0
+            ],
+            "offset_max": [
+              120.0,
+              25.0
+            ]
+          },
+          {
+            "id": "subtitle-size-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "subtitle-size-dropdown",
+            "enabled": true,
+            "type": "ui_dropdown",
+            "interactable": true,
+            "options": [
+              {
+                "text": "Small"
+              },
+              {
+                "text": "Medium"
+              },
+              {
+                "text": "Large"
+              }
+            ],
+            "value": 1,
+            "font_size": 22.0,
+            "text_color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ],
+            "list_color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "highlight_color": [
+              0.78,
+              0.86,
+              1.0,
+              1.0
+            ],
+            "normal": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "highlighted": [
+              0.9607843,
+              0.9607843,
+              0.9607843,
+              1.0
+            ],
+            "pressed": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              1.0
+            ],
+            "disabled": [
+              0.78431374,
+              0.78431374,
+              0.78431374,
+              0.5019608
+            ]
+          },
+          {
+            "id": "subtitle-size-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "subtitle-size",
+              "source_id": "asset-d16b0e93f7a24c58b3e9071a",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "size-note",
+        "name": "Subtitle Size Note",
+        "enabled": true,
+        "parent": "panel",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "size-note-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -180.0,
+              -80.0
+            ],
+            "offset_max": [
+              180.0,
+              -45.0
+            ]
+          },
+          {
+            "id": "size-note-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Subtitles are Medium",
+            "font_size": 20.0,
+            "color": [
+              0.8,
+              0.9,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
       }
     ],
     "background": [

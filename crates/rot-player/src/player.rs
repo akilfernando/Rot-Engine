@@ -2590,6 +2590,154 @@ mod tests {
         assert_eq!(shown(&runtime), (true, true, "Sound is on".into(), 1.0));
     }
 
+    /// The panel's position and opacity per tick, the game UI events sent,
+    /// and the note under the Dropdown.
+    type PanelRun = (
+        Vec<([f32; 2], f32)>,
+        Vec<rot_scene::game_ui::UiInput>,
+        String,
+    );
+
+    /// The Toggle sample's subtitle panel: where it is and how opaque, each
+    /// tick for its first 40, and the Dropdown's value and note after a
+    /// player opens it and clicks Large.
+    fn toggle_sample_panel_run() -> PanelRun {
+        use std::{fs, path::Path};
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/ui-toggle");
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("Assets")).unwrap();
+        for entry in fs::read_dir(example.join("Assets")).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(
+                entry.path(),
+                temp.path().join("Assets").join(entry.file_name()),
+            )
+            .unwrap();
+        }
+        let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut scene =
+            ComponentScene::read_json(fs::File::open(example.join("options.scene.json")).unwrap())
+                .unwrap();
+        let sources = scene
+            .script_asset_ids()
+            .into_iter()
+            .map(|id| {
+                let (info, text) = assets.verify_script(id).unwrap();
+                let file = ScriptFile {
+                    asset_id: id.to_owned(),
+                    path: info.source.clone(),
+                    text: text.to_string(),
+                };
+                (id.to_owned(), file)
+            })
+            .collect();
+        scene.bake_script_assets(sources).unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let app = PlayerApp::from_component_scene(
+            "Options".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        let panel = |runtime: &rot_app::Runtime<PlayerApp>| {
+            let game = runtime.app().runtime.as_ref().unwrap();
+            let ui = game.draw_frame().ui().unwrap();
+            let row = ui
+                .plan
+                .layers
+                .iter()
+                .flat_map(|layer| &layer.rows)
+                .find(|row| row.rect_id == "panel-rect")
+                .unwrap();
+            (ui.row_rect(row).unwrap().position(), ui.row_opacity(row))
+        };
+        let mut track = vec![panel(&runtime)];
+        for _ in 0..40 {
+            runtime.step().unwrap();
+            track.push(panel(&runtime));
+        }
+        // A player clicks the Dropdown, then Large in the list that opens
+        // below it. The Canvas is 1080 high on a 1920 by 1080 screen, so one
+        // reference pixel is one screen pixel; the Dropdown is x 840 to 1080
+        // and y 750 to 790, and its three rows of 40 sit from y 790 to 910.
+        let context = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
+        let pass = |runtime: &mut rot_app::Runtime<PlayerApp>, events| {
+            let mut sent = Vec::new();
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    sent = runtime
+                        .app_mut()
+                        .viewport_game_ui(ui, screen, true, true, None)
+                        .unwrap()
+                        .events;
+                },
+            );
+            output.textures_delta.clear();
+            sent
+        };
+        let button = |x, y, pressed| egui::Event::PointerButton {
+            pos: egui::pos2(x, y),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let moved = |x, y| egui::Event::PointerMoved(egui::pos2(x, y));
+        let mut sent = Vec::new();
+        for (x, y) in [(960.0, 770.0), (960.0, 890.0)] {
+            sent.extend(pass(&mut runtime, vec![moved(x, y)]));
+            sent.extend(pass(&mut runtime, vec![button(x, y, true)]));
+            sent.extend(pass(&mut runtime, vec![button(x, y, false)]));
+        }
+        sent.extend(pass(&mut runtime, Vec::new()));
+        let game = runtime.app().runtime.as_ref().unwrap();
+        let ui = game.draw_frame().ui().unwrap();
+        let note = ui
+            .overrides
+            .get("size-note-text")
+            .and_then(|entry| entry.text.clone())
+            .unwrap_or_default();
+        let (entry, _) = ui.dropdown("subtitle-size").unwrap();
+        assert_eq!(ui.dropdown_value(entry), Some(2));
+        (track, sent, note.to_string())
+    }
+
+    #[test]
+    fn toggle_sample_slides_its_panel_in_and_its_dropdown_sets_the_subtitle_size() {
+        use rot_scene::game_ui::UiInput;
+        let (track, sent, note) = toggle_sample_panel_run();
+        // Authored at (0, -235): it starts 60 lower and clear, and arrives
+        // opaque after half a second (30 ticks of 1/60), then holds.
+        assert_eq!(track[0], ([0.0, -295.0], 0.0));
+        let ticks = (0.5 / rot_behavior::DEFAULT_FIXED_TICK.as_secs_f64()).round() as usize;
+        for pair in track[..=ticks].windows(2) {
+            assert!(pair[1].0[1] >= pair[0].0[1], "{pair:?}");
+            assert!(pair[1].1 >= pair[0].1, "{pair:?}");
+        }
+        let (middle, opacity) = track[ticks / 2];
+        assert!((-295.0..-235.0).contains(&middle[1]), "{middle:?}");
+        assert!((0.3..0.7).contains(&opacity), "{opacity}");
+        for &(at, opacity) in &track[ticks..] {
+            assert!((at[1] + 235.0).abs() < 1e-3 && at[0] == 0.0, "{at:?}");
+            assert!((opacity - 1.0).abs() < 1e-6, "{opacity}");
+        }
+        assert_eq!(sent, [UiInput::ValueChanged("subtitle-size".into(), 2.0)]);
+        assert_eq!(note, "Subtitles are Large");
+        // A second run gives the same values at every tick.
+        assert_eq!(toggle_sample_panel_run(), (track, sent, note));
+    }
+
     #[test]
     fn scroll_sample_lists_twelve_saves_in_a_box_that_shows_five() {
         use rot_scene::game_ui::UiInput;

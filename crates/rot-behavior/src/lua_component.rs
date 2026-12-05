@@ -2613,7 +2613,9 @@ impl ObjectLookup {
                     | Component::UiSlider(_)
                     | Component::UiToggle(_)
                     | Component::UiInputField(_)
-                    | Component::UiLayout(_) => {
+                    | Component::UiLayout(_)
+                    | Component::UiDropdown(_)
+                    | Component::UiRect(_) => {
                         ui_components.insert(component.id.clone());
                     }
                     Component::Light {
@@ -3263,6 +3265,17 @@ impl CurrentCallback {
                     let on = value >= 0.5;
                     let group = (on && !toggle.group.is_empty()).then_some(&toggle.group);
                     Some((component.id.clone(), f32::from(u8::from(on)), group))
+                }
+                // A dropdown keeps the value an option of the ones it shows.
+                Component::UiDropdown(dropdown) => {
+                    let count = snapshot
+                        .visual_overrides
+                        .ui
+                        .get(&component.id)
+                        .and_then(|entry| entry.options.as_ref())
+                        .map_or(dropdown.options.len(), |options| options.len());
+                    let last = count.saturating_sub(1) as f32;
+                    Some((component.id.clone(), value.round().clamp(0.0, last), None))
                 }
                 _ => None,
             })?;
@@ -3959,7 +3972,7 @@ impl UserData for ObjectHandle {
                     b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
                     b"Vehicle" => vehicle::component(lua, &snapshot, owner, id),
                     b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" | b"UiToggle"
-                    | b"UiInputField" | b"UiLayout" => {
+                    | b"UiInputField" | b"UiLayout" | b"UiDropdown" | b"UiRect" => {
                         game_ui::component(lua, &snapshot, owner, kind.as_bytes().as_ref(), id)
                     }
                     _ => Ok(None),

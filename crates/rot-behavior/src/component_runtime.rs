@@ -904,6 +904,21 @@ fn build_trial_overrides(
             if changes.position.is_some() {
                 entry.position = changes.position;
             }
+            if changes.options.is_some() {
+                entry.options.clone_from(&changes.options);
+            }
+            if changes.anchored.is_some() {
+                entry.anchored = changes.anchored;
+            }
+            if changes.size.is_some() {
+                entry.size = changes.size;
+            }
+            if changes.opacity.is_some() {
+                entry.opacity = changes.opacity;
+            }
+            if let Some(tweens) = changes.tweens {
+                entry.tweens = (tweens.running() > 0).then_some(tweens);
+            }
             visual_changed |= previous != *entry;
         }
         if !writes.cameras.fovs.is_empty() {
@@ -1805,7 +1820,9 @@ impl Engine {
                     | Component::UiButton(_)
                     | Component::UiSlider(_)
                     | Component::UiToggle(_)
-                    | Component::UiInputField(_) => {
+                    | Component::UiInputField(_)
+                    | Component::UiDropdown(_)
+                    | Component::UiRect(_) => {
                         if next_overrides.ui.contains_key(&updated.id) {
                             let entries = Arc::make_mut(&mut next_overrides.ui);
                             let entry = entries.get_mut(&updated.id).expect("existing UI override");
@@ -1857,16 +1874,54 @@ impl Engine {
                                         overrides_changed |= entry.text.take().is_some();
                                     }
                                 }
+                                (Component::UiDropdown(before), Component::UiDropdown(after)) => {
+                                    if before.interactable != after.interactable {
+                                        overrides_changed |= entry.interactable.take().is_some();
+                                    }
+                                    // Authored options or value replace the Play ones.
+                                    if (&before.options, before.value)
+                                        != (&after.options, after.value)
+                                    {
+                                        overrides_changed |= entry.value.take().is_some();
+                                        overrides_changed |= entry.options.take().is_some();
+                                    }
+                                }
+                                (Component::UiRect(before), Component::UiRect(after)) => {
+                                    // An authored move or resize replaces the
+                                    // script's position and size; an authored
+                                    // opacity replaces the script's opacity.
+                                    if (
+                                        before.anchor_min,
+                                        before.anchor_max,
+                                        before.offset_min,
+                                        before.offset_max,
+                                    ) != (
+                                        after.anchor_min,
+                                        after.anchor_max,
+                                        after.offset_min,
+                                        after.offset_max,
+                                    ) {
+                                        overrides_changed |= entry.anchored.take().is_some();
+                                        overrides_changed |= entry.size.take().is_some();
+                                        if let Some(tweens) = &mut entry.tweens {
+                                            overrides_changed |= tweens.position.take().is_some();
+                                            overrides_changed |= tweens.size.take().is_some();
+                                        }
+                                    }
+                                    if before.opacity != after.opacity {
+                                        overrides_changed |= entry.opacity.take().is_some();
+                                        if let Some(tweens) = &mut entry.tweens {
+                                            overrides_changed |= tweens.opacity.take().is_some();
+                                        }
+                                    }
+                                    if entry.tweens.is_some_and(|tweens| tweens.running() == 0) {
+                                        entry.tweens = None;
+                                    }
+                                }
                                 _ => unreachable!("component kind checked"),
                             }
-                            if entry.text.is_none()
-                                && entry.values.is_none()
-                                && entry.color.is_none()
-                                && entry.fill.is_none()
-                                && entry.interactable.is_none()
-                                && entry.value.is_none()
-                                && entry.position.is_none()
-                            {
+                            // Every field: an entry with any Play value stays.
+                            if *entry == rot_scene::game_ui::UiOverride::default() {
                                 entries.remove(&updated.id);
                             }
                         }
@@ -1880,7 +1935,6 @@ impl Engine {
                     | Component::Timeline(_)
                     | Component::UiLayout(_)
                     | Component::Skin { .. }
-                    | Component::UiRect(_)
                     | Component::UiCanvas(_)
                     | Component::AudioSource(_)
                     | Component::AudioListener
@@ -4218,6 +4272,15 @@ impl Engine {
                 sprites: world.sprites.states().as_deref(),
             },
         );
+        // Timed Rect Transform changes advance on game time, as Timeline
+        // tracks do, before scripts run.
+        if simulate {
+            ui_tween::step(
+                world.visual_overrides.ui.iter(),
+                dt as f32,
+                &mut timeline_writes.properties.ui,
+            );
+        }
         let mut staged_animator_states =
             (!world.animations.is_empty()).then(|| world.animator_states.clone());
         let mut single_clip_times = if world.animations.is_empty() {
@@ -8675,3 +8738,6 @@ return {
         assert!(err_set.message.contains("outside its controller"));
     }
 }
+
+#[path = "ui_tween.rs"]
+mod ui_tween;

@@ -2721,6 +2721,11 @@ impl ComponentWorkspace {
                     ));
                 }
             }
+            if let Some(problem) =
+                super::component_game_ui::image_border_problem(self.assets.as_ref(), before, object)
+            {
+                return Err(("image_border_too_large", problem));
+            }
             for panorama in
                 super::super::component_reflection_probe::changed_panoramas(before, object)
             {
@@ -2874,6 +2879,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::UiToggle(_) => "ui_toggle",
         Component::UiInputField(_) => "ui_input_field",
         Component::UiLayout(_) => "ui_layout",
+        Component::UiDropdown(_) => "ui_dropdown",
         Component::NavAgent(_) => "nav_agent",
         Component::NavLink(_) => "nav_link",
         Component::NavArea(_) => "nav_area",

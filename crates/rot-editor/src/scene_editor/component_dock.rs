@@ -1853,6 +1853,29 @@ impl ComponentWorkspace {
 
     pub(super) fn inspector_panel(&mut self, ui: &mut egui::Ui, env: PaneEnv) {
         let ctx = ui.ctx().clone();
+        // A selected Text or Input Field lists the project's Game Fonts.
+        if self
+            .selected_index
+            .and_then(|index| self.session.scene().objects.get(index))
+            .is_some_and(|object| {
+                object.components.iter().any(|component| {
+                    matches!(
+                        component.kind,
+                        Component::UiText(_) | Component::UiInputField(_)
+                    )
+                })
+            })
+        {
+            let paths = self
+                .game_project_fonts()
+                .fonts
+                .paths()
+                .map(str::to_owned)
+                .collect();
+            crate::scene_editor::component_workspace::component_game_ui::set_font_choices(
+                &ctx, paths,
+            );
+        }
         self.scene_files.refresh(
             self.assets.as_ref().map(rot_assets::AssetStore::root),
             false,

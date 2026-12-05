@@ -33,6 +33,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "two_bone_ik",
     "ui_button",
     "ui_canvas",
+    "ui_dropdown",
     "ui_image",
     "ui_input_field",
     "ui_layout",
@@ -190,6 +191,7 @@ pub fn catalog() -> Value {
     let button = crate::game_ui::UiButton::default();
     let slider = crate::game_ui::UiSlider::default();
     let toggle = crate::game_ui::UiToggle::default();
+    let dropdown = crate::game_ui::UiDropdown::default();
     let field = crate::game_ui::UiInputField::default();
     let mut catalog = json!({
         "audio_listener": {},
@@ -287,7 +289,8 @@ pub fn catalog() -> Value {
             "normal": optional("RGBA", field.normal, "Multiplies the field and its descendants. Channels 0..1."),
             "highlighted": optional("RGBA", field.highlighted, "Tint when hovered or focused. Channels 0..1."),
             "pressed": optional("RGBA", field.pressed, "Tint while held. Channels 0..1."),
-            "disabled": optional("RGBA", field.disabled, "Tint when Interactable is off. Channels 0..1.")
+            "disabled": optional("RGBA", field.disabled, "Tint when Interactable is off. Channels 0..1."),
+            "font": optional("string", "", "As ui_text.font: a Game Font path to draw the text and placeholder with first, or empty.")
         },
         "ui_toggle": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the box."),
@@ -298,6 +301,19 @@ pub fn catalog() -> Value {
             "highlighted": optional("RGBA", toggle.highlighted, "Tint when hovered or focused. Channels 0..1."),
             "pressed": optional("RGBA", toggle.pressed, "Tint while held. Channels 0..1."),
             "disabled": optional("RGBA", toggle.disabled, "Tint when Interactable is off. Channels 0..1.")
+        },
+        "ui_dropdown": {
+            "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas, and no Button, Slider, Input Field or Toggle there. The same-object Image is the box."),
+            "options": optional("array", dropdown.options, "At most 64 of {text, key}. text is at most 256 characters; key, when set, is a Localization Key whose string shows instead."),
+            "value": optional("integer", 0, "The chosen option, counted from 0, below the number of options. Scripts read it from 1; on_value_changed runs when a player chooses another."),
+            "font_size": optional("number", 20, "Canvas units. 1..1024."),
+            "text_color": optional("RGBA", dropdown.text_color, "Option text and arrow. Channels 0..1."),
+            "list_color": optional("RGBA", dropdown.list_color, "The open list's background. Channels 0..1."),
+            "highlight_color": optional("RGBA", dropdown.highlight_color, "The marked row of the open list. Channels 0..1."),
+            "normal": optional("RGBA", dropdown.normal, "Multiplies the dropdown and its descendants. Channels 0..1."),
+            "highlighted": optional("RGBA", dropdown.highlighted, "Tint when hovered or focused. Channels 0..1."),
+            "pressed": optional("RGBA", dropdown.pressed, "Tint while held. Channels 0..1."),
+            "disabled": optional("RGBA", dropdown.disabled, "Tint when Interactable is off. Channels 0..1.")
         },
         "ui_slider": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. The same-object Image is the track."),
@@ -321,7 +337,8 @@ pub fn catalog() -> Value {
             "anchor_min": optional("vec2", [0.5; 2], "Lower-left corner normalized to the parent rectangle. X goes right, Y goes up."),
             "anchor_max": optional("vec2", [0.5; 2], "Upper-right corner normalized to the parent rectangle. Each axis lies in 0..1 and min <= max."),
             "offset_min": optional("vec2", [-100, -30], "Lower-left offset in reference pixels, +X right and +Y up."),
-            "offset_max": optional("vec2", [100, 30], "Upper-right offset in reference pixels, +X right and +Y up.")
+            "offset_max": optional("vec2", [100, 30], "Upper-right offset in reference pixels, +X right and +Y up."),
+            "opacity": optional("number", 1, "0..1. Multiplies the alpha of this element and its descendants. At 0 they take no pointer input and focus skips them.")
         },
         "ui_text": {
             "text": optional("string", "Text", "UTF-8 text, up to 16 KiB. Requires an enabled Rect Transform under a Canvas to draw."),
@@ -330,13 +347,17 @@ pub fn catalog() -> Value {
             "color": optional("RGBA", [1; 4], "Each channel 0..1"),
             "align_x": optional("enum", "center", "left, center, right"),
             "align_y": optional("enum", "center", "top, center, bottom"),
-            "wrap": optional("boolean", true, "Wrap to the Rect Transform's width")
+            "wrap": optional("boolean", true, "Wrap to the Rect Transform's width"),
+            "font": optional("string", "", "Project path of one of the Game Fonts in Project Settings > Localization to draw with first, such as Assets/Fonts/Title.ttf. Empty uses the list in order. A character it lacks comes from the rest of the list, then the built-in font. A path not in the list draws with the default and warns once.")
         },
         "ui_image": {
             "texture": optional("ID or null", Value::Null, "Base Color texture asset ID, or omit for a solid rectangle."),
             "color": optional("RGBA", [1; 4], "Each channel 0..1"),
             "fill": optional("number", 1, "Visible fraction in 0..1"),
-            "fill_direction": optional("enum", "right", "left, right, up, down. Direction of growth.")
+            "fill_direction": optional("enum", "right", "left, right, up, down. Direction of growth."),
+            "draw_as": optional("enum", "simple", "simple stretches the whole texture; sliced keeps the border corners at their size, stretches the edges along one axis and the middle along both. A fill shows part of a sliced image, cut like a simple one."),
+            "border": optional("number[4]", [0; 4], "[left, right, top, bottom] of a sliced image in texture pixels, 0..16384; one texture pixel is one reference unit. Left plus right fits the texture's width, top plus bottom its height. A smaller rectangle shrinks the borders in proportion."),
+            "fill_center": optional("boolean", true, "Whether a sliced image draws its middle.")
         },
         "foliage": {
             "geometry": optional("object", json!({"type":"cube"}), "Same geometry as Mesh Renderer. An imported mesh must be ready in Assets."),
@@ -624,6 +645,7 @@ mod tests {
             Component::UiSlider(_) => "ui_slider",
             Component::UiInputField(_) => "ui_input_field",
             Component::UiToggle(_) => "ui_toggle",
+            Component::UiDropdown(_) => "ui_dropdown",
             Component::AiController(_) => "ai_controller",
             Component::NavAgent(_) => "nav_agent",
             Component::NavLink(_) => "nav_link",
@@ -740,8 +762,12 @@ mod tests {
             }),
             Component::UiButton(Default::default()),
             Component::UiSlider(Default::default()),
-            Component::UiInputField(Default::default()),
+            Component::UiInputField(crate::game_ui::UiInputField {
+                font: "Assets/Fonts/Title.ttf".into(),
+                ..Default::default()
+            }),
             Component::UiToggle(Default::default()),
+            Component::UiDropdown(Default::default()),
             Component::NavAgent(Default::default()),
             Component::NavLink(Default::default()),
             Component::NavArea(Default::default()),
@@ -792,10 +818,19 @@ mod tests {
                 priority: 7,
             }),
             Component::UiCanvas(Default::default()),
-            Component::UiRect(Default::default()),
-            Component::UiText(Default::default()),
+            Component::UiRect(crate::game_ui::UiRect {
+                opacity: 0.5,
+                ..Default::default()
+            }),
+            Component::UiText(crate::game_ui::UiText {
+                font: "Assets/Fonts/Title.ttf".into(),
+                ..Default::default()
+            }),
             Component::UiImage(crate::game_ui::UiImage {
                 texture: Some("image".into()),
+                draw_as: crate::game_ui::UiImageDrawAs::Sliced,
+                border: [4.0, 4.0, 2.0, 2.0],
+                fill_center: false,
                 ..Default::default()
             }),
             Component::Animator {
