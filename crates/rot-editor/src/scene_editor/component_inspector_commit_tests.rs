@@ -1137,6 +1137,8 @@ fn animator_layers_share_keyboard_history_and_scene_save() {
                             mask_root: "Root/Shoulder".into(),
                             weight: 1.0,
                             weight_parameter: Some("gesture".into()),
+                            blending: Default::default(),
+                            reference_time: None,
                         })
                         .collect(),
                 }),
@@ -2842,4 +2844,96 @@ fn animator_two_parameter_positions_commit_one_step_and_refuse_a_taken_position(
         );
         assert_eq!((children[0].threshold, children[0].threshold_y), (0.0, 0.0));
     });
+}
+
+#[test]
+fn animator_additive_layer_reference_time_commits_one_step_and_saves() {
+    use rot_scene::{
+        AnimatorLayer, AnimatorLayerBlending, AnimatorParam, AnimatorState, AnimatorStateMachine,
+    };
+
+    let layer = |blending| AnimatorLayer {
+        name: "Breathe".into(),
+        clip: "breathe".into(),
+        mask_root: "Root".into(),
+        weight: 1.0,
+        weight_parameter: None,
+        blending,
+        reference_time: None,
+    };
+    let mut rig = Rig::new(|scene| {
+        let owner = scene.objects[0].id.clone();
+        let child = scene.objects[1].id.clone();
+        scene.objects[1].parent = Some(owner);
+        scene.objects[0].components.push(ComponentInstance {
+            id: "tested-component".into(),
+            enabled: true,
+            kind: Component::Animator {
+                binding: AnimationBinding {
+                    clip: "idle".into(),
+                    looping: true,
+                    targets: [("Root".into(), child)].into(),
+                },
+                start_playback: AnimatorStart::default(),
+                playback_speed: 1.0,
+                state_machine: Some(AnimatorStateMachine {
+                    entry_state: "Idle".into(),
+                    parameters: [("unused".into(), AnimatorParam::Float { default: 0.0 })].into(),
+                    states: vec![AnimatorState {
+                        name: "Idle".into(),
+                        clip: "idle".into(),
+                        blend: None,
+                        events: Vec::new(),
+                        looping: true,
+                        speed: 1.0,
+                    }],
+                    transitions: Vec::new(),
+                    layers: vec![
+                        layer(AnimatorLayerBlending::Override),
+                        layer(AnimatorLayerBlending::Additive),
+                    ],
+                }),
+                root_motion: None,
+            },
+        });
+    });
+    let shapes = rig.frame(vec![]);
+    for label in [
+        Text::AnimatorLayerBlending,
+        Text::AnimatorLayerOverride,
+        Text::AnimatorLayerAdditive,
+        Text::AnimatorLayerReferenceTime,
+    ] {
+        assert!(painted(&shapes, label.plain()), "{}", label.plain());
+    }
+    let before = rig.editor.session.scene().clone();
+    rig.type_in(Text::AnimatorLayerReferenceTime, "0.5");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let path = rig.editor.path.clone();
+    rig.assert_change(before, Text::AnimatorLayerReferenceTime.plain(), |scene| {
+        let Component::Animator {
+            state_machine: Some(machine),
+            ..
+        } = &scene.objects[0].components[0].kind
+        else {
+            panic!("missing state machine");
+        };
+        assert_eq!(machine.layers[0].blending, AnimatorLayerBlending::Override);
+        assert_eq!(machine.layers[0].reference_time, None);
+        assert_eq!(machine.layers[1].blending, AnimatorLayerBlending::Additive);
+        assert_eq!(machine.layers[1].reference_time, Some(0.5));
+    });
+    // Saved before the Undo: only the additive layer writes the new fields.
+    let saved = std::fs::read_to_string(path).unwrap();
+    assert_eq!(
+        saved.matches("\"blending\": \"additive\"").count(),
+        1,
+        "{saved}"
+    );
+    assert_eq!(
+        saved.matches("\"reference_time\": 0.5").count(),
+        1,
+        "{saved}"
+    );
 }

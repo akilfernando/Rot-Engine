@@ -4427,6 +4427,8 @@ mod tests {
             mask_root: "Rig/Arm".into(),
             weight: 0.0,
             weight_parameter: Some("wave".into()),
+            blending: Default::default(),
+            reference_time: None,
         });
         let hierarchy = scene.validate().unwrap();
         assert_eq!(

@@ -8,7 +8,8 @@ use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_assets::ModelInfo;
 use rot_scene::{
-    AnimationBinding, AnimatorLayer, AnimatorParam, AnimatorStateMachine, MAX_ANIMATOR_LAYERS,
+    AnimationBinding, AnimatorLayer, AnimatorLayerBlending, AnimatorParam, AnimatorStateMachine,
+    MAX_ANIMATOR_LAYERS,
 };
 use std::collections::BTreeMap;
 
@@ -62,6 +63,7 @@ pub(super) fn fields(
                         },
                     );
                     weight_parameter(ui, layer, &machine.parameters);
+                    blending(ui, layer);
                     ui.horizontal_wrapped(|ui| {
                         if action_button(ui, Text::AnimatorLayerMoveUp, index > 0).clicked() {
                             row_edit = Some(RowEdit::Swap(index, index - 1));
@@ -117,6 +119,8 @@ pub(super) fn fields(
                 mask_root: binding.targets.first_key_value().unwrap().0.clone(),
                 weight: 1.0,
                 weight_parameter: None,
+                blending: Default::default(),
+                reference_time: None,
             });
             component_field::note(ui, Text::AnimatorAddLayer);
             clips_changed = true;
@@ -234,5 +238,59 @@ fn weight_parameter(
     if selection != current {
         layer.weight_parameter = selection.map(str::to_owned);
         component_field::note(ui, Text::AnimatorLayerWeightParameter);
+    }
+}
+
+/// Override or Additive, and an additive layer's reference time.
+fn blending(ui: &mut egui::Ui, layer: &mut AnimatorLayer) {
+    let label = |blending| match blending {
+        AnimatorLayerBlending::Override => Text::AnimatorLayerOverride.plain(),
+        AnimatorLayerBlending::Additive => Text::AnimatorLayerAdditive.plain(),
+    };
+    let mut selection = layer.blending;
+    picker_with_hint(
+        ui,
+        "layer_blending",
+        Text::AnimatorLayerBlending,
+        label(layer.blending),
+        Some(Text::AnimatorLayerBlendingTip),
+        |ui| {
+            for blending in [
+                AnimatorLayerBlending::Override,
+                AnimatorLayerBlending::Additive,
+            ] {
+                if option(ui, layer.blending == blending, label(blending)) {
+                    selection = blending;
+                    return true;
+                }
+            }
+            false
+        },
+    );
+    if selection != layer.blending {
+        layer.blending = selection;
+        layer.reference_time = None;
+        component_field::note(ui, Text::AnimatorLayerBlending);
+    }
+    if layer.blending != AnimatorLayerBlending::Additive {
+        return;
+    }
+    let mut seconds = layer.reference_time.unwrap_or(0.0);
+    ui_kit::property_row_with_label(ui, Text::AnimatorLayerReferenceTime.plain(), |ui, label| {
+        component_field::number(
+            ui,
+            &mut seconds,
+            Text::AnimatorLayerReferenceTime,
+            0.01,
+            0.0..=f32::MAX,
+        )
+        .labelled_by(label)
+        .on_hover_text(Text::AnimatorLayerReferenceTimeTip.plain())
+    });
+    // The first frame is the default and is not written.
+    let next = (seconds > 0.0).then_some(seconds);
+    if next != layer.reference_time {
+        layer.reference_time = next;
+        component_field::note(ui, Text::AnimatorLayerReferenceTime);
     }
 }

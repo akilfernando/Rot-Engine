@@ -71,7 +71,11 @@ pub fn animator_layers_schema() -> Value {
                     "description":"Exact source node key in binding.targets. Includes its placed descendants."},
                 "weight":{"type":"number","minimum":0,"maximum":1},
                 "weight_parameter":{"anyOf":[name,{"type":"null"}],
-                    "description":"Optional declared Float parameter. Multiplies weight, clamped to 0..1."}
+                    "description":"Optional declared Float parameter. Multiplies weight, clamped to 0..1."},
+                "blending":{"enum":["override","additive"],
+                    "description":"override (default) replaces keyed channels; additive adds the clip's change from its reference pose, scaled by weight."},
+                "reference_time":{"type":"number","minimum":0,
+                    "description":"Additive only: clip seconds of the pose that adds nothing. Default 0, the first frame."}
             }
         }
     })
@@ -798,6 +802,8 @@ mod tests {
                         mask_root: "Root".into(),
                         weight: 0.5,
                         weight_parameter: Some("speed".into()),
+                        blending: Default::default(),
+                        reference_time: None,
                     }],
                 }),
                 root_motion: Some(crate::RootMotion {

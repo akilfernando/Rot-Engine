@@ -4,10 +4,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use rot_scene::blend_space::BlendSpace;
+use rot_scene::{apply_layered_motion_poses_with, AnimatorLayerBlending, LayerPoseSample};
 use rot_scene::{
-    apply_layered_motion_poses, hold_in_place, AnimatorCondition, AnimatorEvent, AnimatorParam,
-    AnimatorStateMachine, BlendedPoseScratch, Clip, MotionPoseSample, Planar, PoseSample, RootClip,
-    SceneError, Transform, MAX_TRANSITION_DURATION_SECS,
+    hold_in_place, AnimatorCondition, AnimatorEvent, AnimatorParam, AnimatorStateMachine,
+    BlendedPoseScratch, Clip, MotionPoseSample, Planar, PoseSample, RootClip, SceneError,
+    Transform, MAX_TRANSITION_DURATION_SECS,
 };
 
 use super::root_motion::ResolvedRootMotion;
@@ -384,25 +385,28 @@ struct ResolvedLayer {
     tracks: Vec<(usize, usize)>,
     weight: f64,
     weight_parameter: Option<usize>,
+    /// Additive layers: the reference time in clip seconds.
+    additive_reference: Option<f64>,
 }
 
 impl ResolvedLayer {
-    fn sample(&self, state: &RuntimeAnimatorState) -> Option<(PoseSample<'_>, f64)> {
+    fn sample(&self, state: &RuntimeAnimatorState) -> Option<LayerPoseSample<'_>> {
         let weight = self.weight_parameter.map_or(self.weight, |parameter| {
             let RuntimeParamValue::Float(multiplier) = state.params[parameter] else {
                 unreachable!("validated Float layer parameter");
             };
             (self.weight * f64::from(multiplier)).clamp(0.0, 1.0)
         });
-        (state.started && weight > 0.0).then_some((
-            PoseSample {
+        (state.started && weight > 0.0).then_some(LayerPoseSample {
+            sample: PoseSample {
                 clip: &self.clip,
                 tracks: &self.tracks,
                 seconds: state.layer_time,
                 looping: true,
             },
             weight,
-        ))
+            additive_reference: self.additive_reference,
+        })
     }
 }
 
@@ -777,6 +781,8 @@ pub(super) fn resolve_state_machine(
                 .weight_parameter
                 .as_ref()
                 .map(|name| param_indices[name]),
+            additive_reference: (layer.blending == AnimatorLayerBlending::Additive)
+                .then(|| f64::from(layer.reference_time.unwrap_or(0.0))),
         });
     }
     let mut touched_objects: Vec<usize> = touched_set.into_iter().collect();
@@ -1080,7 +1086,7 @@ pub(super) fn sample_state_machine(
         .blend
         .map(|blend| sample(blend.from_state, blend.from_phase));
     let alpha = state.blend.map_or(1.0, |blend| blend.alpha());
-    apply_layered_motion_poses(
+    apply_layered_motion_poses_with(
         authored,
         &sm.touched_objects,
         &sm.object_to_local,

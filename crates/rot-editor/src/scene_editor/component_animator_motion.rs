@@ -473,13 +473,8 @@ fn position_fields(
         .enumerate()
     {
         ui_kit::property_row_with_label(ui, label.plain(), |ui, text| {
-            let response =
-                component_field::number(ui, &mut position[axis], label, 0.05, f32::MIN..=f32::MAX)
-                    .labelled_by(text);
-            #[cfg(test)]
-            component_field::remember_test_field(ui, label, response.id);
-            #[cfg(not(test))]
-            drop(response);
+            component_field::number(ui, &mut position[axis], label, 0.05, f32::MIN..=f32::MAX)
+                .labelled_by(text);
             if axis == 1 {
                 remove_button(ui, blocked, index, remove);
             }

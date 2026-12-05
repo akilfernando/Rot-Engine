@@ -468,6 +468,47 @@ impl PoseTrs {
         }
     }
 
+    /// Add a track's change from its reference pose, scaled by weight:
+    /// rotation by `current * slerp(identity, reference^-1 * pose, weight)`
+    /// (shortest arc, both normalised), translation by
+    /// `weight * (pose - reference)`, and scale by `(pose / reference)^weight`
+    /// per axis. A reference scale smaller than 0.001 counts as no change on
+    /// that axis, and a ratio of zero or less is reached linearly from one.
+    fn add_track(&mut self, track: &ClipTrack, time: f32, reference: f32, weight: f64) {
+        let value = track.sample(time);
+        let base = track.sample(reference);
+        match track.property {
+            ClipProperty::Translation => {
+                for axis in 0..3 {
+                    self.translation[axis] += (value[axis] - base[axis]) * weight;
+                }
+            }
+            ClipProperty::Scale => {
+                for axis in 0..3 {
+                    if base[axis].abs() < 0.001 {
+                        continue;
+                    }
+                    let ratio = value[axis] / base[axis];
+                    self.scale[axis] *= if ratio > 0.0 {
+                        ratio.powf(weight)
+                    } else {
+                        1.0 + (ratio - 1.0) * weight
+                    };
+                }
+            }
+            ClipProperty::Rotation => {
+                let pose = DQuat::from_array(value).normalize();
+                let base = DQuat::from_array(base).normalize();
+                let mut delta = (base.inverse() * pose).normalize();
+                if delta.w < 0.0 {
+                    delta = -delta;
+                }
+                let delta = DQuat::IDENTITY.slerp(delta, weight);
+                self.rotation = (self.rotation.normalize() * delta).normalize();
+            }
+        }
+    }
+
     fn write_to_transform(self, out: &mut crate::Transform) -> Result<(), SceneError> {
         let (z, y, x) = self.rotation.normalize().to_euler(EulerRot::ZYX);
         out.translation = [
@@ -600,6 +641,39 @@ pub fn apply_layered_motion_poses<'a>(
     scratch: &mut BlendedPoseScratch,
     out: &mut [crate::Transform],
 ) -> Result<(), SceneError> {
+    apply_layered_motion_poses_with(
+        authored,
+        touched_objects,
+        object_to_local,
+        from,
+        to,
+        alpha,
+        layers.into_iter().map(|(sample, weight)| LayerPoseSample {
+            sample,
+            weight,
+            additive_reference: None,
+        }),
+        scratch,
+        out,
+    )
+}
+
+/// Sample the base motions, then apply each layer in order: an override
+/// layer moves its keyed channels toward the clip's pose by its weight; an
+/// additive layer adds the clip's change from its reference pose, scaled by
+/// its weight (see `PoseTrs::add_track`).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_layered_motion_poses_with<'a>(
+    authored: &[crate::Transform],
+    touched_objects: &[usize],
+    object_to_local: &HashMap<usize, usize>,
+    from: Option<MotionPoseSample<'_>>,
+    to: MotionPoseSample<'_>,
+    alpha: f64,
+    layers: impl IntoIterator<Item = LayerPoseSample<'a>>,
+    scratch: &mut BlendedPoseScratch,
+    out: &mut [crate::Transform],
+) -> Result<(), SceneError> {
     let sample_clip = |sample: PoseSample<'_>, poses: &mut Vec<PoseTrs>| {
         poses.clear();
         poses.extend(
@@ -637,12 +711,22 @@ pub fn apply_layered_motion_poses<'a>(
             }
         }
     }
-    for (sample, weight) in layers {
+    for layer in layers {
+        let LayerPoseSample {
+            sample,
+            weight,
+            additive_reference,
+        } = layer;
         let time = sample.clip.local_time(sample.seconds, sample.looping);
+        let reference = additive_reference.map(|seconds| sample.clip.local_time(seconds, false));
         for &(track_index, object_index) in sample.tracks {
             if let Some(&local_index) = object_to_local.get(&object_index) {
                 let track = &sample.clip.tracks[track_index];
-                scratch.to[local_index].override_track(track, time, weight);
+                let pose = &mut scratch.to[local_index];
+                match reference {
+                    None => pose.override_track(track, time, weight),
+                    Some(reference) => pose.add_track(track, time, reference, weight),
+                }
             }
         }
     }
@@ -827,7 +911,8 @@ pub struct AnimatorTransition {
     pub conditions: Vec<AnimatorCondition>,
 }
 
-/// An independently timed clip that overrides keyed channels in one branch.
+/// An independently timed clip that overrides keyed channels in one branch,
+/// or with `blending: additive` adds its movement on top of them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnimatorLayer {
@@ -838,6 +923,38 @@ pub struct AnimatorLayer {
     pub weight: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight_parameter: Option<String>,
+    #[serde(default, skip_serializing_if = "AnimatorLayerBlending::is_override")]
+    pub blending: AnimatorLayerBlending,
+    /// Additive only: the clip time, in seconds, whose pose counts as no
+    /// change. Absent means the first frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_time: Option<f32>,
+}
+
+/// How an [`AnimatorLayer`] combines with the layers below it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnimatorLayerBlending {
+    /// Keyed channels move toward the clip's pose by the layer weight.
+    #[default]
+    Override,
+    /// The clip's change from its reference pose is added, scaled by weight.
+    Additive,
+}
+
+impl AnimatorLayerBlending {
+    fn is_override(&self) -> bool {
+        *self == Self::Override
+    }
+}
+
+/// A layer's sample for [`apply_layered_motion_poses_with`].
+#[derive(Clone, Copy, Debug)]
+pub struct LayerPoseSample<'a> {
+    pub sample: PoseSample<'a>,
+    pub weight: f64,
+    /// Additive layers: the reference time in clip seconds. `None` overrides.
+    pub additive_reference: Option<f64>,
 }
 
 /// Authored animation state machine attached to a `Component::Animator`.
@@ -1025,6 +1142,20 @@ impl AnimatorStateMachine {
                 ) {
                     return Err(invalid(format!(
                         "Animator layer {:?} on {owner} requires Float parameter {parameter:?}",
+                        layer.name
+                    )));
+                }
+            }
+            if let Some(time) = layer.reference_time {
+                if layer.blending != AnimatorLayerBlending::Additive {
+                    return Err(invalid(format!(
+                        "Animator layer {:?} on {owner} has reference_time; set blending to additive or remove it",
+                        layer.name
+                    )));
+                }
+                if !(time.is_finite() && time >= 0.0) {
+                    return Err(invalid(format!(
+                        "Animator layer {:?} on {owner} requires reference_time of zero or more seconds",
                         layer.name
                     )));
                 }
@@ -1593,6 +1724,54 @@ mod tests {
             .children
             .reverse();
         unordered.validate("rig").unwrap();
+    }
+
+    #[test]
+    fn additive_layers_round_trip_and_an_override_layer_writes_nothing_new() {
+        let layer = |extra: serde_json::Value| {
+            let mut layer = serde_json::json!({
+                "name": "Breathe", "clip": "breathe", "mask_root": "Rig/Torso", "weight": 1.0
+            });
+            layer
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            serde_json::json!({
+                "entry_state": "Idle",
+                "states": [{ "name": "Idle", "clip": "idle", "looping": true }],
+                "layers": [layer]
+            })
+        };
+        for json in [
+            layer(serde_json::json!({})),
+            layer(serde_json::json!({ "blending": "additive" })),
+            layer(serde_json::json!({ "blending": "additive", "reference_time": 0.5 })),
+        ] {
+            let machine: AnimatorStateMachine = serde_json::from_value(json.clone()).unwrap();
+            machine.validate("rig").unwrap();
+            assert_eq!(serde_json::to_value(&machine).unwrap(), json);
+        }
+        let plain: AnimatorStateMachine =
+            serde_json::from_value(layer(serde_json::json!({}))).unwrap();
+        assert_eq!(plain.layers[0].blending, AnimatorLayerBlending::Override);
+        for (extra, wanted) in [
+            (
+                serde_json::json!({ "reference_time": 0.5 }),
+                "has reference_time; set blending to additive or remove it",
+            ),
+            (
+                serde_json::json!({ "blending": "additive", "reference_time": -1.0 }),
+                "requires reference_time of zero or more seconds",
+            ),
+        ] {
+            let machine: AnimatorStateMachine = serde_json::from_value(layer(extra)).unwrap();
+            let error = machine.validate("rig").unwrap_err().to_string();
+            assert!(error.contains(wanted), "{error}");
+        }
+        assert!(serde_json::from_value::<AnimatorStateMachine>(layer(
+            serde_json::json!({ "blending": "multiply" })
+        ))
+        .is_err());
     }
 
     #[test]
