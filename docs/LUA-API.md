@@ -240,6 +240,7 @@ fresh session.
 | `host.save` | Read-only namespace for persistent game save slots. |
 | `host.net` | Read-only namespace for hosting, joining and messages between running games. See [Networking](#networking). |
 | `host.quality` | Read-only namespace for the player's graphics quality. See [Graphics quality](#graphics-quality). |
+| `host.window` | Read-only namespace for the game window's mode, size and vertical sync. See [Window and resolution](#window-and-resolution). |
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
 | `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
@@ -705,6 +706,19 @@ frame. Game UI stays at full resolution at every scale. Anti-aliasing
 changes while the game runs for scenes with an HDR display profile; a scene
 with the legacy display keeps the samples it started with until the game
 restarts.
+
+### Window and resolution
+
+A settings menu can read the window and the sizes worth offering. The
+answer is the window at the start of the tick. A run without a window
+(a headless run, a Play Check, a replay or a test) always reads the same
+fixed window: Windowed, 1280 × 720, on a 1920 × 1080 display, refresh
+rate `nil`, vertical sync on. Reading it never changes the game.
+
+| Signature | Behavior |
+| --- | --- |
+| `host.window.get()` | A table: `mode` (`"Windowed"` or `"Borderless"`), `width` and `height` of the window in pixels, `display_width` and `display_height`, `refresh_rate` (hertz, or `nil` where the platform does not say; it is always `nil` in this version) and `vsync` (`true` or `false`). Cheap enough to call every tick. |
+| `host.window.resolutions()` | An array of `{width, height}` tables: the sizes from 800 × 600, 960 × 540, 1024 × 768, 1280 × 720, 1280 × 800, 1366 × 768, 1440 × 900, 1600 × 900, 1680 × 1050, 1920 × 1080, 1920 × 1200, 2560 × 1080, 2560 × 1440, 3440 × 1440, 3840 × 2160 and 5120 × 2880 that fit the display in both directions, plus the display's own size, sorted by width then height, without duplicates. The same display always gives the same list. |
 
 ### Post-processing
 

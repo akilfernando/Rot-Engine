@@ -213,6 +213,11 @@ impl WindowMode {
             .on_hover_text("F11 switches between Windowed and Borderless Fullscreen.");
     }
 
+    /// The mode the desktop last confirmed: `Some(true)` for fullscreen.
+    pub(super) fn observed(&self) -> Option<bool> {
+        self.observed
+    }
+
     pub(super) fn warning(&self) -> Option<&'static str> {
         self.warning
     }

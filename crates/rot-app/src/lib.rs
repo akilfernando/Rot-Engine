@@ -356,6 +356,9 @@ pub trait Application: 'static {
     fn quality(&self) -> Option<rot_scene::quality::ResolvedQuality> {
         None
     }
+    /// The window as it is now, reported before each frame's ticks for
+    /// `host.window.get()`. Only a host that owns a window calls it.
+    fn set_window_state(&mut self, _state: rot_scene::window_settings::WindowState) {}
     /// Called once per native frame, after any ticks. A game in a session
     /// that did not tick this frame, because it is paused, on a paused
     /// menu or loading, keeps its connections alive here. True while a

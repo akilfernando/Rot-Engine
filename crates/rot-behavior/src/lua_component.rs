@@ -1300,6 +1300,7 @@ fn build_host_table(
     host.raw_set("save", crate::lua_save::namespace(lua)?)?;
     host.raw_set("net", crate::lua_net::namespace(lua)?)?;
     host.raw_set("quality", crate::lua_quality::namespace(lua)?)?;
+    host.raw_set("window", crate::lua_window::namespace(lua)?)?;
     host.raw_set("post", crate::lua_post::namespace(lua)?)?;
     host.raw_set("debug", crate::lua_debug_draw::namespace(lua)?)?;
     host.raw_set("log_path", crate::lua_debug_draw::log_path(lua)?)?;

@@ -1,3 +1,5 @@
+#[path = "host_window.rs"]
+mod window;
 #[path = "host_window_mode.rs"]
 mod window_mode;
 use crate::creation::{PlayerWindow, PlayerWindowMode, MIN_WINDOW_SIZE};
@@ -179,6 +181,7 @@ fn run_host<A: Application>(
         Ok(Box::new(Host {
             development,
             window_mode: options.player_window_controls.then(|| WindowMode::new(cc, &options.player_window)),
+            window: Default::default(),
             game_ui_needs_focus: true,
             action_surface: None,
             action_surface_rect: None,
@@ -212,6 +215,8 @@ struct Host<A: Application> {
     options: HostOptions,
     development: bool,
     window_mode: Option<WindowMode>,
+    /// `host.window`: what the game was last told about its window.
+    window: window::HostWindow,
     last_frame: Instant,
     metrics: Option<rot_render::MetricsHandle>,
     defer_scene_renderer: bool,
@@ -914,6 +919,22 @@ impl<A: Application> Host<A> {
     }
 }
 
+impl<A: Application> Host<A> {
+    /// Tell the game about its window before this frame's ticks.
+    fn report_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        let vsync = frame
+            .wgpu_surface_config()
+            .is_none_or(|config| window::waits_for_display(config.present_mode));
+        let fullscreen = self.window_mode.as_ref().and_then(WindowMode::observed);
+        let state = ctx.input(|input| {
+            window::reported_state(input.viewport(), input.pixels_per_point, fullscreen, vsync)
+        });
+        if let Some(state) = self.window.changed(state) {
+            self.runtime.app_mut().set_window_state(state);
+        }
+    }
+}
+
 impl<A: Application> eframe::App for Host<A> {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.native_action_input.isolate_grabbed_pointer(raw);
@@ -970,8 +991,9 @@ impl<A: Application> eframe::App for Host<A> {
             self.report(result);
         }
     }
-    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
+        self.report_window(&ctx, frame);
         if ctx.input(|i| i.viewport().close_requested()) && !self.runtime.app_mut().request_close()
         {
             self.runtime.set_running(false);
@@ -1164,6 +1186,7 @@ mod tests {
             let mut host = Host {
                 development,
                 window_mode: None,
+                window: Default::default(),
                 game_ui_needs_focus: true,
                 action_surface: None,
                 action_surface_rect: None,
@@ -1391,6 +1414,7 @@ mod tests {
         let mut host = Host {
             development: true,
             window_mode: None,
+            window: Default::default(),
             game_ui_needs_focus: true,
             action_surface: None,
             action_surface_rect: None,
@@ -1801,6 +1825,7 @@ mod tests {
         let mut host = Host {
             development: true,
             window_mode: None,
+            window: Default::default(),
             game_ui_needs_focus: true,
             action_surface: None,
             action_surface_rect: None,
@@ -2003,6 +2028,7 @@ mod tests {
         let mut host = Host {
             development: false,
             window_mode: None,
+            window: Default::default(),
             game_ui_needs_focus: true,
             action_surface: None,
             action_surface_rect: None,

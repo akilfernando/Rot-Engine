@@ -94,6 +94,7 @@ mod lua_net;
 mod lua_post;
 mod lua_quality;
 mod lua_save;
+mod lua_window;
 pub mod net;
 mod save_settings;
 pub mod script_profile;

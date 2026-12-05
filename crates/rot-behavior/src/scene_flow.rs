@@ -12,6 +12,8 @@ use rot_scene::quality::{
     PlayerQuality, QualityChoice, QualitySettings, RenderScale, ResolvedQuality,
 };
 use rot_support::save_data::{SaveMap, SaveStore};
+#[path = "scene_window.rs"]
+mod window;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
@@ -93,6 +95,8 @@ pub struct SceneSession {
     quality: Quality,
     /// The player's camera shake setting, 0 to 1.
     shake_scale: f64,
+    /// The game window as the host last reported it (`host.window`).
+    window: window::WindowSession,
 }
 
 /// The project's quality levels and the player's choice among them, kept
@@ -130,6 +134,7 @@ impl SceneSession {
             locale: Arc::default(),
             quality: Quality::default(),
             shake_scale: 1.0,
+            window: Default::default(),
         }
     }
 
@@ -312,6 +317,7 @@ impl SceneFlow {
             locale: self.session.locale.clone(),
             quality: self.session.quality,
             shake_scale: self.session.shake_scale,
+            window: self.session.window,
         }
     }
 
@@ -374,6 +380,7 @@ impl SceneFlow {
             locale: self.session.locale.clone(),
             quality: self.session.quality,
             shake_scale: self.session.shake_scale,
+            window: self.session.window,
             net: self.net.view(),
             post: Rc::clone(&self.post),
             debug: self.debug.view(time),
@@ -622,6 +629,7 @@ pub(super) struct SceneCallback {
     locale: Arc<Locale>,
     quality: Quality,
     shake_scale: f64,
+    window: window::WindowSession,
     net: crate::net::NetView,
     post: Rc<crate::lua_post::PostState>,
     /// `None` while debug drawing is off.

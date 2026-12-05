@@ -94,6 +94,7 @@ pub mod timeline_property;
 pub mod two_bone_ik;
 pub mod vehicle;
 pub mod water;
+pub mod window_settings;
 pub use animation::{
     apply_blended_motion_poses, apply_blended_poses, apply_layered_motion_poses, AnimationBinding,
     AnimatorBlendChild, AnimatorBlendTree, AnimatorCondition, AnimatorEvent, AnimatorLayer,
