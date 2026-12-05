@@ -81,6 +81,8 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 | Package | Outcome | Status |
 | --- | --- | --- |
 
+| [P5B-AI-ONE-NEW-PROJECT](briefs/P5B-AI-ONE-NEW-PROJECT.md) | One AI-requested New Project form | in progress — Sol, 2026-12-05 |
+
 ### Authoring guidance rollout
 
 Phase 5B. The creator assigned rollout leadership to a separate Sol session.
