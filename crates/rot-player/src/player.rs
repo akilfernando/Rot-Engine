@@ -2458,6 +2458,68 @@ mod tests {
     }
 
     #[test]
+    fn brazier_sample_plays_its_flame_sheet_and_spins_trailed_sparks() {
+        use std::{collections::BTreeSet, fs, path::Path};
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/particle-collision");
+        let scene =
+            ComponentScene::read_json(fs::File::open(example.join("brazier.scene.json")).unwrap())
+                .unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let run = || {
+            let app = PlayerApp::from_component_scene(
+                "Brazier".into(),
+                Box::new(scene.clone()),
+                Default::default(),
+                Default::default(),
+                dt,
+            )
+            .unwrap();
+            let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+            runtime.reset().unwrap();
+            for _ in 0..180 {
+                runtime.step().unwrap();
+            }
+            let game = runtime.app().runtime.as_ref().unwrap();
+            let frame = game.draw_frame().particles().cloned().unwrap();
+            (
+                frame.particles.clone(),
+                frame.looks.clone(),
+                frame.trail_points.clone(),
+                frame.systems.clone(),
+            )
+        };
+        let (particles, looks, trail_points, systems) = run();
+        let [flame, sparks] = ["flame", "sparks"].map(|owner| {
+            systems
+                .iter()
+                .find(|system| system.owner_id.as_deref() == Some(owner))
+                .unwrap()
+        });
+        assert!(flame.sheet && flame.trail.is_none(), "{flame:?}");
+        assert!(!sparks.sheet && sparks.trail.is_some(), "{sparks:?}");
+        let flame_looks = &looks[flame.looks.unwrap()..][..flame.count];
+        let frames: BTreeSet<u32> = flame_looks.iter().map(|look| look.cell & 0xffff).collect();
+        assert!(
+            frames.len() >= 4,
+            "the flame shows several frames: {frames:?}"
+        );
+        assert!(frames.iter().all(|frame| *frame < 8));
+        let spark_looks = &looks[sparks.looks.unwrap()..][..sparks.count];
+        assert!(spark_looks.iter().any(|look| look.rotation > 0.5));
+        assert!(trail_points.len() >= sparks.count, "most sparks trail");
+        assert!(particles.len() == flame.count + sparks.count);
+        assert_eq!(
+            (particles, looks, trail_points),
+            {
+                let again = run();
+                (again.0, again.1, again.2)
+            },
+            "the same each run"
+        );
+    }
+
+    #[test]
     fn layout_sample_stacks_its_menu_and_its_icons() {
         use rot_scene::game_ui::UiRect;
         use std::{fs, path::Path};
