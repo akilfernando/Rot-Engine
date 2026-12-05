@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 48 open rows of size `user` in
+This covers all 49 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-05. They are of two kinds:
 
-- **Hands-on checks** (37 rows): something you do at the keyboard, mouse,
-  controller or speakers and see a result. They are in sections A to N,
-  grouped so each project is opened once. About 121 minutes of checks plus
+- **Hands-on checks** (38 rows): something you do at the keyboard, mouse,
+  controller or speakers and see a result. They are in sections A to O,
+  grouped so each project is opened once. About 123 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Decisions and supplies** (11 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
@@ -338,6 +338,16 @@ None is strictly impossible here, with these limits:
   MCP app, as A7 does.
 - **J1, L1** each leave one part of their row to an agent: an older editor
   refusing the new fields (J1) and timing the trail cost on a quiet machine (L1).
+
+## O. Camera Tools copy (`~/rot-hands-on/camera-tools`, open `click-and-track.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/camera-tools ~/rot-hands-on/`.
+
+### O1. Cameras — Camera shake has not been felt by a person: strength units, quadratic decay and the comfort setting are the helper's choices (2 min)
+- Open: the copy above. Press **Play** and click in the Game view.
+- Do: **The picture shakes.** Left-click the ground, watch the "Cart" label, press Space several times, then press C and press Space again.
+- Works: The marker lands under the pointer; the label stays over the cart; Space shakes the main picture briefly and it settles; after C, Space moves nothing.
+- Fault: The marker lands elsewhere, the label drifts off the cart, the shake is too strong or too weak to be useful, it does not settle, or C does not turn it off.
 
 ## Decisions and things only you can supply
 

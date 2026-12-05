@@ -361,14 +361,14 @@ Cameras,Follow a character from behind and avoid walls,Cinemachine Third Person 
 Cameras,Turn the follow camera with mouse or stick,Cinemachine Orbital Follow,Use Pawn Control Rotation,common,done,Look Yaw and Pitch actions; P5B-102
 Cameras,Make a first-person camera,Cinemachine Pan Tilt,Use Pawn Control Rotation,common,done,Parent a camera to the player and turn it in Lua; no ready rig
 Cameras,Follow a character smoothly in a 2D game,Cinemachine Position Composer,Spring Arm camera lag,common,partial,Third Person Follow is perspective only; 2D follow is scripted
-Cameras,Shake the camera on impacts,Cinemachine Impulse,Camera Shake,common,none,
+Cameras,Shake the camera on impacts,Cinemachine Impulse,Camera Shake,common,done,Camera:shake; host.set_shake_scale is the player's saved comfort setting (P5B-141)
 Cameras,Split the screen between cameras,Camera Viewport Rect,Split-screen,common,done,Viewport output rect; camera_output.rs
 Cameras,Render a camera into a texture for a monitor or minimap,Render Texture,Scene Capture 2D,common,done,Render Texture output; camera_output.rs
 Cameras,Hide chosen objects from one camera,Culling Mask,Hidden Actors,common,partial,Render Texture cameras exclude listed objects; no layer mask
-Cameras,Turn a mouse position into a world ray,Camera.ScreenPointToRay,Deproject Screen to World,common,none,
-Cameras,Find where a world point appears on screen,Camera.WorldToScreenPoint,Project World to Screen,common,none,
+Cameras,Turn a mouse position into a world ray,Camera.ScreenPointToRay,Deproject Screen to World,common,done,"Camera:screen_ray(x, y) in host.mouse_position pixels (P5B-141)"
+Cameras,Find where a world point appears on screen,Camera.WorldToScreenPoint,Project World to Screen,common,done,Camera:world_to_screen; UiText and UiImage set_screen_position (P5B-141)
 Cameras,Switch cameras when the player enters an area,Cinemachine Trigger Action,,common,partial,A trigger script calls set_active_camera; no camera volume component
-Cameras,Keep the camera aimed at a target,Cinemachine Rotation Composer,Lookat Tracking,common,none,
+Cameras,Keep the camera aimed at a target,Cinemachine Rotation Composer,Lookat Tracking,common,done,Look At with Look At Offset and Look At Damping on Transform cameras (P5B-141)
 Cameras,Move the camera along a rail or path,Cinemachine Spline Dolly,Camera Rig Rail,advanced,none,
 Cameras,Frame a group of targets together,Cinemachine Target Group,,advanced,none,
 Cameras,Keep the camera inside level bounds,Cinemachine Confiner,,advanced,none,
