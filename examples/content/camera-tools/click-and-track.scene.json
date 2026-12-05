@@ -1,0 +1,481 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "camera-tools",
+    "objects": [
+      {
+        "id": "view",
+        "name": "Main Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            10.0,
+            12.0
+          ],
+          "rotation": [
+            -0.7,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "view-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.9,
+            0.45,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 1.0,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "ground",
+        "name": "Ground",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            24.0,
+            0.2,
+            24.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.33,
+              0.36,
+              0.4,
+              1.0
+            ]
+          },
+          {
+            "id": "ground-collider",
+            "enabled": true,
+            "type": "collider",
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            },
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "marker",
+        "name": "Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.2,
+            2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            0.4,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "marker-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.95,
+              0.55,
+              0.15,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "cart",
+        "name": "Cart",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.0,
+            0.4,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.4,
+            0.8,
+            0.9
+          ]
+        },
+        "components": [
+          {
+            "id": "cart-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.25,
+              0.6,
+              0.9,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "turret",
+        "name": "Turret",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -7.0,
+            1.5,
+            -6.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            3.0,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "turret-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.6,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "turret-head",
+        "name": "Turret Head",
+        "enabled": true,
+        "parent": "turret",
+        "transform": {
+          "translation": [
+            0.0,
+            0.62,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "turret-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 35.0,
+              "look_at": {
+                "target": "cart",
+                "damping": 0.3
+              }
+            },
+            "output": {
+              "type": "viewport",
+              "rect": [
+                0.68,
+                0.66,
+                0.3,
+                0.3
+              ],
+              "primary": false,
+              "order": 1
+            }
+          }
+        ]
+      },
+      {
+        "id": "hud",
+        "name": "HUD",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "sort_order": 0,
+            "reference_height": 1080.0
+          }
+        ]
+      },
+      {
+        "id": "label",
+        "name": "Cart Label",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "label-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -80.0,
+              -20.0
+            ],
+            "offset_max": [
+              80.0,
+              20.0
+            ]
+          },
+          {
+            "id": "label-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Cart",
+            "font_size": 30.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": false
+          }
+        ]
+      },
+      {
+        "id": "controller",
+        "name": "Controller",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "controller-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "controller",
+              "source_id": "asset-b8a9b290ce7bd0be6eb44e3d",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      }
+    ],
+    "actions": {
+      "click": {
+        "label": "Click",
+        "kind": {
+          "type": "button",
+          "keys": [],
+          "mouse_buttons": [
+            "left"
+          ]
+        }
+      },
+      "shake": {
+        "label": "Shake",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "space"
+          ]
+        }
+      },
+      "comfort": {
+        "label": "Shake On or Off",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "c"
+          ]
+        }
+      }
+    },
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.2
+    },
+    "gameplay_camera": "view-camera"
+  }
+}

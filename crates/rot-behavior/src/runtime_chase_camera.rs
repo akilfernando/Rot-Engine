@@ -63,7 +63,11 @@ impl ComponentWorld {
         look_input: Option<LookInput<'_>>,
     ) {
         let cameras = self.draw_plan.chase_cameras();
-        if cameras.is_empty() && draw.chase_camera_samples().is_none() {
+        if cameras.is_empty()
+            && self.draw_plan.look_at_cameras().is_empty()
+            && draw.chase_camera_samples().is_none()
+            && previous.is_none()
+        {
             return;
         }
         let physics = self.physics.as_ref().map(|physics| physics.borrow());
@@ -143,6 +147,7 @@ impl ComponentWorld {
                 look,
             });
         }
+        self.publish_look_at_cameras(&mut samples, previous.map(|samples| &samples[..]), fixed_dt);
         samples.sort_unstable_by(|a, b| a.id.cmp(&b.id));
         if let Some(previous) = previous.filter(|previous| previous.as_ref() == samples) {
             draw.set_chase_camera_samples(Arc::clone(previous));

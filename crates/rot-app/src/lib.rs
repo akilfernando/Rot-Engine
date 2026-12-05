@@ -186,6 +186,13 @@ impl Content {
         self.transform_camera.or(scene.transform_camera())
     }
 
+    /// The camera pose to draw: `transform_camera` with the active camera's
+    /// shake. Gameplay, picking and audio keep the steady pose.
+    pub fn drawn_camera(&self) -> Option<rot_scene::component_scene::TransformCameraPose> {
+        self.transform_camera
+            .or_else(|| self.draw_frame().shaken_transform_camera())
+    }
+
     /// Edit legacy behavior scene data.
     pub fn scene_mut(&mut self) -> &mut Scene {
         let ContentScene::Behavior(scene) = &mut self.scene;
@@ -443,6 +450,9 @@ pub trait Application: 'static {
         self.action_physical_input(&frame.transitions)
     }
     fn gamepad_connection_changed(&mut self, _connected: bool) {}
+    /// The Game view's size in physical pixels this frame, for Lua's
+    /// conversions between the screen and the world.
+    fn game_screen_changed(&mut self, _size: Option<[u32; 2]>) {}
     fn binding_capture_active(&self) -> bool {
         false
     }

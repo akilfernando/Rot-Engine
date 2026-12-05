@@ -180,7 +180,7 @@ fn game_camera(
     draw: &SceneDrawFrame,
     ctx: &egui::Context,
 ) -> Option<rot_scene::component_scene::TransformCameraPose> {
-    rot_app::blended_game_camera(draw, ctx).or_else(|| draw.transform_camera())
+    rot_app::blended_game_camera(draw, ctx).or_else(|| draw.shaken_transform_camera())
 }
 
 #[cfg(any(unix, windows))]
@@ -408,6 +408,8 @@ impl ComponentWorkspace {
             &mut self.game_view.navigation,
         );
         surface.set_transform_camera(camera);
+        self.runtime
+            .observe_game_screen(rot_render::game_screen_pixels(surface.rect, dpi));
         let primary = if split {
             draw.and_then(|frame| rot_render::game_camera_content(frame, surface.rect, dpi, camera))
         } else {

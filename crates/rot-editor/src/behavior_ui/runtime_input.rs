@@ -137,6 +137,13 @@ impl RuntimeUi {
             (frame.device_changed || !frame.events.is_empty()).then_some(frame);
     }
 
+    /// Tell Play the Game view's pixel size for Lua's screen conversions.
+    pub(crate) fn observe_game_screen(&mut self, size: Option<[u32; 2]>) {
+        if let Some(worker) = &self.worker {
+            worker.observe_game_screen(size);
+        }
+    }
+
     pub(crate) fn set_input_settings(&mut self, settings: InputSettings) {
         self.input_control.settings = settings;
         if let Some(worker) = &self.worker {

@@ -736,6 +736,9 @@ pub struct UiOverride {
     /// Values for the places in a keyed Text's string, from `set_values`.
     /// Empty shows the string as written. A script's text replaces them.
     pub values: Option<Arc<crate::localization::format::FormatValues>>,
+    /// Where a script placed the centre of this Text's or Image's object, in
+    /// physical pixels from the top left of the Game content.
+    pub position: Option<[f32; 2]>,
 }
 
 #[derive(Clone, Debug)]

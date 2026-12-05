@@ -2590,3 +2590,139 @@ fn a_typed_inspector_name_survives_the_window_losing_focus() {
 
 #[path = "component_reference_render_tests.rs"]
 mod component_reference_render;
+
+fn look_at_rig(prefix: &str) -> Rig {
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix(prefix)
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    Rig::in_dir(dir, |scene| {
+        scene.objects[1].name = "Road Cart".into();
+        scene.objects[0]
+            .components
+            .push(AddComponent::Camera.instance("turret-camera".into()));
+        scene.gameplay_camera = Some("turret-camera".into());
+    })
+}
+
+#[test]
+fn look_at_target_and_damping_commit_one_edit_each() {
+    use rot_scene::component_scene::{CameraLookAt, CameraView};
+    let mut rig = look_at_rig("look-at-ui-");
+    let before = rig.editor.session.scene().clone();
+    let target = before.objects[1].id.clone();
+    let focus = |rig: &mut Rig, text: Text| {
+        let id = component_field::test_field(&rig.ctx, text)
+            .unwrap_or_else(|| panic!("Missing {}", text.plain()));
+        rig.ctx.memory_mut(|memory| memory.request_focus(id));
+    };
+    // Without a target the offset and damping rows stay hidden.
+    assert!(component_field::test_field(&rig.ctx, Text::CameraLookAtDamping).is_none());
+    focus(&mut rig, Text::CameraLookAt);
+    rig.key(egui::Key::Enter);
+    focus(&mut rig, Text::ScriptSearchReferences);
+    rig.frame(vec![egui::Event::Text("road cart".into())]);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let kind = |damping| {
+        let Component::Camera { mut view, .. } = before.objects[0].components[0].kind.clone()
+        else {
+            unreachable!()
+        };
+        if let CameraView::Transform(lens) = &mut view {
+            let mut look = CameraLookAt::new(target.clone());
+            look.damping = damping;
+            *lens.look_at_mut() = Some(look);
+        }
+        Component::Camera {
+            view,
+            priority: 0,
+            output: None,
+        }
+    };
+    let aimed = rig.editor.session.scene().clone();
+    assert_eq!(aimed.objects[0].components[0].kind, kind(0.0));
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::CameraLookAt.plain())
+    );
+    rig.type_in(Text::CameraLookAtDamping, "0.4");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(
+        rig.editor.session.scene().objects[0].components[0].kind,
+        kind(0.4)
+    );
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::CameraLookAtDamping.plain())
+    );
+    assert!(rig.editor.save());
+    assert_eq!(
+        ComponentSession::open(&rig.editor.path).unwrap().scene(),
+        rig.editor.session.scene()
+    );
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &aimed);
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+}
+
+#[test]
+fn look_at_mcp_sets_the_tracking_camera_and_refuses_a_missing_target() {
+    use serde_json::json;
+    let mut rig = look_at_rig("look-at-mcp-");
+    let before = rig.editor.session.scene().clone();
+    let id = before.objects[0].id.clone();
+    let target = before.objects[1].id.clone();
+    let view = json!({
+        "type":"transform_perspective","vertical_fov_degrees":50.0,
+        "look_at":{"target":target,"offset":[0.0,0.5,0.0],"damping":0.25}
+    });
+    let replace = |view: serde_json::Value| {
+        json!({
+            "expected_session_token":"scene","expected_revision":"0","edits":[
+                {"operation":"replace","object_id":id,"component":{
+                    "id":"turret-camera","enabled":true,"type":"camera","view":view
+                }}
+            ]
+        })
+    };
+    let mut missing = view.clone();
+    missing["look_at"]["target"] = json!("removed-target");
+    let reply = rig
+        .editor
+        .ai_command("scene", "scene_components_edit", &replace(missing));
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert_eq!(rig.editor.session.scene(), &before);
+    let reply = rig
+        .editor
+        .ai_command("scene", "scene_components_edit", &replace(view.clone()));
+    assert_eq!(reply["ok"], true, "{reply}");
+    let inspected = rig.editor.ai_command(
+        "scene",
+        "scene_components_inspect",
+        &json!({"object_id":id,"component_id":"turret-camera"}),
+    );
+    assert_eq!(inspected["result"]["component"]["view"], view);
+    // The stopped Game camera aims at the target's offset point.
+    let camera = rig
+        .editor
+        .ai_command("scene", "player_view_inspect", &json!({}));
+    let resolved = &camera["result"]["authored_camera"]["resolved"];
+    let vector = |value: &serde_json::Value| {
+        glam::DVec3::from_array(serde_json::from_value::<[f64; 3]>(value.clone()).expect("a vec3"))
+    };
+    let eye = vector(&resolved["eye"]);
+    let point = glam::DVec3::from_array(before.objects[1].transform.translation.map(f64::from))
+        + glam::DVec3::new(0.0, 0.5, 0.0);
+    let forward = vector(&resolved["forward"]).normalize();
+    assert!(
+        forward.angle_between((point - eye).normalize()) < 1e-4,
+        "{camera}"
+    );
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+}

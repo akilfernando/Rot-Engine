@@ -140,6 +140,8 @@ pub(crate) struct ComponentWorld {
     spare_local: ScratchPool<Transform>,
     spare_world: ScratchPool<DMat4>,
     spare_rotations: ScratchPool<DQuat>,
+    /// Running camera shakes by camera component ID.
+    pub(super) shakes: super::runtime_shake::Shakes,
 }
 
 impl Runtime {
@@ -891,6 +893,9 @@ fn build_trial_overrides(
             }
             if changes.interactable.is_some() {
                 entry.interactable = changes.interactable;
+            }
+            if changes.position.is_some() {
+                entry.position = changes.position;
             }
             visual_changed |= previous != *entry;
         }
@@ -1843,6 +1848,7 @@ impl Engine {
                                 && entry.fill.is_none()
                                 && entry.interactable.is_none()
                                 && entry.value.is_none()
+                                && entry.position.is_none()
                             {
                                 entries.remove(&updated.id);
                             }
@@ -3683,6 +3689,7 @@ impl Engine {
                 spare_local: ScratchPool::default(),
                 spare_world: ScratchPool::default(),
                 spare_rotations: ScratchPool::default(),
+                shakes: Default::default(),
             }),
         };
         {
@@ -3900,6 +3907,7 @@ impl Engine {
                     })?
                     .with_mouse_position(mouse_position)
                     .with_mouse_motion(devices.mouse_motion)
+                    .with_game_screen(devices.game_screen)
                     .with_devices(Arc::clone(&binding_view), devices.gamepad_connected),
                 runtime.input_bindings.actions(),
             ),
@@ -3944,6 +3952,13 @@ impl Engine {
                 presentation.commit(&mut runtime.draw_frame, world_mut, None);
             }
             world_mut.publish_particles(&mut runtime.draw_frame, dt, &[], &[]);
+            world_mut.publish_shakes(
+                &mut runtime.draw_frame,
+                &[],
+                next,
+                runtime.scene_flow.time(),
+                runtime.scene_flow.shake_scale(),
+            );
             runtime
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
@@ -4057,6 +4072,13 @@ impl Engine {
                 presentation.commit(&mut runtime.draw_frame, world_mut, None);
             }
             world_mut.publish_particles(&mut runtime.draw_frame, dt, &[], &[]);
+            world_mut.publish_shakes(
+                &mut runtime.draw_frame,
+                &[],
+                next,
+                runtime.scene_flow.time(),
+                runtime.scene_flow.shake_scale(),
+            );
             runtime
                 .draw_frame
                 .set_shader_time(runtime.scene_flow.time() as f32);
@@ -5517,6 +5539,15 @@ impl Engine {
             writes
                 .as_ref()
                 .map_or(&[], |writes| writes.sprites.as_slice()),
+        );
+        world_mut.publish_shakes(
+            &mut runtime.draw_frame,
+            writes
+                .as_ref()
+                .map_or(&[], |writes| writes.cameras.shakes.as_slice()),
+            if advance { next } else { runtime.tick },
+            runtime.scene_flow.time(),
+            runtime.scene_flow.shake_scale(),
         );
         runtime
             .draw_frame

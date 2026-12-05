@@ -152,6 +152,59 @@ component to a guarded `scene_components_edit` replacement with the
 pose. The selected rig's detail in `scene_components_inspect` reports
 its committed Play camera even when another camera is active.
 
+## Aim a camera at a moving object
+
+Select a camera whose **Camera Mode** is **Transform**. Open **Look At**,
+search for the object to aim at and pick it; **None** turns the option
+off. The camera keeps its own position, and its parent still carries it,
+but it turns every tick so the object stays in the centre of the picture,
+with the picture upright. **Look At Offset** moves the aim point in the
+target's own axes, for example 0, 1, 0 to aim one unit above a
+character's origin. **Look At Damping** is how many seconds the view takes
+to turn most of the way when the target moves; 0 aims at once. While
+stopped, **Game** and **Camera Preview** aim at once.
+
+A Look At camera takes part in priorities, blends and outputs like any
+other camera. Looking straight up or down keeps the picture's top where
+the camera's back pointed. When the target is destroyed in **Play**, the
+camera keeps facing where it last looked; a disabled target is still
+aimed at where it stands. Deleting the target while a camera aims at it
+is refused with a message naming the camera; pick another target or
+**None** first.
+
+A connected AI app sets it with `scene_components_edit`: replace the
+Camera with its complete `view`, adding
+`look_at: {target, offset, damping}`. `describe topic:components` through
+`rot_tools` lists the fields.
+
+## Click the world and pin labels to objects
+
+Scripts convert between pixels of **Game** and the world through a
+Camera component. `camera:screen_ray(host.mouse_position())` returns the
+ray under the pointer; pass it to `host.raycast` to find what was
+clicked. `camera:world_to_screen(point)` returns the pixel where a world
+point is drawn, with a flag that is false when the point is behind the
+camera or off screen. `label:set_screen_position(x, y)` on a UI Text or
+Image centres its object on that pixel, so a name or health bar stays
+over a moving object. Pixels are measured from the top left of the
+picture, as `host.mouse_position()` measures them, and follow split
+viewports, bars and **Render Scale**.
+
+## Shake a camera
+
+`camera:shake({ strength = 3, seconds = 0.6 })` shakes a Transform or
+third-person camera's picture for the given time, fading to nothing.
+Strength runs from 0 to 10; shakes started together add up to 10 at most.
+Only the drawn picture moves: the camera's Transform, physics, sound and
+clicks keep the steady view. A shake pauses with the game and ends at
+**Stop**. Players who prefer no shake can turn it down:
+`host.set_shake_scale(0)` stops all shake, 1 is full strength, and the
+choice is saved with the other player settings.
+
+The `examples/content/camera-tools` sample clicks the ground to move a
+marker, pins a label over a moving cart, aims a second camera at the cart
+with **Look At**, and shakes on Space; C turns shake off or on.
+
 ## Split Game or show a camera on a monitor
 
 To split **Game**, set **Camera → Output** to **Viewport** on both cameras.

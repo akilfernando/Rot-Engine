@@ -76,6 +76,19 @@ fn domain<'a>(settings: &'a mut SaveMap, name: &str) -> &'a mut SaveMap {
 }
 
 const QUALITY: &str = "quality";
+const CAMERA_SHAKE: &str = "camera_shake";
+
+/// The camera shake scale the player last chose, if saved.
+pub(super) fn shake_scale(settings: &SaveMap) -> Option<f64> {
+    settings
+        .get(CAMERA_SHAKE)
+        .and_then(Value::as_f64)
+        .filter(|scale| (0.0..=1.0).contains(scale))
+}
+
+pub(super) fn set_shake_scale(settings: &mut SaveMap, scale: f64) {
+    settings.insert(CAMERA_SHAKE.into(), Value::from(scale));
+}
 
 /// The quality level and render scale the player last chose, if saved.
 pub(super) fn quality(settings: &SaveMap) -> Option<rot_scene::quality::QualityChoice> {

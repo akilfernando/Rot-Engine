@@ -9,6 +9,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 
+pub use crate::camera_look_at::CameraLookAt;
 use crate::camera_output::CameraOutput;
 use glam::{DMat4, DQuat, EulerRot};
 use serde::{Deserialize, Serialize};
@@ -210,6 +211,9 @@ pub struct TransformOrthographic {
     )]
     pub aspect_ratio: Option<f32>,
     pub clip: OrthographicClip,
+    /// Turn toward an object every tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look_at: Option<CameraLookAt>,
 }
 
 impl TransformOrthographic {
@@ -219,6 +223,7 @@ impl TransformOrthographic {
             vertical_size,
             aspect_ratio,
             clip,
+            look_at: None,
         }
     }
 }
@@ -270,6 +275,9 @@ pub struct TransformPerspective {
         deserialize_with = "present_lens_value"
     )]
     pub clip: Option<CameraClip>,
+    /// Turn toward an object every tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look_at: Option<CameraLookAt>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -310,6 +318,21 @@ pub struct TransformCameraPose {
 }
 
 impl TransformLens {
+    /// The Look At setting, for either projection.
+    pub fn look_at(&self) -> Option<&CameraLookAt> {
+        match self {
+            Self::Perspective(lens) => lens.look_at.as_ref(),
+            Self::Orthographic(lens) => lens.look_at.as_ref(),
+        }
+    }
+
+    pub fn look_at_mut(&mut self) -> &mut Option<CameraLookAt> {
+        match self {
+            Self::Perspective(lens) => &mut lens.look_at,
+            Self::Orthographic(lens) => &mut lens.look_at,
+        }
+    }
+
     pub fn projection(&self) -> TransformProjection {
         match self {
             Self::Perspective(lens) => TransformProjection::Perspective {
@@ -375,6 +398,7 @@ impl CameraView {
             vertical_fov_degrees,
             aspect_ratio,
             clip,
+            look_at: None,
         }))
     }
 
@@ -399,6 +423,21 @@ impl CameraView {
 
     pub fn is_fixed(&self) -> bool {
         matches!(self, Self::Orbit(view) if view.followed_target().is_none())
+    }
+
+    /// The object a Transform camera's Look At aims at.
+    pub fn look_at_target(&self) -> Option<&str> {
+        match self {
+            Self::Transform(lens) => lens.look_at().map(|look| look.target.as_str()),
+            Self::Orbit(_) | Self::ThirdPersonFollow(_) => None,
+        }
+    }
+
+    pub fn look_at_target_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Transform(lens) => lens.look_at_mut().as_mut().map(|look| &mut look.target),
+            Self::Orbit(_) | Self::ThirdPersonFollow(_) => None,
+        }
     }
 
     pub fn validate_settings(&self) -> Result<(), SceneError> {
@@ -814,6 +853,17 @@ impl ComponentScene {
                                 "camera {} references a missing follow target",
                                 component.id
                             )));
+                        }
+                        if let CameraView::Transform(lens) = view {
+                            if let Some(look) = lens.look_at() {
+                                look.validate(&component.id)?;
+                                if !object_indices.contains_key(look.target.as_str()) {
+                                    return Err(SceneError::Invalid(format!(
+                                        "Camera {} Look At target {} is missing.",
+                                        component.id, look.target
+                                    )));
+                                }
+                            }
                         }
                         if self.gameplay_camera.as_deref() == Some(&component.id) {
                             if !CameraOutput::is_primary(output.as_ref()) {
@@ -1695,7 +1745,20 @@ impl ComponentScene {
         world: &[DMat4],
         lens: &TransformLens,
     ) -> Result<TransformCameraPose, SceneError> {
-        lens.resolve_pose(world[index], self.world_rotation(index, &hierarchy.parents))
+        let rotation = self.world_rotation(index, &hierarchy.parents);
+        // Look At aims at once here; Play adds the damping.
+        let aimed = lens.look_at().and_then(|look| {
+            let target = self
+                .objects
+                .iter()
+                .position(|object| object.id == look.target)?;
+            let point = look.aim_point(
+                world[target].w_axis.truncate(),
+                self.world_rotation(target, &hierarchy.parents),
+            );
+            crate::camera_look_at::aim(world[index].w_axis.truncate(), point, rotation)
+        });
+        lens.resolve_pose(world[index], aimed.unwrap_or(rotation))
     }
 
     /// Resolve a camera without a running physics world, including stopped Game

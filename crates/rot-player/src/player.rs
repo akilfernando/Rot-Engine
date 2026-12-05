@@ -24,6 +24,8 @@ use rot_support::save_data::SaveStore;
 
 #[cfg(test)]
 mod additive_sample_tests;
+#[cfg(test)]
+mod camera_tools_sample_tests;
 mod commands;
 #[cfg(test)]
 mod decal_sample_tests;
@@ -134,6 +136,8 @@ pub struct PlayerApp {
     system_languages: Arc<[String]>,
     quality_settings: rot_scene::quality::QualitySettings,
     gamepad_connected: bool,
+    /// The Game view's size in pixels for Lua's screen conversions.
+    game_screen: Option<[u32; 2]>,
     physical_input_owned: bool,
     script_logs_to_stderr: bool,
     pending_input: Option<ActionFrame>,
@@ -215,6 +219,7 @@ impl PlayerApp {
             system_languages: Arc::default(),
             quality_settings: Default::default(),
             gamepad_connected: false,
+            game_screen: None,
             physical_input_owned: false,
             script_logs_to_stderr: false,
             pending_input: None,
@@ -1009,6 +1014,11 @@ impl Application for PlayerApp {
             .as_ref()
             .filter(|_| self.save_store.is_none())
             .map(|runtime| runtime.quality_choice());
+        let kept_shake = self
+            .runtime
+            .as_ref()
+            .filter(|_| self.save_store.is_none())
+            .map(|runtime| runtime.shake_scale());
         let session = self.initial_session.take().unwrap_or_else(|| {
             let entries = self.catalog.as_ref().map_or_else(Vec::new, |(_, catalog)| {
                 catalog
@@ -1036,6 +1046,9 @@ impl Application for PlayerApp {
             session = session.with_quality(self.quality_settings);
             if let Some(choice) = kept_quality {
                 session = session.with_quality_choice(choice);
+            }
+            if let Some(scale) = kept_shake {
+                session = session.with_shake_scale(scale);
             }
             match &self.save_store {
                 Some(store) => session.with_save_store(store.clone()),
@@ -1218,6 +1231,7 @@ impl Application for PlayerApp {
                     gamepad_connected: self.gamepad_connected,
                     binding_change: None,
                     mouse_motion: [0.0; 3],
+                    game_screen: self.game_screen,
                 },
             )?;
         }
@@ -1344,6 +1358,10 @@ impl Application for PlayerApp {
         Ok(())
     }
 
+    fn game_screen_changed(&mut self, size: Option<[u32; 2]>) {
+        self.game_screen = size;
+    }
+
     fn gamepad_connection_changed(&mut self, connected: bool) {
         self.gamepad_connected = connected;
         if !self.physical_input_owned {
@@ -1419,6 +1437,7 @@ impl Application for PlayerApp {
         let mouse_position = self.action_keys.mouse_position();
         let mut devices = self.action_keys.take_devices();
         devices.gamepad_connected = self.gamepad_connected;
+        devices.game_screen = self.game_screen;
         let mut input = supplied.unwrap_or_else(|| {
             let snapshot = self.action_keys.take_snapshot();
             devices.mouse_motion = snapshot.mouse_motion();

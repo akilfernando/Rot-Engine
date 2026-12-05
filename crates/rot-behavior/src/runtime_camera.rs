@@ -18,6 +18,9 @@ pub(super) struct CameraWrites {
     /// Follow camera aims. They change only the chase sample, never the
     /// scene, so they are not part of `is_empty`.
     pub(super) looks: BTreeMap<String, super::runtime_chase_camera::LookWrite>,
+    /// `Camera:shake` calls in order. Like looks, they touch only the
+    /// drawn view.
+    pub(super) shakes: Vec<super::runtime_shake::ShakeWrite>,
 }
 
 impl CameraWrites {
