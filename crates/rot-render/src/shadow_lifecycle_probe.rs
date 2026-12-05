@@ -605,6 +605,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         context: context.clone(),
         receipt: FrameReceipt::default(),
         prepared: AtomicBool::new(false),
+        debug_lines: None,
         quality: Default::default(),
     };
     let second = SceneCallback {
@@ -637,6 +638,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         context: context.clone(),
         receipt: FrameReceipt::default(),
         prepared: AtomicBool::new(false),
+        debug_lines: None,
         quality: Default::default(),
     };
     let screen = egui_wgpu::ScreenDescriptor {
@@ -778,6 +780,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         shadow: None,
         receipt: FrameReceipt::default(),
         prepared: AtomicBool::new(false),
+        debug_lines: None,
         quality: Default::default(),
         ..first
     };
@@ -785,6 +788,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         display: rot_scene::DisplayProfile::SurfaceHdr { exposure_stops: 4. },
         receipt: FrameReceipt::default(),
         prepared: AtomicBool::new(false),
+        debug_lines: None,
         quality: Default::default(),
         ..second
     };
@@ -1099,6 +1103,7 @@ fn verify_asset_submission_backpressure(
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: AtomicBool::new(false),
+            debug_lines: None,
             quality: Default::default(),
         }
     };

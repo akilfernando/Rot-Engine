@@ -453,6 +453,15 @@ Play. Shapes are committed with the callback pass, so a script error drops
 that tick's shapes. They clear when Play stops, on Reset and on a scene
 change.
 
+The Scene view and the Game view show the shapes during Play. The Game
+view's **Debug Draw** toggle hides them there. A built game draws them only
+when it starts with `--debug-draw` or `ROT_DEBUG_DRAW=1`; otherwise each
+call returns at once and queues nothing. Lines are drawn after the scene and
+before Game UI, take the scene's post-processing, and are 2 pixels wide, or
+one pixel for every 540 rows of the view when that is more. Each
+split-screen camera draws them; a camera that renders to a texture does
+not.
+
 ## Handles
 
 Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:component` to get a component handle. The names in the signatures below stand for the handle you obtained. Handles can be stored in module locals during Play. A removed object or old session can make a handle stale. Reads typically return `nil` and methods requiring a live handle raise an error. Most getters read the tick-start snapshot. Writes stage changes for commit, and the physics and Animator getters described below can show staged values.

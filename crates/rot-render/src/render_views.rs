@@ -115,6 +115,8 @@ pub(super) struct ViewResources {
     pub(super) shadows: shadow_gpu::ShadowGpu,
     pub(super) post: post_gpu::PostGpu,
     pub(super) particles: Option<particles::ParticleGpu>,
+    /// Made on the first frame with `host.debug` line pieces.
+    pub(super) debug_lines: Option<crate::debug_lines::DebugLinesGpu>,
     pub(super) instances: wgpu::Buffer,
     pub(super) instance_uploads: instancing::InstanceUploadTracker,
     pub(super) instance_bind: wgpu::BindGroup,
@@ -216,6 +218,7 @@ impl ViewResources {
             shadows,
             post,
             particles: None,
+            debug_lines: None,
             instances,
             instance_uploads: instancing::InstanceUploadTracker::default(),
             instance_bind,

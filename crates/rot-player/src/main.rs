@@ -25,6 +25,8 @@ Usage: rot-player [OPTIONS]
   --frames N            Close native window after 1–10000 frames
   --development         Show native development controls and diagnostics
                         (a Development Build starts this way without the flag)
+  --debug-draw          Draw the lines and shapes scripts draw with host.debug;
+                        ROT_DEBUG_DRAW=1 does the same. Off by default
   -h, --help            Show help
 
 Creation mode reads app.json and resources relative to its directory, uses the
@@ -48,6 +50,7 @@ struct Options {
     input_frames: Option<PathBuf>,
     commands: Option<PathBuf>,
     hud_activations: Option<PathBuf>,
+    debug_draw: bool,
 }
 
 fn parse() -> Result<Option<Options>, String> {
@@ -63,6 +66,7 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
             "--headless" => options.headless = true,
             "--development" => options.development = true,
             "--play-check" => options.play_check = true,
+            "--debug-draw" => options.debug_draw = true,
             "--ticks" | "--frames" | "--creation" | "--input-frames" | "--commands"
             | "--hud-activations" => {
                 let value = args
@@ -108,6 +112,7 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
     if options.play_check
         && (options.headless
             || options.development
+            || options.debug_draw
             || options.frames.is_some()
             || options.ticks.is_some()
             || options.input_frames.is_some()
@@ -426,6 +431,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
         textures,
         tick_duration,
     )?;
+    app.set_debug_draw(debug_draw_requested(&options));
     let game_name = manifest.save_game_name();
     let store = rot_support::platform::dirs::data_dir()
         .ok_or_else(|| "No absolute per-user application data directory is available.".to_owned())
@@ -594,6 +600,12 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             player_icon,
         )
     }
+}
+
+/// Script debug shapes are drawn only when asked for, so a shipped game
+/// never shows them by accident: `--debug-draw` or `ROT_DEBUG_DRAW=1`.
+fn debug_draw_requested(options: &Options) -> bool {
+    options.debug_draw || std::env::var_os("ROT_DEBUG_DRAW").is_some_and(|value| value == "1")
 }
 
 /// A native window opens in development mode for `--development` or a
@@ -767,6 +779,15 @@ mod tests {
         assert!(options(&["--development", "--headless"]).is_err());
         assert!(options(&["--development", "--play-check"]).is_err());
         assert!(options(&["--play-check", "--creation", "app.json"]).is_ok());
+        assert!(!options(&[]).unwrap().unwrap().debug_draw);
+        assert!(options(&["--debug-draw"]).unwrap().unwrap().debug_draw);
+        assert!(
+            options(&["--debug-draw", "--headless"])
+                .unwrap()
+                .unwrap()
+                .debug_draw
+        );
+        assert!(options(&["--debug-draw", "--play-check"]).is_err());
         assert!(options(&["--creation", "missing/app.json", "--help"])
             .unwrap()
             .is_none());

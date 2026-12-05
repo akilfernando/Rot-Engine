@@ -136,6 +136,8 @@ pub struct PlayerApp {
     gamepad_connected: bool,
     physical_input_owned: bool,
     script_logs_to_stderr: bool,
+    /// Whether `host.debug` shapes are queued and drawn (`--debug-draw`).
+    debug_draw: bool,
     pending_input: Option<ActionFrame>,
     last_input: Option<(u64, ActionFrame, &'static str)>,
     run_epoch: u64,
@@ -217,6 +219,7 @@ impl PlayerApp {
             gamepad_connected: false,
             physical_input_owned: false,
             script_logs_to_stderr: false,
+            debug_draw: false,
             pending_input: None,
             last_input: None,
             run_epoch: 0,
@@ -251,6 +254,16 @@ impl PlayerApp {
     /// Lets the game host, join, announce and search, as `discovery` says.
     pub fn enable_network(&mut self, discovery: rot_app::Discovery) {
         self.net = Some(rot_app::NetDriver::new(discovery));
+    }
+
+    /// Queue and draw `host.debug` shapes. Off unless the game was started
+    /// with `--debug-draw` or `ROT_DEBUG_DRAW=1`; then each call returns
+    /// at once.
+    pub fn set_debug_draw(&mut self, enabled: bool) {
+        self.debug_draw = enabled;
+        if let Some(engine) = &mut self.engine {
+            engine.set_debug_draw(enabled);
+        }
     }
 
     /// Keep headless stdout available for the JSON report, including during scene transitions.
@@ -455,6 +468,7 @@ impl PlayerApp {
             .unwrap_or_else(|| candidate.prepared.scene().id.clone());
         candidate.initial_session = self.runtime.as_ref().map(|r| r.scene_session_for(file));
         candidate.script_logs_to_stderr = self.script_logs_to_stderr;
+        candidate.debug_draw = self.debug_draw;
         candidate.set_sounds(target.sounds);
         candidate.set_clips(target.clips);
         candidate.set_input_settings(self.input_settings);
@@ -995,7 +1009,9 @@ impl Application for PlayerApp {
                 fixed_dt: self.fixed_dt.as_secs_f64(),
                 ..Limits::default()
             });
-            self.engine = Some(self.report(result)?);
+            let mut engine = self.report(result)?;
+            engine.set_debug_draw(self.debug_draw);
+            self.engine = Some(engine);
         }
         // Without a save store nothing remembers the player's language, so
         // Reset carries it over from the run it replaces.
@@ -1944,6 +1960,85 @@ mod tests {
             .collect();
         scene.bake_script_assets(sources).unwrap();
         scene
+    }
+
+    /// The localization menu with a script that draws a line, a sphere and a
+    /// label every tick.
+    fn debug_draw_runtime(
+        project: &std::path::Path,
+        debug_draw: bool,
+    ) -> rot_app::Runtime<PlayerApp> {
+        use rot_scene::component_scene::{ComponentInstance, ScriptMovement};
+        use rot_scene::{BehaviorBinding, BindingTarget};
+        let mut scene = localization_menu(project);
+        scene.script_files.insert(
+            "debug-probe".into(),
+            ScriptFile {
+                asset_id: "asset-debug-probe".into(),
+                path: "Assets/DebugProbe.lua".into(),
+                text: r#"return { on_update = function(_, _, _, host)
+                    host.debug.line({0, 0, 0}, {1, 1, 1})
+                    host.debug.sphere({0, 0, 0}, 1, { duration = 5 })
+                    host.debug.text({0, 1, 0}, "probe")
+                end }"#
+                    .into(),
+            },
+        );
+        let owner = scene.objects[0].id.clone();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "debug-probe".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object(owner),
+                    source_id: "debug-probe".into(),
+                    enabled: true,
+                    properties: BTreeMap::new(),
+                    state_defaults: BTreeMap::new(),
+                    commands: BTreeMap::new(),
+                },
+                source_kind: None,
+                movement: ScriptMovement::Ordinary,
+            },
+        });
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let mut app = PlayerApp::from_component_scene(
+            "Menu".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        app.set_string_table(localization_strings());
+        if debug_draw {
+            app.set_debug_draw(true);
+        }
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        runtime.set_running(true);
+        for _ in 0..3 {
+            runtime.step().unwrap();
+        }
+        runtime
+    }
+
+    fn debug_shape_count(runtime: &rot_app::Runtime<PlayerApp>) -> usize {
+        let game = runtime.app().runtime.as_ref().unwrap();
+        game.draw_frame()
+            .debug_shapes()
+            .map_or(0, |shapes| shapes.shapes.len())
+    }
+
+    #[test]
+    fn a_built_game_queues_debug_shapes_only_with_the_flag() {
+        let temp = tempfile::tempdir().unwrap();
+        let plain = debug_draw_runtime(temp.path(), false);
+        assert_eq!(debug_shape_count(&plain), 0, "drawn without the flag");
+        let temp = tempfile::tempdir().unwrap();
+        let flagged = debug_draw_runtime(temp.path(), true);
+        // Three timed spheres from three ticks, this tick's line and label.
+        assert_eq!(debug_shape_count(&flagged), 5);
     }
 
     fn localization_strings() -> Arc<rot_scene::localization::StringTable> {

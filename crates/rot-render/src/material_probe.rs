@@ -938,6 +938,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            debug_lines: None,
             quality: Default::default(),
         };
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -1442,6 +1443,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: std::sync::atomic::AtomicBool::new(false),
+                debug_lines: None,
                 quality: Default::default(),
             };
             let mut encoder = device.create_command_encoder(&Default::default());
@@ -1895,6 +1897,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            debug_lines: None,
             quality: Default::default(),
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)
@@ -2212,6 +2215,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: std::sync::atomic::AtomicBool::new(false),
+                debug_lines: None,
                 quality: Default::default(),
             };
             selection_probe::render(device, queue, &mut resources, &callback, COLOR)
@@ -2645,6 +2649,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            debug_lines: None,
             quality: Default::default(),
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)
@@ -2811,6 +2816,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            debug_lines: None,
             quality: Default::default(),
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)
@@ -3207,6 +3213,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            debug_lines: None,
             quality: Default::default(),
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)

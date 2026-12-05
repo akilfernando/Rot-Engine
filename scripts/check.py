@@ -202,6 +202,7 @@ GPU_PROBES = (
     "particle_spin_probe",
     "particle_trail_probe",
     "post_effects_gpu_probe",
+    "debug_lines_depth_gpu_probe",
 )
 
 
