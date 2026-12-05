@@ -455,6 +455,15 @@ Codex received a fresh Allow Once and found Walker in one read-only
 call. The project files stayed unchanged.
 [Agent startup feedback](https://github.com/akilfernando/Rot-Engine/pull/141)
 
+Selecting North Post and West Post in Waypoints exposed a two-object
+attachment. After the creator checked it and used Allow Once, a docked
+Codex turn received the exact pair in scene order and named both IDs.
+The trace identified a scene inspection and one additional call without
+an operation name. Both posts stayed selected and the project files
+stayed unchanged. Group attachments include up to 16 visible, enabled
+objects. The final tooltip was checked without sending another turn.
+[Agent group attachments](https://github.com/akilfernando/Rot-Engine/pull/142)
+
 Completed replies render closed code blocks in the same selectable
 transcript as the explanation. A live Codex reply with Lua and JSON was
 checked for wrapping, scrolling and selection in narrow and wide docks.
