@@ -873,8 +873,14 @@ fn build_trial_overrides(
             }
             let entry = Arc::make_mut(&mut next.ui).entry(id.clone()).or_default();
             let previous = entry.clone();
+            // A script's text and a keyed string's values replace each other.
             if changes.text.is_some() {
                 entry.text.clone_from(&changes.text);
+                entry.values = None;
+            }
+            if changes.values.is_some() {
+                entry.values.clone_from(&changes.values);
+                entry.text = None;
             }
             if changes.color.is_some() {
                 entry.color = changes.color;

@@ -1187,7 +1187,7 @@ fn a_language_set_from_lua_reaches_keyed_texts_and_scripts() {
                 .flat_map(|row| &row.elements)
                 .find_map(|element| match element {
                     rot_scene::game_ui::UiElement::Text { id: found, value } if found == id => {
-                        Some(ui.text(found, value).to_owned())
+                        Some(ui.text(found, value).into_owned())
                     }
                     _ => None,
                 })

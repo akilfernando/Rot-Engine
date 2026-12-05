@@ -3,6 +3,7 @@
 pub mod dirs;
 #[cfg(feature = "ipc")]
 pub mod ipc;
+pub mod locale;
 pub(crate) mod save_files;
 
 /// Keeps an existing Windows directory and its ancestors in place for

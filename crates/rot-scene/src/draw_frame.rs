@@ -219,6 +219,7 @@ impl SceneDrawFrame {
             plan: Arc::clone(plan),
             overrides: Arc::default(),
             strings: Arc::default(),
+            language: Arc::default(),
         });
         self
     }
@@ -233,11 +234,18 @@ impl SceneDrawFrame {
         self
     }
 
-    /// Give the frame's Canvas the current language's strings.
-    pub fn set_ui_strings(&mut self, strings: &Arc<BTreeMap<String, String>>) {
+    /// Give the frame's Canvas the current language's strings and the
+    /// language.
+    pub fn set_ui_strings(
+        &mut self,
+        (strings, language): (&Arc<BTreeMap<String, String>>, &Arc<str>),
+    ) {
         if let Some(ui) = &mut self.ui {
             if !Arc::ptr_eq(&ui.strings, strings) {
                 ui.strings = Arc::clone(strings);
+            }
+            if !Arc::ptr_eq(&ui.language, language) {
+                ui.language = Arc::clone(language);
             }
         }
     }

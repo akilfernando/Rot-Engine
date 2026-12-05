@@ -518,8 +518,7 @@ only when the callback pass succeeds.
 
 Keep the strings in `strings.csv` at the project root: a `key` column and
 one column per language, such as `key,en,fr`. Play and a built game load it
-with no script and show the first language column until the player chooses
-another. An empty cell means no string for that language, and a cell may be
+with no script. An empty cell means no string for that language, and a cell may be
 quoted to hold commas, quotes and line breaks. A malformed file is one
 Console warning in Play, and Build refuses it with the line number. An AI
 app can edit the table in shared Undo with `project_localization_inspect`
@@ -527,6 +526,35 @@ and `project_localization_edit` in `rot_tools`. Creators can also edit it
 under Edit → Project Settings → Localization or in a text editor.
 A file holds at most 64 languages and 4,096 keys, keys of 1 to 128 bytes,
 and 4 MiB.
+
+A game starts in the first of the player's system languages that has a
+column, then in the **Default Language** of Project Settings →
+Localization, then in the first column. A language the player chose and
+the game saved always wins. A column matches a system language when its
+name is a language tag such as `en`, `en-GB`, `pt_BR` or `zh-Hant`
+(any case, `-` or `_`): the same tag first, then the same language with
+no region, then with another region. A script must agree, and a Chinese
+region implies one (Taiwan, Hong Kong and Macao Traditional, others
+Simplified). A column named `English` or `Français` is not a tag and is
+never picked from the system, though it can be the default. Each system
+language is tried in the player's order before the next. On Linux the
+system languages are `LANGUAGE`, then the first set of `LC_ALL`,
+`LC_MESSAGES` and `LANG`, with `.UTF-8` dropped, and none when that is
+`C` or `POSIX`; macOS reads the same variables. Windows reports none yet.
+The list is read once when the game starts. A headless player run,
+a Play Check and the Build's check run use no system languages, so their
+results never depend on the machine. A key the shown language has no
+string for uses the **Fallback Language** when one is set, else the Text's
+authored text.
+
+Canvas Text and Input Fields draw with the fonts listed under **Game Fonts**
+on the same page, in order, then with the built-in font. The list is kept
+as `player.localization.fonts` in `.rot-project.json`: up to 8 `.ttf`,
+`.otf` or `.ttc` files inside the project, each at most 64 MiB; a
+collection uses its first font. Build packs them into the game's `fonts`
+folder. A listed font that is missing or cannot be read is named in the
+error output of a built game and on the Localization page, and its characters
+come from the next font. Fonts need no script.
 
 Scripts can also register strings with `host.locale.add`, merged over the
 file. Every Canvas Text whose **Localization Key** has a string in the
@@ -542,10 +570,68 @@ save store keeps the choice across Reset only.
 | `host.locale.add(language, strings)` | Stage a table of `key = string` for a language, merged over what it already has. A language name is 1 to 32 bytes, a key 1 to 128 bytes, and a string as long as a Text allows. At most 64 languages of 4,096 strings each. |
 | `host.locale.set(language)` | Stage the language to show. It must have strings added. An empty string shows the authored text again. |
 | `host.locale.language()` | The current language, including one set earlier in the same callback. Empty before any is set. |
-| `host.locale.text(key)` | The current language's string for a key, or `nil`. It sees strings and a language staged earlier in the same callback. |
+| `host.locale.text(key)` | The current language's string for a key, else the fallback language's, or `nil`. It sees strings and a language staged earlier in the same callback. |
+| `host.locale.system()` | A list of the system's languages as it reported them, most preferred first, such as `{"pt_BR", "en"}`. Empty when the system reports none and in runs that do not read it. |
+| `host.locale.format(key, values)` | The current language's string for a key with its places filled from `values`, or `nil` when no language has the key. `values` maps names to strings or finite numbers; it may be left out. |
 
 Changes commit only when the callback pass succeeds, and the Canvas shows
 them from the next drawn frame.
+
+#### Values in strings
+
+A string can carry values. Name each place in braces, such as
+`{name} found {count} coins`, and give the values from a script with
+`host.locale.format(key, values)` or a Text's `set_values(values)`:
+
+```lua
+-- strings.csv: score,{name} found {count} coins,{name} a trouvé {count} pièces
+host.log(host.locale.format("score", { name = "Ada", count = 3 }))
+host.self:component("UiText"):set_values({ name = "Ada", count = 3 })
+```
+
+A place name is 1 to 64 letters, digits, `_` or `.`, and a string takes at
+most 64 values. Spaces inside the braces are ignored. Write `\{`, `\}` or
+`\\` for a brace or a backslash; any other backslash is kept. A string with
+values is filled only when values are given, so a cell with braces shows as
+written until a script gives it values. A place with no value is shown as
+written, such as `{name}`, and a malformed string, such as one with a `{`
+that is never closed, is shown exactly as written. Either is reported once
+per session as a Console warning that names the key and the language. The
+result is cut at 16 KiB. A value with a wrong name or type is the script's
+error.
+
+#### Plurals
+
+A plural place chooses a form by a whole number and the shown language's
+plural rules. `#` in a form is the number, and `\#` writes `#`:
+
+```text
+key,en,fr,ru
+coins,"{count, plural, =0 {No coins} one {# coin} other {# coins}}","{count, plural, one {# pièce} other {# pièces}}","{count, plural, one {# монета} few {# монеты} many {# монет} other {# монеты}}"
+```
+
+```lua
+host.self:component("UiText"):set_values({ count = 3 })
+```
+
+The forms are `zero`, `one`, `two`, `few`, `many` and `other`, plus `=N`
+for one exact number. `other` is required. An exact number is tried first,
+then the language's category, then `other`, so a form the language does
+not use is never chosen. Use `=0` for exactly zero: only Arabic has a
+`zero` category. A cell with commas needs quotes in `strings.csv`. Forms can hold places and other plural places,
+four deep.
+
+Rules are built in for Arabic (`ar`), Chinese (`zh`), Czech (`cs`), Dutch
+(`nl`), English (`en`), Finnish (`fi`), French (`fr`), German (`de`),
+Indonesian (`id`), Italian (`it`), Japanese (`ja`), Korean (`ko`), Polish
+(`pl`), Portuguese (`pt`; `pt-PT` has its own), Russian (`ru`), Slovak
+(`sk`), Spanish (`es`), Swedish (`sv`), Thai (`th`), Turkish (`tr`),
+Ukrainian (`uk`) and Vietnamese (`vi`). The language is read from the
+column name as a tag, so `fr-CA` uses French; any other language, and a
+column name that is not a tag, uses `other`. Only whole numbers choose a
+form. A value that is not one, such as `1.5` or `"many"`, uses `other`
+and is reported like a missing value. A string from the fallback language
+uses the shown language's rules.
 
 ### Graphics quality
 
@@ -707,6 +793,7 @@ Text and fill getters read the last committed frame.
 | --- | --- |
 | `UiText.text` | The current UTF-8 text. |
 | `UiText:set_text(text)` | Stages up to 16 KiB of UTF-8 text. |
+| `UiText:set_values(values)` | Stages values for the places in the string of the Text's **Localization Key**, shown in each language the game switches to. `nil` shows the string as written. It replaces text from `set_text`, and `set_text` replaces it. A Text without a key raises an error. See [Values in strings](#values-in-strings). |
 | `UiText:set_color(color)` | Stages RGB or RGBA channels in 0 to 1. Omitted alpha keeps its current value. |
 | `UiText:set_screen_position(x, y)` | Stages where the centre of the Text's object goes: pixel `x, y` of the Game content, measured as `host.mouse_position()` and `Camera:world_to_screen` are. The rectangle keeps its size, its children move with it, and it stays there for the rest of Play. Use it to pin a label over a moving object. |
 | `UiImage.fill` | The currently visible fraction from 0 to 1. |

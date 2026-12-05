@@ -491,8 +491,37 @@ impl UserData for UiTextHandle {
                 ));
             }
             handle.0.change(&snapshot, |entry| {
-                entry.text = Some(Arc::from(text.as_ref()))
+                entry.text = Some(Arc::from(text.as_ref()));
+                entry.values = None;
             });
+            Ok(())
+        });
+        methods.add_method("set_values", |lua, handle, values: Option<Table>| {
+            let values = crate::lua_locale::format_values(values)?;
+            let snapshot = current_callback(lua)?;
+            let Some(Component::UiText(text)) = handle.0.kind(&snapshot) else {
+                return Err(mlua::Error::runtime(
+                    "set_values requires a live UI Text component",
+                ));
+            };
+            if text.key.is_empty() {
+                return Err(mlua::Error::runtime(
+                    "set_values requires a Text with a Localization Key",
+                ));
+            }
+            let key = text.key.clone();
+            let template = snapshot.scene.locale_text(&key);
+            let language = snapshot.scene.locale_language();
+            let values = Arc::new(values);
+            handle.0.change(&snapshot, |entry| {
+                entry.values = Some(Arc::clone(&values));
+                entry.text = None;
+            });
+            drop(snapshot);
+            if let Some(template) = template.filter(|_| !values.is_empty()) {
+                let done = rot_scene::localization::format::format(&template, &values, &language);
+                crate::lua_locale::report(lua, &key, &language, &done.problems)?;
+            }
             Ok(())
         });
         methods.add_method("set_color", |lua, handle, color: Table| {

@@ -1,0 +1,201 @@
+use super::*;
+
+fn values(pairs: &[(&str, FormatValue)]) -> FormatValues {
+    pairs
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), value.clone()))
+        .collect()
+}
+
+fn text(value: &str) -> FormatValue {
+    FormatValue::Text(value.into())
+}
+
+fn en<'a>(template: &'a str, given: &FormatValues) -> Formatted<'a> {
+    format(template, given, "en")
+}
+
+#[test]
+fn places_are_filled_by_name() {
+    let given = values(&[
+        ("name", text("Ada")),
+        ("count", FormatValue::Integer(3)),
+        ("ratio", FormatValue::Number(0.5)),
+        ("whole", FormatValue::Number(2.0)),
+    ]);
+    let done = en("{name} has {count} coins, {ratio} {whole} { name }", &given);
+    assert_eq!(done.text, "Ada has 3 coins, 0.5 2 Ada");
+    assert!(done.problems.is_empty());
+    let plain = en("No places here", &given);
+    assert!(matches!(plain.text, Cow::Borrowed("No places here")));
+    assert_eq!(en("{a.b_1}", &values(&[("a.b_1", text("x"))])).text, "x");
+}
+
+#[test]
+fn braces_and_backslashes_are_escaped() {
+    let given = values(&[("n", FormatValue::Integer(1))]);
+    let done = en(r"\{n\} is {n}, a \\ and a \q, a # and \#", &given);
+    assert_eq!(done.text, r"{n} is 1, a \ and a \q, a # and #");
+    assert!(done.problems.is_empty());
+    assert_eq!(en(r"end\", &given).text, r"end\");
+}
+
+#[test]
+fn a_missing_value_is_shown_as_written_and_reported() {
+    let done = en("Hello {name}, {count}", &values(&[("count", text("2"))]));
+    assert_eq!(done.text, "Hello {name}, 2");
+    assert_eq!(done.problems, ["no value for {name}"]);
+}
+
+#[test]
+fn malformed_strings_are_shown_as_written_with_one_problem() {
+    let given = values(&[("name", text("Ada")), ("n", FormatValue::Integer(1))]);
+    for (source, problem) in [
+        ("Hello {name", "a { is not closed"),
+        ("Hello {", "a { is not closed"),
+        ("Hello }", "a } has no matching {"),
+        ("Hello {}", "a place needs a name such as {count}"),
+        ("Hello {na me}", "{na must be closed with }"),
+        ("Hello {n-1}", "{n must be closed with }"),
+        ("Hello {日本}", "a place needs a name such as {count}"),
+        (
+            "{n, select, a {x} other {y}}",
+            "write {n, plural, one {# item} other {# items}}",
+        ),
+        ("{n, plural one {x}}", "write {n, plural, one {# item} other {# items}}"),
+        ("{n, plural, one {x}}", "{n, plural} needs an other form"),
+        (
+            "{n, plural, lots {x} other {y}}",
+            "lots is not a plural form; use zero, one, two, few, many, other or =N",
+        ),
+        ("{n, plural, =x {x} other {y}}", "= is not a whole number"),
+        ("{n, plural, one x other {y}}", "{n: each plural form needs its text in braces"),
+        ("{n, plural, one {x} other {y}", "a { is not closed"),
+        ("{n, plural, one {x", "a { is not closed"),
+        (
+            "{n, plural, other {{n, plural, other {{n, plural, other {{n, plural, other {{n, plural, other {#}}}}}}}}}}",
+            "plural places can be nested at most 4 deep",
+        ),
+    ] {
+        let done = en(source, &given);
+        assert_eq!(done.text, source);
+        assert_eq!(done.problems, [problem], "{source}");
+        assert_eq!(check(source), Err(problem.to_owned()));
+    }
+    assert_eq!(check("ok {name} \\{"), Ok(()));
+}
+
+#[test]
+fn the_result_is_bounded() {
+    let long = "x".repeat(MAX_OUTPUT_BYTES);
+    let given = values(&[("v", text(&long))]);
+    let done = en("é{v}{v}{v}", &given);
+    assert!(done.text.len() <= MAX_OUTPUT_BYTES);
+    assert!(done.text.starts_with('é'));
+    assert_eq!(done.problems.len(), 1);
+    assert!(done.problems[0].contains("cut"));
+    let wide = "é".repeat(MAX_OUTPUT_BYTES / 2);
+    let done = en("x{v}", &values(&[("v", text(&wide))]));
+    assert!(done.text.len() <= MAX_OUTPUT_BYTES);
+    // A plural form repeated by nesting stays bounded too.
+    let nested = "{v, plural, other {#{v, plural, other {##{v, plural, other {###}}}}}}";
+    let done = en(nested, &given);
+    assert!(done.text.len() <= MAX_OUTPUT_BYTES);
+}
+
+#[test]
+fn no_input_panics() {
+    let given = values(&[("a", FormatValue::Number(f64::NAN))]);
+    for junk in [
+        "{",
+        "}",
+        "{{",
+        "}}",
+        "\\",
+        "{a",
+        "{a}",
+        "{ a ",
+        "\\{",
+        "{\\}",
+        "é{a}é",
+        "{a,",
+        "{a, plural,",
+        "{a, plural, =",
+        "{a, plural, =- {",
+        "{a, plural, other {#}}",
+        "{a, plural, =99999999999999999999 {x} other {y}}",
+        "#",
+    ] {
+        let _ = en(junk, &given);
+        let _ = check(junk);
+    }
+}
+
+const ITEMS: &str = "{count, plural, =0 {No items} one {# item} other {# items}}";
+
+#[test]
+fn plural_forms_follow_the_language() {
+    let say = |language: &str, template: &str, count: i64| {
+        let done = format(
+            template,
+            &values(&[("count", FormatValue::Integer(count))]),
+            language,
+        );
+        assert!(done.problems.is_empty(), "{:?}", done.problems);
+        done.text.into_owned()
+    };
+    assert_eq!(say("en", ITEMS, 0), "No items");
+    assert_eq!(say("en", ITEMS, 1), "1 item");
+    assert_eq!(say("en", ITEMS, 2), "2 items");
+    assert_eq!(say("en", ITEMS, -1), "-1 item");
+    // French puts 0 and 1 in one; =0 still wins.
+    let fr = "{count, plural, one {# pièce} many {# de pièces} other {# pièces}}";
+    assert_eq!(say("fr", fr, 0), "0 pièce");
+    assert_eq!(say("fr", fr, 1), "1 pièce");
+    assert_eq!(say("fr", fr, 2), "2 pièces");
+    assert_eq!(say("fr", fr, 1_000_000), "1000000 de pièces");
+    let ru = "{count, plural, one {# монета} few {# монеты} many {# монет} other {# монеты}}";
+    assert_eq!(say("ru", ru, 1), "1 монета");
+    assert_eq!(say("ru", ru, 3), "3 монеты");
+    assert_eq!(say("ru", ru, 5), "5 монет");
+    assert_eq!(say("ru", ru, 11), "11 монет");
+    assert_eq!(say("ru", ru, 21), "21 монета");
+    // A form the language does not use falls to other.
+    let ja = "{count, plural, one {#個 (one)} other {#個}}";
+    assert_eq!(say("ja", ja, 1), "1個");
+    assert_eq!(say("English", ITEMS, 1), "1 items");
+    // Places and nested plurals inside forms.
+    let both = "{who} has {count, plural, one {# coin from {who}} other {# coins, {n, plural, one {# bag} other {# bags}}}}";
+    let done = format(
+        both,
+        &values(&[
+            ("who", text("Ada")),
+            ("count", FormatValue::Integer(4)),
+            ("n", FormatValue::Integer(1)),
+        ]),
+        "en",
+    );
+    assert_eq!(done.text, "Ada has 4 coins, 1 bag");
+    assert_eq!(
+        say("en", "{count, plural, other {\\# #, {count}}}", 7),
+        "# 7, 7"
+    );
+}
+
+#[test]
+fn a_plural_value_that_is_missing_or_not_whole_uses_other() {
+    let done = en(ITEMS, &FormatValues::new());
+    assert_eq!(done.text, "{count} items");
+    assert_eq!(done.problems, ["no value for {count}"]);
+    let done = en(ITEMS, &values(&[("count", FormatValue::Number(1.5))]));
+    assert_eq!(done.text, "1.5 items");
+    assert_eq!(done.problems, ["{count} is not a whole number"]);
+    let done = en(ITEMS, &values(&[("count", FormatValue::Number(1.0))]));
+    assert_eq!(done.text, "1 item");
+    assert!(done.problems.is_empty());
+    let done = en(ITEMS, &values(&[("count", text(" 1 "))]));
+    assert_eq!(done.text, " 1  item");
+    let done = en(ITEMS, &values(&[("count", text("many"))]));
+    assert_eq!(done.text, "many items");
+    assert_eq!(done.problems, ["{count} is not a whole number"]);
+}

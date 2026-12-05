@@ -68,9 +68,16 @@ pub struct GameUiPainter {
     clips: Vec<Option<Rect>>,
     plan: Option<Weak<rot_scene::game_ui::UiDrawPlan>>,
     textures: HashMap<String, (Weak<rot_assets::Texture>, TextureHandle)>,
+    /// The project's fonts for game text; none uses the built-in font.
+    fonts: Arc<crate::game_fonts::GameFonts>,
 }
 
 impl GameUiPainter {
+    /// Draw game text with these fonts from the next frame.
+    pub fn set_fonts(&mut self, fonts: Arc<crate::game_fonts::GameFonts>) {
+        self.fonts = fonts;
+    }
+
     pub fn clear(&mut self) {
         if self.plan.take().is_some() {
             self.textures.clear();
@@ -125,6 +132,7 @@ impl GameUiPainter {
         mut design: Option<DesignPaint<'_>>,
     ) {
         self.retain_textures(ui, textures);
+        let family = self.fonts.family(painter.ctx());
         let painter = painter.with_clip_rect(screen.intersect(painter.clip_rect()));
         let tint_buttons = ui.plan.has_buttons;
         for layer in &ui.plan.layers {
@@ -240,7 +248,8 @@ impl GameUiPainter {
                                 rect,
                                 scale,
                                 value,
-                                text,
+                                &text,
+                                &family,
                                 rgba(multiply_color(color, tint)),
                             );
                         }
@@ -333,7 +342,7 @@ impl GameUiPainter {
                     (text, field.text_color)
                 };
                 let inner = rect.shrink2(vec2(6.0 * scale, 0.0));
-                let font = FontId::proportional(field.font_size * scale);
+                let font = FontId::new(field.font_size * scale, family.clone());
                 let galley = painter.layout_no_wrap(text.to_owned(), font, rgba(color));
                 let size = galley.size();
                 // Room for the caret; a text too long for the box shows its end.
@@ -717,6 +726,7 @@ fn paint_text(
     scale: f32,
     style: &UiText,
     text: &str,
+    family: &egui::FontFamily,
     color: Color32,
 ) {
     if text.is_empty() || color == Color32::TRANSPARENT {
@@ -727,7 +737,7 @@ fn paint_text(
         UiAlignX::Center => Align::Center,
         UiAlignX::Right => Align::Max,
     };
-    let font = FontId::proportional(style.font_size * scale);
+    let font = FontId::new(style.font_size * scale, family.clone());
     let width = if style.wrap {
         rect.width()
     } else {
@@ -1104,6 +1114,7 @@ mod tests {
             }),
             overrides: Arc::default(),
             strings: Arc::default(),
+            language: Arc::default(),
         };
         let textures = TextureMap::from([(
             "pixel".into(),
@@ -1263,6 +1274,7 @@ mod tests {
             }),
             overrides: Arc::new(overrides.clone()),
             strings: Arc::default(),
+            language: Arc::default(),
         };
         // The Game content starts at 100, 50 in points; two pixels a point.
         let screen = rect([100.0, 50.0], [740.0, 410.0]);

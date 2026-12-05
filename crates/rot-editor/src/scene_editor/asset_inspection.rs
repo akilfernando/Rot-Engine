@@ -1,6 +1,6 @@
 //! Bounded borrowed catalog observations for the native bridge.
 use crate::strings::Text;
-use rot_assets::{AssetStatus, AssetStore};
+use rot_assets::{AssetInfo, AssetStatus, AssetStore};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -71,6 +71,51 @@ fn bounded_issue_text(text: &str) -> (&str, bool) {
     (&text[..end], end != text.len())
 }
 
+pub(super) fn asset_row(store: &AssetStore, info: &AssetInfo) -> Value {
+    // Inspect only the bounded prefix: legacy OBJ errors can contain an
+    // entire source directive. Keep the full diagnostic in the store.
+    let (diagnostic, truncated) = match info.diagnostic.as_deref() {
+        Some(text) => {
+            let end = text
+                .char_indices()
+                .nth(DIAGNOSTIC_CHARS)
+                .map(|(index, _)| index);
+            (Some(&text[..end.unwrap_or(text.len())]), end.is_some())
+        }
+        None => (None, false),
+    };
+    let mut asset = json!({
+        "id": info.id, "kind": info.kind, "source": info.source,
+        "hash": info.hash, "status": info.status,
+        "mesh_normal_policy": info.mesh_normal_policy,
+        "texture_role": info.texture_role,
+        "diagnostic": diagnostic, "diagnostic_truncated": truncated,
+    });
+    if info.kind == rot_assets::AssetKind::Sound {
+        asset["sound_load_type"] = json!(info.sound_load_type);
+        use rot_assets::SoundEncoding;
+        let quality = match info.sound_encoding {
+            SoundEncoding::PreserveSource => None,
+            SoundEncoding::FlacEconomy => Some("economy"),
+            SoundEncoding::FlacBalanced => Some("balanced"),
+            SoundEncoding::FlacHigh => Some("high"),
+        };
+        asset["sound_compression"] = json!(if quality.is_some() {
+            "flac"
+        } else {
+            "preserve_source"
+        });
+        asset["sound_quality"] = json!(quality);
+        if let Some(clip) = store.sound(&info.id) {
+            asset["load_type"] = json!(clip.load_type());
+            asset["duration_seconds"] = json!(clip.duration_seconds());
+            asset["sample_rate_hz"] = json!(clip.metadata().sample_rate);
+            asset["channels"] = json!(clip.metadata().channels);
+        }
+    }
+    asset
+}
+
 pub(super) fn page(store: &AssetStore, offset: usize) -> Result<Value, &'static str> {
     let count = store.infos().len();
     if offset > count {
@@ -80,50 +125,7 @@ pub(super) fn page(store: &AssetStore, offset: usize) -> Result<Value, &'static 
         .infos()
         .skip(offset)
         .take(PAGE_SIZE)
-        .map(|info| {
-            // Inspect only the bounded prefix: legacy OBJ errors can contain an
-            // entire source directive. Keep the full diagnostic in the store.
-            let (diagnostic, truncated) = match info.diagnostic.as_deref() {
-                Some(text) => {
-                    let end = text
-                        .char_indices()
-                        .nth(DIAGNOSTIC_CHARS)
-                        .map(|(index, _)| index);
-                    (Some(&text[..end.unwrap_or(text.len())]), end.is_some())
-                }
-                None => (None, false),
-            };
-            let mut asset = json!({
-                "id": info.id, "kind": info.kind, "source": info.source,
-                "hash": info.hash, "status": info.status,
-                "mesh_normal_policy": info.mesh_normal_policy,
-                "texture_role": info.texture_role,
-                "diagnostic": diagnostic, "diagnostic_truncated": truncated,
-            });
-            if info.kind == rot_assets::AssetKind::Sound {
-                asset["sound_load_type"] = json!(info.sound_load_type);
-                use rot_assets::SoundEncoding;
-                let quality = match info.sound_encoding {
-                    SoundEncoding::PreserveSource => None,
-                    SoundEncoding::FlacEconomy => Some("economy"),
-                    SoundEncoding::FlacBalanced => Some("balanced"),
-                    SoundEncoding::FlacHigh => Some("high"),
-                };
-                asset["sound_compression"] = json!(if quality.is_some() {
-                    "flac"
-                } else {
-                    "preserve_source"
-                });
-                asset["sound_quality"] = json!(quality);
-                if let Some(clip) = store.sound(&info.id) {
-                    asset["load_type"] = json!(clip.load_type());
-                    asset["duration_seconds"] = json!(clip.duration_seconds());
-                    asset["sample_rate_hz"] = json!(clip.metadata().sample_rate);
-                    asset["channels"] = json!(clip.metadata().channels);
-                }
-            }
-            asset
-        })
+        .map(|info| asset_row(store, info))
         .collect();
     Ok(json!({
         "assets": assets, "asset_count": count,

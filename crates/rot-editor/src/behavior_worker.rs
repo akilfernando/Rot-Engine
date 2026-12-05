@@ -2056,7 +2056,17 @@ fn process(
                                 .unwrap_or_default(),
                         );
                         match &scenes.strings {
-                            Some(table) => session.with_string_table(table.clone()),
+                            Some(table) => {
+                                session.with_string_table(table.clone()).with_localization(
+                                    &scenes
+                                        .observation
+                                        .player_window()
+                                        .map(|player| player.localization.clone())
+                                        .unwrap_or_default(),
+                                    &table.languages,
+                                    rot_support::platform::locale::system_languages(),
+                                )
+                            }
                             None => session,
                         }
                     },

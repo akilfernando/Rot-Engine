@@ -1022,6 +1022,7 @@ fn build_host_table(
                 .locale_text(key.to_str()?.as_ref()))
         })?,
     )?;
+    crate::lua_locale::register(lua, &locale)?;
     host.raw_set("locale", read_only_table(lua, &locale)?)?;
     host.raw_set(
         "load_scene",
@@ -2366,7 +2367,7 @@ fn format_lua_log(value: Value) -> mlua::Result<String> {
     Ok(text[..end].to_owned())
 }
 
-fn push_script_log(lua: &Lua, level: ScriptLogLevel, value: Value) -> mlua::Result<()> {
+pub(super) fn push_script_log(lua: &Lua, level: ScriptLogLevel, value: Value) -> mlua::Result<()> {
     let snapshot = current_callback(lua)?;
     let mut logs = snapshot.logs.borrow_mut();
     if logs.len() >= MAX_LOGS_PER_TICK {
