@@ -25,6 +25,7 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
             | super::sorting_layer_tools::SET
             | "visual_script_source_replace"
             | super::asset_reveal_tools::REQUEST
+            | super::asset_reveal_tools::OBJECT_REQUEST
             | super::build_request_tools::REQUEST
             | super::visual_script_tools::CREATE
             | super::visual_script_tools::LUA_CREATE
