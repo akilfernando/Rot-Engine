@@ -292,6 +292,14 @@ editor and relocated game replayed the new graph, and an invalid Step
 left the committed tick unchanged.
 [Verify a game action in Play](https://github.com/akilfernando/Rot-Engine/pull/128)
 
+In Harbor Bell, stock docked Codex inferred SFX reverb from Walker's
+position and the authored zone. The same request read the committed mix
+target directly with the new tool, using 20 calls instead of 47. Silent
+Steps returned 0.70 inside, 0.35 in the blend and 0.00 beyond the zone.
+Music stayed at 0.00. Codex stopped Play, the old run was refused, and
+the Linux trials preserved the scene and assets.
+[Read the Play mix](https://github.com/akilfernando/Rot-Engine/pull/135)
+
 With an unsaved edit in Two Rooms, docked Codex read the Save
 requirement from Build inspection. After creator Save, a new turn saw
 availability and submitted a request for review. The creator chose the
