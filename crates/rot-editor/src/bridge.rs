@@ -2126,6 +2126,7 @@ pub(crate) mod tests {
             "duplicate scene capabilities"
         );
         assert!(operations.contains(&"scene_timeline_shot_inspect"));
+        assert!(operations.contains(&"scene_nav_path"));
         assert_eq!(
             operations.contains(&"scene_reflection_probe_bake"),
             project_file_tools

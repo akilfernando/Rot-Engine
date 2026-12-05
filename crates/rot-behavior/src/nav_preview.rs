@@ -10,7 +10,9 @@ use rot_scene::Transform;
 
 use super::component_runtime::validate_component_colliders;
 pub use super::navigation::NavLinkBindingStatus;
-use super::navigation::{skipped, GridKey, NavGrid, NavLinkSlot};
+use super::navigation::{
+    area_boxes, path_on, skipped, AreaStates, GridKey, NavAreaSlot, NavGrid, NavLinkSlot,
+};
 use super::physics::{CollisionLayers, PhysicsState};
 use super::spatial::collider_slots;
 use super::{CollisionMeshes, Limits, Phase};
@@ -54,6 +56,76 @@ pub fn walkable_outline(
         }
     };
     stopped()?;
+    let Authored {
+        hierarchy,
+        world,
+        physics,
+    } = authored(scene, meshes, &stopped)?;
+
+    let mut owners = Vec::new();
+    let mut agents: Vec<(GridKey, NavAgent)> = Vec::new();
+    for (owner, object) in scene.objects.iter().enumerate() {
+        for component in &object.components {
+            let Component::NavAgent(agent) = &component.kind else {
+                continue;
+            };
+            owners.push(owner);
+            let key = GridKey::new(agent);
+            if component.enabled
+                && hierarchy.effectively_enabled[owner]
+                && agents.iter().all(|(known, _)| *known != key)
+            {
+                agents.push((key, agent.clone()));
+            }
+        }
+    }
+    if agents.is_empty() {
+        let agent = NavAgent::default();
+        agents.push((GridKey::new(&agent), agent));
+    }
+    let skip = skipped(owners, &hierarchy.parents);
+    let links = NavLinkSlot::collect(scene, &world, |owner| hierarchy.effectively_enabled[owner]);
+    let areas = area_boxes(
+        &NavAreaSlot::collect(scene),
+        &AreaStates::new(),
+        &world,
+        |owner| hierarchy.effectively_enabled[owner],
+    );
+    let mut preview = WalkablePreview::default();
+    for (_, agent) in &agents {
+        let grid = physics.as_ref().and_then(|physics| {
+            let mut grid = NavGrid::bake_from(physics, &skip, agent, Some(cancel))?;
+            grid.apply_areas(&areas);
+            Some(grid)
+        });
+        stopped()?;
+        preview
+            .link_bindings
+            .extend(links.iter().map(|link| NavLinkBinding {
+                component_id: link.id.to_owned(),
+                radius: agent.radius,
+                max_slope_degrees: agent.max_slope_degrees,
+                status: link.status(grid.as_ref()),
+            }));
+        if let Some(grid) = grid {
+            preview.truncated |= grid.outline(&mut preview.segments, limit);
+        }
+    }
+    Ok(preview)
+}
+
+/// The scene as authored, placed and with its colliders built.
+struct Authored {
+    hierarchy: rot_scene::component_scene::ObjectHierarchy,
+    world: Vec<glam::DMat4>,
+    physics: Option<PhysicsState>,
+}
+
+fn authored(
+    scene: &ComponentScene,
+    meshes: &CollisionMeshes,
+    stopped: &dyn Fn() -> Result<(), String>,
+) -> Result<Authored, String> {
     let hierarchy = scene.validate().map_err(|error| error.to_string())?;
     let local: Vec<Transform> = scene
         .objects
@@ -94,49 +166,127 @@ pub fn walkable_outline(
         },
     )
     .map_err(|error| error.message)?;
+    Ok(Authored {
+        hierarchy,
+        world,
+        physics,
+    })
+}
 
-    let mut owners = Vec::new();
-    let mut agents: Vec<(GridKey, NavAgent)> = Vec::new();
-    for (owner, object) in scene.objects.iter().enumerate() {
-        for component in &object.components {
-            let Component::NavAgent(agent) = &component.kind else {
-                continue;
-            };
-            owners.push(owner);
-            let key = GridKey::new(agent);
-            if component.enabled
-                && hierarchy.effectively_enabled[owner]
-                && agents.iter().all(|(known, _)| *known != key)
-            {
-                agents.push((key, agent.clone()));
-            }
-        }
-    }
-    if agents.is_empty() {
-        let agent = NavAgent::default();
-        agents.push((GridKey::new(&agent), agent));
-    }
+/// A path through the scene as authored, as `host.nav.path` finds it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuthoredPath {
+    /// `complete`, `partial` or `unreachable`.
+    pub status: &'static str,
+    pub points: Vec<[f64; 3]>,
+    pub length: f64,
+}
+
+/// Which agent's size a path is found for.
+pub enum PathAgent<'a> {
+    /// The default agent with this radius.
+    Radius(f32),
+    /// A Nav Agent component's radius and slope limit.
+    Component(&'a str),
+    Default,
+}
+
+/// Find the path an agent at `from` would take to `to` in the scene as
+/// authored: the same ground, areas, links and search as `host.nav.path`
+/// in the first tick of Play. Errors name a missing agent component.
+pub fn authored_path(
+    scene: &ComponentScene,
+    meshes: &CollisionMeshes,
+    from: [f64; 3],
+    to: [f64; 3],
+    agent: PathAgent<'_>,
+) -> Result<AuthoredPath, String> {
+    let settings = match agent {
+        PathAgent::Default => NavAgent::default(),
+        PathAgent::Radius(radius) => NavAgent {
+            radius,
+            ..NavAgent::default()
+        },
+        PathAgent::Component(id) => scene
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .find_map(|component| match &component.kind {
+                Component::NavAgent(agent) if component.id == id => Some(agent.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| format!("No Nav Agent component has the ID {id}."))?,
+    };
+    let Authored {
+        hierarchy,
+        world,
+        physics,
+    } = authored(scene, meshes, &|| Ok(()))?;
+    let unreachable = AuthoredPath {
+        status: "unreachable",
+        points: Vec::new(),
+        length: 0.0,
+    };
+    let Some(physics) = physics else {
+        return Ok(unreachable);
+    };
+    let owners = scene
+        .objects
+        .iter()
+        .enumerate()
+        .filter_map(|(owner, object)| {
+            object
+                .components
+                .iter()
+                .any(|component| matches!(component.kind, Component::NavAgent(_)))
+                .then_some(owner)
+        });
     let skip = skipped(owners, &hierarchy.parents);
-    let links = NavLinkSlot::collect(scene, &world, |owner| hierarchy.effectively_enabled[owner]);
-    let mut preview = WalkablePreview::default();
-    for (_, agent) in &agents {
-        let grid = physics
-            .as_ref()
-            .and_then(|physics| NavGrid::bake_from(physics, &skip, agent, Some(cancel)));
-        stopped()?;
-        preview
-            .link_bindings
-            .extend(links.iter().map(|link| NavLinkBinding {
-                component_id: link.id.to_owned(),
-                radius: agent.radius,
-                max_slope_degrees: agent.max_slope_degrees,
-                status: link.status(grid.as_ref()),
-            }));
-        if let Some(grid) = grid {
-            preview.truncated |= grid.outline(&mut preview.segments, limit);
-        }
+    let Some(mut grid) = NavGrid::bake_from(&physics, &skip, &settings, None) else {
+        return Ok(unreachable);
+    };
+    let enabled = |owner: usize| hierarchy.effectively_enabled[owner];
+    grid.apply_areas(&area_boxes(
+        &NavAreaSlot::collect(scene),
+        &AreaStates::new(),
+        &world,
+        enabled,
+    ));
+    grid.bind_links(&NavLinkSlot::collect(scene, &world, enabled));
+    let path = path_on(&grid, from, to);
+    Ok(AuthoredPath {
+        status: path.status.name(),
+        points: path.points,
+        length: path.length,
+    })
+}
+
+/// The enabled Navigation Areas of a scene as authored, placed by
+/// `world`, for the Scene view. Empty when the scene has none.
+pub fn area_outlines(
+    scene: &ComponentScene,
+    world: &[glam::DMat4],
+) -> Vec<crate::physics_debug::NavArea> {
+    let slots = NavAreaSlot::collect(scene);
+    if slots.is_empty() {
+        return Vec::new();
     }
-    Ok(preview)
+    let Ok(hierarchy) = scene.validate() else {
+        return Vec::new();
+    };
+    let enabled = |owner: usize| hierarchy.effectively_enabled.get(owner) == Some(&true);
+    area_boxes(&slots, &AreaStates::new(), world, enabled)
+        .iter()
+        .filter_map(|area| {
+            let slot = slots.iter().find(|slot| slot.id == area.id)?;
+            Some(crate::physics_debug::NavArea {
+                object: scene.objects[slot.owner].id.clone(),
+                corners: area.corners().map(|corner| corner.to_array()),
+                cost: area.cost,
+                blocked: area.blocked,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -278,6 +428,159 @@ mod tests {
         .unwrap();
         assert_eq!(capped.segments.len(), 3);
         assert!(capped.truncated);
+    }
+
+    /// A Blocked area leaves a hole in the outline, the same as Play's.
+    #[test]
+    fn a_blocked_area_outlines_as_play_does() {
+        let mut scene = base_scene();
+        scene
+            .objects
+            .push(box_object("floor", [0.0, -0.5, 0.0], [4.0, 0.5, 4.0], None));
+        let plain = walkable_outline(
+            &scene,
+            &CollisionMeshes::default(),
+            4096,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let mut hole = box_object("hole", [0.0, 0.0, 0.0], [0.5; 3], None);
+        hole.components = vec![ComponentInstance {
+            id: "hole-area".into(),
+            enabled: true,
+            kind: Component::NavArea(rot_scene::navigation::NavArea {
+                blocked: true,
+                ..Default::default()
+            }),
+        }];
+        scene.objects.push(hole);
+        // A walker that asks for a path in on_start, so Play bakes ground.
+        let walker = crate::navigation_tests::agent(
+            &mut scene,
+            "walker",
+            [-3.0, 0.5, -3.0],
+            r#"return { on_start = function(_, _, host)
+                host.self:component("NavAgent"):set_destination({3, 0, 3})
+            end }"#,
+        );
+        scene.objects.push(walker);
+        let preview = walkable_outline(
+            &scene,
+            &CollisionMeshes::default(),
+            4096,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(preview.segments.len() > plain.segments.len());
+        assert!(preview
+            .segments
+            .iter()
+            .flatten()
+            .any(|end| end[0].abs() < 1.2 && end[2].abs() < 1.2));
+
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        runtime.configure_physics_debug(1);
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(runtime.physics_debug().unwrap().walkable, preview.segments);
+    }
+
+    #[test]
+    fn area_outlines_place_each_enabled_area() {
+        let mut scene = base_scene();
+        assert!(area_outlines(&scene, &[]).is_empty());
+        for (id, enabled, cost) in [("mud", true, 4.0), ("off", false, 2.0)] {
+            let mut owner = box_object(id, [2.0, 0.0, 0.0], [0.5; 3], None);
+            owner.components = vec![ComponentInstance {
+                id: format!("{id}-area"),
+                enabled,
+                kind: Component::NavArea(rot_scene::navigation::NavArea {
+                    size: [2.0, 1.0, 4.0],
+                    cost,
+                    ..Default::default()
+                }),
+            }];
+            scene.objects.push(owner);
+        }
+        let world = vec![glam::DMat4::from_translation(glam::DVec3::new(2.0, 0.0, 0.0)); 2];
+        let outlines = area_outlines(&scene, &world);
+        assert_eq!(outlines.len(), 1);
+        assert_eq!(outlines[0].object, "mud");
+        assert_eq!(outlines[0].cost, 4.0);
+        assert_eq!(outlines[0].corners[0], [1.0, -0.5, -2.0]);
+        assert_eq!(outlines[0].corners[7], [3.0, 0.5, 2.0]);
+    }
+
+    /// The editor's path through the scene as authored is the one a script
+    /// gets from host.nav.path on Play's first tick, point for point.
+    #[test]
+    fn an_authored_path_equals_the_scripts_first_tick_path() {
+        let mut scene = base_scene();
+        scene.objects.push(box_object(
+            "floor",
+            [0.0, -0.5, 0.0],
+            [10.0, 0.5, 10.0],
+            None,
+        ));
+        scene
+            .objects
+            .push(box_object("wall", [0.0, 1.0, 2.0], [0.5, 1.0, 3.0], None));
+        let mut mud = box_object("mud", [0.0, 0.0, -3.0], [0.5; 3], None);
+        mud.components = vec![ComponentInstance {
+            id: "mud-area".into(),
+            enabled: true,
+            kind: Component::NavArea(rot_scene::navigation::NavArea {
+                size: [4.0, 1.0, 4.0],
+                cost: 3.0,
+                ..Default::default()
+            }),
+        }];
+        scene.objects.push(mud);
+        let asker = crate::navigation_tests::agent(
+            &mut scene,
+            "asker",
+            [8.0, 0.5, 8.0],
+            r#"return { on_update = function(_, _, _, host)
+                if host.frame() == 1 then
+                    local path = host.nav.path({-6, 0, 0}, {6, 0, 0})
+                    local text = path.status .. string.format(" %.12f", path.length)
+                    for _, p in ipairs(path.points) do
+                        text = text .. string.format(" %.12f,%.12f,%.12f", p[1], p[2], p[3])
+                    end
+                    host.log(text)
+                end
+            end }"#,
+        );
+        scene.objects.push(asker);
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        engine.step(&mut runtime).unwrap();
+        let logged = runtime.script_logs()[0].message.clone();
+
+        let found = authored_path(
+            &scene,
+            &CollisionMeshes::default(),
+            [-6.0, 0.0, 0.0],
+            [6.0, 0.0, 0.0],
+            PathAgent::Component("asker-nav"),
+        )
+        .unwrap();
+        let mut text = format!("{} {:.12}", found.status, found.length);
+        for p in &found.points {
+            text += &format!(" {:.12},{:.12},{:.12}", p[0], p[1], p[2]);
+        }
+        assert_eq!(text, logged);
+        assert!(found.points.len() > 2, "round the wall: {text}");
+        assert_eq!(
+            authored_path(
+                &scene,
+                &CollisionMeshes::default(),
+                [0.0; 3],
+                [1.0; 3],
+                PathAgent::Component("missing"),
+            ),
+            Err("No Nav Agent component has the ID missing.".into())
+        );
     }
 
     #[test]

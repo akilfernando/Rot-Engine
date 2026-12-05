@@ -43,6 +43,7 @@ pub(super) enum AddComponent {
     UiLayout,
     NavAgent,
     NavLink,
+    NavArea,
     AiController,
     NetSync,
     Timeline,
@@ -84,6 +85,7 @@ impl AddComponent {
             Self::UiLayout => Text::UiLayout,
             Self::NavAgent => Text::NavAgent,
             Self::NavLink => Text::NavLink,
+            Self::NavArea => Text::NavArea,
             Self::AiController => Text::AiController,
             Self::NetSync => Text::NetSync,
             Self::Timeline => Text::Timeline,
@@ -134,6 +136,7 @@ impl AddComponent {
                 Self::UiLayout => Component::UiLayout(Default::default()),
                 Self::NavAgent => Component::NavAgent(Default::default()),
                 Self::NavLink => Component::NavLink(Default::default()),
+                Self::NavArea => Component::NavArea(Default::default()),
                 Self::AiController => Component::AiController(Default::default()),
                 Self::NetSync => Component::NetSync(Default::default()),
                 Self::Timeline => Component::Timeline(Default::default()),
@@ -405,6 +408,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiLayout(_) => Text::UiLayout,
         Component::NavAgent(_) => Text::NavAgent,
         Component::NavLink(_) => Text::NavLink,
+        Component::NavArea(_) => Text::NavArea,
         Component::AiController(_) => Text::AiController,
         Component::NetSync(_) => Text::NetSync,
         Component::Timeline(_) => Text::Timeline,
@@ -615,6 +619,7 @@ pub(super) fn components(
                 | Component::UiInputField(_)
                 | Component::NavAgent(_)
                 | Component::NavLink(_)
+                | Component::NavArea(_)
                 | Component::AiController(_)
                 | Component::NetSync(_)
                 | Component::Timeline(_)
@@ -1338,6 +1343,9 @@ pub(super) fn components(
             Component::UiToggle(value) => component_game_ui::toggle_fields(ui, value),
             Component::UiInputField(value) => component_game_ui::input_fields(ui, value),
             Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
+            Component::NavArea(value) => {
+                super::component_workspace::component_navigation::area_fields(ui, value);
+            }
             Component::NavLink(value) => {
                 super::component_workspace::component_navigation::link_fields(ui, value);
                 super::component_workspace::component_navigation::binding_warnings(
@@ -3459,6 +3467,7 @@ impl ComponentPicker {
                 AddComponent::CharacterController,
                 AddComponent::NavAgent,
                 AddComponent::NavLink,
+                AddComponent::NavArea,
                 AddComponent::AiController,
                 AddComponent::NetSync,
                 AddComponent::Timeline,

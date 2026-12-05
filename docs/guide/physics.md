@@ -208,6 +208,39 @@ path. With several agent sizes, each size gets its own outline.
 
 Try [Bridge Delivery](../../examples/content/bridge-delivery/README.md). Call the carrier across the broken bridge, then enable **Bidirectional** to send it back. A Navigation Link describes a fixed crossing between two points on the baked ground layer.
 
+## Make ground slow or blocked
+
+1. Select an object and choose **Add Component → Navigation Area**. The
+   area is a box: **Center** and **Size** are local to the object, so it
+   moves, turns and scales with it.
+2. Set **Cost**. Each unit an agent walks inside counts as this many when
+   it picks a route, from 0.1 to 100. Above 1 agents go round when that is
+   shorter in cost, below 1 they prefer the area. Agents walk at the same
+   speed either way.
+3. Tick **Blocked** to take the ground away entirely, as a wall would. An
+   agent keeps its radius from the box.
+
+Where areas overlap, **Blocked** wins, otherwise the highest cost applies.
+Every agent sees every area. During Play a script can change an area
+through `Object:component("NavArea")`: `set_cost`, `set_blocked` and
+`set_enabled`. Agents that are walking find their route again, 16 each
+tick. Tick **Navigation Paths** in Physics Diagnostics to see the areas
+tinted by cost and each agent's path while playing.
+
+A script can also ask about a route before sending anyone:
+
+```lua
+local path = host.nav.path(host.self.transform.translation, {6, 0, -6})
+if path and path.status == "complete" then host.log(path.length) end
+```
+
+`host.nav.nearest` finds the walkable point nearest a position and
+`host.nav.reachable` says whether there is any route; see
+[Path queries](../LUA-API.md#path-queries). Open the
+[slow ground sample](../../examples/content/navigation/slow-ground.scene.json):
+the walker measures the walk to two goals, picks the nearer and goes round
+the mud.
+
 ## Patrol or pursue without a script
 
 1. Give your destinations and visitor distinct **Tags** in the Inspector.
@@ -281,6 +314,9 @@ instead. Enable the overlays you need.
 - **Wheels** draws a line for each Vehicle wheel from the top of its
   spring to where the tyre touches, solid while the wheel is on the
   ground.
+- **Navigation Paths** draws each Nav Agent's path from where it stands,
+  a ring at its destination and its status above it. Navigation Areas
+  are outlined, with their floor tinted by cost, while editing too.
 
 Choose a **Layer** or turn on **Selection Only** to limit the overlay to
 pairs with a matching endpoint. You can pause Play, read **Physics tick**
@@ -290,7 +326,8 @@ Changing the collision matrix clears older marks. The next step samples
 the new rules. A capture limit message means the tick contained more
 physics detail than the overlay could retain.
 
-These overlays are drawn only in the editor's **Scene** view. Turn off
-all five overlays to pause collection.
+These overlays are drawn only in the editor's **Scene** view, except
+**Navigation Paths**, whose paths the **Game** view shows too. Built games
+never draw them. Turn off every overlay to pause collection.
 
 Next, [animate a model](animation.md).
