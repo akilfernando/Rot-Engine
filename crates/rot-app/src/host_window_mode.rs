@@ -28,6 +28,8 @@ pub(super) struct WindowMode {
     f11_down: bool,
     /// The mode F11 asked for, until the desktop confirms or refuses it.
     f11_goal: Option<bool>,
+    /// A script's mode in this run, until the desktop confirms or refuses it.
+    aim_goal: Option<bool>,
     /// A mode F11 changed to and the desktop confirmed, not yet saved.
     chosen: Option<bool>,
     warning: Option<&'static str>,
@@ -69,6 +71,7 @@ impl WindowMode {
             probe_attempted: false,
             f11_down: false,
             f11_goal: None,
+            aim_goal: None,
             chosen: None,
             warning: None,
         }
@@ -107,6 +110,7 @@ impl WindowMode {
                 if self.f11_goal.take() == Some(goal) {
                     self.chosen = Some(goal);
                 }
+                self.aim_goal = None;
                 if !goal {
                     self.restore_until = Some(now + SIZE_RESTORE_TIME);
                     ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(self.windowed_size));
@@ -114,6 +118,11 @@ impl WindowMode {
             } else if now >= deadline {
                 self.requested = None;
                 self.f11_goal = None;
+                // A script's mode the desktop refused: save the mode the
+                // desktop kept, so the next launch does not ask again.
+                if self.aim_goal.take().is_some() {
+                    self.chosen = self.observed;
+                }
                 self.warning = Some(if goal {
                     "The desktop did not confirm fullscreen."
                 } else {
@@ -241,6 +250,7 @@ impl WindowMode {
         // A script's choice is saved by the script's own call, not here.
         self.f11_goal = None;
         if goal != Some(fullscreen) {
+            self.aim_goal = Some(fullscreen);
             self.requested = Some((fullscreen, now + CONFIRM_TIME));
             self.warning = None;
             self.restore_until = None;
@@ -262,9 +272,11 @@ impl WindowMode {
         }
     }
 
-    /// A mode F11 changed to once the desktop confirmed it, taken once so
-    /// the saved choice agrees with the window: `Some(true)` for fullscreen.
-    /// A refused or unconfirmed change is never saved.
+    /// A mode F11 changed to once the desktop confirmed it, or the mode the
+    /// desktop kept when it refused a script's switch, taken once so the
+    /// saved choice agrees with the window: `Some(true)` for fullscreen.
+    /// A refused F11 press saves nothing; the saved choice was already the
+    /// mode the window kept.
     pub(super) fn take_chosen(&mut self) -> Option<bool> {
         self.chosen.take()
     }
@@ -645,6 +657,22 @@ mod tests {
             refused.warning(),
             Some("The desktop did not confirm fullscreen.")
         );
+        assert_eq!(refused.take_chosen(), None);
+
+        // A script's switch the desktop refuses saves the mode it kept,
+        // once, and asks for nothing more.
+        refused.aim(&cx, true, window);
+        let (_, commands) = frame(&mut refused, &cx, Some(false), window, vec![]);
+        assert_eq!(commands, vec![ViewportCommand::Fullscreen(true)]);
+        assert_eq!(refused.take_chosen(), None);
+        refused.requested = refused.requested.map(|(goal, _)| (goal, Instant::now()));
+        frame(&mut refused, &cx, Some(false), window, vec![]);
+        assert_eq!(refused.take_chosen(), Some(false));
+        for _ in 0..3 {
+            assert!(frame(&mut refused, &cx, Some(false), window, vec![])
+                .1
+                .is_empty());
+        }
         assert_eq!(refused.take_chosen(), None);
     }
 }

@@ -718,9 +718,10 @@ rate `nil`, vertical sync on. Reading it never changes the game, and
 with the player's other settings (beside quality and rebinding, in the
 same file, written the same atomic way) and the next launch opens with it
 before the first frame. A saved size larger than the display falls back
-to the project's **Initial Window Size**, clamped to the display; a mode the desktop
-refuses leaves the window as it is with a warning in the player's status
-line, once. **F11** saves the mode it switches to once the desktop
+to the project's **Initial Window Size**, clamped to the display. When the
+desktop does not confirm a mode switch within 2 seconds, the window stays
+as the desktop left it and the mode the desktop reports is saved instead,
+so the next launch does not ask again. **F11** saves the mode it switches to once the desktop
 confirms it, so the saved choice and the window agree. In editor Play the
 calls succeed and
 are recorded: the Game view's top line shows what was asked for, and the
