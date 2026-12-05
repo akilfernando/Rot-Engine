@@ -80,7 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AGENT-INTERRUPTED-TURN](briefs/P5B-AGENT-INTERRUPTED-TURN.md) | Continue a docked turn after Stop and a manual edit | open |
+| [P5B-AGENT-INTERRUPTED-TURN](briefs/P5B-AGENT-INTERRUPTED-TURN.md) | Continue a docked turn after Stop and a manual edit | in progress — Sol, 2026-12-05 |
 
 ### Authoring guidance rollout
 
