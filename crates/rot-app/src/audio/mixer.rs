@@ -1367,17 +1367,17 @@ mod tests {
         assert_eq!(
             output
                 .pending_plays
-                .iter()
+                .keys()
                 .map(String::as_str)
                 .collect::<Vec<_>>(),
             ["music"]
         );
         output.pause(true);
         output.command("ui", SourceAction::Play);
-        assert!(output.pending_plays.contains("ui"));
+        assert!(output.pending_plays.contains_key("ui"));
         output.pause(false);
-        assert!(!output.pending_plays.contains("ui"));
-        assert!(output.pending_plays.contains("music"));
+        assert!(!output.pending_plays.contains_key("ui"));
+        assert!(output.pending_plays.contains_key("music"));
         output.set_mixer(&mixer, false);
         assert!(output.pending_plays.is_empty());
 

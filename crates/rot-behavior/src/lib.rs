@@ -2499,6 +2499,8 @@ mod state_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod source_variation_tests;
+#[cfg(test)]
 mod timeline_property_tests;
 #[cfg(test)]
 mod timeline_tests;

@@ -1396,7 +1396,7 @@ impl ComponentScene {
         for component in self.objects.iter().flat_map(|object| &object.components) {
             if let Component::AudioSource(source) = &component.kind {
                 refs.uses_sound |= source.clip.is_some();
-                refs.assets.extend(source.clip.iter().cloned());
+                refs.assets.extend(source.clip_ids().map(str::to_owned));
             }
             let Component::Script { binding, .. } = &component.kind else {
                 continue;

@@ -2,14 +2,10 @@
 use rot_assets::ResolvedSound;
 use rot_scene::{
     audio_mixer::{AudioMixerState, SFX_BUS, UI_BUS},
-    component_audio::{AudioCommand, AudioFrame, AudioPose, SourceAction},
+    component_audio::{AudioCommand, AudioFrame, AudioPose, SourceAction, Variation},
     SceneDrawFrame,
 };
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-    time::Instant,
-};
+use std::{collections::BTreeMap, sync::Arc, time::Instant};
 
 mod device;
 mod mixer;
@@ -51,7 +47,8 @@ pub struct Output {
     frame: Option<Arc<AudioFrame>>,
     listener: Option<AudioPose>,
     values: BTreeMap<String, Values>,
-    pending_plays: BTreeSet<String>,
+    /// Plays held while their bus is paused, with what each picked.
+    pending_plays: BTreeMap<String, Variation>,
 }
 
 impl Output {
@@ -105,8 +102,8 @@ impl Output {
             }
         }
         if pause_changed && !self.hard_paused {
-            for id in std::mem::take(&mut self.pending_plays) {
-                self.play_source(&id, None);
+            for (id, variation) in std::mem::take(&mut self.pending_plays) {
+                self.play_source(&id, None, variation);
             }
         }
     }
@@ -133,7 +130,7 @@ impl Output {
                     .is_some_and(|(before, after)| before.source.clip == after.source.clip)
             });
             self.pending_plays
-                .retain(|id| next.is_some_and(|frame| frame.emitters.contains_key(id)));
+                .retain(|id, _| next.is_some_and(|frame| frame.emitters.contains_key(id)));
             self.frame = next.cloned();
         }
         if let Some(device) = &mut self.device {
@@ -203,8 +200,12 @@ impl Output {
 
     fn command(&mut self, id: &str, action: SourceAction) {
         match action {
-            SourceAction::Play => self.play_source(id, None),
-            SourceAction::OneShot(gain) => self.play_source(id, Some(gain)),
+            SourceAction::Play => self.play_source(id, None, Variation::NONE),
+            SourceAction::OneShot(gain) => self.play_source(id, Some(gain), Variation::NONE),
+            SourceAction::PlayVariation(variation) => self.play_source(id, None, variation),
+            SourceAction::OneShotVariation(gain, variation) => {
+                self.play_source(id, Some(gain), variation)
+            }
             SourceAction::Stop => {
                 self.pending_plays.remove(id);
                 if let Some(device) = &mut self.device {
@@ -241,16 +242,16 @@ impl Output {
         }
     }
 
-    fn play_source(&mut self, id: &str, one_shot: Option<f32>) {
+    fn play_source(&mut self, id: &str, one_shot: Option<f32>, variation: Variation) {
         let Some(emitter) = self.frame.as_ref().and_then(|frame| frame.emitters.get(id)) else {
             return;
         };
-        let Some(clip) = emitter.source.clip.clone() else {
+        let Some(clip) = emitter.source.clip_at(variation.clip).map(str::to_owned) else {
             return;
         };
         if self.bus_paused(&emitter.source.bus) {
             if one_shot.is_none() {
-                self.pending_plays.insert(id.into());
+                self.pending_plays.insert(id.into(), variation);
             }
             return;
         }
@@ -260,6 +261,10 @@ impl Output {
             .get(id)
             .copied()
             .unwrap_or_else(|| Values::from(emitter.source.as_ref()));
+        if variation != Variation::NONE {
+            values.volume *= variation.volume;
+            values.pitch = (values.pitch * variation.pitch).clamp(0.1, 3.0);
+        }
         let managed = if let Some(gain) = one_shot {
             values.volume *= gain;
             values.looping = false;

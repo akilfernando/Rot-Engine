@@ -49,6 +49,9 @@ Plays a sound asset from this object, in 2D or positioned in the scene. Inspecto
 | Min Distance | `min_distance` | number | 0.001..1000000 scene units, full gain within this distance. | `1` |
 | Max Distance | `max_distance` | number | At least min_distance. Fully spatial sound is silent beyond this distance. | `50` |
 | Rolloff, Logarithmic, Linear | `rolloff` | enum | logarithmic or linear | `"logarithmic"` |
+| Clips | `clips` | array | More ready sound asset IDs, at most 256, no repeats; needs clip. Each play picks one of them or clip, never the same twice in a row. Use expected_asset_revision to assign. | `[]` |
+| Pitch Variation | `pitch_variation` | number | 0..1. Each play multiplies pitch by a random factor from 1 - this to 1 + this, kept within 0.1..3. | `0` |
+| Volume Variation | `volume_variation` | number | 0..1. Each play multiplies volume by a random factor from 1 - this to 1. | `0` |
 
 ## Button
 

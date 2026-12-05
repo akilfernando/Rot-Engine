@@ -1,5 +1,5 @@
 //! Committed source transport. Lua reads this snapshot and stages commands.
-use rot_scene::component_audio::{AudioCommand, AudioFrame, AudioSource, SourceAction};
+use rot_scene::component_audio::{AudioCommand, AudioFrame, AudioSource, SourceAction, Variation};
 use std::{collections::BTreeMap, sync::Arc};
 
 pub type SoundDurations = BTreeMap<String, f64>;
@@ -19,10 +19,17 @@ pub(super) struct SourcePlayback {
     pub(super) looping: bool,
     transport: Transport,
     seconds: f64,
+    /// The clip and offsets of the current play.
+    playing: Variation,
+    /// This source's own random stream for its variations, seeded from its
+    /// ID, so scripts' `math.random` sequence never moves.
+    random: u64,
+    /// The clip of the last pick, which the next never repeats.
+    last_clip: Option<u16>,
 }
 
 impl SourcePlayback {
-    fn new(authored: &Arc<AudioSource>) -> Self {
+    fn new(id: &str, authored: &Arc<AudioSource>) -> Self {
         Self {
             volume: authored.volume,
             pitch: authored.pitch,
@@ -30,7 +37,41 @@ impl SourcePlayback {
             transport: Transport::Stopped,
             authored: Arc::clone(authored),
             seconds: 0.0,
+            playing: Variation::NONE,
+            random: variation_seed(id),
+            last_clip: None,
         }
+    }
+
+    /// A play or one shot with the source's variations picked, so the
+    /// mixer and a replay play the same. Play on a paused source resumes and
+    /// picks nothing.
+    fn pick(&mut self, action: SourceAction) -> SourceAction {
+        if !self.authored.has_variations() {
+            return action;
+        }
+        let fresh = match action {
+            SourceAction::Play if self.transport != Transport::Paused => true,
+            SourceAction::OneShot(_) => false,
+            _ => return action,
+        };
+        let random = &mut self.random;
+        let variation = self.authored.pick(self.last_clip, || next_random(random));
+        self.last_clip = Some(variation.clip);
+        if fresh {
+            self.playing = variation;
+            SourceAction::PlayVariation(variation)
+        } else if let SourceAction::OneShot(gain) = action {
+            SourceAction::OneShotVariation(gain, variation)
+        } else {
+            action
+        }
+    }
+
+    /// The clip playing now and its rate.
+    fn playing_clip(&self) -> (Option<&str>, f64) {
+        let pitch = (self.pitch * self.playing.pitch).clamp(0.1, 3.0);
+        (self.authored.clip_at(self.playing.clip), f64::from(pitch))
     }
 
     pub(super) fn is_playing(&self) -> bool {
@@ -39,12 +80,16 @@ impl SourcePlayback {
 
     fn apply(&mut self, action: SourceAction) {
         match action {
-            SourceAction::Play => {
+            SourceAction::Play | SourceAction::PlayVariation(_) => {
                 if self.authored.clip.is_none() {
                     return;
                 }
                 if self.transport != Transport::Paused {
                     self.seconds = 0.0;
+                    self.playing = match action {
+                        SourceAction::PlayVariation(variation) => variation,
+                        _ => Variation::NONE,
+                    };
                 }
                 self.transport = Transport::Playing;
             }
@@ -55,7 +100,8 @@ impl SourcePlayback {
             SourceAction::Pause if self.is_playing() => {
                 self.transport = Transport::Paused;
             }
-            SourceAction::Pause | SourceAction::OneShot(_) => {}
+            SourceAction::Pause | SourceAction::OneShot(_) | SourceAction::OneShotVariation(..) => {
+            }
             SourceAction::SetVolume(volume) => self.volume = volume,
             SourceAction::SetPitch(pitch) => self.pitch = pitch,
             SourceAction::SetLooping(looping) => self.looping = looping,
@@ -113,21 +159,19 @@ impl SourceRuntime {
         for (id, emitter) in emitters.into_iter().flatten() {
             let source = &emitter.source;
             let state = states.entry(id.clone()).or_insert_with(|| {
-                let mut playback = SourcePlayback::new(source);
+                let mut playback = SourcePlayback::new(id, source);
                 if source.play_on_start && source.clip.is_some() {
-                    playback.apply(SourceAction::Play);
-                    commands.push(command(id, SourceAction::Play));
+                    let play = playback.pick(SourceAction::Play);
+                    playback.apply(play);
+                    commands.push(command(id, play));
                 }
                 playback
             });
             if state.is_playing() {
-                state.seconds += dt * f64::from(state.pitch);
-                if let Some(duration) = state
-                    .authored
-                    .clip
-                    .as_ref()
-                    .and_then(|id| durations.get(id))
-                {
+                let (clip, rate) = state.playing_clip();
+                let duration = clip.and_then(|id| durations.get(id)).copied();
+                state.seconds += dt * rate;
+                if let Some(duration) = duration.as_ref() {
                     if state.seconds >= *duration {
                         if state.looping {
                             state.seconds %= duration;
@@ -141,10 +185,11 @@ impl SourceRuntime {
                 let previous = Arc::clone(&state.authored);
                 if previous.clip != source.clip {
                     commands.push(command(id, SourceAction::Stop));
-                    *state = SourcePlayback::new(source);
+                    *state = SourcePlayback::new(id, source);
                     if source.play_on_start && source.clip.is_some() {
-                        state.apply(SourceAction::Play);
-                        commands.push(command(id, SourceAction::Play));
+                        let play = state.pick(SourceAction::Play);
+                        state.apply(play);
+                        commands.push(command(id, play));
                     }
                 } else {
                     state.authored = Arc::clone(source);
@@ -172,12 +217,30 @@ impl SourceRuntime {
         }
         for change in staged {
             if let Some(state) = states.get_mut(&change.source_id) {
-                state.apply(change.action);
-                commands.push(change.clone());
+                let action = state.pick(change.action);
+                state.apply(action);
+                commands.push(command(&change.source_id, action));
             }
         }
         commands
     }
+}
+
+/// The start of a source's variation stream: FNV-1a of its component ID.
+fn variation_seed(id: &str) -> u64 {
+    id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The next number in `[0, 1)` of a SplitMix64 stream.
+fn next_random(state: &mut u64) -> f32 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^= z >> 31;
+    (z >> 40) as f32 * (1.0 / 16_777_216.0)
 }
 
 fn command(id: &str, action: SourceAction) -> AudioCommand {

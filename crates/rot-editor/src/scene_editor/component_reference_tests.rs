@@ -118,6 +118,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("min_distance", &[T::AudioMinDistance]),
             f("max_distance", &[T::AudioMaxDistance]),
             f("rolloff", &[T::AudioRolloff, T::AudioLogarithmic, T::AudioLinear]),
+            f("clips", &[T::AudioClips]),
+            f("pitch_variation", &[T::AudioPitchVariation]),
+            f("volume_variation", &[T::AudioVolumeVariation]),
         ],
     },
     Entry {

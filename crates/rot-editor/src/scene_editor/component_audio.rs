@@ -10,7 +10,7 @@ use crate::{
 use eframe::egui;
 use rot_scene::{
     audio_mixer::AudioMixerSettings,
-    component_audio::{AudioSource, Rolloff},
+    component_audio::{AudioSource, Rolloff, MAX_AUDIO_CLIPS},
 };
 
 pub(in crate::scene_editor) fn source_fields(
@@ -36,6 +36,7 @@ pub(in crate::scene_editor) fn source_fields(
         source.clip = clip;
         component_field::note(ui, Text::AudioClip);
     }
+    let reveal = clips_field(ui, source, references).or(reveal);
     bus_field(ui, &mut source.bus, references.audio);
     values(ui, source);
     audition.controls(
@@ -49,6 +50,91 @@ pub(in crate::scene_editor) fn source_fields(
         !allow_preview,
         Some(id),
     );
+    reveal
+}
+
+/// The extra clips a play picks from: a row per clip with Remove Clip, then
+/// Add Clip. An emptied row is removed.
+fn clips_field(
+    ui: &mut egui::Ui,
+    source: &mut AudioSource,
+    references: &References<'_>,
+) -> Option<Reveal> {
+    let mut reveal = None;
+    let mut change: Option<(usize, Option<String>)> = None;
+    for (index, clip) in source.clips.iter().enumerate() {
+        let title = Text::AudioClipEntry
+            .plain()
+            .replace("{n}", &(index + 1).to_string());
+        ui.push_id(("audio-clips", index), |ui| {
+            ui_kit::property_row_with_label(ui, &title, |ui, label| {
+                let remove = ui
+                    .add(egui::Button::new("\u{00d7}").small())
+                    .on_hover_text(Text::AudioRemoveClip.plain());
+                remove.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        true,
+                        Text::AudioRemoveClip.plain(),
+                    )
+                });
+                if remove.clicked() {
+                    change = Some((index, None));
+                }
+                let (chosen, shown, _) = reference_field(
+                    ui,
+                    (&title, label),
+                    ReferenceKind::Sound,
+                    Some(clip.as_str()),
+                    references,
+                    false,
+                );
+                if let Some(chosen) = chosen {
+                    change = Some((index, chosen));
+                }
+                reveal = reveal.take().or(shown);
+            });
+        });
+    }
+    match &change {
+        Some((index, Some(clip))) => source.clips[*index].clone_from(clip),
+        Some((index, None)) => {
+            source.clips.remove(*index);
+        }
+        None => {}
+    }
+    // The Clips row adds: choosing or dropping a sound appends it.
+    let room = source.clip.is_some() && source.clips.len() < MAX_AUDIO_CLIPS;
+    let mut added = None;
+    ui.push_id("audio-clips-add", |ui| {
+        ui_kit::property_row_with_label(ui, Text::AudioClips.plain(), |ui, label| {
+            let hint = if room {
+                Text::AudioAddClipHint
+            } else {
+                Text::AudioAddClipNeedsClip
+            };
+            ui.add_enabled_ui(room, |ui| {
+                let (chosen, _, _) = reference_field(
+                    ui,
+                    (Text::AudioAddClip.plain(), label),
+                    ReferenceKind::Sound,
+                    None,
+                    references,
+                    false,
+                );
+                added = chosen.flatten();
+            })
+            .response
+            .on_hover_text(hint.plain());
+        });
+    });
+    if let Some(clip) = added.filter(|clip| !source.clip_ids().any(|used| used == clip)) {
+        source.clips.push(clip);
+        change = Some((usize::MAX, None));
+    }
+    if change.is_some() {
+        component_field::note(ui, Text::AudioClips);
+    }
     reveal
 }
 
@@ -94,6 +180,24 @@ pub(in crate::scene_editor) fn values(ui: &mut egui::Ui, source: &mut AudioSourc
         (Text::AudioPitch, &mut source.pitch, 0.01, 0.1..=3.0),
     ] {
         number(ui, label, value, speed, range);
+    }
+    for (label, hint, value) in [
+        (
+            Text::AudioPitchVariation,
+            Text::AudioPitchVariationHint,
+            &mut source.pitch_variation,
+        ),
+        (
+            Text::AudioVolumeVariation,
+            Text::AudioVolumeVariationHint,
+            &mut source.volume_variation,
+        ),
+    ] {
+        ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+            component_field::number(ui, value, label, 0.01, 0.0..=1.0)
+                .labelled_by(id)
+                .on_hover_text(hint.plain());
+        });
     }
     for (label, value) in [
         (Text::AudioLoop, &mut source.looping),

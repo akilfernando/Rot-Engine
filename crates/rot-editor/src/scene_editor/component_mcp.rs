@@ -2599,26 +2599,25 @@ impl ComponentWorkspace {
                 let Component::AudioSource(source) = &component.kind else {
                     continue;
                 };
-                let Some(clip) = &source.clip else {
-                    continue;
-                };
-                let retained = before.components.iter().any(|prior| {
+                for clip in source.clip_ids() {
+                    let retained = before.components.iter().any(|prior| {
                     prior.id == component.id
                         && matches!(&prior.kind,
-                        Component::AudioSource(source) if source.clip.as_ref() == Some(clip))
+                        Component::AudioSource(source) if source.clip_ids().any(|prior| prior == clip))
                 });
-                if !retained {
-                    self.require_component_asset_revision(asset_revision)?;
-                    if self
-                        .assets
-                        .as_ref()
-                        .and_then(|assets| super::component_sound::ready_sound(assets, clip))
-                        .is_none()
-                    {
-                        return Err((
-                            "sound_unavailable",
-                            format!("Select a ready WAV. Audio clip {clip} is unavailable."),
-                        ));
+                    if !retained {
+                        self.require_component_asset_revision(asset_revision)?;
+                        if self
+                            .assets
+                            .as_ref()
+                            .and_then(|assets| super::component_sound::ready_sound(assets, clip))
+                            .is_none()
+                        {
+                            return Err((
+                                "sound_unavailable",
+                                format!("Select a ready WAV. Audio clip {clip} is unavailable."),
+                            ));
+                        }
                     }
                 }
             }

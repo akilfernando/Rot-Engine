@@ -294,10 +294,11 @@ fn collect_check_assets(
             .objects
             .iter()
             .flat_map(|object| &object.components)
-            .filter_map(|component| match &component.kind {
-                Component::AudioSource(source) => source.clip.as_deref(),
+            .flat_map(|component| match &component.kind {
+                Component::AudioSource(source) => Some(source.clip_ids()),
                 _ => None,
-            }),
+            })
+            .flatten(),
     );
     let prefab_sounds: BTreeSet<_> = scene
         .runtime_prefabs

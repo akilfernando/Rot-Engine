@@ -187,7 +187,10 @@ pub fn catalog() -> Value {
             "spatial_blend": optional("number", 0, "0 for 2D, 1 for fully spatial."),
             "min_distance": optional("number", 1, "0.001..1000000 scene units, full gain within this distance."),
             "max_distance": optional("number", 50, "At least min_distance. Fully spatial sound is silent beyond this distance."),
-            "rolloff": optional("enum", "logarithmic", "logarithmic or linear")
+            "rolloff": optional("enum", "logarithmic", "logarithmic or linear"),
+            "clips": optional("array", json!([]), "More ready sound asset IDs, at most 256, no repeats; needs clip. Each play picks one of them or clip, never the same twice in a row. Use expected_asset_revision to assign."),
+            "pitch_variation": optional("number", 0, "0..1. Each play multiplies pitch by a random factor from 1 - this to 1 + this, kept within 0.1..3."),
+            "volume_variation": optional("number", 0, "0..1. Each play multiplies volume by a random factor from 1 - this to 1.")
         },
         "ui_button": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. Controls pointer and focus eligibility."),
@@ -658,6 +661,9 @@ mod tests {
                 min_distance: 2.0,
                 max_distance: 25.0,
                 rolloff: crate::component_audio::Rolloff::Linear,
+                clips: vec!["step".into()],
+                pitch_variation: 0.1,
+                volume_variation: 0.2,
             }),
             Component::ParticleSystem(crate::particles::tests::non_default_system()),
             foliage,

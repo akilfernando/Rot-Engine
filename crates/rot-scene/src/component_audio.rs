@@ -73,6 +73,15 @@ pub struct AudioSource {
     pub max_distance: f32,
     #[serde(default, skip_serializing_if = "is_logarithmic")]
     pub rolloff: Rolloff,
+    /// More clips to pick from, with the Audio Clip, on each play.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<String>,
+    /// Each play changes the pitch by up to this share, up or down: 0 to 1.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pitch_variation: f32,
+    /// Each play lowers the volume by up to this share: 0 to 1.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub volume_variation: f32,
 }
 
 impl Default for AudioSource {
@@ -88,6 +97,9 @@ impl Default for AudioSource {
             min_distance: 1.0,
             max_distance: 50.0,
             rolloff: Rolloff::Logarithmic,
+            clips: Vec::new(),
+            pitch_variation: 0.0,
+            volume_variation: 0.0,
         }
     }
 }
@@ -116,7 +128,7 @@ impl AudioSource {
                 "Audio Source {id} Max Distance must be at least Min Distance."
             )));
         }
-        Ok(())
+        self.validate_variations(id)
     }
 
     pub fn spatial_mix(&self, position: [f32; 3], listener: Option<AudioPose>) -> SpatialMix {
@@ -146,6 +158,124 @@ impl AudioSource {
         SpatialMix {
             gain: 1.0 - self.spatial_blend * (1.0 - attenuation),
             pan: pan * self.spatial_blend,
+        }
+    }
+}
+
+/// The most extra clips one Audio Source can pick from.
+pub const MAX_AUDIO_CLIPS: usize = 256;
+
+/// What one play of a source with variations uses: the clip, as an index
+/// where 0 is the Audio Clip and `n` is `clips[n - 1]`, and factors for its
+/// pitch and volume.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Variation {
+    pub clip: u16,
+    pub pitch: f32,
+    pub volume: f32,
+}
+
+impl Variation {
+    /// The Audio Clip as it is.
+    pub const NONE: Self = Self {
+        clip: 0,
+        pitch: 1.0,
+        volume: 1.0,
+    };
+}
+
+impl AudioSource {
+    fn validate_variations(&self, id: &str) -> Result<(), SceneError> {
+        for (label, value) in [
+            ("Pitch Variation", self.pitch_variation),
+            ("Volume Variation", self.volume_variation),
+        ] {
+            if !(0.0..=1.0).contains(&value) {
+                return Err(SceneError::Invalid(format!(
+                    "Audio Source {id} {label} must be between 0 and 1."
+                )));
+            }
+        }
+        if self.clips.is_empty() {
+            return Ok(());
+        }
+        if self.clip.is_none() {
+            return Err(SceneError::Invalid(format!(
+                "Audio Source {id} needs an Audio Clip before it can have Clips."
+            )));
+        }
+        if self.clips.len() > MAX_AUDIO_CLIPS {
+            return Err(SceneError::Invalid(format!(
+                "Audio Source {id} can have at most {MAX_AUDIO_CLIPS} Clips."
+            )));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for clip in self.clip_ids() {
+            validate_id(clip)?;
+            if !seen.insert(clip) {
+                return Err(SceneError::Invalid(format!(
+                    "Audio Source {id} lists the clip {clip} twice."
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether each play picks a clip, pitch or volume.
+    pub fn has_variations(&self) -> bool {
+        !self.clips.is_empty() || self.pitch_variation > 0.0 || self.volume_variation > 0.0
+    }
+
+    /// The Audio Clip, then the extra Clips.
+    pub fn clip_ids(&self) -> impl Iterator<Item = &str> {
+        self.clip.iter().chain(&self.clips).map(String::as_str)
+    }
+
+    /// The clip a variation plays: 0 is the Audio Clip.
+    pub fn clip_at(&self, index: u16) -> Option<&str> {
+        match index {
+            0 => self.clip.as_deref(),
+            n => self.clips.get(usize::from(n) - 1).map(String::as_str),
+        }
+    }
+
+    /// Pick one play's clip, pitch and volume. `random` returns numbers in
+    /// `[0, 1)`. With two or more clips the clip after `last` is never
+    /// `last` again. Draws one number for the clip when there are two or
+    /// more, then one for pitch and one for volume when each varies.
+    pub fn pick(&self, last: Option<u16>, mut random: impl FnMut() -> f32) -> Variation {
+        let count = (self.clip.is_some() as usize + self.clips.len()).min(usize::from(u16::MAX));
+        let clip = if count < 2 {
+            0
+        } else {
+            let draw =
+                |choices: usize, random: f32| ((random * choices as f32) as usize).min(choices - 1);
+            match last.map(usize::from).filter(|last| *last < count) {
+                Some(last) => {
+                    let index = draw(count - 1, random());
+                    if index >= last {
+                        index + 1
+                    } else {
+                        index
+                    }
+                }
+                None => draw(count, random()),
+            }
+        } as u16;
+        let pitch = if self.pitch_variation > 0.0 {
+            1.0 + self.pitch_variation * (2.0 * random() - 1.0)
+        } else {
+            1.0
+        };
+        let volume = if self.volume_variation > 0.0 {
+            1.0 - self.volume_variation * random()
+        } else {
+            1.0
+        };
+        Variation {
+            clip,
+            pitch,
+            volume,
         }
     }
 }
@@ -278,11 +408,78 @@ pub enum SourceAction {
     SetPitch(f32),
     SetLooping(bool),
     OneShot(f32),
+    /// Play a clip and offsets picked from the source's variations.
+    PlayVariation(Variation),
+    /// A one shot with its volume multiplier and a picked variation.
+    OneShotVariation(f32, Variation),
 }
 
 #[cfg(test)]
 mod mixer_tests {
     use super::*;
+
+    #[test]
+    fn variations_are_optional_ranged_and_never_repeat_a_clip() {
+        // A source without variations writes exactly what it wrote before.
+        let plain: AudioSource = serde_json::from_str(r#"{"clip":"bell","volume":0.5}"#).unwrap();
+        assert!(!plain.has_variations());
+        assert_eq!(
+            serde_json::to_string(&plain).unwrap(),
+            r#"{"clip":"bell","volume":0.5}"#
+        );
+        let varied: AudioSource = serde_json::from_str(
+            r#"{"clip":"a","clips":["b","c"],"pitch_variation":0.1,"volume_variation":0.25}"#,
+        )
+        .unwrap();
+        varied.validate("steps").unwrap();
+        assert_eq!(
+            serde_json::from_value::<AudioSource>(serde_json::to_value(&varied).unwrap()).unwrap(),
+            varied
+        );
+        assert_eq!(varied.clip_ids().collect::<Vec<_>>(), ["a", "b", "c"]);
+        assert_eq!(
+            (varied.clip_at(0), varied.clip_at(2), varied.clip_at(3)),
+            (Some("a"), Some("c"), None)
+        );
+        let refused = |change: fn(&mut AudioSource)| {
+            let mut source = varied.clone();
+            change(&mut source);
+            source.validate("steps").unwrap_err().to_string()
+        };
+        assert!(refused(|s| s.clip = None).contains("needs an Audio Clip"));
+        assert!(refused(|s| s.clips.push("a".into())).contains("twice"));
+        assert!(refused(|s| s.pitch_variation = 1.5).contains("Pitch Variation"));
+        assert!(refused(|s| s.volume_variation = -0.1).contains("Volume Variation"));
+        assert!(refused(|s| s.clips = vec!["x".into(); MAX_AUDIO_CLIPS + 1]).contains("at most"));
+        assert!(!refused(|s| s.clips.push("not an id".into())).is_empty());
+
+        // Picks over many plays: no clip twice in a row, every clip, ranges.
+        let mut state = 7_u32;
+        let mut random = || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as f32 / 16_777_216.0
+        };
+        let mut last = None;
+        let mut seen = [0; 3];
+        for _ in 0..3_000 {
+            let pick = varied.pick(last, &mut random);
+            assert_ne!(Some(pick.clip), last);
+            seen[usize::from(pick.clip)] += 1;
+            assert!((0.9..=1.1).contains(&pick.pitch) && (0.75..=1.0).contains(&pick.volume));
+            last = Some(pick.clip);
+        }
+        assert!(seen.iter().all(|count| *count > 800), "{seen:?}");
+        // One clip and no ranges: the Audio Clip as it is, drawing nothing.
+        let mut draws = 0;
+        assert_eq!(
+            plain.pick(Some(0), || {
+                draws += 1;
+                0.5
+            }),
+            Variation::NONE
+        );
+        assert_eq!(draws, 0);
+    }
 
     #[test]
     fn older_sources_default_to_sfx_and_custom_ids_round_trip() {

@@ -3431,6 +3431,16 @@ editor_text! {
     ProjectUsesOpenPrefabHover => "Open this prefab in Prefab Mode and select it.",
     ProjectUsesSelectAll => "Select All Instances",
     ProjectUsesSelectAllHover => "Select every instance of this prefab in the open scene.",
+    AudioClips => "Clips",
+    AudioClipEntry => "Clip {n}",
+    AudioAddClip => "Add Clip",
+    AudioAddClipHint => "Each play picks the Audio Clip or one of these, never the same twice in a row.",
+    AudioAddClipNeedsClip => "Choose an Audio Clip first.",
+    AudioRemoveClip => "Remove Clip",
+    AudioPitchVariation => "Pitch Variation",
+    AudioPitchVariationHint => "Each play changes the pitch by up to this share, up or down.",
+    AudioVolumeVariation => "Volume Variation",
+    AudioVolumeVariationHint => "Each play lowers the volume by up to this share.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.
