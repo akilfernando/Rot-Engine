@@ -425,7 +425,10 @@ Event names are 1 to 128 UTF-8 bytes. Payloads can be `nil`, booleans, finite nu
 ### Debug drawing
 
 Draw a line, ray, box, sphere or label from a script to see what the game is
-thinking, like Unity's `Debug.DrawLine` or Unreal's `DrawDebugLine`.
+thinking, like Unity's `Debug.DrawLine` or Unreal's `DrawDebugLine`. The
+[guide](guide/scripting.md#draw-lines-and-shapes-from-a-script) and the
+[Debug Draw sample](../examples/content/debug-draw/scanner.scene.json) show
+a ray and its hit point.
 
 | Signature | Behavior |
 | --- | --- |
@@ -462,6 +465,11 @@ before Game UI, take the scene's post-processing, and are 2 pixels wide, or
 one pixel for every 540 rows of the view when that is more. Each
 split-screen camera draws them; a camera that renders to a texture does
 not.
+
+During editor Play an AI app reads the shapes with
+`behavior_runtime_inspect`: at offset 0, `debug_shapes` holds the count,
+the line pieces and the first 16 shapes of the current frame. It is absent
+after Stop.
 
 ## Handles
 
