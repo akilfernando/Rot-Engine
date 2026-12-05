@@ -23,6 +23,8 @@ pub(super) struct Draw {
     /// The first of this system's looks, for systems that rotate or use a sheet.
     looks: Option<u32>,
     sheet: bool,
+    /// This system's trail points, two or more, drawn before its billboards.
+    trail: Option<Range<u32>>,
 }
 
 /// What a pipeline draws, beyond its blend and texture.
@@ -34,6 +36,8 @@ enum Kind {
     Look,
     /// [`Self::Look`] showing one frame of a textured sheet.
     Sheet,
+    /// Trail ribbons, one segment between each two points.
+    Trail,
 }
 
 pub(super) fn draws(
@@ -67,6 +71,14 @@ pub(super) fn draws(
                 Some(first) => Some(u32::try_from(first).ok()?),
                 None => None,
             };
+            // A bad trail range drops the trail, not the particles.
+            let trail = system
+                .trail
+                .clone()
+                .filter(|trail| trail.len() >= 2 && trail.end <= frame.trail_points.len())
+                .and_then(|trail| {
+                    Some(u32::try_from(trail.start).ok()?..u32::try_from(trail.end).ok()?)
+                });
             let range = u32::try_from(system.start).ok()?..u32::try_from(end).ok()?;
             let texture = system
                 .texture
@@ -88,6 +100,7 @@ pub(super) fn draws(
                 texture: texture.cloned(),
                 looks,
                 sheet: system.sheet && looks.is_some(),
+                trail,
             })
         })
         .collect();
@@ -122,10 +135,42 @@ impl Draw {
             + usize::from(self.texture.is_some())
     }
 
+    /// This system's trail ribbons share its blend and nothing else.
+    fn trail_variant(&self) -> usize {
+        Kind::Trail as usize * 4 + usize::from(self.blend == ParticleBlend::Additive) * 2
+    }
+
     /// Instances drawn: one quad per particle.
     pub(super) fn instances(&self) -> u32 {
         self.range.end - self.range.start
     }
+
+    /// Ribbon segments drawn before the billboards, including the empty ones
+    /// between two trails.
+    pub(super) fn trail_segments(&self) -> u32 {
+        self.trail
+            .as_ref()
+            .map_or(0, |trail| trail.end - trail.start - 1)
+    }
+
+    /// Triangles: two a billboard and two a ribbon segment.
+    pub(super) fn triangles(&self) -> u64 {
+        2 * (u64::from(self.instances()) + u64::from(self.trail_segments()))
+    }
+
+    /// One draw for the billboards, and one for the trails if there are any.
+    pub(super) fn calls(&self) -> usize {
+        1 + usize::from(self.trail.is_some())
+    }
+}
+
+/// One trail point on the GPU, as [`rot_scene::particles::DrawTrailPoint`].
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct TrailPoint {
+    position_half_width: [f32; 4],
+    tangent_fade: [f32; 4],
+    color: [f32; 4],
 }
 
 /// One particle's look on the GPU: its rotation and packed sheet frame.
@@ -183,6 +228,9 @@ pub(super) struct ParticleGpu {
     /// Created on the first frame with looks, so plain effects upload none.
     looks: Option<wgpu::Buffer>,
     look_staging: Vec<Look>,
+    /// Created on the first frame with trails.
+    trails: Option<wgpu::Buffer>,
+    trail_staging: Vec<TrailPoint>,
     uploaded: Weak<ParticleFrame>,
 }
 
@@ -240,6 +288,20 @@ impl ParticleGpuShared {
                         target,
                     )
                 });
+            if draw.trail.is_some() {
+                self.pipelines
+                    .entry((format, samples, draw.trail_variant()))
+                    .or_insert_with(|| {
+                        pipeline(
+                            device,
+                            &self.layouts[usize::from(samples > 1)],
+                            &self.shader,
+                            draw.blend,
+                            (Kind::Trail, false),
+                            target,
+                        )
+                    });
+            }
         }
     }
 }
@@ -267,6 +329,8 @@ impl ParticleGpu {
             staging: Vec::new(),
             looks: None,
             look_staging: Vec::new(),
+            trails: None,
+            trail_staging: Vec::new(),
             uploaded: Weak::new(),
         }
     }
@@ -280,8 +344,9 @@ impl ParticleGpu {
     ) -> bool {
         let bytes = frame.particles.len() as u64 * size_of::<Instance>() as u64;
         let look_bytes = frame.looks.len() as u64 * size_of::<Look>() as u64;
+        let trail_bytes = frame.trail_points.len() as u64 * size_of::<TrailPoint>() as u64;
         let max_bytes = device.limits().max_buffer_size;
-        if bytes > max_bytes || look_bytes > max_bytes {
+        if bytes > max_bytes || look_bytes > max_bytes || trail_bytes > max_bytes {
             return false;
         }
 
@@ -314,6 +379,27 @@ impl ParticleGpu {
                     }));
                 queue.write_buffer(looks, 0, bytemuck::cast_slice(&self.look_staging));
             }
+            if !frame.trail_points.is_empty() {
+                let trails = match &mut self.trails {
+                    Some(buffer) if buffer.size() >= trail_bytes => buffer,
+                    slot => slot.insert(trail_buffer(
+                        device,
+                        trail_bytes.next_power_of_two().min(max_bytes),
+                    )),
+                };
+                self.trail_staging.clear();
+                self.trail_staging
+                    .extend(frame.trail_points.iter().map(|point| {
+                        let [x, y, z] = point.position;
+                        let [tx, ty, tz] = point.tangent;
+                        TrailPoint {
+                            position_half_width: [x, y, z, point.half_width],
+                            tangent_fade: [tx, ty, tz, point.fade],
+                            color: point.color,
+                        }
+                    }));
+                queue.write_buffer(trails, 0, bytemuck::cast_slice(&self.trail_staging));
+            }
             self.uploaded = Arc::downgrade(frame);
         }
 
@@ -331,10 +417,20 @@ impl ParticleGpu {
         target: (wgpu::TextureFormat, u32),
     ) {
         let (format, samples) = target;
-        pass.set_pipeline(&shared.pipelines[&(format, samples, draw.variant())]);
         pass.set_bind_group(0, &self.camera_bind, &[]);
         pass.set_bind_group(1, materials.bind(&draw.key), &[]);
         pass.set_bind_group(2, lighting, &[]);
+        if let (Some(trail), Some(trails)) = (&draw.trail, &self.trails) {
+            // Segment i joins point i to point i + 1: the same buffer twice,
+            // one point apart.
+            let stride = size_of::<TrailPoint>() as u64;
+            let first = u64::from(trail.start) * stride;
+            pass.set_pipeline(&shared.pipelines[&(format, samples, draw.trail_variant())]);
+            pass.set_vertex_buffer(0, trails.slice(first..));
+            pass.set_vertex_buffer(1, trails.slice(first + stride..));
+            pass.draw(0..6, 0..draw.trail_segments());
+        }
+        pass.set_pipeline(&shared.pipelines[&(format, samples, draw.variant())]);
         match (draw.looks, &self.looks) {
             (Some(first), Some(looks)) => {
                 // Both streams start at this system, so instance 0 is its first.
@@ -355,6 +451,15 @@ impl ParticleGpu {
 fn instance_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Particle billboard instances"),
+        size,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+fn trail_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Particle trail points"),
         size,
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
@@ -388,6 +493,14 @@ fn pipeline(
         step_mode: wgpu::VertexStepMode::Instance,
         attributes: &wgpu::vertex_attr_array![2=>Float32,3=>Uint32],
     };
+    let trail = |attributes| wgpu::VertexBufferLayout {
+        array_stride: size_of::<TrailPoint>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes,
+    };
+    let first_point = wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4];
+    let second_point = wgpu::vertex_attr_array![3=>Float32x4,4=>Float32x4,5=>Float32x4];
+    let segment = [Some(trail(&first_point)), Some(trail(&second_point))];
     let plain = [Some(particle.clone())];
     let looked = [Some(particle), Some(look)];
     let (vertex, buffers, fragment): (_, &[Option<wgpu::VertexBufferLayout>], _) = match kind {
@@ -402,6 +515,7 @@ fn pipeline(
             if textured { "fs_textured" } else { "fs_soft" },
         ),
         Kind::Sheet => ("vs_look", &looked, "fs_sheet"),
+        Kind::Trail => ("vs_trail", &segment, "fs_trail"),
     };
     let blend = match blend {
         ParticleBlend::Alpha => wgpu::BlendState::ALPHA_BLENDING,
@@ -484,7 +598,27 @@ mod tests {
             } else {
                 Vec::new()
             },
+            trail_points: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_trail_adds_one_draw_and_two_triangles_a_segment() {
+        let mut trailed = frame(false);
+        trailed.trail_points = vec![Default::default(); 5];
+        trailed.systems[0].trail = Some(0..5);
+        // Out of range: the particles still draw, without the trail.
+        trailed.systems[1].trail = Some(3..9);
+        let drawn = draws(Some(&trailed), &BTreeMap::new(), &[], |_| 0.0);
+        assert_eq!(drawn[0].trail, Some(0..5));
+        assert_eq!(drawn[0].trail_segments(), 4);
+        assert_eq!(drawn[0].triangles(), 2 * (2 + 4));
+        assert_eq!(drawn[0].calls(), 2);
+        assert_eq!(drawn[1].trail, None);
+        assert_eq!(drawn[1].calls(), 1);
+        assert_eq!(drawn[1].triangles(), 4);
+        assert_eq!(size_of::<TrailPoint>(), 48);
+        assert!(drawn[0].trail_variant() >= 12);
     }
 
     #[test]

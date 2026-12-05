@@ -72,6 +72,53 @@ fn vs_look(
     return LookBillboard(camera.view_projection * vec4<f32>(world, 1.0), corner, world, color, cell);
 }
 
+// A trail ribbon, drawn one segment per instance between two points.
+struct TrailVertex {
+    @builtin(position) position: vec4<f32>,
+    // -1 on one edge of the ribbon, 1 on the other.
+    @location(0) across: f32,
+    @location(1) world: vec3<f32>,
+    @location(2) color: vec4<f32>,
+};
+
+@vertex
+fn vs_trail(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) a_point: vec4<f32>,
+    @location(1) a_tangent: vec4<f32>,
+    @location(2) a_color: vec4<f32>,
+    @location(3) b_point: vec4<f32>,
+    @location(4) b_tangent: vec4<f32>,
+    @location(5) b_color: vec4<f32>,
+) -> TrailVertex {
+    // A negative width on the second point starts another trail: nothing
+    // joins the two, so the segment collapses to a point outside the view.
+    if b_point.w < 0.0 {
+        return TrailVertex(vec4<f32>(0.0, 0.0, -2.0, 1.0), 0.0, vec3<f32>(0.0), vec4<f32>(0.0));
+    }
+    let ends = array<u32, 6>(0u, 0u, 1u, 0u, 1u, 1u);
+    let sides = array<f32, 6>(-1.0, 1.0, -1.0, 1.0, 1.0, -1.0);
+    let at_b = ends[vertex] == 1u;
+    let side = sides[vertex];
+    let point = select(a_point, b_point, at_b);
+    let tangent = select(a_tangent, b_tangent, at_b);
+    let color = select(a_color, b_color, at_b);
+    // Face the camera: across the ribbon is across both its direction and
+    // the line of sight. Edge-on, it narrows to nothing rather than fail.
+    let perspective = camera.eye_mode.w > 0.5;
+    let to_camera = select(camera.view_z.xyz, camera.eye_mode.xyz - point.xyz, perspective);
+    let across = cross(tangent.xyz, to_camera);
+    let length_across = length(across);
+    let unit = select(vec3<f32>(0.0), across / max(length_across, 1e-12), length_across > 1e-6);
+    let world = point.xyz + unit * (abs(point.w) * side);
+    return TrailVertex(
+        camera.view_projection * vec4<f32>(world, 1.0),
+        side,
+        world,
+        vec4<f32>(color.rgb, color.a * tangent.w),
+    );
+}
+
 // Match the surface shader's fog using the same scene lighting packet.
 fn apply_fog(color: vec3<f32>, world_pos: vec3<f32>, view_depth: f32) -> vec3<f32> {
     let mode = ibl.fog_color_mode.w;
@@ -161,6 +208,14 @@ fn fs_sheet(in: LookBillboard) -> @location(0) vec4<f32> {
         level,
     );
     return shade(Billboard(in.position, in.corner, in.world, in.color), base);
+}
+
+// Solid along the ribbon with softened edges across it.
+@fragment
+fn fs_trail(in: TrailVertex) -> @location(0) vec4<f32> {
+    let edge = 1.0 - smoothstep(0.6, 1.0, abs(in.across));
+    let depth = -dot(camera.view_z, vec4<f32>(in.world, 1.0));
+    return vec4<f32>(apply_fog(in.color.rgb, in.world, depth), in.color.a * edge);
 }
 
 @fragment

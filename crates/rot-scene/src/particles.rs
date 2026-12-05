@@ -151,6 +151,44 @@ pub struct ParticleSystem {
     /// Each particle spins the other way half of the time.
     #[serde(skip_serializing_if = "is_false")]
     pub random_spin_direction: bool,
+    /// Each particle draws a ribbon behind it. Absent when off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trail: Option<ParticleTrail>,
+}
+
+/// A ribbon along where a particle has just been.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ParticleTrail {
+    /// How long the ribbon reaches back, in seconds.
+    pub time: f32,
+    /// Its width as a share of the particle's drawn size.
+    pub width: f32,
+    /// It fades from the particle to nothing at its tail.
+    pub fade: bool,
+}
+
+impl Default for ParticleTrail {
+    fn default() -> Self {
+        Self {
+            time: 0.25,
+            width: 0.5,
+            fade: true,
+        }
+    }
+}
+
+impl ParticleTrail {
+    /// Trail times, in seconds.
+    pub const TIME: std::ops::RangeInclusive<f32> = 0.01..=10.0;
+    /// Trail widths, as a share of the particle's size.
+    pub const WIDTH: std::ops::RangeInclusive<f32> = 0.01..=10.0;
+    /// Points remembered behind each particle. The particle itself is one
+    /// more, so a trail draws at most this many segments.
+    pub const POINTS: usize = 16;
+    /// Particles of one system that carry a trail at the same time. Others
+    /// emitted while this many trails are live draw without one.
+    pub const MAX_TRAILS: u32 = 4_096;
 }
 
 /// How a particle answers a hit on a solid collider.
@@ -206,6 +244,7 @@ impl Default for ParticleSystem {
             start_rotation: [0.0; 2],
             spin: [0.0; 2],
             random_spin_direction: false,
+            trail: None,
         }
     }
 }
@@ -364,6 +403,14 @@ impl ParticleSystem {
                 return Err(invalid(field));
             }
         }
+        if let Some(trail) = self.trail {
+            if !ParticleTrail::TIME.contains(&trail.time) {
+                return Err(invalid("trail time"));
+            }
+            if !ParticleTrail::WIDTH.contains(&trail.width) {
+                return Err(invalid("trail width"));
+            }
+        }
         Ok(())
     }
 
@@ -385,6 +432,24 @@ pub struct ParticleFrame {
     pub systems: Vec<DrawParticleSystem>,
     /// Only for systems that spin or use a sheet; see [`DrawParticleSystem::looks`].
     pub looks: Vec<DrawLook>,
+    /// Only for systems with trails; see [`DrawParticleSystem::trail`].
+    pub trail_points: Vec<DrawTrailPoint>,
+}
+
+/// One point of a trail ribbon, in world space. A system's points are its
+/// trails one after another, each from the particle back to the tail.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DrawTrailPoint {
+    pub position: [f32; 3],
+    /// Half the ribbon's width here. Negative on the first point of each
+    /// trail, so no ribbon joins it to the trail before.
+    pub half_width: f32,
+    /// The unit direction along the ribbon, pointing towards the particle
+    /// and never turning back on the point before, so the ribbon cannot twist.
+    pub tangent: [f32; 3],
+    /// Multiplies the colour's alpha: 1 at the particle, 0 at a faded tail.
+    pub fade: f32,
+    pub color: [f32; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -426,6 +491,9 @@ pub struct DrawParticleSystem {
     pub looks: Option<usize>,
     /// The texture is cut into frames.
     pub sheet: bool,
+    /// This system's points in [`ParticleFrame::trail_points`], drawn
+    /// before its billboards. None without trails.
+    pub trail: Option<std::ops::Range<usize>>,
 }
 
 #[cfg(test)]
@@ -518,6 +586,31 @@ pub(crate) mod tests {
         assert_eq!(DrawLook::cell(5, 4, 2), 5 | 3 << 16 | 1 << 24);
         assert_eq!(DrawLook::cell(99, 4, 2), 7 | 3 << 16 | 1 << 24);
         assert_eq!(DrawLook::cell(65_535, 256, 256), 0xffff_ffff);
+    }
+
+    #[test]
+    fn a_trail_is_off_in_old_files_and_fills_its_defaults() {
+        let read = |wire| serde_json::from_value::<ParticleSystem>(wire).unwrap();
+        assert_eq!(read(json!({})).trail, None);
+        let on = read(json!({"trail": {}}));
+        assert_eq!(on.trail, Some(ParticleTrail::default()));
+        assert_eq!(
+            serde_json::to_value(&on).unwrap(),
+            json!({"trail": {"time": 0.25, "width": 0.5, "fade": true}})
+        );
+        let set = read(json!({"trail": {"time": 1.5, "fade": false}}));
+        assert_eq!(
+            set.trail,
+            Some(ParticleTrail {
+                time: 1.5,
+                width: 0.5,
+                fade: false
+            })
+        );
+        set.validate("sparks").unwrap();
+        assert!(
+            serde_json::from_value::<ParticleSystem>(json!({"trail": {"length": 1.0}})).is_err()
+        );
     }
 
     #[test]
@@ -757,6 +850,19 @@ pub(crate) mod tests {
         reject("spin", |s| s.spin = [-36_001.0, 0.0]);
         reject("spin", |s| s.spin = [10.0, -10.0]);
         reject("spin", |s| s.spin = [0.0, f32::INFINITY]);
+        fn trail(time: f32, width: f32) -> Option<ParticleTrail> {
+            Some(ParticleTrail {
+                time,
+                width,
+                fade: true,
+            })
+        }
+        reject("trail time", |s| s.trail = trail(0.0, 0.5));
+        reject("trail time", |s| s.trail = trail(10.5, 0.5));
+        reject("trail time", |s| s.trail = trail(f32::NAN, 0.5));
+        reject("trail width", |s| s.trail = trail(0.5, 0.0));
+        reject("trail width", |s| s.trail = trail(0.5, -1.0));
+        reject("trail width", |s| s.trail = trail(0.5, 11.0));
         ParticleSystem {
             start_rotation: [-180.0, 180.0],
             spin: [-36_000.0, 36_000.0],

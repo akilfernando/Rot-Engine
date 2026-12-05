@@ -2,7 +2,9 @@
 use super::*;
 use rot_scene::{
     component_scene::{CameraClip, TransformCameraPose, TransformProjection},
-    particles::{DrawLook, DrawParticle, DrawParticleSystem, ParticleBlend, ParticleFrame},
+    particles::{
+        DrawLook, DrawParticle, DrawParticleSystem, DrawTrailPoint, ParticleBlend, ParticleFrame,
+    },
     BackgroundColor, SceneDrawFrame,
 };
 use std::time::Duration;
@@ -558,6 +560,101 @@ fn particle_spin_probe() {
         turned[0][0] < 10 && turned[1][0] > 200,
         "the corner moved off the diagonal and onto the side: {turned:?}"
     );
+}
+
+#[test]
+#[ignore = "offscreen Vulkan particle trail ribbon readback"]
+fn particle_trail_probe() {
+    let harness = Harness::new([256, 192], 1);
+    let mut scene = SceneDrawFrame::new(plain_scene(), None);
+    let mut particles = ParticleFrame::default();
+    // Two particles moving along +X, one high and one low, each with a
+    // ribbon reaching two units back that fades to its tail. A third
+    // particle stands still and has none.
+    let heads = [[1.0, 0.8, 0.0], [1.0, -0.8, 0.0], [-1.0, 0.0, 0.0]];
+    for head in heads {
+        particles.particles.push(DrawParticle {
+            position: head,
+            size: 0.3,
+            color: [1.0; 4],
+        });
+    }
+    for [x, y, _] in &heads[..2] {
+        for step in 0..=8 {
+            let back = step as f32 * 0.25;
+            particles.trail_points.push(DrawTrailPoint {
+                position: [x - back, *y, 0.0],
+                half_width: if step == 0 { -0.1 } else { 0.1 },
+                tangent: [1.0, 0.0, 0.0],
+                fade: 1.0 - back / 2.0,
+                color: [1.0; 4],
+            });
+        }
+    }
+    particles.systems.push(DrawParticleSystem {
+        count: 3,
+        trail: Some(0..particles.trail_points.len()),
+        ..Default::default()
+    });
+    scene.set_particles(Some(Arc::new(particles)));
+    let image = harness.draw(&scene, &BTreeMap::new(), true);
+    assert_eq!(
+        harness.metrics.lock().unwrap().draw_calls,
+        2,
+        "one draw for the ribbons, one for the billboards"
+    );
+    let behind = harness.pixel(&image, 0.3, 0.8);
+    let far_behind = harness.pixel(&image, -0.6, 0.8);
+    let beside = harness.pixel(&image, 0.3, 0.8 + 0.25);
+    let lower = harness.pixel(&image, 0.3, -0.8);
+    // A segment joining the first ribbon's tail to the second's head would
+    // cross the middle; the still particle sits at the left.
+    let between = harness.pixel(&image, 0.0, 0.0);
+    let still = harness.pixel(&image, -1.0 + 0.3, 0.0);
+    eprintln!(
+        "behind {behind:?} far behind {far_behind:?} beside {beside:?} lower {lower:?} \
+         between {between:?} beside the still particle {still:?}"
+    );
+    let background = [0, 137, 0];
+    assert!(behind[0] > 150, "pixels behind the particle: {behind:?}");
+    assert!(lower[0] > 150, "and behind the second: {lower:?}");
+    assert!(
+        far_behind[0] > 20 && far_behind[0] + 30 < behind[0],
+        "fading towards the tail: {far_behind:?} {behind:?}"
+    );
+    assert_eq!(beside, background, "the ribbon is its width");
+    assert_eq!(between, background, "trails are not joined");
+    assert_eq!(still, background, "no trail without one");
+
+    // Through a perspective camera framing the same three units at z = 0,
+    // the ribbon still faces the eye.
+    let perspective = TransformCameraPose {
+        eye: [0.0, 0.0, 5.0],
+        forward: [0.0, 0.0, -1.0],
+        up: [0.0, 1.0, 0.0],
+        projection: TransformProjection::Perspective {
+            vertical_fov_degrees: 2.0 * 0.3_f32.atan().to_degrees(),
+        },
+        aspect_ratio: None,
+        clip: Some(CameraClip {
+            near: 0.1,
+            far: Some(100.0),
+        }),
+    };
+    let image = harness.draw_from(
+        &scene,
+        &BTreeMap::new(),
+        true,
+        ShadingMode::Lit,
+        perspective,
+    );
+    let (behind, beside) = (
+        harness.pixel(&image, 0.3, 0.8),
+        harness.pixel(&image, 0.3, 0.8 + 0.25),
+    );
+    eprintln!("perspective: behind {behind:?} beside {beside:?}");
+    assert!(behind[0] > 150, "{behind:?}");
+    assert_eq!(beside, background);
 }
 
 #[test]

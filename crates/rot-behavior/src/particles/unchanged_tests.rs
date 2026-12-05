@@ -36,9 +36,9 @@ impl Fingerprint {
             self.floats(&particle.color);
         }
         // Nothing beyond the plain billboards is drawn or uploaded.
-        assert!(frame.looks.is_empty());
+        assert!(frame.looks.is_empty() && frame.trail_points.is_empty());
         for system in &frame.systems {
-            assert!(system.looks.is_none() && !system.sheet);
+            assert!(system.looks.is_none() && !system.sheet && system.trail.is_none());
             self.bytes(system.owner_id.as_deref().unwrap_or("-").as_bytes());
             self.bytes(&(system.start as u64).to_le_bytes());
             self.bytes(&(system.count as u64).to_le_bytes());

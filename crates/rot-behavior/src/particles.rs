@@ -13,6 +13,9 @@ use std::{
     sync::{Arc, Weak},
 };
 
+mod trails;
+use trails::Trails;
+
 // An additional scene-wide safety ceiling for untrusted scenes with many emitters.
 const MAX_LIVE_PARTICLES: usize = 1_000_000;
 pub(super) const MAX_PARTICLE_COMMANDS: usize = 4_096;
@@ -135,6 +138,8 @@ struct Particle {
     /// Degrees at emission, and degrees per second after it.
     rotation: f32,
     spin: f32,
+    /// Its slot in the system's [`Trails`], or [`trails::NONE`].
+    trail: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -149,6 +154,8 @@ struct Emitter {
     /// Sheet frames; 1 when the texture is shown whole.
     frames: u32,
     rotates: bool,
+    /// Present while the system draws trails.
+    trails: Option<Trails>,
     playing: bool,
     start_pending: bool,
     time: f64,
@@ -168,6 +175,7 @@ impl Emitter {
             look_random: Random::for_look(id),
             frames: 1,
             rotates: false,
+            trails: None,
             playing: false,
             start_pending: false,
             time: 0.0,
@@ -185,6 +193,7 @@ impl Emitter {
         self.texture = self.authored.texture.as_deref().map(Arc::from);
         self.frames = self.authored.sheet_frames();
         self.rotates = self.authored.rotates();
+        self.sync_trails();
         let keys = &self.authored.color_over_lifetime;
         self.constant_color = keys.first().and_then(|first| {
             keys.iter()
@@ -205,6 +214,38 @@ impl Emitter {
         self.time = self.time.min(f64::from(authored.duration));
         self.authored.clone_from(authored);
         self.refresh_cached_fields();
+    }
+
+    /// Sizes trail storage for the authored settings once, and gives every
+    /// living particle a fresh trail from where it is. Runs only when the
+    /// authored system changes, never per frame.
+    fn sync_trails(&mut self) {
+        let Some(settings) = self.authored.trail else {
+            self.trails = None;
+            for particle in &mut self.particles {
+                particle.trail = trails::NONE;
+            }
+            return;
+        };
+        let max_particles = self.authored.max_particles;
+        let trails = match &mut self.trails {
+            Some(trails) if trails.matches(settings, max_particles) => {
+                trails.clear();
+                trails
+            }
+            slot => slot.insert(Trails::new(settings, max_particles)),
+        };
+        for particle in &mut self.particles {
+            particle.trail = trails.start(particle.position, particle.age);
+        }
+    }
+
+    /// Empties the system, trails included.
+    fn clear_particles(&mut self) {
+        self.particles.clear();
+        if let Some(trails) = &mut self.trails {
+            trails.clear();
+        }
     }
 
     fn play(&mut self) {
@@ -323,7 +364,7 @@ impl Emitter {
             (decay, (1.0 - decay) / drag, gravity / drag)
         });
         let [size_start, size_end] = self.authored.size_over_lifetime;
-        self.particles.retain_mut(|particle| {
+        let step = |particle: &mut Particle| -> bool {
             particle.age += dt;
             let lifetime = f64::from(particle.lifetime);
             if particle.age + lifetime * (128.0 * f64::EPSILON) >= lifetime {
@@ -389,7 +430,19 @@ impl Emitter {
                 }
             }
             particle.position.is_finite()
-        });
+        };
+        match &mut self.trails {
+            None => self.particles.retain_mut(step),
+            Some(trails) => self.particles.retain_mut(|particle| {
+                let alive = step(particle);
+                if alive {
+                    trails.record(particle.trail, particle.position, particle.age);
+                } else {
+                    trails.end(particle.trail);
+                }
+                alive
+            }),
+        }
     }
 
     fn emit(&mut self, count: u32, available: usize, pose: Mat4) -> usize {
@@ -421,6 +474,7 @@ impl Emitter {
                 frame: 0,
                 rotation: 0.0,
                 spin: 0.0,
+                trail: trails::NONE,
             };
             // Looks draw from their own stream, in this order, and only for
             // what the system uses.
@@ -440,6 +494,9 @@ impl Emitter {
                         particle.spin = -particle.spin;
                     }
                 }
+            }
+            if let Some(trails) = &mut self.trails {
+                particle.trail = trails.start(particle.position, 0.0);
             }
             self.particles.push(particle);
         }
@@ -479,19 +536,36 @@ impl Emitter {
         };
         let sheet = self.frames > 1;
         let looks = (sheet || self.rotates).then_some(frame.looks.len());
-        if looks.is_none() {
+        let trail_start = frame.trail_points.len();
+        if looks.is_none() && self.trails.is_none() {
             // Plain billboards: no per-particle work or data beyond these.
             frame
                 .particles
                 .extend(self.particles.iter().filter_map(draw));
         } else {
+            let to_world = local.then_some(pose);
             for particle in &self.particles {
                 if let Some(drawn) = draw(particle) {
+                    if let Some(trails) = &self.trails {
+                        trails.draw(
+                            particle.trail,
+                            Vec3::from_array(drawn.position),
+                            particle.age,
+                            drawn.size,
+                            drawn.color,
+                            to_world,
+                            &mut frame.trail_points,
+                        );
+                    }
                     frame.particles.push(drawn);
-                    frame.looks.push(self.look(particle));
+                    if looks.is_some() {
+                        frame.looks.push(self.look(particle));
+                    }
                 }
             }
         }
+        let trail = (frame.trail_points.len() - trail_start >= 2)
+            .then_some(trail_start..frame.trail_points.len());
         let count = frame.particles.len() - start;
         if count != 0 {
             frame.systems.push(DrawParticleSystem {
@@ -503,7 +577,10 @@ impl Emitter {
                 blend: self.authored.blend,
                 looks,
                 sheet,
+                trail,
             });
+        } else {
+            frame.trail_points.truncate(trail_start);
         }
     }
 
@@ -728,6 +805,7 @@ impl ParticleRuntime {
             buffer.particles.reserve(live);
             buffer.systems.clear();
             buffer.looks.clear();
+            buffer.trail_points.clear();
             for emitter in self.emitters.values() {
                 emitter.extract(poses[emitter.owner].as_mat4(), buffer);
             }
@@ -791,7 +869,7 @@ impl ParticlePreview {
 
     pub fn restart(&mut self) {
         for (id, emitter) in &mut self.runtime.emitters {
-            emitter.particles.clear();
+            emitter.clear_particles();
             emitter.random = Random::for_id(id);
             emitter.look_random = Random::for_look(id);
             emitter.stop();
@@ -836,6 +914,9 @@ mod unchanged_tests;
 
 #[cfg(test)]
 mod look_tests;
+
+#[cfg(test)]
+mod trail_tests;
 
 #[cfg(test)]
 mod tests {

@@ -200,6 +200,7 @@ GPU_PROBES = (
     "sun_shadow_depth_readback_probe",
     "particle_sheet_probe",
     "particle_spin_probe",
+    "particle_trail_probe",
 )
 
 
