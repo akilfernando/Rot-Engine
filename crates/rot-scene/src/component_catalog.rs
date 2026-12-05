@@ -348,7 +348,7 @@ pub fn catalog() -> Value {
         "light": {
             "color": required("RGB", "Three numbers in 0..1"),
             "intensity": required("number", "0..16"),
-            "kind": required("object", "{type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, quality:standard|high for directional.")
+            "kind": required("object", "{type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, optional softness in 0..1 (0 sharp, 1 widens the edge over 4 shadow texels), quality:standard|high for directional.")
         },
         "rigid_body": {
             "body_type": optional("enum", "dynamic", "dynamic, kinematic or static; one body per object, mutually exclusive with character_controller"),

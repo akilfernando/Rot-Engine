@@ -118,6 +118,45 @@ pub(super) fn edit_shadow_distance(ui: &mut egui::Ui, draft: &mut ShadowDistance
     });
 }
 
+/// A Mesh Renderer replaced through MCP without `cast_shadows` keeps its
+/// setting, as it keeps its LODs: the component ID and its current mode.
+pub(super) fn cast_shadows_to_keep(
+    object: &rot_scene::component_scene::ObjectNode,
+    fields: &serde_json::Value,
+) -> Option<(String, CastShadows)> {
+    if fields.get("cast_shadows").is_some() || fields["type"] != "mesh_renderer" {
+        return None;
+    }
+    let id = fields["id"].as_str()?;
+    object
+        .components
+        .iter()
+        .find_map(|component| match &component.kind {
+            rot_scene::component_scene::Component::MeshRenderer { cast_shadows, .. }
+                if component.id == id =>
+            {
+                Some((id.to_owned(), *cast_shadows))
+            }
+            _ => None,
+        })
+}
+
+pub(super) fn keep_cast_shadows(
+    object: &mut rot_scene::component_scene::ObjectNode,
+    id: &str,
+    mode: CastShadows,
+) {
+    for component in &mut object.components {
+        if let rot_scene::component_scene::Component::MeshRenderer { cast_shadows, .. } =
+            &mut component.kind
+        {
+            if component.id == id {
+                *cast_shadows = mode;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

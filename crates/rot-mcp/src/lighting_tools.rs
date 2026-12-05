@@ -133,6 +133,10 @@ fn shape(field: &str) -> Value {
         "screen_color" => {
             json!({"type":["string","null"],"maxLength":rot_scene::MAX_SCREEN_COLOR_BYTES,"description":"Scene WGSL source (8 KiB UTF-8 maximum), or null to clear."})
         }
+        "shadow_distance" => json!({"type":["number","null"],
+            "minimum":rot_scene::SHADOW_DISTANCE_RANGE.start(),
+            "maximum":rot_scene::SHADOW_DISTANCE_RANGE.end(),
+            "description":"How far Sun shadows reach from the camera in metres, fading over the last tenth; null for the automatic reach."}),
         _ => unreachable!("fixed lighting tool field"),
     }
 }
@@ -155,6 +159,7 @@ pub fn list() -> Vec<Value> {
                     "fog",
                     "post_process",
                     "screen_color",
+                    "shadow_distance",
                 ]
                 .map(|field| (field.into(), shape(field))),
             );
@@ -166,7 +171,8 @@ pub fn list() -> Vec<Value> {
                 {"required":["sky_image"]},
                 {"required":["fog"]},
                 {"required":["post_process"]},
-                {"required":["screen_color"]}
+                {"required":["screen_color"]},
+                {"required":["shadow_distance"]}
             ]);
             json!({"name":name,"description":description,
                 "inputSchema":schema,
@@ -328,6 +334,7 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
         && !args.contains_key("fog")
         && !args.contains_key("post_process")
         && !args.contains_key("screen_color")
+        && !args.contains_key("shadow_distance")
     {
         return false;
     }
@@ -342,6 +349,7 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
             "fog",
             "post_process",
             "screen_color",
+            "shadow_distance",
         ],
     ) && args.iter().all(|(field, value)| match field.as_str() {
         "expected_revision" => super::canonical_u64(value),
@@ -367,6 +375,12 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
                 })
         }
         "fog" => valid_fog(value),
+        "shadow_distance" => {
+            value.is_null()
+                || value.as_f64().is_some_and(|metres| {
+                    rot_scene::SHADOW_DISTANCE_RANGE.contains(&(metres as f32))
+                })
+        }
         "post_process" => valid_post_process(value),
         "screen_color" => {
             value.is_null()
@@ -586,5 +600,18 @@ mod tests {
         ] {
             assert!(!valid("scene_display_set", &args(bad.clone())), "{bad}");
         }
+    }
+
+    #[test]
+    fn shadow_distance_wire_accepts_metres_in_range_or_null() {
+        let args = |value: Value| json!({"expected_session_token":"scene", "expected_revision":"0", "shadow_distance":value});
+        for good in [json!(1.0), json!(10), json!(1000.0), Value::Null] {
+            assert!(valid("scene_display_set", &args(good.clone())), "{good}");
+        }
+        for bad in [json!(0.5), json!(1000.5), json!("10"), json!(true)] {
+            assert!(!valid("scene_display_set", &args(bad.clone())), "{bad}");
+        }
+        let schema = &list()[0]["inputSchema"]["properties"]["shadow_distance"];
+        assert_eq!(schema["maximum"], json!(1000.0));
     }
 }

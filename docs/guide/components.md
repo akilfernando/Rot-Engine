@@ -200,7 +200,7 @@ Lights the scene from a point, a cone or one direction, with optional shadows. I
 | --- | --- | --- | --- | --- |
 | Color | `color` | RGB | Three numbers in 0..1 | Required |
 | Intensity | `intensity` | number | 0..16 | Required |
-| Shadows, Range, Inner Half-Angle, Outer Half-Angle, Quality | `kind` | object | {type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, quality:standard\|high for directional. | Required |
+| Shadows, Range, Inner Half-Angle, Outer Half-Angle, Quality | `kind` | object | {type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, optional softness in 0..1 (0 sharp, 1 widens the edge over 4 shadow texels), quality:standard\|high for directional. | Required |
 
 ## Light Probe
 
