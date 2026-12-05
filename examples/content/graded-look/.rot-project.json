@@ -1,0 +1,16 @@
+{
+  "startup_scene": {
+    "file": "graded.scene.json",
+    "scene_id": "graded-look"
+  },
+  "scenes_in_build": [
+    {
+      "file": "graded.scene.json",
+      "scene_id": "graded-look"
+    }
+  ],
+  "player": {
+    "title": "Graded Look",
+    "product_version": "1.0.0"
+  }
+}
