@@ -4,10 +4,12 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 mod conversation;
+mod game_capture;
 pub(in crate::scene_editor) mod process;
 mod reply;
 use conversation::SavedConversation;
 pub(in crate::scene_editor) use conversation::SavedSceneKey;
+use game_capture::{CaptureView, GameCapture};
 use process::Running;
 pub(in crate::scene_editor) use process::{find_executable, Provider, TurnConfig};
 use reply::FormattedReply;
@@ -39,6 +41,7 @@ struct Turn {
     prompt: String,
     reply: String,
     outcome: Option<Outcome>,
+    game_capture: Option<GameCapture>,
 }
 
 enum Outcome {
@@ -66,6 +69,7 @@ pub(in crate::scene_editor) struct AgentPanel {
     error: Option<String>,
     scene_conversations: VecDeque<(SavedSceneKey, SavedConversation)>,
     reset_composer: bool,
+    capture_view: CaptureView,
 }
 
 impl Default for AgentPanel {
@@ -81,6 +85,7 @@ impl Default for AgentPanel {
             error: None,
             scene_conversations: VecDeque::new(),
             reset_composer: true,
+            capture_view: CaptureView::default(),
         }
     }
 }
@@ -107,6 +112,39 @@ impl AgentPanel {
         self.active.as_ref().map(|active| active.app.as_str())
     }
 
+    pub(in crate::scene_editor) fn record_game_capture(
+        &mut self,
+        app: &str,
+        result: &serde_json::Value,
+    ) {
+        if let Some(active) = self
+            .active
+            .as_mut()
+            .filter(|active| active.app == app && !active.stopping)
+        {
+            GameCapture::record(&mut active.turn.game_capture, result);
+        }
+    }
+
+    pub(super) fn finish_dock_pass(&mut self) {
+        self.capture_view.finish_pass();
+    }
+
+    pub(super) fn capture_dialog_open(&self) -> bool {
+        self.capture_view.is_open()
+    }
+
+    pub(super) fn show_capture_dialog(&mut self, ctx: &egui::Context, available: bool) -> bool {
+        let capture = if available {
+            self.recent
+                .iter()
+                .find_map(|turn| turn.game_capture.as_ref())
+        } else {
+            None
+        };
+        self.capture_view.show_open_image(ctx, capture)
+    }
+
     pub(in crate::scene_editor) fn start(
         &mut self,
         config: TurnConfig,
@@ -121,6 +159,7 @@ impl AgentPanel {
             prompt: self.draft.trim().to_owned(),
             reply: String::new(),
             outcome: None,
+            game_capture: None,
         };
         let running = Running::start(config, ctx)?;
         self.recent.truncate(TURN_LIMIT - 1);
@@ -143,7 +182,7 @@ impl AgentPanel {
         }
     }
 
-    pub(in crate::scene_editor) fn poll(&mut self) -> Option<String> {
+    pub(in crate::scene_editor) fn poll(&mut self) -> Option<(String, bool)> {
         let active = self.active.as_mut()?;
         let snapshot = active.running.snapshot();
         active.turn.reply = bounded(&snapshot.text, REPLY_CHARS);
@@ -153,21 +192,35 @@ impl AgentPanel {
             .map(|detail| bounded(detail, DETAIL_CHARS));
         let terminal = snapshot.terminal?;
         let Active {
-            mut turn,
+            turn,
             app,
             stopping,
             ..
         } = self.active.take().expect("turn was just polled");
-        turn.outcome = Some(match terminal {
+        let outcome = match terminal {
             _ if stopping => Outcome::Stopped,
             Ok(()) => Outcome::Complete(FormattedReply::parse(&turn.reply)),
             Err(error) => {
                 self.fail(error);
                 Outcome::Failed
             }
-        });
+        };
+        let completed = matches!(outcome, Outcome::Complete(_));
+        self.settle(turn, outcome);
+        Some((app, completed))
+    }
+
+    fn settle(&mut self, mut turn: Turn, outcome: Outcome) {
+        if !matches!(outcome, Outcome::Complete(_)) {
+            turn.game_capture = None;
+        }
+        if turn.game_capture.is_some() {
+            for earlier in &mut self.recent {
+                earlier.game_capture = None;
+            }
+        }
+        turn.outcome = Some(outcome);
         self.recent.push_front(turn);
-        Some(app)
     }
 
     pub(in crate::scene_editor) fn fail(&mut self, message: String) {
@@ -271,6 +324,7 @@ impl AgentPanel {
         // Leave room for the composer and its action even when the dock is short.
         let transcript_height =
             (ui.available_height() - COMPOSER_HEIGHT - ui.spacing().item_spacing.y).max(20.0);
+        let thumbnail_height = (transcript_height * 0.55).clamp(12.0, 56.0);
         egui::ScrollArea::vertical()
             .id_salt("agent_transcript")
             .max_height(transcript_height)
@@ -290,9 +344,14 @@ impl AgentPanel {
                 }
                 for turn in self.recent.iter().rev() {
                     show_turn(ui, turn);
+                    if let Some(capture) = &turn.game_capture {
+                        self.capture_view.thumbnail(ui, capture, thumbnail_height);
+                    }
+                    ui.add_space(crate::ui_kit::tokens::SPACE_S);
                 }
                 if let Some(active) = &self.active {
                     show_turn(ui, &active.turn);
+                    ui.add_space(crate::ui_kit::tokens::SPACE_S);
                     if let Some(activity) = active.activity.as_ref().filter(|_| !active.stopping) {
                         ui.weak(activity);
                     } else {
@@ -429,7 +488,6 @@ fn show_turn(ui: &mut egui::Ui, turn: &Turn) {
         }
         _ => {}
     }
-    ui.add_space(crate::ui_kit::tokens::SPACE_S);
 }
 
 fn bounded(text: &str, limit: usize) -> String {
@@ -456,6 +514,7 @@ mod tests {
             prompt: prompt.into(),
             reply: reply.into(),
             outcome,
+            game_capture: None,
         };
         let panel = AgentPanel {
             recent: VecDeque::from([

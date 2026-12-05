@@ -193,6 +193,11 @@ impl Host {
                                         state.open = false;
                                         ctx.request_repaint();
                                     }
+                                    if component.show_asset_handoff(ui) {
+                                        state.open = false;
+                                        state.return_focus = None;
+                                        ctx.request_repaint();
+                                    }
                                 }
                                 self.connection_status_ui(ui);
                                 self.binding_controls_ui(ui, &mut state);

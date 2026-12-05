@@ -362,6 +362,15 @@ Linux trial used app-scoped input and moved the source project away
 before running the build. This slice checks the saved startup scene.
 [Check a relocated Development Build](https://github.com/akilfernando/Rot-Engine/pull/124)
 
+The shared guide index lists Walk Controller, third-person framing and
+Harbor Bell in Help and `rot_tools`. With no project open, a fresh Codex
+turn read the index and the two relevant details in three calls and
+18,706 response bytes. The same movement and camera request on the previous
+adapter took four calls and 43,311 bytes, including a refused scene read.
+Both turns answered the request. Cart Course verified the compact Linux
+guide view, keyboard use and unchanged sample files with AI disabled.
+[Shared authoring guides](https://github.com/akilfernando/Rot-Engine/pull/131)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the
@@ -411,6 +420,26 @@ an identical scene in a different project started fresh. Prefab Mode hid
 the scene conversation until the creator returned. The Linux trial used
 app-scoped input and left the sample files unchanged.
 [Resume a saved scene conversation](https://github.com/akilfernando/Rot-Engine/pull/125)
+
+In Step Practice, docked Codex offered the Visual Script attached to Cube.
+Ground and a different asset with the same filename stayed selected until
+the creator chose Show in Assets. Rot focused the exact graph in Tuning.
+The creator opened it with Edit Visual Script. The same native action
+worked in AI Connection. Dismiss, disconnect and stale offers preserved
+the selection. An offer waited through maximized Play, and releasing a
+held click on a replacement offer did not select it. The scene and
+graph bytes stayed unchanged in the docked Linux trial.
+[Take over an asset edit](https://github.com/akilfernando/Rot-Engine/pull/129)
+
+In Lift and Door, docked Codex saved a Sun ramp from 0.2 to 1.0 over two
+seconds. The title fade and the Sun's saved 0.85 Inspector value remained
+intact. The Game frame at tick 61 matched the image in the reply and its
+larger view. The thumbnail and caption fit at 1280×800. Escape left Scene
+active, and Save and Undo shortcuts left the scene revision and save
+receipt intact while the image was open. A separate approved external
+capture stayed out of Agent, and returning to Lift and Door restored its
+attachment. The Linux trial used app-scoped input and one-time approvals.
+[Game images in Agent](https://github.com/akilfernando/Rot-Engine/pull/130)
 
 **Pilot exercise.** In Cart Course, select the follow camera and ask
 the agent to keep the player visible by a wall while preserving the field

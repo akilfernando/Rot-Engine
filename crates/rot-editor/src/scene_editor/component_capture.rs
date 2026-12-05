@@ -479,7 +479,24 @@ impl ComponentWorkspace {
         args: &Value,
     ) -> Value {
         let result = self.capture_command(authority, token, op, args);
-        self.ai_response(token, result)
+        let response = self.ai_response(token, result);
+        #[cfg(target_os = "linux")]
+        if op == "viewport_capture_inspect" {
+            // The completed response has already passed the ticket and view checks.
+            let result = &response["result"];
+            if result["status"] == "ready"
+                && result["view"] == "game"
+                && result["runtime_stale"] != true
+                && result["image_base64"]
+                    .as_str()
+                    .is_some_and(|image| !image.is_empty())
+            {
+                if let Some(owner) = authority.client_name() {
+                    self.agent_panel.record_game_capture(&owner, result);
+                }
+            }
+        }
+        response
     }
 
     fn capture_command(
@@ -1611,6 +1628,7 @@ mod tests {
             quality: ShadowQuality::High,
             depth_bias_texels: 0.2,
             normal_bias_texels: 1.4,
+            softness: 0.0,
         };
         scene.objects[1].components.push(ComponentInstance {
             id: "child-sun".into(),

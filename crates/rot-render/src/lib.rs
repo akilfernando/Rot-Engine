@@ -100,6 +100,8 @@ mod reflection_probe_tests;
 #[cfg(test)]
 mod shadow_acne_probe;
 #[cfg(test)]
+mod shadow_controls_probe;
+#[cfg(test)]
 mod shadow_lifecycle_probe;
 #[cfg(test)]
 mod shadow_probe;
@@ -1553,6 +1555,8 @@ struct DrawScene<'a> {
     skin_matrices: &'a [Mat4],
     skin_ranges: &'a [(u32, u32)],
     lod_rows: Option<&'a rot_scene::MeshLodRows>,
+    /// Rows that do not cast a shadow or are not drawn; none at defaults.
+    shadow_rows: Option<&'a rot_scene::ShadowCastRows>,
     foliage: &'a [rot_scene::foliage::Placements],
     /// Meshes built from components, read before `meshes` by mesh ID.
     generated: &'a rot_scene::tilemap::GeneratedMeshes,
@@ -1584,6 +1588,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             skin_matrices: &[],
             skin_ranges: &[],
             lod_rows: None,
+            shadow_rows: None,
             foliage: &[],
             generated: &rot_scene::tilemap::GeneratedMeshes::NONE,
             particles: None,
@@ -1622,6 +1627,9 @@ impl<'a> DrawScene<'a> {
                 .map(rot_scene::HierarchyDraw::lod_rows)
                 .filter(|rows| !rows.is_empty()),
             foliage: prepared.map_or(&[], rot_scene::HierarchyDraw::foliage_rows),
+            shadow_rows: prepared
+                .map(rot_scene::HierarchyDraw::shadow_rows)
+                .filter(|rows| !rows.is_empty()),
             generated: frame.generated_meshes(),
             particles: frame.particles(),
             sprites: frame.sprites().map(Arc::as_ref),
@@ -3314,6 +3322,7 @@ fn render_draw_scene_to(
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: debug_lines::with_pieces(draw.debug_shapes),
             quality: navigation.quality,
+            shadow_distance: scene.shadow_distance,
         });
         let callback = if let Some(producers) = producers {
             render_views::RegisteredCallback::TexturedScene(callback, Arc::new(producers))
@@ -3672,7 +3681,9 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                       binding: BindingKey<&str>,
                       double_sided: bool,
                       alpha_mode: rot_scene::AlphaMode,
-                      mesh: Option<&Arc<rot_assets::Mesh>>| DrawGroup {
+                      mesh: Option<&Arc<rot_assets::Mesh>>,
+                      casts_shadows: bool| DrawGroup {
+        casts_shadows,
         key: key.map(str::to_owned),
         double_sided,
         alpha_mode,
@@ -3732,6 +3743,16 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     };
     for (order_idx, (object, matrix)) in rows {
         if draw.excluded_objects.contains(&object.id) {
+            continue;
+        }
+        let cast = draw
+            .shadow_rows
+            .map_or(rot_scene::CastShadows::On, |rows| rows.row(order_idx));
+        // Shadows Only casts without being drawn; the Scene view draws a
+        // selected one as usual so it can be found and edited.
+        let cast_only = cast == rot_scene::CastShadows::ShadowsOnly
+            && !(selection_feedback && selected.contains(&object.id.as_str()));
+        if cast_only && !shadow_enabled {
             continue;
         }
         let (mesh, key, primitive, imported, lod_bounds) = if HAS_LOD {
@@ -3820,9 +3841,12 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         });
         if !visible {
             culled_objects += 1;
-            if !shadow_enabled || alpha_mode == rot_scene::AlphaMode::Blend {
-                continue;
-            }
+        }
+        let visible = visible && !cast_only;
+        if !visible
+            && (!shadow_enabled || alpha_mode == rot_scene::AlphaMode::Blend || !cast.casts())
+        {
+            continue;
         }
         if visible {
             triangles += mesh.map_or(12, |mesh| mesh.indices.len() as u64 / 3);
@@ -3867,7 +3891,14 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 instance,
             ));
         } else {
-            let group_key = (key, primitive, binding, double_sided, alpha_mode);
+            let group_key = (
+                key,
+                primitive,
+                binding,
+                double_sided,
+                alpha_mode,
+                cast.casts(),
+            );
             if CAPTURE {
                 let (visible_sources, hidden_sources): &mut (Vec<usize>, Vec<usize>) =
                     source_groups
@@ -3883,7 +3914,15 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             }
             let entry = grouped.entry(group_key).or_insert_with(|| {
                 (
-                    make_group(key, primitive, binding, double_sided, alpha_mode, mesh),
+                    make_group(
+                        key,
+                        primitive,
+                        binding,
+                        double_sided,
+                        alpha_mode,
+                        mesh,
+                        cast.casts(),
+                    ),
                     Vec::new(),
                 )
             });
@@ -3997,6 +4036,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                     double_sided,
                     rot_scene::AlphaMode::Blend,
                     mesh,
+                    false,
                 );
                 group.instances.push(instance);
                 group.range = offset..offset + 1;
@@ -5429,6 +5469,10 @@ struct DrawGroup {
     instances: Vec<Instance>,
     range: Range<u32>,
     visible_range: Range<u32>,
+    /// False for renderers whose Cast Shadows is Off: the shadow passes
+    /// skip the group. Shadows Only instances join a casting group after
+    /// `visible_range`, like instances outside the view.
+    casts_shadows: bool,
 }
 impl DrawGroup {
     fn qualify_assets(&mut self) {
@@ -5513,6 +5557,8 @@ struct SceneCallback {
     quality: rot_scene::quality::ResolvedQuality,
     /// `host.debug` shapes with line pieces to draw over the scene.
     debug_lines: Option<Arc<rot_scene::debug_draw::DebugShapes>>,
+    /// The scene's Shadow Distance in metres; None keeps the automatic reach.
+    shadow_distance: Option<f32>,
 }
 impl SceneCallback {
     /// What the view draws, by identity: each group's material binding,
@@ -6089,6 +6135,7 @@ impl SceneCallback {
                 timestamps: timing.map(|t| &t.queries),
                 shader_time: self.lighting.uniform.ambient[3],
                 max_sun_size: self.quality.shadow_resolution,
+                reach: self.shadow_distance,
             },
             &mut updated_local_lights,
             debugger.as_mut(),
@@ -7200,12 +7247,12 @@ mod tests {
             size_of::<shadow_gpu::CsmShadowUniform>(),
             shadow_gpu::CSM_UNIFORM_BYTES as usize
         );
-        assert_eq!(size_of::<shadow_gpu::CsmShadowUniform>(), 368);
+        assert_eq!(size_of::<shadow_gpu::CsmShadowUniform>(), 384);
         assert_eq!(
             size_of::<shadow_gpu::LocalShadowEntry>(),
             shadow_gpu::LOCAL_SHADOW_ENTRY_BYTES as usize
         );
-        assert_eq!(size_of::<shadow_gpu::LocalShadowEntry>(), 96);
+        assert_eq!(size_of::<shadow_gpu::LocalShadowEntry>(), 112);
 
         // Additive camera/instance ABI protects old custom shaders and verifies
         // that opt-in fragment view data, storage instance layout, and tangents validate.

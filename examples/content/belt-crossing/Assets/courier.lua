@@ -7,7 +7,7 @@ return {
     end,
     on_update = function(_, _, dt, host)
         local x, z = host.axis("move_x"), host.axis("move_z")
-        local length = math.max(1, math.sqrt(x * x + z * z))
+        local length = math.max(1, vec3.length({x, 0, z}))
         controller:move({x / length * 3.0 * dt, -4 * dt, z / length * 3.0 * dt})
 
         local position = host.self.world_transform.translation

@@ -1000,6 +1000,7 @@ pub(super) struct Draft {
     fog: FogDraft,
     post_process: PostProcessDraft,
     shader: ShaderDraft,
+    shadows: crate::scene_editor::component_shadows::ShadowDistanceDraft,
     opened_frame: Option<u64>,
     error: Option<String>,
 }
@@ -1034,6 +1035,9 @@ impl ComponentWorkspace {
                 ..PostProcessDraft::new(self.session.scene().post_process.clone())
             },
             shader: ShaderDraft::new(self.session.scene().screen_color.clone()),
+            shadows: crate::scene_editor::component_shadows::ShadowDistanceDraft::new(
+                self.session.scene().shadow_distance,
+            ),
             opened_frame: None,
             error: None,
         }
@@ -1175,6 +1179,27 @@ impl ComponentWorkspace {
             #[cfg(any(unix, windows))]
             self.invalidate_display_capture();
             self.observe_runtime();
+        }
+        Ok(next)
+    }
+
+    fn commit_shadow_distance(
+        &mut self,
+        revision: u64,
+        shadow_distance: Option<f32>,
+    ) -> Result<u64, SceneError> {
+        let next = self
+            .session
+            .set_shadow_distance(revision, shadow_distance)?;
+        if revision != next {
+            if let Ok(preview) = &mut self.preview {
+                preview.set_shadow_distance(shadow_distance);
+            }
+            #[cfg(any(unix, windows))]
+            self.invalidate_display_capture();
+            self.observe_runtime();
+            self.session
+                .label_edit(revision, Text::ShadowDistance.plain());
         }
         Ok(next)
     }
@@ -1342,6 +1367,10 @@ impl ComponentWorkspace {
                     edit_background(ui, &mut draft.background);
                     edit_sky(ui, &mut draft.sky);
                     edit_fog(ui, &mut draft.fog);
+                    crate::scene_editor::component_shadows::edit_shadow_distance(
+                        ui,
+                        &mut draft.shadows,
+                    );
                     edit_post_process(ui, &mut draft.post_process);
                     draft.shader.edit(ui)
                 })
@@ -1428,6 +1457,21 @@ impl ComponentWorkspace {
             }
             Err(invalid) => error = Some(invalid.plain().to_owned()),
         }
+        if error.is_none() {
+            match draft.shadows.value() {
+                Ok(distance) if distance != self.session.scene().shadow_distance => {
+                    match self.commit_shadow_distance(draft.value.revision, distance) {
+                        Ok(revision) => {
+                            draft.value.revision = revision;
+                            draft.error = None;
+                        }
+                        Err(err) => error = Some(err.to_string()),
+                    }
+                }
+                Ok(_) => {}
+                Err(invalid) => error = Some(invalid.plain().to_owned()),
+            }
+        }
         if let Some(error) = error {
             let shader = draft.shader;
             draft = self.display_values();
@@ -1471,8 +1515,10 @@ impl ComponentWorkspace {
                     "post_process",
                     "screen_color",
                     "sky_image",
+                    "shadow_distance",
                 ],
             ) && (map.contains_key("display")
+                || map.contains_key("shadow_distance")
                 || map.contains_key("sky_image")
                 || map.contains_key("background")
                 || map.contains_key("sky")
@@ -1599,6 +1645,23 @@ impl ComponentWorkspace {
                 }
             }
         };
+        let shadow_distance = match args.get("shadow_distance") {
+            None => scene.shadow_distance,
+            Some(value) if value.is_null() => None,
+            Some(value) => {
+                let metres = value
+                    .as_f64()
+                    .map(|metres| metres as f32)
+                    .filter(|metres| rot_scene::validate_shadow_distance(Some(*metres)).is_ok())
+                    .ok_or_else(|| {
+                        fail(
+                            "invalid_arguments",
+                            "shadow_distance must be null or a number from 1 to 1000 metres.",
+                        )
+                    })?;
+                Some(metres)
+            }
+        };
         let next = self
             .commit_display(
                 revision,
@@ -1617,7 +1680,17 @@ impl ComponentWorkspace {
                 };
                 (code.into(), error.to_string())
             })?;
+        let next = self
+            .commit_shadow_distance(next, shadow_distance)
+            .map_err(|error| {
+                let code = match error {
+                    SceneError::RevisionOverflow => "revision_exhausted",
+                    _ => "invalid_arguments",
+                };
+                (code.into(), error.to_string())
+            })?;
         Ok(json!({
+            "shadow_distance":shadow_distance,
             "screen_color":self.session.scene().screen_color, "display":candidate, "background":background, "sky":sky, "sky_image":sky_image, "fog":fog, "post_process":post_process, "changed":next != revision, "dirty":self.session.is_dirty(),
         }))
     }
@@ -1626,6 +1699,7 @@ impl ComponentWorkspace {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use crate::workspace::Action;
     use rot_scene::component_scene::{ComponentScene, ComponentSession};
     use serde_json::json;
 
@@ -1859,7 +1933,7 @@ mod tests {
         assert!(fully_visible(&start, Text::ScenePostVignette).is_none());
         let vignette = component_field::test_field(&ctx, Text::ScenePostVignette).unwrap();
         let mut focused_last = false;
-        for _ in 0..42 {
+        for _ in 0..46 {
             frame(true);
             frame(false);
             let shapes = frame(false);
@@ -2809,5 +2883,130 @@ mod tests {
             "Lookup Table square is not imported. The image is not graded."
         );
         assert_eq!(warnings(&editor), 2);
+    }
+
+    /// P5B-149: MCP alone turns one object's shadow off, keeps it through a
+    /// replace that omits it, and sets the Shadow Distance; each is one
+    /// Undo step.
+    #[test]
+    fn mcp_turns_one_shadow_off_and_sets_the_shadow_distance() {
+        use rot_scene::component_scene::{Component, ComponentInstance, Geometry, ObjectNode};
+        use rot_scene::CastShadows;
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let legacy = rot_scene::Session::new(rot_scene::Scene::authored_empty("shadows")).unwrap();
+        let mut scene = ComponentScene::from_legacy(&legacy).unwrap();
+        for id in ["crate-a", "crate-b"] {
+            scene.objects.push(ObjectNode {
+                id: id.into(),
+                name: id.into(),
+                enabled: true,
+                parent: None,
+                tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
+                transform: Default::default(),
+                components: vec![ComponentInstance {
+                    id: format!("{id}-mesh"),
+                    enabled: true,
+                    kind: Component::MeshRenderer {
+                        geometry: Geometry::Cube,
+                        tint: [1.0; 4],
+                        material: None,
+                        lod_levels: Vec::new(),
+                        cast_shadows: CastShadows::On,
+                    },
+                }],
+            });
+        }
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let mode = |editor: &ComponentWorkspace, index: usize| {
+            let id = ["crate-a", "crate-b"][index];
+            let object = editor.session.scene().objects.iter().find(|o| o.id == id);
+            match &object.unwrap().components[0].kind {
+                Component::MeshRenderer { cast_shadows, .. } => *cast_shadows,
+                _ => unreachable!(),
+            }
+        };
+        let replace = |editor: &mut ComponentWorkspace, extra: serde_json::Value| {
+            let mut component = json!({"id":"crate-a-mesh", "enabled":true, "type":"mesh_renderer",
+                "geometry":{"type":"cube"}, "tint":[1.0, 0.5, 0.5, 1.0]});
+            component
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            editor.ai_command(
+                "scene",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"scene",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":[{"operation":"replace", "object_id":"crate-a", "component":component}],
+                }),
+            )
+        };
+        let off = replace(&mut editor, json!({"cast_shadows":"off"}));
+        assert_eq!(off["ok"], true, "{off}");
+        assert_eq!(
+            (mode(&editor, 0), mode(&editor, 1)),
+            (CastShadows::Off, CastShadows::On)
+        );
+        // A replace that omits it keeps the setting, as it keeps LODs.
+        let tint = replace(&mut editor, json!({"tint":[0.5, 0.5, 1.0, 1.0]}));
+        assert_eq!(tint["ok"], true, "{tint}");
+        assert_eq!(mode(&editor, 0), CastShadows::Off);
+        let bad = replace(&mut editor, json!({"cast_shadows":"sometimes"}));
+        assert!(bad["error"].is_object(), "{bad}");
+        let inspected = editor.ai_command(
+            "scene",
+            "scene_components_inspect",
+            &json!({"object_id":"crate-a", "component_id":"crate-a-mesh"}),
+        );
+        assert_eq!(
+            inspected["result"]["component"]["cast_shadows"], "off",
+            "{inspected}"
+        );
+        editor.command(Action::Undo);
+        assert_eq!(mode(&editor, 0), CastShadows::Off);
+        editor.command(Action::Undo);
+        assert_eq!(
+            mode(&editor, 0),
+            CastShadows::On,
+            "each edit is one Undo step"
+        );
+        editor.command(Action::Redo);
+        editor.command(Action::Redo);
+
+        let display = |editor: &mut ComponentWorkspace, value: serde_json::Value| {
+            editor.ai_command(
+                "scene",
+                "scene_display_set",
+                &json!({"expected_session_token":"scene",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "shadow_distance":value}),
+            )
+        };
+        for bad in [json!(0.5), json!(2000), json!("far")] {
+            let refused = display(&mut editor, bad);
+            assert_eq!(refused["error"]["code"], "invalid_arguments", "{refused}");
+        }
+        let set = display(&mut editor, json!(10.0));
+        assert_eq!(set["ok"], true, "{set}");
+        assert_eq!(set["result"]["shadow_distance"], json!(10.0));
+        assert_eq!(editor.session.scene().shadow_distance, Some(10.0));
+        assert_eq!(
+            editor.preview.as_ref().unwrap().scene().shadow_distance,
+            Some(10.0)
+        );
+        let cleared = display(&mut editor, serde_json::Value::Null);
+        assert_eq!(
+            cleared["result"]["shadow_distance"],
+            serde_json::Value::Null
+        );
+        assert_eq!(editor.session.scene().shadow_distance, None);
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene().shadow_distance, Some(10.0));
     }
 }

@@ -1,8 +1,8 @@
 //! What tools/list shows: one or two plain sentences per tool, in the
 //! creator vocabulary. The per-module texts are the detailed contracts.
 pub const DESCRIPTIONS: &[(&str, &str)] = &[
-    ("rot_tools", "Animation, timeline, input, localization, translation, build, Visual Script review."),
-    ("project_list", "List the open Rot Engine editors with their project folder and scene."),
+    ("rot_tools", "topic:authoring_guides. Animation, timeline, input, translation/localization, build, Visual Script review."),
+    ("project_list", "List open Rot editors with project folder and scene."),
     ("project_scene_list", "List saved project scenes with open, startup and start destination markers. build_position is the one-based position in Scenes in Build, null for an unlisted scene, or omitted when the catalog is unavailable. Continue with next_offset and listing. Start with empty arguments after listing_changed."),
     ("project_scene_open_request", "Ask the creator to open a saved sibling scene in the Linux editor. Use the exact file and listing from project_scene_list and the current scene guards. Returns awaiting_creator for review in AI Connection."),
     ("project_scene_create_request", "Suggest a new scene name in the Linux editor. Supply the current scene guards. Returns awaiting_creator with the proposed name and filename. The creator can edit the name in New Scene before creating it."),
@@ -17,7 +17,8 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("lua_script_source_propose", "Stage an edit to a Ready project Lua asset, including a shared module, for creator review in the Linux editor’s AI Connection. Supply the scene and asset revisions, session token and source digest from lua_script_source_inspect. Returns awaiting_review and a proposal ID."),
     ("visual_script_create", "Create a Visual Script from the Assets > Create template. Pin the scene revision and asset_revision from asset_inspect; never overwrites. Returns asset_id, source, asset_revision and source_digest."),
     ("asset_inspect", "List assets and scene uses. For one ID, see asset_entry_inspect in rot_tools."),
-    ("asset_entry_inspect", "Read one registered asset's current project-relative source path, import status and asset revision by exact ID. Includes mesh, texture, sound and script entries from the assets page of asset_inspect."),
+    ("asset_entry_inspect", "Read one registered asset's current project-relative source path, import status and asset revision by exact ID. Includes mesh, texture, sound and script entries from the assets page of asset_inspect. Use these guards with asset_reveal_request to offer Show in Assets."),
+    ("asset_reveal_request", "Offer Show in Assets to the creator in the Agent pane or AI Connection. Use the exact asset ID, scene session and revision, and asset revision from asset_entry_inspect. Returns awaiting_creator."),
     ("asset_import", "Import a file from the project. Place GLB and FBX models with scene_model_place."),
     ("asset_refresh", "Reimport an asset or edit sound compression, precision and load type in one Undo."),
     ("scene_model_place", "Place a GLB with a new parent and editable lights and cameras."),
@@ -46,6 +47,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("project_music_render_sound", "Render the saved score to Assets/<output_id>.wav and return its verified Sound asset ID. Pin the session, revision and score digest."),
     ("project_music_export_midi", "Export Music/<output_id>.mid from the saved score. Pin the session, revision and score digest."),
     ("project_sorting_layers_set", "Replace the project Sorting Layers in draw order, back first, in shared Undo. Read project_physics.sorting_layers from scene_inspect first."),
+    ("project_lua_completion_write", "Write .luarc.json and rot-lua-api.lua in the project folder for a Lua language server, as Assets > Create > Lua Completion Files does. Refuses with file_not_ours when either file exists and the editor did not write it. Not part of Undo."),
     ("project_player_edit", "Replace the project Player profile in shared Undo. Read project_player from scene_inspect first."),
     ("scene_components_edit", "Edit components, foliage and tilemaps. Use rot_tools describe."),
     ("scene_delete", "Delete an object and its descendants."),

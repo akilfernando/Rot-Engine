@@ -113,6 +113,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
                             ],
                             response: [1., 0.5, 0., f32::from(u8::from(editor && index < 3))],
                         }],
+                        casts_shadows: true,
                     }
                 })
                 .collect();
@@ -148,6 +149,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
                 prepared: std::sync::atomic::AtomicBool::new(false),
                 debug_lines: None,
                 quality: Default::default(),
+                shadow_distance: None,
             };
             let bytes = render(device, queue, &mut resources, &callback, output);
             if initial_uploads.is_none() {

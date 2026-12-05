@@ -115,3 +115,56 @@ pub(super) fn set_quality(settings: &mut SaveMap, choice: rot_scene::quality::Qu
     }
     settings.insert(QUALITY.into(), Value::Object(saved));
 }
+
+const WINDOW: &str = "window";
+
+/// The window the player last chose (`host.window.set`, F11), if saved.
+/// Only the fields chosen are saved; a field that does not read as valid
+/// is left out, so a damaged entry starts with the project's value.
+pub(super) fn window(settings: &SaveMap) -> Option<rot_scene::window_settings::WindowChange> {
+    use rot_scene::window_settings::{WindowChange, WindowMode, MAX_SIZE_ARGUMENT};
+    let saved = settings.get(WINDOW)?.as_object()?;
+    let size = |name: &str| {
+        saved
+            .get(name)
+            .and_then(Value::as_u64)
+            .filter(|value| (1..=u64::from(MAX_SIZE_ARGUMENT)).contains(value))
+            .map(|value| value as u32)
+    };
+    let change = WindowChange {
+        mode: saved
+            .get("mode")
+            .and_then(Value::as_str)
+            .and_then(WindowMode::parse),
+        size: size("width").zip(size("height")).map(|(w, h)| [w, h]),
+        vsync: saved.get("vsync").and_then(Value::as_bool),
+    };
+    (!change.is_empty()).then_some(change)
+}
+
+/// Save a request: a reset removes the saved window, then the fields it
+/// names are written over what was saved. Nothing is written for a game
+/// that never asks.
+pub(super) fn update_window(
+    settings: &mut SaveMap,
+    request: &rot_scene::window_settings::WindowRequest,
+) {
+    if request.reset {
+        settings.remove(WINDOW);
+    }
+    let change = request.change;
+    if change.is_empty() {
+        return;
+    }
+    let saved = domain(settings, WINDOW);
+    if let Some(mode) = change.mode {
+        saved.insert("mode".into(), Value::from(mode.name().to_ascii_lowercase()));
+    }
+    if let Some([width, height]) = change.size {
+        saved.insert("width".into(), Value::from(width));
+        saved.insert("height".into(), Value::from(height));
+    }
+    if let Some(vsync) = change.vsync {
+        saved.insert("vsync".into(), Value::from(vsync));
+    }
+}

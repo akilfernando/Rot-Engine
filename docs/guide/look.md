@@ -23,6 +23,28 @@ The ranges go from 14 and 12 to 16 and 14. Each fixture keeps its own color,
 aim and cone angles. One **Edit → Undo** restores both ranges. You can also
 edit shared properties on a selection of **Point Lights**.
 
+## Shape shadows
+
+1. To keep an object from casting a shadow, select it and, in its
+   **Mesh Renderer**, set **Cast Shadows** to **Off**. **Shadows Only** does the
+   reverse: the object casts its shadow but is not drawn, which suits a
+   hidden blocker that shades a window. The Scene view draws a
+   **Shadows Only** object while it is selected so you can find and move it; the
+   Game view and a built game never draw it.
+2. To soften a shadow's edge, raise the light's **Softness** from 0
+   (sharp) to 1, which widens the edge over four shadow texels. It works
+   for the sun and for Spot and Point Lights.
+3. To choose how far the sun's shadows reach, choose
+   **Edit → Scene Display**, clear **Automatic** beside **Shadow Distance**,
+   and type a distance in metres from 1 to 1000. Shadows fade out over the last tenth
+   of that distance. A shorter distance gives sharper shadows near the
+   camera. **Automatic** follows the scene's size, from 60 to 250 metres.
+
+Scenes saved with these settings open only in an editor that has them;
+an older editor reports the unknown field and does not open the scene.
+**Legacy SDR** scenes keep one sun shadow map for the whole scene, so
+they ignore **Shadow Distance** and draw **Softness** as a sharp edge.
+
 ## Set the atmosphere and post-processing
 
 1. Choose **Edit → Scene Display**. New scenes and projects use the

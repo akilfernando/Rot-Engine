@@ -919,6 +919,90 @@ fn graphics_settings_sample_switches_levels_and_keeps_the_choice() {
 }
 
 #[test]
+fn graphics_settings_sample_window_rows_ask_for_a_window_and_keep_the_choice() {
+    use rot_app::Application;
+    use rot_scene::window_settings::{WindowChange, WindowMode, WindowRequest, WindowState};
+    let saves = tempfile::tempdir().unwrap();
+    let store = rot_support::save_data::SaveStore::for_game(
+        &saves.path().canonicalize().unwrap(),
+        "Graphics",
+    )
+    .unwrap();
+    let mut run = play_with("graphics-settings", "settings.scene.json", |app| {
+        app.set_save_store(store.clone());
+    });
+    step(&mut run, 1);
+    // Without a host window the rows read the fixed headless window.
+    assert_eq!(
+        text(&run, "window-status-text").as_deref(),
+        Some("Windowed  |  1280 x 720  |  Display 1920 x 1080  |  Vertical Sync On")
+    );
+    // A host reports a 1280 x 720 display and window, as in the headless
+    // gamescope check.
+    let mut window = WindowState {
+        mode: WindowMode::Windowed,
+        width: 1280,
+        height: 720,
+        display_width: 1280,
+        display_height: 720,
+        refresh_rate: None,
+        vsync: true,
+    };
+    run.app_mut().set_window_state(window);
+    step(&mut run, 1);
+    let click = |run: &mut Run, id: &str| {
+        run.app_mut()
+            .dispatch_game_ui(UiInput::Click(id.into()), Default::default())
+            .unwrap();
+        step(run, 1);
+        run.app_mut().take_window_request()
+    };
+    let asked = |mode, size, vsync| {
+        Some(WindowRequest {
+            reset: false,
+            change: WindowChange { mode, size, vsync },
+        })
+    };
+    // 800 x 600, 960 x 540 and the display's own 1280 x 720 fit.
+    assert_eq!(
+        click(&mut run, "smaller"),
+        asked(Some(WindowMode::Windowed), Some([960, 540]), None)
+    );
+    // The host applies it and reports.
+    window.width = 960;
+    window.height = 540;
+    run.app_mut().set_window_state(window);
+    step(&mut run, 1);
+    assert_eq!(
+        text(&run, "window-status-text").as_deref(),
+        Some("Windowed  |  960 x 540  |  Display 1280 x 720  |  Vertical Sync On")
+    );
+    assert_eq!(
+        click(&mut run, "smaller"),
+        asked(Some(WindowMode::Windowed), Some([800, 600]), None)
+    );
+    assert_eq!(
+        click(&mut run, "larger"),
+        asked(Some(WindowMode::Windowed), Some([1280, 720]), None)
+    );
+    assert_eq!(
+        click(&mut run, "window-mode"),
+        asked(Some(WindowMode::Borderless), None, None)
+    );
+    assert_eq!(click(&mut run, "vsync"), asked(None, None, Some(false)));
+    // The last of each field is saved for the next launch.
+    assert!(game(&run).flush_saves().is_empty());
+    assert_eq!(
+        rot_behavior::saved_window(&store),
+        Some(WindowChange {
+            mode: Some(WindowMode::Borderless),
+            size: Some([1280, 720]),
+            vsync: Some(false),
+        })
+    );
+}
+
+#[test]
 fn graded_look_sample_grades_the_frame_and_fades_its_colour() {
     let mut run = play_with("graded-look", "graded.scene.json", |_| {});
     // The scene's lookup table is an imported Linear data strip the
@@ -1159,4 +1243,73 @@ fn harbor_bell_sample_steps_crossfades_at_the_boathouse_and_renders_the_same_twi
     eprintln!("sfx zone reverb: start {start:?}, inside {inside:?}");
     assert_eq!(start, Some(0.0));
     assert_eq!(inside, Some(0.7));
+}
+
+#[test]
+fn waypoints_sample_visits_its_listed_stops_in_order_and_replays_the_same() {
+    // README: the walker goes to the North, East, South and West posts in
+    // the order of its `stops` list, two metres a second, then North again.
+    let walk = || {
+        let mut run = play("waypoints", "patrol.scene.json");
+        let posts: Vec<(&str, [f32; 3])> = ["post-north", "post-east", "post-south", "post-west"]
+            .into_iter()
+            .map(|id| (id, at(&run, id)))
+            .collect();
+        let mut visited: Vec<(&str, u64)> = Vec::new();
+        let mut path = Vec::new();
+        for _ in 0..ticks(11.0) {
+            run.step().unwrap();
+            let translation = at(&run, "walker");
+            // The walker's world matrix: its -Z axis is where it faces.
+            let index = game(&run)
+                .component_scene()
+                .unwrap()
+                .objects
+                .iter()
+                .position(|o| o.id == "walker")
+                .unwrap();
+            let matrix = game(&run).world_matrices().unwrap()[index];
+            assert_eq!(
+                Some(matrix.w_axis.truncate().to_array()),
+                game(&run).object_world_position("walker"),
+                "the matrix is the walker's"
+            );
+            let facing = (-matrix.z_axis.truncate()).normalize().to_array();
+            path.push((translation, facing));
+            if let Some((id, _)) = posts.iter().find(|(_, at)| *at == translation) {
+                if visited.last().is_none_or(|(last, _)| last != id) {
+                    visited.push((*id, run.tick()));
+                }
+            }
+        }
+        (visited, path)
+    };
+    let (visited, path) = walk();
+    let order: Vec<_> = visited.iter().map(|(id, _)| *id).collect();
+    assert_eq!(
+        order,
+        [
+            "post-north",
+            "post-east",
+            "post-south",
+            "post-west",
+            "post-north"
+        ]
+    );
+    // The first leg is 3 m; the others are the 4.24 m diagonals.
+    let seconds = |index: usize| visited[index].1 as f64 * DT.as_secs_f64();
+    assert!((seconds(0) - 1.5).abs() < 0.05, "North at {}", seconds(0));
+    let leg = 18.0_f64.sqrt() / 2.0;
+    for index in 1..visited.len() {
+        let took = seconds(index) - seconds(index - 1);
+        assert!((took - leg).abs() < 0.05, "leg {index} took {took}");
+    }
+    // Halfway from North to East it faces East's way, +X and +Z.
+    let (_, facing) = path[(visited[0].1 + ticks(leg / 2.0)) as usize];
+    let expected = [0.5_f64.sqrt(), 0.0, 0.5_f64.sqrt()];
+    assert!(
+        (0..3).all(|axis| (facing[axis] - expected[axis]).abs() < 1e-4),
+        "facing {facing:?}"
+    );
+    assert_eq!(walk(), (visited, path), "a second run is identical");
 }

@@ -1,18 +1,18 @@
 # Hands-on checklist
 
-This covers all 51 open rows of size `user` in
+This covers all 54 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-05. They are of two kinds:
 
-- **Hands-on checks** (40 rows): something you do at the keyboard, mouse,
-  controller or speakers and see a result. They are in sections A to P,
-  grouped so each project is opened once. About 126 minutes of checks plus
+- **Hands-on checks** (42 rows): something you do at the keyboard, mouse,
+  controller or speakers and see a result. They are in sections A to Q,
+  grouped so each project is opened once. About 132 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
-- **Decisions and supplies** (11 rows): a question only you can answer, or
+- **Decisions and supplies** (12 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
   section, [Decisions and things only you can supply](#decisions-and-things-only-you-can-supply).
 
 An agent wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
-I to P on 2026-12-05) from the guide, the editor's strings, the samples
+I to Q on 2026-12-05) from the guide, the editor's strings, the samples
 and the code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -62,6 +62,7 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Start a stopwatch as you click **Create Project**. If you are offered an AI app, choose **Not Now**. 2. Stop it when the lit cube with its shadow on the ground first appears.
 - Works: The scene appears within the 2 s "Open a small project" budget, and the cube's shadow is attached at its base with clean ground (no stripes).
 - Fault: The time is over 2 s, there are blank or black frames before the scene, or the ground shows shadow acne or stripes.
+- Also covers (P5B-149): "Nobody has judged soft shadows or a Shadows Only blocker by eye…". While here (2 min, needs an editor from main after P5B-149): 1. Select the cube and set **Cast Shadows** to **Off**, then **Shadows Only**. 2. Select the sun and set **Softness** to 1. 3. Choose **Edit → Scene Display**, clear **Automatic** beside **Shadow Distance** and type 5. Works: the shadow goes, then the cube goes and its shadow stays; the edge softens without swimming as you orbit; distant shadows fade out. Fault: any of those does not happen, or typing in the field resets it.
 
 ### A3. Scene view — Open time and idle frames of the new-scene look in a focused window (2 min)
 - Open: Continue in Hands-On. Leave the window focused.
@@ -360,6 +361,16 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/nested-prefabs ~/ro
 - Works: The row gains **Changed** and the list shows "Flame · Scale"; **Revert** restores the value and the list reads **No overrides**; the dialog names the files that use the prefab; Undo steps back one action at a time.
 - Fault: No mark or row appears, **Revert** leaves the value, the dialog lists no files, or one Undo steps back more or less than one action.
 
+## Q. Graphics Settings copy (`~/rot-hands-on/graphics-settings`, open `settings.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/graphics-settings ~/rot-hands-on/`. Needs an editor installed from main after P5B-148.
+
+### Q1. Build and platforms — Nobody has switched window mode, size or vertical sync on a real desktop (4 min)
+- Open: the copy above. Choose **File → Build and Run**.
+- Do: **The game's window changes size and fills the screen; your display mode is not changed.** 1. Click **Smaller**, then **Larger**. 2. Click the window mode button to go Borderless, then back. 3. Toggle vertical sync. 4. Close the game and run the build again.
+- Works: The window takes each size; Borderless fills the screen and the status line says Borderless; the second start comes up with the mode, size and vertical sync you left.
+- Fault: A size is not applied, the status line still says Windowed while the window fills the screen, the game state resets on a switch, or the second start ignores the choice.
+
 ## Decisions and things only you can supply
 
 These rows have no steps. Each needs an answer or a file from you. Until
@@ -377,3 +388,4 @@ decided by you.
 - **Assets and import — "FBX written by Maya, 3ds Max or Mixamo: only Blender 5.3 exports were compared"** (P5B-117). Supply: one or more static-mesh FBX files exported from Maya, 3ds Max or Mixamo, ideally with a GLB of the same model. Now: only Blender 5.3 exports were compared with GLB twins. Closes when you put the files in a folder and tell an agent where.
 - **Assets and import — "The second FBX bind-matrix reading (Transform as the mesh's world matrix)"** (P5B-119). Supply: a skinned character FBX from Maya, 3ds Max or Mixamo (a Mixamo character download is one). Now: that reading is backed only by a file the tests write. Closes when such a file imports with its skin in place.
 - **Assets and import — "FBX curved keys: tangent slopes are read as value per second"** (P5B-123). Supply: an FBX animation with curved (not linear) keys, and one at a frame rate other than 30 fps, from a tool other than Blender, which writes linear keys. Now: the reading has no real file behind it. Closes when such files import and play as in their source tool.
+- **Scripting — "Lua Completion Files were never loaded in a Lua language server"** (P5B-150). Supply: your go-ahead for an agent to install `lua-language-server` (a download) and check the files, or try it yourself: in any project choose **Assets → Create → Lua Completion Files**, open a script in an editor with a Lua language server, and see whether `host.` and `vec3.` complete. Now: the files are written and are valid Lua; nothing has read them.

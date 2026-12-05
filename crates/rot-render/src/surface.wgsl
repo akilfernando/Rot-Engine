@@ -102,11 +102,17 @@ struct CsmShadowUniform {
     bias_params: array<vec4<f32>, 4>,
     csm_flags: vec4<f32>,
     atlas_info: vec4<f32>,
+    // x: Sun filter radius in shadow texels (0 keeps the 3x3 filter),
+    // y: view depth where shadows start to fade (0 cuts off at the reach).
+    soft: vec4<f32>,
 };
 struct LocalShadowEntry {
     view_projection: mat4x4<f32>,
     atlas_rect: vec4<f32>,
     bias_params: vec4<f32>,
+    // x: filter radius in atlas texels (0 keeps the 3x3 filter),
+    // y: one texel's width per metre from the light.
+    soft: vec4<f32>,
 };
 @group(3) @binding(3) var<uniform> csm_shadow: CsmShadowUniform;
 @group(3) @binding(4) var csm_depth: texture_depth_2d_array;
@@ -121,6 +127,9 @@ fn sample_csm_cascade(cascade_idx: u32, world: vec3<f32>, normal: vec3<f32>) -> 
         return 1.0;
     }
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if csm_shadow.soft.x > 0.0 {
+        return soft_csm_cascade(cascade_idx, uv, ndc.z, normal, bp, csm_shadow.soft.x);
+    }
     let texel = floor(uv / bp.x);
     let reference = max(ndc.z - bp.y, 0.0);
     var visibility = 0.0;
@@ -139,6 +148,57 @@ fn sample_csm_cascade(cascade_idx: u32, world: vec3<f32>, normal: vec3<f32>) -> 
     return visibility / 9.0;
 }
 
+// One comparison filtered between the four texels around a point given
+// in texel units of a cascade.
+fn csm_bilinear(cascade_idx: u32, texel_pos: vec2<f32>, inv: f32, reference: f32) -> f32 {
+    let base = floor(texel_pos - vec2<f32>(0.5));
+    let f = texel_pos - vec2<f32>(0.5) - base;
+    let g = textureGatherCompare(
+        csm_depth,
+        sun_compare,
+        (base + vec2<f32>(1.0)) * inv,
+        i32(cascade_idx),
+        reference,
+    );
+    return mix(mix(g.w, g.z, f.x), mix(g.x, g.y, f.x), f.y);
+}
+
+// Softness: 4x4 filtered comparisons spread over the radius, on a grid fixed
+// to the shadow map's texels, so the edge holds still as the camera moves.
+// Each comparison takes its depth from the receiver's plane, so the wider
+// filter adds no acne on slopes and needs no extra bias at contact.
+fn soft_csm_cascade(
+    cascade_idx: u32,
+    uv: vec2<f32>,
+    ndc_z: f32,
+    normal: vec3<f32>,
+    bp: vec4<f32>,
+    radius: f32,
+) -> f32 {
+    let m = csm_shadow.matrices[cascade_idx];
+    let a0 = vec3<f32>(m[0].x, m[1].x, m[2].x);
+    let a1 = vec3<f32>(m[0].y, m[1].y, m[2].y);
+    let a2 = vec3<f32>(m[0].z, m[1].z, m[2].z);
+    let l0 = max(length(a0), 1e-12);
+    let l1 = max(length(a1), 1e-12);
+    let l2 = max(length(a2), 1e-12);
+    let toward_light = max(-dot(normal, a2) / l2, 0.25);
+    let gx = dot(normal, a0) / l0 * l2 / (toward_light * l0);
+    let gy = dot(normal, a1) / l1 * l2 / (toward_light * l1);
+    let texel = uv / bp.x;
+    let step = radius * 0.5;
+    var visibility = 0.0;
+    for (var j = 0; j < 4; j = j + 1) {
+        for (var i = 0; i < 4; i = i + 1) {
+            let offset = (vec2<f32>(f32(i), f32(j)) - vec2<f32>(1.5)) * step;
+            let plane = (gx * offset.x - gy * offset.y) * 2.0 * bp.x;
+            let reference = max(ndc_z + plane - bp.y, 0.0);
+            visibility += csm_bilinear(cascade_idx, texel + offset, bp.x, reference);
+        }
+    }
+    return visibility / 16.0;
+}
+
 fn csm_cascade_index(view_depth: f32) -> u32 {
     let count = u32(max(csm_shadow.csm_flags.y, 1.0));
     if count > 1u && view_depth > csm_shadow.csm_flags.z {
@@ -154,7 +214,18 @@ fn csm_cascade_index(view_depth: f32) -> u32 {
     return cascade;
 }
 
+// Shadow Distance fades the last part of the reach instead of cutting off.
 fn csm_sun_visibility(world: vec3<f32>, normal: vec3<f32>, view_depth: f32) -> f32 {
+    let vis = csm_cascaded_visibility(world, normal, view_depth);
+    let fade_start = csm_shadow.soft.y;
+    if fade_start > 0.0 && view_depth > fade_start {
+        let reach = max(csm_shadow.csm_flags.z - fade_start, 1e-4);
+        return mix(vis, 1.0, clamp((view_depth - fade_start) / reach, 0.0, 1.0));
+    }
+    return vis;
+}
+
+fn csm_cascaded_visibility(world: vec3<f32>, normal: vec3<f32>, view_depth: f32) -> f32 {
     let count = u32(max(csm_shadow.csm_flags.y, 1.0));
     let cascade = csm_cascade_index(view_depth);
     if cascade >= count {
@@ -262,6 +333,9 @@ fn local_shadow_visibility(light: LocalLight, world: vec3<f32>, normal: vec3<f32
     let uv_min = entry.atlas_rect.xy + vec2<f32>(pad);
     let uv_max = entry.atlas_rect.xy + entry.atlas_rect.zw - vec2<f32>(pad);
     let reference = max(ndc.z - entry.bias_params.x, 0.0);
+    if entry.soft.x > 0.0 {
+        return soft_local_visibility(light, world_biased, normal, base_tile, entry.soft);
+    }
     var visibility = 0.0;
     for (var y = -1; y <= 1; y = y + 1) {
         for (var x = -1; x <= 1; x = x + 1) {
@@ -275,6 +349,66 @@ fn local_shadow_visibility(light: LocalLight, world: vec3<f32>, normal: vec3<f32
         }
     }
     return visibility / 9.0;
+}
+
+fn atlas_bilinear(texel_pos: vec2<f32>, inv: f32, reference: f32) -> f32 {
+    let base = floor(texel_pos - vec2<f32>(0.5));
+    let f = texel_pos - vec2<f32>(0.5) - base;
+    let g = textureGatherCompare(
+        local_shadow_atlas,
+        sun_compare,
+        (base + vec2<f32>(1.0)) * inv,
+        reference,
+    );
+    return mix(mix(g.w, g.z, f.x), mix(g.x, g.y, f.x), f.y);
+}
+
+// Softness for Spot and Point Lights: 4x4 filtered comparisons at points on
+// the receiver's plane, each projected into its own tile with its own depth,
+// so the wider filter adds no acne on slopes and needs no extra bias.
+fn soft_local_visibility(
+    light: LocalLight,
+    center: vec3<f32>,
+    normal: vec3<f32>,
+    base_tile: u32,
+    soft: vec4<f32>,
+) -> f32 {
+    let n = normalize(normal);
+    let helper = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.9);
+    let tangent = normalize(cross(helper, n));
+    let bitangent = cross(n, tangent);
+    let texel_world = length(center - light.position_range.xyz) * soft.y;
+    let step = soft.x * 0.5 * texel_world;
+    var visibility = 0.0;
+    for (var j = 0; j < 4; j = j + 1) {
+        for (var i = 0; i < 4; i = i + 1) {
+            let offset = (vec2<f32>(f32(i), f32(j)) - vec2<f32>(1.5)) * step;
+            let tap = center + tangent * offset.x + bitangent * offset.y;
+            let face = select(
+                point_face_index(tap - light.position_range.xyz),
+                0u,
+                light.params.x > 0.0,
+            );
+            let entry = local_shadows[base_tile + face];
+            let clip = entry.view_projection * vec4<f32>(tap, 1.0);
+            let ndc = clip.xyz / max(clip.w, 1e-5);
+            if clip.w <= 1e-5 || abs(ndc.x) > 1.0 || abs(ndc.y) > 1.0 || ndc.z < 0.0 || ndc.z > 1.0 {
+                visibility += 1.0;
+                continue;
+            }
+            let local_uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+            let inv = entry.bias_params.z;
+            let pad = inv * 1.5;
+            let atlas_uv = clamp(
+                entry.atlas_rect.xy + local_uv * entry.atlas_rect.zw,
+                entry.atlas_rect.xy + vec2<f32>(pad),
+                entry.atlas_rect.xy + entry.atlas_rect.zw - vec2<f32>(pad),
+            );
+            let reference = max(ndc.z - entry.bias_params.x, 0.0);
+            visibility += atlas_bilinear(atlas_uv / inv, inv, reference);
+        }
+    }
+    return visibility / 16.0;
 }
 struct Vertex {
     @location(0) position: vec3<f32>,

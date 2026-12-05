@@ -109,6 +109,8 @@ return {
         label = "Player",
         offset = {0, 1, 0},
         lines = { "Hello", "Mind the gap" },
+        delays = { "number", 0.5, 1, 2 },
+        stops = { "object" },
         target = "object",
         model = "asset",
         projectile = "prefab",
@@ -126,8 +128,19 @@ return {
 A number, Boolean, string, or three-number table declares the corresponding
 type and default. A table of one or more strings declares a list of text:
 the Inspector shows a row per entry with Add Entry, Remove Entry, Move Up
-and Move Down, and Lua receives an array of strings, up to 64 entries. The strings `"object"`, `"asset"`, `"prefab"`,
-`"scene"` and `"sound"` declare empty references. The Inspector shows literal fields in
+and Move Down, and Lua receives an array of strings, up to 64 entries.
+A table whose first entry is the word `"number"` declares a list of the
+numbers after it: `{ "number", 0.5, 1, 2 }` has three entries and
+`{ "number" }` is empty. Three bare numbers stay a vector, which is why a
+list of numbers starts with the word. Lua receives an array of numbers,
+with the same rows and the same 64-entry limit. The strings `"object"`, `"asset"`, `"prefab"`,
+`"scene"` and `"sound"` declare empty references. A table holding one
+of the words `"object"`, `"asset"`, `"prefab"` or `"scene"` alone, such
+as `{ "object" }`, declares an empty list of that kind of reference, up
+to 64 entries: each row has the same picker as a single reference. Lua
+receives an array with one value per entry, as a single reference of
+that kind gives, and `false` for an empty entry so the array keeps its
+length. There are no lists of sounds: `{ "sound" }` stays a list of text. The Inspector shows literal fields in
 declaration order and sorts keys constructed at runtime by name. Values
 you change in the Inspector override the defaults for that attachment.
 Removed or retyped declarations leave their saved values under **Unused**.
@@ -139,10 +152,13 @@ its stable ID string. An assigned prefab becomes a handle for `host.spawn`. An a
 becomes a handle for `host.load_additive`.
 An assigned sound becomes a table with `asset_id` and `gain`. To play it, call
 `host.play_sound("hit")` with the property name. Empty references return
-`nil`. Kinematic Sphere Sensor References remain available to
+`nil`. Duplicate, paste and placing a prefab point object references and
+the entries of object lists inside the copy at the copy's own objects.
+A reference to an object that is later deleted keeps its ID: in Lua it
+is a handle whose `id` and `name` are `nil`. Kinematic Sphere Sensor References remain available to
 `host.sensor_crossing`.
 
-A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.
+A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets, the [`vec3` and `euler`](#vector-and-rotation-maths) libraries and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.
 
 ## Project modules and random numbers
 
@@ -160,6 +176,78 @@ from `m` through `n`, inclusive. `math.randomseed(seed [, second_seed])`
 sets the shared Play random sequence explicitly. Play starts with the same
 seed on each run. Use `host.randomize()` when you want an operating-system
 seed.
+
+## Vector and rotation maths
+
+Every script and module has two read-only libraries, `vec3` and `euler`,
+without `require`. They take the plain tables scripts already use, a
+1-based table of three finite numbers, and return a new table of the same
+shape, so a result can go straight into `transform` or any host call.
+They never change their arguments.
+
+```lua
+on_update = function(transform, props, dt, host)
+    local target = props.target.transform.translation
+    transform.translation = vec3.move_towards(transform.translation, target, props.speed * dt)
+    transform.rotation = euler.look(vec3.sub(target, transform.translation))
+end,
+```
+
+A rotation is the transform's own `rotation`: radians about the fixed X
+axis, then Y, then Z, the same conversion the engine uses for every
+transform. The engine is right-handed with Y up. An object's forward is
+`-Z`, its right `+X` and its up `+Y`, as for cameras, lights and vehicles.
+Angles are radians; use `math.deg` and `math.rad` to convert. A rotation
+result has each angle in `[-pi, pi]`; two different results can describe
+the same orientation.
+
+An argument that is not a table of three finite numbers, or a number
+that is not finite, raises an error naming the call and the argument,
+such as `vec3.add: argument 2 (b) needs a table of three finite numbers`.
+Each call is one native function: it costs one instruction of the
+instruction budget. If a script assigns its own global `vec3` or `euler`,
+its own value wins in that script; other scripts keep the library.
+
+| Signature | Description |
+| --- | --- |
+| `vec3.add(a, b)` | Returns `a + b`. |
+| `vec3.sub(a, b)` | Returns `a - b`. |
+| `vec3.scale(v, s)` | Returns `v` multiplied by the number `s`. |
+| `vec3.dot(a, b)` | Returns the dot product, a number. |
+| `vec3.cross(a, b)` | Returns the cross product. `vec3.cross({1, 0, 0}, {0, 1, 0})` is `{0, 0, 1}`. |
+| `vec3.length(v)` | Returns the length of `v`. |
+| `vec3.distance(a, b)` | Returns the distance between two points. |
+| `vec3.normalize(v)` | Returns `v` scaled to length 1. A zero vector returns `{0, 0, 0}`. |
+| `vec3.lerp(a, b, t)` | Returns the point `t` of the way from `a` to `b`. `t` is clamped to `[0, 1]`. |
+| `vec3.move_towards(current, target, max_distance)` | Returns `current` moved at most `max_distance` towards `target`, without passing it. |
+| `vec3.angle(a, b)` | Returns the angle between two directions in radians, from `0` to `pi`. A zero vector gives `0`. |
+| `vec3.project(v, onto)` | Returns the part of `v` along `onto`. A zero `onto` returns `{0, 0, 0}`. |
+| `vec3.reflect(v, normal)` | Returns `v` reflected off a surface with this normal. The normal need not have length 1; a zero normal returns `v`. |
+| `euler.rotate(rotation, v)` | Returns `v` turned by `rotation`. |
+| `euler.forward(rotation)` | Returns the forward direction, `-Z`, of an object with this rotation. |
+| `euler.right(rotation)` | Returns the right direction, `+X`, of an object with this rotation. |
+| `euler.up(rotation)` | Returns the up direction, `+Y`, of an object with this rotation. |
+| `euler.look(direction [, up])` | Returns a rotation whose forward is `direction` and whose up is as close to `up` as it can be. `up` defaults to `{0, 1, 0}`. Looking straight along `up`, the up comes from `+Z`. A zero direction returns `{0, 0, 0}`. |
+| `euler.between(from, to)` | Returns the rotation that turns direction `from` onto direction `to` by the shortest arc. A zero vector returns `{0, 0, 0}`. |
+| `euler.angle(a, b)` | Returns the angle between two rotations in radians, from `0` to `pi`. |
+| `euler.slerp(a, b, t)` | Returns the rotation `t` of the way from `a` to `b` along the shortest arc. `t` is clamped to `[0, 1]`. |
+
+## Completion files for a code editor
+
+**Assets → Create → Lua Completion Files** writes `.luarc.json` and
+`rot-lua-api.lua` in the project folder. A Lua language server in your code
+editor reads them to complete and check the functions on this page. The
+annotations are made from this page's signature rows when the files are
+written, so write them again after updating Rot. To have a callback's
+arguments typed, put the table in a local first:
+`---@type RotScript` on its own line, then `local script = { ... }` and
+`return script`.
+
+The editor marks both files as its own. It replaces its own files without
+asking and asks before it replaces a file it did not write. Builds and asset
+packages never include them. `.luarc.json` sets Lua 5.4, the closest version a
+language server knows, and turns off the libraries a Script cannot use, such as
+`io` and `os`.
 
 ## Host API
 
@@ -240,6 +328,7 @@ fresh session.
 | `host.save` | Read-only namespace for persistent game save slots. |
 | `host.net` | Read-only namespace for hosting, joining and messages between running games. See [Networking](#networking). |
 | `host.quality` | Read-only namespace for the player's graphics quality. See [Graphics quality](#graphics-quality). |
+| `host.window` | Read-only namespace for the game window's mode, size and vertical sync. See [Window and resolution](#window-and-resolution). |
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
 | `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
@@ -518,6 +607,8 @@ and erase stored placements in the [terrain guide](guide/physics.md#paint-foliag
 | `MeshRenderer.enabled` | Component enabled flag. |
 | `MeshRenderer:set_tint({r, g, b [, a]})` | Stages RGB or RGBA channels in `[0, 1]`, keeping existing alpha when omitted. |
 | `MeshRenderer:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+| `MeshRenderer.cast_shadows` | `"on"`, `"off"` or `"shadows_only"`: whether the renderer casts a shadow and whether it is drawn. |
+| `MeshRenderer:set_cast_shadows(mode)` | Stages `"on"`, `"off"` or `"shadows_only"`; any other value raises `set_cast_shadows expects "on", "off" or "shadows_only"`. Applies when the tick commits; the end of Play returns the saved value. |
 
 ### Save data
 
@@ -707,6 +798,43 @@ frame. Game UI stays at full resolution at every scale. Anti-aliasing
 changes while the game runs for scenes with an HDR display profile; a scene
 with the legacy display keeps the samples it started with until the game
 restarts.
+
+### Window and resolution
+
+A settings menu can read the window and the sizes worth offering. The
+answer is the window at the start of the tick. A run without a window
+(a headless run, a Play Check, a replay or a test) always reads the same
+fixed window: Windowed, 1280 × 720, on a 1920 × 1080 display, refresh
+rate `nil`, vertical sync on. Reading it never changes the game, and
+`get()` there does not follow `set`. A built game remembers the choice: each `set` is saved
+with the player's other settings (beside quality and rebinding, in the
+same file, written the same atomic way) and the next launch opens with it
+before the first frame. A saved size larger than the display falls back
+to the project's **Initial Window Size**, clamped to the display. When the
+desktop does not confirm a mode switch within 2 seconds, the window stays
+as the desktop left it and the mode the desktop reports is saved instead,
+so the next launch does not ask again. **F11** saves the mode it switches to once the desktop
+confirms it, so the saved choice and the window agree. In editor Play the
+calls succeed and
+are recorded: the Game view's top line shows what was asked for, and the
+editor's window is never resized, moved or made fullscreen.
+
+Modes are **Windowed** and **Borderless** (a borderless window covering
+the display). Exclusive fullscreen, a change of the display's video mode,
+is not offered: the windowing library ignores it on Linux Wayland, and the
+fullscreen request the player uses only asks for borderless. Vertical sync
+on asks the GPU for a present mode that waits for the display (FIFO
+relaxed, else FIFO); off asks for one that does not (immediate, else
+mailbox, else FIFO when the display offers nothing else, which is in
+effect on). A compositor that syncs every window, as Wayland compositors
+do, still shows frames without tearing when it is off.
+
+| Signature | Behavior |
+| --- | --- |
+| `host.window.get()` | A table: `mode` (`"Windowed"` or `"Borderless"`), `width` and `height` of the window in pixels, `display_width` and `display_height`, `refresh_rate` (hertz, or `nil` where the platform does not say; it is always `nil` in this version) and `vsync` (`true` or `false`). Cheap enough to call every tick. |
+| `host.window.resolutions()` | An array of `{width, height}` tables: the sizes from 800 × 600, 960 × 540, 1024 × 768, 1280 × 720, 1280 × 800, 1366 × 768, 1440 × 900, 1600 × 900, 1680 × 1050, 1920 × 1080, 1920 × 1200, 2560 × 1080, 2560 × 1440, 3440 × 1440, 3840 × 2160 and 5120 × 2880 that fit the display in both directions, plus the display's own size, sorted by width then height, without duplicates. The same display always gives the same list. |
+| `host.window.set(options)` | Ask for a window. `options` is a table with any of `mode` (`"Windowed"` or `"Borderless"`, in any case), `width` and `height` (whole numbers from 1 to 16384, given together) and `vsync` (`true` or `false`). Fields left out keep their value. A size is the windowed size: it is kept to at least 800 × 540 and at most the display, and Borderless always covers the display, keeping the size for the next time the game is windowed. The host applies the request between frames, at most once a frame; several calls before then merge, the later fields winning. Nothing else in the game changes: its state, GPU resources and input bindings stay as they are. Refusals are errors that name the problem, such as `Unknown window mode "Fullscreen"; use Windowed or Borderless`, `host.window.set: width must be a whole number from 1 to 16384`, `host.window.set: give width and height together`, `host.window.set: vsync must be true or false` and `host.window.set: unknown field "fullscreen"; use mode, width, height or vsync`. A refused call or a callback that errors asks for nothing. |
+| `host.window.reset()` | Return to the project's window (Project Settings → Player: **Window Mode** and **Initial Window Size**, vertical sync on) and clear the saved choice. Applied like `set`; a `set` after it in the same frame applies over it. |
 
 ### Post-processing
 

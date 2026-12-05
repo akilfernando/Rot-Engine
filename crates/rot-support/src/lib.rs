@@ -1,5 +1,6 @@
 //! Shared workspace utilities: strict JSON parsing and local editor IPC.
 
+pub mod authoring_guides;
 pub mod platform;
 pub mod save_data;
 pub mod strict_json;

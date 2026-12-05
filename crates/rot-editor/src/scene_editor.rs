@@ -36,6 +36,7 @@ mod component_menu;
 mod component_multi;
 mod component_reflection_probe;
 mod component_root_motion;
+mod component_shadows;
 mod component_two_bone_ik;
 mod component_vehicle;
 mod component_view;
@@ -156,6 +157,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "project_localization_edit",
     "project_player_edit",
     "project_sorting_layers_set",
+    "project_lua_completion_write",
     "scene_transform",
     "scene_model_place",
     "scene_prefab",

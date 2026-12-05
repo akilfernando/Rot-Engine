@@ -58,6 +58,38 @@ Lua with `host.find_with_tag("player")` or `host.find_all_with_tag("coin")`.
 
 Sound has its own page: [Add sound](audio.md).
 
+## Move between waypoints with vectors and lists
+
+Open `examples/content/waypoints/patrol.scene.json` and press **Play**. The
+walker visits four posts in the order its script's list names them.
+
+1. A list of object references is declared with the word alone in a table:
+   `stops = { "object" }`. `{ "asset" }`, `{ "prefab" }` and `{ "scene" }`
+   declare the other lists, and `{ "number", 1, 2 }` a list of numbers.
+2. Select **Walker**. Its **Script** section has a row for each entry of
+   `stops`, with the same picker as a single reference. Drag an object
+   from **Hierarchy** onto a row, click **Add Entry** for another row, or use
+   **Move Up**, **Move Down** and **Remove Entry**. A list holds up to 64
+   entries.
+3. In Lua, `properties.stops` is an array of Object handles, with `false`
+   for an empty row so the positions stay the same.
+4. The script moves with `vec3.move_towards` and turns with `euler.look`.
+   The `vec3` and `euler` functions take and return plain `{x, y, z}`
+   tables; see [Vector and rotation maths](../LUA-API.md#vector-and-rotation-maths).
+
+Duplicate the walker and its posts together and the copy's list names the
+copied posts. If you change `stops` to another kind in the script, the
+saved list stays under **Unused** until you remove it.
+
+## Complete Lua in your code editor
+
+Choose **Assets → Create → Lua Completion Files**. Rot writes
+`.luarc.json` and `rot-lua-api.lua` in the project folder, and a Lua
+language server in your code editor then completes `host`, the handles,
+`vec3` and `euler`. If the project already has a `.luarc.json` that Rot did
+not write, Rot asks first; choose **Replace** or **Cancel**. Builds and
+packages leave both files out.
+
 Game UI has its own page: [Build game UI](ui.md).
 
 ## Test and revise

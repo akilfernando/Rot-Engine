@@ -70,7 +70,7 @@ pub use animator::{AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, RuntimeParam
 mod component_runtime;
 mod debug_draw;
 mod scene_flow;
-pub use scene_flow::{SceneRequest, SceneSession};
+pub use scene_flow::{saved_window, SceneRequest, SceneSession};
 mod runtime_camera;
 mod runtime_chase_camera;
 mod runtime_look_at;
@@ -95,6 +95,10 @@ mod lua_net;
 mod lua_post;
 mod lua_quality;
 mod lua_save;
+pub mod lua_vector;
+mod sandbox_names;
+pub use sandbox_names::sandbox_globals;
+mod lua_window;
 pub mod net;
 mod save_settings;
 pub mod script_profile;
@@ -623,10 +627,17 @@ impl Runtime {
                                 }
                             }
                         }
-                        rot_scene::component_scene::Component::MeshRenderer { tint, .. } => {
+                        rot_scene::component_scene::Component::MeshRenderer {
+                            tint,
+                            cast_shadows,
+                            ..
+                        } => {
                             if let Some(ov) = overrides.meshes.get(&component.id) {
                                 if let Some(rgba) = ov.tint {
                                     *tint = rgba;
+                                }
+                                if let Some(mode) = ov.cast_shadows {
+                                    *cast_shadows = mode;
                                 }
                                 if let Some(enabled) = ov.enabled {
                                     component.enabled = enabled;
@@ -2412,6 +2423,24 @@ fn property_value(lua: &Lua, property: &PropertyValue) -> mlua::Result<Value> {
         PropertyValue::TextList(entries) => {
             Value::Table(lua.create_sequence_from(entries.iter().map(String::as_str))?)
         }
+        PropertyValue::NumberList(entries) => {
+            Value::Table(lua.create_sequence_from(entries.iter().copied())?)
+        }
+        // Scripts receive handles from build_props_table; this is the
+        // plain form: IDs, and `false` for an empty entry.
+        PropertyValue::ObjectList(entries)
+        | PropertyValue::AssetList(entries)
+        | PropertyValue::PrefabList(entries)
+        | PropertyValue::SceneList(entries) => {
+            let table = lua.create_table_with_capacity(entries.len(), 0)?;
+            for (index, entry) in entries.iter().enumerate() {
+                match entry {
+                    Some(id) => table.raw_set(index + 1, id.as_str())?,
+                    None => table.raw_set(index + 1, false)?,
+                }
+            }
+            Value::Table(table)
+        }
         PropertyValue::ObjectRef(id)
         | PropertyValue::AssetRef(id)
         | PropertyValue::PrefabRef(id)
@@ -2474,6 +2503,8 @@ mod input_host_tests;
 mod joint_motor_tests;
 #[cfg(test)]
 mod kinematic_tests;
+#[cfg(test)]
+mod lua_cast_shadows_tests;
 #[cfg(test)]
 mod lua_component_tests;
 #[cfg(test)]

@@ -66,7 +66,7 @@ Localization,flaw,"With no save store, Reset returns to the first language",R-LO
 Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,done
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,open
 Particles and effects,left out,Sub-emitters,"P5B-42, 43",package,open
-Scripting,left out,"Script list properties: lists of numbers, vectors and references (references need remapping)",P5B-41,package,open
+Scripting,left out,"Script list properties: lists of vectors and of sounds, nested fields; MCP replaces a whole list, not one entry",P5B-150,small,open
 Physics,left out,"Joint position and spring drives, Ball joints, breakable joints",P5B-20,package,open
 Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,done
 Physics,flaw,Scripts that set a motor velocity reversed in P5B-61; only files were converted,P5B-61,small,open
@@ -385,3 +385,17 @@ AI workflow,left out,Creator review of Visual Script proposals in the Windows ed
 Animation,left out,"The stopped Edit preview shows the base blend only, not additive layers; layers hold one clip each, not Blend Trees; no nested trees",P5B-147,small,open
 Animation,not verified,"Two-parameter blending and additive layers were not run in a built game; pose differences in the captures are subtle, so the proof is numeric tests, not a person's look",P5B-147,small,open
 Animation,flaw,"The MCP schema check ignores 'minimum', so a negative reference_time is refused by scene validation, not by the schema",P5B-147,small,open
+Build and platforms,not verified,"Borderless from host.window was never confirmed: headless gamescope fills the output but does not report fullscreen. Nobody has switched mode, size or vertical sync on a real desktop",P5B-148,user,open
+Build and platforms,left out,"Exclusive fullscreen (winit ignores it on Wayland), choosing a monitor, and the refresh rate (host.window.get reports nil)",P5B-148,package,open
+Build and platforms,not verified,Vertical sync off asks for an unsynced present mode and falls back to synced where the compositor offers nothing else; whether frames stop waiting was not measured; only DPI scale 1 was run,P5B-148,small,open
+Build and platforms,flaw,Window mode warnings such as 'The desktop did not confirm fullscreen.' are set but shown nowhere; the Low button has a focus ring at a second start of the Graphics Settings sample,P5B-148,small,open
+AI workflow,left out,Creator-controlled asset handoff in the Windows editor,P5B-AI-ASSET-HANDOFF,package,open
+Lighting and shadows,left out,Foliage ignores Cast Shadows; Cast Shadows and Softness are not in multi-select editing; Shadow Distance has no Lua call and quality levels do not scale it; Legacy SDR ignores both,P5B-149,small,open
+Lighting and shadows,flaw,In Scene Display a field cleared while typing resets the draft from the scene (Shadow Distance shares the dialog's pattern); an MCP call setting display fields and shadow_distance makes two Undo steps,P5B-149,small,open
+Lighting and shadows,not verified,Softness costs 64 shadow compares a pixel per soft light and was never timed on a quiet machine; no sample scene shows the three controls,P5B-149,small,open
+Lighting and shadows,not verified,"Nobody has judged soft shadows or a Shadows Only blocker by eye, and the Shadow Distance field was never typed into (the driver's text does not reach Scene Display; MCP set it)",P5B-149,user,open
+Scripting,not verified,Lua Completion Files were never loaded in a Lua language server (none is installed; installing one is a download). Whether completion and the RotScript type work in a real editor is unknown,P5B-150,user,open
+Scripting,flaw,"The written .luarc.json names Lua 5.4 while the engine runs Lua 5.5.1; New Project does not write the completion files; they are generated from LUA-API rows, not from a code registry",P5B-150,small,open
+Scripting,flaw,"A one-entry text list of exactly number, object, asset, prefab or scene now declares a typed list (no script in the repository used one); a deleted list target stays as a handle with nil name",P5B-150,small,open
+Scripting,not verified,vec3 and euler calls were timed in a debug build only (vec3.add 4.6 µs against 0.43 µs written out in Lua); reference-list rows cut long names at the default Inspector width,P5B-150,small,open
+AI workflow,flaw,list_property_guidance was missing from scene_components_inspect output in the P5B-150 smoke run; not looked into,P5B-150,small,open

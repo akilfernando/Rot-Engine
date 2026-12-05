@@ -1406,6 +1406,7 @@ mod tests {
                             tint: [1.; 4],
                             material: None,
                             lod_levels: Vec::new(),
+                            cast_shadows: Default::default(),
                         },
                     })
                     .collect(),

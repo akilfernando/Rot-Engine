@@ -30,7 +30,7 @@ had none before.
 | `content/canvas-design` | ★ `canvas_design_sample_confirm_button_says_confirmed` | Canvas editing: `component_canvas_design_tests.rs` (`rot-editor`) |
 | `content/chase-camera` | `chase_camera_course_clears_the_wall_recovers_at_fixed_rate_and_turns` (`rot-behavior`) | Player Look: `chase_camera_player_look_mouse_and_stick_turn_the_same_at_any_render_rate` (`rot-behavior`). Cursor lock and a real mouse: manual |
 | `content/debug-draw` | `debug_draw_sample_draws_the_ray_and_its_hit_point_only_when_asked` | Lines through geometry: GPU `debug_lines_depth_gpu_probe` (`rot-render`); calls, cap and replay: `debug_draw_tests.rs` (`rot-behavior`). Labels on screen: manual |
-| `content/graphics-settings` | `graphics_settings_sample_switches_levels_and_keeps_the_choice` | GPU `render_scale_gpu_probe` (`rot-render`). Look at each level in a window: manual |
+| `content/graphics-settings` | `graphics_settings_sample_switches_levels_and_keeps_the_choice`, `graphics_settings_sample_window_rows_ask_for_a_window_and_keep_the_choice` | GPU `render_scale_gpu_probe` (`rot-render`). Window changes: `a_script_request_asks_once_and_borderless_keeps_the_windowed_size` (`rot-app`). Look at each level in a window: manual |
 | `content/guard-patrol` | ★ `guard_patrol_sample_pursues_the_visitor_and_returns_to_patrol` | Inspector: `ai_controller_name_focus_keeps_narrow_inspector_aligned` (`rot-editor`) |
 | `content/harbor-bell` | ★ `harbor_bell_sample_plays_its_cue_once_at_startup`, `harbor_bell_sample_steps_crossfades_at_the_boathouse_and_renders_the_same_twice` | Score and render: `harbor_sample_has_the_same_pitch_timing_velocity_and_trailing_rest_in_all_formats` (`rot-assets`). Footsteps, crossfade and zone rendered offline and compared across two runs. Audible output: manual |
 | `content/input-modes` | `input_modes_sample_walks_jumps_opens_the_menu_and_replays_the_same` | 2D move, raw keys, control sets and rumble: `input_host_tests.rs` (`rot-behavior`), `rumble.rs` with a recording stand-in (`rot-app`). Rumble felt in the hand: manual |
@@ -58,6 +58,7 @@ had none before.
 | `content/ui-slider` | ★ `ui_slider_sample_shows_and_applies_the_music_volume` | |
 | `content/ui-toggle` | `toggle_sample_mutes_and_restores_sound` | |
 | `content/visual-script` | `visual_script_sample_opens_the_gate_and_turns_the_fan` | |
+| `content/waypoints` | `waypoints_sample_visits_its_listed_stops_in_order_and_replays_the_same` | List of object references: `component_script_list_tests.rs` (`rot-scene`), `script_list_tests.rs` (`rot-behavior`). Editing the list in the Inspector: `component_declared_properties.rs` tests (`rot-editor`) |
 
 ## Projects without a Play test
 

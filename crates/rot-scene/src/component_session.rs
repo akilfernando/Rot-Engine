@@ -324,6 +324,7 @@ enum SceneChange {
         root: String,
         value: Option<PrefabInstance>,
     },
+    ShadowDistance(Option<f32>),
 }
 
 impl SceneChange {
@@ -414,6 +415,9 @@ impl SceneChange {
             }
             Self::GameplayCamera(value) => {
                 Self::GameplayCamera(std::mem::replace(&mut scene.gameplay_camera, value))
+            }
+            Self::ShadowDistance(value) => {
+                Self::ShadowDistance(std::mem::replace(&mut scene.shadow_distance, value))
             }
             Self::Action { id, value } => {
                 let value = match value {
@@ -1023,6 +1027,21 @@ impl ComponentSession {
         )])
     }
 
+    /// Set how far Sun shadows reach, in metres, or None for the automatic
+    /// reach, as one reversible authoring edit.
+    pub fn set_shadow_distance(
+        &mut self,
+        expected: u64,
+        shadow_distance: Option<f32>,
+    ) -> Result<u64, SceneError> {
+        self.check_revision(expected)?;
+        crate::shadows::validate_shadow_distance(shadow_distance)?;
+        if shadow_distance == self.scene.shadow_distance {
+            return Ok(self.revision);
+        }
+        self.commit([SceneChange::ShadowDistance(shadow_distance)])
+    }
+
     /// Sync one already-referenced material in the scene with an updated asset
     /// without discarding scene Undo history.
     pub fn refresh_material(
@@ -1347,11 +1366,12 @@ impl ComponentSession {
                 if let Component::Script { binding, .. } = &component.kind {
                     // Authoring permits an unresolved script reference. Do not
                     // accidentally give an existing dangling reference meaning.
-                    used.extend(binding.properties.values().filter_map(|value| match value {
-                        PropertyValue::ObjectRef(id) => id.as_deref(),
-                        PropertyValue::SensorRef(id) => Some(id.as_str()),
-                        _ => None,
-                    }));
+                    used.extend(
+                        binding
+                            .properties
+                            .values()
+                            .flat_map(PropertyValue::object_ids),
+                    );
                 }
             }
         }
@@ -1417,11 +1437,7 @@ impl ComponentSession {
                                 remap(id);
                             }
                             for value in binding.properties.values_mut() {
-                                if let PropertyValue::ObjectRef(Some(id))
-                                | PropertyValue::SensorRef(id) = value
-                                {
-                                    remap(id);
-                                }
+                                value.object_ids_mut().for_each(remap);
                             }
                         }
                         Component::Animator {

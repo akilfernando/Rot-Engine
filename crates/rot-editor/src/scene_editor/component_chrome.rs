@@ -173,6 +173,14 @@ impl ComponentWorkspace {
                                     }
                                     ui.close();
                                 }
+                                if ui
+                                    .button(Text::AssetLuaCompletionFiles.plain())
+                                    .on_hover_text(Text::AssetLuaCompletionHover.plain())
+                                    .clicked()
+                                {
+                                    self.create_lua_completion_files();
+                                    ui.close();
+                                }
                             });
                         },
                     );
@@ -278,6 +286,7 @@ impl ComponentWorkspace {
                 let help_menu =
                     editor_theme::text_menu(ui, Text::ComponentHelpMenu.plain(), |ui| {
                         self.menu_action(ui, Action::Documentation);
+                        self.menu_action(ui, Action::AuthoringGuides);
                         self.menu_action(ui, Action::KeyboardShortcuts);
                         self.runtime.game_controls_menu_item(ui);
                         self.menu_action(ui, Action::About);

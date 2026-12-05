@@ -5,7 +5,7 @@ mod capture;
 use crate::frustum::{skinned_world_aabb, world_aabb, Frustum};
 use crate::lighting_gpu::{LocalLightGpu, LocalShadowCaster};
 use crate::shadow_math::{
-    fit_cascaded_directional_shadows, fit_directional_shadow, fit_point_shadow_faces,
+    fit_cascaded_directional_shadows_within, fit_directional_shadow, fit_point_shadow_faces,
     fit_spot_shadow, ShadowFitError, MAX_CSM_CASCADES,
 };
 use rot_scene::SunShadow;
@@ -38,6 +38,9 @@ pub(super) struct CsmShadowUniform {
     csm_flags: [f32; 4],
     /// x: atlas enabled (>0.5), y: inv atlas size, z: active tile count, w: reserved.
     atlas_info: [f32; 4],
+    /// x: Sun filter radius in texels (0 keeps the 3x3 filter), y: view depth
+    /// where the fade to unshadowed starts (0 keeps the cut at the reach).
+    soft: [f32; 4],
 }
 
 impl Default for CsmShadowUniform {
@@ -48,6 +51,7 @@ impl Default for CsmShadowUniform {
             bias_params: [[0.0; 4]; MAX_CSM_CASCADES],
             csm_flags: [0.0; 4],
             atlas_info: [0.0, 1.0 / ATLAS_SIZE as f32, 0.0, 0.0],
+            soft: [0.0; 4],
         }
     }
 }
@@ -60,6 +64,9 @@ pub(super) struct LocalShadowEntry {
     atlas_rect: [f32; 4],
     /// x: depth bias, y: world normal bias, z: inv atlas size, w: kind (1 spot, 0 point).
     bias_params: [f32; 4],
+    /// x: filter radius in atlas texels (0 keeps the 3x3 filter), y: one
+    /// texel's width per metre from the light.
+    soft: [f32; 4],
 }
 
 impl Default for LocalShadowEntry {
@@ -68,6 +75,7 @@ impl Default for LocalShadowEntry {
             view_projection: Mat4::IDENTITY.to_cols_array(),
             atlas_rect: [0.0; 4],
             bias_params: [0.0, 0.0, 1.0 / ATLAS_SIZE as f32, 0.0],
+            soft: [0.0; 4],
         }
     }
 }
@@ -202,9 +210,7 @@ impl Geometry<'_> {
     }
 
     fn shadow_groups(&self) -> impl Iterator<Item = &DrawGroup> + '_ {
-        self.groups
-            .iter()
-            .filter(|group| group.alpha_mode != rot_scene::AlphaMode::Blend)
+        self.groups.iter().filter(|group| casts(group))
     }
 
     fn instance_world_bounds(
@@ -302,6 +308,11 @@ impl Geometry<'_> {
     }
 }
 
+/// Blended surfaces and renderers with Cast Shadows Off leave the shadow passes.
+fn casts(group: &DrawGroup) -> bool {
+    group.casts_shadows && group.alpha_mode != rot_scene::AlphaMode::Blend
+}
+
 pub(super) struct Request<'a> {
     pub settings: Option<SunShadow>,
     pub direction: Vec3,
@@ -316,6 +327,33 @@ pub(super) struct Request<'a> {
     pub shader_time: f32,
     /// The largest Sun shadow map the player's quality level allows.
     pub max_sun_size: Option<u32>,
+    /// The scene's Shadow Distance in metres; None keeps the automatic reach.
+    pub reach: Option<f32>,
+}
+
+/// The view depth where Sun shadows start to fade: the last
+/// [`rot_scene::SHADOW_FADE_FRACTION`] of an authored Shadow Distance. The
+/// automatic reach keeps its cut, so scenes at defaults draw as before.
+pub(super) fn fade_start(reach: Option<f32>, max_dist: f32) -> f32 {
+    match reach {
+        Some(_) => max_dist * (1.0 - rot_scene::SHADOW_FADE_FRACTION),
+        None => 0.0,
+    }
+}
+
+/// Softness for a Spot or Point Light tile whose view spans `fov` radians:
+/// the filter radius in texels and one texel's width per metre.
+pub(super) fn local_soft(caster: &LocalShadowCaster, fov: f32) -> [f32; 4] {
+    if caster.softness <= 0.0 {
+        return [0.0; 4];
+    }
+    let fov = fov.clamp(0.05, std::f32::consts::PI - 0.02);
+    [
+        caster.softness * rot_scene::MAX_SOFTNESS_TEXELS,
+        2.0 * (0.5 * fov).tan() / ATLAS_TILE_SIZE as f32,
+        0.0,
+        0.0,
+    ]
 }
 
 /// A Sun map size no larger than the quality level's cap.
@@ -938,7 +976,7 @@ impl ShadowGpu {
             .groups
             .iter()
             .enumerate()
-            .filter(|(_, group)| group.alpha_mode != rot_scene::AlphaMode::Blend)
+            .filter(|(_, group)| casts(group))
         {
             let mesh = geometry.mesh(group);
             if mesh.count == 0 || group.instances.is_empty() {
@@ -1102,12 +1140,14 @@ impl ShadowGpu {
                         );
                     }
                     let size = self.csm_active.as_ref().map_or(desired, |map| map.size);
-                    match fit_cascaded_directional_shadows(
+                    match fit_cascaded_directional_shadows_within(
                         &corners,
                         request.direction,
                         request.camera_view,
                         request.camera_projection,
                         size,
+                        request.reach,
+                        settings.softness * rot_scene::MAX_SOFTNESS_TEXELS,
                     ) {
                         Ok((cascades, max_dist)) => {
                             if self.csm_active.is_none() && self.csm_retiring.is_none() {
@@ -1126,6 +1166,12 @@ impl ShadowGpu {
                                 frame.units_per_texel = Some(first.world_units_per_texel);
                                 csm_uniform.csm_flags =
                                     [1.0, cascades.len() as f32, max_dist, 0.15];
+                                csm_uniform.soft = [
+                                    settings.softness * rot_scene::MAX_SOFTNESS_TEXELS,
+                                    fade_start(request.reach, max_dist),
+                                    0.0,
+                                    0.0,
+                                ];
                                 for (i, cascade) in cascades.iter().enumerate() {
                                     csm_uniform.matrices[i] =
                                         cascade.view_projection.to_cols_array();
@@ -1213,6 +1259,7 @@ impl ShadowGpu {
                                 view_projection: vp.to_cols_array(),
                                 atlas_rect: [tx, ty, du, du],
                                 bias_params: [depth_bias, normal_bias, inv_atlas, 1.0],
+                                soft: local_soft(caster, (2.0 * caster.outer_degrees).to_radians()),
                             });
                             tile_vps.push((base_tile, vp));
                             self.write_slot(queue, MAX_CSM_CASCADES + base_tile, vp);
@@ -1233,6 +1280,7 @@ impl ShadowGpu {
                                     view_projection: vp.to_cols_array(),
                                     atlas_rect: [tx, ty, du, du],
                                     bias_params: [depth_bias, normal_bias, inv_atlas, 0.0],
+                                    soft: local_soft(caster, std::f32::consts::FRAC_PI_2),
                                 });
                                 tile_vps.push((tile_idx, vp));
                                 self.write_slot(queue, MAX_CSM_CASCADES + tile_idx, vp);
@@ -1638,6 +1686,7 @@ mod tests {
                 lod_bounds: None,
                 occluder_hint: Default::default(),
                 instances,
+                casts_shadows: true,
             }
         };
 
@@ -1699,6 +1748,7 @@ mod tests {
                 prepared: AtomicBool::new(false),
                 debug_lines: None,
                 quality: Default::default(),
+                shadow_distance: None,
             };
             let bytes = selection_probe::render_sized(
                 device,
@@ -1793,6 +1843,7 @@ mod tests {
             quality: ShadowQuality::Standard,
             depth_bias_texels: 1.0,
             normal_bias_texels: 1.0,
+            softness: 0.0,
         };
         let (img_csm, frame_csm) = render_once(
             &mut resources,
@@ -1839,6 +1890,7 @@ mod tests {
                 enabled: true,
                 depth_bias_texels: 0.25,
                 normal_bias_texels: 0.0,
+                softness: 0.0,
             },
         };
         let make_spot_packed = |shadow_enabled: bool| {
@@ -1933,6 +1985,7 @@ mod tests {
                 enabled: true,
                 depth_bias_texels: 0.25,
                 normal_bias_texels: 0.0,
+                softness: 0.0,
             },
         };
         let mut pt_lights = BTreeMap::new();
@@ -2068,6 +2121,7 @@ mod tests {
                     lod_bounds: None,
                     occluder_hint: Default::default(),
                     instances: vec![make_instance(Mat4::IDENTITY, [1., 1., 1., 0.], pbr_w)],
+                    casts_shadows: true,
                 },
             ]
         };
@@ -2302,6 +2356,7 @@ mod tests {
                 lod_bounds: None,
                 occluder_hint: Default::default(),
                 instances: vec![floor_inst],
+                casts_shadows: true,
             },
             DrawGroup {
                 alpha_mode: AlphaMode::Opaque,
@@ -2322,6 +2377,7 @@ mod tests {
                 lod_bounds: None,
                 occluder_hint: Default::default(),
                 instances: vec![skinned_inst],
+                casts_shadows: true,
             },
         ];
 
@@ -2364,6 +2420,7 @@ mod tests {
                 prepared: AtomicBool::new(false),
                 debug_lines: None,
                 quality: Default::default(),
+                shadow_distance: None,
             };
             selection_probe::render_sized(
                 device,

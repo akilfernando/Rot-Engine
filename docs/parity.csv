@@ -178,9 +178,9 @@ Lighting and shadows,Add point and spot lights with range and cone,Point Light a
 Lighting and shadows,Cast real-time shadows from the sun,Shadow Cascades,Cascaded Shadow Maps,common,done,Four cascades
 Lighting and shadows,Cast shadows from point and spot lights,Light Shadow Type,Cast Shadows on light,common,done,16-tile local shadow atlas
 Lighting and shadows,Fix shadow acne and gaps,Shadow Bias and Normal Bias,Shadow Bias,common,done,Advanced Shadows on each light
-Lighting and shadows,Set how far shadows reach,Shadow Distance,Dynamic Shadow Distance,common,none,Automatic and capped at 250 m (shadow_math.rs)
-Lighting and shadows,Soften shadow edges,Soft Shadows,Source Radius,common,partial,Fixed 3x3 PCF; no softness control
-Lighting and shadows,Turn shadow casting off for one object,Mesh Renderer Cast Shadows,Cast Shadow,common,none,
+Lighting and shadows,Set how far shadows reach,Shadow Distance,Dynamic Shadow Distance,common,done,"Shadow Distance in Scene Display, 1 to 1000 m with a fade; unset is automatic (P5B-149)"
+Lighting and shadows,Soften shadow edges,Soft Shadows,Source Radius,common,done,"Softness 0 to 1 per light, up to four shadow texels; Legacy SDR stays sharp (P5B-149)"
+Lighting and shadows,Turn shadow casting off for one object,Mesh Renderer Cast Shadows,Cast Shadow,common,done,"Cast Shadows On, Off or Shadows Only on Mesh Renderer; foliage always casts (P5B-149)"
 Lighting and shadows,Change lights from script,Light.intensity and color,Set Intensity and Set Light Color,common,done,"Light:set_intensity, set_color, set_enabled; LUA-API.md"
 Lighting and shadows,Use a procedural sky,Procedural Skybox,Sky Atmosphere,common,done,Procedural Sky with presets; guide/look.md
 Lighting and shadows,Light the scene from an HDRI image,Panoramic Skybox,HDRI Backdrop,common,done,guide/look.md
@@ -229,7 +229,7 @@ Rendering at scale,Draw very dense geometry without hand-made LODs,,Nanite,advan
 Scripting,Write a gameplay script and attach it to an object,MonoBehaviour script,Blueprint or C++ Actor Component,common,done,Lua Script component; guide/scripting.md
 Scripting,"Run code on start, every tick and when an object is destroyed","Start, Update, OnDestroy","BeginPlay, Tick, EndPlay",common,done,LUA-API.md Script lifecycle
 Scripting,Expose tuning values in the Inspector,SerializeField,UPROPERTY(EditAnywhere),common,done,"Numbers, Booleans, text and vectors from the properties table"
-Scripting,Expose lists of values in the Inspector,Serialized arrays and lists,TArray properties,common,partial,"Lists of text only; no lists of numbers or references, no nested fields (P5B-41)"
+Scripting,Expose lists of values in the Inspector,Serialized arrays and lists,TArray properties,common,done,"Lists of text, numbers and object, asset, prefab or scene references; no nested fields (P5B-150)"
 Scripting,"Reference other objects, assets and prefabs from a script field",Object reference fields,Actor and asset references,common,done,"object, asset, prefab, scene and sound property types"
 Scripting,Find objects by name or tag,"GameObject.Find, FindWithTag",Get All Actors With Tag,common,done,"host.find, find_all, find_with_tag"
 Scripting,Get a component on an object and change it from script,GetComponent,GetComponentByClass,common,done,Object:component covers 22 component kinds
@@ -240,12 +240,12 @@ Scripting,Send events between scripts,UnityEvent and C# events,Event Dispatchers
 Scripting,Call another script's functions or read its fields directly,GetComponent<T>(),Cast To and Interfaces,common,partial,Only events and host.globals; no handle to another script instance
 Scripting,Keep a manager and its data alive across scene loads,DontDestroyOnLoad,Game Instance,common,partial,host.globals keeps plain data; objects and coroutines belong to their scene
 Scripting,Share code between scripts in modules,Shared C# classes,Blueprint Function Library,common,done,require of project modules; LUA-API.md
-Scripting,Use vector and rotation math helpers,Vector3 and Quaternion,FVector and FRotator,common,none,Only the Lua math subset; vectors are plain tables
+Scripting,Use vector and rotation math helpers,Vector3 and Quaternion,FVector and FRotator,common,done,vec3 and euler libraries on plain tables; no operators or quaternion type (P5B-150)
 Scripting,Run code at frame rate or after other updates,"Update, FixedUpdate, LateUpdate",Tick Groups,common,partial,on_update runs on the fixed tick only
 Scripting,Edit a script and see the change without restarting Play,Recompile And Continue Playing,Live Coding,common,done,Saving reloads the script and its dependents; scripting.md
 Scripting,See script errors with the line and open the file there,Console stack trace,Output Log,common,done,Console Open Source and external editor arguments
 Scripting,Pause on a breakpoint and inspect variables,Visual Studio or Rider debugger,Blueprint Debugger,common,done,Window → Script Debugger; scripting.md
-Scripting,Get code completion for the engine API in an external editor,IDE IntelliSense,Visual Studio IntelliSense,common,none,.luarc and type stub generator in behavior_files.rs is test-only
+Scripting,Get code completion for the engine API in an external editor,IDE IntelliSense,Visual Studio IntelliSense,common,partial,Lua Completion Files writes .luarc.json and annotations; never loaded in a language server (P5B-150)
 Scripting,Add or remove components while the game runs,AddComponent,Add Component node,advanced,none,
 Scripting,Write performance-critical code in a compiled language,C# with Burst,C++,advanced,none,Lua only
 Physics,"Dynamic, kinematic and static bodies with mass, damping and gravity",Rigidbody,Simulate Physics,common,done,
@@ -493,7 +493,7 @@ Build and platforms,Rebuild faster by reusing earlier work,Incremental build pip
 Build and platforms,Ship for Linux,Linux Build Support,Linux packaging,common,done,play-and-build.md
 Build and platforms,Ship for Windows,Windows Build Support,Windows packaging,common,partial,Needs the Windows editor; no cross build from Linux
 Build and platforms,Ship for macOS,Mac Build Support,Mac packaging,common,none,
-Build and platforms,Let players change resolution and fullscreen in a menu,Screen.SetResolution,Game User Settings,common,partial,F11 toggles fullscreen; no Lua call for resolution or mode
+Build and platforms,Let players change resolution and fullscreen in a menu,Screen.SetResolution,Game User Settings,common,done,"host.window get, resolutions, set and reset; Windowed and Borderless, saved; no exclusive mode (P5B-148)"
 Build and platforms,Let players pick a graphics quality in a menu,QualitySettings.SetQualityLevel,Scalability settings,common,done,host.quality.set from a menu; graphics-settings sample (P5B-135)
 Build and platforms,Read the shipped game's log file,Player.log,Saved/Logs,common,done,logs/player.log beside the saves; host.log_path; path shown after Build (P5B-143)
 Build and platforms,Ship for Android,Android Build Support,Android packaging,common,none,

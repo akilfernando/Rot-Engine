@@ -3,6 +3,15 @@
 Open the scene you want to work on in Rot Engine. Editor actions and AI
 edits can be used together in the same scene.
 
+## Find a starting point
+
+Ask your AI app to find a Rot guide for movement, camera framing or lighting.
+The app can describe `topic:authoring_guides` with `rot_tools` and pass a
+`query` under `arguments`. Each result includes a short Play check and the
+topic name for the full details. This lookup works before project approval.
+You can search the same guides from **Help → Authoring Guides…** in an open
+Rot project.
+
 ## Prompt an agent inside Rot
 
 On Linux, install and sign in to Codex or Claude Code in a terminal. Enable
@@ -33,6 +42,12 @@ Any approved AI app can start Play while your current pane stays open.
 Ask for a paused Game capture to see the result. Game captures also show
 a menu built entirely with Canvas without adding a camera. To take over
 a running game, open Game and click inside the view.
+
+Agent shows the latest Game image returned to a completed docked turn
+with that turn's reply. The label shows the capture's tick or Timeline
+time when recorded. Select the thumbnail to see it larger, then press
+Escape to return to the editor. The image stays with the scene's recent
+conversation while the editor is open.
 
 **Stop**, closing the panel or switching documents ends the turn's access.
 Completed edits stay in the project's ordinary Undo history. Use
@@ -98,6 +113,14 @@ scene. You can continue by hand while it reconnects.
 An app can also suggest a name for a new scene in the open project. In
 **AI Connection**, choose **Review New Scene Request**. Edit the name in
 New Scene if desired, then create the scene using the usual dialog.
+
+## Take over an asset edit
+
+On Linux, ask the approved app to show you the asset it worked on. Rot
+shows its project path in **Agent** and **AI Connection**. Click **Show
+in Assets** to select the exact asset in its folder, or choose **Dismiss**
+to keep your current selection. For a Visual Script, choose **Edit
+Visual Script…** in the Inspector to continue by hand.
 
 ## Review recent AI edits
 

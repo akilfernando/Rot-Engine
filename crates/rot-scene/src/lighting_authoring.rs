@@ -378,6 +378,7 @@ mod tests {
             quality: ShadowQuality::High,
             depth_bias_texels: 0.9,
             normal_bias_texels: 0.25,
+            softness: 0.0,
         };
         sun.kind = LightKind::Directional { shadow: enabled };
         session.set_light(0, "sun", sun.clone()).unwrap();
