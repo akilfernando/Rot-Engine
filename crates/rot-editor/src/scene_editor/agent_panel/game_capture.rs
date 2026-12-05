@@ -128,11 +128,11 @@ impl CaptureView {
         self.open.is_some()
     }
 
-    pub(super) fn thumbnail(&mut self, ui: &mut egui::Ui, capture: &GameCapture) {
+    pub(super) fn thumbnail(&mut self, ui: &mut egui::Ui, capture: &GameCapture, max_height: f32) {
         ui.horizontal(|ui| {
             let size = capture.fit(egui::vec2(
                 (ui.available_width() * 0.45).clamp(1.0, 140.0),
-                68.0,
+                max_height,
             ));
             let (_, rect) = ui.allocate_space(size + egui::Vec2::splat(4.0));
             if ui.is_rect_visible(rect) {

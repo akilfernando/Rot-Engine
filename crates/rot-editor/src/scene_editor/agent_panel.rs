@@ -324,6 +324,7 @@ impl AgentPanel {
         // Leave room for the composer and its action even when the dock is short.
         let transcript_height =
             (ui.available_height() - COMPOSER_HEIGHT - ui.spacing().item_spacing.y).max(20.0);
+        let thumbnail_height = (transcript_height * 0.55).clamp(12.0, 56.0);
         egui::ScrollArea::vertical()
             .id_salt("agent_transcript")
             .max_height(transcript_height)
@@ -344,7 +345,7 @@ impl AgentPanel {
                 for turn in self.recent.iter().rev() {
                     show_turn(ui, turn);
                     if let Some(capture) = &turn.game_capture {
-                        self.capture_view.thumbnail(ui, capture);
+                        self.capture_view.thumbnail(ui, capture, thumbnail_height);
                     }
                     ui.add_space(crate::ui_kit::tokens::SPACE_S);
                 }
