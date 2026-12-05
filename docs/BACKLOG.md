@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-OBJECT-HANDOFF](briefs/P5B-AI-OBJECT-HANDOFF.md) | Show the exact edited scene object in Hierarchy | open |
 
 ### Authoring guidance rollout
 
