@@ -28,7 +28,7 @@ Layer a gesture over locomotion. Create an editable [Walk Controller](guide/walk
 in the Linux editor or through MCP, then bind inputs and tune speed and framing.
 Export for Windows and Linux.
 On Linux, [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs
-Codex or Claude Code with selectable code, per-turn approval and follow-ups after Stop.
+Codex or Claude Code with per-turn approval and a conversation for each saved scene.
 Scene identifies the active AI app. Undo History attributes edits.
 Approved apps can capture paused or stopped Game with Canvas and HUD
 while Scene stays active.

@@ -370,3 +370,4 @@ Profiling and debugging,flaw,Debug lines take the scene's post-processing; label
 Profiling and debugging,left out,The Debug Draw toggle is not saved across editor sessions; behavior_runtime_inspect lists at most 16 debug shapes; render-texture cameras draw none,P5B-143,small,open
 Profiling and debugging,not verified,"That a host.debug call allocates nothing when drawing is off is argued from the code (no counting allocator without unsafe); at the cap a frame uploads 5.9 MB for 2,048 spheres",P5B-143,small,open
 Profiling and debugging,not verified,The Windows log path (%APPDATA%\<game>\logs\player.log) and the panic line were not run on Windows; nobody has opened a log after a real crash,P5B-143,small,open
+AI workflow,left out,Resume Agent conversations after reopening through the Hub or restarting the editor,P5B-AGENT-SCENE-CONTINUITY,package,open
