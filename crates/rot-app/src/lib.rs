@@ -14,6 +14,7 @@ pub use native_actions::{
     NativeActionInput,
 };
 
+pub mod game_fonts;
 mod game_ui;
 pub use game_ui::{CanvasGeometry, CanvasRowGeometry};
 mod game_ui_navigation;

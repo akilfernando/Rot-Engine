@@ -469,6 +469,132 @@
             "wrap": true
           }
         ]
+      },
+      {
+        "id": "coins",
+        "name": "Coins Label",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "coins-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -200.0,
+              -135.0
+            ],
+            "offset_max": [
+              200.0,
+              -105.0
+            ]
+          },
+          {
+            "id": "coins-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Coins",
+            "key": "menu.coins",
+            "font_size": 24.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "welcome",
+        "name": "Welcome Label",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "welcome-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -200.0,
+              -175.0
+            ],
+            "offset_max": [
+              200.0,
+              -145.0
+            ]
+          },
+          {
+            "id": "welcome-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Welcome",
+            "key": "menu.welcome",
+            "font_size": 24.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
       }
     ],
     "background": [

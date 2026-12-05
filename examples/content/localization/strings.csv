@@ -1,4 +1,6 @@
-key,en,fr
-menu.play,Play,Jouer
-menu.quit,Quit,Quitter
-menu.french,French,Français
+key,en,fr,ja
+menu.play,Play,Jouer,プレイ
+menu.quit,Quit,Quitter,終了
+menu.french,French,Français,フランス語
+menu.coins,"{count, plural, =0 {No coins yet} one {# coin} other {# coins}}","{count, plural, =0 {Aucune pièce} one {# pièce} other {# pièces}}","{count, plural, =0 {コインなし} other {コイン#枚}}"
+menu.welcome,"Welcome, {name}","Bienvenue, {name}",ようこそ、{name}

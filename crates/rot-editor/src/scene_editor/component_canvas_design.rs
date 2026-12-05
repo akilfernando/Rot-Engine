@@ -343,6 +343,7 @@ impl ComponentWorkspace {
             drag.update(pointer);
         }
         if let Some(canvas) = canvas {
+            self.game_project_fonts();
             self.game_view.ui_painter.paint_design(
                 ui.painter(),
                 content,

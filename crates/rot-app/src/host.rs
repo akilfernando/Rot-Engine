@@ -2054,6 +2054,7 @@ mod tests {
             }),
             overrides: Arc::default(),
             strings: Arc::default(),
+            language: Arc::default(),
         };
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(200.0));
         // A held Shift and a letter, as a player types a capital.

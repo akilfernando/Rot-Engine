@@ -26,6 +26,9 @@ pub(super) struct GameView {
     pub(super) project_size: Option<PlayerWindowSize>,
     /// What the game draws with when it starts, from Project Settings.
     pub(super) project_quality: Option<rot_scene::quality::ResolvedQuality>,
+    /// The fonts for game text from Project Settings → Localization, loaded
+    /// when first drawn and again after the settings change.
+    pub(super) project_fonts: Option<rot_app::game_fonts::LoadedFonts>,
     pub(super) was_in_play: bool,
     pub(super) before_play: Option<Pane>,
     pub(super) maximized: Option<egui_tiles::Tree<Pane>>,
@@ -91,6 +94,7 @@ impl Default for GameView {
             preview_layers: Default::default(),
             project_size: None,
             project_quality: None,
+            project_fonts: None,
             was_in_play: false,
             before_play: None,
             maximized: None,
@@ -238,6 +242,29 @@ impl ComponentWorkspace {
                 .and_then(|observed| observed.player_window().ok().map(|p| p.resolved_quality()))
                 .unwrap_or_default()
         })
+    }
+
+    /// Load the project's game fonts once and give them to the painter. A
+    /// font that cannot be used is named on the Localization page.
+    pub(super) fn game_project_fonts(&mut self) -> &rot_app::game_fonts::LoadedFonts {
+        if self.game_view.project_fonts.is_none() {
+            let loaded = self
+                .startup_project
+                .as_ref()
+                .ok()
+                .and_then(|project| project.observe().ok())
+                .and_then(|observed| {
+                    let paths = observed.player_window().ok()?.localization.fonts.clone();
+                    let root = rot_app::ResourceRoot::new(observed.project_root()).ok()?;
+                    Some(rot_app::game_fonts::load(&paths, |path, limit| {
+                        root.read(path, limit)
+                    }))
+                })
+                .unwrap_or_default();
+            self.game_view.ui_painter.set_fonts(loaded.fonts.clone());
+            self.game_view.project_fonts = Some(loaded);
+        }
+        self.game_view.project_fonts.get_or_insert_default()
     }
 
     #[cfg(any(unix, windows))]
@@ -541,6 +568,7 @@ impl ComponentWorkspace {
                 blocked || control_gesture,
             );
         } else if let Some(canvas) = &canvas {
+            self.game_project_fonts();
             self.game_view.ui_painter.paint_with_navigation(
                 viewport_ui.painter(),
                 content,

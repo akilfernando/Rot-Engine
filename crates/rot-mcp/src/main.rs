@@ -621,8 +621,15 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     "quality",
                     "render_scale",
                     "quality_levels",
+                    "localization",
                 ],
             )
+            && profile.get("localization").is_none_or(|value| {
+                serde_json::from_value::<rot_scene::localization::LocalizationSettings>(
+                    value.clone(),
+                )
+                .is_ok_and(|settings| settings.validate().is_ok())
+            })
             && bounded_string("title", 128)
             && bounded_string("product_version", 64)
             && bounded_string("icon", 256)
@@ -1366,6 +1373,7 @@ fn tools() -> Value {
                 "quality":{"enum":["default","low","medium","high"]},
                 "render_scale":{"type":"number","minimum":0.5,"maximum":1,"description":"Fraction of the window the 3D scene renders at. Omit for 1."},
                 "quality_levels":quality_levels,
+                "localization":localization_tools::player_profile_schema(),
                 "initial_size":object_schema(json!({
                     "width":{"type":"integer","minimum":800,"maximum":3840},
                     "height":{"type":"integer","minimum":540,"maximum":2160}
