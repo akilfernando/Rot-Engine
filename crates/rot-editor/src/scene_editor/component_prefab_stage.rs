@@ -877,7 +877,9 @@ mod tests {
                 scene.prefabs[root].source_hash, stall.hash,
                 "{root} is current"
             );
-            assert_eq!(scene.prefabs[root].parts.len(), 6);
+            // Counter, Awning, two Posts holding the Awning, and the
+            // Lantern with its Post and Flame.
+            assert_eq!(scene.prefabs[root].parts.len(), 8);
         }
         #[cfg(any(target_os = "linux", windows))]
         {

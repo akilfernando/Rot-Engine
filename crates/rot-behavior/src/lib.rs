@@ -90,6 +90,7 @@ mod lua_debug_draw;
 mod lua_json;
 mod lua_locale;
 mod lua_modules;
+mod lua_nav;
 mod lua_net;
 mod lua_post;
 mod lua_quality;

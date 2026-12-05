@@ -1,4 +1,4 @@
-//! The Game pane presents an authored or running draw frame through the player camera.
+//! The Game pane presents an authored or running draw frame and its game UI.
 use super::*;
 use crate::behavior_worker::Frame;
 #[cfg(any(unix, windows))]
@@ -34,6 +34,8 @@ pub(super) struct GameView {
     /// when first drawn and again after the settings change.
     project_fonts: Option<rot_app::game_fonts::LoadedFonts>,
     pub(super) font_revision: u64,
+    #[cfg(any(unix, windows))]
+    pub(super) canvas_capture_layout: Option<rot_render::GameCaptureOverlayLayout>,
     pub(super) was_in_play: bool,
     pub(super) before_play: Option<Pane>,
     pub(super) maximized: Option<egui_tiles::Tree<Pane>>,
@@ -107,6 +109,8 @@ impl Default for GameView {
             project_quality: None,
             project_fonts: None,
             font_revision: 0,
+            #[cfg(any(unix, windows))]
+            canvas_capture_layout: None,
             was_in_play: false,
             before_play: None,
             maximized: None,
@@ -201,19 +205,20 @@ pub(super) struct GameCaptureFrame {
     pub(super) hud: Option<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>,
     pub(super) fonts: Option<Arc<rot_app::game_fonts::GameFonts>>,
     pub(super) camera: Option<rot_scene::component_scene::TransformCameraPose>,
+    pub(super) draws_world: bool,
     pub(super) size: [u32; 2],
+    pub(super) source_layout: rot_render::GameCaptureOverlayLayout,
     pub(super) timeline_preview: bool,
     pub(super) runtime_frame: Option<(RunKey, u64, u64)>,
     pub(super) runtime_run_id: Option<String>,
 }
 
 #[cfg(any(unix, windows))]
-fn capture_size(
+fn project_capture_layout(
     size: PlayerWindowSize,
     aspect: GameAspect,
-    max_size: [u32; 2],
-) -> Result<[u32; 2], &'static str> {
-    if size.width == 0 || size.height == 0 || max_size.contains(&0) {
+) -> Result<rot_render::GameCaptureOverlayLayout, &'static str> {
+    if size.width == 0 || size.height == 0 {
         return Err("invalid_capture_size");
     }
     // Free uses the project's window ratio when there is no visible pane.
@@ -221,14 +226,24 @@ fn capture_size(
         egui::Pos2::ZERO,
         egui::vec2(size.width as f32, size.height as f32),
     );
-    let output = aspect_rect(rect, 1.0, aspect.ratio(size)).size();
-    let scale = (max_size[0] as f32 / output.x)
-        .min(max_size[1] as f32 / output.y)
+    let content = aspect_rect(rect, 1.0, aspect.ratio(size));
+    let size_in_pixels =
+        rot_render::game_screen_pixels(content, 1.0).ok_or("invalid_capture_size")?;
+    Ok(rot_render::GameCaptureOverlayLayout {
+        size_in_pixels,
+        pixels_per_point: 1.0,
+    })
+}
+
+#[cfg(any(unix, windows))]
+fn fit_capture_size(output: [u32; 2], max_size: [u32; 2]) -> Result<[u32; 2], &'static str> {
+    if max_size.contains(&0) || output.contains(&0) {
+        return Err("invalid_capture_size");
+    }
+    let scale = (max_size[0] as f32 / output[0] as f32)
+        .min(max_size[1] as f32 / output[1] as f32)
         .min(1.0);
-    let pixels = [
-        (output.x * scale).round() as u32,
-        (output.y * scale).round() as u32,
-    ];
+    let pixels = output.map(|edge| (edge as f32 * scale).round() as u32);
     if pixels.contains(&0) {
         return Err("invalid_capture_size");
     }
@@ -286,11 +301,18 @@ impl ComponentWorkspace {
         &mut self,
         max_size: [u32; 2],
     ) -> Result<[u32; 2], &'static str> {
-        capture_size(
-            self.game_project_size(),
-            self.workspace.prefs.game_aspect,
-            max_size,
-        )
+        let layout = self.game_capture_layout()?;
+        fit_capture_size(layout.size_in_pixels, max_size)
+    }
+
+    #[cfg(any(unix, windows))]
+    fn game_capture_layout(
+        &mut self,
+    ) -> Result<rot_render::GameCaptureOverlayLayout, &'static str> {
+        if let Some(layout) = self.capture.visible_canvas_layout() {
+            return Ok(layout);
+        }
+        project_capture_layout(self.game_project_size(), self.workspace.prefs.game_aspect)
     }
 
     #[cfg(any(unix, windows))]
@@ -302,7 +324,8 @@ impl ComponentWorkspace {
         if self.prefab_stage.is_some() {
             return Err("game_unavailable_in_prefab_mode");
         }
-        let size = self.game_capture_size(max_size)?;
+        let source_layout = self.game_capture_layout()?;
+        let size = fit_capture_size(source_layout.size_in_pixels, max_size)?;
         let frame = self.runtime.displayed_frame();
         let in_play = self.runtime.in_play_mode();
         if in_play && frame.is_none() {
@@ -316,7 +339,8 @@ impl ComponentWorkspace {
         );
         let (draw, source) = game_draw_frame(frame, timeline, self.game_view.preview.as_ref())
             .ok_or("game_frame_unavailable")?;
-        if !draw.has_screen_camera_outputs() && !has_game_camera(draw) {
+        let draws_world = draw.has_screen_camera_outputs() || has_game_camera(draw);
+        if !draws_world && draw.ui().is_none() {
             return Err("game_camera_unavailable");
         }
         let runtime = frame.filter(|_| source == GameFrameSource::Runtime);
@@ -338,7 +362,11 @@ impl ComponentWorkspace {
                 .and_then(|preview| preview.static_hud())
                 .map(|(hud, rows)| (hud.clone(), rows.clone()))
         };
-        let camera = game_camera(draw, ctx);
+        let camera = if draws_world {
+            game_camera(draw, ctx)
+        } else {
+            None
+        };
         let draw = draw.clone();
         let fonts = draw.ui().map(|_| self.game_project_fonts().fonts.clone());
         Ok(GameCaptureFrame {
@@ -346,7 +374,9 @@ impl ComponentWorkspace {
             hud,
             fonts,
             camera,
+            draws_world,
             size,
+            source_layout,
             timeline_preview: source == GameFrameSource::Timeline,
             runtime_frame,
             runtime_run_id,
@@ -358,6 +388,10 @@ impl ComponentWorkspace {
         ui: &mut egui::Ui,
         blocked: bool,
     ) -> Option<PaintedViewport> {
+        #[cfg(any(unix, windows))]
+        {
+            self.game_view.canvas_capture_layout = None;
+        }
         if self.prefab_stage.is_some() {
             self.game_view.canvas_design.exit();
             ui.weak(Text::PrefabGameUnavailable.plain());
@@ -405,22 +439,37 @@ impl ComponentWorkspace {
         let show_debug_draw = self.game_view.show_debug_draw;
         let drawn = game_draw_frame(frame.as_ref(), timeline, self.game_view.preview.as_ref()).map(
             |(draw, _)| {
-                if show_debug_draw {
+                let draw = if show_debug_draw {
                     std::borrow::Cow::Borrowed(draw)
                 } else {
                     draw.without_debug_shapes()
-                }
+                };
+                self.physics_debug.with_nav_paths(
+                    draw,
+                    frame.as_ref(),
+                    crate::editor_theme::colors(ui),
+                )
             },
         );
         let draw = drawn.as_deref();
         let camera = draw.and_then(|draw| game_camera(draw, &ctx));
         let split = draw.is_some_and(SceneDrawFrame::has_screen_camera_outputs);
-        let valid =
-            draw.is_some_and(|frame| split || has_game_camera(frame)) && output.is_positive();
+        let draws_world = draw.is_some_and(|frame| split || has_game_camera(frame));
+        let valid = draws_world && output.is_positive();
         if (!valid || split) && self.game_view.navigation.frame_debugger.is_some() {
             self.frame_debugger.unavailable();
         }
         let canvas = draw.and_then(SceneDrawFrame::ui).cloned();
+        #[cfg(any(unix, windows))]
+        if !draws_world && canvas.is_some() && ui.clip_rect().intersect(output).is_positive() {
+            self.game_view.canvas_capture_layout =
+                rot_render::game_screen_pixels(output, dpi).map(|size_in_pixels| {
+                    rot_render::GameCaptureOverlayLayout {
+                        size_in_pixels,
+                        pixels_per_point: dpi,
+                    }
+                });
+        }
         let buttons = canvas
             .as_ref()
             .is_some_and(rot_scene::game_ui::UiFrame::has_buttons);
@@ -871,22 +920,34 @@ mod tests {
     #[cfg(any(unix, windows))]
     #[test]
     fn game_capture_fits_the_selected_aspect_into_the_size_limit() {
+        let capture = |aspect, limit| {
+            let layout = project_capture_layout(DEFAULT_WINDOW_SIZE, aspect)?;
+            fit_capture_size(layout.size_in_pixels, limit)
+        };
+        assert_eq!(capture(GameAspect::Free, [640, 480]), Ok([640, 442]),);
+        assert_eq!(capture(GameAspect::Ratio16x9, [640, 480]), Ok([640, 360]),);
+        assert_eq!(capture(GameAspect::Ratio4x3, [640, 360]), Ok([480, 360]),);
         assert_eq!(
-            capture_size(DEFAULT_WINDOW_SIZE, GameAspect::Free, [640, 480]),
-            Ok([640, 442]),
-        );
-        assert_eq!(
-            capture_size(DEFAULT_WINDOW_SIZE, GameAspect::Ratio16x9, [640, 480]),
-            Ok([640, 360]),
-        );
-        assert_eq!(
-            capture_size(DEFAULT_WINDOW_SIZE, GameAspect::Ratio4x3, [640, 360]),
-            Ok([480, 360]),
-        );
-        assert_eq!(
-            capture_size(DEFAULT_WINDOW_SIZE, GameAspect::Free, [0, 480]),
+            capture(GameAspect::Free, [0, 480]),
             Err("invalid_capture_size"),
         );
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn a_camera_free_scene_without_canvas_cannot_be_captured() {
+        use rot_scene::{component_scene::ComponentScene, Session};
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("empty.scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::authored_empty("empty")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let session = ComponentSession::open(&path).unwrap();
+        let mut editor = ComponentWorkspace::new(path, session);
+        let frame = editor.game_capture_frame(&egui::Context::default(), [512, 512]);
+        assert!(matches!(frame, Err("game_camera_unavailable")));
     }
 
     #[test]

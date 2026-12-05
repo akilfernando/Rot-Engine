@@ -125,13 +125,13 @@ Assets and import,Tag assets with labels to group and filter them,Asset Labels,C
 Prefabs,Save an object tree as a reusable asset,Prefab asset,Blueprint class from selected actors,common,done,"Save as Prefab in the Object menu, the palette and the Hierarchy menu"
 Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint actor instance,common,done,Refresh on scene switch is repaired in P5B-118
 Prefabs,Edit the asset in isolation,Prefab Mode,Blueprint Editor,common,done,P5B-75
-Prefabs,"See, apply or revert a change made on one instance",Overrides dropdown,Reset to Default on a property,common,partial,"Transform, tint, material, tags and script values only"
+Prefabs,"See, apply or revert a change made on one instance",Overrides dropdown,Reset to Default on a property,common,done,Overrides list with Apply and Revert per value and for all; other edits are refused (P5B-145)
 Prefabs,Put one prefab inside another,Nested Prefabs,Child Actor Component,common,done,P5B-104
 Prefabs,Make a variant that inherits from a base,Prefab Variant,Child Blueprint class,common,none,
 Prefabs,Break the link and keep the objects,Unpack,,common,done,
 Prefabs,Create instances from script at runtime,Instantiate,SpawnActor,common,done,Spawns a prefab subtree from Lua
-Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,none,
-Prefabs,Find every scene and object that uses a prefab,Find References In Scene,Reference Viewer,common,none,
+Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,done,"Italic names with Prefab, Nested Prefab, Missing Prefab and Changed text tags; no icon (P5B-145)"
+Prefabs,Find every scene and object that uses a prefab,Find References In Scene,Reference Viewer,common,done,"Find Uses names each instance by scene, prefab and Hierarchy path (P5B-145)"
 Prefabs,Add or remove a component or child on one instance as an override,Added and removed overrides,Instance components,advanced,none,
 Prefabs,Swap the asset an instance comes from,Replace Prefab,Replace Selected Actors With,advanced,none,
 Prefabs,Apply an override to a chosen level of a nested chain,Apply to base or variant,,advanced,none,
@@ -335,7 +335,7 @@ Game UI,Anchor elements to screen edges or stretch them with the screen,Rect Tra
 Game UI,Scale the UI with the screen resolution,Canvas Scaler,DPI Scaling,common,done,Reference Height only; no width or match mode
 Game UI,Lay out and resize UI elements visually in the editor,Rect Tool,UMG Designer,common,done,Edit Canvas in the Game view
 Game UI,"Show text with a size, color, alignment and wrapping",TextMeshPro Text,Text Block,common,done,UiText
-Game UI,Use your own fonts for game text,TMP Font Asset,Font asset,common,none,UiText has no font field; one built-in font
+Game UI,Use your own fonts for game text,TMP Font Asset,Font asset,common,partial,Project-wide Game Fonts list of up to 8 fonts (P5B-140); a Text cannot choose one
 Game UI,Show images and sprites,Image,Image,common,done,UiImage with a Base Color texture
 Game UI,Show a health or progress bar that fills,Image (Filled),Progress Bar,common,done,Fill and Fill Direction; set_fill from Lua
 Game UI,Stretch a framed panel without distorting its corners,Image (Sliced),Brush Draw As Box,common,none,
@@ -453,11 +453,11 @@ Navigation and AI,Make agents step around each other,Obstacle Avoidance,RVO Avoi
 Navigation and AI,Jump or cross a gap between two points,NavMesh Link,Nav Link Proxy,common,done,Navigation Link; Bridge Delivery
 Navigation and AI,Avoid or carve around moving obstacles,NavMesh Obstacle,Dynamic Obstacle and Nav Modifier,common,none,follow-ups: moving obstacles left out
 Navigation and AI,Walk on floors under roofs and across bridges,NavMesh Surface (multi-level),Recast NavMesh (multi-level),common,none,follow-ups: needs stacked ground
-Navigation and AI,Make some ground cost more or forbid it,NavMesh Areas and costs,Nav Area and Nav Modifier Volume,common,none,
-Navigation and AI,Ask for a path or the nearest walkable point from script,NavMesh.CalculatePath and SamplePosition,Find Path To Location and Project Point,common,none,set_destination snaps within 2 units but returns no path
+Navigation and AI,Make some ground cost more or forbid it,NavMesh Areas and costs,Nav Area and Nav Modifier Volume,common,done,Navigation Area: a box with Cost 0.1 to 100 or Blocked; every agent sees every area (P5B-146)
+Navigation and AI,Ask for a path or the nearest walkable point from script,NavMesh.CalculatePath and SamplePosition,Find Path To Location and Project Point,common,done,"host.nav.path, nearest and reachable; scene_nav_path through MCP (P5B-146)"
 Navigation and AI,Build a patrol and chase without code,Unity Behavior graph,Behavior Tree,common,done,AI Controller with Move To and Wait states; Guard Patrol (P5B-76)
 Navigation and AI,Author behaviour trees with a shared blackboard,Unity Behavior graph,Behavior Tree and Blackboard,common,none,follow-ups: behavior trees left out
-Navigation and AI,See an agent's path and decision while playing,NavMeshAgent gizmos,Gameplay Debugger,common,partial,Walkable outline and Current State shown; no drawn path line
+Navigation and AI,See an agent's path and decision while playing,NavMeshAgent gizmos,Gameplay Debugger,common,done,"Navigation Paths overlay draws path, destination and status; Current State in the Inspector (P5B-146)"
 Navigation and AI,Let agents see and hear the player,,AI Perception,advanced,none,Target Within checks distance only; no line of sight
 Navigation and AI,Rebuild walkable ground at runtime when the level changes,NavMeshSurface.UpdateNavMesh,Runtime Generation: Dynamic,advanced,none,Baked once per Play; later obstacle moves are not seen
 Navigation and AI,Pick a spot by scoring candidates such as cover,,Environment Query System,advanced,none,

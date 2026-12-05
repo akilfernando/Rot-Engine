@@ -298,6 +298,15 @@ confirmed the project font and legacy HUD text. Refreshing the project
 fonts retired the old capture. The native trials used app-scoped input.
 [Game capture with Canvas and HUD](https://github.com/akilfernando/Rot-Engine/pull/121)
 
+The Canopy Crossing title menu was captured in a disposable copy with
+its only camera removed. The stopped and paused captures matched the
+native Game layout. Changing pane, aspect or size retired the old
+capture. A Lua-positioned marker stayed in the same relative place
+in the bounded image. Docked Codex read Canopy Crossing, Play,
+Options and Quit while Scene stayed active. The source project remained
+unchanged. Linux was checked with app-scoped input.
+[Capture a Canvas-only Game menu](https://github.com/akilfernando/Rot-Engine/pull/126)
+
 In Rot Yard, ordinary Play recorded 229 input frames across pause and
 resume. Use Recording replaced only the draft's frames. The saved check
 changed after Save Check. The editor, terminal and freshly approved

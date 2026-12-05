@@ -11,6 +11,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[path = "project_uses_instances.rs"]
+mod instances;
+use instances::Nesting;
+pub(crate) use instances::{InstanceUse, Instances};
+
 /// The most files one search reads.
 pub(crate) const MAX_FILES: usize = 4096;
 /// The largest file one search reads.
@@ -35,6 +40,8 @@ pub(crate) struct FileUse {
     pub file: String,
     /// How many places in the file name the asset.
     pub count: usize,
+    /// For a prefab: its instances in this scene or prefab file.
+    pub instances: Vec<InstanceUse>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -46,6 +53,8 @@ pub(crate) struct ProjectUses {
     /// More files or uses than the bounds allow; the list is partial.
     pub truncated: bool,
     pub files_read: usize,
+    /// For a prefab: its instances in the open scene, read from memory.
+    pub open_instances: Vec<InstanceUse>,
 }
 
 /// What to look for: the asset's ID and its project-relative path. A
@@ -156,9 +165,28 @@ fn read_json(path: &Path) -> Result<Value, String> {
 }
 
 /// Search the project. `cancelled` is polled between files.
+#[cfg(test)]
 pub(crate) fn find(root: &Path, query: &Query, cancelled: &dyn Fn() -> bool) -> ProjectUses {
+    find_with(root, query, None, cancelled)
+}
+
+/// [`find`] that, for a prefab, also names its instances in each scene
+/// and prefab file and in the open scene. See [`Instances`].
+pub(crate) fn find_with(
+    root: &Path,
+    query: &Query,
+    instances: Option<&Instances>,
+    cancelled: &dyn Fn() -> bool,
+) -> ProjectUses {
     let (files, mut truncated) = candidate_files(root);
     let mut result = ProjectUses::default();
+    let mut nesting = instances.map(|instances| Nesting::new(instances, query.id));
+    let mut instance_rows = 0;
+    if let (Some(instances), Some(nesting)) = (instances, nesting.as_mut()) {
+        if let Some(scene) = &instances.open_scene {
+            result.open_instances = nesting.instances(scene, &mut instance_rows, &mut truncated);
+        }
+    }
     for (kind, path) in files {
         if cancelled() {
             truncated = true;
@@ -173,12 +201,23 @@ pub(crate) fn find(root: &Path, query: &Query, cancelled: &dyn Fn() -> bool) -> 
         match read_json(&path) {
             Ok(value) => {
                 let count = count(&value, query);
-                if count > 0 {
+                let instances = match (kind, nesting.as_mut()) {
+                    (FileKind::Scene | FileKind::Prefab, Some(nesting)) => {
+                        nesting.instances(&value, &mut instance_rows, &mut truncated)
+                    }
+                    _ => Vec::new(),
+                };
+                if count > 0 || !instances.is_empty() {
                     if result.uses.len() >= MAX_ROWS {
                         truncated = true;
                         break;
                     }
-                    result.uses.push(FileUse { kind, file, count });
+                    result.uses.push(FileUse {
+                        kind,
+                        file,
+                        count,
+                        instances,
+                    });
                 }
             }
             Err(reason) => result.unreadable.push((file, reason)),

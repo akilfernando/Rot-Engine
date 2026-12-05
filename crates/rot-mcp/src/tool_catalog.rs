@@ -31,6 +31,7 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
         || name == super::timeline_tools::SHOT_INSPECT
         || name == super::reflection_tools::BAKE
         || name == super::reflection_tools::LIGHT_BAKE
+        || name == super::nav_tools::PATH
 }
 
 pub(super) fn advertised(name: &str) -> bool {

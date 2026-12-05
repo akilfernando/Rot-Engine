@@ -92,7 +92,7 @@ Timeline and cinematics,left out,"Curves, multi-select, Animator state previews,
 "Terrain, foliage, water",flaw,The per-layer Tiling number has no label of its own,P5B-93,small,open
 Navigation and AI,left out,Ground under roofs and bridges (needs stacked ground; agent height waits on it),,package,open
 Navigation and AI,left out,Moving obstacles and crowd avoidance,,package,open
-Navigation and AI,left out,MCP path queries,,small,open
+Navigation and AI,left out,MCP path queries,,small,done
 Navigation and AI,left out,Behavior trees,,package,open
 Lighting and shadows,not verified,First-frame time of a new shadowed Basic 3D project in a focused window,P5B-11,user,open
 Scene view,not verified,Open time and idle frames of the new-scene look in a focused window,P5B-08,user,open
@@ -142,9 +142,9 @@ Prefabs,left out,Prefab variants,P5B-104,package,open
 Prefabs,left out,"Apply from inside Prefab Mode, and scene overrides on an inner prefab beyond an ordinary part's",P5B-104,package,open
 Prefabs,flaw,A prefab two levels up that becomes too deep after an inner edit is not caught at save; it surfaces later as a refresh error,P5B-104,small,done
 Prefabs,flaw,A build with a missing inner prefab goes ahead with the saved objects and only a Console warning,P5B-104,small,done
-Prefabs,flaw,The nested-prefabs sample is rough: the awning floats above the counter and the second lantern sits at the stall origin,P5B-104,small,open
+Prefabs,flaw,The nested-prefabs sample is rough: the awning floats above the counter and the second lantern sits at the stall origin,P5B-104,small,done
 Prefabs,not verified,Nested prefabs with a real AI client (a built game was seen in P5B-121),P5B-104,small,open
-Prefabs,left out,A Hierarchy icon for prefab instances,,small,open
+Prefabs,left out,A Hierarchy icon for prefab instances (P5B-145 marks them with italic names and a text tag),,small,open
 Materials,left out,"Decals: normal-map and roughness decals, decals on blended surfaces, receiving layers, Legacy SDR",P5B-105,package,open
 Materials,flaw,"Clicking inside a decal's box in the Scene view selects the decal, not the surface under it",P5B-105,small,done
 Materials,not verified,Decal cost: every scene pipeline's fragment stage now reads the instance buffer and each decal pixel does 8 depth reads; the render benchmark was not run,P5B-105,small,open
@@ -201,7 +201,7 @@ Assets and import,not verified,"FBX import through MCP asset_import by a real cl
 Prefabs,flaw,A prefab edit does not reach scenes opened later in the same editor session; the build shows the new version (traced to open_in_project),dry run 2026-12-04,small,done
 Prefabs,flaw,Save as Prefab is only in the Hierarchy right-click menu; the menus and Ctrl+K do not find it,dry run 2026-12-04,small,done
 Prefabs,flaw,"A prefab root is stored at scale 1, so copies placed later differ in size from a scaled original (by design; surprised the agent)",dry run 2026-12-04,small,open
-Prefabs,left out,No way to list which scenes and objects use a prefab; asset_inspect usage covers textures only,dry run 2026-12-04,package,open
+Prefabs,left out,No way to list which scenes and objects use a prefab; asset_inspect usage covers textures only,dry run 2026-12-04,package,done
 Scenes and game flow,flaw,Named input actions belong to each scene; New Scene starts with none and Play stops with unknown input action,dry run 2026-12-04,small,done
 Scenes and game flow,left out,A project-level input action map shared by every scene,dry run 2026-12-04,user,open
 Scenes and game flow,flaw,A course's next scene is a text field on a script; nothing in the editor shows how scenes lead to each other,dry run 2026-12-04,package,open
@@ -353,9 +353,9 @@ Game view and Play,left out,Saved Play Checks cannot follow more than one room l
 Game view and Play,left out,A routed Play Check requires matching input maps in both rooms,P5B-AI-ROOM-PLAY-CHECK,package,open
 Game view and Play,left out,A routed Play Check cannot use rooms with additive scene parts,P5B-AI-ROOM-PLAY-CHECK,package,open
 Build and platforms,left out,The standalone player does not run saved Play Checks that load another room,P5B-AI-ROOM-PLAY-CHECK,package,open
-AI workflow,left out,An inactive Game capture still needs a Game camera for a Canvas-only menu,P5B-AI-GAME-HUD-CAPTURE,package,open
+AI workflow,left out,An inactive Game capture still needs a Game camera for a Canvas-only menu,P5B-AI-GAME-HUD-CAPTURE,package,done
 AI workflow,left out,Inactive Game capture omits transient Canvas hover and press states,P5B-AI-GAME-HUD-CAPTURE,small,open
-AI workflow,not verified,Script-positioned Canvas geometry across different Game and capture sizes,P5B-AI-GAME-HUD-CAPTURE,small,open
+AI workflow,not verified,Script-positioned Canvas geometry in camera-based captures across view sizes,P5B-AI-GAME-HUD-CAPTURE,small,open
 AI workflow,flaw,Inactive Game capture repeats CPU Canvas texture conversion when the renderer retries,P5B-AI-GAME-HUD-CAPTURE,package,open
 Game view and Play,left out,Recording a Play Check that spans a room load,P5B-AI-RECORD-PLAY-CHECK,package,open
 Game view and Play,left out,Recording pointer-driven Game UI and device events outside the current Play Check frame format,P5B-AI-RECORD-PLAY-CHECK,package,open
@@ -374,3 +374,10 @@ AI workflow,left out,Resume Agent conversations after reopening through the Hub 
 Visual scripting,left out,"Game Variables (P5B-144 step 4) were not built. Helper's design: game-variables.json at the project root, game.<name> in scripts, host.vars.get and set, change events on the next tick",P5B-144,package,open
 Visual scripting,not verified,"Variable and event name fields in the Visual Script editor could not be typed into by the driver, so the driven script kept default names; names are covered by MCP and the sample",P5B-144,user,open
 Visual scripting,flaw,"rot-editor --build opens scene.json when a project has no startup settings, so a sample whose scene has another name builds only from a renamed copy (seen in P5B-137, 141 and 144)",P5B-144,small,open
+Prefabs,left out,"Tags, layer and script overrides cannot be applied or reverted through MCP (scene_prefab's advertised list is at the tool list cap); a missing prefab file is not reported through MCP",P5B-145,small,open
+Prefabs,flaw,"A prefab nested in a scene instance shows as an italic part with no tag, while Find Uses lists it as an instance inside the outer prefab",P5B-145,small,open
+Prefabs,left out,Select All Instances is only in the Uses dialog and Find Uses only in the Assets context menu; neither is in the Inspector's Prefab section,P5B-145,small,open
+Prefabs,not verified,The override in the Overrides captures was made through MCP (Inspector number fields did not take injected drags); nobody has changed a value by hand and used Apply or Revert from the list,P5B-145,user,open
+Navigation and AI,left out,"Every agent sees every Navigation Area: no per-agent area mask or per-agent costs; cost changes route choice only, never speed",P5B-146,small,open
+Navigation and AI,flaw,host.nav queries in on_start return nil because the ground exists only from the first tick; ground is kept for at most 16 agent sizes,P5B-146,small,open
+Navigation and AI,not verified,Navigation Paths and areas were not run in a built game (off by design; the optional built run was skipped); captures are injected events,P5B-146,small,open

@@ -99,6 +99,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "scene_player_view_set",
     "scene_animation_set",
     "scene_timeline_shot_inspect",
+    "scene_nav_path",
     #[cfg(any(target_os = "linux", windows))]
     "scene_reflection_probe_bake",
     #[cfg(any(target_os = "linux", windows))]

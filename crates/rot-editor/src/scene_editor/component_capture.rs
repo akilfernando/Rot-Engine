@@ -83,6 +83,7 @@ pub(super) struct ComponentCapture {
     scene: ViewSlot,
     game: ViewSlot,
     offscreen_game: Option<(GameCaptureStamp, u64)>,
+    visible_canvas_layout: Option<rot_render::GameCaptureOverlayLayout>,
     next_view_revision: u64,
     input_active: bool,
     camera_pending: bool,
@@ -96,6 +97,17 @@ struct ViewSlot {
 }
 
 impl ComponentCapture {
+    pub(super) fn visible_canvas_layout(&self) -> Option<rot_render::GameCaptureOverlayLayout> {
+        self.visible_canvas_layout
+    }
+
+    fn update_visible_canvas(&mut self, layout: Option<rot_render::GameCaptureOverlayLayout>) {
+        if self.visible_canvas_layout != layout {
+            self.visible_canvas_layout = layout;
+            self.offscreen_game = None;
+        }
+    }
+
     fn slot(&self, key: ViewKey) -> &ViewSlot {
         match key {
             ViewKey::Scene => &self.scene,
@@ -244,7 +256,14 @@ impl ComponentWorkspace {
             .update(ViewKey::Scene, scene.as_ref().map(|painted| painted.view));
         self.capture
             .update(ViewKey::Game, game.as_ref().map(|painted| painted.view));
-        if game.is_some() || self.live_views.contains(&ViewKey::Game) {
+        let game_visible = self.live_views.contains(&ViewKey::Game);
+        let visible_canvas = if game_visible && game.is_none() {
+            self.game_view.canvas_capture_layout
+        } else {
+            None
+        };
+        self.capture.update_visible_canvas(visible_canvas);
+        if game.is_some() || game_visible && visible_canvas.is_none() {
             self.capture.offscreen_game = None;
         }
         if scene.is_some() || !self.live_views.contains(&ViewKey::Scene) {
@@ -341,13 +360,15 @@ impl ComponentWorkspace {
         match args.get("view") {
             None => {
                 let focused = self.focused_view;
+                let visible_canvas = self.capture.visible_canvas_layout().is_some();
                 if self.capture.slot(focused).view.is_some()
                     || focused == ViewKey::Scene && self.capture.camera_pending
+                    || focused == ViewKey::Game && visible_canvas
                 {
                     Ok(focused)
                 } else if self.capture.scene.view.is_some() || self.capture.camera_pending {
                     Ok(ViewKey::Scene)
-                } else if self.capture.game.view.is_some() {
+                } else if self.capture.game.view.is_some() || visible_canvas {
                     Ok(ViewKey::Game)
                 } else {
                     Ok(ViewKey::Scene)
@@ -480,7 +501,7 @@ impl ComponentWorkspace {
                     return Err(fail("invalid_arguments"));
                 }
                 let key = self.requested_view(map).map_err(fail)?;
-                if self.wants_offscreen_game(map) {
+                if self.wants_offscreen_game(key) {
                     let (stamp, view_revision) =
                         self.offscreen_game_slot().map_err(view_fail(key))?;
                     return Ok(Value::Object(stamp.describe(view_revision)));
@@ -549,7 +570,7 @@ impl ComponentWorkspace {
                     return Err(fail("stale_revision"));
                 }
                 let key = self.requested_view(map).map_err(fail)?;
-                let offscreen = if self.wants_offscreen_game(map) {
+                let offscreen = if self.wants_offscreen_game(key) {
                     let (stamp, view_revision) =
                         self.offscreen_game_slot().map_err(view_fail(key))?;
                     if number(&args["expected_view_revision"]) != Some(view_revision) {

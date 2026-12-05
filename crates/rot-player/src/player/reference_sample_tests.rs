@@ -968,3 +968,38 @@ fn graded_look_sample_grades_the_frame_and_fades_its_colour() {
     run.reset().unwrap();
     assert_eq!(drawn(&run), authored);
 }
+
+#[test]
+fn navigation_slow_ground_sample_walks_to_the_nearer_goal_round_the_mud() {
+    let walk = || {
+        let mut run = play("navigation", "slow-ground.scene.json");
+        let mut path = vec![at(&run, "walker")];
+        let mut said = Vec::new();
+        for _ in 0..ticks(10.0) {
+            run.step().unwrap();
+            said.extend(game(&run).script_logs().iter().map(|e| e.message.clone()));
+            path.push(at(&run, "walker"));
+        }
+        (said, path)
+    };
+    let (said, path) = walk();
+    // East is 12 units away in a straight line and north 13, but the wall
+    // makes east about 25 to walk, so the script picks north.
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("Walking to north, 1"), "{said:?}");
+    let end = *path.last().unwrap();
+    assert!(
+        (end[0] + 6.0).abs() < 0.2 && (end[2] - 7.0).abs() < 0.2,
+        "{end:?}"
+    );
+    // The mud covers x -7.5 to -4.5 and z -1 to 2, straight across the
+    // shortest line. The walker passes beside it, never through it.
+    let in_mud = |p: &[f32; 3]| (p[0] + 6.0).abs() < 1.4 && p[2] > -0.9 && p[2] < 1.9;
+    assert!(!path.iter().any(in_mud), "through the mud");
+    assert!(
+        path.iter()
+            .any(|p| p[0] > -4.6 && p[2] > -1.0 && p[2] < 2.0),
+        "beside the mud"
+    );
+    assert_eq!(walk(), (said, path), "a second run is identical");
+}
