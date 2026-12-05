@@ -1051,6 +1051,10 @@ impl Application for PlayerApp {
         Some(self.runtime.as_ref()?.quality())
     }
 
+    fn take_window_request(&mut self) -> Option<rot_scene::window_settings::WindowRequest> {
+        self.runtime.as_mut()?.take_window_request()
+    }
+
     fn set_window_state(&mut self, state: rot_scene::window_settings::WindowState) {
         self.window_state = Some(state);
         if let Some(runtime) = &mut self.runtime {

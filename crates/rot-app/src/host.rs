@@ -933,6 +933,40 @@ impl<A: Application> Host<A> {
             self.runtime.app_mut().set_window_state(state);
         }
     }
+
+    /// Carry out what scripts asked for this frame. Only the packaged
+    /// player's window is changed; a development host without window
+    /// controls drops the request.
+    fn apply_window_request(
+        &mut self,
+        ctx: &egui::Context,
+        frame: &mut eframe::Frame,
+        request: rot_scene::window_settings::WindowRequest,
+    ) {
+        let Some(mode) = &mut self.window_mode else {
+            return;
+        };
+        let config = frame.wgpu_surface_config();
+        let current = window::current_target(
+            mode.observed(),
+            mode.windowed_size(),
+            ctx.pixels_per_point(),
+            config.is_none_or(|config| window::waits_for_display(config.present_mode)),
+        );
+        let display = self.window.display();
+        let plan = window::plan(
+            current,
+            &request,
+            window::project_target(&self.options.player_window),
+            display,
+            ctx.pixels_per_point(),
+        );
+        if let (Some(vsync), Some(mut config)) = (plan.vsync, config) {
+            config.present_mode = window::present_mode(vsync);
+            frame.set_wgpu_surface_config(config);
+        }
+        mode.aim(ctx, plan.fullscreen, plan.windowed);
+    }
 }
 
 impl<A: Application> eframe::App for Host<A> {
@@ -1010,6 +1044,9 @@ impl<A: Application> eframe::App for Host<A> {
             self.report(advanced);
         }
         self.scene_ui_with_input_time(root, (authored_input || buffered).then_some(elapsed));
+        if let Some(request) = self.runtime.app_mut().take_window_request() {
+            self.apply_window_request(&ctx, frame, request);
+        }
         if let Some(request) = self.runtime.take_rumble() {
             self.gamepads.rumble(request);
         }

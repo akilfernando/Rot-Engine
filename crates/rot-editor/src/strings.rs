@@ -3363,6 +3363,12 @@ editor_text! {
     VisualScriptIndex => "Index",
     VisualScriptCalculate => "Calculate",
     VisualScriptOperation => "Operation",
+    // Window requests from host.window in editor Play (P5B-148)
+    GameWindowRequest => "Window: {request}",
+    GameWindowRequestHint => "A script asked for this window. A built game applies it; Play does not.",
+    GameWindowProjectSettings => "Project settings",
+    GameWindowVsyncOn => "Vertical Sync On",
+    GameWindowVsyncOff => "Vertical Sync Off",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

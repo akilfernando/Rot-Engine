@@ -111,9 +111,171 @@ pub fn resolutions(display: [u32; 2]) -> Vec<[u32; 2]> {
     sizes
 }
 
+/// The smallest window a script can ask for, as the player's own minimum.
+pub const MIN_WINDOW_SIZE: [u32; 2] = [800, 540];
+/// The largest width or height `host.window.set` accepts; larger is an error.
+pub const MAX_SIZE_ARGUMENT: u32 = 16_384;
+
+/// Keep a windowed size at least `MIN_WINDOW_SIZE` and no larger than the
+/// display, axis by axis. A display smaller than the minimum wins.
+pub fn clamp_size(size: [u32; 2], display: [u32; 2]) -> [u32; 2] {
+    std::array::from_fn(|axis| {
+        let size = size[axis].max(MIN_WINDOW_SIZE[axis]);
+        if display[axis] > 0 {
+            size.min(display[axis])
+        } else {
+            size
+        }
+    })
+}
+
+/// The fields one `host.window.set` call named. Fields it left out keep
+/// their value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WindowChange {
+    pub mode: Option<WindowMode>,
+    /// The windowed size in pixels. Borderless always covers the display;
+    /// a size given with it is kept for the next time the game is windowed.
+    pub size: Option<[u32; 2]>,
+    pub vsync: Option<bool>,
+}
+
+impl WindowChange {
+    /// This change followed by `later`: later fields win.
+    pub fn then(self, later: Self) -> Self {
+        Self {
+            mode: later.mode.or(self.mode),
+            size: later.size.or(self.size),
+            vsync: later.vsync.or(self.vsync),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// What scripts asked for since the host last applied a request: an
+/// optional return to the project's settings, then the named fields.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WindowRequest {
+    pub reset: bool,
+    pub change: WindowChange,
+}
+
+impl WindowRequest {
+    /// Two requests in one frame become one: a later reset discards what
+    /// came before it, later fields win.
+    pub fn then(self, later: Self) -> Self {
+        if later.reset {
+            later
+        } else {
+            Self {
+                reset: self.reset,
+                change: self.change.then(later.change),
+            }
+        }
+    }
+}
+
+/// The window a host aims for: its mode, the size it has when windowed,
+/// and vertical sync.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowTarget {
+    pub mode: WindowMode,
+    pub windowed: [u32; 2],
+    pub vsync: bool,
+}
+
+impl WindowTarget {
+    pub fn with(self, change: WindowChange) -> Self {
+        Self {
+            mode: change.mode.unwrap_or(self.mode),
+            windowed: change.size.unwrap_or(self.windowed),
+            vsync: change.vsync.unwrap_or(self.vsync),
+        }
+    }
+
+    /// Where a request leads from here: `project` is the starting window
+    /// a reset returns to; the windowed size is clamped to the display.
+    pub fn after(self, request: &WindowRequest, project: Self, display: [u32; 2]) -> Self {
+        let base = if request.reset { project } else { self };
+        let mut target = base.with(request.change);
+        target.windowed = clamp_size(target.windowed, display);
+        target
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_are_clamped_to_the_minimum_and_the_display() {
+        assert_eq!(clamp_size([960, 540], [1280, 720]), [960, 540]);
+        assert_eq!(clamp_size([1, 1], [1920, 1080]), [800, 540]);
+        assert_eq!(clamp_size([16384, 16384], [1920, 1080]), [1920, 1080]);
+        assert_eq!(clamp_size([2000, 600], [1920, 1080]), [1920, 600]);
+        // A display smaller than the minimum wins.
+        assert_eq!(clamp_size([1, 1], [640, 480]), [640, 480]);
+        // An unknown display only applies the minimum.
+        assert_eq!(clamp_size([5000, 100], [0, 0]), [5000, 540]);
+    }
+
+    #[test]
+    fn requests_in_one_frame_merge_and_a_reset_starts_over() {
+        let size = |w, h| WindowRequest {
+            reset: false,
+            change: WindowChange {
+                size: Some([w, h]),
+                ..Default::default()
+            },
+        };
+        let vsync_off = WindowRequest {
+            reset: false,
+            change: WindowChange {
+                vsync: Some(false),
+                ..Default::default()
+            },
+        };
+        let merged = size(960, 540).then(vsync_off).then(size(1280, 720));
+        assert_eq!(merged.change.size, Some([1280, 720]));
+        assert_eq!(merged.change.vsync, Some(false));
+        let reset = WindowRequest {
+            reset: true,
+            ..Default::default()
+        };
+        assert_eq!(merged.then(reset), reset);
+        assert!(reset.then(size(960, 540)).reset);
+
+        let project = WindowTarget {
+            mode: WindowMode::Windowed,
+            windowed: [1100, 760],
+            vsync: true,
+        };
+        let now = WindowTarget {
+            mode: WindowMode::Borderless,
+            windowed: [1600, 900],
+            vsync: false,
+        };
+        let display = [1280, 720];
+        assert_eq!(
+            now.after(&merged, project, display),
+            WindowTarget {
+                mode: WindowMode::Borderless,
+                windowed: [1280, 720],
+                vsync: false
+            }
+        );
+        assert_eq!(
+            now.after(&reset.then(size(960, 540)), project, display),
+            WindowTarget {
+                mode: WindowMode::Windowed,
+                windowed: [960, 540],
+                vsync: true
+            }
+        );
+    }
 
     #[test]
     fn the_resolution_list_keeps_sizes_that_fit_and_adds_the_display() {

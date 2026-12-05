@@ -579,6 +579,9 @@ impl SceneFlow {
             self.save_shake_scale(scale);
             self.session.shake_scale = scale;
         }
+        if let Some(request) = writes.window {
+            self.commit_window(request);
+        }
         self.debug
             .commit(std::mem::take(&mut writes.debug), self.session.time);
         if let Some(request) = writes.request {
@@ -610,6 +613,8 @@ pub(super) struct SceneWrites {
     post: Vec<rot_scene::post_effects::PostOverride>,
     /// A camera shake scale a script chose.
     shake_scale: Option<f64>,
+    /// What scripts asked of the game window (`host.window`).
+    window: Option<rot_scene::window_settings::WindowRequest>,
     saves: SaveUpdates,
     net: crate::net::NetWrites,
     /// Shapes `host.debug` drew in this pass.

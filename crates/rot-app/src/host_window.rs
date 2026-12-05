@@ -2,7 +2,7 @@
 //! frame. The decisions are pure functions over egui's viewport report so
 //! tests never need a real window.
 use eframe::egui;
-use rot_scene::window_settings::{WindowMode, WindowState};
+use rot_scene::window_settings::{WindowMode, WindowRequest, WindowState, WindowTarget};
 
 /// What the host last told the game about its window.
 #[derive(Default)]
@@ -18,6 +18,96 @@ impl HostWindow {
             self.reported = Some(state);
             state
         })
+    }
+
+    /// The display the window was last reported on; `[0, 0]` before the
+    /// first report, which only applies the minimum size.
+    pub(super) fn display(&self) -> [u32; 2] {
+        self.reported.map_or([0, 0], |state| state.display())
+    }
+}
+
+/// The present mode a vertical sync choice asks for. Both are wgpu's
+/// automatic modes: on uses FIFO relaxed, else FIFO; off uses immediate,
+/// else mailbox, else FIFO. FIFO is the one mode every surface supports.
+pub(super) fn present_mode(vsync: bool) -> wgpu::PresentMode {
+    if vsync {
+        wgpu::PresentMode::AutoVsync
+    } else {
+        wgpu::PresentMode::AutoNoVsync
+    }
+}
+
+/// The window the project starts with: Project Settings → Player, with
+/// vertical sync on.
+pub(super) fn project_target(player: &crate::creation::PlayerWindow) -> WindowTarget {
+    let size = player.effective_size();
+    WindowTarget {
+        mode: match player.effective_mode() {
+            crate::creation::PlayerWindowMode::Windowed => WindowMode::Windowed,
+            crate::creation::PlayerWindowMode::BorderlessFullscreen => WindowMode::Borderless,
+        },
+        windowed: [size.width, size.height],
+        vsync: true,
+    }
+}
+
+/// The window now, from the confirmed mode and the size it has or returns
+/// to when windowed (points).
+pub(super) fn current_target(
+    fullscreen: Option<bool>,
+    windowed: egui::Vec2,
+    pixels_per_point: f32,
+    vsync: bool,
+) -> WindowTarget {
+    WindowTarget {
+        mode: if fullscreen == Some(true) {
+            WindowMode::Borderless
+        } else {
+            WindowMode::Windowed
+        },
+        windowed: [
+            pixels(windowed.x, pixels_per_point),
+            pixels(windowed.y, pixels_per_point),
+        ],
+        vsync,
+    }
+}
+
+/// What the host asks the window system for after a request.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct WindowPlan {
+    pub(super) fullscreen: bool,
+    /// The windowed size in points.
+    pub(super) windowed: egui::Vec2,
+    /// A new vertical sync choice, when it changes.
+    pub(super) vsync: Option<bool>,
+    pub(super) target: WindowTarget,
+}
+
+/// Decide what to ask the window system for. The windowed size is clamped
+/// to the minimum and to the display the window was last reported on.
+pub(super) fn plan(
+    current: WindowTarget,
+    request: &WindowRequest,
+    project: WindowTarget,
+    display: [u32; 2],
+    pixels_per_point: f32,
+) -> WindowPlan {
+    let target = current.after(request, project, display);
+    let ppp = if pixels_per_point.is_finite() && pixels_per_point > 0.0 {
+        pixels_per_point
+    } else {
+        1.0
+    };
+    WindowPlan {
+        fullscreen: target.mode == WindowMode::Borderless,
+        windowed: egui::vec2(
+            target.windowed[0] as f32 / ppp,
+            target.windowed[1] as f32 / ppp,
+        ),
+        vsync: (target.vsync != current.vsync).then_some(target.vsync),
+        target,
     }
 }
 

@@ -160,6 +160,36 @@ fn aspect_rect(rect: egui::Rect, dpi: f32, aspect: Option<f32>) -> egui::Rect {
         .map_or(rect, |(content, _)| content)
 }
 
+/// The Game view's line for what scripts asked of the window in Play:
+/// "Window: Windowed · 960 × 540 · Vertical Sync Off".
+pub(super) fn window_request_text(request: &rot_scene::window_settings::WindowRequest) -> String {
+    let mut parts = Vec::new();
+    if request.reset {
+        parts.push(Text::GameWindowProjectSettings.plain().to_owned());
+    }
+    let change = request.change;
+    if let Some(mode) = change.mode {
+        parts.push(mode.name().to_owned());
+    }
+    if let Some([width, height]) = change.size {
+        parts.push(format!("{width} × {height}"));
+    }
+    if let Some(vsync) = change.vsync {
+        parts.push(
+            if vsync {
+                Text::GameWindowVsyncOn
+            } else {
+                Text::GameWindowVsyncOff
+            }
+            .plain()
+            .to_owned(),
+        );
+    }
+    Text::GameWindowRequest
+        .plain()
+        .replace("{request}", &parts.join(" · "))
+}
+
 fn has_game_camera(frame: &SceneDrawFrame) -> bool {
     frame.transform_camera().is_some()
         || frame.hierarchy().map_or_else(
@@ -414,7 +444,9 @@ impl ComponentWorkspace {
             Some(quality) => quality,
             None => self.game_project_quality(),
         };
-        let controls = self.game_view_options(ui, pane, size, blocked, design_allowed);
+        let window_request = frame.as_ref().and_then(|frame| frame.window_request);
+        let controls =
+            self.game_view_options(ui, pane, size, blocked, design_allowed, window_request);
         let designing = self.game_view.canvas_design.active;
         let rect = egui::Rect::from_min_max(
             egui::pos2(
@@ -717,6 +749,7 @@ impl ComponentWorkspace {
         size: PlayerWindowSize,
         blocked: bool,
         design_allowed: bool,
+        window_request: Option<rot_scene::window_settings::WindowRequest>,
     ) -> egui::Rect {
         let layer = egui::LayerId::new(ui.layer_id().order, ui.scope_id().with("game-options"));
         ui.ctx().set_sublayer(ui.layer_id(), layer);
@@ -808,6 +841,10 @@ impl ComponentWorkspace {
                         if control.clicked() {
                             *value = !*value;
                         }
+                    }
+                    if let Some(request) = window_request {
+                        ui.add(egui::Label::new(window_request_text(&request)).truncate())
+                            .on_hover_text(Text::GameWindowRequestHint.plain());
                     }
                 });
                 if self.game_view.show_stats {
@@ -965,3 +1002,7 @@ mod tests {
         assert_eq!(content.center(), pane.center());
     }
 }
+
+#[cfg(test)]
+#[path = "window_request_tests.rs"]
+mod window_request_tests;

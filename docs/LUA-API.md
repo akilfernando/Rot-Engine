@@ -713,12 +713,26 @@ A settings menu can read the window and the sizes worth offering. The
 answer is the window at the start of the tick. A run without a window
 (a headless run, a Play Check, a replay or a test) always reads the same
 fixed window: Windowed, 1280 × 720, on a 1920 × 1080 display, refresh
-rate `nil`, vertical sync on. Reading it never changes the game.
+rate `nil`, vertical sync on. Reading it never changes the game, and
+`get()` there does not follow `set`. In editor Play the calls succeed and
+are recorded: the Game view's top line shows what was asked for, and the
+editor's window is never resized, moved or made fullscreen.
+
+Modes are **Windowed** and **Borderless** (a borderless window covering
+the display). Exclusive fullscreen, a change of the display's video mode,
+is not offered: the windowing library ignores it on Linux Wayland, and the
+fullscreen request the player uses only asks for borderless. Vertical sync
+on asks the GPU for a present mode that waits for the display (FIFO
+relaxed, else FIFO); off asks for one that does not (immediate, else
+mailbox, else FIFO when the display offers nothing else, which is in
+effect on). A compositor that syncs every window, as Wayland compositors
+do, still shows frames without tearing when it is off.
 
 | Signature | Behavior |
 | --- | --- |
 | `host.window.get()` | A table: `mode` (`"Windowed"` or `"Borderless"`), `width` and `height` of the window in pixels, `display_width` and `display_height`, `refresh_rate` (hertz, or `nil` where the platform does not say; it is always `nil` in this version) and `vsync` (`true` or `false`). Cheap enough to call every tick. |
 | `host.window.resolutions()` | An array of `{width, height}` tables: the sizes from 800 × 600, 960 × 540, 1024 × 768, 1280 × 720, 1280 × 800, 1366 × 768, 1440 × 900, 1600 × 900, 1680 × 1050, 1920 × 1080, 1920 × 1200, 2560 × 1080, 2560 × 1440, 3440 × 1440, 3840 × 2160 and 5120 × 2880 that fit the display in both directions, plus the display's own size, sorted by width then height, without duplicates. The same display always gives the same list. |
+| `host.window.set(options)` | Ask for a window. `options` is a table with any of `mode` (`"Windowed"` or `"Borderless"`, in any case), `width` and `height` (whole numbers from 1 to 16384, given together) and `vsync` (`true` or `false`). Fields left out keep their value. A size is the windowed size: it is kept to at least 800 × 540 and at most the display, and Borderless always covers the display, keeping the size for the next time the game is windowed. The host applies the request between frames, at most once a frame; several calls before then merge, the later fields winning. Nothing else in the game changes: its state, GPU resources and input bindings stay as they are. Refusals are errors that name the problem, such as `Unknown window mode "Fullscreen"; use Windowed or Borderless`, `host.window.set: width must be a whole number from 1 to 16384`, `host.window.set: give width and height together`, `host.window.set: vsync must be true or false` and `host.window.set: unknown field "fullscreen"; use mode, width, height or vsync`. A refused call or a callback that errors asks for nothing. |
 
 ### Post-processing
 

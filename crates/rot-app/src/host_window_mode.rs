@@ -213,6 +213,33 @@ impl WindowMode {
             .on_hover_text("F11 switches between Windowed and Borderless Fullscreen.");
     }
 
+    /// The size the window returns to when it leaves fullscreen, in points.
+    pub(super) fn windowed_size(&self) -> egui::Vec2 {
+        self.windowed_size
+    }
+
+    /// Aim for a script's choice (`host.window.set`): fullscreen or not,
+    /// and the size the window has when windowed. A mode change goes
+    /// through the same confirmation as F11; a windowed resize waits for
+    /// the compositor the same way a restore does.
+    pub(super) fn aim(&mut self, ctx: &egui::Context, fullscreen: bool, windowed: egui::Vec2) {
+        let now = Instant::now();
+        let resized = (windowed - self.windowed_size).length_sq() > 1.0;
+        self.windowed_size = windowed;
+        let goal = self.requested.map(|(goal, _)| goal).or(self.observed);
+        if goal != Some(fullscreen) {
+            self.requested = Some((fullscreen, now + CONFIRM_TIME));
+            self.warning = None;
+            self.restore_until = None;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(fullscreen));
+            ctx.request_repaint_after(PROBE_INTERVAL);
+        } else if !fullscreen && resized && self.requested.is_none() {
+            self.restore_until = Some(now + SIZE_RESTORE_TIME);
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(windowed));
+            ctx.request_repaint_after(PROBE_INTERVAL);
+        }
+    }
+
     /// The mode the desktop last confirmed: `Some(true)` for fullscreen.
     pub(super) fn observed(&self) -> Option<bool> {
         self.observed
@@ -414,6 +441,96 @@ mod tests {
         assert_eq!(
             mode.warning(),
             Some("The desktop did not confirm fullscreen.")
+        );
+    }
+
+    /// The window-system calls a script's request makes, read from egui's
+    /// recorded viewport commands: no real window is involved.
+    #[test]
+    fn a_script_request_asks_once_and_borderless_keeps_the_windowed_size() {
+        use super::super::window::{current_target, plan, project_target};
+        use rot_scene::window_settings::{WindowChange, WindowMode as Mode, WindowRequest};
+        let project = project_target(&PlayerWindow::default());
+        let display = [1280, 720];
+        let request = |mode, size, vsync| WindowRequest {
+            reset: false,
+            change: WindowChange { mode, size, vsync },
+        };
+        let mut mode = WindowMode::start(Probe::Viewport, &PlayerWindow::default());
+        let cx = egui::Context::default();
+        let desktop = egui::vec2(1280.0, 720.0);
+        let start = egui::vec2(1100.0, 720.0);
+        assert!(frame(&mut mode, &cx, Some(false), start, vec![])
+            .1
+            .is_empty());
+        let apply = |mode: &mut WindowMode, wanted: WindowRequest| {
+            let now = current_target(mode.observed(), mode.windowed_size(), 1.0, true);
+            let plan = plan(now, &wanted, project, display, 1.0);
+            mode.aim(&cx, plan.fullscreen, plan.windowed);
+            plan
+        };
+
+        // Windowed 960 x 540: one resize, nothing else.
+        let plan = apply(
+            &mut mode,
+            request(Some(Mode::Windowed), Some([960, 540]), None),
+        );
+        assert_eq!(plan.vsync, None);
+        let (_, commands) = frame(&mut mode, &cx, Some(false), start, vec![]);
+        assert_eq!(
+            commands,
+            vec![ViewportCommand::InnerSize(egui::vec2(960.0, 540.0))]
+        );
+        let small = egui::vec2(960.0, 540.0);
+        assert!(frame(&mut mode, &cx, Some(false), small, vec![])
+            .1
+            .is_empty());
+        assert_eq!(mode.windowed_size(), small);
+
+        // Borderless with vertical sync off: fullscreen, the windowed size
+        // kept, and a new present mode.
+        let plan = apply(
+            &mut mode,
+            request(Some(Mode::Borderless), None, Some(false)),
+        );
+        assert_eq!(plan.vsync, Some(false));
+        assert_eq!(
+            super::super::window::present_mode(false),
+            wgpu::PresentMode::AutoNoVsync
+        );
+        let (_, commands) = frame(&mut mode, &cx, Some(false), small, vec![]);
+        assert_eq!(commands, vec![ViewportCommand::Fullscreen(true)]);
+        assert!(frame(&mut mode, &cx, Some(true), desktop, vec![])
+            .1
+            .is_empty());
+        assert_eq!(mode.windowed_size(), small);
+        // Asking again for what it already is asks for nothing.
+        apply(&mut mode, request(Some(Mode::Borderless), None, None));
+        assert!(frame(&mut mode, &cx, Some(true), desktop, vec![])
+            .1
+            .is_empty());
+
+        // Back to windowed: leave fullscreen, then restore 960 x 540.
+        apply(&mut mode, request(Some(Mode::Windowed), None, None));
+        let (_, commands) = frame(&mut mode, &cx, Some(true), desktop, vec![]);
+        assert_eq!(commands, vec![ViewportCommand::Fullscreen(false)]);
+        let (_, commands) = frame(&mut mode, &cx, Some(false), desktop, vec![]);
+        assert_eq!(commands, vec![ViewportCommand::InnerSize(small)]);
+
+        // Too large for the display: clamped to it.
+        let plan = apply(&mut mode, request(None, Some([4000, 3000]), None));
+        assert_eq!(plan.windowed, desktop);
+        // A reset returns to the project's 1100 x 760, clamped to 720 high.
+        let plan = apply(
+            &mut mode,
+            WindowRequest {
+                reset: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            (plan.fullscreen, plan.windowed),
+            (false, egui::vec2(1100.0, 720.0))
         );
     }
 }
