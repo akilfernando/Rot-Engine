@@ -562,9 +562,12 @@ session and revision, and pass `asset_revision` from `asset_inspect` as
 with `scene_components_edit`.
 
 Discover `lua_script_source_inspect` and `lua_script_source_propose`
-through `rot_tools`. Inspect the asset ID of the attached runtime Lua
-Script. Continue through `next_offset` with the same ID and
-`expected_source_digest` to read all accepted source.
+through `rot_tools`. Use `asset_inspect` to find the ID of a Ready `.lua`
+asset under the project's `Assets/` folder. This includes shared modules
+loaded through `require` and scripts without a scene attachment.
+Continue through `next_offset` with the same ID and
+`expected_source_digest` to read all accepted source. Asset usage counts
+report direct references from the current scene.
 
 Propose a full replacement or a UTF-8 byte range using the same
 `expected_*` fields and 56 KiB encoded argument limit as the Visual Script
