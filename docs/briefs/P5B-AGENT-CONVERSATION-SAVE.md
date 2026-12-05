@@ -35,7 +35,7 @@ turns are ephemeral and reconstruct context from the panel's recent text.
 
 **Sample.** In [Rot Yard](../../examples/rot-yard/README.md), use Lift Dock
 and Riverside. Give Codex a short naming preference and ask it to find
-the lift. Leave an unsent follow-up for the same object. The name in the
+the Sliding Gate. Leave an unsent follow-up for the same object. The name in the
 brief and the name in the live project should be independently checkable.
 
 **Done when.** The exact reopened scene shows the creator's saved text
