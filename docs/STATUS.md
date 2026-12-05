@@ -36,8 +36,8 @@ show the captured frame.
 On Linux, apps can create Lua starters and propose Lua or Visual Script
 changes for review in AI Connection.
 Approved apps list saved scenes and Build order and find assets by ID.
-On Linux, apps can offer an asset to reveal, request New Project or check and request Build.
-Creators confirm new projects and choose build destinations.
+On Linux, apps can offer object or asset reveal, request New Project,
+or check and request Build. Creators confirm projects and choose build folders.
 Use Help → Authoring Guides or `rot_tools` for movement, framing and
 [lighting](guide/harbor-bell-lighting.md). `rot_tools` lists commands,
 components and [Lua](LUA-API.md). Describe one component edit operation.
