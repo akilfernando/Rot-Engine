@@ -37,7 +37,7 @@ fn rot_yard_gallery_scene_loads_and_projects_phase3b_features() {
     assert!(matches!(scene.display, DisplayProfile::SurfaceHdr { .. }));
     assert!(scene.sky.is_some());
     assert!(scene.fog.is_some());
-    let post = scene.post_process.expect("gallery post_process");
+    let post = scene.post_process.clone().expect("gallery post_process");
     assert!(post.ssao.enabled);
     assert!(post.bloom.enabled);
     assert_eq!(post.grading.tonemapper, Tonemapper::AcesFitted);

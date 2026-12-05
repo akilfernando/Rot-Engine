@@ -467,12 +467,14 @@ impl Builder {
         self.record(event, tile);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn finish(
         mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         pipeline: &wgpu::RenderPipeline,
         binding: &wgpu::BindGroup,
+        post_effects: Option<&wgpu::BindGroup>,
         invocation: &Invocation,
         ctx: &egui::Context,
     ) {
@@ -496,6 +498,9 @@ impl Builder {
             pass.set_scissor_rect(self.clip[0], self.clip[1], self.clip[2], self.clip[3]);
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, binding, &[]);
+            if let Some(post_effects) = post_effects {
+                pass.set_bind_group(1, post_effects, &[]);
+            }
             pass.draw(0..3, 0..1);
         }
         let mut event = Event::new(Pass::Composite, Kind::Fullscreen, self.viewport);

@@ -1225,7 +1225,7 @@ impl LiveComponentPatch {
                 sky: after.sky,
                 sky_image: after.sky_image.clone(),
                 fog: after.fog,
-                post_process: after.post_process,
+                post_process: after.post_process.clone(),
                 screen_color: after.screen_color.clone(),
                 ambient: after.ambient.clone(),
             });
@@ -1627,7 +1627,7 @@ impl Engine {
                 next_scene.sky = display.sky;
                 next_scene.sky_image.clone_from(&display.sky_image);
                 next_scene.fog = display.fog;
-                next_scene.post_process = display.post_process;
+                next_scene.post_process.clone_from(&display.post_process);
                 next_scene.screen_color = display.screen_color.clone();
                 next_scene.ambient.clone_from(&display.ambient);
             }
@@ -2352,6 +2352,7 @@ impl Engine {
         runtime
             .draw_frame
             .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,
@@ -2863,6 +2864,7 @@ impl Engine {
         runtime
             .draw_frame
             .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         if let Some(commit_revision) = next_effect_commit {
             let commands = runtime.source_audio.commit(
                 runtime.draw_frame.audio().map(AsRef::as_ref),
@@ -2886,6 +2888,7 @@ impl Engine {
         runtime
             .draw_frame
             .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         globals.commit(staged_globals);
         Ok(true)
     }
@@ -2976,6 +2979,7 @@ impl Engine {
         };
 
         let mut scene_flow = super::scene_flow::SceneFlow::new(session);
+        scene_flow.seed_post(scene.post_process.clone());
         let globals = scene_flow.globals_transaction(&self.lua);
         let hierarchy = match prepared {
             Some(prepared) => Arc::clone(&prepared.hierarchy),
@@ -3820,6 +3824,7 @@ impl Engine {
             runtime
                 .draw_frame
                 .set_ui_strings(runtime.scene_flow.ui_strings());
+            runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         }
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
@@ -3939,6 +3944,7 @@ impl Engine {
             runtime
                 .draw_frame
                 .set_ui_strings(runtime.scene_flow.ui_strings());
+            runtime.scene_flow.publish_post(&mut runtime.draw_frame);
             runtime.audio_batch = None;
             runtime.query_observations.clear();
             runtime.script_logs.clear();
@@ -4051,6 +4057,7 @@ impl Engine {
             runtime
                 .draw_frame
                 .set_ui_strings(runtime.scene_flow.ui_strings());
+            runtime.scene_flow.publish_post(&mut runtime.draw_frame);
             runtime.tick = next;
             runtime.scene_flow.advance(dt);
             runtime.commit_revision = commit_revision;
@@ -5511,6 +5518,7 @@ impl Engine {
         runtime
             .draw_frame
             .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,
@@ -5573,6 +5581,7 @@ impl Engine {
         runtime
             .draw_frame
             .set_ui_strings(runtime.scene_flow.ui_strings());
+        runtime.scene_flow.publish_post(&mut runtime.draw_frame);
         if let Some(globals) = globals {
             globals.commit(staged_globals);
         }

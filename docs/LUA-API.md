@@ -239,6 +239,7 @@ fresh session.
 | `host.save` | Read-only namespace for persistent game save slots. |
 | `host.net` | Read-only namespace for hosting, joining and messages between running games. See [Networking](#networking). |
 | `host.quality` | Read-only namespace for the player's graphics quality. See [Graphics quality](#graphics-quality). |
+| `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
 | `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
 | `host.time_scale()` | Returns the committed time scale. A new value applies from the next tick. |
@@ -565,6 +566,28 @@ frame. Game UI stays at full resolution at every scale. Anti-aliasing
 changes while the game runs for scenes with an HDR display profile; a scene
 with the legacy display keeps the samples it started with until the game
 restarts.
+
+### Post-processing
+
+A script can read and change the scene's post-processing while the game
+runs, for example to fade the colour out when the player is hurt. The names,
+ranges and choices are the scene file's, as in the **Post-Processing**
+section of the Scene Display dialog and `scene_display_set`; see
+[Post-processing](guide/look.md#post-processing) in the guide.
+
+| Signature | Behavior |
+| --- | --- |
+| `host.post.get()` | A table of tables keyed like the scene file: `grading.saturation`, `bloom.enabled`, `film_grain.strength`, `color_lookup.texture` (an ID or `nil`), and `anti_aliasing` at the top. It counts values set earlier in the same callback; during a blend it returns the value now. A scene without post-processing reads the Inspector's defaults. |
+| `host.post.set(values, seconds)` | Stage values from a table such as `{grading = {saturation = 0}}`. Numbers blend from their current value over `seconds` of game time (default 0: at once); on/off values and choices switch at once. A wrong value refuses the whole call with a named error, such as `host.post.set: grading.saturation must be a number from 0 to 2` or `host.post.set: unknown value "grading.sharpness"`. `color_lookup.texture` is chosen in the Inspector; scripts can set `color_lookup.strength`. |
+
+Values commit when the callback pass succeeds and are drawn from the next
+frame. A blend advances with game time, so it pauses with the game, follows
+the time scale and repeats exactly in a replay. Values a script set last
+until the scene is left, Reset, or Play stops; they are never written to the
+scene file. If the Inspector changes post-processing during Play, the names
+a script set keep the script's values and every other name takes the
+Inspector's. Setting a value in a scene with post-processing off turns it on
+with the Inspector's defaults for the rest.
 
 ### Audio Source
 

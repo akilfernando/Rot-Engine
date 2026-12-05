@@ -209,6 +209,7 @@ pub(super) fn verify_vulkan(device: &wgpu::Device, queue: &wgpu::Queue) {
             light_probes: Default::default(),
             fog: None,
             post_process: None,
+            post_extras: Default::default(),
             shading_mode: ShadingMode::Lit,
             screen_color: None,
             inv_camera: vp.inverse().to_cols_array(),

@@ -65,6 +65,54 @@ edit shared properties on a selection of **Point Lights**.
    below the form. Select **Done**, then choose **File → Save** to keep the
    display settings.
 
+## Post-processing
+
+The last fields under **Post-Processing** grade, grain and fringe the
+finished image. They apply to Surface HDR scenes in the Lit view.
+
+- **Lookup Table** grades the colour with an image: a strip of 16, 32 or 64
+  squares (256x16, 1024x32 or 4096x64 pixels). Red runs across each
+  square, green down it and blue from square to square. Select the image
+  in the Project panel, choose **Import as Linear Data**, then pick it
+  here. **Lookup Strength** blends from the ungraded image (0) to the full
+  grade (1). A strip of another size, an image with another role, or one
+  that is missing or still importing leaves the image ungraded and is
+  named in the Console. `scripts/make_lookup_tables.py` writes a neutral
+  strip to edit in an image editor, and a warm one.
+- **Film Grain** adds noise from 0 to 1, and **Grain Size** sets its size
+  from 0.5 to 4. The grain moves in Play and a built game, holds still
+  while the game is paused and in Edit mode, and moves in the Scene view
+  while **Animate Materials** is on. The same moment of Play always
+  draws the same grain, and grain is the same size at any render scale or
+  window size.
+- **Chromatic Aberration** draws red and blue apart towards the edges of
+  the view, from 0 to 1. The centre is unchanged.
+
+The image is finished in this order: chromatic aberration as the scene
+image is read; ambient occlusion, bloom and exposure; **Temperature**,
+**Tint**, **Contrast** and **Saturation**; the tonemapper; **Vignette**;
+FXAA; the lookup table; the Screen Color Shader; film grain. A scene drawn
+at a lower **Render Scale** is scaled up as it is read, so every effect
+works at the full window size. Game UI, the HUD and Stats are drawn
+afterwards and are never graded, grained or fringed. Render textures and
+the Scene view's debug views are drawn without these three effects.
+
+With every field at its default nothing extra is drawn and the scene file
+does not change. A scene that sets one of these fields needs this version
+of the editor: an older editor refuses to open it and names the field.
+AI apps import a strip with `asset_import` and `texture_role`
+`data_linear`, and set the same values in `post_process` through
+`scene_display_set` as `color_lookup` (`texture`, `strength`),
+`film_grain` (`strength`, `size`) and `chromatic_aberration`
+(`strength`). A script can change any post-processing value while the
+game runs with `host.post.set`; see
+[Post-processing](../LUA-API.md#post-processing).
+
+Open the [graded look sample](../../examples/content/graded-look/graded.scene.json)
+as a project and enter Play. The hall is drawn with a warm lookup table,
+grain and a light fringe, and a script fades the colour out over three
+seconds; the HUD text keeps its colour.
+
 ## Compare looks at fixed exposure
 
 Try [two looks in Harbor Bell](harbor-bell-lighting.md) with the same stone

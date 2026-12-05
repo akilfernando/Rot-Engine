@@ -80,6 +80,7 @@ mod material_instance;
 pub mod navigation;
 pub mod net_sync;
 pub mod particles;
+pub mod post_effects;
 pub mod quality;
 pub mod sprite;
 pub mod tilemap;

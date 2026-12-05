@@ -401,16 +401,6 @@ fn default_bloom_intensity() -> f32 {
     0.15
 }
 
-fn check_post_range(value: f32, lo: f32, hi: f32, label: &str) -> Result<(), SceneError> {
-    if value.is_finite() && (lo..=hi).contains(&value) {
-        Ok(())
-    } else {
-        Err(SceneError::Invalid(format!(
-            "post_process {label} must be finite in {lo}..={hi}"
-        )))
-    }
-}
-
 /// Depth-based screen-space ambient occlusion settings.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -436,14 +426,6 @@ impl Default for SsaoSettings {
     }
 }
 
-impl SsaoSettings {
-    pub fn validate(&self) -> Result<(), SceneError> {
-        check_post_range(self.radius, 0.05, 5.0, "ssao.radius")?;
-        check_post_range(self.intensity, 0.0, 4.0, "ssao.intensity")?;
-        check_post_range(self.bias, 0.0, 0.5, "ssao.bias")
-    }
-}
-
 /// Multi-mip HDR bloom settings.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -466,14 +448,6 @@ impl Default for BloomSettings {
             soft_knee: 0.5,
             intensity: 0.15,
         }
-    }
-}
-
-impl BloomSettings {
-    pub fn validate(&self) -> Result<(), SceneError> {
-        check_post_range(self.threshold, 0.0, 16.0, "bloom.threshold")?;
-        check_post_range(self.soft_knee, 0.0, 1.0, "bloom.soft_knee")?;
-        check_post_range(self.intensity, 0.0, 2.0, "bloom.intensity")
     }
 }
 
@@ -505,16 +479,6 @@ impl Default for ColorGradingSettings {
             tint: 0.0,
             vignette: 0.0,
         }
-    }
-}
-
-impl ColorGradingSettings {
-    pub fn validate(&self) -> Result<(), SceneError> {
-        check_post_range(self.saturation, 0.0, 2.0, "grading.saturation")?;
-        check_post_range(self.contrast, 0.5, 2.0, "grading.contrast")?;
-        check_post_range(self.temperature, -1.0, 1.0, "grading.temperature")?;
-        check_post_range(self.tint, -1.0, 1.0, "grading.tint")?;
-        check_post_range(self.vignette, 0.0, 1.0, "grading.vignette")
     }
 }
 
@@ -564,17 +528,6 @@ impl Default for DepthOfFieldSettings {
 }
 
 impl DepthOfFieldSettings {
-    pub fn validate(&self) -> Result<(), SceneError> {
-        check_post_range(
-            self.focus_distance,
-            0.1,
-            1000.0,
-            "depth_of_field.focus_distance",
-        )?;
-        check_post_range(self.focus_range, 0.0, 1000.0, "depth_of_field.focus_range")?;
-        check_post_range(self.blur, 0.0, 1.0, "depth_of_field.blur")
-    }
-
     fn is_default(&self) -> bool {
         *self == Self::default()
     }
@@ -607,25 +560,14 @@ impl Default for AutoExposureSettings {
 }
 
 impl AutoExposureSettings {
-    pub fn validate(&self) -> Result<(), SceneError> {
-        check_post_range(self.min_stops, -8.0, 8.0, "auto_exposure.min_stops")?;
-        check_post_range(self.max_stops, -8.0, 8.0, "auto_exposure.max_stops")?;
-        check_post_range(self.speed, 0.1, 20.0, "auto_exposure.speed")?;
-        if self.min_stops > self.max_stops {
-            return Err(SceneError::Invalid(
-                "post_process auto_exposure.min_stops must not exceed max_stops".into(),
-            ));
-        }
-        Ok(())
-    }
-
     fn is_default(&self) -> bool {
         *self == Self::default()
     }
 }
 
-/// Scene-wide HDR post-processing and anti-aliasing settings.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// Scene-wide HDR post-processing and anti-aliasing settings. Each value's
+/// name, kind and range is in [`crate::post_effects::POST_FIELDS`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PostProcess {
     #[serde(default)]
@@ -640,6 +582,24 @@ pub struct PostProcess {
     pub depth_of_field: DepthOfFieldSettings,
     #[serde(default, skip_serializing_if = "AutoExposureSettings::is_default")]
     pub auto_exposure: AutoExposureSettings,
+    /// A lookup table applied after the tonemapper and grading.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::post_effects::ColorLookupSettings::is_default"
+    )]
+    pub color_lookup: crate::post_effects::ColorLookupSettings,
+    /// Noise over the finished image, by frame and pixel.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::post_effects::FilmGrainSettings::is_default"
+    )]
+    pub film_grain: crate::post_effects::FilmGrainSettings,
+    /// Red and blue drawn apart towards the edges of the view.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::post_effects::ChromaticAberrationSettings::is_default"
+    )]
+    pub chromatic_aberration: crate::post_effects::ChromaticAberrationSettings,
 }
 
 impl PostProcess {
@@ -668,6 +628,7 @@ impl PostProcess {
             anti_aliasing: AntiAliasing::Msaa4x,
             depth_of_field: DepthOfFieldSettings::default(),
             auto_exposure: AutoExposureSettings::default(),
+            ..Default::default()
         }
     }
 
@@ -679,15 +640,12 @@ impl PostProcess {
             anti_aliasing: AntiAliasing::Fxaa,
             depth_of_field: DepthOfFieldSettings::default(),
             auto_exposure: AutoExposureSettings::default(),
+            ..Default::default()
         }
     }
 
     pub fn validate(&self) -> Result<(), SceneError> {
-        self.ssao.validate()?;
-        self.bloom.validate()?;
-        self.grading.validate()?;
-        self.depth_of_field.validate()?;
-        self.auto_exposure.validate()
+        crate::post_effects::validate(self)
     }
 }
 
@@ -994,7 +952,8 @@ mod tests {
         ] {
             post.validate().unwrap();
             assert_eq!(
-                serde_json::from_value::<PostProcess>(serde_json::to_value(post).unwrap()).unwrap(),
+                serde_json::from_value::<PostProcess>(serde_json::to_value(&post).unwrap())
+                    .unwrap(),
                 post
             );
         }
@@ -1128,7 +1087,7 @@ mod tests {
         };
         lens.validate().unwrap();
         let back: PostProcess =
-            serde_json::from_value(serde_json::to_value(lens).unwrap()).unwrap();
+            serde_json::from_value(serde_json::to_value(&lens).unwrap()).unwrap();
         assert_eq!(back, lens);
 
         let partial: PostProcess = serde_json::from_value(json!({

@@ -201,6 +201,7 @@ GPU_PROBES = (
     "particle_sheet_probe",
     "particle_spin_probe",
     "particle_trail_probe",
+    "post_effects_gpu_probe",
 )
 
 

@@ -382,6 +382,7 @@ impl ComponentPreview {
             excluded_objects: &[],
             shader_time: 0.0,
             lod_bias: 1.0,
+            post_process: self.scene.post_process.as_ref(),
         }
     }
 
@@ -667,7 +668,7 @@ pub fn project_editor_with_world(
     scene.background = component_scene.background;
     scene.sky = component_scene.sky;
     scene.fog = component_scene.fog;
-    scene.post_process = component_scene.post_process;
+    scene.post_process.clone_from(&component_scene.post_process);
     scene.screen_color = component_scene.screen_color.clone();
     let selection = component_scene.camera_selection(&hierarchy);
     let transform_camera = match selection.map(|camera| (camera.owner, camera.view)) {
@@ -1381,6 +1382,7 @@ mod tests {
             excluded_objects: &[],
             shader_time: 0.0,
             lod_bias: 1.0,
+            post_process: None,
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();

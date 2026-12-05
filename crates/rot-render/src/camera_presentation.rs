@@ -358,7 +358,12 @@ pub(super) fn scene_packet(
         reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
         light_probes: crate::light_probes::Plan::new(draw.light_probes),
         fog: scene.fog,
-        post_process: scene.post_process,
+        post_process: draw.post_process.cloned(),
+        post_extras: crate::post_extras::Input::new(
+            draw.post_process,
+            textures,
+            material_shader::view_time(navigation.shader_time, draw.shader_time),
+        ),
         shading_mode: navigation.shading_mode,
         screen_color: navigation.screen_color.clone(),
         lighting,
@@ -700,12 +705,25 @@ impl Presentation {
                 }
                 if let Some(camera) = camera {
                     content.set_viewport(&mut pass);
-                    pass.set_pipeline(
-                        region
-                            .scene
-                            .screen_color()
-                            .map_or(&gpu.pipelines.region, PreparedScreenColor::region),
-                    );
+                    let effect = region.scene.screen_color();
+                    let extras = gpu
+                        .views
+                        .get(&region.id)
+                        .and_then(|view| view.post_extras.as_ref())
+                        .zip(shared.post_extras.as_ref());
+                    match (extras, effect) {
+                        (Some((extras, _)), Some(effect)) if effect.extras().is_some() => {
+                            pass.set_pipeline(&effect.extras().expect("checked").1);
+                            pass.set_bind_group(1, &extras.bind, &[]);
+                        }
+                        (Some((extras, shared)), None) => {
+                            pass.set_pipeline(&shared.region);
+                            pass.set_bind_group(1, &extras.bind, &[]);
+                        }
+                        _ => pass.set_pipeline(
+                            effect.map_or(&gpu.pipelines.region, PreparedScreenColor::region),
+                        ),
+                    }
                     pass.set_bind_group(0, &camera.bind, &[]);
                     pass.draw(0..3, 0..1);
                 }

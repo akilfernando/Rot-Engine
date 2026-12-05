@@ -9,7 +9,10 @@ fn lens_sample_draws_with_depth_of_field_and_auto_exposure() {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/lens/lens.scene.json");
     let scene = ComponentScene::read_json(fs::File::open(path).unwrap()).unwrap();
-    let post = scene.post_process.expect("the sample sets post-processing");
+    let post = scene
+        .post_process
+        .clone()
+        .expect("the sample sets post-processing");
     assert!(post.depth_of_field.enabled && post.auto_exposure.enabled);
     let dt = rot_behavior::DEFAULT_FIXED_TICK;
     let app = PlayerApp::from_component_scene(
