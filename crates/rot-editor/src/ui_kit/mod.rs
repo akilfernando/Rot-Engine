@@ -274,6 +274,16 @@ pub fn property_row_with_label<R>(
     add_contents: impl FnOnce(&mut egui::Ui, egui::Id) -> R,
 ) -> R {
     let column = label_column(ui);
+    property_row_with_label_width(ui, label, column, add_contents)
+}
+
+/// A property row with a caller-sized label column and the same label association.
+pub fn property_row_with_label_width<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    column: f32,
+    add_contents: impl FnOnce(&mut egui::Ui, egui::Id) -> R,
+) -> R {
     ui.horizontal(|ui| {
         ui.set_min_height(ROW_HEIGHT);
         let text = label;
