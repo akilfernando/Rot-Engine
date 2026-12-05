@@ -176,7 +176,7 @@ fn game_camera(
     draw: &SceneDrawFrame,
     ctx: &egui::Context,
 ) -> Option<rot_scene::component_scene::TransformCameraPose> {
-    rot_app::blended_game_camera(draw, ctx).or_else(|| draw.transform_camera())
+    rot_app::blended_game_camera(draw, ctx).or_else(|| draw.shaken_transform_camera())
 }
 
 #[cfg(any(unix, windows))]

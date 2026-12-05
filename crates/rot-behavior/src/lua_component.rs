@@ -825,6 +825,21 @@ fn build_host_table(
         "set_time_scale",
         lua.create_function(|lua, value: f64| current_callback(lua)?.scene.set_scale(value))?,
     )?;
+    host.raw_set(
+        "shake_scale",
+        lua.create_function(|lua, ()| Ok(current_callback(lua)?.scene.shake_scale()))?,
+    )?;
+    host.raw_set(
+        "set_shake_scale",
+        lua.create_function(|lua, value: Value| {
+            let value = match value {
+                Value::Integer(value) => Some(value as f64),
+                Value::Number(value) => Some(value),
+                _ => None,
+            };
+            current_callback(lua)?.scene.set_shake_scale(value)
+        })?,
+    )?;
     let audio = lua.create_table()?;
     audio.raw_set(
         "set_bus_volume",
@@ -3383,6 +3398,7 @@ impl CurrentCallback {
             || !writes.ui_controls.is_empty()
             || !writes.cameras.is_empty()
             || !writes.cameras.looks.is_empty()
+            || !writes.cameras.shakes.is_empty()
             || !writes.rigid_bodies.is_empty()
             || !writes.character_moves.is_empty()
             || !writes.nav_commands.is_empty()

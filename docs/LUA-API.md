@@ -242,6 +242,8 @@ fresh session.
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
 | `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
 | `host.time_scale()` | Returns the committed time scale. A new value applies from the next tick. |
+| `host.set_shake_scale(scale)` | Stages the player's camera shake setting, a number from 0 to 1 that multiplies every `Camera:shake`; 0 turns shake off. It is saved with the player's other settings and applies from the next tick. Other values raise an error. |
+| `host.shake_scale()` | Returns the camera shake setting, counting a value set earlier in this callback. It starts at 1 or the saved choice. |
 | `host.unscaled_dt()` | Returns the real fixed tick length in seconds regardless of scale. |
 | `host.quit()` | Stages closing the standalone game or stopping editor Play. |
 
@@ -808,6 +810,7 @@ The position lasts for the Play session; it is not saved with the scene.
 | `Camera.look_yaw` | Third Person Follow only, otherwise `nil`. The committed Player Look turn from behind the target in degrees, within `(-180, 180]`; positive turns the view right. Assigning a finite number stages a new yaw and restarts the Recenter Delay. |
 | `Camera.look_pitch` | Third Person Follow only, otherwise `nil`. The committed view angle above horizontal in degrees; it starts at Elevation. Assigning a finite number stages a pitch held within Pitch Min and Pitch Max and restarts the Recenter Delay. |
 | `Camera:screen_ray(x, y)` | Returns `origin, direction`, two `{x, y, z}` tables: the world-space ray through pixel `x, y`, starting on the near plane, with `direction` of length 1. Pass it to `host.raycast` to find what is under a pixel: `camera:screen_ray(host.mouse_position())`. Returns `nil` when `x` is `nil` (no pointer), when the pixel is outside the camera's rectangle, or when no window shows the Game view. Other values raise an error. |
+| `Camera:shake({ strength, seconds [, frequency] [, seed] })` | Shakes the camera's drawn view from this tick. `strength` is 0 to 10: each unit moves the view up to 0.05 world units and turns it up to 0.5 degrees on each axis. `seconds` is 0 to 60; the shake fades to nothing over that time. `frequency` is 0 to 60 times a second, 15 by default. `seed`, a whole number, picks the motion; without one the camera, tick and call order pick it, so a run repeats. Shakes on one camera add up, held to strength 10 in total, and a camera keeps at most 32. Strength or seconds of 0, other keys and other values raise an error. |
 | `Camera:world_to_screen(point)` | Returns `x, y, depth, visible` for a world point `{x, y, z}`: the pixel where it appears, its distance in front of the camera along the view, and whether it is between the near and far planes and inside the camera's rectangle. A point level with or behind the camera returns `nil, nil, depth, false`. Returns `nil` when no window shows the Game view. |
 
 These requests take effect when the callback's tick commits. A blend eases
@@ -831,6 +834,14 @@ answers. During a blend, `host.active_camera()` is the destination, and its
 answers are the destination's view, not the mixed picture on screen. Headless
 runs, Play Checks and supplied input have no Game view; the answers are
 `nil` there, except for render texture cameras.
+
+Shake moves only the picture. The camera's object, its Transform, physics,
+the audio listener, `screen_ray`, `world_to_screen` and the poses scripts
+read keep the steady view, so clicks and labels land where the camera
+points rather than where it shakes. Shakes run on scaled game time: a time
+scale of 0 holds the picture still, and Stop or Reset ends them. During a
+camera blend the blended picture is drawn without shake. Gameplay and
+viewport cameras shake; Orbit cameras and render texture cameras do not.
 
 ### RigidBody
 

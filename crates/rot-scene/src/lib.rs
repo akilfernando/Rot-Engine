@@ -58,6 +58,7 @@ mod authoring;
 pub mod camera_look_at;
 pub mod camera_output;
 pub mod camera_screen;
+pub mod camera_shake;
 mod chase_camera;
 mod collider;
 pub mod component_audio;

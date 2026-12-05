@@ -212,10 +212,11 @@ pub(super) fn render_game_draw_frame_to(
         let Some(pixels) = viewport_pixels(size, *rect) else {
             continue;
         };
-        let content = pixels.letterbox(output.pose.aspect_ratio);
+        // Shake moves only the drawn view.
+        let pose = frame.shaken_pose(&output.component_id, output.pose);
+        let content = pixels.letterbox(pose.aspect_ratio);
         let [width, height] = content.size();
-        let Some(matrices) = transform_camera_matrices(output.pose, width as f32 / height as f32)
-        else {
+        let Some(matrices) = transform_camera_matrices(pose, width as f32 / height as f32) else {
             continue;
         };
         regions.push(Region {
@@ -232,7 +233,7 @@ pub(super) fn render_game_draw_frame_to(
                 context,
                 content.points(origin, dpi).size(),
                 matrices,
-                transform_camera_eye_mode(output.pose),
+                transform_camera_eye_mode(pose),
                 start,
             ),
         });

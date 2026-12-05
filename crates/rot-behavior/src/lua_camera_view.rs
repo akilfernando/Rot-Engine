@@ -1,6 +1,7 @@
 //! `Camera:screen_ray` and `Camera:world_to_screen`: the committed view of a
 //! camera against the Game view's pixels, as `host.mouse_position()` reports
 //! them. Shake is left out: gameplay aims with the steady view.
+//! `Camera:shake` stages a shake for the drawn view.
 use super::{current_callback, CallbackSnapshot, CameraHandle};
 use mlua::{Lua, MultiValue, UserDataMethods, Value};
 use rot_scene::camera_output::CameraOutput;
@@ -182,7 +183,68 @@ fn vector(lua: &Lua, values: [f64; 3]) -> mlua::Result<Value> {
     Ok(Value::Table(lua.create_sequence_from(values)?))
 }
 
+const SHAKE_USAGE: &str = "shake takes { strength = 0 to 10, seconds = 0 to 60, \
+     frequency = 0 to 60 (default 15), seed = whole number (optional) }";
+
+/// Read `{ strength, seconds, frequency, seed }`; zero or negative
+/// strength or seconds are refused rather than ignored.
+fn shake_write(id: &str, options: &Value) -> mlua::Result<super::super::runtime_shake::ShakeWrite> {
+    use rot_scene::camera_shake::{DEFAULT_FREQUENCY, MAX_FREQUENCY, MAX_SECONDS, MAX_STRENGTH};
+    let refuse = || mlua::Error::runtime(SHAKE_USAGE);
+    let Value::Table(table) = options else {
+        return Err(refuse());
+    };
+    for pair in table.pairs::<Value, Value>() {
+        let (key, _) = pair?;
+        let known = match &key {
+            Value::String(key) => matches!(
+                key.to_str()?.as_ref(),
+                "strength" | "seconds" | "frequency" | "seed"
+            ),
+            _ => false,
+        };
+        if !known {
+            return Err(refuse());
+        }
+    }
+    let field = |name: &str, max: f64, default: Option<f64>| -> mlua::Result<f64> {
+        match table.raw_get::<Value>(name)? {
+            Value::Nil => default.ok_or_else(refuse),
+            value => number(&value)
+                .filter(|value| *value > 0.0 && *value <= max)
+                .ok_or_else(refuse),
+        }
+    };
+    let seed = match table.raw_get::<Value>("seed")? {
+        Value::Nil => None,
+        Value::Integer(seed) if seed >= 0 => Some(seed as u64),
+        Value::Number(seed) if seed >= 0.0 && seed.fract() == 0.0 && seed < 9.0e15 => {
+            Some(seed as u64)
+        }
+        _ => return Err(refuse()),
+    };
+    Ok(super::super::runtime_shake::ShakeWrite {
+        camera: id.into(),
+        strength: field("strength", MAX_STRENGTH, None)?,
+        seconds: field("seconds", MAX_SECONDS, None)?,
+        frequency: field("frequency", MAX_FREQUENCY, Some(DEFAULT_FREQUENCY))?,
+        seed,
+    })
+}
+
 pub(super) fn add_methods<M: UserDataMethods<CameraHandle>>(methods: &mut M) {
+    methods.add_method("shake", |lua, handle, options: Value| {
+        let snapshot = current_callback(lua)?;
+        if handle.index_in(&snapshot).is_none() {
+            return Err(mlua::Error::runtime(
+                "shake requires a Camera from the current Play session",
+            ));
+        }
+        let write = shake_write(&handle.id, &options)?;
+        snapshot.writes_dirty.set(true);
+        snapshot.writes.borrow_mut().cameras.shakes.push(write);
+        Ok(())
+    });
     methods.add_method(
         "screen_ray",
         |lua, handle, (x, y): (Value, Value)| -> mlua::Result<MultiValue> {

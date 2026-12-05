@@ -990,6 +990,11 @@ impl Application for PlayerApp {
             .as_ref()
             .filter(|_| self.save_store.is_none())
             .map(|runtime| runtime.quality_choice());
+        let kept_shake = self
+            .runtime
+            .as_ref()
+            .filter(|_| self.save_store.is_none())
+            .map(|runtime| runtime.shake_scale());
         let session = self.initial_session.take().unwrap_or_else(|| {
             let entries = self.catalog.as_ref().map_or_else(Vec::new, |(_, catalog)| {
                 catalog
@@ -1013,6 +1018,9 @@ impl Application for PlayerApp {
             session = session.with_quality(self.quality_settings);
             if let Some(choice) = kept_quality {
                 session = session.with_quality_choice(choice);
+            }
+            if let Some(scale) = kept_shake {
+                session = session.with_shake_scale(scale);
             }
             match &self.save_store {
                 Some(store) => session.with_save_store(store.clone()),

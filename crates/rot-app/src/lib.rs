@@ -185,6 +185,13 @@ impl Content {
         self.transform_camera.or(scene.transform_camera())
     }
 
+    /// The camera pose to draw: `transform_camera` with the active camera's
+    /// shake. Gameplay, picking and audio keep the steady pose.
+    pub fn drawn_camera(&self) -> Option<rot_scene::component_scene::TransformCameraPose> {
+        self.transform_camera
+            .or_else(|| self.draw_frame().shaken_transform_camera())
+    }
+
     /// Edit legacy behavior scene data.
     pub fn scene_mut(&mut self) -> &mut Scene {
         let ContentScene::Behavior(scene) = &mut self.scene;

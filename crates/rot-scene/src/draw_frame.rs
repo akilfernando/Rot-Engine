@@ -69,6 +69,8 @@ pub struct SceneDrawFrame {
     meshes: crate::tilemap::GeneratedMeshes,
     /// Seconds of Play for material shaders; 0 outside Play.
     shader_time: f32,
+    /// Shake added to cameras' drawn views; poses above stay steady.
+    camera_shakes: Option<Arc<[crate::camera_shake::CameraShakeSample]>>,
 }
 
 impl SceneDrawFrame {
@@ -93,6 +95,7 @@ impl SceneDrawFrame {
             sprites: None,
             meshes: Default::default(),
             shader_time: 0.0,
+            camera_shakes: None,
         }
     }
 
@@ -118,6 +121,7 @@ impl SceneDrawFrame {
             sprites: None,
             meshes: Default::default(),
             shader_time: 0.0,
+            camera_shakes: None,
         }
     }
 
@@ -296,6 +300,39 @@ impl SceneDrawFrame {
             }
         }
         self.chase_cameras = (!samples.is_empty()).then_some(samples);
+    }
+
+    /// The shake each camera draws with this tick, sorted by camera ID.
+    pub fn set_camera_shakes(&mut self, shakes: Arc<[crate::camera_shake::CameraShakeSample]>) {
+        self.camera_shakes = (!shakes.is_empty()).then_some(shakes);
+    }
+
+    pub fn camera_shakes(&self) -> Option<&Arc<[crate::camera_shake::CameraShakeSample]>> {
+        self.camera_shakes.as_ref()
+    }
+
+    /// A camera's pose as drawn: with its shake, if it has one.
+    pub fn shaken_pose(&self, id: &str, pose: TransformCameraPose) -> TransformCameraPose {
+        let shake = self.camera_shakes.as_deref().and_then(|shakes| {
+            shakes
+                .binary_search_by(|sample| sample.id.as_ref().cmp(id))
+                .ok()
+                .map(|index| &shakes[index].shake)
+        });
+        match shake {
+            Some(shake) => crate::camera_shake::apply(pose, shake),
+            None => pose,
+        }
+    }
+
+    /// The active camera's pose as drawn, with its shake. During a blend
+    /// the host draws the blended pose instead, without shake.
+    pub fn shaken_transform_camera(&self) -> Option<TransformCameraPose> {
+        let pose = self.transform_camera()?;
+        Some(match self.active_camera() {
+            Some(camera) => self.shaken_pose(&camera.component_id, pose),
+            None => pose,
+        })
     }
 
     pub fn camera_blend(&self) -> Option<&CameraBlend> {
@@ -1343,6 +1380,11 @@ impl ComponentDrawPlan {
 
     /// The owner and lens of a Transform camera, for a Look At camera whose
     /// target was destroyed and which keeps its last direction.
+    /// Whether the plan has a camera with this component ID.
+    pub fn camera_exists(&self, id: &str) -> bool {
+        self.cameras.contains_key(id)
+    }
+
     pub fn transform_camera(&self, id: &str) -> Option<(usize, &TransformLens)> {
         match self.cameras.get(id)? {
             RuntimeCamera::Transform {

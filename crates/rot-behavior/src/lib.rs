@@ -73,6 +73,7 @@ pub use scene_flow::{SceneRequest, SceneSession};
 mod runtime_camera;
 mod runtime_chase_camera;
 mod runtime_look_at;
+mod runtime_shake;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
 mod component_topology;
 mod editor_script;
@@ -438,6 +439,11 @@ impl Runtime {
     /// The level and render scale the player chose, or the project's.
     pub fn quality_choice(&self) -> rot_scene::quality::QualityChoice {
         self.scene_flow.quality().0
+    }
+
+    /// The player's camera shake setting, 0 to 1.
+    pub fn shake_scale(&self) -> f64 {
+        self.scene_flow.shake_scale()
     }
 
     pub fn adopt_input_bindings(&mut self, keys: &rot_scene::input::KeyEventAccumulator) {

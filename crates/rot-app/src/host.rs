@@ -802,7 +802,7 @@ impl<A: Application> Host<A> {
                     self.navigation.player_view = content.has_player_camera()
                         || self.options.player_window_controls && self.options.initial_camera.is_none();
                     surface.set_transform_camera(crate::blended_game_camera(content.draw_frame(), ctx)
-                        .or_else(|| content.transform_camera()));
+                        .or_else(|| content.drawn_camera()));
                     let shader = content.scene().screen_color.as_ref();
                     if shader.is_some() && self.metrics.is_none() {
                         self.metrics = self.render.as_ref().map(|render| {
