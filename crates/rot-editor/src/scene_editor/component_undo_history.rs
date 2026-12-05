@@ -158,6 +158,9 @@ impl ComponentWorkspace {
             if let Err(error) = self.history_step(self.session.revision(), undo) {
                 self.error = Some(match error {
                     HistoryStepError::PlayActive => Text::InputActionsStopPlay.plain().into(),
+                    error if error.is_player_profile_conflict() => {
+                        super::super::project_startup::PLAYER_HISTORY_CHANGED.into()
+                    }
                     HistoryStepError::Scene(error) => error.to_string(),
                 });
                 break;

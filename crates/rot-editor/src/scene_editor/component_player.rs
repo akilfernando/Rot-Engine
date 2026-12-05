@@ -558,4 +558,122 @@ mod tests {
             "external"
         );
     }
+
+    #[test]
+    fn player_history_conflict_preserves_later_profile_and_pending_redo() {
+        use super::super::super::project_startup::{BuildPreferences, PLAYER_HISTORY_CHANGED};
+        use crate::workspace::Action;
+
+        let project = tempfile::tempdir().unwrap();
+        let scene_path = project.path().join("scene.json");
+        let descriptor = project.path().join(".rot-project.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("settings")).unwrap())
+            .unwrap()
+            .save_new(&scene_path)
+            .unwrap();
+        let scene_bytes = std::fs::read(&scene_path).unwrap();
+        let mut editor = ComponentWorkspace::new(
+            scene_path.clone(),
+            ComponentSession::open(&scene_path).unwrap(),
+        );
+        let before = editor.ai_command("session", "scene_inspect", &json!({}));
+        let ai = PlayerWindow {
+            title: Some("AI title".into()),
+            ..PlayerWindow::default()
+        };
+        let authored = editor.ai_command("session", "project_player_edit", &json!({
+            "expected_session_token":"session", "expected_revision":before["result"]["revision"],
+            "expected_player_fingerprint":before["result"]["project_player"]["fingerprint"],
+            "profile":ai,
+        }));
+        assert_eq!(authored["ok"], true, "{authored}");
+        editor.command(Action::Undo);
+        let revision = editor.session.revision();
+        let history = editor.session.history_position();
+        assert_eq!((revision, history), (2, (0, 1)));
+
+        let manual = PlayerWindow {
+            title: Some("Manual title".into()),
+            product_version: Some("2.4.0".into()),
+            ..PlayerWindow::default()
+        };
+        let startup = editor.startup_project.as_ref().unwrap();
+        startup
+            .observe()
+            .unwrap()
+            .set_player_window(manual.clone())
+            .unwrap();
+        let later = std::fs::read(&descriptor).unwrap();
+        editor.command(Action::Redo);
+        assert_eq!(editor.error.as_deref(), Some(PLAYER_HISTORY_CHANGED));
+        assert_eq!(std::fs::read(&descriptor).unwrap(), later);
+        assert_eq!(
+            (editor.session.revision(), editor.session.history_position()),
+            (revision, history)
+        );
+
+        let request =
+            json!({"expected_session_token":"session","expected_revision":revision.to_string()});
+        let refused = editor.ai_command("session", "scene_redo", &request);
+        assert_eq!(refused["error"]["code"], "stale_player_profile");
+        assert_eq!(refused["error"]["message"], PLAYER_HISTORY_CHANGED);
+        assert_eq!(std::fs::read(&descriptor).unwrap(), later);
+        assert_eq!(
+            (editor.session.revision(), editor.session.history_position()),
+            (revision, history)
+        );
+        let reopened = ComponentWorkspace::new(
+            scene_path.clone(),
+            ComponentSession::open(&scene_path).unwrap(),
+        );
+        assert_eq!(
+            reopened
+                .observe_player_settings()
+                .unwrap()
+                .raw_player_window()
+                .unwrap(),
+            manual
+        );
+
+        let startup = editor.startup_project.as_ref().unwrap();
+        let build = BuildPreferences {
+            development: true,
+            ..BuildPreferences::default()
+        };
+        startup
+            .observe()
+            .unwrap()
+            .set_build_preferences(build)
+            .unwrap();
+        startup
+            .observe()
+            .unwrap()
+            .set_player_window(PlayerWindow::default())
+            .unwrap();
+        let redone = editor.ai_command("session", "scene_redo", &request);
+        assert_eq!(redone["ok"], true, "{redone}");
+        assert_eq!(
+            (editor.session.revision(), editor.session.history_position()),
+            (3, (1, 1))
+        );
+        let current = editor.observe_player_settings().unwrap();
+        assert_eq!(current.raw_player_window().unwrap(), ai);
+        assert_eq!(current.build_preferences().unwrap(), build);
+
+        current.set_player_window(manual).unwrap();
+        let later = std::fs::read(&descriptor).unwrap();
+        let refused = editor.ai_command(
+            "session",
+            "scene_undo",
+            &json!({"expected_session_token":"session","expected_revision":"3"}),
+        );
+        assert_eq!(refused["error"]["code"], "stale_player_profile");
+        assert_eq!(refused["error"]["message"], PLAYER_HISTORY_CHANGED);
+        assert_eq!(std::fs::read(&descriptor).unwrap(), later);
+        assert_eq!(
+            (editor.session.revision(), editor.session.history_position()),
+            (3, (1, 1))
+        );
+        assert_eq!(std::fs::read(scene_path).unwrap(), scene_bytes);
+    }
 }
