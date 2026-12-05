@@ -2,7 +2,7 @@
 use super::component_field;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
-use rot_scene::navigation::{NavAgent, NavLink};
+use rot_scene::navigation::{NavAgent, NavArea, NavLink};
 
 pub(in crate::scene_editor) fn agent_fields(ui: &mut egui::Ui, value: &mut NavAgent) {
     for (label, field, speed, range) in [
@@ -172,4 +172,37 @@ pub(in crate::scene_editor) fn binding_warnings(
             ),
         );
     }
+}
+
+pub(in crate::scene_editor) fn area_fields(ui: &mut egui::Ui, area: &mut NavArea) {
+    use crate::scene_editor::component_inspector::vector;
+    vector(
+        ui,
+        Text::NavAreaCenter,
+        &mut area.center,
+        0.05,
+        -NavArea::MAX_SIZE..=NavArea::MAX_SIZE,
+    );
+    vector(
+        ui,
+        Text::NavAreaSize,
+        &mut area.size,
+        0.05,
+        0.01..=NavArea::MAX_SIZE,
+    );
+    ui.add_enabled_ui(!area.blocked, |ui| {
+        ui_kit::property_row_with_label(ui, Text::NavAreaCost.plain(), |ui, label| {
+            component_field::number(
+                ui,
+                &mut area.cost,
+                Text::NavAreaCost,
+                0.05,
+                NavArea::MIN_COST..=NavArea::MAX_COST,
+            )
+            .labelled_by(label)
+            .on_hover_text(Text::NavAreaCostHelp.plain());
+        });
+    });
+    ui.checkbox(&mut area.blocked, Text::NavAreaBlocked.plain())
+        .on_hover_text(Text::NavAreaBlockedHelp.plain());
 }

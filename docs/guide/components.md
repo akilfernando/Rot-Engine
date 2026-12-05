@@ -24,7 +24,7 @@ Plays the clips of a placed model, with an optional state machine, layers and ro
 | Clip, Loop (when the clip is in Assets; the bone targets are not shown) | `binding` | object | {clip:clip asset ID, looping:boolean, targets:{source node path:descendant object ID}}; 1..1024 targets, driven by one animator | Required |
 | Start Playback, Button | `start_playback` | object | {type:on_play} or {type:on_button_press, action_id:button action ID} | `{"type":"on_play"}` |
 | Playback Speed | `playback_speed` | number | Positive and finite | `1` |
-| State Machine, Entry State, Parameters, Layers, States, Transitions (when a state machine is added with Add State Machine) | `state_machine` | object or null | {entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?}], parameters?:{name:{type:bool\|float\|int\|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order | None |
+| State Machine, Entry State, Parameters, Layers, States, Transitions (when a state machine is added with Add State Machine) | `state_machine` | object or null | {entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?}], parameters?:{name:{type:bool\|float\|int\|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?,blending?,reference_time?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order; with parameter_y (a second Float) each child also has threshold_y and positions need only differ. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order | None |
 | Apply Root Motion, Root Bone, Moves | `root_motion` | object or null | {node:binding node key of the root bone, target?:object ID}. The root bone's ground travel (X, Z and turn about Y) in the base clips moves target instead of the bone: the Animator's object by default, or one of its parents. Through its Character Controller when target has one, so walls stop it. Height stays on the bone. Lua animator.root_motion switches it in Play | None |
 
 ## Audio Listener
@@ -236,6 +236,17 @@ Walks the object along a path to a destination over the walkable ground. Inspect
 | Radius | `radius` | number | Clearance kept from obstacles. 0.05..100. | `0.4` |
 | Slope Limit | `max_slope_degrees` | number | Steepest walkable ground. 0..89. | `45` |
 | Avoid Other Agents | `avoidance` | boolean | Keep clear of other Nav Agents that also have it on. Scripts call set_destination on the NavAgent handle; one per object, not with a Character Controller or a Dynamic Rigid Body. | `true` |
+
+## Navigation Area
+
+Makes the ground inside a box cost more or less for Nav Agents to cross, or blocks it. Inspector header: **Navigation Area**. Catalog type: `nav_area`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Center | `center` | array | Local centre of the box [x,y,z]. Finite. | `[0.0,0.0,0.0]` |
+| Size | `size` | array | Local full width, height and depth [x,y,z], each above 0 and at most 10000. Scaled with the object. | `[1.0,1.0,1.0]` |
+| Cost | `cost` | number | Each unit walked inside counts as this many when Nav Agents and host.nav queries choose a route: above 1 to avoid, below 1 to prefer. 0.1..100. Speed is unchanged. Where areas overlap, the highest cost applies. | `1.0` |
+| Blocked | `blocked` | boolean | No walkable ground inside the box or within an agent's radius of it; wins over any cost where areas overlap. Scripts change cost, blocked and enabled through the NavArea handle during Play. | `false` |
 
 ## Navigation Link
 

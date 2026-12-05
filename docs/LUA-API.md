@@ -240,6 +240,7 @@ fresh session.
 | `host.save` | Read-only namespace for persistent game save slots. |
 | `host.net` | Read-only namespace for hosting, joining and messages between running games. See [Networking](#networking). |
 | `host.quality` | Read-only namespace for the player's graphics quality. See [Graphics quality](#graphics-quality). |
+| `host.window` | Read-only namespace for the game window's mode, size and vertical sync. See [Window and resolution](#window-and-resolution). |
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
 | `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
@@ -493,7 +494,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -707,6 +708,43 @@ frame. Game UI stays at full resolution at every scale. Anti-aliasing
 changes while the game runs for scenes with an HDR display profile; a scene
 with the legacy display keeps the samples it started with until the game
 restarts.
+
+### Window and resolution
+
+A settings menu can read the window and the sizes worth offering. The
+answer is the window at the start of the tick. A run without a window
+(a headless run, a Play Check, a replay or a test) always reads the same
+fixed window: Windowed, 1280 × 720, on a 1920 × 1080 display, refresh
+rate `nil`, vertical sync on. Reading it never changes the game, and
+`get()` there does not follow `set`. A built game remembers the choice: each `set` is saved
+with the player's other settings (beside quality and rebinding, in the
+same file, written the same atomic way) and the next launch opens with it
+before the first frame. A saved size larger than the display falls back
+to the project's **Initial Window Size**, clamped to the display. When the
+desktop does not confirm a mode switch within 2 seconds, the window stays
+as the desktop left it and the mode the desktop reports is saved instead,
+so the next launch does not ask again. **F11** saves the mode it switches to once the desktop
+confirms it, so the saved choice and the window agree. In editor Play the
+calls succeed and
+are recorded: the Game view's top line shows what was asked for, and the
+editor's window is never resized, moved or made fullscreen.
+
+Modes are **Windowed** and **Borderless** (a borderless window covering
+the display). Exclusive fullscreen, a change of the display's video mode,
+is not offered: the windowing library ignores it on Linux Wayland, and the
+fullscreen request the player uses only asks for borderless. Vertical sync
+on asks the GPU for a present mode that waits for the display (FIFO
+relaxed, else FIFO); off asks for one that does not (immediate, else
+mailbox, else FIFO when the display offers nothing else, which is in
+effect on). A compositor that syncs every window, as Wayland compositors
+do, still shows frames without tearing when it is off.
+
+| Signature | Behavior |
+| --- | --- |
+| `host.window.get()` | A table: `mode` (`"Windowed"` or `"Borderless"`), `width` and `height` of the window in pixels, `display_width` and `display_height`, `refresh_rate` (hertz, or `nil` where the platform does not say; it is always `nil` in this version) and `vsync` (`true` or `false`). Cheap enough to call every tick. |
+| `host.window.resolutions()` | An array of `{width, height}` tables: the sizes from 800 × 600, 960 × 540, 1024 × 768, 1280 × 720, 1280 × 800, 1366 × 768, 1440 × 900, 1600 × 900, 1680 × 1050, 1920 × 1080, 1920 × 1200, 2560 × 1080, 2560 × 1440, 3440 × 1440, 3840 × 2160 and 5120 × 2880 that fit the display in both directions, plus the display's own size, sorted by width then height, without duplicates. The same display always gives the same list. |
+| `host.window.set(options)` | Ask for a window. `options` is a table with any of `mode` (`"Windowed"` or `"Borderless"`, in any case), `width` and `height` (whole numbers from 1 to 16384, given together) and `vsync` (`true` or `false`). Fields left out keep their value. A size is the windowed size: it is kept to at least 800 × 540 and at most the display, and Borderless always covers the display, keeping the size for the next time the game is windowed. The host applies the request between frames, at most once a frame; several calls before then merge, the later fields winning. Nothing else in the game changes: its state, GPU resources and input bindings stay as they are. Refusals are errors that name the problem, such as `Unknown window mode "Fullscreen"; use Windowed or Borderless`, `host.window.set: width must be a whole number from 1 to 16384`, `host.window.set: give width and height together`, `host.window.set: vsync must be true or false` and `host.window.set: unknown field "fullscreen"; use mode, width, height or vsync`. A refused call or a callback that errors asks for nothing. |
+| `host.window.reset()` | Return to the project's window (Project Settings → Player: **Window Mode** and **Initial Window Size**, vertical sync on) and clear the saved choice. Applied like `set`; a `set` after it in the same frame applies over it. |
 
 ### Post-processing
 
@@ -1069,6 +1107,62 @@ A Nav Agent walks its object to a destination across the ground, around fixed co
 | `NavAgent:set_destination(position)` | Finds a path to a finite world position `{x, y, z}` and starts walking. Height is ignored. A point off the walkable ground takes the nearest walkable point within 2 units that the agent can reach. Requires a writable pose. |
 | `NavAgent:stop()` | Drops the path and the destination. |
 | `NavAgent:set_speed(speed)` | Sets the speed for this Play session, in `[0, 1000]`. |
+
+### Path queries
+
+Ask whether and how far a point can be reached before sending anyone
+there, like Unity's `NavMesh.CalculatePath` and `SamplePosition`. Queries
+use the same ground, links and search a Nav Agent uses, need no agent, and
+change nothing, so they are safe to call every tick.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `host.nav` | Read-only namespace for the three queries below. |
+| `host.nav.path(from, to [, options])` | Returns `{status, points, length}`. `status` is `"complete"`, `"partial"` when the search stopped at its limit, or `"unreachable"` when `from` has no ground within 2 units or nothing joins it to `to`. `points` is the start on the ground, then each corner an agent at `from` would walk to, with each Navigation Link's takeoff and landing; a partial path ends at the searched point nearest the goal. `length` is measured across the ground, as `remaining_distance` is. A goal off the ground takes the nearest walkable point within 2 units, as `set_destination` does. |
+| `host.nav.nearest(point, max_distance [, options])` | Returns the walkable point nearest `point`, measured in 3D, within `max_distance` (0 to 50), or `nil`. A point over ground within 0.3 units of its height is kept as it is. |
+| `host.nav.reachable(from, to [, options])` | Returns whether an agent at `from` has a path to `to`. It checks the connected ground and links without searching. |
+
+Points are `{x, y, z}` tables of finite numbers within 1,000,000 of 0.
+`from` is where an agent stands: ground more than 0.3 units above it is not
+used. `options` is `{ radius = r }` (0.05 to 100) or `{ agent = nav_agent }`
+to use that NavAgent's Radius and Slope Limit; without options the default
+agent's are used (0.4 and 45 degrees). A bad argument raises an error that
+names it.
+
+One `path` call searches at most 65,536 cells. The queries of one tick share
+a budget of 262,144 cells: cells searched, cells scanned by `nearest` and
+`reachable`, and the cells sampled when a query is the first to need ground
+for an agent size. A call starts while any budget is left; once it is spent,
+later calls that tick return `nil` and the first one shows a warning naming
+the script. Queries in `on_start` when Play starts return `nil` with the same
+warning: the ground is read from the first tick. Ground for at most 16 agent
+sizes is kept.
+
+### Navigation Areas
+
+Use `host.find("mud"):component("NavArea")` to change a Navigation Area
+during Play, like Unity's `NavMeshModifierVolume` area cost. Changes last for
+the Play session and apply at the end of the tick. The ground changes on the
+next tick, and Nav Agents that are walking find their route again, 16 each
+tick in scene order. An area also follows its object when a script moves it.
+Queries see the same areas.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `NavArea.cost` | What one unit of ground inside counts as when choosing a route: above 1 agents avoid it, below 1 they prefer it. Speed is unchanged. Reads include a change made earlier in the same tick. Read only; use `set_cost`. |
+| `NavArea.blocked` | Whether the area removes the ground inside it and within an agent's radius of it. Read only; use `set_blocked`. |
+| `NavArea.enabled` | Whether the area applies. Read only; use `set_enabled`. |
+| `NavArea:set_cost(cost)` | Sets the cost, a number from 0.1 to 100. Raises an error naming the range otherwise. |
+| `NavArea:set_blocked(blocked)` | Blocks or unblocks the area. |
+| `NavArea:set_enabled(enabled)` | Turns the area on or off. |
+
+Where areas overlap, Blocked wins, otherwise the highest cost applies. An
+agent standing on Blocked ground walks to the nearest ground within 2 units,
+and a destination on it takes the nearest ground within 2 units; with none,
+the agent reports `"unreachable"`. Every agent sees every area: there is no
+per-agent list of areas to ignore. The
+[slow ground sample](../examples/content/navigation/slow-ground.scene.json)
+uses `host.nav.reachable` and `host.nav.path` to pick the nearer goal.
 
 ### AI Controller and Lua navigation
 

@@ -94,6 +94,7 @@ pub(super) fn fields(
     ui: &mut egui::Ui,
     state: &mut AnimatorState,
     parameters: &[&str],
+    parameter_defaults: &std::collections::BTreeMap<&str, f32>,
     clips: &[ClipChoice],
 ) -> bool {
     let tree = state.blend.is_some();
@@ -158,14 +159,17 @@ pub(super) fn fields(
                 .unwrap_or(first);
             state.blend = Some(AnimatorBlendTree {
                 parameter: parameters[0].into(),
+                parameter_y: None,
                 children: vec![
                     AnimatorBlendChild {
                         clip: first.1.clone(),
                         threshold: 0.0,
+                        threshold_y: 0.0,
                     },
                     AnimatorBlendChild {
                         clip: second.1.clone(),
                         threshold: 1.0,
+                        threshold_y: 0.0,
                     },
                 ],
             });
@@ -180,6 +184,19 @@ pub(super) fn fields(
     }
     if let Some(blend) = &mut state.blend {
         changed |= blend_fields(ui, blend, &state.events, parameters, clips);
+        if blend.parameter_y.is_some() {
+            let default = |name: Option<&str>| {
+                name.and_then(|name| parameter_defaults.get(name).copied())
+                    .unwrap_or_default()
+            };
+            let defaults = [
+                default(Some(&blend.parameter)),
+                default(blend.parameter_y.as_deref()),
+            ];
+            super::component_animator_blend_pad::pad(ui, &state.name, blend, defaults, |id| {
+                clip_name(clips, id).to_owned()
+            });
+        }
     } else if let Some(clip) = clip_picker(ui, &state.clip, clips) {
         replace_event_clip(&mut state.events, &state.clip, clip);
         state.clip = clip.into();
@@ -240,10 +257,13 @@ fn blend_fields(
     if let Some(parameter) = parameter_change {
         parameter.clone_into(&mut blend.parameter);
     }
+    let mut changed = parameter_y_field(ui, blend, parameters);
+    let two = blend.parameter_y.is_some();
 
     let mut remove = None;
     let mut clip_change = None;
     let mut threshold_change = None;
+    let mut position_change = None;
     for (index, row) in blend.children.iter().enumerate() {
         ui.push_id(("blend_child", index), |ui| {
             ui.group(|ui| {
@@ -259,6 +279,14 @@ fn blend_fields(
                 if let Some(id) = response.inner {
                     clip_change = Some((index, id));
                 }
+                if two {
+                    let blocked = removal_blocked(blend, referenced);
+                    if let Some(position) = position_fields(ui, blend, index, blocked, &mut remove)
+                    {
+                        position_change = Some((index, position));
+                    }
+                    return;
+                }
                 let mut threshold = row.threshold;
                 ui_kit::property_row_with_label(
                     ui,
@@ -272,21 +300,7 @@ fn blend_fields(
                             threshold_bounds(&blend.children, index),
                         )
                         .labelled_by(label);
-                        let blocked = if blend.children.len() <= 2 {
-                            Some(Text::AnimatorBlendMinimumChildren)
-                        } else if referenced {
-                            Some(Text::AnimatorBlendChildInUse)
-                        } else {
-                            None
-                        };
-                        let response = ui
-                            .add_enabled(blocked.is_none(), egui::Button::new("×"))
-                            .on_hover_text(Text::AnimatorBlendRemoveChild.plain());
-                        if let Some(blocked) = blocked {
-                            response.on_disabled_hover_text(blocked.plain());
-                        } else if response.clicked() {
-                            remove = Some(index);
-                        }
+                        remove_button(ui, removal_blocked(blend, referenced), index, &mut remove);
                     },
                 );
                 if threshold != row.threshold {
@@ -296,15 +310,41 @@ fn blend_fields(
         });
     }
 
-    let mut changed = clip_change.is_some() || remove.is_some();
+    changed |= clip_change.is_some() || remove.is_some();
     if let Some((index, id)) = clip_change {
         blend.children[index].clip = id.into();
     }
     if let Some((index, threshold)) = threshold_change {
         blend.children[index].threshold = threshold;
     }
+    if let Some((index, [x, y])) = position_change {
+        blend.children[index].threshold = x;
+        blend.children[index].threshold_y = y;
+    }
     if let Some(index) = remove {
         blend.children.remove(index);
+    }
+    if two {
+        if ui
+            .add_enabled(
+                !clips.is_empty(),
+                egui::Button::new(Text::AnimatorBlendAddChild.plain()),
+            )
+            .clicked()
+        {
+            let choice = clips
+                .iter()
+                .find(|(_, id, _)| blend.children.iter().all(|child| child.clip != *id))
+                .unwrap_or(&clips[0]);
+            let [threshold, threshold_y] = spare_position(&blend.children);
+            blend.children.push(AnimatorBlendChild {
+                clip: choice.1.clone(),
+                threshold,
+                threshold_y,
+            });
+            changed = true;
+        }
+        return changed;
     }
     let next_threshold = spare_threshold(&blend.children);
     if ui
@@ -327,12 +367,165 @@ fn blend_fields(
             AnimatorBlendChild {
                 clip: choice.1.clone(),
                 threshold,
+                threshold_y: 0.0,
             },
         );
         changed = true;
     }
 
     changed
+}
+
+fn removal_blocked(blend: &AnimatorBlendTree, referenced: bool) -> Option<Text> {
+    if blend.children.len() <= 2 {
+        Some(Text::AnimatorBlendMinimumChildren)
+    } else if referenced {
+        Some(Text::AnimatorBlendChildInUse)
+    } else {
+        None
+    }
+}
+
+fn remove_button(
+    ui: &mut egui::Ui,
+    blocked: Option<Text>,
+    index: usize,
+    remove: &mut Option<usize>,
+) {
+    let response = ui
+        .add_enabled(blocked.is_none(), egui::Button::new("×"))
+        .on_hover_text(Text::AnimatorBlendRemoveChild.plain());
+    if let Some(blocked) = blocked {
+        response.on_disabled_hover_text(blocked.plain());
+    } else if response.clicked() {
+        *remove = Some(index);
+    }
+}
+
+/// **Parameter Y**: None keeps a one-parameter tree. Choosing a parameter
+/// keeps each threshold as the clip's X position; choosing None again puts
+/// the clips back in threshold order and drops their Y positions.
+fn parameter_y_field(
+    ui: &mut egui::Ui,
+    blend: &mut AnimatorBlendTree,
+    parameters: &[&str],
+) -> bool {
+    let none = Text::AnimatorBlendNoParameterY.plain();
+    let current = blend.parameter_y.as_deref();
+    let mut selection = None;
+    picker_with_hint(
+        ui,
+        "blend_parameter_y",
+        Text::AnimatorBlendParameterY,
+        current.unwrap_or(none),
+        Some(Text::AnimatorBlendParameterYTip),
+        |ui| {
+            if option(ui, current.is_none(), none) {
+                selection = Some(None);
+                return true;
+            }
+            for &name in parameters {
+                if option(ui, current == Some(name), name) {
+                    selection = Some(Some(name));
+                    return true;
+                }
+            }
+            false
+        },
+    );
+    let Some(selection) = selection.filter(|selection| *selection != current) else {
+        return false;
+    };
+    match selection {
+        Some(name) => blend.parameter_y = Some(name.into()),
+        None => {
+            blend.parameter_y = None;
+            blend
+                .children
+                .sort_by(|a, b| a.threshold.total_cmp(&b.threshold));
+            let mut previous = f32::NEG_INFINITY;
+            for child in &mut blend.children {
+                child.threshold_y = 0.0;
+                if child.threshold <= previous {
+                    child.threshold = previous.next_up();
+                }
+                previous = child.threshold;
+            }
+        }
+    }
+    component_field::note(ui, Text::AnimatorBlendParameterY);
+    true
+}
+
+/// **Position X** and **Position Y** of one clip in a two-parameter tree.
+/// A position another clip has is not taken.
+fn position_fields(
+    ui: &mut egui::Ui,
+    blend: &AnimatorBlendTree,
+    index: usize,
+    blocked: Option<Text>,
+    remove: &mut Option<usize>,
+) -> Option<[f32; 2]> {
+    let row = &blend.children[index];
+    let mut position = [row.threshold, row.threshold_y];
+    for (axis, label) in [Text::AnimatorBlendPositionX, Text::AnimatorBlendPositionY]
+        .into_iter()
+        .enumerate()
+    {
+        ui_kit::property_row_with_label(ui, label.plain(), |ui, text| {
+            component_field::number(ui, &mut position[axis], label, 0.05, f32::MIN..=f32::MAX)
+                .labelled_by(text);
+            if axis == 1 {
+                remove_button(ui, blocked, index, remove);
+            }
+        });
+    }
+    let taken =
+        blend.children.iter().enumerate().any(|(other, child)| {
+            other != index && [child.threshold, child.threshold_y] == position
+        });
+    // A refused position keeps its note until the row's next accepted edit.
+    let refused_id = ui.make_persistent_id("blend_position_refused");
+    let changed = position != [row.threshold, row.threshold_y];
+    if taken {
+        ui.data_mut(|data| data.insert_temp(refused_id, true));
+    } else if changed {
+        ui.data_mut(|data| data.remove::<bool>(refused_id));
+    }
+    if ui.data(|data| data.get_temp::<bool>(refused_id).unwrap_or(false)) {
+        ui.weak(Text::AnimatorBlendPositionTaken.plain());
+    }
+    (changed && !taken).then_some(position)
+}
+
+/// A free position for a new clip: the first of a ring around the origin
+/// that no clip has, or past the clip furthest along X.
+fn spare_position(children: &[AnimatorBlendChild]) -> [f32; 2] {
+    let taken = |p: [f32; 2]| {
+        children
+            .iter()
+            .any(|child| [child.threshold, child.threshold_y] == p)
+    };
+    [
+        [0.0, 0.0],
+        [0.0, 1.0],
+        [0.0, -1.0],
+        [-1.0, 0.0],
+        [1.0, 0.0],
+        [-1.0, 1.0],
+        [1.0, 1.0],
+        [-1.0, -1.0],
+        [1.0, -1.0],
+    ]
+    .into_iter()
+    .find(|p| !taken(*p))
+    .unwrap_or_else(|| {
+        let x = children
+            .iter()
+            .map(|child| child.threshold)
+            .fold(0.0, f32::max);
+        [x + 1.0, 0.0]
+    })
 }
 
 fn has_other_child(blend: &AnimatorBlendTree, index: usize) -> bool {

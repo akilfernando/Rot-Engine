@@ -24,6 +24,19 @@ pub use links::NavLinkBindingStatus;
 pub(crate) use links::NavLinkSlot;
 use links::{GridLinks, LinkRoute, LinkedMove, NavRoute, QueuedNavCommand};
 
+#[path = "navigation_query.rs"]
+mod query;
+
+#[path = "navigation_areas.rs"]
+mod areas;
+pub(crate) use areas::{
+    apply_commands as apply_area_commands, area_boxes, AreaCommand, AreaStates, NavAreaSlot,
+};
+use areas::{AreaBox, AreaCache, REPLAN_PER_TICK};
+#[cfg(test)]
+pub(crate) use query::{path_of as query_path_of, PathStatus};
+pub(crate) use query::{path_on, NavPath, NavQueries, Skipped as QuerySkipped, MAX_NEAREST};
+
 type Cell = (usize, usize);
 type SearchPath = (Vec<Cell>, Vec<Option<usize>>);
 
@@ -78,6 +91,14 @@ pub(crate) struct NavGrid {
     /// Which connected stretch of ground a cell belongs to; 0 for none.
     regions: Vec<u32>,
     links: Option<Box<GridLinks>>,
+    /// Heights as baked, before Navigation Areas; `None` until areas apply.
+    base: Option<Box<[f32]>>,
+    /// What one unit walked across each cell counts as; `None` when every
+    /// cell counts as 1.
+    costs: Option<Box<[f32]>>,
+    /// The lowest cell cost, at most 1, which scales the search estimate
+    /// so it never exceeds the true cost.
+    cost_floor: f64,
 }
 
 impl NavGrid {
@@ -187,6 +208,9 @@ impl NavGrid {
             climb: (STEP / cell).max(slope),
             regions: vec![0; width * depth],
             links: None,
+            base: None,
+            costs: None,
+            cost_floor: 1.0,
         };
         grid.label_regions();
         Some(grid)
@@ -389,6 +413,27 @@ impl NavGrid {
 
     /// Whether the straight line between two cells stays on connected ground.
     fn line_clear(&self, from: (usize, usize), to: (usize, usize)) -> bool {
+        self.line_walk(from, to, |_| {})
+    }
+
+    /// What walking the straight line between two cells costs, in cells,
+    /// or `None` when it leaves connected ground: its length times the
+    /// mean cost of the cells it crosses.
+    fn line_cost(&self, from: Cell, to: Cell) -> Option<f64> {
+        let (mut total, mut count) = (f64::from(self.cost_at(self.index(from))), 1.0);
+        self.line_walk(from, to, |cell| {
+            total += f64::from(self.cost_at(self.index(cell)));
+            count += 1.0;
+        })
+        .then(|| {
+            let (dx, dz) = (from.0.abs_diff(to.0) as f64, from.1.abs_diff(to.1) as f64);
+            dx.hypot(dz) * total / count
+        })
+    }
+
+    /// Walk the straight line between two cells, calling `visit` with each
+    /// cell after the first, while it stays on connected ground.
+    fn line_walk(&self, from: Cell, to: Cell, mut visit: impl FnMut(Cell)) -> bool {
         let [ax, az] = self.center(from);
         let [bx, bz] = self.center(to);
         let steps = (((bx - ax).hypot(bz - az) / self.cell) * 4.0)
@@ -407,6 +452,7 @@ impl NavGrid {
             if !adjacent || !self.neighbours(previous).any(|(next, _)| next == cell) {
                 return false;
             }
+            visit(cell);
             previous = cell;
         }
         true
@@ -445,13 +491,37 @@ impl NavGrid {
         })
     }
 
+    #[cfg(test)]
     fn search<const LINKED: bool>(&self, from: Cell, to: Cell) -> Option<SearchPath> {
+        match self.search_within::<LINKED>(from, to, usize::MAX, &mut 0) {
+            Searched::Found(path) => Some(path),
+            Searched::Stopped(_) | Searched::Failed => None,
+        }
+    }
+
+    /// The search, expanding at most `limit` cells and adding the number it
+    /// expanded to `work`. When it stops at the limit, the route ends at the
+    /// expanded cell estimated nearest the goal.
+    fn search_within<const LINKED: bool>(
+        &self,
+        from: Cell,
+        to: Cell,
+        limit: usize,
+        work: &mut usize,
+    ) -> Searched {
+        let floor = self.cost_floor;
         let estimate = |(x, z): Cell| {
             let (dx, dz) = (x.abs_diff(to.0) as f64, z.abs_diff(to.1) as f64);
-            if LINKED {
+            let distance = if LINKED {
                 dx.hypot(dz)
             } else {
                 dx.max(dz) + (std::f64::consts::SQRT_2 - 1.0) * dx.min(dz)
+            };
+            // Cheaper ground would make the plain distance an overestimate.
+            if self.costs.is_some() {
+                distance * floor
+            } else {
+                distance
             }
         };
         let mut cost = vec![f64::INFINITY; self.heights.len()];
@@ -467,26 +537,42 @@ impl NavGrid {
             rank: estimate(from),
             cell: from,
         });
+        let trace = |parent: &[usize], incoming: &[Option<usize>], end: Cell| {
+            let mut at = self.index(end);
+            let mut cells = vec![end];
+            let mut edges = Vec::new();
+            while parent[at] != usize::MAX {
+                if LINKED {
+                    edges.push(incoming[at]);
+                }
+                at = parent[at];
+                cells.push(self.cell(at));
+            }
+            cells.reverse();
+            edges.reverse();
+            (cells, edges)
+        };
+        let mut expanded = 0;
+        // The expanded cell estimated nearest the goal, for a stopped search.
+        let mut best = (from, estimate(from));
         while let Some(Open { rank, cell }) = open.pop() {
             if cell == to {
-                let mut at = self.index(to);
-                let mut cells = vec![to];
-                let mut edges = Vec::new();
-                while parent[at] != usize::MAX {
-                    if LINKED {
-                        edges.push(incoming[at]);
-                    }
-                    at = parent[at];
-                    cells.push(self.cell(at));
-                }
-                cells.reverse();
-                edges.reverse();
-                return Some((cells, edges));
+                *work += expanded;
+                return Searched::Found(trace(&parent, &incoming, to));
             }
             let index = self.index(cell);
             let here = cost[index];
             if rank > here + estimate(cell) + 1e-9 {
                 continue;
+            }
+            if expanded >= limit {
+                *work += expanded;
+                return Searched::Stopped(trace(&parent, &incoming, best.0));
+            }
+            expanded += 1;
+            let left = estimate(cell);
+            if left < best.1 {
+                best = (cell, left);
             }
             let mut add = |next, length, edge| {
                 let through = here + length;
@@ -504,6 +590,10 @@ impl NavGrid {
                 }
             };
             for (next, length) in self.neighbours(cell) {
+                let length = match &self.costs {
+                    None => length,
+                    Some(costs) => length * 0.5 * f64::from(costs[index] + costs[self.index(next)]),
+                };
                 add(next, length, None);
             }
             if LINKED {
@@ -514,16 +604,42 @@ impl NavGrid {
                 }
             }
         }
-        None
+        *work += expanded;
+        Searched::Failed
     }
 
     /// Keep only the corners of a continuous walking part of the route.
     fn smooth(&self, cells: &[Cell], mut push: impl FnMut([f64; 3])) {
+        // With areas, what the route costs up to each cell: a shortcut may
+        // not cost more than the stretch of route it replaces.
+        let spent: Option<Vec<f64>> = self.costs.as_ref().map(|_| {
+            let mut total = 0.0;
+            std::iter::once(0.0)
+                .chain(cells.windows(2).map(|pair| {
+                    let diagonal = pair[0].0 != pair[1].0 && pair[0].1 != pair[1].1;
+                    let length = if diagonal {
+                        std::f64::consts::SQRT_2
+                    } else {
+                        1.0
+                    };
+                    let ends =
+                        self.cost_at(self.index(pair[0])) + self.cost_at(self.index(pair[1]));
+                    total += length * 0.5 * f64::from(ends);
+                    total
+                }))
+                .collect()
+        });
         let mut anchor = 0;
         while anchor + 1 < cells.len() {
             let mut reach = anchor + 1;
             for candidate in (anchor + 2..cells.len()).rev() {
-                if self.line_clear(cells[anchor], cells[candidate]) {
+                let clear = match &spent {
+                    None => self.line_clear(cells[anchor], cells[candidate]),
+                    Some(spent) => self
+                        .line_cost(cells[anchor], cells[candidate])
+                        .is_some_and(|cost| cost <= spent[candidate] - spent[anchor] + 1e-6),
+                };
+                if clear {
                     reach = candidate;
                     break;
                 }
@@ -547,6 +663,7 @@ impl NavGrid {
     }
 
     /// The existing walking path without its start.
+    #[cfg(test)]
     fn path(&self, start: [f64; 3], goal: [f64; 3]) -> Option<Vec<[f64; 3]>> {
         let from = self.standing_cell(start)?;
         let region = self.regions[self.index(from)];
@@ -554,6 +671,15 @@ impl NavGrid {
         let (cells, _) = self.search::<false>(from, to)?;
         Some(self.ground_points(&cells, to, goal))
     }
+}
+
+/// How a search ended.
+enum Searched {
+    Found(SearchPath),
+    /// The work limit was reached: the route to the expanded cell estimated
+    /// nearest the goal.
+    Stopped(SearchPath),
+    Failed,
 }
 
 struct Open {
@@ -629,6 +755,14 @@ pub(crate) struct NavAgentState {
 }
 
 impl NavAgentState {
+    /// The points still ahead, nearest first.
+    pub(crate) fn ahead(&self) -> Vec<[f64; 3]> {
+        match &self.linked {
+            Some(route) => route.ahead(),
+            None => self.path.clone(),
+        }
+    }
+
     /// Distance left along the path from `position`.
     pub(crate) fn remaining(&self, position: [f64; 3]) -> f64 {
         if let Some(route) = &self.linked {
@@ -780,12 +914,25 @@ pub(crate) struct NavRuntime {
     /// Requests made before physics existed, resolved on the next tick.
     pub(crate) pending: Vec<(String, NavCommand)>,
     pub(crate) moving: usize,
+    /// Counts each time the grids are dropped, so a grid a query baked
+    /// from older ground is not kept.
+    pub(crate) epoch: u64,
+    /// Scripts already warned about a skipped query this Play. Messages,
+    /// not game state: never rolled back.
+    pub(crate) warned: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    /// The Navigation Areas applied to the grids, in scene order.
+    pub(crate) areas: Arc<[AreaBox]>,
+    /// Scripts' changes to areas this Play.
+    pub(crate) area_states: Arc<AreaStates>,
+    pub(crate) area_cache: AreaCache,
+    /// Agents still to find their route again after an area changed.
+    pub(crate) replan: std::collections::VecDeque<String>,
 }
 
 /// What one tick of navigation reads.
 pub(crate) struct NavTick<'a> {
     pub(crate) agents: &'a [NavAgentSlot],
-    pub(crate) scene: &'a rot_scene::component_scene::ComponentScene,
+    pub(crate) scene: &'a Arc<rot_scene::component_scene::ComponentScene>,
     pub(crate) controller_commands: &'a [ControllerCommand],
     pub(crate) follow_staged_parents: bool,
     pub(crate) parents: &'a [Option<usize>],
@@ -881,6 +1028,7 @@ impl NavRuntime {
         }
         let physics = tick.physics?;
         let mut grid = NavGrid::bake_from(physics, &tick.skipped(), agent, None)?;
+        grid.apply_areas(&self.areas);
         let links = NavLinkSlot::collect(tick.scene, tick.world_matrices, object_enabled);
         grid.bind_links(&links);
         let grid = Arc::new(grid);
@@ -892,6 +1040,7 @@ impl NavRuntime {
     /// An agent already in the air completes the committed crossing first.
     pub(crate) fn invalidate_grids(&mut self) {
         self.grids.clear();
+        self.epoch = self.epoch.wrapping_add(1);
         if self.states.values().any(|state| state.linked.is_some()) {
             for state in Arc::make_mut(&mut self.states).values_mut() {
                 if let Some((route, goal)) = state.linked.as_mut().zip(state.destination) {
@@ -998,17 +1147,55 @@ impl NavRuntime {
         &self,
         tick: &NavTick<'_>,
         commands: &[(String, NavCommand)],
+        area_commands: &[(String, AreaCommand)],
         staged: &mut Option<Vec<Transform>>,
         object_enabled: impl Fn(usize) -> bool,
     ) -> Option<Self> {
+        // Areas as they stand at this tick's start, with this tick's changes.
+        let slots = self.area_cache.slots(tick.scene);
+        let mut area_states = None;
+        if !area_commands.is_empty() {
+            let mut states = (*self.area_states).clone();
+            areas::apply_commands(&mut states, area_commands);
+            area_states = Some(Arc::new(states));
+        }
+        let reshaped = (!slots.is_empty() || !self.areas.is_empty())
+            .then(|| {
+                areas::area_boxes(
+                    &slots,
+                    area_states.as_deref().unwrap_or(&self.area_states),
+                    tick.world_matrices,
+                    &object_enabled,
+                )
+            })
+            .filter(|boxes| **boxes != *self.areas);
         if self.moving == 0
             && self.pending.is_empty()
             && commands.is_empty()
             && tick.controller_commands.is_empty()
+            && area_states.is_none()
+            && reshaped.is_none()
+            && self.replan.is_empty()
         {
             return None;
         }
         let mut next = self.clone();
+        if let Some(states) = area_states {
+            next.area_states = states;
+        }
+        if let Some(boxes) = reshaped {
+            let links = NavLinkSlot::collect(tick.scene, tick.world_matrices, &object_enabled);
+            let moving = tick
+                .agents
+                .iter()
+                .filter(|slot| {
+                    self.states
+                        .get(&slot.id)
+                        .is_some_and(|state| state.status == NavStatus::Moving)
+                })
+                .map(|slot| slot.id.clone());
+            next.reshape(boxes, &links, moving);
+        }
         let pending = std::mem::take(&mut next.pending);
         let mut states = (*next.states).clone();
         if states.len() > tick.agents.len() {
@@ -1035,6 +1222,30 @@ impl NavRuntime {
                 },
                 &object_enabled,
             );
+        }
+        // After an area change, moving agents find their route again, a few
+        // each tick.
+        for _ in 0..REPLAN_PER_TICK {
+            let Some(id) = next.replan.pop_front() else {
+                break;
+            };
+            let Some(slot) = tick.agents.iter().find(|slot| slot.id == id) else {
+                continue;
+            };
+            let Some(state) = states.get_mut(&id) else {
+                continue;
+            };
+            let Some(goal) = state
+                .destination
+                .filter(|_| state.status == NavStatus::Moving)
+            else {
+                continue;
+            };
+            let request = QueuedNavCommand {
+                command: NavCommand::Destination(goal),
+                token: state.controller_request,
+            };
+            next.apply_command(tick, slot, staged, state, request, &object_enabled);
         }
         // Every agent that others keep clear of: where it is, its radius and
         // whether it is on a path this tick (a moving neighbour shares a

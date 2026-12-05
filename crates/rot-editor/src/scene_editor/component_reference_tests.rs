@@ -255,6 +255,17 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "nav_area",
+        headers: &[],
+        purpose: "Makes the ground inside a box cost more or less for Nav Agents to cross, or blocks it.",
+        fields: &[
+            f("center", &[T::NavAreaCenter]),
+            f("size", &[T::NavAreaSize]),
+            f("cost", &[T::NavAreaCost]),
+            f("blocked", &[T::NavAreaBlocked]),
+        ],
+    },
+    Entry {
         key: "net_sync",
         headers: &[],
         purpose: "Sends this object's position and rotation to the other games in a network session.",
@@ -581,6 +592,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::UiLayout,
         A::NavAgent,
         A::NavLink,
+        A::NavArea,
         A::AiController,
         A::NetSync,
         A::Timeline,

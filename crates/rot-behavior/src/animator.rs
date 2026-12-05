@@ -3,10 +3,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use rot_scene::blend_space::BlendSpace;
+use rot_scene::{apply_layered_motion_poses_with, AnimatorLayerBlending, LayerPoseSample};
 use rot_scene::{
-    apply_layered_motion_poses, hold_in_place, AnimatorCondition, AnimatorEvent, AnimatorParam,
-    AnimatorStateMachine, BlendedPoseScratch, Clip, MotionPoseSample, Planar, PoseSample, RootClip,
-    SceneError, Transform, MAX_TRANSITION_DURATION_SECS,
+    hold_in_place, AnimatorCondition, AnimatorEvent, AnimatorParam, AnimatorStateMachine,
+    BlendedPoseScratch, Clip, MotionPoseSample, Planar, PoseSample, RootClip, SceneError,
+    Transform, MAX_TRANSITION_DURATION_SECS,
 };
 
 use super::root_motion::ResolvedRootMotion;
@@ -130,11 +132,32 @@ enum ResolvedMotion {
         parameter: usize,
         children: Vec<ResolvedBlendChild>,
     },
+    /// A two-parameter tree: clips in child order and their positions.
+    Blend2d {
+        parameters: [usize; 2],
+        clips: Vec<ResolvedClip>,
+        space: BlendSpace,
+    },
+}
+
+impl ResolvedMotion {
+    fn clips_mut(&mut self) -> Box<dyn Iterator<Item = &mut ResolvedClip> + '_> {
+        match self {
+            Self::Clip(clip) => Box::new(std::iter::once(clip)),
+            Self::Blend { children, .. } => {
+                Box::new(children.iter_mut().map(|child| &mut child.clip))
+            }
+            Self::Blend2d { clips, .. } => Box::new(clips.iter_mut()),
+        }
+    }
 }
 
 struct MotionWeights<'a> {
     first: &'a ResolvedClip,
     second: Option<(&'a ResolvedClip, f64)>,
+    /// A two-parameter tree's clips with weight, in child order; their
+    /// weights sum to one and `first` and `second` are unused. Empty otherwise.
+    many: Vec<(&'a ResolvedClip, f64)>,
 }
 
 impl<'a> MotionWeights<'a> {
@@ -142,10 +165,22 @@ impl<'a> MotionWeights<'a> {
         Self {
             first,
             second: None,
+            many: Vec::new(),
         }
     }
 
+    /// Clip events come from the clip with the greatest weight; an exact tie
+    /// goes to the earlier child, as in a one-parameter tree.
     fn dominant_clip_id(&self) -> &str {
+        if !self.many.is_empty() {
+            let mut best = self.many[0];
+            for &(clip, weight) in &self.many[1..] {
+                if weight > best.1 {
+                    best = (clip, weight);
+                }
+            }
+            return &best.0.id;
+        }
         match self.second {
             Some((clip, weight)) if weight > 0.5 => &clip.id,
             _ => &self.first.id,
@@ -153,6 +188,13 @@ impl<'a> MotionWeights<'a> {
     }
 
     fn duration(&self) -> f64 {
+        if !self.many.is_empty() {
+            return self
+                .many
+                .iter()
+                .map(|(clip, weight)| clip.duration * weight)
+                .sum();
+        }
         let first = self.first.duration;
         self.second.map_or(first, |(second, weight)| {
             first * (1.0 - weight) + second.duration * weight
@@ -162,6 +204,12 @@ impl<'a> MotionWeights<'a> {
     /// The root's move between two phases, blended with the pose's weights.
     fn root_between(&self, from: f64, to: f64, looping: bool) -> Planar {
         let mut out = Planar::IDENTITY;
+        if !self.many.is_empty() {
+            for (clip, weight) in &self.many {
+                out.add_weighted(clip.root_between(from, to, looping), *weight);
+            }
+            return out;
+        }
         let second = self.second.map_or(0.0, |(_, weight)| weight);
         out.add_weighted(self.first.root_between(from, to, looping), 1.0 - second);
         if let Some((clip, weight)) = self.second {
@@ -172,6 +220,14 @@ impl<'a> MotionWeights<'a> {
 
     /// Where the root bone is held, blended with the pose's weights.
     fn root_start(&self, out: &mut Planar, weight: f64) {
+        if !self.many.is_empty() {
+            for (clip, blend) in &self.many {
+                if let Some(start) = clip.root_start() {
+                    out.add_weighted(start, weight * blend);
+                }
+            }
+            return;
+        }
         let second = self.second.map_or(0.0, |(_, weight)| weight);
         if let Some(start) = self.first.root_start() {
             out.add_weighted(start, weight * (1.0 - second));
@@ -195,9 +251,18 @@ impl<'a> MotionWeights<'a> {
             seconds: phase * clip.duration,
             looping: false,
         };
+        if !self.many.is_empty() {
+            return MotionPoseSample::weighted(
+                self.many
+                    .iter()
+                    .map(|&(clip, weight)| (sample(clip), weight)),
+            )
+            .expect("a two-parameter blend has a clip with weight");
+        }
         MotionPoseSample {
             first: sample(self.first),
             second: self.second.map(|(second, weight)| (sample(second), weight)),
+            more: Vec::new(),
         }
     }
 }
@@ -210,6 +275,30 @@ impl ResolvedMotion {
                 parameter,
                 children,
             } => (*parameter, children),
+            Self::Blend2d {
+                parameters,
+                clips,
+                space,
+            } => {
+                let point = parameters.map(|parameter| {
+                    let RuntimeParamValue::Float(value) = params[parameter] else {
+                        unreachable!("validated Float blend parameter");
+                    };
+                    f64::from(value)
+                });
+                let mut weights = Vec::with_capacity(clips.len());
+                space.weights(point, &mut weights);
+                let many: Vec<_> = clips
+                    .iter()
+                    .zip(weights)
+                    .filter(|(_, weight)| *weight > 0.0)
+                    .collect();
+                return MotionWeights {
+                    first: many[0].0,
+                    second: None,
+                    many,
+                };
+            }
         };
         let RuntimeParamValue::Float(value) = params[parameter] else {
             unreachable!("validated Float blend parameter");
@@ -230,6 +319,7 @@ impl ResolvedMotion {
                 &high.clip,
                 (value - low.threshold) / (high.threshold - low.threshold),
             )),
+            many: Vec::new(),
         }
     }
 }
@@ -295,25 +385,28 @@ struct ResolvedLayer {
     tracks: Vec<(usize, usize)>,
     weight: f64,
     weight_parameter: Option<usize>,
+    /// Additive layers: the reference time in clip seconds.
+    additive_reference: Option<f64>,
 }
 
 impl ResolvedLayer {
-    fn sample(&self, state: &RuntimeAnimatorState) -> Option<(PoseSample<'_>, f64)> {
+    fn sample(&self, state: &RuntimeAnimatorState) -> Option<LayerPoseSample<'_>> {
         let weight = self.weight_parameter.map_or(self.weight, |parameter| {
             let RuntimeParamValue::Float(multiplier) = state.params[parameter] else {
                 unreachable!("validated Float layer parameter");
             };
             (self.weight * f64::from(multiplier)).clamp(0.0, 1.0)
         });
-        (state.started && weight > 0.0).then_some((
-            PoseSample {
+        (state.started && weight > 0.0).then_some(LayerPoseSample {
+            sample: PoseSample {
                 clip: &self.clip,
                 tracks: &self.tracks,
                 seconds: state.layer_time,
                 looping: true,
             },
             weight,
-        ))
+            additive_reference: self.additive_reference,
+        })
     }
 }
 
@@ -396,13 +489,8 @@ impl ResolvedComponentAnimation {
             } => remap_tracks(resolved_tracks),
             ResolvedAnimatorMode::StateMachine(machine) => {
                 for state in &mut machine.states {
-                    match &mut state.motion {
-                        ResolvedMotion::Clip(clip) => remap_tracks(&mut clip.tracks),
-                        ResolvedMotion::Blend { children, .. } => {
-                            for child in children {
-                                remap_tracks(&mut child.clip.tracks);
-                            }
-                        }
+                    for clip in state.motion.clips_mut() {
+                        remap_tracks(&mut clip.tracks);
                     }
                 }
                 machine.layers.retain_mut(|layer| {
@@ -613,7 +701,24 @@ pub(super) fn resolve_state_machine(
                 root: root.map(|(node, authored)| RootClip::resolve(clip, node, authored)),
             })
         };
-        let motion = if let Some(blend) = &state.blend {
+        let motion = if let Some((blend, space)) = state
+            .blend
+            .as_ref()
+            .and_then(|blend| Some((blend, blend.space()?)))
+        {
+            ResolvedMotion::Blend2d {
+                parameters: [
+                    param_indices[&blend.parameter],
+                    param_indices[blend.parameter_y.as_ref().expect("two-parameter tree")],
+                ],
+                clips: blend
+                    .children
+                    .iter()
+                    .map(|child| resolve_clip(&child.clip))
+                    .collect::<Result<_, _>>()?,
+                space: space.expect("validated blend positions"),
+            }
+        } else if let Some(blend) = &state.blend {
             let children = blend
                 .children
                 .iter()
@@ -676,6 +781,8 @@ pub(super) fn resolve_state_machine(
                 .weight_parameter
                 .as_ref()
                 .map(|name| param_indices[name]),
+            additive_reference: (layer.blending == AnimatorLayerBlending::Additive)
+                .then(|| f64::from(layer.reference_time.unwrap_or(0.0))),
         });
     }
     let mut touched_objects: Vec<usize> = touched_set.into_iter().collect();
@@ -979,7 +1086,7 @@ pub(super) fn sample_state_machine(
         .blend
         .map(|blend| sample(blend.from_state, blend.from_phase));
     let alpha = state.blend.map_or(1.0, |blend| blend.alpha());
-    apply_layered_motion_poses(
+    apply_layered_motion_poses_with(
         authored,
         &sm.touched_objects,
         &sm.object_to_local,

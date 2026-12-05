@@ -131,7 +131,7 @@ pub(crate) struct ComponentWorld {
     pub(super) sprites: SpriteRuntime,
     pub(crate) nav: NavRuntime,
     pub(super) ai: AiRuntime,
-    nav_agents: Arc<[NavAgentSlot]>,
+    pub(crate) nav_agents: Arc<[NavAgentSlot]>,
     pub(crate) timeline: TimelineRuntime,
     pub(crate) net_sync: NetSyncRuntime,
     pub(crate) two_bone_ik: TwoBoneIkRuntime,
@@ -1422,6 +1422,13 @@ impl Runtime {
                 .outline(super::physics_debug::Snapshot::WALKABLE_LIMIT);
             snapshot.walkable = walkable;
             snapshot.truncated |= cut;
+            let cut = world.nav.debug(
+                &world.scene,
+                &world.nav_agents,
+                &world.world_matrices,
+                &mut snapshot,
+            );
+            snapshot.truncated |= cut;
         }
         self.physics_debug = Some(Arc::new(snapshot));
     }
@@ -1864,6 +1871,7 @@ impl Engine {
                     }
                     Component::NavAgent(_)
                     | Component::NavLink(_)
+                    | Component::NavArea(_)
                     | Component::TwoBoneIk(_)
                     | Component::AiController(_)
                     | Component::NetSync(_)
@@ -2591,6 +2599,7 @@ impl Engine {
                 sprite_states: world.sprites.states(),
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                 nav: Arc::clone(&world.nav.states),
+                nav_queries: crate::navigation::NavQueries::for_world(world),
                 timelines: Arc::clone(&world.timeline.states),
                 audio: audio_cues
                     .as_ref()
@@ -3392,6 +3401,7 @@ impl Engine {
                         sprite_states: sprites.states(),
                         two_bone_ik_weights: Arc::default(),
                         nav: Arc::default(),
+                        nav_queries: crate::navigation::NavQueries::not_ready(),
                         timelines: Arc::default(),
                         audio: audio_cues.as_ref().map(|trial| trial.context(&authoring)),
                         events: events_bus.as_ref().map(Rc::clone),
@@ -3689,6 +3699,17 @@ impl Engine {
                     pending: reset_writes
                         .as_ref()
                         .map(|writes| writes.nav_commands.clone())
+                        .unwrap_or_default(),
+                    area_states: reset_writes
+                        .as_ref()
+                        .map(|writes| {
+                            let mut states = crate::navigation::AreaStates::new();
+                            crate::navigation::apply_area_commands(
+                                &mut states,
+                                &writes.nav_area_commands,
+                            );
+                            Arc::new(states)
+                        })
                         .unwrap_or_default(),
                     ..NavRuntime::default()
                 },
@@ -4336,6 +4357,7 @@ impl Engine {
         let globals = modules
             .as_ref()
             .map(|_| runtime.scene_flow.globals_transaction(&self.lua));
+        let nav_queries = crate::navigation::NavQueries::for_world(world);
         let mut callback = modules.as_ref().map(|modules| {
             CurrentCallback::new(
                 &self.lua,
@@ -4362,6 +4384,7 @@ impl Engine {
                     sprite_states: world.sprites.states(),
                     two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                     nav: Arc::clone(&world.nav.states),
+                    nav_queries: Rc::clone(&nav_queries),
                     timelines: Arc::clone(&world.timeline.states),
                     audio: audio_cues
                         .as_ref()
@@ -4960,7 +4983,10 @@ impl Engine {
         };
         // Nav Agents move after scripts have written and before the commit.
         // Explicit script destinations follow controller destinations.
-        let staged_nav = if world.nav_agents.is_empty() || (modules.is_none() && !simulate) {
+        // Scenes with Navigation Areas keep them current for queries too.
+        let navigating =
+            !world.nav_agents.is_empty() || !world.nav.area_cache.slots(&world.scene).is_empty();
+        let staged_nav = if !navigating || (modules.is_none() && !simulate) {
             None
         } else {
             let physics = world.physics.as_ref().map(|physics| physics.borrow());
@@ -4979,6 +5005,9 @@ impl Engine {
                 writes
                     .as_ref()
                     .map_or(&[], |writes| writes.nav_commands.as_slice()),
+                writes
+                    .as_ref()
+                    .map_or(&[], |writes| writes.nav_area_commands.as_slice()),
                 &mut staged_transforms,
                 controller_enabled,
             )
@@ -5310,6 +5339,7 @@ impl Engine {
         if let Some(nav) = staged_nav {
             world_mut.nav = nav;
         }
+        world_mut.nav.adopt(nav_queries.take_baked());
         world_mut.ai.commit(staged_ai);
         if let Some(staged) = staged_ik {
             world_mut.two_bone_ik.commit(staged);

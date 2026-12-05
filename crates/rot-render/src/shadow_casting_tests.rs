@@ -129,7 +129,9 @@ fn shadow_draws(groups: &[DrawGroup]) -> usize {
 
 /// Instances the shadow passes draw, and instances the colour passes draw,
 /// identified by their x translation and whether they are skinned.
-fn casters_and_drawn(groups: &[DrawGroup]) -> (Vec<(i32, bool)>, Vec<(i32, bool)>) {
+type Drawn = Vec<(i32, bool)>;
+
+fn casters_and_drawn(groups: &[DrawGroup]) -> (Drawn, Drawn) {
     let mut casters = Vec::new();
     let mut drawn = Vec::new();
     for group in groups {

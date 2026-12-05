@@ -1,7 +1,7 @@
 //! What tools/list shows: one or two plain sentences per tool, in the
 //! creator vocabulary. The per-module texts are the detailed contracts.
 pub const DESCRIPTIONS: &[(&str, &str)] = &[
-    ("rot_tools", "Find animation, timeline, input, localization, translation and build commands."),
+    ("rot_tools", "Animation, timeline, input, localization, translation, build, Visual Script review."),
     ("project_list", "List the open Rot Engine editors with their project folder and scene."),
     ("project_scene_list", "List saved project scenes with open, startup and start destination markers. build_position is the one-based position in Scenes in Build, null for an unlisted scene, or omitted when the catalog is unavailable. Continue with next_offset and listing. Start with empty arguments after listing_changed."),
     ("project_scene_open_request", "Ask the creator to open a saved sibling scene in the Linux editor. Use the exact file and listing from project_scene_list and the current scene guards. Returns awaiting_creator for review in AI Connection."),
@@ -11,12 +11,14 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("project_disconnect", "Disconnect from the current editor. Use project_connect to reconnect."),
     ("visual_script_source_inspect", "Read original Visual Script JSON by asset ID. Follow next_offset with expected_source_digest to read the remaining UTF-8 bytes."),
     ("visual_script_source_replace", "Compile and replace a known Visual Script source. Supply the scene guards, asset revision and source digest from visual_script_source_inspect. For large sources, replace a UTF-8 byte range using start and end. Returns after import."),
+    ("visual_script_source_propose", "Propose a Visual Script edit for creator review in the Linux editor’s AI Connection. Use the scene guards, asset revision and source digest from visual_script_source_inspect. Returns awaiting_review."),
     ("lua_script_create", "Create a project-owned Lua asset from the plain or walk_controller built-in template in the Linux editor. Pin scene and asset revisions. Returns its asset ID, relative source path, asset revision and source digest."),
     ("lua_script_source_inspect", "Read accepted source by ID for a Ready project Lua asset in the Linux editor, including shared modules. Find asset IDs with asset_inspect. Follow next_offset with expected_source_digest to read the remaining UTF-8 bytes."),
     ("lua_script_source_propose", "Stage an edit to a Ready project Lua asset, including a shared module, for creator review in the Linux editor’s AI Connection. Supply the scene and asset revisions, session token and source digest from lua_script_source_inspect. Returns awaiting_review and a proposal ID."),
     ("visual_script_create", "Create a Visual Script from the Assets > Create template. Pin the scene revision and asset_revision from asset_inspect; never overwrites. Returns asset_id, source, asset_revision and source_digest."),
     ("asset_inspect", "List assets and scene uses. For one ID, see asset_entry_inspect in rot_tools."),
-    ("asset_entry_inspect", "Read one registered asset's current project-relative source path, import status and asset revision by exact ID. Includes mesh, texture, sound and script entries from the assets page of asset_inspect."),
+    ("asset_entry_inspect", "Read one registered asset's current project-relative source path, import status and asset revision by exact ID. Includes mesh, texture, sound and script entries from the assets page of asset_inspect. Use these guards with asset_reveal_request to offer Show in Assets."),
+    ("asset_reveal_request", "Offer Show in Assets to the creator in the Agent pane or AI Connection. Use the exact asset ID, scene session and revision, and asset revision from asset_entry_inspect. Returns awaiting_creator."),
     ("asset_import", "Import a file from the project. Place GLB and FBX models with scene_model_place."),
     ("asset_refresh", "Reimport an asset or edit sound compression, precision and load type in one Undo."),
     ("scene_model_place", "Place a GLB with a new parent and editable lights and cameras."),
@@ -85,7 +87,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("behavior_runtime_reset", "Reset the game to the scene's starting state. Call this first; Play and Step take its run_id."),
     ("behavior_runtime_play", "Play the game after Reset."),
     ("behavior_runtime_pause", "Pause the game."),
-    ("behavior_runtime_step", r#"Step once after Reset. Example input_frame: {"move":{"type":"axis1d","value":-1}}. Omit input for neutral."#),
+    ("behavior_runtime_step", "Step after Reset. Buttons use held, pressed, released. See rot_tools topic:editor_context. Omit input for neutral."),
     ("behavior_runtime_stop", "Stop the game and show the scene."),
     ("script_debugger_inspect", "Read saved breakpoints and the current Lua stop. Pass expected_run_id and expected_stop_id to page the stack and locals."),
     ("script_debugger_breakpoint", "Set or remove one saved breakpoint by Lua asset ID and line. Set supplies enabled and the accepted hash from asset_inspect."),
@@ -102,4 +104,5 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("scene_player_view_set", "Set the game camera (null clears), update a fixed view/component_id, activate an existing camera, or capture the painted orthographic Scene view."),
     ("scene_animation_set", "Edit clip, speed or trigger, or control component_id animation preview."),
     ("scene_timeline_shot_inspect", "Evaluate a Timeline's directed Camera at the supplied seconds. Read the source and target Camera IDs, blend weight and pose without changing the scene or Play."),
+    ("scene_nav_path", "Find the path a Nav Agent at from would walk to to in the scene as authored, as host.nav.path does on Play's first tick, with Navigation Areas and Links. Returns status (complete, partial or unreachable), points and length. Pass radius or agent_component_id for an agent's size. Changes nothing."),
 ];

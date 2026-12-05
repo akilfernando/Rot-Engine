@@ -59,8 +59,10 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
                             | "locale"
                             | "net"
                             | "quality"
+                            | "window"
                             | "post"
                             | "debug"
+                            | "nav"
                     ) {
                 '('
             } else {
@@ -88,7 +90,9 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         .is_err());
     members.borrow_mut().insert(('.', "globals".into()));
     check("host");
-    for namespace in ["ui", "audio", "save", "locale", "net", "quality", "debug"] {
+    for namespace in [
+        "ui", "audio", "save", "locale", "net", "quality", "debug", "nav", "window",
+    ] {
         let table: Table = cache.host_table(true, true).get(namespace)?;
         let backing: Table = table.metatable().unwrap().raw_get("__index")?;
         for entry in backing.pairs::<String, Value>() {
@@ -175,6 +179,10 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
             owner: String::new(),
         })?,
         "TwoBoneIk",
+    )?;
+    check_userdata(
+        lua.create_userdata(super::nav_area::handle_for_docs())?,
+        "NavArea",
     )?;
     check_userdata(
         lua.create_userdata(super::vehicle::VehicleHandle {

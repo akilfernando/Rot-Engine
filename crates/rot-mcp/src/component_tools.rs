@@ -17,10 +17,14 @@ fn animator_state_machine_schema() -> Value {
         json!({
              "parameter": {"type":"string","minLength":1,"maxLength":MAX_ANIMATOR_NAME_LEN,
                 "description":"Name of a declared Float parameter."},
+            "parameter_y": {"type":"string","minLength":1,"maxLength":MAX_ANIMATOR_NAME_LEN,
+                "description":"Optional second Float parameter. Each child then has a position (threshold, threshold_y); no two alike."},
             "children": {"type":"array","minItems":2,
-                "description":"Use clips from the placed model, in strictly rising threshold order.",
+                "description":"Use clips from the placed model, in strictly rising threshold order unless parameter_y is set.",
                 "items":object_schema(
-                json!({"clip":clip_id,"threshold":{"type":"number"}}),vec!["clip","threshold"])},
+                json!({"clip":clip_id,"threshold":{"type":"number"},
+                    "threshold_y":{"type":"number","description":"Y position; only with parameter_y. Default 0."}}),
+                vec!["clip","threshold"])},
         }),
         vec!["parameter", "children"],
     );
@@ -772,6 +776,47 @@ mod tests {
         shape.as_object_mut().unwrap().remove("weight");
         *request.pointer_mut(layer).unwrap() = shape;
         assert!(!check(&request));
+    }
+
+    #[test]
+    fn two_parameter_trees_and_additive_layers_are_typed_in_the_expanded_schema() {
+        let mut request = json!({
+            "expected_session_token":"session","expected_revision":"1","expected_asset_revision":"2",
+            "edits":[{"operation":"replace","object_id":"rig","component":{
+                "type":"animator","id":"animator","enabled":true,
+                "binding":{"clip":"idle","looping":true,"targets":{"Rig/Torso":"torso"}},
+                "state_machine":{
+                    "entry_state":"Move",
+                    "parameters":{"move_x":{"type":"float"},"move_y":{"type":"float"}},
+                    "states":[{"name":"Move","blend":{"parameter":"move_x","parameter_y":"move_y",
+                        "children":[{"clip":"idle","threshold":0},
+                            {"clip":"walk","threshold":0,"threshold_y":1},
+                            {"clip":"strafe","threshold":1}]}}],
+                    "layers":[{"name":"Breathe","clip":"breathe","mask_root":"Rig/Torso",
+                        "weight":1,"blending":"additive","reference_time":0.5}]
+                }
+            }}]
+        });
+        let check = |request: &Value| valid("scene_components_edit", request);
+        assert!(check(&request));
+        let machine = "/edits/0/component/state_machine";
+        for (pointer, value) in [
+            ("/layers/0/blending", json!("multiply")),
+            ("/layers/0/reference_time", json!("0.5")),
+            ("/states/0/blend/parameter_y", json!(3)),
+            ("/states/0/blend/children/1/threshold_y", json!("1")),
+        ] {
+            let mut malformed = request.clone();
+            *malformed
+                .pointer_mut(&format!("{machine}{pointer}"))
+                .unwrap() = value;
+            assert!(!check(&malformed), "{pointer}");
+        }
+        request["edits"][0]["component"]["state_machine"]["layers"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("blending");
+        assert!(check(&request));
     }
 
     #[test]

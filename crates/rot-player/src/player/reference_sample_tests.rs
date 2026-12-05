@@ -509,6 +509,204 @@ fn root_motion_sample_walks_its_route_from_the_clip_and_stops_at_the_wall() {
     assert!(root.rotation[1].abs() < 1e-6, "{root:?}");
 }
 
+/// The Directions scene's bone poses at one tick, worked out from the clips
+/// alone: the blend point and normalised time Play reports, the published
+/// blend weights, and the Breathe layer added from its first frame inside
+/// Torso. Returns (object index, expected pose) for every bone.
+fn directions_expected(
+    run: &Run,
+    clips: &rot_behavior::Clips,
+) -> Vec<(usize, rot_scene::Transform)> {
+    use rot_scene::component_scene::Component;
+    use rot_scene::{blend_space::BlendSpace, LayerPoseSample, MotionPoseSample, PoseSample};
+    let scene = game(run).component_scene().unwrap();
+    let animator = scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .find_map(|component| match &component.kind {
+            Component::Animator {
+                binding,
+                state_machine: Some(machine),
+                ..
+            } => Some((binding, machine)),
+            _ => None,
+        })
+        .unwrap();
+    let (binding, machine) = animator;
+    let index = |id: &str| scene.objects.iter().position(|o| o.id == id).unwrap();
+    let bones: Vec<usize> = binding.targets.values().map(|id| index(id)).collect();
+    let mut touched = bones.clone();
+    touched.sort_unstable();
+    let local = touched
+        .iter()
+        .enumerate()
+        .map(|(local, &object)| (object, local))
+        .collect();
+    let authored: Vec<_> = scene.objects.iter().map(|o| o.transform.clone()).collect();
+    let tracks = |clip: &rot_scene::Clip, inside: &dyn Fn(&str) -> bool| -> Vec<(usize, usize)> {
+        clip.tracks()
+            .iter()
+            .enumerate()
+            .filter(|(_, track)| inside(&track.node))
+            .map(|(channel, track)| (channel, index(&binding.targets[&track.node])))
+            .collect()
+    };
+    let snapshot = &game(run).animator_snapshots()[0];
+    let float = |name: &str| match snapshot.params[name] {
+        rot_behavior::RuntimeParamValue::Float(value) => f64::from(value),
+        _ => unreachable!(),
+    };
+    let blend = machine.states[0].blend.as_ref().unwrap();
+    let space = BlendSpace::new(
+        blend
+            .children
+            .iter()
+            .map(|child| [child.threshold, child.threshold_y]),
+    )
+    .unwrap();
+    let mut weights = Vec::new();
+    space.weights([float("move_x"), float("move_y")], &mut weights);
+    let child_tracks: Vec<_> = blend
+        .children
+        .iter()
+        .map(|child| tracks(&clips[&child.clip], &|_| true))
+        .collect();
+    let phase = f64::from(snapshot.normalized_time);
+    let motion =
+        MotionPoseSample::weighted(blend.children.iter().zip(&child_tracks).zip(&weights).map(
+            |((child, tracks), weight)| {
+                let clip = &clips[&child.clip];
+                (
+                    PoseSample {
+                        clip,
+                        tracks,
+                        seconds: phase * f64::from(clip.duration()),
+                        looping: true,
+                    },
+                    *weight,
+                )
+            },
+        ))
+        .unwrap();
+    let layer = &machine.layers[0];
+    let mask = format!("{}/", layer.mask_root);
+    let layer_clip = &clips[&layer.clip];
+    let layer_tracks = tracks(layer_clip, &|node| {
+        node == layer.mask_root || node.starts_with(&mask)
+    });
+    let mut out = authored.clone();
+    rot_scene::apply_layered_motion_poses_with(
+        &authored,
+        &touched,
+        &local,
+        None,
+        motion,
+        1.0,
+        [LayerPoseSample {
+            sample: PoseSample {
+                clip: layer_clip,
+                tracks: &layer_tracks,
+                seconds: run.tick() as f64 * DT.as_secs_f64(),
+                looping: true,
+            },
+            weight: float("breathe"),
+            additive_reference: Some(0.0),
+        }],
+        &mut Default::default(),
+        &mut out,
+    )
+    .unwrap();
+    bones
+        .into_iter()
+        .map(|bone| (bone, out[bone].clone()))
+        .collect()
+}
+
+#[test]
+fn root_motion_directions_sample_blends_on_two_parameters_with_breathing_added() {
+    // examples/content/root-motion/directions.scene.json: Assets/steer.lua
+    // holds each point for 120 ticks: (0, 0), (0, 1), (1, 0), (0, -1),
+    // (-1, 0), then (0.5, 0.5).
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/root-motion");
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&tmp).unwrap();
+    let temp = tempfile::Builder::new()
+        .prefix("directions-clips-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &temp.path().join("Assets"));
+    let (assets, _) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+    let clips = rot_behavior::decode_clips(&assets.clip_snapshots()).unwrap();
+    let points = [
+        [0.0, 0.0],
+        [0.0, 1.0],
+        [1.0, 0.0],
+        [0.0, -1.0],
+        [-1.0, 0.0],
+        [0.5, 0.5],
+    ];
+
+    let record = || {
+        let mut run = play("root-motion", "directions.scene.json");
+        let mut seen = Vec::new();
+        for (hold, point) in points.iter().enumerate() {
+            // Late in each hold, and one tick past its middle.
+            for tick in [hold as u64 * 120 + 61, hold as u64 * 120 + 110] {
+                while run.tick() < tick {
+                    run.step().unwrap();
+                }
+                let snapshot = &game(&run).animator_snapshots()[0];
+                let float = |name: &str| match snapshot.params[name] {
+                    rot_behavior::RuntimeParamValue::Float(value) => value,
+                    _ => unreachable!(),
+                };
+                assert_eq!([float("move_x"), float("move_y")], *point, "tick {tick}");
+                let poses = game(&run).component_transforms().unwrap();
+                for (bone, expected) in directions_expected(&run, &clips) {
+                    let actual = &poses[bone];
+                    for axis in 0..3 {
+                        for (a, e) in [
+                            (actual.translation[axis], expected.translation[axis]),
+                            (actual.rotation[axis], expected.rotation[axis]),
+                            (actual.scale[axis], expected.scale[axis]),
+                        ] {
+                            assert!(
+                                (a - e).abs() < 1e-4,
+                                "tick {tick} at {point:?}: bone {bone} is {actual:?}, expected {expected:?}"
+                            );
+                        }
+                    }
+                }
+                seen.push(poses.to_vec());
+            }
+        }
+        seen
+    };
+    let first = record();
+    // Leaning forward at (0, 1) and back at (0, -1) differ; the hips, outside
+    // the Breathe mask, never take Breathe's 0.2 m rise.
+    let torso = |sample: &[rot_scene::Transform]| {
+        let scene = ComponentScene::read_json(
+            fs::File::open(example.join("directions.scene.json")).unwrap(),
+        )
+        .unwrap();
+        let at = |id: &str| scene.objects.iter().position(|o| o.id == id).unwrap();
+        (
+            sample[at("walker-rig-torso")].rotation[0],
+            sample[at("walker-rig-hips")].translation[1],
+        )
+    };
+    let (forward, forward_hips) = torso(&first[2]);
+    let (back, back_hips) = torso(&first[6]);
+    assert!(forward > back + 0.1, "lean {forward} vs {back}");
+    for hips in [forward_hips, back_hips] {
+        assert!(hips < 0.97, "the hips stay at about 0.95 m: {hips}");
+    }
+    // A second run from the same files poses every object identically.
+    assert_eq!(record(), first);
+}
+
 #[test]
 fn two_bone_ik_sample_keeps_the_hand_on_the_swinging_lever() {
     let position = |run: &Run, id: &str| {
@@ -721,6 +919,90 @@ fn graphics_settings_sample_switches_levels_and_keeps_the_choice() {
 }
 
 #[test]
+fn graphics_settings_sample_window_rows_ask_for_a_window_and_keep_the_choice() {
+    use rot_app::Application;
+    use rot_scene::window_settings::{WindowChange, WindowMode, WindowRequest, WindowState};
+    let saves = tempfile::tempdir().unwrap();
+    let store = rot_support::save_data::SaveStore::for_game(
+        &saves.path().canonicalize().unwrap(),
+        "Graphics",
+    )
+    .unwrap();
+    let mut run = play_with("graphics-settings", "settings.scene.json", |app| {
+        app.set_save_store(store.clone());
+    });
+    step(&mut run, 1);
+    // Without a host window the rows read the fixed headless window.
+    assert_eq!(
+        text(&run, "window-status-text").as_deref(),
+        Some("Windowed  |  1280 x 720  |  Display 1920 x 1080  |  Vertical Sync On")
+    );
+    // A host reports a 1280 x 720 display and window, as in the headless
+    // gamescope check.
+    let mut window = WindowState {
+        mode: WindowMode::Windowed,
+        width: 1280,
+        height: 720,
+        display_width: 1280,
+        display_height: 720,
+        refresh_rate: None,
+        vsync: true,
+    };
+    run.app_mut().set_window_state(window);
+    step(&mut run, 1);
+    let click = |run: &mut Run, id: &str| {
+        run.app_mut()
+            .dispatch_game_ui(UiInput::Click(id.into()), Default::default())
+            .unwrap();
+        step(run, 1);
+        run.app_mut().take_window_request()
+    };
+    let asked = |mode, size, vsync| {
+        Some(WindowRequest {
+            reset: false,
+            change: WindowChange { mode, size, vsync },
+        })
+    };
+    // 800 x 600, 960 x 540 and the display's own 1280 x 720 fit.
+    assert_eq!(
+        click(&mut run, "smaller"),
+        asked(Some(WindowMode::Windowed), Some([960, 540]), None)
+    );
+    // The host applies it and reports.
+    window.width = 960;
+    window.height = 540;
+    run.app_mut().set_window_state(window);
+    step(&mut run, 1);
+    assert_eq!(
+        text(&run, "window-status-text").as_deref(),
+        Some("Windowed  |  960 x 540  |  Display 1280 x 720  |  Vertical Sync On")
+    );
+    assert_eq!(
+        click(&mut run, "smaller"),
+        asked(Some(WindowMode::Windowed), Some([800, 600]), None)
+    );
+    assert_eq!(
+        click(&mut run, "larger"),
+        asked(Some(WindowMode::Windowed), Some([1280, 720]), None)
+    );
+    assert_eq!(
+        click(&mut run, "window-mode"),
+        asked(Some(WindowMode::Borderless), None, None)
+    );
+    assert_eq!(click(&mut run, "vsync"), asked(None, None, Some(false)));
+    // The last of each field is saved for the next launch.
+    assert!(game(&run).flush_saves().is_empty());
+    assert_eq!(
+        rot_behavior::saved_window(&store),
+        Some(WindowChange {
+            mode: Some(WindowMode::Borderless),
+            size: Some([1280, 720]),
+            vsync: Some(false),
+        })
+    );
+}
+
+#[test]
 fn graded_look_sample_grades_the_frame_and_fades_its_colour() {
     let mut run = play_with("graded-look", "graded.scene.json", |_| {});
     // The scene's lookup table is an imported Linear data strip the
@@ -769,4 +1051,39 @@ fn graded_look_sample_grades_the_frame_and_fades_its_colour() {
     // Reset starts from the scene's look again.
     run.reset().unwrap();
     assert_eq!(drawn(&run), authored);
+}
+
+#[test]
+fn navigation_slow_ground_sample_walks_to_the_nearer_goal_round_the_mud() {
+    let walk = || {
+        let mut run = play("navigation", "slow-ground.scene.json");
+        let mut path = vec![at(&run, "walker")];
+        let mut said = Vec::new();
+        for _ in 0..ticks(10.0) {
+            run.step().unwrap();
+            said.extend(game(&run).script_logs().iter().map(|e| e.message.clone()));
+            path.push(at(&run, "walker"));
+        }
+        (said, path)
+    };
+    let (said, path) = walk();
+    // East is 12 units away in a straight line and north 13, but the wall
+    // makes east about 25 to walk, so the script picks north.
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("Walking to north, 1"), "{said:?}");
+    let end = *path.last().unwrap();
+    assert!(
+        (end[0] + 6.0).abs() < 0.2 && (end[2] - 7.0).abs() < 0.2,
+        "{end:?}"
+    );
+    // The mud covers x -7.5 to -4.5 and z -1 to 2, straight across the
+    // shortest line. The walker passes beside it, never through it.
+    let in_mud = |p: &[f32; 3]| (p[0] + 6.0).abs() < 1.4 && p[2] > -0.9 && p[2] < 1.9;
+    assert!(!path.iter().any(in_mud), "through the mud");
+    assert!(
+        path.iter()
+            .any(|p| p[0] > -4.6 && p[2] > -1.0 && p[2] < 2.0),
+        "beside the mud"
+    );
+    assert_eq!(walk(), (said, path), "a second run is identical");
 }

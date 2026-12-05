@@ -78,6 +78,10 @@ pub(in crate::scene_editor) enum PreviewSource {
         name: String,
         child: Option<String>,
     },
+    /// A state's two-parameter Blend Tree at the preview's blend point.
+    Blend {
+        name: String,
+    },
 }
 
 impl PreviewSource {
@@ -86,8 +90,10 @@ impl PreviewSource {
         binding_clip: &'a str,
         machine: Option<&'a AnimatorStateMachine>,
     ) -> Option<(&'a str, Vec<AnimatorEvent>)> {
-        let Self::State { name, child } = self else {
-            return Some((binding_clip, Vec::new()));
+        let (name, child) = match self {
+            Self::Binding => return Some((binding_clip, Vec::new())),
+            Self::Blend { .. } => return None,
+            Self::State { name, child } => (name, child),
         };
         let state = machine?.states.iter().find(|state| state.name == *name)?;
         let clip = match (&state.blend, child) {
@@ -119,6 +125,8 @@ pub(in crate::scene_editor) struct PreviewControls<'a> {
     source: &'a PreviewSource,
     events: &'a [AnimatorEvent],
     reveal_controls: &'a Cell<bool>,
+    /// A two-parameter preview's state and blend point.
+    pub(in crate::scene_editor) blend: Option<(&'a str, [f32; 2])>,
 }
 
 impl PreviewControls<'_> {
@@ -211,6 +219,8 @@ enum Poses {
         key_times: Vec<Vec<f32>>,
         duration: f32,
     },
+    /// A two-parameter Blend Tree at a blend point, posed as Play poses it.
+    Blend(Box<blend::BlendPoses>),
 }
 
 impl Poses {
@@ -218,11 +228,15 @@ impl Poses {
         match self {
             Self::Clip { clip, .. } => clip.duration(),
             Self::Timeline { duration, .. } => *duration,
+            Self::Blend(blend) => blend.duration(),
         }
     }
 
     fn adjacent(&self, seconds: f32) -> AdjacentKeys {
         match self {
+            Self::Blend(blend) => {
+                AdjacentKeys::around(blend.key_times().iter().map(Vec::as_slice), seconds)
+            }
             Self::Clip { clip, .. } => AdjacentKeys::around(
                 clip.tracks().iter().map(|track| track.times.as_slice()),
                 seconds,
@@ -256,10 +270,28 @@ impl Poses {
                     }
                 }
             }
+            Self::Blend(blend) => {
+                let phase = if blend.duration() > 0.0 {
+                    f64::from(seconds) / f64::from(blend.duration())
+                } else {
+                    0.0
+                };
+                let mut locals: Vec<Transform> =
+                    nodes.iter().map(|node| node.local.clone()).collect();
+                blend
+                    .sample(phase, &mut locals)
+                    .map_err(|error| ("invalid_clip", error.to_string()))?;
+                for (node, local) in nodes.iter_mut().zip(locals) {
+                    node.local = local;
+                }
+            }
         }
         Ok(())
     }
 }
+
+#[path = "component_blend_preview.rs"]
+mod blend;
 
 struct Node {
     object_index: usize,
@@ -344,6 +376,12 @@ impl AnimationPreview {
                 root_node: Option<&'a str>,
             },
             Timeline(&'a Timeline),
+            Blend {
+                prepared: blend::Prepared<'a>,
+                model_hash: String,
+                asset_revision: u64,
+                targets: &'a std::collections::BTreeMap<String, String>,
+            },
         }
         let prepared = match &component.kind {
             Component::Animator {
@@ -356,29 +394,48 @@ impl AnimationPreview {
                     .assets
                     .as_ref()
                     .ok_or(("assets_loading", "Wait for project assets.".into()))?;
-                let (clip_id, events) = source
-                    .resolve(&binding.clip, state_machine.as_ref())
-                    .ok_or((
+                if let PreviewSource::Blend { name } = &source {
+                    let prepared = blend::Prepared::new(
+                        store,
+                        state_machine.as_ref(),
+                        name,
+                        root_motion.as_ref().map(|root| root.node.as_str()),
+                    )?;
+                    let (model, _) = store.clip_owner(prepared.first_clip()).ok_or((
+                        "clip_unavailable",
+                        Text::AnimatorClipUnavailable.plain().into(),
+                    ))?;
+                    Prepared::Blend {
+                        model_hash: model.hash.clone(),
+                        prepared,
+                        asset_revision: store.revision(),
+                        targets: &binding.targets,
+                    }
+                } else {
+                    let (clip_id, events) = source
+                        .resolve(&binding.clip, state_machine.as_ref())
+                        .ok_or((
                         "stale_preview",
                         Text::AnimatorPreviewSourceUnavailable.plain().into(),
                     ))?;
-                let (model, _) = store.clip_owner(clip_id).ok_or((
-                    "clip_unavailable",
-                    Text::AnimatorClipUnavailable.plain().into(),
-                ))?;
-                let bytes = store.clip(clip_id).ok_or((
-                    "clip_unavailable",
-                    Text::AnimatorClipUnavailable.plain().into(),
-                ))?;
-                Prepared::Clip {
-                    clip: Clip::decode(bytes)
-                        .map_err(|error| ("clip_unavailable", error.to_string()))?,
-                    clip_id,
-                    events,
-                    model_hash: model.hash.clone(),
-                    asset_revision: store.revision(),
-                    targets: &binding.targets,
-                    root_node: root_motion.as_ref().map(|root| root.node.as_str()),
+                    let (model, _) = store.clip_owner(clip_id).ok_or((
+                        "clip_unavailable",
+                        Text::AnimatorClipUnavailable.plain().into(),
+                    ))?;
+                    let bytes = store.clip(clip_id).ok_or((
+                        "clip_unavailable",
+                        Text::AnimatorClipUnavailable.plain().into(),
+                    ))?;
+                    Prepared::Clip {
+                        clip: Clip::decode(bytes)
+                            .map_err(|error| ("clip_unavailable", error.to_string()))?,
+                        clip_id,
+                        events,
+                        model_hash: model.hash.clone(),
+                        asset_revision: store.revision(),
+                        targets: &binding.targets,
+                        root_node: root_motion.as_ref().map(|root| root.node.as_str()),
+                    }
                 }
             }
             Component::Timeline(timeline) => {
@@ -413,6 +470,9 @@ impl AnimationPreview {
                 .iter()
                 .map(|track| track.target.as_str())
                 .collect(),
+            Prepared::Blend {
+                prepared, targets, ..
+            } => prepared.targets(targets)?,
         };
         let mut nodes = Vec::<Node>::new();
         let mut indexed = HashMap::new();
@@ -570,6 +630,23 @@ impl AnimationPreview {
                 String::new(),
                 0,
             ),
+            Prepared::Blend {
+                prepared,
+                model_hash,
+                asset_revision,
+                targets,
+            } => {
+                let authored: Vec<Transform> =
+                    nodes.iter().map(|node| node.authored.clone()).collect();
+                let (poses, events) = prepared.resolve(targets, &indexed, &authored)?;
+                (
+                    Poses::Blend(Box::new(poses)),
+                    String::new(),
+                    events,
+                    model_hash,
+                    asset_revision,
+                )
+            }
         };
         Ok(Self {
             revision: editor.session.revision(),
@@ -599,6 +676,37 @@ impl AnimationPreview {
                     .assets
                     .as_ref()
                     .is_some_and(|store| store.revision() == self.asset_revision))
+    }
+
+    /// The blend point of a two-parameter preview: its state and point.
+    pub(super) fn blend_point(&self) -> Option<(&str, [f32; 2])> {
+        let (PreviewSource::Blend { name }, Poses::Blend(blend)) = (&self.source, &self.poses)
+        else {
+            return None;
+        };
+        Some((name, blend.point()))
+    }
+
+    /// Move a two-parameter preview's blend point, keeping its normalised time.
+    fn set_blend_point(&mut self, point: [f32; 2]) -> Result<bool, Error> {
+        let Poses::Blend(blend) = &mut self.poses else {
+            return Err((
+                "stale_preview",
+                Text::AnimatorPreviewSourceUnavailable.plain().into(),
+            ));
+        };
+        if !point.iter().all(|value| value.is_finite()) || blend.point() == point {
+            return Ok(false);
+        }
+        let phase = if blend.duration() > 0.0 && self.seconds.is_finite() {
+            f64::from(self.seconds) / f64::from(blend.duration())
+        } else {
+            0.0
+        };
+        blend.set_point(point);
+        let seconds = (phase * f64::from(blend.duration())).min(f64::from(blend.duration()));
+        self.seconds = f32::NAN;
+        self.seek(seconds)
     }
 
     fn seek(&mut self, seconds: f64) -> Result<bool, Error> {
@@ -679,6 +787,7 @@ impl AnimationPreview {
             source: &self.source,
             events: &self.events,
             reveal_controls: &self.reveal_controls,
+            blend: self.blend_point(),
         }
     }
 
@@ -706,6 +815,8 @@ pub(in crate::scene_editor) enum PreviewEdit {
     Seek(String, f64),
     Step(String, PreviewKey),
     Source(String, PreviewSource),
+    /// Preview a state's two-parameter blend at a point: component, state, point.
+    BlendPoint(String, String, [f32; 2]),
     Clear,
 }
 
@@ -860,7 +971,7 @@ fn preview_source_picker(
 ) -> Option<PreviewSource> {
     let active_state = match source {
         PreviewSource::Binding => None,
-        PreviewSource::State { name, .. } => Some(name.as_str()),
+        PreviewSource::State { name, .. } | PreviewSource::Blend { name } => Some(name.as_str()),
     };
     let model_clip = Text::AnimatorPreviewModelClip.plain();
     let mut selected = None;
@@ -880,13 +991,23 @@ fn preview_source_picker(
                 let active = active_state == Some(state.name.as_str());
                 if option(ui, active, &state.name) {
                     if !active {
-                        selected = Some(PreviewSource::State {
-                            name: state.name.clone(),
-                            child: state
-                                .blend
-                                .as_ref()
-                                .and_then(|blend| blend.children.first())
-                                .map(|child| child.clip.clone()),
+                        let two = state
+                            .blend
+                            .as_ref()
+                            .is_some_and(|blend| blend.parameter_y.is_some());
+                        selected = Some(if two {
+                            PreviewSource::Blend {
+                                name: state.name.clone(),
+                            }
+                        } else {
+                            PreviewSource::State {
+                                name: state.name.clone(),
+                                child: state
+                                    .blend
+                                    .as_ref()
+                                    .and_then(|blend| blend.children.first())
+                                    .map(|child| child.clip.clone()),
+                            }
                         });
                     }
                     return true;
@@ -895,11 +1016,15 @@ fn preview_source_picker(
             false
         },
     );
-    if let PreviewSource::State {
-        name,
-        child: Some(id),
-    } = source
-    {
+    let child = match source {
+        PreviewSource::State {
+            name,
+            child: Some(id),
+        } => Some((name, Some(id))),
+        PreviewSource::Blend { name } => Some((name, None)),
+        _ => None,
+    };
+    if let Some((name, id)) = child {
         let blend = machine
             .states
             .iter()
@@ -912,18 +1037,25 @@ fn preview_source_picker(
                     |(_, name)| name,
                 )
             };
+            let whole = Text::AnimatorPreviewBlend.plain();
             picker(
                 ui,
                 "preview_child",
                 Text::AnimatorPreviewChild,
-                display_name(id),
+                id.map_or(whole, |id| display_name(id)),
                 |ui| {
+                    if blend.parameter_y.is_some() && option(ui, id.is_none(), whole) {
+                        if id.is_some() {
+                            selected = Some(PreviewSource::Blend { name: name.clone() });
+                        }
+                        return true;
+                    }
                     let mut shown = std::collections::BTreeSet::new();
                     for child in &blend.children {
                         if shown.insert(&child.clip)
-                            && option(ui, child.clip == *id, display_name(&child.clip))
+                            && option(ui, Some(&child.clip) == id, display_name(&child.clip))
                         {
-                            if child.clip != *id {
+                            if Some(&child.clip) != id {
                                 selected = Some(PreviewSource::State {
                                     name: name.clone(),
                                     child: Some(child.clip.clone()),
@@ -1175,6 +1307,44 @@ impl ComponentWorkspace {
         Ok(true)
     }
 
+    /// Preview a state's two-parameter blend at a point, opening the preview
+    /// when it is not open on that state. The scene is not changed.
+    pub(super) fn preview_blend_point(
+        &mut self,
+        owner: &str,
+        component: &str,
+        state: &str,
+        point: [f32; 2],
+    ) -> Result<bool, Error> {
+        self.animation_preview_available()?;
+        let open = self.current_animation_preview().is_some_and(|preview| {
+            preview.owner_id == owner
+                && preview.component_id == component
+                && preview.blend_point().is_some_and(|(name, _)| name == state)
+        });
+        if !open {
+            let mut preview = AnimationPreview::prepare(
+                self,
+                owner,
+                component,
+                PreviewSource::Blend { name: state.into() },
+            )?;
+            preview.seek(0.0)?;
+            self.animation_preview = Some(preview);
+            self.collider_tool.exit();
+        }
+        let changed = self
+            .animation_preview
+            .as_mut()
+            .expect("an open blend preview")
+            .set_blend_point(point)?;
+        if changed || !open {
+            #[cfg(any(unix, windows))]
+            self.invalidate_display_capture();
+        }
+        Ok(changed || !open)
+    }
+
     /// The open Timeline preview, when the selected object's draft differs
     /// from the scene only in that Timeline: its owner, component and time.
     fn timeline_preview_to_keep(&self) -> Option<(String, String, f32)> {
@@ -1259,6 +1429,9 @@ impl ComponentWorkspace {
             }
             PreviewEdit::Source(component, source) => {
                 self.set_animation_preview_source(owner, &component, source)
+            }
+            PreviewEdit::BlendPoint(component, state, point) => {
+                self.preview_blend_point(owner, &component, &state, point)
             }
             PreviewEdit::Clear => {
                 self.clear_animation_preview();
@@ -1823,3 +1996,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "component_blend_preview_tests.rs"]
+mod blend_tests;

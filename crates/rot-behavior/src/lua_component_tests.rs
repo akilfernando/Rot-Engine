@@ -4532,3 +4532,6 @@ mod screen_position_tests;
 
 #[path = "debug_draw_tests.rs"]
 mod debug_draw_tests;
+
+#[path = "lua_component_window_tests.rs"]
+mod window_tests;

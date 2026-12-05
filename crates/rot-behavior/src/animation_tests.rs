@@ -934,14 +934,17 @@ fn set_test_blend_motion(scene: &mut rot_scene::component_scene::ComponentScene,
         state.clip.clear();
         state.blend = Some(AnimatorBlendTree {
             parameter: "speed".into(),
+            parameter_y: None,
             children: vec![
                 AnimatorBlendChild {
                     clip: "clip_idle".into(),
                     threshold: 0.0,
+                    threshold_y: 0.0,
                 },
                 AnimatorBlendChild {
                     clip: "clip_run".into(),
                     threshold: upper,
+                    threshold_y: 0.0,
                 },
             ],
         });
@@ -1423,3 +1426,6 @@ fn lua_animator_handle_parameters_triggers_play_and_atomic_rollback() {
 
 #[path = "animator_layer_tests.rs"]
 mod animator_layer_tests;
+
+#[path = "blend_2d_tests.rs"]
+mod blend_2d_tests;

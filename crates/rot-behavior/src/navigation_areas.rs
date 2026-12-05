@@ -1,0 +1,532 @@
+//! Navigation Areas: boxes that make ground cost more or less to walk, or
+//! remove it. Areas are applied to each baked grid after the bake, from a
+//! copy of its heights, so a change during Play never samples physics again.
+//!
+//! Rules: where areas overlap, Blocked wins, otherwise the highest cost.
+//! A Blocked area removes the ground within the agent's radius of the box,
+//! as a wall would; a cost applies to ground whose centre is inside it.
+//! Cost changes which route is cheapest, never an agent's speed.
+use std::collections::BTreeMap;
+use std::sync::Weak;
+
+use glam::{DMat4, DVec3};
+use rot_scene::component_scene::{Component, ComponentScene};
+use rot_scene::navigation::NavArea;
+
+use super::{Arc, NavGrid, NavRuntime, STEP};
+
+/// Agents re-planned per tick after an area change; the rest follow on the
+/// next ticks in scene order.
+pub(crate) const REPLAN_PER_TICK: usize = 16;
+
+/// A script's change to an area for this Play.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum AreaCommand {
+    Enabled(bool),
+    Cost(f32),
+    Blocked(bool),
+}
+
+/// What scripts changed on one area, over its authored values.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct AreaState {
+    pub(crate) enabled: Option<bool>,
+    pub(crate) cost: Option<f32>,
+    pub(crate) blocked: Option<bool>,
+}
+
+pub(crate) type AreaStates = BTreeMap<String, AreaState>;
+
+pub(crate) fn apply_commands(states: &mut AreaStates, commands: &[(String, AreaCommand)]) {
+    for (id, command) in commands {
+        let state = states.entry(id.clone()).or_default();
+        match *command {
+            AreaCommand::Enabled(on) => state.enabled = Some(on),
+            AreaCommand::Cost(cost) => state.cost = Some(cost),
+            AreaCommand::Blocked(blocked) => state.blocked = Some(blocked),
+        }
+    }
+}
+
+/// A Navigation Area component as the runtime addresses it.
+#[derive(Clone, Debug)]
+pub(crate) struct NavAreaSlot {
+    pub(crate) id: String,
+    pub(crate) owner: usize,
+    pub(crate) enabled: bool,
+    pub(crate) area: NavArea,
+}
+
+impl NavAreaSlot {
+    pub(crate) fn collect(scene: &ComponentScene) -> Arc<[Self]> {
+        scene
+            .objects
+            .iter()
+            .enumerate()
+            .flat_map(|(owner, object)| {
+                object
+                    .components
+                    .iter()
+                    .filter_map(move |part| match &part.kind {
+                        Component::NavArea(area) => Some(Self {
+                            id: part.id.clone(),
+                            owner,
+                            enabled: part.enabled,
+                            area: area.clone(),
+                        }),
+                        _ => None,
+                    })
+            })
+            .collect()
+    }
+}
+
+/// One enabled area in world space, as it applies to the ground.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct AreaBox {
+    pub(crate) id: String,
+    pub(crate) to_world: DMat4,
+    to_local: DMat4,
+    pub(crate) center: DVec3,
+    pub(crate) half: DVec3,
+    pub(crate) cost: f32,
+    pub(crate) blocked: bool,
+}
+
+impl AreaBox {
+    /// The eight corners in world space.
+    pub(crate) fn corners(&self) -> [DVec3; 8] {
+        std::array::from_fn(|corner| {
+            let sign = |bit: usize| if corner & bit == 0 { -1.0 } else { 1.0 };
+            let local = self.center + self.half * DVec3::new(sign(1), sign(2), sign(4));
+            self.to_world.transform_point3(local)
+        })
+    }
+
+    /// The world-space offset from the nearest point of the box to `point`.
+    fn offset(&self, point: DVec3) -> DVec3 {
+        let local = self.to_local.transform_point3(point);
+        let nearest = local.clamp(self.center - self.half, self.center + self.half);
+        self.to_world.transform_vector3(local - nearest)
+    }
+}
+
+/// The enabled areas, in scene order, with each script's changes.
+pub(crate) fn area_boxes(
+    slots: &[NavAreaSlot],
+    states: &AreaStates,
+    world: &[DMat4],
+    object_enabled: impl Fn(usize) -> bool,
+) -> Vec<AreaBox> {
+    slots
+        .iter()
+        .filter_map(|slot| {
+            let state = states.get(&slot.id).copied().unwrap_or_default();
+            if !state.enabled.unwrap_or(slot.enabled) || !object_enabled(slot.owner) {
+                return None;
+            }
+            let to_world = *world.get(slot.owner)?;
+            let to_local = to_world.inverse();
+            to_local.is_finite().then(|| AreaBox {
+                id: slot.id.clone(),
+                to_world,
+                to_local,
+                center: DVec3::from_array(slot.area.center.map(f64::from)),
+                half: DVec3::from_array(slot.area.size.map(f64::from)) * 0.5,
+                cost: state.cost.unwrap_or(slot.area.cost),
+                blocked: state.blocked.unwrap_or(slot.area.blocked),
+            })
+        })
+        .collect()
+}
+
+impl NavGrid {
+    /// Apply `areas` to the ground as baked. With no areas, a grid that
+    /// never had any is left exactly as baked. The caller binds links again.
+    pub(crate) fn apply_areas(&mut self, areas: &[AreaBox]) {
+        if areas.is_empty() && self.base.is_none() {
+            return;
+        }
+        let base = self
+            .base
+            .get_or_insert_with(|| self.heights.clone().into_boxed_slice());
+        self.heights.copy_from_slice(base);
+        self.links = None;
+        self.costs = None;
+        self.cost_floor = 1.0;
+        if areas.is_empty() {
+            self.base = None;
+            self.label_regions();
+            return;
+        }
+        let radius = f64::from(f32::from_bits(self.key.radius));
+        // The highest cost on each cell; NaN where no area covers it.
+        let mut costs = vec![f32::NAN; self.heights.len()];
+        let mut blocked = vec![false; self.heights.len()];
+        for area in areas {
+            let reach = if area.blocked { radius } else { 0.0 };
+            let corners = area.corners();
+            let low = corners.iter().fold(DVec3::INFINITY, |low, c| low.min(*c));
+            let high = corners
+                .iter()
+                .fold(DVec3::NEG_INFINITY, |high, c| high.max(*c));
+            let first = |value: f64, min: f64| ((value - reach - min) / self.cell).floor().max(0.0);
+            let last = |value: f64, min: f64, count: usize| {
+                ((value + reach - min) / self.cell)
+                    .floor()
+                    .min(count as f64 - 1.0)
+            };
+            let (x0, x1) = (
+                first(low.x, self.min[0]),
+                last(high.x, self.min[0], self.width),
+            );
+            let (z0, z1) = (
+                first(low.z, self.min[1]),
+                last(high.z, self.min[1], self.depth),
+            );
+            if x1 < x0 || z1 < z0 {
+                continue;
+            }
+            for z in z0 as usize..=z1 as usize {
+                for x in x0 as usize..=x1 as usize {
+                    let Some(height) = self.height_at((x, z)) else {
+                        continue;
+                    };
+                    let [px, pz] = self.center((x, z));
+                    let offset = area.offset(DVec3::new(px, height, pz));
+                    if offset.y.abs() > STEP {
+                        continue;
+                    }
+                    let index = z * self.width + x;
+                    if area.blocked {
+                        if offset.x.hypot(offset.z) <= reach + 1e-9 {
+                            blocked[index] = true;
+                        }
+                    } else if offset.x.hypot(offset.z) <= 1e-9
+                        && (costs[index].is_nan() || area.cost > costs[index])
+                    {
+                        costs[index] = area.cost;
+                    }
+                }
+            }
+        }
+        let mut weighted = false;
+        let mut floor: f32 = 1.0;
+        for (index, cost) in costs.iter_mut().enumerate() {
+            if blocked[index] {
+                self.heights[index] = f32::NAN;
+            }
+            if cost.is_nan() {
+                *cost = 1.0;
+            } else if *cost != 1.0 && !self.heights[index].is_nan() {
+                weighted = true;
+                floor = floor.min(*cost);
+            }
+        }
+        if weighted {
+            self.costs = Some(costs.into_boxed_slice());
+            self.cost_floor = f64::from(floor);
+        }
+        self.label_regions();
+    }
+
+    /// What one unit walked across a cell counts as.
+    pub(super) fn cost_at(&self, index: usize) -> f32 {
+        self.costs.as_ref().map_or(1.0, |costs| costs[index])
+    }
+}
+
+/// Scene areas, collected once per scene the runtime holds.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct AreaCache(std::rc::Rc<std::cell::RefCell<Option<HeldSlots>>>);
+
+/// The scene the slots were collected from, and the slots.
+type HeldSlots = (Weak<ComponentScene>, Arc<[NavAreaSlot]>);
+
+impl AreaCache {
+    /// The slots collected for `scene`, if they were.
+    fn slots_of(&self, scene: &ComponentScene) -> Arc<[NavAreaSlot]> {
+        match &*self.0.borrow() {
+            Some((held, slots)) if std::ptr::eq(held.as_ptr(), scene) => Arc::clone(slots),
+            _ => NavAreaSlot::collect(scene),
+        }
+    }
+
+    pub(crate) fn slots(&self, scene: &Arc<ComponentScene>) -> Arc<[NavAreaSlot]> {
+        if let Some((held, slots)) = &*self.0.borrow() {
+            if std::ptr::eq(held.as_ptr(), Arc::as_ptr(scene)) {
+                return Arc::clone(slots);
+            }
+        }
+        let slots = NavAreaSlot::collect(scene);
+        *self.0.borrow_mut() = Some((Arc::downgrade(scene), Arc::clone(&slots)));
+        slots
+    }
+}
+
+impl NavRuntime {
+    /// Fill the Navigation Paths part of a Physics Debug snapshot. Returns
+    /// whether some were left out.
+    pub(crate) fn debug(
+        &self,
+        scene: &ComponentScene,
+        agents: &[super::NavAgentSlot],
+        world: &[DMat4],
+        snapshot: &mut crate::physics_debug::Snapshot,
+    ) -> bool {
+        use crate::physics_debug::{NavArea as Area, NavPath, Snapshot};
+        let mut cut = false;
+        for slot in agents {
+            let Some(state) = self.states.get(&slot.id) else {
+                continue;
+            };
+            if snapshot.nav_paths.len() >= Snapshot::NAV_LIMIT {
+                cut = true;
+                break;
+            }
+            let Some(at) = world.get(slot.owner) else {
+                continue;
+            };
+            let here = at.w_axis.truncate().to_array();
+            let mut points = vec![here];
+            if state.status == super::NavStatus::Moving {
+                points.extend(state.ahead());
+            }
+            snapshot.nav_paths.push(NavPath {
+                object: scene.objects[slot.owner].id.clone(),
+                points,
+                destination: state.destination,
+                status: state.status.name(),
+            });
+        }
+        let slots = self.area_cache.slots_of(scene);
+        for area in self.areas.iter() {
+            if snapshot.nav_areas.len() >= Snapshot::NAV_LIMIT {
+                cut = true;
+                break;
+            }
+            let owner = slots
+                .iter()
+                .find(|slot| slot.id == area.id)
+                .map_or_else(String::new, |slot| scene.objects[slot.owner].id.clone());
+            snapshot.nav_areas.push(Area {
+                object: owner,
+                corners: area.corners().map(|corner| corner.to_array()),
+                cost: area.cost,
+                blocked: area.blocked,
+            });
+        }
+        cut
+    }
+
+    /// Apply new areas to every baked grid, binding links again, and queue
+    /// every moving agent to find its route again.
+    pub(super) fn reshape(
+        &mut self,
+        areas: Vec<AreaBox>,
+        links: &[super::NavLinkSlot<'_>],
+        moving: impl Iterator<Item = String>,
+    ) {
+        self.areas = areas.into();
+        self.grids = self
+            .grids
+            .iter()
+            .map(|grid| {
+                let mut grid = grid.copy_ground();
+                grid.apply_areas(&self.areas);
+                grid.bind_links(links);
+                Arc::new(grid)
+            })
+            .collect();
+        self.epoch = self.epoch.wrapping_add(1);
+        for id in moving {
+            if !self.replan.contains(&id) {
+                self.replan.push_back(id);
+            }
+        }
+    }
+}
+
+impl NavGrid {
+    /// The ground without links, ready for areas to be applied again.
+    fn copy_ground(&self) -> Self {
+        Self {
+            key: self.key,
+            min: self.min,
+            cell: self.cell,
+            width: self.width,
+            depth: self.depth,
+            heights: self.heights.clone(),
+            climb: self.climb,
+            regions: self.regions.clone(),
+            links: None,
+            base: self.base.clone(),
+            costs: self.costs.clone(),
+            cost_floor: self.cost_floor,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{links::Plan, GridKey, NavGrid, NavRoute, Searched};
+    use super::*;
+    use rot_scene::navigation::NavAgent;
+
+    /// A 20 by 20 floor at height 0.
+    fn floor() -> NavGrid {
+        NavGrid::bake(
+            GridKey::new(&NavAgent::default()),
+            0.4,
+            45.0,
+            ([-10.0, 0.0, -10.0], [10.0, 0.0, 10.0]),
+            &|x: f64, top: f64, z: f64| {
+                ((-10.0..=10.0).contains(&x) && (-10.0..=10.0).contains(&z) && top >= 0.0)
+                    .then_some((0.0, 1.0))
+            },
+        )
+    }
+
+    fn area(center: [f64; 3], size: [f64; 3], cost: f32, blocked: bool) -> AreaBox {
+        let to_world = DMat4::from_translation(DVec3::from_array(center));
+        AreaBox {
+            id: "area".into(),
+            to_world,
+            to_local: to_world.inverse(),
+            center: DVec3::ZERO,
+            half: DVec3::from_array(size) * 0.5,
+            cost,
+            blocked,
+        }
+    }
+
+    fn route(grid: &NavGrid, from: [f64; 3], to: [f64; 3]) -> Vec<[f64; 3]> {
+        let Plan::Route {
+            route: NavRoute::Walking(points),
+            complete: true,
+        } = grid.plan(from, to, usize::MAX, &mut 0)
+        else {
+            panic!("no complete walking route");
+        };
+        points
+    }
+
+    /// The weighted cost of the route the search finds.
+    fn route_cost(grid: &NavGrid, from: [f64; 3], to: [f64; 3]) -> f64 {
+        let start = grid.standing_cell(from).unwrap();
+        let goal = grid.cell_of(to[0], to[2]).unwrap();
+        let Searched::Found((cells, _)) =
+            grid.search_within::<false>(start, goal, usize::MAX, &mut 0)
+        else {
+            panic!("no route");
+        };
+        cells
+            .windows(2)
+            .map(|pair| {
+                let diagonal = pair[0].0 != pair[1].0 && pair[0].1 != pair[1].1;
+                let length = if diagonal {
+                    std::f64::consts::SQRT_2
+                } else {
+                    1.0
+                };
+                let ends = grid.cost_at(grid.index(pair[0])) + grid.cost_at(grid.index(pair[1]));
+                length * 0.5 * f64::from(ends)
+            })
+            .sum()
+    }
+
+    #[test]
+    fn no_areas_leave_the_grid_as_baked_and_cost_one_areas_change_nothing() {
+        let mut grid = floor();
+        let bits = |grid: &NavGrid| grid.heights.iter().map(|h| h.to_bits()).collect::<Vec<_>>();
+        let heights = bits(&grid);
+        grid.apply_areas(&[]);
+        assert!(grid.base.is_none() && grid.costs.is_none());
+        assert_eq!(bits(&grid), heights);
+        grid.apply_areas(&[area([0.0; 3], [4.0, 1.0, 4.0], 1.0, false)]);
+        assert!(grid.costs.is_none(), "cost 1 is plain ground");
+        assert_eq!(grid.cost_floor, 1.0);
+        // Taking every area away restores the ground as baked.
+        grid.apply_areas(&[area([0.0; 3], [4.0, 1.0, 4.0], 1.0, true)]);
+        assert_ne!(bits(&grid), heights);
+        grid.apply_areas(&[]);
+        assert_eq!(bits(&grid), heights);
+        assert!(grid.base.is_none());
+    }
+
+    #[test]
+    fn overlapping_areas_take_the_highest_cost_and_blocked_wins() {
+        let mut grid = floor();
+        grid.apply_areas(&[
+            area([0.0, 0.0, 0.0], [4.0, 1.0, 4.0], 5.0, false),
+            area([1.0, 0.0, 0.0], [4.0, 1.0, 4.0], 0.5, false),
+            area([-1.0, 0.0, 0.0], [1.0, 1.0, 1.0], 9.0, true),
+            area([5.0, 0.0, 5.0], [2.0, 1.0, 2.0], 0.25, false),
+        ]);
+        let cost = |x: f64, z: f64| grid.cost_at(grid.index(grid.cell_of(x, z).unwrap()));
+        assert_eq!(cost(0.5, 0.5), 5.0, "the higher of 5 and 0.5");
+        assert_eq!(cost(2.5, 0.5), 0.5, "only the cheap area");
+        assert_eq!(cost(-1.9, 1.9), 5.0);
+        assert_eq!(cost(5.0, 5.0), 0.25);
+        assert_eq!(cost(8.0, -8.0), 1.0, "outside every area");
+        assert_eq!(grid.cost_floor, 0.25);
+        // Blocked removes the box and the agent's radius round it, whatever
+        // the cost of the areas under it.
+        assert_eq!(grid.ground(-1.0, 0.0), None);
+        assert_eq!(grid.ground(-1.0, 0.8), None, "within the radius");
+        assert_eq!(grid.ground(-1.0, 1.1), Some(0.0));
+        // A box above the ground does not touch it.
+        let mut raised = floor();
+        raised.apply_areas(&[area([0.0, 3.0, 0.0], [4.0, 1.0, 4.0], 1.0, true)]);
+        assert_eq!(raised.ground(0.0, 0.0), Some(0.0));
+    }
+
+    /// Through a patch of cost c the route is 8 + 4c (12 units, 4 inside);
+    /// round its corners at (±2, ±3) it is twice the octile run from the
+    /// start to a corner plus 4 along the edge. The route changes there.
+    #[test]
+    fn cost_changes_the_route_at_the_computed_threshold() {
+        let corner = 4.0 + (std::f64::consts::SQRT_2 - 1.0) * 3.0;
+        let threshold = (2.0 * corner + 4.0 - 8.0) / 4.0;
+        assert!((1.5..1.7).contains(&threshold), "{threshold}");
+        let patch = |cost: f64| {
+            let mut grid = floor();
+            grid.apply_areas(&[area([0.0; 3], [4.0, 1.0, 6.0], cost as f32, false)]);
+            route(&grid, [-6.0, 0.0, 0.0], [6.0, 0.0, 0.0])
+        };
+        let widest = |points: &[[f64; 3]]| points.iter().map(|p| p[2].abs()).fold(0.0, f64::max);
+        for cost in [1.0, threshold - 0.15] {
+            let through = patch(cost);
+            assert!(widest(&through) < 0.5, "{cost}: {through:?}");
+        }
+        for cost in [threshold + 0.15, 4.0] {
+            let around = patch(cost);
+            assert!(widest(&around) > 2.9, "{cost}: {around:?}");
+        }
+    }
+
+    /// With ground cheaper than 1 the estimate is scaled down, so the search
+    /// still finds the cheapest route: the same cost as a search with no
+    /// estimate at all.
+    #[test]
+    fn a_preferred_road_is_followed_and_the_search_stays_optimal() {
+        let mut grid = floor();
+        grid.apply_areas(&[area([0.0, 0.0, 2.0], [16.0, 1.0, 1.0], 0.2, false)]);
+        let from = [-7.0, 0.0, 0.0];
+        let to = [7.0, 0.0, 0.0];
+        let found = route_cost(&grid, from, to);
+        let points = route(&grid, from, to);
+        assert!(
+            points.iter().any(|p| (1.4..=2.6).contains(&p[2])),
+            "{points:?}"
+        );
+        let mut exhaustive = grid.copy_ground();
+        exhaustive.cost_floor = 0.0;
+        let best = route_cost(&exhaustive, from, to);
+        assert!((found - best).abs() < 1e-9, "{found} against {best}");
+        assert!(
+            found < 70.0,
+            "{found}: cheaper than the 70-cell straight walk"
+        );
+    }
+}

@@ -115,6 +115,39 @@ fn valid_input_frame(value: &Value) -> bool {
                 })
     })
 }
+
+pub(super) fn step_hint(args: &Map<String, Value>) -> Option<String> {
+    if !INPUT_FIELDS.iter().any(|field| args.contains_key(*field)) {
+        return None;
+    }
+    let missing = INPUT_FIELDS
+        .iter()
+        .copied()
+        .filter(|field| !args.contains_key(*field))
+        .collect::<Vec<_>>();
+    if !missing.is_empty() {
+        return Some(format!(
+            "Step with supplied input is missing {}. Read tick, input.map_identity and input.epoch from behavior_runtime_inspect before supplying an input_frame.",
+            missing.join(", ")
+        ));
+    }
+    let frame = &args["input_frame"];
+    if valid_input_frame(frame) {
+        return None;
+    }
+    if frame.get("$keys").is_some_and(|raw| !valid_raw_keys(raw)) {
+        return Some(concat!(
+            r#"Raw input uses {"$keys":{"type":"keys","pressed":["space"]}}."#,
+            " To fire a named Button bound to Space, find its action ID with behavior_inspect kind actions and supply that action instead. See topic:editor_context."
+        ).into());
+    }
+    Some(concat!(
+        "input_frame maps action IDs from behavior_inspect kind actions to values. For a Button press use ",
+        r#"{"jump":{"type":"button","held":true,"pressed":true,"released":false}}."#,
+        " Use the scene's Button ID in place of jump. See topic:editor_context for Button and axis values."
+    ).into())
+}
+
 fn shape(field: &str) -> Value {
     match field {
         "expected_commit_revision"
@@ -411,14 +444,7 @@ mod tests {
             .unwrap()["description"]
             .as_str()
             .unwrap();
-        let (example, _) = brief
-            .split_once("Example input_frame: ")
-            .unwrap()
-            .1
-            .split_once(". Omit input")
-            .unwrap();
-        let example: Value = serde_json::from_str(example).unwrap();
-        assert!(valid_input_frame(&example));
+        assert!(brief.contains("topic:editor_context"), "{brief}");
         let mut state = json!({"expected_session_token":"session","expected_revision":"3",
             "expected_run_id":"1:2:3","expected_tick":"9007199254740993",
             "binding_id":"application","source_hash":null,"schema_hash":"ab".repeat(32)});

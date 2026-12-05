@@ -43,6 +43,7 @@ pub(super) enum AddComponent {
     UiLayout,
     NavAgent,
     NavLink,
+    NavArea,
     AiController,
     NetSync,
     Timeline,
@@ -84,6 +85,7 @@ impl AddComponent {
             Self::UiLayout => Text::UiLayout,
             Self::NavAgent => Text::NavAgent,
             Self::NavLink => Text::NavLink,
+            Self::NavArea => Text::NavArea,
             Self::AiController => Text::AiController,
             Self::NetSync => Text::NetSync,
             Self::Timeline => Text::Timeline,
@@ -134,6 +136,7 @@ impl AddComponent {
                 Self::UiLayout => Component::UiLayout(Default::default()),
                 Self::NavAgent => Component::NavAgent(Default::default()),
                 Self::NavLink => Component::NavLink(Default::default()),
+                Self::NavArea => Component::NavArea(Default::default()),
                 Self::AiController => Component::AiController(Default::default()),
                 Self::NetSync => Component::NetSync(Default::default()),
                 Self::Timeline => Component::Timeline(Default::default()),
@@ -406,6 +409,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::UiLayout(_) => Text::UiLayout,
         Component::NavAgent(_) => Text::NavAgent,
         Component::NavLink(_) => Text::NavLink,
+        Component::NavArea(_) => Text::NavArea,
         Component::AiController(_) => Text::AiController,
         Component::NetSync(_) => Text::NetSync,
         Component::Timeline(_) => Text::Timeline,
@@ -616,6 +620,7 @@ pub(super) fn components(
                 | Component::UiInputField(_)
                 | Component::NavAgent(_)
                 | Component::NavLink(_)
+                | Component::NavArea(_)
                 | Component::AiController(_)
                 | Component::NetSync(_)
                 | Component::Timeline(_)
@@ -1019,11 +1024,20 @@ pub(super) fn components(
                     &draft_id,
                     scene_objects,
                 );
+                let previewed =
+                    animation_preview.filter(|preview| preview.component_id == component.id);
+                super::component_animator_blend_pad::begin(
+                    ui.ctx(),
+                    &component.id,
+                    previewed.and_then(|preview| preview.blend),
+                );
                 if let Some(revision) =
                     animator_state_machine_fields(ui, &component.id, binding, state_machine, assets)
                 {
                     animator_revision = Some((component.id.clone(), revision));
                 }
+                let pad_request = super::component_animator_blend_pad::take_request(ui.ctx())
+                    .filter(|_| allow_animation_preview && component.enabled);
                 if let Some(edit) = component_animation_preview::controls(
                     ui,
                     &component.id,
@@ -1035,6 +1049,10 @@ pub(super) fn components(
                     assets,
                 ) {
                     preview_edit = Some(edit);
+                }
+                if let Some((state, point)) = pad_request {
+                    preview_edit =
+                        Some(PreviewEdit::BlendPoint(component.id.clone(), state, point));
                 }
             }
             Component::Script {
@@ -1341,6 +1359,9 @@ pub(super) fn components(
             Component::UiToggle(value) => component_game_ui::toggle_fields(ui, value),
             Component::UiInputField(value) => component_game_ui::input_fields(ui, value),
             Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
+            Component::NavArea(value) => {
+                super::component_workspace::component_navigation::area_fields(ui, value);
+            }
             Component::NavLink(value) => {
                 super::component_workspace::component_navigation::link_fields(ui, value);
                 super::component_workspace::component_navigation::binding_warnings(
@@ -1808,7 +1829,11 @@ fn animator_state_machine_fields(
                 let blend_parameters: BTreeSet<_> = sm
                     .states
                     .iter()
-                    .filter_map(|state| state.blend.as_ref().map(|blend| blend.parameter.as_str()))
+                    .filter_map(|state| state.blend.as_ref())
+                    .flat_map(|blend| {
+                        std::iter::once(blend.parameter.as_str())
+                            .chain(blend.parameter_y.as_deref())
+                    })
                     .collect();
                 let layer_parameters: BTreeSet<_> = sm
                     .layers
@@ -1964,6 +1989,14 @@ fn animator_state_machine_fields(
                         matches!(param, AnimatorParam::Float { .. }).then_some(name.as_str())
                     })
                     .collect();
+                let float_defaults: std::collections::BTreeMap<&str, f32> = sm
+                    .parameters
+                    .iter()
+                    .filter_map(|(name, param)| match param {
+                        AnimatorParam::Float { default } => Some((name.as_str(), *default)),
+                        _ => None,
+                    })
+                    .collect();
                 for (state_idx, state) in sm.states.iter_mut().enumerate() {
                     ui.push_id(("sm_state_row", state_idx), |ui| {
                         ui.group(|ui| {
@@ -1987,6 +2020,7 @@ fn animator_state_machine_fields(
                                 ui,
                                 state,
                                 &float_parameters,
+                                &float_defaults,
                                 &compatible_clips,
                             ) {
                                 draft_revision = assets.map(rot_assets::AssetStore::revision);
@@ -3465,6 +3499,7 @@ impl ComponentPicker {
                 AddComponent::CharacterController,
                 AddComponent::NavAgent,
                 AddComponent::NavLink,
+                AddComponent::NavArea,
                 AddComponent::AiController,
                 AddComponent::NetSync,
                 AddComponent::Timeline,

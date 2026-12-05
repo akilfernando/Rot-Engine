@@ -18,6 +18,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "light_probe",
     "mesh_renderer",
     "nav_agent",
+    "nav_area",
     "nav_link",
     "net_sync",
     "particle_system",
@@ -71,7 +72,11 @@ pub fn animator_layers_schema() -> Value {
                     "description":"Exact source node key in binding.targets. Includes its placed descendants."},
                 "weight":{"type":"number","minimum":0,"maximum":1},
                 "weight_parameter":{"anyOf":[name,{"type":"null"}],
-                    "description":"Optional declared Float parameter. Multiplies weight, clamped to 0..1."}
+                    "description":"Optional declared Float parameter. Multiplies weight, clamped to 0..1."},
+                "blending":{"enum":["override","additive"],
+                    "description":"override (default) replaces keyed channels; additive adds the clip's change from its reference pose, scaled by weight."},
+                "reference_time":{"type":"number","minimum":0,
+                    "description":"Additive only: clip seconds of the pose that adds nothing. Default 0, the first frame."}
             }
         }
     })
@@ -221,6 +226,12 @@ pub fn catalog() -> Value {
             "bidirectional": optional("boolean", false, "Allow travel from End back to Start."),
             "arc_height": optional("number", 0.5, "Finite nonnegative height above the takeoff-to-landing line, in world units.")
         },
+        "nav_area": {
+            "center": optional("array", [0.0, 0.0, 0.0], "Local centre of the box [x,y,z]. Finite."),
+            "size": optional("array", [1.0, 1.0, 1.0], "Local full width, height and depth [x,y,z], each above 0 and at most 10000. Scaled with the object."),
+            "cost": optional("number", 1.0, "Each unit walked inside counts as this many when Nav Agents and host.nav queries choose a route: above 1 to avoid, below 1 to prefer. 0.1..100. Speed is unchanged. Where areas overlap, the highest cost applies."),
+            "blocked": optional("boolean", false, "No walkable ground inside the box or within an agent's radius of it; wins over any cost where areas overlap. Scripts change cost, blocked and enabled through the NavArea handle during Play.")
+        },
         "net_sync": {
             "send_rate": optional("integer", 20, "Pose updates per second while the object moves. 1..60."),
             "interpolate": optional("boolean", true, "Blend between received poses instead of jumping to each one. The game that owns the object sends its position and rotation; the host owns every synced scene object until a script calls host.net.set_owner, and the game that calls host.net.spawn owns what it spawns. One per object. Beside a Dynamic Rigid Body, the controlling game simulates it and the others move it to the received pose; things there still collide with it. Objects from host.spawn are not synced.")
@@ -342,7 +353,7 @@ pub fn catalog() -> Value {
             "binding": required("object", "{clip:clip asset ID, looping:boolean, targets:{source node path:descendant object ID}}; 1..1024 targets, driven by one animator"),
             "start_playback": optional("object", json!({"type":"on_play"}), "{type:on_play} or {type:on_button_press, action_id:button action ID}"),
             "playback_speed": optional("number", 1, "Positive and finite"),
-            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order"),
+            "state_machine": optional("object or null", Value::Null, "{entry_state:name, states:[{name,clip?,blend?,events?,looping?,speed?}], parameters?:{name:{type:bool|float|int|trigger,default?}}, transitions?:[{from?,to,duration?,has_exit_time?,exit_time?,conditions?}], layers?:[{name,clip,mask_root,weight,weight_parameter?,blending?,reference_time?}]}. Each state uses clip or blend. Blend is {parameter,children:[{clip,threshold}]} with a declared Float parameter and two or more children in strictly rising threshold order; with parameter_y (a second Float) each child also has threshold_y and positions need only differ. Events are [{name,time,clip?}], with normalized time in 0..1 and optional clip from the motion. Up to 256 states, 256 parameters and 2048 transitions. Layers apply in list order"),
             "root_motion": optional("object or null", Value::Null, "{node:binding node key of the root bone, target?:object ID}. The root bone's ground travel (X, Z and turn about Y) in the base clips moves target instead of the bone: the Animator's object by default, or one of its parents. Through its Character Controller when target has one, so walls stop it. Height stays on the bone. Lua animator.root_motion switches it in Play")
         },
         "light": {
@@ -596,6 +607,7 @@ mod tests {
             Component::AiController(_) => "ai_controller",
             Component::NavAgent(_) => "nav_agent",
             Component::NavLink(_) => "nav_link",
+            Component::NavArea(_) => "nav_area",
             Component::NetSync(_) => "net_sync",
             Component::Timeline(_) => "timeline",
             Component::TwoBoneIk(_) => "two_bone_ik",
@@ -708,6 +720,7 @@ mod tests {
             Component::UiToggle(Default::default()),
             Component::NavAgent(Default::default()),
             Component::NavLink(Default::default()),
+            Component::NavArea(Default::default()),
             Component::NetSync(Default::default()),
             Component::Timeline(crate::timeline::Timeline {
                 property_tracks: vec![crate::timeline_property::TimelinePropertyTrack {
@@ -770,14 +783,17 @@ mod tests {
                         clip: String::new(),
                         blend: Some(AnimatorBlendTree {
                             parameter: "speed".into(),
+                            parameter_y: None,
                             children: vec![
                                 AnimatorBlendChild {
                                     clip: "idle".into(),
                                     threshold: 0.0,
+                                    threshold_y: 0.0,
                                 },
                                 AnimatorBlendChild {
                                     clip: "run".into(),
                                     threshold: 1.0,
+                                    threshold_y: 0.0,
                                 },
                             ],
                         }),
@@ -796,6 +812,8 @@ mod tests {
                         mask_root: "Root".into(),
                         weight: 0.5,
                         weight_parameter: Some("speed".into()),
+                        blending: Default::default(),
+                        reference_time: None,
                     }],
                 }),
                 root_motion: Some(crate::RootMotion {

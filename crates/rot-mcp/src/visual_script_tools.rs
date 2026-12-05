@@ -3,6 +3,7 @@ use serde_json::{json, Value};
 
 const INSPECT: &str = "visual_script_source_inspect";
 const REPLACE: &str = "visual_script_source_replace";
+pub(super) const PROPOSE: &str = "visual_script_source_propose";
 const LUA_INSPECT: &str = "lua_script_source_inspect";
 pub(super) const LUA_PROPOSE: &str = "lua_script_source_propose";
 pub(super) const CREATE: &str = "visual_script_create";
@@ -18,7 +19,7 @@ const MAX_FOLDER_BYTES: usize = 256;
 pub(super) fn supported(name: &str) -> bool {
     matches!(
         name,
-        INSPECT | REPLACE | LUA_INSPECT | LUA_PROPOSE | CREATE | LUA_CREATE
+        INSPECT | REPLACE | PROPOSE | LUA_INSPECT | LUA_PROPOSE | CREATE | LUA_CREATE
     )
 }
 
@@ -123,6 +124,7 @@ pub(super) fn list() -> Vec<Value> {
     vec![
         json!({"name":INSPECT,"inputSchema":inspect,"annotations":{"readOnlyHint":true,"openWorldHint":false}}),
         json!({"name":REPLACE,"inputSchema":replace,"annotations":{"readOnlyHint":false,"openWorldHint":false}}),
+        json!({"name":PROPOSE,"inputSchema":replace,"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
         json!({"name":CREATE,"inputSchema":create_schema(false),"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
         json!({"name":LUA_CREATE,"inputSchema":create_schema(true),"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
         json!({"name":LUA_INSPECT,"inputSchema":inspect,"annotations":{"readOnlyHint":true,"openWorldHint":false}}),
@@ -178,7 +180,7 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                 None => !map.contains_key("expected_source_digest"),
             };
     }
-    matches!(name, REPLACE | LUA_PROPOSE)
+    matches!(name, REPLACE | PROPOSE | LUA_PROPOSE)
         && exact_keys(
             map,
             &[
@@ -215,9 +217,25 @@ mod tests {
     fn source_operations_discover_and_forward_only_pinned_bounded_requests() {
         let mut server = super::super::tests::ready();
         let call = |name, arguments| json!({"action":"call","name":name,"arguments":arguments});
+        let listed = super::super::tool_catalog::handle(
+            &mut server,
+            &json!({"action":"list"}),
+            &mut |_, _| unreachable!(),
+        );
+        assert!(listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == PROPOSE
+                && tool["description"]
+                    .as_str()
+                    .unwrap()
+                    .contains("AI Connection")));
+
         for (name, readonly) in [
             (INSPECT, true),
             (REPLACE, false),
+            (PROPOSE, false),
             (LUA_INSPECT, true),
             (LUA_PROPOSE, false),
         ] {
@@ -245,6 +263,7 @@ mod tests {
         for (name, args) in [
             (INSPECT, read.clone()),
             (REPLACE, write.clone()),
+            (PROPOSE, write.clone()),
             (LUA_INSPECT, read),
             (LUA_PROPOSE, write.clone()),
         ] {
@@ -253,7 +272,7 @@ mod tests {
                 &call(name, args),
                 &mut |forwarded, args| {
                     assert_eq!(forwarded, name);
-                    if matches!(name, REPLACE | LUA_PROPOSE) {
+                    if matches!(name, REPLACE | PROPOSE | LUA_PROPOSE) {
                         assert_eq!(args["expected_revision"], "1");
                         assert_eq!(args["expected_asset_revision"], "9");
                     }
@@ -262,7 +281,7 @@ mod tests {
             );
             assert_eq!(response["ok"], true);
         }
-        for name in [REPLACE, LUA_PROPOSE] {
+        for name in [REPLACE, PROPOSE, LUA_PROPOSE] {
             for (field, value) in [
                 ("expected_session_token", Value::Null),
                 ("expected_source_digest", json!("short")),
@@ -286,41 +305,51 @@ mod tests {
     }
 
     #[test]
-    fn lua_proposals_keep_client_pins_and_return_the_editor_outcome() {
-        let mut server = super::super::tests::ready();
-        server.observe_guards(&json!({"session_token":"new_scene","revision":"9"}));
-        let call = |arguments| json!({"action":"call","name":LUA_PROPOSE,"arguments":arguments});
-        let proposal = json!({
-            "asset_id":"logic","expected_session_token":"prior_scene",
-            "expected_revision":"8","expected_asset_revision":"5",
-            "expected_source_digest":"a".repeat(64),"text":"return {}"
-        });
-        let mut omitted = proposal.clone();
-        omitted.as_object_mut().unwrap().remove("expected_revision");
-        let refused =
-            super::super::tool_catalog::handle(&mut server, &call(omitted), &mut |_, _| {
-                unreachable!("the adapter may not choose a scene revision")
-            });
-        assert_eq!(refused["error"]["code"], "invalid_arguments");
+    fn source_proposals_keep_client_pins_and_return_the_editor_outcome() {
+        use super::super::tool_catalog::handle as catalog;
 
-        for editor_outcome in [
-            json!({"ok":false,"error":{"code":"stale_session"}}),
-            json!({"ok":false,"error":{"code":"unsupported_platform"}}),
-            json!({"ok":true,"result":{"status":"awaiting_review","proposal_id":"1"}}),
-        ] {
-            let mut calls = 0;
-            let response = super::super::tool_catalog::handle(
-                &mut server,
-                &call(proposal.clone()),
-                &mut |name, args| {
-                    calls += 1;
-                    assert_eq!(name, LUA_PROPOSE);
-                    assert_eq!(args, &proposal);
-                    editor_outcome.clone()
-                },
-            );
-            assert_eq!(calls, 1);
-            assert_eq!(response, editor_outcome);
+        for (name, full_file) in [(PROPOSE, r#"{"events":[]}"#), (LUA_PROPOSE, "return {}")] {
+            let mut server = super::super::tests::ready();
+            server.observe_guards(&json!({"session_token":"new_scene","revision":"9"}));
+            let call = |arguments| json!({"action":"call","name":name,"arguments":arguments});
+            let proposal = json!({
+                "asset_id":"logic","expected_session_token":"prior_scene",
+                "expected_revision":"8","expected_asset_revision":"5",
+                "expected_source_digest":"a".repeat(64),"text":full_file
+            });
+
+            for guard in ["expected_session_token", "expected_revision"] {
+                let mut omitted = proposal.clone();
+                omitted.as_object_mut().unwrap().remove(guard);
+                let refused = catalog(&mut server, &call(omitted), &mut |_, _| {
+                    unreachable!("the adapter must keep the client's scene guards")
+                });
+                assert_eq!(refused["error"]["code"], "invalid_arguments");
+            }
+            let mut unpaired = proposal.clone();
+            unpaired["start"] = json!(0);
+            let refused = catalog(&mut server, &call(unpaired), &mut |_, _| unreachable!());
+            assert_eq!(refused["error"]["code"], "invalid_arguments");
+
+            for editor_outcome in [
+                json!({"ok":false,"error":{"code":"stale_session"}}),
+                json!({"ok":false,"error":{"code":"unsupported_platform"}}),
+                json!({"ok":true,"result":{"status":"awaiting_review","proposal_id":"1"}}),
+            ] {
+                let mut calls = 0;
+                let response = catalog(
+                    &mut server,
+                    &call(proposal.clone()),
+                    &mut |forwarded, args| {
+                        calls += 1;
+                        assert_eq!(forwarded, name);
+                        assert_eq!(args, &proposal);
+                        editor_outcome.clone()
+                    },
+                );
+                assert_eq!(calls, 1);
+                assert_eq!(response, editor_outcome);
+            }
         }
     }
 

@@ -257,9 +257,10 @@ impl Host {
     pub(in crate::scene_editor) fn revoke_app(&mut self, name: &str) {
         #[cfg(target_os = "linux")]
         if let Some(component) = &mut self.editor.component {
-            component.clear_lua_review_from_app(name);
+            component.clear_script_review_from_app(name);
             component.clear_build_request(Some(name));
             component.clear_scene_requests(Some(name));
+            component.clear_asset_handoff(Some(name));
         }
         let store = &self.editor.ai_trust.store;
         let removed = self.bridge.as_ref().map_or_else(
@@ -550,8 +551,15 @@ mod tests {
         let bridge = host.bridge.as_ref().unwrap();
         let authority = bridge.peer_for(&bridge.approved_peers()[0].key).unwrap();
         crate::trust::Store::revoke(&host.editor.ai_trust.store, "claude-code").unwrap();
+        assert!(!authority.authorized());
         let (_, reply) = serve(&mut host, client);
-        assert_ne!(reply["ok"], true);
-        assert!(!authority.live());
+        assert_eq!(reply["error"]["code"], "trust_revoked", "{reply}");
+
+        // The peer sends the refusal before its transport worker clears live.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while authority.live() {
+            assert!(Instant::now() < deadline, "revoked peer did not close");
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 }

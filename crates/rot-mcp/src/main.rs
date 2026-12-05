@@ -1,5 +1,6 @@
 //! Narrow MCP 2025-06-18 stdio profile. See the crate README for limits.
 mod animation_tools;
+mod asset_reveal_tools;
 mod behavior_tools;
 mod build_request_tools;
 mod capture_tools;
@@ -13,6 +14,7 @@ mod lighting_tools;
 mod localization_tools;
 mod material_tools;
 mod music_tools;
+mod nav_tools;
 mod panel;
 mod persistence_tools;
 mod play_check_tools;
@@ -409,6 +411,7 @@ fn rule_hint(name: &str, arguments: &Value) -> Option<String> {
     match name {
         "scene_prefab" => prefab_hint(object),
         "scene_components_edit" => component_tools::hint(arguments),
+        "behavior_runtime_step" => runtime_tools::step_hint(object),
         _ => None,
     }
 }
@@ -531,6 +534,9 @@ fn exact_keys(object: &Map<String, Value>, required: &[&str], optional: &[&str])
 fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if name == project_start::NAME {
         return project_start::valid(arguments);
+    }
+    if name == asset_reveal_tools::REQUEST {
+        return asset_reveal_tools::valid(arguments);
     }
     if let Some(binding) = arguments.get("connection") {
         if !binding
@@ -748,6 +754,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if name == timeline_tools::SHOT_INSPECT {
         return timeline_tools::valid(arguments);
+    }
+    if name == nav_tools::PATH {
+        return nav_tools::valid(arguments);
     }
     if hud_tools::supported(name) {
         return hud_tools::valid(name, arguments);
@@ -1629,6 +1638,7 @@ fn tools() -> Value {
         }), vec!["asset_id"]),
         "annotations":{"readOnlyHint":true,"openWorldHint":false}
     }));
+    tools.push(asset_reveal_tools::definition());
     tools.extend(build_request_tools::list());
     tools.push(project_scene_tools::definition());
     tools.push(project_scene_tools::open_request_definition());
@@ -1647,6 +1657,7 @@ fn tools() -> Value {
     tools.extend(music_tools::list());
     tools.push(reflection_tools::definition());
     tools.push(reflection_tools::light_definition());
+    tools.push(nav_tools::definition());
     tools.extend(visual_script_tools::list());
     tools.push(json!({"name":"viewport_screenshot","description":"","inputSchema":object_schema(json!({"view":view_tools::view_schema()}),vec![]),"annotations":{"readOnlyHint":true}}));
     tools.push(json!({"name":"project_disconnect","description":"","inputSchema":object_schema(json!({}),vec![])}));
@@ -3095,6 +3106,7 @@ mod tests {
         eprintln!("tools/list bytes={bytes}");
         assert!(bytes < 15_000, "tools/list is {bytes} bytes");
         let tools = listed["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 34);
         let component_edit = tools
             .iter()
             .find(|tool| tool["name"] == "scene_components_edit")
@@ -3518,6 +3530,7 @@ mod tests {
                 "viewport_capture_inspect",
                 "creation_export_inspect",
                 "asset_entry_inspect",
+                "asset_reveal_request",
                 "creation_build_request",
                 "creation_build_request_inspect",
                 "project_scene_list",
@@ -3566,8 +3579,10 @@ mod tests {
                 "project_music_export_midi",
                 "scene_reflection_probe_bake",
                 "scene_light_probe_bake",
+                "scene_nav_path",
                 "visual_script_source_inspect",
                 "visual_script_source_replace",
+                "visual_script_source_propose",
                 "visual_script_create",
                 "lua_script_create",
                 "lua_script_source_inspect",
@@ -4240,6 +4255,57 @@ mod refusal_tests {
             .as_str()
             .unwrap()
             .to_owned()
+    }
+
+    #[test]
+    fn step_refusals_explain_pins_and_the_observed_bad_frames() {
+        let pinned = json!({
+            "expected_session_token":"session", "expected_revision":"3", "expected_run_id":"1:2:3",
+            "expected_tick":"0", "expected_map_identity":"ab".repeat(32), "expected_input_epoch":"1"
+        });
+        let mut server = super::tests::ready();
+        let mut refusal = |args: Value| {
+            let refusal = server.call_tool("behavior_runtime_step", args, &mut |_, _| {
+                panic!("a refused Step must never reach the editor")
+            });
+            assert_eq!(refusal["error"]["code"], "invalid_arguments");
+            refusal["error"]["message"].as_str().unwrap().to_owned()
+        };
+        for malformed in [
+            json!({"step_right":{"type":"button","value":true}}),
+            json!({"step_right":{"type":"button","held":true}}),
+        ] {
+            let mut args = pinned.clone();
+            args["input_frame"] = malformed;
+            let hint = refusal(args);
+            assert!(
+                hint.contains(r#""held":true,"pressed":true,"released":false"#),
+                "{hint}"
+            );
+            assert!(hint.contains("behavior_inspect kind actions"), "{hint}");
+        }
+        for malformed in [json!({"$keys":["space"]}), json!({"$keys":{"space":true}})] {
+            let mut args = pinned.clone();
+            args["input_frame"] = malformed;
+            let hint = refusal(args);
+            assert!(
+                hint.contains(r#""$keys":{"type":"keys","pressed":["space"]}"#),
+                "{hint}"
+            );
+            assert!(hint.contains("action ID"), "{hint}");
+        }
+        let hint = refusal(json!({
+            "expected_session_token":"session", "expected_revision":"3", "expected_run_id":"1:2:3",
+            "input_frame":{"jump":{"type":"button","held":true,"pressed":true,"released":false}}
+        }));
+        for field in [
+            "expected_tick",
+            "expected_map_identity",
+            "expected_input_epoch",
+            "behavior_runtime_inspect",
+        ] {
+            assert!(hint.contains(field), "{hint}");
+        }
     }
 
     /// tools/list merges the edit operations' fields, so it shows both `name`

@@ -1,7 +1,7 @@
-//! Publish an explicitly approved Lua replacement through the project asset worker.
+//! Publish an explicitly approved script replacement through the project asset worker.
 
 use super::{open_source_folder, read_source_input, same_source_input};
-use rot_assets::visual_script::source_digest;
+use rot_assets::visual_script::{source_digest, EXTENSION as VISUAL_SCRIPT_EXTENSION};
 use rot_assets::{
     AssetError, AssetStateIdentity, AssetStore, MAX_LUA_SOURCE_BYTES, MAX_PROJECT_SIDECAR_BYTES,
 };
@@ -12,13 +12,25 @@ use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
-const SOURCE_CHANGED: &str = "The Lua source or its folder changed. Review the latest source.";
-const PROJECT_CHANGED: &str = "The project closed or moved before the Lua source was replaced.";
 const CATALOG_CHANGED: &str = "asset catalog changed on disk; reopen before retrying";
-const SIDECAR_CHANGED: &str =
-    "The Lua import metadata is missing or changed. Refresh the asset, then review the latest source.";
 
-pub(in crate::scene_editor) struct LuaSourceWrite {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::scene_editor) enum ReviewedScriptKind {
+    Lua,
+    VisualScript,
+}
+
+impl ReviewedScriptKind {
+    pub(in crate::scene_editor) fn kind_name(self) -> &'static str {
+        match self {
+            Self::Lua => "Lua",
+            Self::VisualScript => "Visual Script",
+        }
+    }
+}
+
+pub(in crate::scene_editor) struct ReviewedScriptWrite {
+    pub(in crate::scene_editor) kind: ReviewedScriptKind,
     pub(in crate::scene_editor) id: String,
     pub(in crate::scene_editor) source: String,
     pub(in crate::scene_editor) expected_digest: String,
@@ -27,7 +39,7 @@ pub(in crate::scene_editor) struct LuaSourceWrite {
 }
 
 type SourceError = (String, String);
-pub(in crate::scene_editor) type LuaSourceWriteResult = Result<(u64, String), SourceError>;
+pub(in crate::scene_editor) type ReviewedScriptWriteResult = Result<(u64, String), SourceError>;
 
 fn failure(code: &str, message: impl ToString) -> SourceError {
     (code.to_owned(), message.to_string())
@@ -36,12 +48,17 @@ fn failure(code: &str, message: impl ToString) -> SourceError {
 pub(super) fn publish(
     store: &AssetStore,
     root: &File,
-    job: &LuaSourceWrite,
+    job: &ReviewedScriptWrite,
     active: impl Fn() -> bool,
 ) -> Result<String, SourceError> {
     let source = Path::new(&job.source);
+    let language = job.kind.kind_name();
+    let (extension, stage_prefix) = match job.kind {
+        ReviewedScriptKind::Lua => (".lua", ".rot-lua-"),
+        ReviewedScriptKind::VisualScript => (VISUAL_SCRIPT_EXTENSION, ".rot-visual-script-"),
+    };
     if !job.source.starts_with("Assets/")
-        || !job.source.ends_with(".lua")
+        || !job.source.ends_with(extension)
         || job.source.contains('\\')
         || job
             .source
@@ -51,39 +68,51 @@ pub(super) fn publish(
     {
         return Err(failure(
             "source_write_failed",
-            "Choose a supported Lua source in Assets and keep it within the Lua source limit.",
+            format!(
+                "Choose a supported {language} source in Assets and keep it within the {language} source limit."
+            ),
         ));
     }
+    let source_changed =
+        || format!("The {language} source or its folder changed. Review the latest source.");
+    let project_changed =
+        || format!("The project closed or moved before the {language} source was replaced.");
+    let sidecar_changed = || {
+        format!(
+            "The {language} import metadata is missing or changed. Refresh the asset, then review the latest source."
+        )
+    };
     let (info, _) = store
         .ready_script(&job.id)
         .filter(|(info, _)| store.matches_identity(&job.catalog) && info.source == job.source)
         .ok_or_else(|| {
             failure(
                 "stale_asset_revision",
-                "The accepted Lua asset changed. Review the latest source.",
+                format!("The accepted {language} asset changed. Review the latest source."),
             )
         })?;
+    // The catalog hashes file bytes even when a Visual Script runs compiled Lua.
     if info.hash.as_deref() != Some(job.expected_digest.as_str()) {
-        return Err(failure("source_changed", SOURCE_CHANGED));
+        return Err(failure("source_changed", source_changed()));
     }
     if !active() {
-        return Err(failure("source_write_failed", PROJECT_CHANGED));
+        return Err(failure("source_write_failed", project_changed()));
     }
 
-    let (directory, leaf) =
-        open_source_folder(root, source).map_err(|_| failure("source_changed", SOURCE_CHANGED))?;
+    let (directory, leaf) = open_source_folder(root, source)
+        .map_err(|_| failure("source_changed", source_changed()))?;
     let identity = at::fstat(&directory).map_err(|error| failure("source_write_failed", error))?;
     let (bytes, before) = read_source_input(&directory, leaf, MAX_LUA_SOURCE_BYTES)
-        .map_err(|_| failure("source_changed", SOURCE_CHANGED))?;
+        .map_err(|_| failure("source_changed", source_changed()))?;
     if format!("{:x}", Sha256::digest(bytes)) != job.expected_digest {
-        return Err(failure("source_changed", SOURCE_CHANGED));
+        return Err(failure("source_changed", source_changed()));
     }
 
     // The temporary file and cleanup stay inside the held directory, even
     // when the directory is moved. Respect the original file's permissions.
     let stage_directory = format!("/proc/self/fd/{}", directory.as_raw_fd());
     let mut staged = tempfile::Builder::new()
-        .prefix(".rot-lua-")
+        .prefix(stage_prefix)
         .tempfile_in(stage_directory)
         .map_err(|error| failure("source_write_failed", error))?;
     staged
@@ -100,68 +129,70 @@ pub(super) fn publish(
         .map_err(|error| failure("source_write_failed", error))?;
     let staged_identity =
         at::fstat(staged.as_file()).map_err(|error| failure("source_write_failed", error))?;
-    let stage_leaf = staged.path().file_name().expect("staged Lua file name");
+    let stage_leaf = staged.path().file_name().expect("staged script file name");
     let digest = source_digest(&job.text);
     let sidecar = format!("{leaf}.rotmeta");
 
     store
         .with_current_catalog(|| {
             if !active() {
-                return Err(AssetError(PROJECT_CHANGED.into()));
+                return Err(AssetError(project_changed()));
             }
             let (bytes, verified) = read_source_input(&directory, leaf, MAX_LUA_SOURCE_BYTES)
-                .map_err(|_| AssetError(SOURCE_CHANGED.into()))?;
+                .map_err(|_| AssetError(source_changed()))?;
             if !same_source_input(&before, &verified)
                 || format!("{:x}", Sha256::digest(bytes)) != job.expected_digest
             {
-                return Err(AssetError(SOURCE_CHANGED.into()));
+                return Err(AssetError(source_changed()));
             }
             // The admitted write keeps its editor document attached. The
             // catalog lock serializes other Rot writers. An outside editor's
             // write in the final stat/rename interval is outside that lock.
             if !active() {
-                return Err(AssetError(PROJECT_CHANGED.into()));
+                return Err(AssetError(project_changed()));
             }
             // Reconciliation creates metadata for managed Assets. A prior
             // Ready catalog entry can outlive a change the watcher has not
             // imported, so verify the adjacent sidecar at publication.
             let (metadata, metadata_identity) =
                 read_source_input(&directory, &sidecar, MAX_PROJECT_SIDECAR_BYTES)
-                    .map_err(|_| AssetError(SIDECAR_CHANGED.into()))?;
+                    .map_err(|_| AssetError(sidecar_changed()))?;
             store
                 .verify_registered_source_sidecar(&job.source, &metadata)
-                .map_err(|_| AssetError(SIDECAR_CHANGED.into()))?;
+                .map_err(|_| AssetError(sidecar_changed()))?;
             let (now, _) =
-                open_source_folder(root, source).map_err(|_| AssetError(SOURCE_CHANGED.into()))?;
-            let now = at::fstat(&now).map_err(|_| AssetError(SOURCE_CHANGED.into()))?;
+                open_source_folder(root, source).map_err(|_| AssetError(source_changed()))?;
+            let now = at::fstat(&now).map_err(|_| AssetError(source_changed()))?;
             if now.st_dev != identity.st_dev
                 || now.st_ino != identity.st_ino
                 || !at::statat(&directory, leaf, at::AtFlags::SYMLINK_NOFOLLOW)
                     .is_ok_and(|current| same_source_input(&verified, &current))
             {
-                return Err(AssetError(SOURCE_CHANGED.into()));
+                return Err(AssetError(source_changed()));
             }
             if !at::statat(&directory, stage_leaf, at::AtFlags::SYMLINK_NOFOLLOW)
                 .is_ok_and(|current| same_source_input(&staged_identity, &current))
             {
-                return Err(AssetError(
-                    "The staged Lua source changed. Review again.".into(),
-                ));
+                return Err(AssetError(format!(
+                    "The staged {language} source changed. Review again."
+                )));
             }
             if !at::statat(&directory, sidecar.as_str(), at::AtFlags::SYMLINK_NOFOLLOW)
                 .is_ok_and(|current| same_source_input(&metadata_identity, &current))
             {
-                return Err(AssetError(SIDECAR_CHANGED.into()));
+                return Err(AssetError(sidecar_changed()));
             }
             at::renameat(&directory, stage_leaf, &directory, leaf)
                 .map_err(|error| AssetError(error.to_string()))?;
             Ok(digest)
         })
         .map_err(|error| {
-            let code = match error.0.as_str() {
-                SOURCE_CHANGED => "source_changed",
-                CATALOG_CHANGED | SIDECAR_CHANGED => "stale_asset_revision",
-                _ => "source_write_failed",
+            let code = if error.0 == source_changed() {
+                "source_changed"
+            } else if error.0 == CATALOG_CHANGED || error.0 == sidecar_changed() {
+                "stale_asset_revision"
+            } else {
+                "source_write_failed"
             };
             failure(code, error)
         })
@@ -169,9 +200,9 @@ pub(super) fn publish(
 
 pub(super) fn confirm(
     store: &AssetStore,
-    job: &LuaSourceWrite,
+    job: &ReviewedScriptWrite,
     digest: String,
-) -> LuaSourceWriteResult {
+) -> ReviewedScriptWriteResult {
     if store.ready_script(&job.id).is_some_and(|(info, _)| {
         info.source == job.source && info.hash.as_deref() == Some(digest.as_str())
     }) {
@@ -179,7 +210,10 @@ pub(super) fn confirm(
     } else {
         Err(failure(
             "source_import_failed",
-            "The Lua file was replaced. Assets could not confirm the import. Check the file and its import status.",
+            format!(
+                "The {} file was replaced. Assets could not confirm the import. Check the file and its import status.",
+                job.kind.kind_name()
+            ),
         ))
     }
 }
@@ -187,7 +221,7 @@ pub(super) fn confirm(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene_editor::project_assets::ProjectAssets;
+    use crate::scene_editor::project_assets::{ProjectAssets, VISUAL_SCRIPT_TEMPLATE};
     use std::cell::Cell;
     use std::collections::BTreeSet;
     use std::fs;
@@ -199,18 +233,48 @@ mod tests {
     const ORIGINAL: &str = "return { speed = 3 }\n";
     const REVIEWED: &str = "return { speed = 6 }\n";
 
-    fn project() -> tempfile::TempDir {
+    const GRAPH: &str = "Assets/Logic/Spin.vscript";
+
+    fn project_with(source: &str, content: &str) -> tempfile::TempDir {
         let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
         fs::create_dir_all(&scratch).unwrap();
         let project = tempfile::tempdir_in(scratch).unwrap();
         fs::create_dir_all(project.path().join("Assets/Logic")).unwrap();
-        fs::write(project.path().join(SOURCE), ORIGINAL).unwrap();
+        fs::write(project.path().join(source), content).unwrap();
         project
     }
 
-    fn proposal(store: &AssetStore) -> LuaSourceWrite {
+    fn project() -> tempfile::TempDir {
+        project_with(SOURCE, ORIGINAL)
+    }
+
+    fn next_store(worker: &ProjectAssets) -> AssetStore {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(update) = worker.take_update() {
+                return update.unwrap().store;
+            }
+            assert!(Instant::now() < deadline, "asset worker update timed out");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn graph_proposal(store: &AssetStore) -> ReviewedScriptWrite {
+        let info = store.infos().find(|info| info.source == GRAPH).unwrap();
+        ReviewedScriptWrite {
+            kind: ReviewedScriptKind::VisualScript,
+            id: info.id.clone(),
+            source: GRAPH.into(),
+            expected_digest: source_digest(VISUAL_SCRIPT_TEMPLATE),
+            text: VISUAL_SCRIPT_TEMPLATE.replace("45", "90"),
+            catalog: store.state_identity(),
+        }
+    }
+
+    fn proposal(store: &AssetStore) -> ReviewedScriptWrite {
         let info = store.infos().find(|info| info.source == SOURCE).unwrap();
-        LuaSourceWrite {
+        ReviewedScriptWrite {
+            kind: ReviewedScriptKind::Lua,
             id: info.id.clone(),
             source: SOURCE.into(),
             expected_digest: source_digest(ORIGINAL),
@@ -227,17 +291,7 @@ mod tests {
         let worker =
             ProjectAssets::start(project.path().to_owned(), &eframe::egui::Context::default())
                 .expect("asset worker");
-        let next_store = || {
-            let deadline = Instant::now() + Duration::from_secs(5);
-            loop {
-                if let Some(update) = worker.take_update() {
-                    return update.unwrap().store;
-                }
-                assert!(Instant::now() < deadline, "asset worker update timed out");
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        };
-        let original = next_store();
+        let original = next_store(&worker);
         let job = proposal(&original);
         let id = job.id.clone();
         let reopened = AssetStore::open(project.path()).unwrap();
@@ -245,7 +299,7 @@ mod tests {
         let stale = proposal(&reopened);
         assert_eq!(
             worker
-                .write_lua_source(stale)
+                .write_reviewed_script(stale)
                 .unwrap()
                 .recv_timeout(Duration::from_secs(5))
                 .unwrap()
@@ -261,12 +315,12 @@ mod tests {
             "source_import_failed"
         );
         let (revision, digest) = worker
-            .write_lua_source(job)
+            .write_reviewed_script(job)
             .unwrap()
             .recv_timeout(Duration::from_secs(5))
             .unwrap()
             .unwrap();
-        let accepted = next_store();
+        let accepted = next_store(&worker);
         assert!(revision > original.revision());
         assert_eq!(revision, accepted.revision());
         assert_eq!(digest, source_digest(REVIEWED));
@@ -279,6 +333,89 @@ mod tests {
             fs::metadata(source).unwrap().permissions().mode() & 0o777,
             0o640
         );
+    }
+
+    #[test]
+    fn reviewed_visual_script_write_confirms_raw_source_and_same_id() {
+        let project = project_with(GRAPH, VISUAL_SCRIPT_TEMPLATE);
+        let path = project.path().join(GRAPH);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+        let worker =
+            ProjectAssets::start(project.path().to_owned(), &eframe::egui::Context::default())
+                .expect("asset worker");
+        let original = next_store(&worker);
+        let job = graph_proposal(&original);
+        let id = job.id.clone();
+        let expected = job.text.clone();
+        let sidecar = project.path().join(format!("{GRAPH}.rotmeta"));
+        let metadata = fs::read(&sidecar).unwrap();
+        let (info, runtime) = original.ready_script(&id).unwrap();
+        assert_eq!(info.hash.as_deref(), Some(job.expected_digest.as_str()));
+        assert_ne!(source_digest(runtime), job.expected_digest);
+
+        let (revision, digest) = worker
+            .write_reviewed_script(job)
+            .unwrap()
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        let accepted = next_store(&worker);
+        assert!(revision > original.revision());
+        assert_eq!(revision, accepted.revision());
+        assert_eq!(digest, source_digest(&expected));
+        let (info, runtime) = accepted.ready_script(&id).unwrap();
+        assert_eq!(info.source, GRAPH);
+        assert_eq!(info.hash.as_deref(), Some(digest.as_str()));
+        assert_eq!(
+            runtime.as_ref(),
+            rot_assets::visual_script::compile(&expected).unwrap()
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+        assert_eq!(fs::read(sidecar).unwrap(), metadata);
+        assert_eq!(
+            fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+    }
+
+    #[test]
+    fn reviewed_visual_script_write_preserves_source_after_sidecar_change() {
+        let project = project_with(GRAPH, VISUAL_SCRIPT_TEMPLATE);
+        let path = project.path();
+        let root = File::open(path).unwrap();
+        let mut store = AssetStore::open(path).unwrap();
+        assert!(store
+            .reconcile_project_files(&BTreeSet::new(), || true)
+            .is_empty());
+        let job = graph_proposal(&store);
+        let sidecar = path.join(format!("{GRAPH}.rotmeta"));
+        let original = fs::read(&sidecar).unwrap();
+        let replacement = br#"{"id":"different-graph-asset"}"#;
+        fs::write(&sidecar, replacement).unwrap();
+
+        let refusal = publish(&store, &root, &job, || true).unwrap_err();
+        assert_eq!(refusal.0, "stale_asset_revision");
+        assert!(refusal.1.contains("Visual Script import metadata"));
+        assert_eq!(
+            fs::read_to_string(path.join(GRAPH)).unwrap(),
+            VISUAL_SCRIPT_TEMPLATE
+        );
+        assert_eq!(fs::read(&sidecar).unwrap(), replacement);
+
+        let misplaced = path.join("misplaced.rotmeta");
+        fs::write(&misplaced, original).unwrap();
+        fs::remove_file(&sidecar).unwrap();
+        std::os::unix::fs::symlink(&misplaced, &sidecar).unwrap();
+        let refusal = publish(&store, &root, &job, || true).unwrap_err();
+        assert_eq!(refusal.0, "stale_asset_revision");
+        assert_eq!(
+            fs::read_to_string(path.join(GRAPH)).unwrap(),
+            VISUAL_SCRIPT_TEMPLATE
+        );
+        assert!(fs::symlink_metadata(sidecar)
+            .unwrap()
+            .file_type()
+            .is_symlink());
     }
 
     #[test]

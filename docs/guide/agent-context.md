@@ -8,6 +8,7 @@ entry points for a connected agent working on a component project.
 | “Which gate do I have selected?” | The first page of `scene_inspect` identifies the active document, selection and object IDs. It also accepts a name or ID search. Use `scene_components_inspect` for the selected object's authored fields. |
 | “What other levels are saved in this project?” | `project_scene_list` under `rot_tools` lists saved files and marks the open scene, startup scene and start destination. Continue with its next offset and listing token. If the listing changes, start again from the first page. |
 | “Where did this known asset move?” | `asset_entry_inspect` under `rot_tools` returns the current registered row and asset revision for one exact ID from the `assets` list of `asset_inspect`. Check the source path and status. |
+| “Put that asset where I can edit it.” | On Linux, read the exact ID and catalog revision with `asset_entry_inspect` and the current scene guards with `scene_inspect`. Submit `asset_reveal_request` through `rot_tools`, then leave **Show in Assets** to the creator in Agent or AI Connection. |
 | “Where else in this scene does this texture or script appear?” | `asset_inspect` shows the asset catalog and import issues. Its `usage_asset_id` query finds uses of a texture in materials or attachments of a registered Lua script. Follow the returned page offsets for more matches. |
 | “Can we change how this Lua script or shared module works?” | In the Linux editor, find the Ready Lua asset ID with `asset_inspect` and use `lua_script_source_inspect` for accepted text and guards. Use `lua_script_source_propose` to send a diff for review in AI Connection. |
 | “Did the dodge actually move the player?” | `behavior_runtime_inspect` reports the run, committed tick, transforms and operation receipts. `behavior_runtime_state` can read captured fields from an individual script binding. For a script stopped at a breakpoint, `script_debugger_inspect` can show the stack and locals. |
@@ -35,3 +36,48 @@ The client's tools list contains the common operations. For additional
 ones, use `rot_tools` with `{"action":"list"}`, then `describe` for a
 schema or `call` to use the operation. Availability depends on the open
 document and project access. A discovery topic itself reads no project data.
+
+## Verify a game action in Play
+
+1. Use `scene_inspect` for the object ID, `session_token` and `revision`.
+   Call `rot_tools` with
+   `{"action":"call","name":"behavior_inspect","arguments":{"kind":"actions"}}`
+   to find the action `id` and kind in `page.items`. Pass `page.next_offset`
+   as a decimal string to read more. Key names such as `space` are
+   bindings. Use the action ID as the key in `input_frame`.
+2. To start a fresh paused run, call `behavior_runtime_reset` with
+   `expected_session_token` and `expected_revision` from the scene read.
+   Poll `behavior_runtime_inspect` with the returned `operation_id`. Wait
+   for `operation.state` to be `completed`. Inspect a ready, paused run
+   with `busy` false, `input.status` equal to `available` and `input.claimed`
+   false.
+3. Send one `behavior_runtime_step` per input frame. Include the scene
+   guards and copy `run_id` to `expected_run_id`, `tick` to `expected_tick`,
+   `input.map_identity` to `expected_map_identity`, and `input.epoch` to
+   `expected_input_epoch`. Keep the inspected strings. In each example
+   below, replace `jump` with the action ID you found.
+
+   | Tick | `input_frame` |
+   | --- | --- |
+   | Press | `{"jump":{"type":"button","held":true,"pressed":true,"released":false}}` |
+   | Hold | `{"jump":{"type":"button","held":true,"pressed":false,"released":false}}` |
+   | Release | `{"jump":{"type":"button","held":false,"pressed":false,"released":true}}` |
+
+   Each Button supplies all three booleans. A neutral Step needs only the
+   run and scene guards. For `axis1d`, use `value` with `-1`, `0` or `1`
+   for a keyboard-only axis. Mouse axes take finite deltas and gamepad
+   axes without a mouse source accept fractions from `-1` to `1`. For
+   `axis2d`, use `x` and `y` with a combined length of at most `1` for a
+   keyboard or gamepad pair. Use
+   `{"$keys":{"type":"keys","held":["space"],"pressed":["space"]}}`
+   for raw-key consumers such as `host.key_pressed`. The key lists
+   `held`, `pressed` and `released` are optional. A named action needs
+   its own entry even when the same key is bound to it.
+4. Inspect each returned `operation_id` before sending the next frame.
+   On completion, match `last_committed_input.tick` to the receipt's
+   `operation.committed_input.tick` and the inspected tick. Read the
+   action in `last_committed_input.frame` and the matching object's
+   `transform` in `objects`. Copy fresh input guards for the next Step.
+   If the receipt is missing or unverified, report the uncertainty and
+   stop the sequence. When finished, call `behavior_runtime_stop` with
+   the current run ID.

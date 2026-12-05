@@ -1,5 +1,5 @@
 //! Persistent file-backed Lua instances for authored Script components.
-use super::navigation::{NavAgentSlot, NavCommand, NavStates, NavStatus};
+use super::navigation::{NavAgentSlot, NavCommand, NavQueries, NavStates, NavStatus};
 use super::timeline::{TimelineCommand, TimelineStates};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -1300,8 +1300,10 @@ fn build_host_table(
     host.raw_set("save", crate::lua_save::namespace(lua)?)?;
     host.raw_set("net", crate::lua_net::namespace(lua)?)?;
     host.raw_set("quality", crate::lua_quality::namespace(lua)?)?;
+    host.raw_set("window", crate::lua_window::namespace(lua)?)?;
     host.raw_set("post", crate::lua_post::namespace(lua)?)?;
     host.raw_set("debug", crate::lua_debug_draw::namespace(lua)?)?;
+    host.raw_set("nav", crate::lua_nav::namespace(lua)?)?;
     host.raw_set("log_path", crate::lua_debug_draw::log_path(lua)?)?;
 
     let get_self = lua.create_function(|lua, ()| {
@@ -2907,6 +2909,7 @@ pub(super) struct CallbackWrites {
     pub(super) character_moves: Vec<CharacterMoveWrite>,
     pub(super) cc_staged_transforms: HashMap<usize, Transform>,
     pub(super) nav_commands: Vec<(String, NavCommand)>,
+    pub(super) nav_area_commands: Vec<(String, crate::navigation::AreaCommand)>,
     pub(super) timeline_commands: Vec<(String, TimelineCommand)>,
     pub(super) joint_motors: Vec<(String, f32)>,
     pub(super) animator_writes: Vec<AnimatorWrite>,
@@ -2965,6 +2968,7 @@ pub(super) struct CallbackSnapshot {
     animator_states: Arc<Vec<RuntimeAnimatorState>>,
     physics: Option<Rc<RefCell<PhysicsState>>>,
     nav: Arc<NavStates>,
+    pub(super) nav_queries: Rc<NavQueries>,
     timelines: Arc<TimelineStates>,
     fixed_dt: f64,
     fixed_frame: u64,
@@ -3142,6 +3146,8 @@ pub(super) struct CallbackContext<'a> {
     pub(super) animator_states: Arc<Vec<RuntimeAnimatorState>>,
     pub(super) physics: Option<Rc<RefCell<PhysicsState>>>,
     pub(super) nav: Arc<NavStates>,
+    /// Path queries from scripts over the ground at the tick's start.
+    pub(super) nav_queries: Rc<NavQueries>,
     pub(super) timelines: Arc<TimelineStates>,
     pub(super) fixed_dt: f64,
     pub(super) fixed_frame: u64,
@@ -3181,6 +3187,7 @@ impl CurrentCallback {
             animator_states: ctx.animator_states,
             physics: ctx.physics,
             nav: ctx.nav,
+            nav_queries: ctx.nav_queries,
             timelines: ctx.timelines,
             fixed_dt: ctx.fixed_dt,
             fixed_frame: ctx.fixed_frame,
@@ -3428,6 +3435,7 @@ impl CurrentCallback {
             || !writes.rigid_bodies.is_empty()
             || !writes.character_moves.is_empty()
             || !writes.nav_commands.is_empty()
+            || !writes.nav_area_commands.is_empty()
             || !writes.timeline_commands.is_empty()
             || !writes.joint_motors.is_empty()
             || !writes.animator_writes.is_empty()
@@ -3934,6 +3942,7 @@ impl UserData for ObjectHandle {
                     b"ParticleSystem" => particles::component(lua, &snapshot, owner, id),
                     b"SpriteRenderer" => sprites::component(lua, &snapshot, owner, id),
                     b"Tilemap" => tilemap::component(lua, &snapshot, owner, id),
+                    b"NavArea" => nav_area::component(lua, &snapshot, owner, id),
                     b"Water" => water::component(lua, &snapshot, owner, id),
                     b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
                     b"Vehicle" => vehicle::component(lua, &snapshot, owner, id),
@@ -3961,6 +3970,9 @@ mod tilemap;
 
 #[path = "lua_water.rs"]
 mod water;
+
+#[path = "lua_nav_area.rs"]
+pub(super) mod nav_area;
 
 #[path = "lua_two_bone_ik.rs"]
 mod two_bone_ik;
@@ -4851,6 +4863,14 @@ pub(super) struct NavAgentHandle {
 }
 
 impl NavAgentHandle {
+    /// The agent's authored settings, for a path query that copies them.
+    pub(super) fn settings(
+        &self,
+        snapshot: &CallbackSnapshot,
+    ) -> Option<rot_scene::navigation::NavAgent> {
+        self.slot(snapshot).map(|slot| slot.agent.clone())
+    }
+
     fn slot<'a>(&self, snapshot: &'a CallbackSnapshot) -> Option<&'a NavAgentSlot> {
         if !snapshot.owns(&self.session) {
             return None;

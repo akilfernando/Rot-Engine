@@ -218,8 +218,8 @@ pub(super) mod asset_writes;
 pub(super) mod visual_script_source;
 
 #[cfg(target_os = "linux")]
-#[path = "component_lua_review.rs"]
-mod lua_review;
+#[path = "component_script_review.rs"]
+mod script_review;
 
 #[cfg(target_os = "linux")]
 #[path = "component_build_review.rs"]
@@ -228,6 +228,10 @@ mod build_review;
 #[cfg(target_os = "linux")]
 #[path = "component_scene_request.rs"]
 mod scene_request;
+
+#[cfg(target_os = "linux")]
+#[path = "component_asset_handoff.rs"]
+mod asset_handoff;
 
 #[cfg(any(unix, windows))]
 #[path = "component_scene_list.rs"]
@@ -265,6 +269,9 @@ mod component_lod_tests;
 #[cfg(test)]
 #[path = "component_recovery_tests.rs"]
 mod component_recovery_tests;
+#[cfg(test)]
+#[path = "nav_area_mcp_tests.rs"]
+mod nav_area_mcp_tests;
 
 const RUNTIME_GENERATION: u64 = 1;
 
@@ -526,11 +533,13 @@ pub(super) struct ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
     #[cfg(target_os = "linux")]
-    lua_review: lua_review::LuaReview,
+    script_review: script_review::ScriptReview,
     #[cfg(target_os = "linux")]
     build_review: build_review::BuildReview,
     #[cfg(target_os = "linux")]
     scene_request_review: scene_request::SceneRequestReview,
+    #[cfg(target_os = "linux")]
+    asset_handoff: asset_handoff::AssetHandoff,
     #[cfg(any(unix, windows))]
     ai_scene_list: Option<scene_list::PendingSceneList>,
     #[cfg(target_os = "linux")]
@@ -954,11 +963,13 @@ impl ComponentWorkspace {
             #[cfg(any(target_os = "linux", windows))]
             ai_visual_script_write: None,
             #[cfg(target_os = "linux")]
-            lua_review: Default::default(),
+            script_review: Default::default(),
             #[cfg(target_os = "linux")]
             build_review: Default::default(),
             #[cfg(target_os = "linux")]
             scene_request_review: Default::default(),
+            #[cfg(target_os = "linux")]
+            asset_handoff: Default::default(),
             #[cfg(any(unix, windows))]
             ai_scene_list: None,
             #[cfg(target_os = "linux")]
@@ -1162,6 +1173,13 @@ impl ComponentWorkspace {
             ui.weak(Text::AgentPanelPrefab.plain());
             return;
         }
+        let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
+        if ui
+            .add_enabled_ui(enabled, |ui| self.show_asset_handoff(ui))
+            .inner
+        {
+            return;
+        }
         let scene = self
             .path
             .file_name()
@@ -1180,7 +1198,6 @@ impl ComponentWorkspace {
                 id: &object.id,
                 name: &object.name,
             });
-        let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
         let can_send = enabled && !env.transform_active;
         ui.add_enabled_ui(enabled, |ui| {
             self.agent_panel.show(ui, scene, selection, can_send);
@@ -4169,12 +4186,21 @@ impl ComponentWorkspace {
             })
             .flatten();
         self.walkable_ground_frame(&ctx, editing);
+        let authored_areas = if editing && self.physics_debug.nav_paths {
+            rot_behavior::nav_preview::area_outlines(
+                self.session.scene(),
+                self.preview_world.as_slice(),
+            )
+        } else {
+            Vec::new()
+        };
         self.physics_debug.draw(
             ui,
             &interaction,
             physics_frame,
             &self.physics_settings,
             &self.selection,
+            &authored_areas,
         );
         self.draw_collider_outlines(ui, &interaction, frame.as_ref());
         if frame.is_none() {
@@ -4835,7 +4861,6 @@ impl ComponentWorkspace {
         if ctx.input(|input| !input.focused || input.pointer.any_pressed()) {
             self.scene_clipboard_focus = false;
         }
-        self.runtime.input_escape(&ctx);
         self.warn_missing_sky_panorama();
         self.warn_unusable_lookup_table();
         self.run_queued_editor_script();
@@ -4847,15 +4872,32 @@ impl ComponentWorkspace {
             .is_some_and(ProjectSwitch::choosing)
             && !ctx.input(|input| input.viewport().close_requested())
         {
+            self.runtime.input_escape(&ctx);
+            #[cfg(target_os = "linux")]
+            self.agent_panel.finish_dock_pass();
             return self.show_project_switch(ui);
         }
+        #[cfg(target_os = "linux")]
+        let capture_dialog = {
+            let available = self.agent_panel.capture_dialog_open()
+                && self.agent_scene_available()
+                && self.agent_dock_displayed();
+            self.agent_panel.show_capture_dialog(&ctx, available)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let capture_dialog = false;
+        if !capture_dialog {
+            self.runtime.input_escape(&ctx);
+        }
         let popup_was_open = egui::Popup::is_any_open(&ctx);
-        if self.hierarchy_rename.as_ref().is_some_and(|draft| {
-            draft.focus
-                || draft.field_id.is_some_and(|id| {
-                    ctx.memory(|memory| memory.has_focus(id) || memory.had_focus_last_frame(id))
-                })
-        }) && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        if !capture_dialog
+            && self.hierarchy_rename.as_ref().is_some_and(|draft| {
+                draft.focus
+                    || draft.field_id.is_some_and(|id| {
+                        ctx.memory(|memory| memory.has_focus(id) || memory.had_focus_last_frame(id))
+                    })
+            })
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             let draft = self
                 .hierarchy_rename
@@ -4901,7 +4943,8 @@ impl ComponentWorkspace {
         self.poll_runtime(&ctx);
         self.update_sequencer(&ctx);
         self.validate_animation_preview();
-        if self.current_animation_preview().is_some()
+        if !capture_dialog
+            && self.current_animation_preview().is_some()
             && !self.play_checks.open
             && !self.hierarchy_search.is_active()
             && !self.close_pending
@@ -4917,7 +4960,8 @@ impl ComponentWorkspace {
         {
             self.clear_animation_preview();
         }
-        let blocked = self.visual_script.is_some()
+        let blocked = capture_dialog
+            || self.visual_script.is_some()
             || self.clear_play_save_data_pending
             || self.close_pending
             || self.prefab_stage_exit_pending()

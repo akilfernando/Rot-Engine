@@ -50,9 +50,10 @@ impl SceneEditor {
             component.clear_ai_scene_list();
             #[cfg(target_os = "linux")]
             {
-                component.clear_lua_review();
+                component.clear_script_review();
                 component.clear_build_request(None);
                 component.clear_scene_requests(None);
+                component.clear_asset_handoff(None);
             }
         }
         #[cfg(unix)]
@@ -78,7 +79,7 @@ impl SceneEditor {
     pub(super) fn publication_draining(&self) -> bool {
         #[cfg(target_os = "linux")]
         if self.component.as_ref().is_some_and(|component| {
-            component.lua_review_publishing() || component.requested_build_draining()
+            component.script_review_publishing() || component.requested_build_draining()
         }) {
             return true;
         }
