@@ -158,12 +158,15 @@ pub(crate) struct ProjectBuild {
     pub(crate) left_out: Vec<String>,
     /// Missing inner prefabs, one line each, naming the scene.
     pub(crate) missing_prefabs: Vec<String>,
+    pub(crate) check_warning: Option<String>,
 }
 
 impl ProjectBuild {
     /// What the build reports beside its result, one line each.
     pub(crate) fn warnings(&self) -> Vec<String> {
-        build_warnings(&self.left_out, &self.missing_prefabs)
+        let mut warnings = build_warnings(&self.left_out, &self.missing_prefabs);
+        warnings.extend(self.check_warning.iter().cloned());
+        warnings
     }
 }
 
@@ -373,7 +376,7 @@ pub(crate) fn build_project_with(
     let mut request = startup.capture_request(session, Some(&assets))?;
     let left_out = startup.scenes_left_out(Some("scene.json"), &request);
     let missing_prefabs = request.prefab_warnings();
-    request.development = development;
+    request.prepare_development(development, Some(&assets));
     let scenes = match &request.catalog {
         Some((catalog, _)) => catalog.scenes.len(),
         None => 1 + usize::from(request.transition.is_some()),
@@ -389,7 +392,7 @@ pub(crate) fn build_project_with(
         debug_assert!(!archive, "archive builds are Linux only");
         OutputFormat::Folder
     };
-    let artifact = request
+    let mut artifact = request
         .publish_output(destination, player, cancel, format, |stage| {
             progress(stage.text().plain())
         })
@@ -401,6 +404,7 @@ pub(crate) fn build_project_with(
             },
             PublishError::Failed(failure) => failure.into(),
         })?;
+    let check_warning = artifact.take_check_warning();
     let path = match artifact {
         BuildArtifact::Folder(folder) => folder.path,
         #[cfg(target_os = "linux")]
@@ -413,6 +417,7 @@ pub(crate) fn build_project_with(
         scenes,
         left_out,
         missing_prefabs,
+        check_warning,
     })
 }
 

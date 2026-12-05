@@ -396,6 +396,7 @@ mod tests {
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
                 directory: super::super::host_build::open_directory(&output).unwrap(),
+                check_warning: None,
             })))
             .unwrap();
         build.poll();
@@ -441,6 +442,7 @@ mod tests {
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
                 directory: super::super::host_build::open_directory(&output).unwrap(),
+                check_warning: None,
             })))
             .unwrap();
         build.poll();
@@ -499,6 +501,7 @@ mod tests {
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
                 directory: super::super::host_build::open_directory(&output).unwrap(),
+                check_warning: None,
             })))
             .unwrap();
         build.poll();
@@ -573,6 +576,7 @@ mod tests {
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
                 directory: super::super::host_build::open_directory(&output).unwrap(),
+                check_warning: None,
             })))
             .unwrap();
         build.poll();
@@ -605,6 +609,7 @@ mod tests {
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
                 directory: super::super::host_build::open_directory(&output).unwrap(),
+                check_warning: None,
             })))
             .unwrap();
         normal.poll();

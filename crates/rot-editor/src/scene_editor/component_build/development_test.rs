@@ -55,7 +55,7 @@ fn tree(root: &Path) -> BTreeMap<String, Vec<u8>> {
 }
 
 #[test]
-fn a_development_build_differs_from_a_normal_build_only_in_the_root_app_json() {
+fn without_a_startup_check_development_and_normal_builds_differ_only_in_root_app_json() {
     let scratch = tempfile::tempdir().unwrap();
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rot-platformer");
     let project = scratch.path().join("Canopy Crossing");
@@ -101,6 +101,80 @@ fn a_development_build_differs_from_a_normal_build_only_in_the_root_app_json() {
         descriptor,
         serde_json::from_slice::<serde_json::Value>(&normal[DESCRIPTOR_NAME]).unwrap()
     );
+}
+
+#[test]
+fn development_packages_the_exact_current_startup_check_and_warns_when_stale() {
+    use super::super::play_checks::component_check_assets;
+    use rot_app::creation::component_play_check::STAMP_PATH;
+    use rot_behavior::play_check::{self, Comparison, Expectation, PlayCheck, Selection};
+    use rot_scene::StateValue;
+
+    let scratch = tempfile::tempdir().unwrap();
+    let project = small_project(scratch.path());
+    let player = player_fixture(scratch.path());
+    let scene = project.join("scene.json");
+    let session = ComponentSession::open(&scene).unwrap();
+    let saved = session.saved_pin().unwrap();
+    let (identity, _) = component_check_assets(saved.scene(), None)
+        .unwrap()
+        .identity(&saved, &Default::default())
+        .unwrap();
+    let case = PlayCheck {
+        format: play_check::FORMAT.into(),
+        version: play_check::VERSION,
+        name: "One fixed tick".into(),
+        identity,
+        frames: vec![Default::default()],
+        expectations: vec![Expectation {
+            select: Selection::Tick,
+            comparison: Comparison::Equals {
+                expected: StateValue::Number(1.0),
+                tolerance: None,
+            },
+        }],
+        scene_load: None,
+    };
+    let case_bytes = serde_json::to_vec_pretty(&case).unwrap();
+    let sidecar = play_check::sidecar_path(&scene);
+    fs::write(&sidecar, &case_bytes).unwrap();
+    let development = scratch.path().join("Development Check");
+    let built = build(&project, &development, true, &player);
+    assert!(built.warnings().is_empty(), "{:?}", built.warnings());
+    assert_eq!(
+        fs::read(development.join(play_check::PACKAGED_PATH)).unwrap(),
+        case_bytes
+    );
+    assert!(development.join(STAMP_PATH).is_file());
+
+    let release = scratch.path().join("Ordinary Build");
+    let normal = build(&project, &release, false, &player);
+    assert!(normal.warnings().is_empty());
+    assert!(!release.join(play_check::PACKAGED_PATH).exists());
+    assert!(!release.join(STAMP_PATH).exists());
+    assert_eq!(
+        fs::read(release.join(COOKED_SCENE_NAME)).unwrap(),
+        fs::read(development.join(COOKED_SCENE_NAME)).unwrap()
+    );
+
+    let mut saved_json: serde_json::Value =
+        serde_json::from_slice(&fs::read(&scene).unwrap()).unwrap();
+    saved_json["scene"]["objects"][0]["name"] = "Changed before the second build".into();
+    fs::write(&scene, serde_json::to_vec(&saved_json).unwrap()).unwrap();
+    let stale = scratch.path().join("Stale Check Build");
+    let built = build(&project, &stale, true, &player);
+    assert!(
+        built
+            .warnings()
+            .iter()
+            .any(|line| line.contains("scene.play-check.json")
+                && line.contains("Changed scene/source")),
+        "{:?}",
+        built.warnings()
+    );
+    assert!(!stale.join(play_check::PACKAGED_PATH).exists());
+    assert!(!stale.join(STAMP_PATH).exists());
+    assert_eq!(fs::read(sidecar).unwrap(), case_bytes);
 }
 
 #[test]
