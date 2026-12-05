@@ -218,8 +218,8 @@ pub(super) mod asset_writes;
 pub(super) mod visual_script_source;
 
 #[cfg(target_os = "linux")]
-#[path = "component_lua_review.rs"]
-mod lua_review;
+#[path = "component_script_review.rs"]
+mod script_review;
 
 #[cfg(target_os = "linux")]
 #[path = "component_build_review.rs"]
@@ -529,7 +529,7 @@ pub(super) struct ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
     #[cfg(target_os = "linux")]
-    lua_review: lua_review::LuaReview,
+    script_review: script_review::ScriptReview,
     #[cfg(target_os = "linux")]
     build_review: build_review::BuildReview,
     #[cfg(target_os = "linux")]
@@ -957,7 +957,7 @@ impl ComponentWorkspace {
             #[cfg(any(target_os = "linux", windows))]
             ai_visual_script_write: None,
             #[cfg(target_os = "linux")]
-            lua_review: Default::default(),
+            script_review: Default::default(),
             #[cfg(target_os = "linux")]
             build_review: Default::default(),
             #[cfg(target_os = "linux")]

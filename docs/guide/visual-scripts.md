@@ -224,7 +224,20 @@ Editor** instead of the lists.
 
 ## Use it with an AI app
 
-Ask a connected app to edit the pressure plate in [Shutter Puzzle](../../examples/content/shutter-puzzle/README.md). It can discover the action names through `rot_tools` with `topic:visual_script`, inspect the asset with `visual_script_source_inspect`, and publish a valid change with `visual_script_source_replace`. Both tools are available through `rot_tools`. The app reads the same source you see in the editor. If the file changes before either of you saves, the older save is refused and your draft stays open. Use **Discard draft and reload file** when you want the newer version.
+On Linux, ask an approved app to propose a change to the press count in
+[Button Counter](../../examples/content/button-counter/README.md). Choose
+**Review Visual Script Change** in **AI Connection** to see the source diff
+and the app that proposed it. Choose **Apply Visual Script Change** to import
+the accepted graph or **Discard** to drop the proposal. **Cancel** closes the
+diff so you can return to it later.
+
+Apps can discover the graph format with `topic:visual_script` in `rot_tools`.
+They read the file with `visual_script_source_inspect`, submit a reviewed
+change with `visual_script_source_propose`, or publish directly with
+`visual_script_source_replace`. The app reads the same source you see in the
+editor. If the file changes before either of you saves, the older save is
+refused and your draft stays open. Use **Discard draft and reload file** when
+you want the newer version.
 
 Connect the script to an object or set a declared property with `scene_components_edit`. For example, changing the pressure plate's `gate_tag` controls which shutters it opens. The [adapter guide](../../crates/rot-mcp/README.md) describes source paging and the revision checks.
 

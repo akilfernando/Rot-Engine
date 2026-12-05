@@ -565,16 +565,21 @@ request that `offset` with the same ID and the previous `source_digest` as
 `expected_source_digest`. Join the returned text in order to recover the
 exact source, including its formatting and line endings.
 
-Call `visual_script_source_replace` with the ID, new `text`, and the
+In the Linux editor, call `visual_script_source_propose` to offer a source
+diff in **AI Connection**. Supply the asset ID, new `text`, and the
 inspection's `session_token`, `revision`, `asset_revision` and
 `source_digest` in the corresponding `expected_*` fields. For a large
 script, supply `start` and `end` to replace a half-open range of UTF-8 bytes.
-The encoded replacement arguments can be at most 56 KiB. Each replacement
-compiles the whole resulting file and returns when Assets accepts it. Source
-writes take effect on disk and are outside scene Undo. If a save or another
-client changes the file, a stale replacement leaves the newer bytes in place
-and returns `source_changed`. Inspect again before retrying a stale or
-unknown outcome.
+Encoded arguments can be at most 56 KiB. Rot compiles the complete resulting
+graph before review. An `awaiting_review` result includes the `proposal_id`.
+Open **AI Connection → Review Visual Script Change** to read the diff and
+choose **Apply** or **Discard**. Inspect the source after Apply.
+
+`visual_script_source_replace` accepts the same arguments and returns when
+Assets accepts the direct replacement. Source writes take effect on disk
+and are outside scene Undo. If a save or another client changes the file,
+a stale replacement leaves the newer bytes in place and returns
+`source_changed`. Inspect again before retrying a stale or unknown outcome.
 
 ## Review a Lua source edit
 

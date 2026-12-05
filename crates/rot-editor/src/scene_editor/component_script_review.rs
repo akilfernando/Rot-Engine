@@ -3,9 +3,14 @@ use super::visual_script_source::{byte_offset, required_string, source_page};
 use super::ComponentWorkspace;
 use crate::bridge::{Authority, RequestLease};
 use crate::scene_editor::asset_commands::decimal;
-use crate::scene_editor::project_assets::{LuaSourceWrite, LuaSourceWriteResult};
+use crate::scene_editor::project_assets::{
+    ReviewedScriptKind, ReviewedScriptWrite, ReviewedScriptWriteResult,
+};
 use crate::strings::Text;
 use eframe::egui;
+use rot_assets::visual_script::{
+    compile, is_visual_script, read_project_visual_script, source_digest,
+};
 use rot_assets::{AssetInfo, AssetStateIdentity, AssetStore, MAX_LUA_SOURCE_BYTES};
 use serde_json::{json, Value};
 use std::ops::Range;
@@ -14,13 +19,23 @@ use std::sync::{mpsc, Arc};
 type ReviewError = (String, String);
 
 #[derive(Default)]
-pub(super) struct LuaReview {
+pub(super) struct ScriptReview {
     next_id: u64,
     validating: Option<Validation>,
     draft: Option<Draft>,
     open: Option<OpenedReview>,
-    publishing: Option<mpsc::Receiver<LuaSourceWriteResult>>,
+    publishing: Option<Publishing>,
     notice: Option<String>,
+}
+
+impl ScriptReview {
+    fn active_kind(&self) -> Option<ReviewedScriptKind> {
+        self.draft
+            .as_ref()
+            .map(|draft| draft.kind)
+            .or_else(|| self.validating.as_ref().map(|pending| pending.draft.kind))
+            .or_else(|| self.publishing.as_ref().map(|publishing| publishing.kind))
+    }
 }
 
 struct Validation {
@@ -30,8 +45,14 @@ struct Validation {
     reply: mpsc::Receiver<Result<(), String>>,
 }
 
+struct Publishing {
+    kind: ReviewedScriptKind,
+    reply: mpsc::Receiver<ReviewedScriptWriteResult>,
+}
+
 struct Draft {
     id: u64,
+    kind: ReviewedScriptKind,
     document_epoch: u64,
     scene_revision: u64,
     catalog: AssetStateIdentity,
@@ -114,7 +135,7 @@ impl SourceDiff {
         let row_height = ui.text_style_height(&egui::TextStyle::Monospace);
         let height = (ui.ctx().content_rect().height() * 0.5).max(150.0);
         egui::ScrollArea::both()
-            .id_salt(("lua_review_diff", draft.id))
+            .id_salt(("script_review_diff", draft.id))
             .max_height(height)
             .show_rows(
                 ui,
@@ -163,24 +184,64 @@ fn failure(code: &str, message: impl Into<String>) -> ReviewError {
     (code.into(), message.into())
 }
 
-fn changed_source() -> ReviewError {
+impl ReviewedScriptKind {
+    fn review_text(self) -> Text {
+        match self {
+            Self::Lua => Text::AiReviewLuaChange,
+            Self::VisualScript => Text::AiReviewVisualScriptChange,
+        }
+    }
+
+    fn apply_text(self) -> Text {
+        match self {
+            Self::Lua => Text::AiApplyLuaChange,
+            Self::VisualScript => Text::AiApplyVisualScriptChange,
+        }
+    }
+
+    fn invalid_code(self) -> &'static str {
+        match self {
+            Self::Lua => "invalid_lua",
+            Self::VisualScript => "invalid_visual_script",
+        }
+    }
+
+    fn check_failed_code(self) -> &'static str {
+        match self {
+            Self::Lua => "lua_check_failed",
+            Self::VisualScript => "visual_script_check_failed",
+        }
+    }
+}
+
+fn changed_source(kind: ReviewedScriptKind) -> ReviewError {
     failure(
         "source_changed",
-        "The accepted Lua source changed. Inspect it again before proposing an edit.",
+        format!(
+            "The accepted {} source changed. Inspect it again before proposing an edit.",
+            kind.kind_name()
+        ),
     )
 }
 
-fn runtime_path(source: &str) -> bool {
+fn runtime_path(source: &str, kind: ReviewedScriptKind) -> bool {
     source.starts_with("Assets/")
         && !source.contains('\\')
         && !source.chars().any(char::is_control)
         && source
             .split('/')
             .all(|part| !part.is_empty() && !part.starts_with('.'))
-        && source.ends_with(".lua")
+        && match kind {
+            ReviewedScriptKind::Lua => source.ends_with(".lua"),
+            ReviewedScriptKind::VisualScript => is_visual_script(source),
+        }
 }
 
-fn replacement(args: &Value, original: &str) -> Result<Arc<str>, ReviewError> {
+fn replacement(
+    args: &Value,
+    original: &str,
+    kind: ReviewedScriptKind,
+) -> Result<Arc<str>, ReviewError> {
     let insert = required_string(args, "text")?;
     let (start, end) = match (args.get("start"), args.get("end")) {
         (None, None) => (0, original.len()),
@@ -199,7 +260,10 @@ fn replacement(args: &Value, original: &str) -> Result<Arc<str>, ReviewError> {
         ));
     }
     if original.len() - (end - start) + insert.len() > MAX_LUA_SOURCE_BYTES {
-        return Err(failure("source_too_large", "The Lua source exceeds 1 MiB."));
+        return Err(failure(
+            "source_too_large",
+            format!("The {} source exceeds 1 MiB.", kind.kind_name()),
+        ));
     }
     if original[start..end] == *insert {
         return Err(failure(
@@ -215,38 +279,68 @@ fn replacement(args: &Value, original: &str) -> Result<Arc<str>, ReviewError> {
 }
 
 impl ComponentWorkspace {
-    fn project_lua(&self, id: &str) -> Result<(&AssetStore, &AssetInfo, &Arc<str>), ReviewError> {
+    fn project_script(
+        &self,
+        id: &str,
+        kind: ReviewedScriptKind,
+    ) -> Result<(&AssetStore, &AssetInfo, &Arc<str>), ReviewError> {
         let store = self
             .assets
             .as_ref()
             .ok_or_else(|| failure("assets_unavailable", "Wait for the project assets to load."))?;
+        let (unavailable, extension) = match kind {
+            ReviewedScriptKind::Lua => ("lua_script_unavailable", ".lua"),
+            ReviewedScriptKind::VisualScript => ("visual_script_unavailable", ".vscript"),
+        };
         if self.prefab_stage.is_some() {
             return Err(failure(
-                "lua_script_unavailable",
-                "Return to the project scene to review Lua source.",
+                unavailable,
+                format!(
+                    "Return to the project scene to review {} source.",
+                    kind.kind_name()
+                ),
             ));
         }
         let Some((info, text)) = store
             .ready_script(id)
-            .filter(|(info, _)| runtime_path(&info.source))
+            .filter(|(info, _)| runtime_path(&info.source, kind))
         else {
             return Err(failure(
-                "lua_script_unavailable",
-                "Choose a Ready .lua asset under the project's Assets folder.",
+                unavailable,
+                format!("Choose a Ready {extension} asset under the project's Assets folder."),
             ));
         };
         Ok((store, info, text))
     }
 
+    fn check_manual_script_edit(
+        &self,
+        id: &str,
+        kind: ReviewedScriptKind,
+    ) -> Result<(), ReviewError> {
+        if kind == ReviewedScriptKind::VisualScript
+            && self
+                .visual_script
+                .as_ref()
+                .is_some_and(|editor| editor.id == id)
+        {
+            return Err(failure(
+                "drafts_pending",
+                "Finish editing this Visual Script in Assets first.",
+            ));
+        }
+        Ok(())
+    }
+
     pub(in crate::scene_editor) fn inspect_lua_source(&self, token: &str, args: &Value) -> Value {
         let result = (|| {
             let id = required_string(args, "asset_id")?;
-            let (store, info, text) = self.project_lua(id)?;
+            let (store, info, text) = self.project_script(id, ReviewedScriptKind::Lua)?;
             let offset = match (args.get("offset"), args.get("expected_source_digest")) {
                 (None, None) => 0,
                 (Some(offset), Some(digest)) => {
                     if digest.as_str() != info.hash.as_deref() {
-                        return Err(changed_source());
+                        return Err(changed_source(ReviewedScriptKind::Lua));
                     }
                     byte_offset(offset)?
                 }
@@ -266,8 +360,9 @@ impl ComponentWorkspace {
         self.ai_response(token, result)
     }
 
-    pub(in crate::scene_editor) fn dispatch_lua_proposal(
+    pub(in crate::scene_editor) fn dispatch_script_proposal(
         &mut self,
+        kind: ReviewedScriptKind,
         ctx: &egui::Context,
         token: &str,
         args: &Value,
@@ -276,7 +371,7 @@ impl ComponentWorkspace {
         if lease.is_expired() {
             return;
         }
-        let prepared = self.prepare_lua_proposal(token, args, &lease);
+        let prepared = self.prepare_script_proposal(kind, token, args, &lease);
         let draft = match prepared {
             Ok(draft) => draft,
             Err(error) => {
@@ -288,22 +383,28 @@ impl ComponentWorkspace {
         let text = draft.text.clone();
         let wake = ctx.clone();
         let worker = std::thread::Builder::new()
-            .name("lua-proposal-check".into())
+            .name("script-proposal-check".into())
             .spawn(move || {
-                let result = rot_behavior::check_lua_syntax(&text)
-                    .map_err(|error| error.chars().take(1024).collect());
+                let result = match kind {
+                    ReviewedScriptKind::Lua => rot_behavior::check_lua_syntax(&text),
+                    ReviewedScriptKind::VisualScript => compile(&text)
+                        .map(|_| ())
+                        .map_err(|error| error.to_string()),
+                }
+                .map_err(|error| error.chars().take(1024).collect());
                 let _ = send.send(result);
                 wake.request_repaint();
             });
         if let Err(error) = worker {
-            lease.respond(
-                self.ai_response(token, Err(failure("lua_check_failed", error.to_string()))),
-            );
+            lease.respond(self.ai_response(
+                token,
+                Err(failure(kind.check_failed_code(), error.to_string())),
+            ));
             return;
         }
-        self.lua_review.next_id = draft.id;
-        self.lua_review.notice = None;
-        self.lua_review.validating = Some(Validation {
+        self.script_review.next_id = draft.id;
+        self.script_review.notice = None;
+        self.script_review.validating = Some(Validation {
             draft,
             token: token.into(),
             lease,
@@ -311,19 +412,20 @@ impl ComponentWorkspace {
         });
     }
 
-    fn prepare_lua_proposal(
+    fn prepare_script_proposal(
         &self,
+        kind: ReviewedScriptKind,
         token: &str,
         args: &Value,
         lease: &RequestLease,
     ) -> Result<Draft, ReviewError> {
-        if self.lua_review.validating.is_some()
-            || self.lua_review.draft.is_some()
-            || self.lua_review.publishing.is_some()
-        {
+        if let Some(current) = self.script_review.active_kind() {
             return Err(failure(
                 "proposal_busy",
-                "Finish the current Lua review in AI Connection.",
+                format!(
+                    "Finish the current {} review in AI Connection.",
+                    current.kind_name()
+                ),
             ));
         }
         if args["expected_session_token"].as_str() != Some(token) {
@@ -349,34 +451,49 @@ impl ComponentWorkspace {
                     .map(|(_, pid)| format!("AI app (process {pid})"))
             })
             .ok_or_else(|| failure("authority_required", "Approve this app in AI Connection."))?;
-        let (store, info, before) = self.project_lua(required_string(args, "asset_id")?)?;
+        let asset_id = required_string(args, "asset_id")?;
+        self.check_manual_script_edit(asset_id, kind)?;
+        let (store, info, imported) = self.project_script(asset_id, kind)?;
         let digest = required_string(args, "expected_source_digest")?;
         if info.hash.as_deref() != Some(digest) {
-            return Err(changed_source());
+            return Err(changed_source(kind));
         }
         if decimal(&args["expected_asset_revision"], "expected_asset_revision")? != store.revision()
         {
             return Err(failure(
                 "stale_asset_revision",
-                "Inspect the Lua source again.",
+                format!("Inspect the {} source again.", kind.kind_name()),
             ));
         }
-        let id = self.lua_review.next_id.checked_add(1).ok_or_else(|| {
+        let id = self.script_review.next_id.checked_add(1).ok_or_else(|| {
             failure(
                 "proposal_unavailable",
                 "Reopen the scene to start another review.",
             )
         })?;
-        let text = replacement(args, before)?;
+        let before = match kind {
+            ReviewedScriptKind::Lua => Arc::clone(imported),
+            ReviewedScriptKind::VisualScript => {
+                // The catalog caches generated Lua. The diff uses the authored graph.
+                let raw = read_project_visual_script(store.root(), &info.source)
+                    .map_err(|error| failure("source_unavailable", error.to_string()))?;
+                if source_digest(&raw) != digest {
+                    return Err(changed_source(kind));
+                }
+                Arc::from(raw)
+            }
+        };
+        let text = replacement(args, &before, kind)?;
         Ok(Draft {
             id,
+            kind,
             document_epoch: self.document_epoch,
             scene_revision: self.session.revision(),
             catalog: store.state_identity(),
             asset_id: info.id.clone(),
             source: info.source.clone(),
             digest: digest.into(),
-            before: before.clone(),
+            before,
             text,
             app: origin.client_name(),
             origin,
@@ -384,7 +501,7 @@ impl ComponentWorkspace {
         })
     }
 
-    fn check_lua_draft(&self, draft: &Draft) -> Result<(), ReviewError> {
+    fn check_script_draft(&self, draft: &Draft) -> Result<(), ReviewError> {
         if self.document_epoch != draft.document_epoch || !self.ai_listening_allowed() {
             return Err(failure(
                 "stale_session",
@@ -400,28 +517,35 @@ impl ComponentWorkspace {
         if self.session.revision() != draft.scene_revision {
             return Err(failure(
                 "stale_revision",
-                "The scene changed. Ask for a fresh Lua proposal.",
+                format!(
+                    "The scene changed. Ask for a fresh {} proposal.",
+                    draft.kind.kind_name()
+                ),
             ));
         }
-        let (store, info, _) = self.project_lua(&draft.asset_id)?;
+        self.check_manual_script_edit(&draft.asset_id, draft.kind)?;
+        let (store, info, _) = self.project_script(&draft.asset_id, draft.kind)?;
         if info.source != draft.source || info.hash.as_deref() != Some(&draft.digest) {
-            return Err(changed_source());
+            return Err(changed_source(draft.kind));
         }
         if !store.matches_identity(&draft.catalog) {
             return Err(failure(
                 "stale_asset_revision",
-                "Assets changed. Ask for a fresh Lua proposal.",
+                format!(
+                    "Assets changed. Ask for a fresh {} proposal.",
+                    draft.kind.kind_name()
+                ),
             ));
         }
         Ok(())
     }
 
-    pub(in crate::scene_editor) fn poll_lua_review(
+    pub(in crate::scene_editor) fn poll_script_review(
         &mut self,
         ctx: &egui::Context,
         ai_paused: bool,
     ) {
-        if let Some(pending) = self.lua_review.validating.take() {
+        if let Some(pending) = self.script_review.validating.take() {
             if !pending.lease.is_expired() {
                 match pending.reply.try_recv() {
                     Ok(Ok(())) if ai_paused => {
@@ -430,7 +554,7 @@ impl ComponentWorkspace {
                             Err(failure("ai_paused", "The creator paused AI edits.")),
                         ));
                     }
-                    Ok(Ok(())) => match self.check_lua_draft(&pending.draft) {
+                    Ok(Ok(())) => match self.check_script_draft(&pending.draft) {
                         Ok(()) => {
                             let response = self.ai_response(
                                 &pending.token,
@@ -439,11 +563,11 @@ impl ComponentWorkspace {
                                     "proposal_id": pending.draft.id.to_string(),
                                     "asset_id": pending.draft.asset_id,
                                     "source": pending.draft.source,
-                                    "review": "AI Connection → Review Lua Change",
+                                    "review": format!("AI Connection → {}", pending.draft.kind.review_text().plain()),
                                 })),
                             );
                             pending.lease.run_immediate(|| {
-                                self.lua_review.draft = Some(pending.draft);
+                                self.script_review.draft = Some(pending.draft);
                                 response
                             });
                         }
@@ -454,109 +578,118 @@ impl ComponentWorkspace {
                         }
                     },
                     Ok(Err(message)) => {
-                        pending.lease.respond(
-                            self.ai_response(&pending.token, Err(failure("invalid_lua", message))),
-                        );
+                        pending.lease.respond(self.ai_response(
+                            &pending.token,
+                            Err(failure(pending.draft.kind.invalid_code(), message)),
+                        ));
                     }
-                    Err(mpsc::TryRecvError::Empty) => self.lua_review.validating = Some(pending),
+                    Err(mpsc::TryRecvError::Empty) => self.script_review.validating = Some(pending),
                     Err(mpsc::TryRecvError::Disconnected) => {
                         pending.lease.respond(self.ai_response(
                             &pending.token,
                             Err(failure(
-                                "lua_check_failed",
-                                "Lua syntax could not be checked.",
+                                pending.draft.kind.check_failed_code(),
+                                match pending.draft.kind {
+                                    ReviewedScriptKind::Lua => "Lua syntax could not be checked.",
+                                    ReviewedScriptKind::VisualScript => {
+                                        "Visual Script could not be checked."
+                                    }
+                                },
                             )),
                         ));
                     }
                 }
             }
         }
-        if self.lua_review.draft.as_ref().is_some_and(|draft| {
+        if self.script_review.draft.as_ref().is_some_and(|draft| {
             draft.document_epoch != self.document_epoch
                 || draft.origin.explicitly_disconnected()
                 || !self.ai_listening_allowed()
         }) {
-            self.clear_lua_review();
+            self.clear_script_review();
         }
 
-        let Some(reply) = self.lua_review.publishing.take() else {
+        let Some(publishing) = self.script_review.publishing.take() else {
             return;
         };
-        let message = match reply.try_recv() {
+        let name = publishing.kind.kind_name();
+        let message = match publishing.reply.try_recv() {
             Ok(Ok(_)) => {
                 self.poll_assets(ctx);
-                "Lua change imported.".to_owned()
+                format!("{name} change imported.")
             }
             Ok(Err((_, message))) => {
                 self.poll_assets(ctx);
                 message
             }
             Err(mpsc::TryRecvError::Empty) => {
-                self.lua_review.publishing = Some(reply);
+                self.script_review.publishing = Some(publishing);
                 return;
             }
             Err(mpsc::TryRecvError::Disconnected) => {
-                "The result is unknown. Inspect the Lua source and import status before retrying."
-                    .into()
+                format!("The result is unknown. Inspect the {name} source and import status before retrying.")
             }
         };
-        self.lua_review.notice = Some(message);
+        self.script_review.notice = Some(message);
     }
 
-    pub(in crate::scene_editor) fn clear_lua_review(&mut self) {
-        self.lua_review.validating = None;
-        self.lua_review.draft = None;
-        self.lua_review.open = None;
+    pub(in crate::scene_editor) fn clear_script_review(&mut self) {
+        self.script_review.validating = None;
+        self.script_review.draft = None;
+        self.script_review.open = None;
     }
 
-    pub(in crate::scene_editor) fn clear_lua_review_from_app(&mut self, app: &str) {
-        let current = self.lua_review.draft.as_ref().or_else(|| {
-            self.lua_review
+    pub(in crate::scene_editor) fn clear_script_review_from_app(&mut self, app: &str) {
+        let current = self.script_review.draft.as_ref().or_else(|| {
+            self.script_review
                 .validating
                 .as_ref()
                 .map(|pending| &pending.draft)
         });
         if current.is_some_and(|draft| draft.app.as_deref() == Some(app)) {
-            self.clear_lua_review();
+            self.clear_script_review();
         }
     }
 
-    pub(in crate::scene_editor) fn lua_review_publishing(&self) -> bool {
-        self.lua_review.publishing.is_some()
+    pub(in crate::scene_editor) fn script_review_publishing(&self) -> bool {
+        self.script_review.publishing.is_some()
     }
 
-    pub(in crate::scene_editor) fn show_lua_review_entry(&mut self, ui: &mut egui::Ui) {
-        if let Some(draft) = &self.lua_review.draft {
-            let open = ui.button(Text::AiReviewLuaChange.plain());
+    pub(in crate::scene_editor) fn show_script_review_entry(&mut self, ui: &mut egui::Ui) {
+        if let Some(draft) = &self.script_review.draft {
+            let open = ui.button(draft.kind.review_text().plain());
             crate::editor_theme::paint_focus_ring(ui, &open);
             if open.clicked() {
                 if draft.origin.review_origin_valid() {
-                    self.lua_review.open = Some(OpenedReview {
+                    self.script_review.open = Some(OpenedReview {
                         id: draft.id,
                         diff: SourceDiff::new(&draft.before, &draft.text),
                         focus_close: true,
                     });
                 } else {
-                    self.clear_lua_review();
-                    self.lua_review.notice =
+                    self.clear_script_review();
+                    self.script_review.notice =
                         Some("The app no longer has access to this review.".into());
                 }
             }
         }
-        if self.lua_review.publishing.is_some() {
-            ui.weak("Importing the Lua change…");
+        if let Some(publishing) = &self.script_review.publishing {
+            ui.weak(format!(
+                "Importing the {} change…",
+                publishing.kind.kind_name()
+            ));
         }
-        if let Some(message) = &self.lua_review.notice {
+        if let Some(message) = &self.script_review.notice {
             ui.label(message);
         }
     }
 
-    pub(in crate::scene_editor) fn show_lua_review(&mut self, ctx: &egui::Context) {
-        let Some(mut open) = self.lua_review.open.take() else {
+    pub(in crate::scene_editor) fn show_script_review(&mut self, ctx: &egui::Context) {
+        let Some(mut open) = self.script_review.open.take() else {
             return;
         };
         let Some(draft) = self
-            .lua_review
+            .script_review
             .draft
             .as_ref()
             .filter(|draft| draft.id == open.id)
@@ -564,16 +697,16 @@ impl ComponentWorkspace {
             return;
         };
         let can_apply = self.runtime.play_save_data_idle();
-        let modal = egui::Modal::new(egui::Id::unique(("lua_source_review", open.id)))
+        let modal = egui::Modal::new(egui::Id::unique(("script_source_review", open.id)))
             .frame(crate::editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width((ctx.content_rect().width() - 80.0).clamp(320.0, 760.0));
-                ui.heading(Text::AiReviewLuaChange.plain());
+                ui.heading(draft.kind.review_text().plain());
                 ui.label(&draft.source);
                 ui.weak(&draft.label);
                 ui.separator();
                 open.diff.show(ui, draft);
-                if let Some(message) = &self.lua_review.notice {
+                if let Some(message) = &self.script_review.notice {
                     ui.colored_label(ui.visuals().error_fg_color, message);
                 }
                 ui.horizontal(|ui| {
@@ -586,10 +719,13 @@ impl ComponentWorkspace {
                     crate::editor_theme::paint_focus_ring(ui, &discard);
                     let apply = ui
                         .add_enabled_ui(can_apply, |ui| {
-                            crate::editor_theme::primary_button(ui, Text::AiApplyLuaChange.plain())
+                            crate::editor_theme::primary_button(ui, draft.kind.apply_text().plain())
                         })
                         .inner
-                        .on_disabled_hover_text("Stop Play before applying the Lua change.");
+                        .on_disabled_hover_text(format!(
+                            "Stop Play before applying the {} change.",
+                            draft.kind.kind_name()
+                        ));
                     (close.clicked(), discard.clicked(), apply.clicked())
                 })
                 .inner
@@ -597,44 +733,48 @@ impl ComponentWorkspace {
         open.focus_close = false;
         let (close, discard, apply) = modal.inner;
         if discard {
-            self.clear_lua_review();
-            self.lua_review.notice = None;
+            self.clear_script_review();
+            self.script_review.notice = None;
         } else if apply {
-            if let Err((code, message)) = self.apply_lua_review(open.id) {
-                self.lua_review.notice = Some(message);
+            if let Err((code, message)) = self.apply_script_review(open.id) {
+                self.script_review.notice = Some(message);
                 if code == "proposal_cancelled" {
-                    self.clear_lua_review();
+                    self.clear_script_review();
                 } else {
-                    self.lua_review.open = Some(open);
+                    self.script_review.open = Some(open);
                 }
             }
         } else if !(close || modal.should_close()) {
-            self.lua_review.open = Some(open);
+            self.script_review.open = Some(open);
         }
     }
 
-    fn apply_lua_review(&mut self, id: u64) -> Result<(), ReviewError> {
+    fn apply_script_review(&mut self, id: u64) -> Result<(), ReviewError> {
         let draft = self
-            .lua_review
+            .script_review
             .draft
             .as_ref()
             .filter(|draft| draft.id == id)
             .ok_or_else(|| {
                 failure(
                     "proposal_cancelled",
-                    "This Lua proposal is no longer available.",
+                    "This script proposal is no longer available.",
                 )
             })?;
-        self.check_lua_draft(draft)?;
+        self.check_script_draft(draft)?;
         if !self.runtime.play_save_data_idle() {
             return Err(failure(
                 "play_active",
-                "Stop Play before applying the Lua change.",
+                format!(
+                    "Stop Play before applying the {} change.",
+                    draft.kind.kind_name()
+                ),
             ));
         }
         if self.ai_transition_pending()
             || self.authored_edit_pending()
             || self.ai_asset_write.is_some()
+            || self.ai_visual_script_write.is_some()
             || self.asset_import.is_some()
             || self.ai_script_create.is_some()
             || self.terrain_reply.is_some()
@@ -648,7 +788,9 @@ impl ComponentWorkspace {
             .asset_watcher
             .as_ref()
             .ok_or_else(|| failure("assets_unavailable", "Wait for the project assets to load."))?;
-        let job = LuaSourceWrite {
+        let kind = draft.kind;
+        let job = ReviewedScriptWrite {
+            kind,
             id: draft.asset_id.clone(),
             source: draft.source.clone(),
             expected_digest: draft.digest.clone(),
@@ -657,7 +799,7 @@ impl ComponentWorkspace {
         };
         let reply = draft
             .origin
-            .admit_local_review(|| worker.write_lua_source(job))
+            .admit_local_review(|| worker.write_reviewed_script(job))
             .ok_or_else(|| {
                 failure(
                     "proposal_cancelled",
@@ -665,9 +807,9 @@ impl ComponentWorkspace {
                 )
             })?
             .map_err(|message| failure("asset_busy", message))?;
-        self.clear_lua_review();
-        self.lua_review.notice = None;
-        self.lua_review.publishing = Some(reply);
+        self.clear_script_review();
+        self.script_review.notice = None;
+        self.script_review.publishing = Some(Publishing { kind, reply });
         Ok(())
     }
 }
@@ -697,16 +839,25 @@ mod tests {
     #[test]
     fn lua_review_ranges_are_utf8_and_keep_unchanged_source() {
         let original = "-- 🌱\nreturn {}\n";
-        let edited = replacement(&json!({"start":3, "end":7, "text":"🌲"}), original).unwrap();
+        let edited = replacement(
+            &json!({"start":3, "end":7, "text":"🌲"}),
+            original,
+            ReviewedScriptKind::Lua,
+        )
+        .unwrap();
         assert_eq!(edited.as_ref(), "-- 🌲\nreturn {}\n");
         assert_eq!(
-            replacement(&json!({"start":4,"end":7,"text":"skip"}), original)
-                .unwrap_err()
-                .0,
+            replacement(
+                &json!({"start":4,"end":7,"text":"skip"}),
+                original,
+                ReviewedScriptKind::Lua
+            )
+            .unwrap_err()
+            .0,
             "invalid_arguments",
         );
         assert_eq!(
-            replacement(&json!({"text":original}), original)
+            replacement(&json!({"text":original}), original, ReviewedScriptKind::Lua)
                 .unwrap_err()
                 .0,
             "source_unchanged",
@@ -718,9 +869,23 @@ mod tests {
             "Assets/Turn.LUA",
             "Assets/Turn.vscript",
         ] {
-            assert!(!runtime_path(source));
+            assert!(!runtime_path(source, ReviewedScriptKind::Lua));
         }
-        assert!(runtime_path("Assets/Logic/Turn.lua"));
+        assert!(runtime_path(
+            "Assets/Logic/Turn.lua",
+            ReviewedScriptKind::Lua
+        ));
+        for source in [
+            "Editor/Turn.vscript",
+            "Assets/../Turn.vscript",
+            "Assets/Turn.lua",
+        ] {
+            assert!(!runtime_path(source, ReviewedScriptKind::VisualScript));
+        }
+        assert!(runtime_path(
+            "Assets/Logic/Turn.vscript",
+            ReviewedScriptKind::VisualScript
+        ));
     }
 
     #[test]
@@ -829,7 +994,8 @@ mod tests {
                 Instant::now() + Duration::from_secs(10),
                 Some("claude-code"),
             );
-            editor.dispatch_lua_proposal(
+            editor.dispatch_script_proposal(
+                ReviewedScriptKind::Lua,
                 &ctx,
                 "test-token",
                 &json!({
@@ -844,7 +1010,7 @@ mod tests {
             );
             let result = wait_for(
                 || {
-                    editor.poll_lua_review(&ctx, false);
+                    editor.poll_script_review(&ctx, false);
                     reply()
                 },
                 "proposal did not answer",
@@ -858,7 +1024,7 @@ mod tests {
                 .unwrap()
         };
         propose(&mut editor, &unused, REVIEWED);
-        editor.clear_lua_review();
+        editor.clear_script_review();
         assert_eq!(fs::read_to_string(root.join(UNUSED)).unwrap(), BEFORE);
 
         let proposal = propose(&mut editor, &shared, REVIEWED);
@@ -882,7 +1048,7 @@ mod tests {
             "Play did not open",
         );
         assert_eq!(
-            editor.apply_lua_review(proposal).unwrap_err().0,
+            editor.apply_script_review(proposal).unwrap_err().0,
             "play_active"
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), BEFORE);
@@ -896,16 +1062,16 @@ mod tests {
             },
             "Play did not stop",
         );
-        editor.apply_lua_review(proposal).unwrap();
+        editor.apply_script_review(proposal).unwrap();
         wait_for(
             || {
-                editor.poll_lua_review(&ctx, false);
-                (!editor.lua_review_publishing()).then_some(())
+                editor.poll_script_review(&ctx, false);
+                (!editor.script_review_publishing()).then_some(())
             },
             "Lua change did not finish publishing",
         );
         assert_eq!(
-            editor.lua_review.notice.as_deref(),
+            editor.script_review.notice.as_deref(),
             Some("Lua change imported.")
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), REVIEWED);
@@ -924,16 +1090,16 @@ mod tests {
             "external Lua edit was not imported",
         );
         assert_eq!(
-            editor.apply_lua_review(proposal).unwrap_err().0,
+            editor.apply_script_review(proposal).unwrap_err().0,
             "source_changed"
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), EXTERNAL);
-        assert_eq!(editor.lua_review.draft.as_ref().unwrap().id, proposal);
-        assert!(!editor.lua_review_publishing());
+        assert_eq!(editor.script_review.draft.as_ref().unwrap().id, proposal);
+        assert!(!editor.script_review_publishing());
         assert_eq!(fs::read(&path).unwrap(), saved_scene);
         assert_eq!(fs::read_to_string(root.join(CALLER)).unwrap(), CALLER_TEXT);
 
-        editor.clear_lua_review();
+        editor.clear_script_review();
         editor.open_prefab_stage(PREFAB).unwrap();
         let prefab = inspect(&editor, &shared);
         assert_eq!(prefab["error"]["code"], "lua_script_unavailable");
@@ -998,8 +1164,11 @@ mod tests {
                 .component
                 .as_mut()
                 .unwrap()
-                .lua_review
-                .publishing = Some(reply);
+                .script_review
+                .publishing = Some(Publishing {
+                kind: ReviewedScriptKind::Lua,
+                reply,
+            });
             if close {
                 host.editor.component_recovery_close = Some(host.editor.recovery.retire());
             } else {

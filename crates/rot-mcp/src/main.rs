@@ -3099,6 +3099,7 @@ mod tests {
         eprintln!("tools/list bytes={bytes}");
         assert!(bytes < 15_000, "tools/list is {bytes} bytes");
         let tools = listed["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 34);
         let component_edit = tools
             .iter()
             .find(|tool| tool["name"] == "scene_components_edit")
@@ -3573,6 +3574,7 @@ mod tests {
                 "scene_nav_path",
                 "visual_script_source_inspect",
                 "visual_script_source_replace",
+                "visual_script_source_propose",
                 "visual_script_create",
                 "lua_script_create",
                 "lua_script_source_inspect",

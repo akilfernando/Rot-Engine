@@ -32,9 +32,11 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "linux")]
-mod lua_source_write;
+mod reviewed_source_write;
 #[cfg(target_os = "linux")]
-pub(super) use lua_source_write::{LuaSourceWrite, LuaSourceWriteResult};
+pub(super) use reviewed_source_write::{
+    ReviewedScriptKind, ReviewedScriptWrite, ReviewedScriptWriteResult,
+};
 
 pub(super) struct Snapshot {
     pub(super) store: AssetStore,
@@ -223,7 +225,7 @@ enum Job {
     AssetWrite(Box<AssetJob>),
     VisualScriptWrite(VisualScriptWrite, SyncSender<VisualScriptResult>),
     #[cfg(target_os = "linux")]
-    LuaSourceWrite(LuaSourceWrite, SyncSender<LuaSourceWriteResult>),
+    ReviewedScriptWrite(ReviewedScriptWrite, SyncSender<ReviewedScriptWriteResult>),
     PublishReflection {
         bytes: Vec<u8>,
         catalog: rot_assets::AssetStateIdentity,
@@ -351,12 +353,12 @@ impl ProjectAssets {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn write_lua_source(
+    pub(super) fn write_reviewed_script(
         &self,
-        request: LuaSourceWrite,
-    ) -> Result<Receiver<LuaSourceWriteResult>, String> {
+        request: ReviewedScriptWrite,
+    ) -> Result<Receiver<ReviewedScriptWriteResult>, String> {
         let (result, reply) = mpsc::sync_channel(1);
-        self.submit(Job::LuaSourceWrite(request, result))?;
+        self.submit(Job::ReviewedScriptWrite(request, result))?;
         Ok(reply)
     }
 
@@ -495,7 +497,7 @@ fn run(
         let mut asset_write = None;
         let mut visual_script_write = None;
         #[cfg(target_os = "linux")]
-        let mut lua_source_write = None;
+        let mut reviewed_source_write = None;
         let mut reflection_write = None;
         let mut reimport = None;
         #[cfg(target_os = "linux")]
@@ -623,14 +625,14 @@ fn run(
                 visual_script_write = Some((result, job, outcome));
             }
             #[cfg(target_os = "linux")]
-            Ok(Job::LuaSourceWrite(job, result)) => {
-                let outcome = lua_source_write::publish(&store, &held_root, &job, active);
+            Ok(Job::ReviewedScriptWrite(job, result)) => {
+                let outcome = reviewed_source_write::publish(&store, &held_root, &job, active);
                 if outcome.is_ok() {
                     let path = PathBuf::from(&job.source);
                     paths.insert(path.clone());
                     reimport = Some(path);
                 }
-                lua_source_write = Some((result, job, outcome));
+                reviewed_source_write = Some((result, job, outcome));
             }
             Ok(Job::PublishReflection {
                 bytes,
@@ -675,7 +677,8 @@ fn run(
         let operation_pending =
             asset_write.is_some() || visual_script_write.is_some() || reflection_write.is_some();
         #[cfg(target_os = "linux")]
-        let operation_pending = operation_pending || import.is_some() || lua_source_write.is_some();
+        let operation_pending =
+            operation_pending || import.is_some() || reviewed_source_write.is_some();
         if paths.is_empty() && delivered.is_some() && warning.is_none() && !operation_pending {
             let Some(changed) = wait(&mut watcher, wake, editor_changes, _context)? else {
                 break;
@@ -848,9 +851,9 @@ fn run(
             _context.request_repaint();
         }
         #[cfg(target_os = "linux")]
-        if let Some((result, job, outcome)) = lua_source_write {
+        if let Some((result, job, outcome)) = reviewed_source_write {
             let outcome =
-                outcome.and_then(|digest| lua_source_write::confirm(&store, &job, digest));
+                outcome.and_then(|digest| reviewed_source_write::confirm(&store, &job, digest));
             let _ = result.try_send(outcome);
             _context.request_repaint();
         }
