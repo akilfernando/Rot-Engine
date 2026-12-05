@@ -3771,6 +3771,32 @@ impl ComponentWorkspace {
     }
 }
 
+/// View Presets -> Scene Icons: one tick per kind of icon, Show All and Hide All.
+fn scene_icons_menu(ui: &mut egui::Ui, icons: &mut crate::workspace::SceneIcons) {
+    use crate::workspace::{SceneIcon, SceneIcons};
+    ui.menu_button(Text::SceneIcons.plain(), |ui| {
+        if ui
+            .add_enabled(*icons != SceneIcons::ALL, egui::Button::new(Text::SceneIconsShowAll.plain()))
+            .clicked()
+        {
+            *icons = SceneIcons::ALL;
+        }
+        if ui
+            .add_enabled(icons.any(), egui::Button::new(Text::SceneIconsHideAll.plain()))
+            .clicked()
+        {
+            *icons = SceneIcons::NONE;
+        }
+        ui.separator();
+        for kind in SceneIcon::ALL {
+            let mut shown = icons.shows(kind);
+            if ui.checkbox(&mut shown, kind.label().plain()).changed() {
+                icons.set(kind, shown);
+            }
+        }
+    });
+}
+
 fn action_menu_item(
     ui: &mut egui::Ui,
     workspace: &Workspace,
@@ -3957,7 +3983,7 @@ impl ComponentWorkspace {
         .then_some(Text::SetGameCameraFromView.plain());
         self.navigation.enabled = !blocked && !self.viewport_edit_active();
         let mut tool = None;
-        let mut show_scene_icons = self.workspace.prefs.show_scene_icons;
+        let mut scene_icons = self.workspace.prefs.scene_icons;
         self.navigation.flat_view = self.workspace.prefs.scene_2d;
         let mut animate_materials = self.animate_materials.is_some();
         // Material shaders and film grain see this view's own clock while
@@ -4009,7 +4035,7 @@ impl ComponentWorkspace {
                 },
                 diagnostics: &mut |ui| {
                     if editing {
-                        ui.checkbox(&mut show_scene_icons, Text::SceneIcons.plain());
+                        scene_icons_menu(ui, &mut scene_icons);
                         ui.checkbox(&mut animate_materials, Text::AnimateMaterials.plain())
                             .on_hover_text(Text::AnimateMaterialsHelp.plain());
                     }
@@ -4028,8 +4054,8 @@ impl ComponentWorkspace {
             self.workspace.changed();
             self.workspace.flush();
         }
-        if show_scene_icons != self.workspace.prefs.show_scene_icons {
-            self.workspace.prefs.show_scene_icons = show_scene_icons;
+        if scene_icons != self.workspace.prefs.scene_icons {
+            self.workspace.prefs.scene_icons = scene_icons;
             self.workspace.changed();
             self.workspace.flush();
         }

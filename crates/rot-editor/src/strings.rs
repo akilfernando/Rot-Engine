@@ -3467,6 +3467,8 @@ editor_text! {
     ShadowDistanceHint => "Sun shadows reach this far from the camera, in metres, and fade at the end.",
     ShadowDistanceInvalid => "Enter a Shadow Distance from 1 to 1000 metres.",
     ShadowDistanceAutoHint => "Automatic follows the scene's size, from 60 to 250 metres.",
+    SceneIconsShowAll => "Show All",
+    SceneIconsHideAll => "Hide All",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

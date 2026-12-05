@@ -677,6 +677,84 @@ pub(super) enum GameAspect {
     Project,
 }
 
+/// A kind of icon the Scene view draws over its owning object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SceneIcon {
+    Camera,
+    PointLight,
+    SpotLight,
+    DirectionalLight,
+    AudioSource,
+}
+impl SceneIcon {
+    pub const ALL: [Self; 5] = [
+        Self::Camera,
+        Self::PointLight,
+        Self::SpotLight,
+        Self::DirectionalLight,
+        Self::AudioSource,
+    ];
+    /// Stored in `hidden_scene_icons`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Camera => "camera",
+            Self::PointLight => "point_light",
+            Self::SpotLight => "spot_light",
+            Self::DirectionalLight => "directional_light",
+            Self::AudioSource => "audio_source",
+        }
+    }
+    pub fn label(self) -> Text {
+        match self {
+            Self::Camera => Text::ComponentCamera,
+            Self::PointLight => Text::LabelCreateLight,
+            Self::SpotLight => Text::LabelCreateSpotLight,
+            Self::DirectionalLight => Text::LabelCreateDirectionalLight,
+            Self::AudioSource => Text::AudioSource,
+        }
+    }
+    fn bit(self) -> u8 {
+        1 << self as u8
+    }
+}
+
+/// Which kinds of Scene view icon are shown (View Presets → Scene Icons).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SceneIcons(u8);
+impl Default for SceneIcons {
+    fn default() -> Self {
+        Self::ALL
+    }
+}
+impl SceneIcons {
+    pub const ALL: Self = Self(0b1_1111);
+    pub const NONE: Self = Self(0);
+    pub fn shows(self, kind: SceneIcon) -> bool {
+        self.0 & kind.bit() != 0
+    }
+    pub fn set(&mut self, kind: SceneIcon, shown: bool) {
+        if shown {
+            self.0 |= kind.bit();
+        } else {
+            self.0 &= !kind.bit();
+        }
+    }
+    pub fn any(self) -> bool {
+        self != Self::NONE
+    }
+    /// Written beside `show_scene_icons` only when some kinds are on and
+    /// some off, so files with all or none read as they always have.
+    fn hidden_names(self) -> Option<Vec<&'static str>> {
+        (self.any() && self != Self::ALL).then(|| {
+            SceneIcon::ALL
+                .into_iter()
+                .filter(|kind| !self.shows(*kind))
+                .map(SceneIcon::name)
+                .collect()
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Preferences {
     pub hierarchy_width: f32,
@@ -704,7 +782,7 @@ pub(super) struct Preferences {
     pub switch_to_game_on_play: bool,
     pub game_aspect: GameAspect,
     pub maximize_on_play: bool,
-    pub show_scene_icons: bool,
+    pub scene_icons: SceneIcons,
     /// Mark files changed in Git and show the branch (read-only).
     pub show_version_control: bool,
     /// The Scene view's 2D toggle: held flat, looking along Z.
@@ -775,7 +853,7 @@ impl Default for Preferences {
             switch_to_game_on_play: true,
             game_aspect: GameAspect::default(),
             maximize_on_play: false,
-            show_scene_icons: true,
+            scene_icons: SceneIcons::ALL,
             show_version_control: true,
             scene_2d: false,
             reload_editor_scripts_on_save: true,
@@ -925,7 +1003,14 @@ impl Preferences {
         self.json()
     }
     fn json(&self) -> Value {
-        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_aspect,"maximize_on_play":self.maximize_on_play,"show_scene_icons":self.show_scene_icons,"show_version_control":self.show_version_control,"reload_editor_scripts_on_save":self.reload_editor_scripts_on_save,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
+        let mut value = self.json_without_icon_kinds();
+        if let Some(hidden) = self.scene_icons.hidden_names() {
+            value["hidden_scene_icons"] = json!(hidden);
+        }
+        value
+    }
+    fn json_without_icon_kinds(&self) -> Value {
+        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_aspect,"maximize_on_play":self.maximize_on_play,"show_scene_icons":self.scene_icons.any(),"show_version_control":self.show_version_control,"reload_editor_scripts_on_save":self.reload_editor_scripts_on_save,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
     }
     pub(super) fn parse(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_WORKSPACE_BYTES {
@@ -976,15 +1061,16 @@ impl Preferences {
             "scene_2d",
             "show_version_control",
             "reload_editor_scripts_on_save",
+            "hidden_scene_icons",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
         // style, animate_rot_logo, Scene and Game view preferences and
-        // show_version_control and reload_editor_scripts_on_save are
-        // optional later fields. themed_wording
+        // show_version_control, reload_editor_scripts_on_save and
+        // hidden_scene_icons are optional later fields. themed_wording
         // is accepted and ignored: files saved before wording became the
         // same in every style still carry it.
-        if !(keys.len() - 14..=keys.len()).contains(&map.len())
+        if !(keys.len() - 15..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1234,9 +1320,7 @@ impl Preferences {
             maximize_on_play: v.get("maximize_on_play").map_or(Ok(false), |value| {
                 value.as_bool().ok_or("Invalid Game maximize preference.")
             })?,
-            show_scene_icons: v.get("show_scene_icons").map_or(Ok(true), |value| {
-                value.as_bool().ok_or("Invalid Scene Icons preference.")
-            })?,
+            scene_icons: scene_icons(&v)?,
             scene_2d: v.get("scene_2d").map_or(Ok(false), |value| {
                 value.as_bool().ok_or("Invalid Scene 2D preference.")
             })?,
@@ -1262,6 +1346,31 @@ impl Preferences {
             external_editor,
         })
     }
+}
+/// The single Scene Icons switch of earlier versions reads as every kind on
+/// or every kind off. Kind names this version does not know are ignored.
+fn scene_icons(v: &Value) -> Result<SceneIcons, String> {
+    let invalid = || "Invalid Scene Icons preference.".to_string();
+    let shown = v
+        .get("show_scene_icons")
+        .map_or(Ok(true), |value| value.as_bool().ok_or_else(invalid))?;
+    if !shown {
+        return Ok(SceneIcons::NONE);
+    }
+    let mut icons = SceneIcons::ALL;
+    if let Some(hidden) = v.get("hidden_scene_icons") {
+        let names = hidden
+            .as_array()
+            .filter(|names| names.len() <= 64)
+            .ok_or_else(invalid)?;
+        for name in names {
+            let name = name.as_str().ok_or_else(invalid)?;
+            if let Some(kind) = SceneIcon::ALL.into_iter().find(|kind| kind.name() == name) {
+                icons.set(kind, false);
+            }
+        }
+    }
+    Ok(icons)
 }
 struct PreferenceLock {
     path: PathBuf,
@@ -2379,14 +2488,55 @@ mod tests {
     fn scene_icons_preference_defaults_on_and_roundtrips_off() {
         let mut old = Preferences::default().json();
         old.as_object_mut().unwrap().remove("show_scene_icons");
-        assert!(
+        assert_eq!(
             Preferences::parse(&serde_json::to_vec(&old).unwrap())
                 .unwrap()
-                .show_scene_icons
+                .scene_icons,
+            SceneIcons::ALL
         );
         old["show_scene_icons"] = json!(false);
         let disabled = Preferences::parse(&serde_json::to_vec(&old).unwrap()).unwrap();
+        // The old single switch off means every kind is off.
+        assert_eq!(disabled.scene_icons, SceneIcons::NONE);
         assert_eq!(disabled.json()["show_scene_icons"], json!(false));
+        assert!(disabled.json().get("hidden_scene_icons").is_none());
+    }
+
+    #[test]
+    fn scene_icon_kinds_save_beside_the_old_switch_only_when_mixed() {
+        let mut prefs = Preferences::default();
+        // All on and all off write exactly what earlier versions wrote.
+        let all = prefs.json();
+        assert_eq!(all["show_scene_icons"], json!(true));
+        assert!(all.get("hidden_scene_icons").is_none());
+        prefs.scene_icons.set(SceneIcon::PointLight, false);
+        prefs.scene_icons.set(SceneIcon::DirectionalLight, false);
+        let mixed = prefs.json();
+        assert_eq!(mixed["show_scene_icons"], json!(true));
+        assert_eq!(
+            mixed["hidden_scene_icons"],
+            json!(["point_light", "directional_light"])
+        );
+        let read = Preferences::parse(&serde_json::to_vec(&mixed).unwrap()).unwrap();
+        assert_eq!(read, prefs);
+        for kind in SceneIcon::ALL {
+            let shown = !matches!(kind, SceneIcon::PointLight | SceneIcon::DirectionalLight);
+            assert_eq!(read.scene_icons.shows(kind), shown, "{kind:?}");
+        }
+        // A kind from a later version is ignored; a wrong shape is refused.
+        let mut later = mixed.clone();
+        later["hidden_scene_icons"] = json!(["point_light", "area_light"]);
+        let read = Preferences::parse(&serde_json::to_vec(&later).unwrap()).unwrap();
+        assert!(!read.scene_icons.shows(SceneIcon::PointLight));
+        assert!(read.scene_icons.shows(SceneIcon::DirectionalLight));
+        later["hidden_scene_icons"] = json!("point_light");
+        assert!(Preferences::parse(&serde_json::to_vec(&later).unwrap()).is_err());
+        // Every kind off is the old switch off.
+        for kind in SceneIcon::ALL {
+            prefs.scene_icons.set(kind, false);
+        }
+        assert_eq!(prefs.json()["show_scene_icons"], json!(false));
+        assert!(prefs.json().get("hidden_scene_icons").is_none());
     }
 
     #[test]
