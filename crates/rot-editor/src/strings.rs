@@ -2265,7 +2265,7 @@ editor_text! {
     DismissSceneOpenRequest => "Dismiss Scene Request",
     SceneOpenRequestWithdrawn => "The scene request was withdrawn.",
     SceneOpenRequestBusy => "Finish the current editor operation or stop Play to review it.",
-    AiAssetHandoffBy => "Asset offered by {app}",
+    AiAssetHandoffBy => "from {app}",
     AiShowAssetInAssets => "Show in Assets",
     AiAssetHandoffBusy => "Apply or cancel the pending edit before showing the asset.",
     AiAssetHandoffPlay => "Leave maximized Play to show the asset.",

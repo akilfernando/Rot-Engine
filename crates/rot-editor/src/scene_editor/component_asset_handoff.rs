@@ -223,12 +223,6 @@ impl ComponentWorkspace {
             }
             return false;
         };
-        ui.label(
-            Text::AiAssetHandoffBy
-                .plain()
-                .replace("{app}", &offer.label),
-        );
-        ui.label(&offer.source);
         let can_reveal = self.can_reveal_asset_handoff();
         let unavailable = if self.assets_hidden_by_maximized_play() {
             Text::AiAssetHandoffPlay
@@ -247,6 +241,12 @@ impl ComponentWorkspace {
                     crate::editor_theme::paint_focus_ring(ui, &reveal);
                     let dismiss = ui.button(Text::DismissError.plain());
                     crate::editor_theme::paint_focus_ring(ui, &dismiss);
+                    ui.label(&offer.source);
+                    ui.weak(
+                        Text::AiAssetHandoffBy
+                            .plain()
+                            .replace("{app}", &offer.label),
+                    );
                     (reveal.clicked(), dismiss.clicked())
                 })
                 .inner
