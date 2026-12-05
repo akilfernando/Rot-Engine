@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-GAME-HUD-CAPTURE](briefs/P5B-AI-GAME-HUD-CAPTURE.md) | Include the authored Canvas and HUD in inactive Game captures | open |
 
 ### Authoring guidance rollout
 
