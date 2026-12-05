@@ -4,7 +4,11 @@ use super::*;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const NOT_RUNNING: &str = "Rot Engine is not running. Open the project in Rot Engine, or call project_connect with the project folder or scene file to start it.";
+const NOT_RUNNING: &str = if cfg!(target_os = "linux") {
+    "No Rot Engine project is available through MCP. Use project_connect to open an existing project, or call project_new_request through rot_tools to show New Project for the creator."
+} else {
+    "No Rot Engine project is available through MCP. Open a project in Rot Engine, or call project_connect with its project folder or scene file."
+};
 
 impl Adapter {
     pub(super) fn call_discovered(
@@ -31,7 +35,14 @@ impl Adapter {
                         entry
                     })
                     .collect();
-                json!({"ok":true,"result":{"projects":projects}})
+                let mut result = json!({"ok":true,"result":{"projects":projects}});
+                if cfg!(target_os = "linux") && projects.is_empty() {
+                    result["result"]["new_project"] = json!({
+                        "tool": "rot_tools", "arguments": {"action":"call", "name":project_start::NAME,
+                            "arguments":{"action":"open"}}
+                    });
+                }
+                result
             }
             "project_connect" => {
                 let target = arguments["project"].as_str().unwrap_or("");
@@ -228,6 +239,29 @@ fn scene_file(path: &Path) -> Option<PathBuf> {
     scenes.next().is_none().then_some(only)
 }
 
+pub(super) fn installed_editor() -> Option<PathBuf> {
+    let editor_name = format!("rot-editor{}", std::env::consts::EXE_SUFFIX);
+    std::env::current_exe()
+        .ok()
+        .filter(|exe| exe.is_absolute())
+        .map(|exe| exe.with_file_name(&editor_name))
+        .filter(|exe| exe.is_file())
+}
+
+pub(super) fn editor_command(editor: PathBuf) -> std::process::Command {
+    let mut command = std::process::Command::new(editor);
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("ROT_MCP_") {
+            command.env_remove(key);
+        }
+    }
+    command
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    detach_child(&mut command);
+    command
+}
+
 fn detach_child(command: &mut std::process::Command) {
     #[cfg(unix)]
     {
@@ -258,12 +292,7 @@ fn launch(directory: &Path, target: &str, cwd: Option<&Path>) -> Result<discover
     else {
         return Err(domain_error("project_not_found", &format!("No open Rot Engine project matches \"{target}\", and it is not a scene file or a project folder with one scene. Call project_list to see open projects.")));
     };
-    let editor_name = format!("rot-editor{}", std::env::consts::EXE_SUFFIX);
-    let installed_editor = std::env::current_exe()
-        .ok()
-        .filter(|exe| exe.is_absolute())
-        .map(|exe| exe.with_file_name(&editor_name))
-        .filter(|exe| exe.is_file());
+    let installed_editor = installed_editor();
     #[cfg(windows)]
     let editor = installed_editor.ok_or_else(|| {
         domain_error(
@@ -272,20 +301,13 @@ fn launch(directory: &Path, target: &str, cwd: Option<&Path>) -> Result<discover
         )
     })?;
     #[cfg(not(windows))]
-    let editor = installed_editor.unwrap_or_else(|| PathBuf::from(&editor_name));
-    let mut command = std::process::Command::new(editor);
-    for (key, _) in std::env::vars_os() {
-        if key.to_string_lossy().starts_with("ROT_MCP_") {
-            command.env_remove(key);
-        }
-    }
+    let editor = installed_editor
+        .unwrap_or_else(|| PathBuf::from(format!("rot-editor{}", std::env::consts::EXE_SUFFIX)));
+    let mut command = editor_command(editor);
     command
         .arg("--scene")
         .arg(&scene)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    detach_child(&mut command);
+        .stdout(std::process::Stdio::null());
     let mut child = command.spawn().map_err(|e| {
         domain_error(
             "editor_start_failed",

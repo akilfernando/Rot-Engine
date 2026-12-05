@@ -19,7 +19,14 @@ project folder contains its working directory, else the only one open.
   project name, folder, scene file or ID.
 - Given a folder or scene that is not open, `project_connect` starts Rot
   Engine on it.
-- With none open, tools answer "Rot Engine is not running".
+- With no discoverable scenes, `project_list` is empty. In local Linux
+  discovery it gives the `rot_tools` call to `project_new_request` with
+  `{"action":"open"}`. Rot starts a separate Project Hub with **New
+  Project**. The creator chooses the template, name and location and
+  confirms in Rot. Use `{"action":"status"}` in the same connection to
+  check the request. After `created`, wait for the returned `editor_id`
+  and `scene` in `project_list`, then pass the editor ID as `project` to
+  `project_connect`. The usual editor approval applies to this connection.
 - The first time an app connects, the editor asks Allow Always, Allow Once
   or Deny. Allow Always remembers approval across restarts and rebuilds.
   The app is named by `rot-mcp --client NAME` or by its MCP
