@@ -19,6 +19,7 @@ fn draw(recipe: &Recipe, meshes: &MeshMap, textures: &TextureMap) -> egui::Color
 
 fn solid_texture(rgb: [u8; 3]) -> Arc<Texture> {
     Arc::new(Texture {
+        sampling: Default::default(),
         role: TextureRole::BaseColor,
         format: TextureFormat::Rgba8Srgb,
         width: 1,

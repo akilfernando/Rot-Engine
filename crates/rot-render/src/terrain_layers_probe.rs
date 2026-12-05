@@ -17,6 +17,7 @@ const SIDE: u32 = 64;
 
 fn solid(rgb: [u8; 3]) -> Arc<rot_assets::Texture> {
     Arc::new(rot_assets::Texture {
+        sampling: Default::default(),
         role: rot_assets::TextureRole::BaseColor,
         format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 1,
@@ -33,6 +34,7 @@ fn solid(rgb: [u8; 3]) -> Arc<rot_assets::Texture> {
 /// imported texture has.
 fn checker() -> Arc<rot_assets::Texture> {
     Arc::new(rot_assets::Texture {
+        sampling: Default::default(),
         role: rot_assets::TextureRole::BaseColor,
         format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 2,

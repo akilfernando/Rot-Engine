@@ -196,6 +196,7 @@ fn strip(squares: u32, pixel: impl Fn([u8; 3]) -> [u8; 3]) -> Arc<Texture> {
         }
     }
     Arc::new(Texture {
+        sampling: Default::default(),
         role: TextureRole::Data,
         format: TextureFormat::Rgba8Unorm,
         width,

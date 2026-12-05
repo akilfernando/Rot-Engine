@@ -109,13 +109,13 @@ Assets and import,Have edits saved in other tools picked up automatically,Auto R
 Assets and import,Reimport a file and read why an import failed,Reimport and import warnings,Reimport and Message Log,common,done,Asset Actions > Reimport and Error Details
 Assets and import,Browse and search assets with thumbnails,Project window,Content Browser,common,done,Search Assets and Thumbnail Size in the Assets panel
 Assets and import,Mark a texture as color or as linear data,sRGB (Color Texture),sRGB and Compression Settings,common,done,Import as Linear Data and Import as Roughness
-Assets and import,Choose a texture's maximum size and compression,Max Size and Compression,Maximum Texture Size and Compression,common,partial,Block compression and mips are automatic by role; no size or format choice
-Assets and import,Set a texture to pixel-sharp filtering or clamped edges,Filter Mode and Wrap Mode,Filter and Tiling Method,common,partial,Set on each material (filter and address); not on the texture
-Assets and import,Change a model's import scale,Scale Factor,Import Uniform Scale,common,partial,FBX units and axes convert automatically; no manual scale factor
+Assets and import,Choose a texture's maximum size and compression,Max Size and Compression,Maximum Texture Size and Compression,common,partial,"Max Size on the texture (P5B-142); compression stays automatic by role, with no format choice"
+Assets and import,Set a texture to pixel-sharp filtering or clamped edges,Filter Mode and Wrap Mode,Filter and Tiling Method,common,done,Filter and Edges on the texture; a material's own choice still wins (P5B-142)
+Assets and import,Change a model's import scale,Scale Factor,Import Uniform Scale,common,done,"Import Scale on OBJ, GLB and FBX; refused while a scene or prefab places the model (P5B-142)"
 Assets and import,Create folders and rename assets without breaking references,Project window,Content Browser,common,done,New Folder and Rename in the Assets panel; .rotmeta keeps identity
-Assets and import,Move an asset to another folder,Drag in Project window,Move in Content Browser,common,partial,"Move to Folder accepts OBJ, terrain, Lua and audio only"
+Assets and import,Move an asset to another folder,Drag in Project window,Move in Content Browser,common,done,Move to Folder for every catalog kind; refused when a file names it by path; not undoable (P5B-142)
 Assets and import,Duplicate or delete an asset,Duplicate and Delete,Duplicate and Delete,common,done,Duplicate and Delete (Move to Trash) in the Assets context menu
-Assets and import,Find where an asset is used,Find References In Scene,Reference Viewer,common,partial,Textures and scripts only; open scene only
+Assets and import,Find where an asset is used,Find References In Scene,Reference Viewer,common,done,"Find Uses lists saved scenes, prefabs, materials and settings; Delete warns with it (P5B-142)"
 Assets and import,Share a folder of assets with another project,Export Package,Migrate,common,partial,Linux only; assets used from outside the folder are left out
 Assets and import,Get ready-made assets from a store,Asset Store,Fab,common,none,
 Assets and import,Load assets on demand at runtime by address,Addressables,Asset Manager,advanced,none,Assets reach scripts only through Script properties
@@ -495,7 +495,7 @@ Build and platforms,Ship for Windows,Windows Build Support,Windows packaging,com
 Build and platforms,Ship for macOS,Mac Build Support,Mac packaging,common,none,
 Build and platforms,Let players change resolution and fullscreen in a menu,Screen.SetResolution,Game User Settings,common,partial,F11 toggles fullscreen; no Lua call for resolution or mode
 Build and platforms,Let players pick a graphics quality in a menu,QualitySettings.SetQualityLevel,Scalability settings,common,done,host.quality.set from a menu; graphics-settings sample (P5B-135)
-Build and platforms,Read the shipped game's log file,Player.log,Saved/Logs,common,none,Open follow-up: messages reach only a terminal (P5B-94)
+Build and platforms,Read the shipped game's log file,Player.log,Saved/Logs,common,done,logs/player.log beside the saves; host.log_path; path shown after Build (P5B-143)
 Build and platforms,Ship for Android,Android Build Support,Android packaging,common,none,
 Build and platforms,Ship for iOS,iOS Build Support,iOS packaging,advanced,none,
 Build and platforms,Ship for the web browser,Web build,,advanced,none,
@@ -506,7 +506,7 @@ Profiling and debugging,Filter the console by severity and search it,Console fil
 Profiling and debugging,Collapse repeated messages,Collapse,,common,done,
 Profiling and debugging,Jump from an error to its source line,Double-click to open,Double-click to open,common,done,guide scripting.md
 Profiling and debugging,Write log messages and warnings from script,Debug.Log,Print String,common,done,"host.log, host.warn"
-Profiling and debugging,Draw debug lines and shapes from script,Debug.DrawLine,DrawDebugLine,common,none,
+Profiling and debugging,Draw debug lines and shapes from script,Debug.DrawLine,DrawDebugLine,common,done,"host.debug line, ray, box, sphere and text; Debug Draw toggle; --debug-draw in a build (P5B-143)"
 Profiling and debugging,Set breakpoints in script code,Debugger breakpoints,Blueprint breakpoints,common,done,Script Debugger; guide scripting.md
 Profiling and debugging,Step through code and inspect variables,Step and Locals,Step and Watch,common,partial,Step over and continue only; no step into or out or watches
 Profiling and debugging,Record frame times over a session,Profiler,Unreal Insights,common,done,guide play-and-build.md
@@ -517,7 +517,7 @@ Profiling and debugging,Check memory use,Memory Profiler,Memory Insights,common,
 Profiling and debugging,Step through the draw calls of one frame,Frame Debugger,RenderDoc plugin,common,done,Frame Debugger; guide play-and-build.md
 Profiling and debugging,Profile a built game,Profiler attached to a player,Insights on a packaged build,common,none,Old plan lists standalone capture as missing
 Profiling and debugging,Show performance stats in a built game,Development Build,stat fps,common,done,Stats toggle in development builds (rot-app host.rs)
-Profiling and debugging,Read a built game's log afterwards,Player.log,Saved/Logs,common,partial,Printed to the terminal; no log file
+Profiling and debugging,Read a built game's log afterwards,Player.log,Saved/Logs,common,done,"logs/player.log in the game's data folder, 1 MiB, one older file kept (P5B-143)"
 Profiling and debugging,Save a capture and open it later,Save and Load profile data,Trace files (.utrace),advanced,none,
 Profiling and debugging,Add named timing markers in script,ProfilerMarker,TRACE_CPUPROFILER_EVENT_SCOPE,advanced,none,
 Profiling and debugging,Type commands into a running game,,Console commands,advanced,none,

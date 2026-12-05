@@ -1459,6 +1459,7 @@ mod tests {
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: std::sync::atomic::AtomicBool::new(false),
+                debug_lines: None,
                 quality: Default::default(),
             };
             selection_probe::render_sized(device, queue, resources, &cb, COLOR, [width, height])
@@ -1675,6 +1676,7 @@ mod tests {
         };
         let black = [0.0; 3];
         std::sync::Arc::new(rot_assets::Texture {
+            sampling: Default::default(),
             role: rot_assets::TextureRole::BaseColor,
             format: rot_assets::TextureFormat::Rgba16Float,
             width: 4,
@@ -1746,6 +1748,7 @@ mod tests {
 
         // A uniform image integrates to its own radiance in every direction.
         let white = rot_assets::Texture {
+            sampling: Default::default(),
             role: rot_assets::TextureRole::BaseColor,
             format: rot_assets::TextureFormat::Rgba16Float,
             width: 1,
@@ -1914,6 +1917,7 @@ mod tests {
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: std::sync::atomic::AtomicBool::new(false),
+                debug_lines: None,
                 quality: Default::default(),
             };
             let bytes = selection_probe::render_sized(

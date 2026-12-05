@@ -109,6 +109,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, r: &mut Resourc
     // the left half and a new one-pixel texture is green. Observe both changes.
     let replacement_mesh = Arc::new(rot_assets::parse_obj(b"v -1 -1 0.5\nv 0 -1 0.5\nv 0 1 0.5\nv -1 1 0.5\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3\nf 1/1 3/3 4/4\n").unwrap());
     let replacement_texture = Arc::new(rot_assets::Texture {
+        sampling: Default::default(),
         role: rot_assets::TextureRole::BaseColor,
         format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 1,
@@ -236,6 +237,7 @@ fn verify_role_budget_swap(device: &wgpu::Device, queue: &wgpu::Queue, gpu: &mut
             height = (height / 2).max(1);
         }
         Arc::new(Texture {
+            sampling: Default::default(),
             width: original_width,
             height: original_height,
             role,
@@ -634,6 +636,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
     // inverse-transpose normal, rather than a normalized model-matrix normal.
     let tilted = Arc::new(rot_assets::parse_obj(b"v -1 -1 0\nv 1 -1 0.6\nv 1 1 1\nv -1 1 0.4\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3\nf 1/1 3/3 4/4\n").unwrap());
     let texture = Arc::new(rot_assets::Texture {
+        sampling: Default::default(),
         role: rot_assets::TextureRole::BaseColor,
         format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 1,
@@ -938,6 +941,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            debug_lines: None,
             quality: Default::default(),
         };
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -1257,6 +1261,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
                 });
             }
             Arc::new(rot_assets::Texture {
+                sampling: Default::default(),
                 role: rot_assets::TextureRole::Roughness,
                 format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::Roughness),
                 width,
@@ -1269,6 +1274,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
         let black = map(1, vec![0], None);
         let odd = map(3, vec![255; 3], Some(255));
         let wrong_role = Arc::new(rot_assets::Texture {
+            sampling: Default::default(),
             role: rot_assets::TextureRole::BaseColor,
             format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
             width: 1,
@@ -1442,6 +1448,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: std::sync::atomic::AtomicBool::new(false),
+                debug_lines: None,
                 quality: Default::default(),
             };
             let mut encoder = device.create_command_encoder(&Default::default());
@@ -1710,6 +1717,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
     );
     assert!(quad.has_complete_tangents());
     let tex_2x1_metallic = Arc::new(Texture {
+        sampling: Default::default(),
         role: TextureRole::Metallic,
         format: rot_assets::TextureFormat::for_role(TextureRole::Metallic),
         width: 2,
@@ -1728,6 +1736,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
         ],
     });
     let tex_normal_up = Arc::new(Texture {
+        sampling: Default::default(),
         role: TextureRole::Normal,
         format: rot_assets::TextureFormat::for_role(TextureRole::Normal),
         width: 1,
@@ -1739,6 +1748,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
         }],
     });
     let tex_emissive_orange = Arc::new(Texture {
+        sampling: Default::default(),
         role: TextureRole::Emissive,
         format: rot_assets::TextureFormat::for_role(TextureRole::Emissive),
         width: 1,
@@ -1759,6 +1769,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
         .unwrap(),
     );
     let tex_ao_black = Arc::new(Texture {
+        sampling: Default::default(),
         role: TextureRole::Occlusion,
         format: rot_assets::TextureFormat::for_role(TextureRole::Occlusion),
         width: 1,
@@ -1895,6 +1906,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            debug_lines: None,
             quality: Default::default(),
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)
@@ -2096,6 +2108,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
         .unwrap(),
     );
     let tex_ao_black = Arc::new(Texture {
+        sampling: Default::default(),
         role: TextureRole::Occlusion,
         format: rot_assets::TextureFormat::for_role(TextureRole::Occlusion),
         width: 1,
@@ -2212,6 +2225,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: std::sync::atomic::AtomicBool::new(false),
+                debug_lines: None,
                 quality: Default::default(),
             };
             selection_probe::render(device, queue, &mut resources, &callback, COLOR)
@@ -2502,6 +2516,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
     let blue = [0, 0, 255];
     let yellow = [255, 255, 0];
     let texture = Arc::new(Texture {
+        sampling: Default::default(),
         role: TextureRole::BaseColor,
         format: rot_assets::TextureFormat::for_role(TextureRole::BaseColor),
         width: 2,
@@ -2523,6 +2538,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
         ],
     });
     let roughness = Arc::new(Texture {
+        sampling: Default::default(),
         role: TextureRole::Roughness,
         format: rot_assets::TextureFormat::for_role(TextureRole::Roughness),
         width: 2,
@@ -2645,6 +2661,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            debug_lines: None,
             quality: Default::default(),
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)
@@ -2811,6 +2828,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            debug_lines: None,
             quality: Default::default(),
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)
@@ -3207,6 +3225,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            debug_lines: None,
             quality: Default::default(),
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)

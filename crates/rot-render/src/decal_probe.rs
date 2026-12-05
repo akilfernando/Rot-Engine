@@ -43,6 +43,7 @@ fn pattern() -> Arc<rot_assets::Texture> {
         side /= 2;
     }
     let texture = rot_assets::Texture {
+        sampling: Default::default(),
         role: rot_assets::TextureRole::BaseColor,
         format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 64,
@@ -55,6 +56,7 @@ fn pattern() -> Arc<rot_assets::Texture> {
 
 fn white() -> Arc<rot_assets::Texture> {
     let texture = rot_assets::Texture {
+        sampling: Default::default(),
         role: rot_assets::TextureRole::BaseColor,
         format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 1,

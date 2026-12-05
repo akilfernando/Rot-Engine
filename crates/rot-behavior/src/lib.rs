@@ -68,6 +68,7 @@ pub use spatial_host::{validate_kinematic_component_scene, QueryObservation, Que
 mod animator;
 pub use animator::{AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, RuntimeParamValue};
 mod component_runtime;
+mod debug_draw;
 mod scene_flow;
 pub use scene_flow::{SceneRequest, SceneSession};
 mod runtime_camera;
@@ -85,6 +86,7 @@ pub use editor_script::{
     MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
 mod lua_component;
+mod lua_debug_draw;
 mod lua_json;
 mod lua_locale;
 mod lua_modules;
@@ -766,6 +768,10 @@ pub struct Engine {
     script_profile_active: bool,
     project_modules: Rc<RefCell<lua_modules::ProjectModules>>,
     closing_play: Rc<Cell<bool>>,
+    /// Whether `host.debug` calls queue shapes.
+    debug_draw: bool,
+    /// The Play session's once-only `host.debug` warnings.
+    debug_warned: Rc<debug_draw::Warned>,
 }
 #[derive(Debug)]
 struct ResolvedAnimation {
@@ -779,6 +785,23 @@ impl Engine {
     /// Supply the accepted mesh geometry for component scene physics.
     pub fn set_collision_meshes(&mut self, meshes: CollisionMeshes) {
         self.collision_meshes = meshes;
+    }
+
+    /// Whether `host.debug` calls queue shapes, from the next Reset or
+    /// scene. On by default; a built game turns it on only when asked to,
+    /// and then a call returns at once without allocating.
+    pub fn set_debug_draw(&mut self, enabled: bool) {
+        self.debug_draw = enabled;
+    }
+
+    /// The built game's log file, which `host.log_path()` returns; `None`
+    /// (nil) in editor Play and in runs that write no log.
+    pub fn set_log_path(&mut self, path: Option<String>) {
+        self.lua.set_app_data(crate::lua_debug_draw::LogPath(path));
+    }
+
+    pub fn debug_draw(&self) -> bool {
+        self.debug_draw
     }
 
     pub fn set_sound_durations(&mut self, durations: SoundDurations) {
@@ -905,6 +928,8 @@ impl Engine {
             script_profile_active: false,
             project_modules: Rc::default(),
             closing_play: Rc::default(),
+            debug_draw: true,
+            debug_warned: Rc::default(),
         };
         engine.install_hook(false)?;
         Ok(engine)

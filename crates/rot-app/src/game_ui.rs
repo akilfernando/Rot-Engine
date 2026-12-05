@@ -493,9 +493,13 @@ impl GameUiPainter {
             [mip.width as usize, mip.height as usize],
             &rgba,
         );
-        let handle = painter
-            .ctx()
-            .load_texture(id, image, egui::TextureOptions::LINEAR);
+        // A UI image always clamps; its texture chooses the filter.
+        let options = if texture.sampling.filter == rot_assets::TextureFilterMode::Pixel {
+            egui::TextureOptions::NEAREST
+        } else {
+            egui::TextureOptions::LINEAR
+        };
+        let handle = painter.ctx().load_texture(id, image, options);
         let texture_id = handle.id();
         self.textures
             .insert(id.into(), (Arc::downgrade(texture), handle));
@@ -1149,6 +1153,7 @@ mod tests {
         let textures = TextureMap::from([(
             "pixel".into(),
             Arc::new(rot_assets::Texture {
+                sampling: Default::default(),
                 role: rot_assets::TextureRole::BaseColor,
                 format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
                 width: 1,

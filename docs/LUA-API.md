@@ -196,6 +196,7 @@ seed.
 | `host.find_all_with_tag(tag)` | Returns every exact tag match in scene order as a 1-based array. |
 | `host.time()` | Scaled simulation seconds since Play started. This clock continues across scene changes. |
 | `host.frame()` | The current simulation tick, starting at zero during Play initialization. |
+| `host.log_path()` | The built game's log file as a string, or `nil` in editor Play and in runs without a log. See [Find the log of a built game](guide/play-and-build.md#find-the-log-of-a-built-game). |
 | `host.dt()` | The tick length in seconds multiplied by time scale. |
 | `host.randomize()` | Seeds the shared Lua random sequence from the operating system. |
 | `host.spawn(template_or_prefab, pose [, parent])` | Queues a prefab asset instance or a clone of an authored object at the given local pose. Returns the pending root handle. The optional parent can be a live or pending object. |
@@ -240,6 +241,7 @@ fresh session.
 | `host.net` | Read-only namespace for hosting, joining and messages between running games. See [Networking](#networking). |
 | `host.quality` | Read-only namespace for the player's graphics quality. See [Graphics quality](#graphics-quality). |
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
+| `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
 | `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
 | `host.time_scale()` | Returns the committed time scale. A new value applies from the next tick. |
@@ -421,6 +423,55 @@ message for the full text and use **Open Source** to inspect the project file.
 The scheduler counts waits after the tick's callbacks. A coroutine started by a callback can resume that tick if the wait is due. A coroutine that yields during its scheduled resume waits until a later scheduler pass.
 
 Event names are 1 to 128 UTF-8 bytes. Payloads can be `nil`, booleans, finite numbers, UTF-8 strings up to 4,096 bytes, live Object handles, or plain tables with a maximum nesting depth of four and 64 keys in total. Each table key and value is subject to the same type and size checks. Logs accept `nil`, booleans, finite numbers and UTF-8 strings. They are truncated to 512 bytes, with entries after 64 per tick dropped.
+
+### Debug drawing
+
+Draw a line, ray, box, sphere or label from a script to see what the game is
+thinking, like Unity's `Debug.DrawLine` or Unreal's `DrawDebugLine`. The
+[guide](guide/scripting.md#draw-lines-and-shapes-from-a-script) and the
+[Debug Draw sample](../examples/content/debug-draw/scanner.scene.json) show
+a ray and its hit point.
+
+| Signature | Behavior |
+| --- | --- |
+| `host.debug.line(from, to, options)` | A line between two points. |
+| `host.debug.ray(origin, direction, options)` | A line from `origin` to `origin + direction`; the direction's length is the line's length. |
+| `host.debug.box(center, size, options)` | The edges of a box lined up with the world axes. `size` is its full width, height and depth, each 0 or more. |
+| `host.debug.sphere(center, radius, options)` | Three circles of 24 pieces, one around each world axis. `radius` is 0 to 1,000,000. |
+| `host.debug.text(position, text, options)` | A label centred on the point, drawn with the Game UI's text. Strings, numbers and booleans; at most 256 bytes. |
+
+Points are `{x, y, z}` tables, or `{x, y}` on the 2D plane at z 0, each
+within 1,000,000 units of 0. `options` is optional:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `color` | `{1, 1, 1}` | Red, green, blue and an optional alpha, 0 to 1 as on screen. Values outside are clamped. |
+| `duration` | `0`: one tick | Seconds of game time the shape stays. It holds while the game is paused or at time scale 0. At most 600. |
+| `depth_test` | `false`: on top | `true` hides the shape behind nearer geometry. |
+
+Calls never raise an error and never change the game: a replay, a Play
+Check and a networked game run the same with and without them. A shape with
+a value that is not a finite number, too far from 0 or of the wrong type is
+not drawn, and the first such call in each script shows one warning that
+names the script. A frame shows at most 2,048 shapes, counting those that
+last from earlier ticks; further calls are dropped with one warning per
+Play. Shapes are committed with the callback pass, so a script error drops
+that tick's shapes. They clear when Play stops, on Reset and on a scene
+change.
+
+The Scene view and the Game view show the shapes during Play. The Game
+view's **Debug Draw** toggle hides them there. A built game draws them only
+when it starts with `--debug-draw` or `ROT_DEBUG_DRAW=1`; otherwise each
+call returns at once and queues nothing. Lines are drawn after the scene and
+before Game UI, take the scene's post-processing, and are 2 pixels wide, or
+one pixel for every 540 rows of the view when that is more. Each
+split-screen camera draws them; a camera that renders to a texture does
+not.
+
+During editor Play an AI app reads the shapes with
+`behavior_runtime_inspect`: at offset 0, `debug_shapes` holds the count,
+the line pieces and the first 16 shapes of the current frame. It is absent
+after Stop.
 
 ## Handles
 

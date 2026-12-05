@@ -28,6 +28,8 @@ mod additive_sample_tests;
 mod camera_tools_sample_tests;
 mod commands;
 #[cfg(test)]
+mod debug_draw_sample_tests;
+#[cfg(test)]
 mod decal_sample_tests;
 mod hud_controls;
 #[cfg(test)]
@@ -140,6 +142,10 @@ pub struct PlayerApp {
     game_screen: Option<[u32; 2]>,
     physical_input_owned: bool,
     script_logs_to_stderr: bool,
+    /// Whether `host.debug` shapes are queued and drawn (`--debug-draw`).
+    debug_draw: bool,
+    /// The log file `host.log_path()` returns.
+    log_path: Option<String>,
     pending_input: Option<ActionFrame>,
     last_input: Option<(u64, ActionFrame, &'static str)>,
     run_epoch: u64,
@@ -222,6 +228,8 @@ impl PlayerApp {
             game_screen: None,
             physical_input_owned: false,
             script_logs_to_stderr: false,
+            debug_draw: false,
+            log_path: None,
             pending_input: None,
             last_input: None,
             run_epoch: 0,
@@ -256,6 +264,24 @@ impl PlayerApp {
     /// Lets the game host, join, announce and search, as `discovery` says.
     pub fn enable_network(&mut self, discovery: rot_app::Discovery) {
         self.net = Some(rot_app::NetDriver::new(discovery));
+    }
+
+    /// Queue and draw `host.debug` shapes. Off unless the game was started
+    /// with `--debug-draw` or `ROT_DEBUG_DRAW=1`; then each call returns
+    /// at once.
+    pub fn set_debug_draw(&mut self, enabled: bool) {
+        self.debug_draw = enabled;
+        if let Some(engine) = &mut self.engine {
+            engine.set_debug_draw(enabled);
+        }
+    }
+
+    /// The log file scripts read with `host.log_path()`.
+    pub fn set_log_path(&mut self, path: Option<String>) {
+        self.log_path = path.clone();
+        if let Some(engine) = &mut self.engine {
+            engine.set_log_path(path);
+        }
     }
 
     /// Keep headless stdout available for the JSON report, including during scene transitions.
@@ -460,6 +486,8 @@ impl PlayerApp {
             .unwrap_or_else(|| candidate.prepared.scene().id.clone());
         candidate.initial_session = self.runtime.as_ref().map(|r| r.scene_session_for(file));
         candidate.script_logs_to_stderr = self.script_logs_to_stderr;
+        candidate.debug_draw = self.debug_draw;
+        candidate.log_path = self.log_path.clone();
         candidate.set_sounds(target.sounds);
         candidate.set_clips(target.clips);
         candidate.set_input_settings(self.input_settings);
@@ -859,6 +887,7 @@ impl PlayerApp {
 
     fn report<T>(&mut self, result: Result<T, Diagnostic>) -> Result<T, String> {
         result.map_err(|error| {
+            crate::log_file::line(crate::log_file::Level::Error, &self.error_line(&error));
             let message = serde_json::to_string(&error).expect("diagnostic serializes");
             self.diagnostic = Some(error);
             message
@@ -866,17 +895,60 @@ impl PlayerApp {
     }
 }
 
-fn emit_script_logs(runtime: &Runtime, to_stderr: bool) {
-    emit_script_entries(runtime.script_logs(), to_stderr);
+impl PlayerApp {
+    /// A script error for the log: the script's project path and line.
+    fn error_line(&self, error: &Diagnostic) -> String {
+        let script = error.source_id.as_deref().map(|source| {
+            self.prepared
+                .scene()
+                .script_files
+                .get(source)
+                .map_or(source, |file| file.path.as_str())
+        });
+        match (script, error.line, error.object_id.as_deref()) {
+            (Some(script), Some(line), Some(object)) => {
+                format!(
+                    "Script error in {script} line {line} on {object}: {}",
+                    error.message
+                )
+            }
+            (Some(script), Some(line), None) => {
+                format!("Script error in {script} line {line}: {}", error.message)
+            }
+            (Some(script), None, _) => format!("Script error in {script}: {}", error.message),
+            (None, ..) => format!("Error: {}", error.message),
+        }
+    }
 }
 
-fn emit_script_entries(entries: &[rot_behavior::ScriptLog], to_stderr: bool) {
+fn emit_script_logs(runtime: &Runtime, to_stderr: bool) {
+    emit_script_entries(runtime.script_logs(), to_stderr, runtime);
+}
+
+fn emit_script_entries(entries: &[rot_behavior::ScriptLog], to_stderr: bool, runtime: &Runtime) {
+    use crate::log_file::{self, Level};
     for entry in entries {
-        if to_stderr || entry.level == rot_behavior::ScriptLogLevel::Warning {
+        let warning = entry.level == rot_behavior::ScriptLogLevel::Warning;
+        if to_stderr || warning {
             eprintln!("[Script][{}] {}", entry.object_id, entry.message);
         } else {
             println!("[Script][{}] {}", entry.object_id, entry.message);
         }
+        let text = match &entry.location {
+            Some((source, line)) => {
+                // The log names the project file, as the editor's Console does.
+                let path = runtime
+                    .component_scene()
+                    .and_then(|scene| scene.script_files.get(source))
+                    .map_or(source.as_str(), |file| file.path.as_str());
+                format!(
+                    "[Script][{}] {} ({path}:{line})",
+                    entry.object_id, entry.message
+                )
+            }
+            None => format!("[Script][{}] {}", entry.object_id, entry.message),
+        };
+        log_file::line(if warning { Level::Warning } else { Level::Info }, &text);
     }
 }
 
@@ -907,6 +979,10 @@ impl PlayerApp {
             if let Some(runtime) = &self.runtime {
                 for warning in runtime.flush_saves() {
                     eprintln!("[Save] {warning}");
+                    crate::log_file::line(
+                        crate::log_file::Level::Warning,
+                        &format!("[Save] {warning}"),
+                    );
                 }
             }
         }
@@ -915,9 +991,10 @@ impl PlayerApp {
     fn finish_play(&self) {
         if let Some((engine, runtime)) = self.engine.as_ref().zip(self.runtime.as_ref()) {
             let (entries, error) = engine.stop_components(runtime);
-            emit_script_entries(&entries, self.script_logs_to_stderr);
+            emit_script_entries(&entries, self.script_logs_to_stderr, runtime);
             if let Some(error) = error {
                 eprintln!("{error}");
+                crate::log_file::line(crate::log_file::Level::Error, &error.to_string());
             }
             self.flush_saves();
         }
@@ -954,6 +1031,10 @@ impl Application for PlayerApp {
 
     fn initialize_native(&mut self) -> Result<(), String> {
         self.reset()
+    }
+
+    fn graphics_adapter(&mut self, adapter: &str) {
+        crate::log_file::fact("Graphics adapter", adapter);
     }
 
     fn network_row(&self) -> Option<String> {
@@ -1000,7 +1081,10 @@ impl Application for PlayerApp {
                 fixed_dt: self.fixed_dt.as_secs_f64(),
                 ..Limits::default()
             });
-            self.engine = Some(self.report(result)?);
+            let mut engine = self.report(result)?;
+            engine.set_debug_draw(self.debug_draw);
+            engine.set_log_path(self.log_path.clone());
+            self.engine = Some(engine);
         }
         // Without a save store nothing remembers the player's language, so
         // Reset carries it over from the run it replaces.
@@ -1402,6 +1486,7 @@ impl Application for PlayerApp {
     }
 
     fn tick(&mut self, step: Step) -> Result<(), String> {
+        crate::log_file::flush_due();
         // A manual Step may be the initial action after Reset. Retain any
         // persistent startup transport before the simulation replaces tick 0.
         if self.runtime_tick() == Some(0) {
@@ -1963,6 +2048,117 @@ mod tests {
             .collect();
         scene.bake_script_assets(sources).unwrap();
         scene
+    }
+
+    /// The localization menu with a script that draws a line, a sphere and a
+    /// label every tick.
+    fn debug_draw_runtime(
+        project: &std::path::Path,
+        debug_draw: bool,
+    ) -> rot_app::Runtime<PlayerApp> {
+        let mut runtime = menu_with_script(
+            project,
+            r#"return { on_update = function(_, _, _, host)
+                host.debug.line({0, 0, 0}, {1, 1, 1})
+                host.debug.sphere({0, 0, 0}, 1, { duration = 5 })
+                host.debug.text({0, 1, 0}, "probe")
+            end }"#,
+            debug_draw,
+        );
+        runtime.set_running(true);
+        for _ in 0..3 {
+            runtime.step().unwrap();
+        }
+        runtime
+    }
+
+    /// The localization menu with one more script, `Assets/DebugProbe.lua`.
+    fn menu_with_script(
+        project: &std::path::Path,
+        code: &str,
+        debug_draw: bool,
+    ) -> rot_app::Runtime<PlayerApp> {
+        use rot_scene::component_scene::{ComponentInstance, ScriptMovement};
+        use rot_scene::{BehaviorBinding, BindingTarget};
+        let mut scene = localization_menu(project);
+        scene.script_files.insert(
+            "debug-probe".into(),
+            ScriptFile {
+                asset_id: "asset-debug-probe".into(),
+                path: "Assets/DebugProbe.lua".into(),
+                text: code.into(),
+            },
+        );
+        let owner = scene.objects[0].id.clone();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "debug-probe".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object(owner),
+                    source_id: "debug-probe".into(),
+                    enabled: true,
+                    properties: BTreeMap::new(),
+                    state_defaults: BTreeMap::new(),
+                    commands: BTreeMap::new(),
+                },
+                source_kind: None,
+                movement: ScriptMovement::Ordinary,
+            },
+        });
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let mut app = PlayerApp::from_component_scene(
+            "Menu".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        app.set_string_table(localization_strings());
+        if debug_draw {
+            app.set_debug_draw(true);
+        }
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        runtime
+    }
+
+    #[test]
+    fn a_script_error_names_its_script_and_line_for_the_log() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut runtime = menu_with_script(
+            temp.path(),
+            "return { on_update = function()\n    error('the door is stuck')\nend }",
+            false,
+        );
+        runtime.set_running(true);
+        assert!(runtime.step().is_err());
+        let app = runtime.app();
+        let line = app.error_line(app.diagnostic.as_ref().unwrap());
+        assert!(
+            line.starts_with("Script error in Assets/DebugProbe.lua line 2"),
+            "{line}"
+        );
+        assert!(line.contains("the door is stuck"), "{line}");
+    }
+
+    fn debug_shape_count(runtime: &rot_app::Runtime<PlayerApp>) -> usize {
+        let game = runtime.app().runtime.as_ref().unwrap();
+        game.draw_frame()
+            .debug_shapes()
+            .map_or(0, |shapes| shapes.shapes.len())
+    }
+
+    #[test]
+    fn a_built_game_queues_debug_shapes_only_with_the_flag() {
+        let temp = tempfile::tempdir().unwrap();
+        let plain = debug_draw_runtime(temp.path(), false);
+        assert_eq!(debug_shape_count(&plain), 0, "drawn without the flag");
+        let temp = tempfile::tempdir().unwrap();
+        let flagged = debug_draw_runtime(temp.path(), true);
+        // Three timed spheres from three ticks, this tick's line and label.
+        assert_eq!(debug_shape_count(&flagged), 5);
     }
 
     fn localization_strings() -> Arc<rot_scene::localization::StringTable> {

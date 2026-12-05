@@ -85,6 +85,38 @@ leaving a field applies a valid edit, Escape cancels the current edit, and
 then a second press leaves the search field. **Clear on Play** starts each Play session
 with an empty Console. Uncheck it to compare messages across runs.
 
+## Draw lines and shapes from a script
+
+To see what a script sees, draw it. `host.debug.line`, `ray`, `box`,
+`sphere` and `text` draw for one tick, or longer with a `duration`:
+
+```lua
+local hit = host.raycast(origin, direction, 8)
+if hit then
+    host.debug.line(origin, hit.point, { color = {0.2, 1, 0.3} })
+    host.debug.sphere(hit.point, 0.12, { duration = 1 })
+    host.debug.text(hit.point, hit.object.name)
+end
+```
+
+1. Open the [Debug Draw sample](../../examples/content/debug-draw/scanner.scene.json)
+   and click **Play**. A scanner turns and draws its ray, a sphere where
+   the ray hits, the object's name and distance, and a short trail.
+2. Click the **Game** tab. Turn off **Debug Draw** in the Game view to hide
+   the shapes there; the Scene view still shows them.
+3. Click **Stop**. The shapes clear, as they do on a scene change.
+
+Shapes are drawn on top of everything unless you pass `depth_test = true`,
+which hides them behind nearer geometry. A `{x, y}` point draws on the 2D
+plane. A shape with a bad value is skipped with one warning naming the
+script, and a frame shows at most 2,048 shapes. Drawing never changes the
+game: a replay or a Play Check runs the same with or without it.
+
+A built game draws the shapes only when it starts with `--debug-draw` or
+with `ROT_DEBUG_DRAW=1` set; otherwise the calls do nothing. To read what a
+built game logged, see [Find the log of a built game](play-and-build.md#find-the-log-of-a-built-game).
+All the options are in the [Lua API](../LUA-API.md#debug-drawing).
+
 ## Set a breakpoint
 
 1. Open **Window → Script Debugger**. Choose a Lua file, enter the line

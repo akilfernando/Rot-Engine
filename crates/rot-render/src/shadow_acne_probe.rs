@@ -113,6 +113,7 @@ fn measure(
             context: context.clone(),
             receipt: FrameReceipt::default(),
             prepared: AtomicBool::new(false),
+            debug_lines: None,
             quality: Default::default(),
         };
         selection_probe::render_sized(device, queue, resources, &callback, COLOR, SIZE)

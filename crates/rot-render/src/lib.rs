@@ -5,6 +5,9 @@ pub mod benchmark;
 mod camera_screen_tests;
 mod cluster_gpu;
 pub mod component_preview;
+mod debug_lines;
+#[cfg(test)]
+mod debug_lines_probe;
 #[cfg(test)]
 mod debug_views_probe;
 #[cfg(test)]
@@ -50,6 +53,8 @@ mod render_scale_probe;
 mod render_views_probe;
 #[cfg(test)]
 mod sprite_probe;
+#[cfg(test)]
+mod texture_settings_probe;
 #[cfg(test)]
 mod tilemap_probe;
 #[cfg(test)]
@@ -372,6 +377,10 @@ pub struct Metrics {
     pub instance_uploads: u64,
     pub instance_upload_bytes: u64,
     pub last_frame_instance_upload_bytes: u64,
+    /// `host.debug` line pieces drawn in the last frame, and the bytes it
+    /// sent for them (0 while the shapes are unchanged).
+    pub debug_line_pieces: u32,
+    pub debug_line_upload_bytes: u64,
     pub target_bytes: u64,
     /// The scene target in pixels, after any render scale below 1.
     pub target_size: [u32; 2],
@@ -1560,6 +1569,8 @@ struct DrawScene<'a> {
     lod_bias: f32,
     /// The post-processing to draw: the scene's, or what a running game set.
     post_process: Option<&'a rot_scene::PostProcess>,
+    /// Shapes a running game's scripts drew with `host.debug`.
+    debug_shapes: Option<&'a Arc<rot_scene::debug_draw::DebugShapes>>,
 }
 
 impl<'a> From<&'a Scene> for DrawScene<'a> {
@@ -1584,6 +1595,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             shader_time: 0.0,
             lod_bias: 1.0,
             post_process: scene.post_process.as_ref(),
+            debug_shapes: None,
         }
     }
 }
@@ -1617,6 +1629,7 @@ impl<'a> DrawScene<'a> {
             lod_bias: 1.0,
             post_process: frame.post_process(),
             camera_outputs: frame.camera_outputs(),
+            debug_shapes: frame.debug_shapes().filter(|shapes| !shapes.is_empty()),
             ..frame.scene().into()
         }
     }
@@ -3202,6 +3215,7 @@ fn render_draw_scene_to(
         && output.is_window()
         && scene.objects.is_empty()
         && particles.is_none()
+        && draw.debug_shapes.is_none()
         && scene.display.is_legacy()
         && scene.sky.is_none()
         && !show_editor_grid
@@ -3298,6 +3312,7 @@ fn render_draw_scene_to(
             shadow,
             context: render_context.clone(),
             prepared: std::sync::atomic::AtomicBool::new(false),
+            debug_lines: debug_lines::with_pieces(draw.debug_shapes),
             quality: navigation.quality,
         });
         let callback = if let Some(producers) = producers {
@@ -3305,7 +3320,11 @@ fn render_draw_scene_to(
         } else {
             render_views::RegisteredCallback::Scene(callback)
         };
+        let window = output.is_window();
         output.submit(ui.painter(), draw_rect, callback);
+        if let Some(shapes) = draw.debug_shapes.filter(|_| window) {
+            debug_lines::paint_labels(ui.painter(), draw_rect, view_projection, shapes);
+        }
         receipt
     };
     if invalid_lighting {
@@ -4584,6 +4603,8 @@ struct SharedResources {
     post_shared: post_gpu::PostGpuShared,
     particle_pipelines: Option<particles::ParticleGpuShared>,
     metrics: [MetricsHandle; ViewKey::COUNT],
+    /// Made on the first frame with `host.debug` line pieces.
+    debug_lines: Option<debug_lines::DebugLinesShared>,
 }
 impl SharedResources {
     fn new(
@@ -4832,6 +4853,7 @@ impl SharedResources {
             post_shared,
             particle_pipelines: None,
             metrics,
+            debug_lines: None,
         }
     }
     fn enable_hdr_counts(&mut self, device: &wgpu::Device, samples: HdrSampleCounts) {
@@ -5488,6 +5510,8 @@ struct SceneCallback {
     // another viewport's pixels after its own prepare was skipped.
     prepared: std::sync::atomic::AtomicBool,
     quality: rot_scene::quality::ResolvedQuality,
+    /// `host.debug` shapes with line pieces to draw over the scene.
+    debug_lines: Option<Arc<rot_scene::debug_draw::DebugShapes>>,
 }
 impl SceneCallback {
     /// What the view draws, by identity: each group's material binding,
@@ -6001,6 +6025,26 @@ impl SceneCallback {
                 });
             }
         }
+        // Script debug lines: nothing is made until a frame has a piece.
+        let debug_upload = self.debug_lines.as_ref().map(|shapes| {
+            let shared = r.debug_lines.get_or_insert_with(|| {
+                debug_lines::DebugLinesShared::new(device, &r.camera_layout)
+            });
+            let gpu = view
+                .debug_lines
+                .get_or_insert_with(|| debug_lines::DebugLinesGpu::new(device, shared));
+            gpu.prepare(
+                device,
+                queue,
+                shared,
+                shapes,
+                (format, samples),
+                size,
+                output_size[1],
+                size[1] as f32 / output_size[1].max(1) as f32,
+            )
+        });
+        let mut debug_drawn = debug_lines::Drawn::default();
         let grid = if !self.show_editor_grid {
             None
         } else if applied_hdr {
@@ -6252,6 +6296,12 @@ impl SceneCallback {
                     draw_group(&mut pass, index, &mut color_ops);
                 }
             }
+            // After every scene draw, before post-processing and Game UI.
+            if let (Some(_), Some(gpu), Some(shared)) =
+                (debug_upload, &view.debug_lines, &r.debug_lines)
+            {
+                debug_drawn = gpu.draw(&mut pass, shared, &view.camera_bind, (format, samples));
+            }
         }
         let selection_pipelines = if applied_hdr {
             &r.selection_hdr[&samples]
@@ -6474,7 +6524,10 @@ impl SceneCallback {
         metrics.shadow_detail_limited = shadow.detail_limited;
         metrics.shadow_precision_limited = shadow.precision_limited;
         metrics.texture_bytes = r.materials.bytes();
+        metrics.debug_line_pieces = debug_drawn.pieces;
+        metrics.debug_line_upload_bytes = debug_upload.unwrap_or(0);
         metrics.draw_calls = indexed_draws
+            + debug_drawn.draws
             + usize::from(self.show_editor_grid)
             + self
                 .particles

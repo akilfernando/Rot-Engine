@@ -497,5 +497,46 @@ events. Device input and stereo output require a separate Windows check.
 When audio output is unavailable, gameplay continues silently. The player
 reports the backend error on stderr.
 
+## Find the log of a built game
+
+A built game keeps a log file of its run beside its saves, so a player can
+send it to you when something goes wrong:
+
+| System | Log file |
+| --- | --- |
+| Linux | `~/.local/share/<game>/logs/player.log`, or under `$XDG_DATA_HOME` when it is set |
+| Windows | `%APPDATA%\<game>\logs\player.log` |
+
+`<game>` is the game's save directory name, the project folder's name. The
+game prints the path once when it starts, the card that **File → Build…**
+shows when it finishes names it, and a script can read it with
+`host.log_path()`.
+
+The log starts with the game's name, its **Product Version**, when it was
+built, the engine version, the system, whether debug drawing is on and the
+graphics adapter. Then come the `host.log` and `host.warn` lines with the
+script and line that wrote them, save and language problems, script errors
+with their script and line, and, if the game stops unexpectedly, the
+message it stopped with. Each line starts with the seconds since start and
+`INFO`, `WARN` or `ERROR`:
+
+```text
+0.000s INFO Game: Debug Draw
+0.412s WARN [Script][player] Health is low (Assets/Player.lua:18)
+```
+
+The file stays under 1 MiB: when a long run reaches that, the start-up
+lines stay, one line says how many lines were left out, and the most recent
+lines follow. Each start moves the previous run's log to `player.old.log`;
+older runs are not kept. Warnings and errors reach the file at once, other
+lines within about a second. If the folder can't be written, the game says
+so once in the terminal and runs on without a log. Everything also goes to
+the terminal as before. The log holds no user name or settings, and the
+game never sends it anywhere.
+
+Play in the editor writes no log file; its messages are in **Console**, and
+`host.log_path()` returns `nil` there. `--headless` and `--play-check` runs
+write none either.
+
 Next, [connect an AI app](ai.md) if you want to edit the same project
 alongside it.

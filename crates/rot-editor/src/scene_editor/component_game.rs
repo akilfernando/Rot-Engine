@@ -18,6 +18,8 @@ type GamePreview = (u64, Result<SceneDrawFrame, rot_scene::SceneError>);
 pub(super) struct GameView {
     pub(super) navigation: rot_render::NavigationOptions,
     show_stats: bool,
+    /// Whether the view draws `host.debug` shapes; the Scene view always does.
+    show_debug_draw: bool,
     ui_painter: rot_app::hud::GameUiPainter,
     canvas_design: canvas_design::CanvasDesign,
     ui_navigation: rot_app::GameUiNavigation,
@@ -94,6 +96,7 @@ impl Default for GameView {
                 ..Default::default()
             },
             show_stats: false,
+            show_debug_draw: true,
             ui_painter: Default::default(),
             canvas_design: Default::default(),
             ui_navigation: Default::default(),
@@ -399,8 +402,17 @@ impl ComponentWorkspace {
         } else {
             None
         };
-        let draw = game_draw_frame(frame.as_ref(), timeline, self.game_view.preview.as_ref())
-            .map(|(draw, _)| draw);
+        let show_debug_draw = self.game_view.show_debug_draw;
+        let drawn = game_draw_frame(frame.as_ref(), timeline, self.game_view.preview.as_ref()).map(
+            |(draw, _)| {
+                if show_debug_draw {
+                    std::borrow::Cow::Borrowed(draw)
+                } else {
+                    draw.without_debug_shapes()
+                }
+            },
+        );
+        let draw = drawn.as_deref();
         let camera = draw.and_then(|draw| game_camera(draw, &ctx));
         let split = draw.is_some_and(SceneDrawFrame::has_screen_camera_outputs);
         let valid =
@@ -735,6 +747,11 @@ impl ComponentWorkspace {
                             &mut prefs.maximize_on_play,
                             Text::MaximizeOnPlay,
                             Text::MaximizeOnPlayHint,
+                        ),
+                        (
+                            &mut self.game_view.show_debug_draw,
+                            Text::GameDebugDraw,
+                            Text::GameDebugDrawHint,
                         ),
                     ] {
                         let control = ui

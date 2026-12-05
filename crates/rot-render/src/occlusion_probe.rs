@@ -199,6 +199,7 @@ fn frame(
         }),
         context: context.clone(),
         prepared: std::sync::atomic::AtomicBool::new(false),
+        debug_lines: None,
         quality: Default::default(),
     };
     let pixels =

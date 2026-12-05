@@ -508,6 +508,9 @@ pub trait Application: 'static {
     fn completed(&self) -> bool {
         false
     }
+    /// The graphics adapter the native host renders with, as "name
+    /// (backend, driver)". Called once before the first frame.
+    fn graphics_adapter(&mut self, _adapter: &str) {}
 }
 
 /// Headless lifecycle and fixed-step scheduling, also used by the native host.

@@ -61,6 +61,10 @@ pub struct ModelInfo {
     /// Resolved skeletal skin bindings referenced by `ModelNode::skin`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skins: Vec<ModelSkin>,
+    /// The Import Scale every position, node offset, bind pose and animated
+    /// translation above was multiplied by. Not written at 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_scale: Option<crate::ImportScale>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -3424,6 +3428,7 @@ pub(super) fn decode_accepted(
                 warnings: Vec::new(),
                 clips: BTreeMap::new(),
                 skins: Vec::new(),
+                import_scale: None,
             },
             resources: BTreeMap::new(),
             clips: BTreeMap::new(),

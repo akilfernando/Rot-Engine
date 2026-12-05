@@ -80,6 +80,7 @@ fn row_texture(role: rot_assets::TextureRole, texels: [[u8; 4]; 2]) -> Arc<rot_a
         bytes,
     };
     Arc::new(rot_assets::Texture {
+        sampling: Default::default(),
         role,
         format: rot_assets::TextureFormat::for_role(role),
         width: 2,
@@ -723,6 +724,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: std::sync::atomic::AtomicBool::new(false),
+                debug_lines: None,
                 quality: Default::default(),
             };
             let started = std::time::Instant::now();
@@ -1005,6 +1007,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     let reads_roughness = "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return vec3(roughness_texture(uv).r); }";
     *extra.borrow_mut() = Extra {
         roughness: Some(Arc::new(rot_assets::Texture {
+            sampling: Default::default(),
             role: rot_assets::TextureRole::Roughness,
             format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::Roughness),
             width: 2,

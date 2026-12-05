@@ -1697,6 +1697,7 @@ mod tests {
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: AtomicBool::new(false),
+                debug_lines: None,
                 quality: Default::default(),
             };
             let bytes = selection_probe::render_sized(
@@ -2005,6 +2006,7 @@ mod tests {
 
         // --- D. Alpha Mask cutout vs Blend exclusion in local shadow atlas ---
         let cutout = Arc::new(Texture {
+            sampling: Default::default(),
             role: TextureRole::BaseColor,
             format: rot_assets::TextureFormat::for_role(TextureRole::BaseColor),
             width: 2,
@@ -2360,6 +2362,7 @@ mod tests {
                 context: context.clone(),
                 receipt: FrameReceipt::default(),
                 prepared: AtomicBool::new(false),
+                debug_lines: None,
                 quality: Default::default(),
             };
             selection_probe::render_sized(

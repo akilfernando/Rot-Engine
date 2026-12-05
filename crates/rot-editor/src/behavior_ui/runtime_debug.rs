@@ -784,6 +784,15 @@ impl RuntimeUi {
                 {
                     report["player_camera"] = super::transform_camera_observation(camera);
                 }
+                // Shapes clear on Stop: a kept historical frame reports none.
+                if let Some(draw) = self
+                    .frame
+                    .as_ref()
+                    .filter(|_| self.visible)
+                    .and_then(|frame| frame.draw_frame.as_ref())
+                {
+                    report["debug_shapes"] = debug_shapes_report(draw);
+                }
             }
             if component.is_some() {
                 report["object_transform_space"] = json!("local");
@@ -921,9 +930,52 @@ fn frame_wire(frame: &rot_behavior::debug::Frame) -> Value {
     json!({"name":frame.name.as_deref().map(clip),"source":frame.source.as_deref().map(clip),"line":frame.line.map(|line|line.to_string()),"locals":frame.locals.iter().map(|local|json!({"name":clip(&local.name),"ordinal":local.ordinal.to_string(),"node":local.node.to_string()})).collect::<Vec<_>>()})
 }
 
+/// The `host.debug` shapes this frame shows: how many, their line pieces,
+/// and the first 16.
+fn debug_shapes_report(draw: &rot_scene::SceneDrawFrame) -> serde_json::Value {
+    let shapes = draw.debug_shapes();
+    json!({
+        "count": shapes.map_or(0, |shapes| shapes.shapes.len()),
+        "line_pieces": shapes.map_or(0, |shapes| shapes.segment_count()),
+        "shapes": shapes.map_or(&[][..], |shapes| &shapes.shapes[..])
+            .iter()
+            .take(16)
+            .collect::<Vec<_>>(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn inspect_counts_and_lists_the_debug_shapes() {
+        use rot_scene::debug_draw::{DebugShape, DebugShapeKind, DebugShapes};
+        let mut draw = rot_scene::SceneDrawFrame::new(rot_scene::Scene::empty("shapes"), None);
+        assert_eq!(
+            debug_shapes_report(&draw),
+            json!({"count": 0, "line_pieces": 0, "shapes": []})
+        );
+        let ray = DebugShape {
+            kind: DebugShapeKind::Ray {
+                origin: [0.0, 0.5, 0.0],
+                direction: [0.0, 0.0, -8.0],
+            },
+            color: [1.0, 0.25, 0.25, 1.0],
+            depth_test: false,
+        };
+        draw.set_debug_shapes(Some(std::sync::Arc::new(DebugShapes {
+            shapes: vec![ray; 20],
+        })));
+        let report = debug_shapes_report(&draw);
+        assert_eq!(report["count"], 20);
+        assert_eq!(report["line_pieces"], 20);
+        assert_eq!(report["shapes"].as_array().unwrap().len(), 16);
+        assert_eq!(
+            report["shapes"][0],
+            json!({"type": "ray", "origin": [0.0, 0.5, 0.0], "direction": [0.0, 0.0, -8.0],
+                "color": [1.0, 0.25, 0.25, 1.0], "depth_test": false})
+        );
+    }
     #[test]
     fn guarded_hud_action_step_retains_submitted_and_committed_input() {
         use rot_scene::hud::{Hud, HudLabel, HudPanel, HudSource};
