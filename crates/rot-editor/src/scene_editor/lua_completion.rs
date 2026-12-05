@@ -322,6 +322,10 @@ pub(super) fn annotations() -> String {
             );
         }
     }
+    if classes.contains_key("RotEditor") {
+        out.push_str("-- Editor scripts only: game scripts have no `editor`.\n");
+        out.push_str("---@type RotEditor\neditor = nil\n");
+    }
     out
 }
 

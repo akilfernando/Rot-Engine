@@ -586,12 +586,13 @@ fn reference_list_field(
         || None,
         |ui, index, entry, label| {
             let title = format!("{name} {}", index + 1);
-            let (chosen, reveal, _) = reference_field(
+            let (chosen, reveal, _) = reference_field_with(
                 ui,
                 (&title, label),
                 kind,
                 entry.as_deref(),
                 references,
+                false,
                 false,
             );
             if let Some(id) = chosen {
@@ -677,19 +678,45 @@ pub(in crate::scene_editor) fn reference_field(
     references: &References<'_>,
     allow_edit_sound: bool,
 ) -> (Option<Option<String>>, Option<Reveal>, bool) {
+    reference_field_with(
+        ui,
+        (name, label),
+        kind,
+        current,
+        references,
+        allow_edit_sound,
+        true,
+    )
+}
+
+/// A reference field; a list row leaves out the kind icon, which its
+/// heading row already implies, to leave room for the target's name
+/// beside the row's buttons.
+fn reference_field_with(
+    ui: &mut egui::Ui,
+    (name, label): (&str, egui::Id),
+    kind: ReferenceKind,
+    current: Option<&str>,
+    references: &References<'_>,
+    allow_edit_sound: bool,
+    icon: bool,
+) -> (Option<Option<String>>, Option<Reveal>, bool) {
     let display = current.and_then(|id| references.label(kind, id));
     let title = display
         .map(|name| leaf(kind, name))
         .map(str::to_owned)
         .or_else(|| current.map(|id| format!("{} ({id})", Text::AssetMissing.plain())))
         .unwrap_or_else(|| kind.empty().plain().into());
-    let icon_size = ui_kit::tokens::ICON;
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(icon_size, icon_size), egui::Sense::hover());
-    kind.icon().paint(
-        ui.painter(),
-        rect.center(),
-        egui::Stroke::new(1.0, editor_theme::colors(ui).secondary),
-    );
+    if icon {
+        let icon_size = ui_kit::tokens::ICON;
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(icon_size, icon_size), egui::Sense::hover());
+        kind.icon().paint(
+            ui.painter(),
+            rect.center(),
+            egui::Stroke::new(1.0, editor_theme::colors(ui).secondary),
+        );
+    }
     let picker_width = ui_kit::tokens::CONTROL_HEIGHT;
     let reserved = picker_width + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
     let width = (ui.available_width() - reserved).max(1.0);

@@ -56,6 +56,7 @@ fn every_api_row_of_the_lua_reference_is_annotated() {
         "---@field on_update? fun(transform: RotTransform, properties: table, dt: number, host: RotHost)",
         "---@field ui RotHostUi",
         "---@field self Object",
+        "---@type RotEditor\neditor = nil",
     ] {
         assert!(annotations.contains(expected), "{expected} missing");
     }
