@@ -17,7 +17,9 @@ Rot project.
 On Linux, install and sign in to Codex or Claude Code in a terminal. Enable
 **Allow AI Apps to Connect** and start listening under **AI Connection**.
 Open **Window → Agent** and choose a provider. The panel shows the open scene.
-Select an object in Hierarchy and enable **Attach selection** to include it.
+Select one or more objects in Hierarchy and enable **Attach selection**.
+Agent can include up to 16 visible, enabled objects from a group and
+shows when the selection exceeds that limit.
 
 Type a request and press Enter or choose **Send**. Shift+Enter adds a line.
 When Rot asks for project access, choose **Allow Once** or **Deny**. Each
