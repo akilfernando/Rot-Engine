@@ -279,3 +279,50 @@ fn the_nav_area_handle_refuses_a_cost_out_of_range() {
         error.message
     );
 }
+
+/// Navigation Paths reads the walker's way ahead and the areas, only when
+/// Physics Debug asks, and changes nothing the game sees.
+#[test]
+fn physics_debug_carries_paths_and_areas_without_changing_play() {
+    let mut scene = open_floor();
+    place_area(&mut scene, "patch", [0.0; 3], patch(4.0), true);
+    walker(&mut scene, [-6.0, 0.5, 0.0], GO_EAST);
+    let run = |debug: bool| {
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        if debug {
+            runtime.configure_physics_debug(1);
+        }
+        let mut poses = Vec::new();
+        for _ in 0..3 {
+            engine.step(&mut runtime).unwrap();
+            poses.push(runtime.object_translation("walker").unwrap());
+        }
+        (runtime, poses)
+    };
+    let (plain, plain_poses) = run(false);
+    assert!(plain.physics_debug().is_none());
+    let (runtime, poses) = run(true);
+    assert_eq!(poses, plain_poses);
+    let sample = runtime.physics_debug().unwrap();
+    let [path] = sample.nav_paths.as_slice() else {
+        panic!("{:?}", sample.nav_paths);
+    };
+    assert_eq!((path.object.as_str(), path.status), ("walker", "moving"));
+    assert_eq!(path.destination, Some([6.0, 0.0, 0.0]));
+    let here = poses.last().unwrap().map(f64::from);
+    assert_eq!(path.points[0], here);
+    assert_eq!(path.points.last(), state(&runtime).path.last());
+    assert!(
+        path.points.iter().any(|point| point[2].abs() > 2.9),
+        "round the patch"
+    );
+    let [area] = sample.nav_areas.as_slice() else {
+        panic!("{:?}", sample.nav_areas);
+    };
+    assert_eq!(
+        (area.object.as_str(), area.cost, area.blocked),
+        ("patch", 4.0, false)
+    );
+    assert_eq!(area.corners[0], [-2.0, -0.5, -3.0]);
+}

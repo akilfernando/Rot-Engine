@@ -755,6 +755,14 @@ pub(crate) struct NavAgentState {
 }
 
 impl NavAgentState {
+    /// The points still ahead, nearest first.
+    pub(crate) fn ahead(&self) -> Vec<[f64; 3]> {
+        match &self.linked {
+            Some(route) => route.ahead(),
+            None => self.path.clone(),
+        }
+    }
+
     /// Distance left along the path from `position`.
     pub(crate) fn remaining(&self, position: [f64; 3]) -> f64 {
         if let Some(route) = &self.linked {

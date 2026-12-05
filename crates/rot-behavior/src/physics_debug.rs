@@ -45,6 +45,29 @@ pub struct Wheel {
     pub layer: u8,
 }
 
+/// A Nav Agent's way ahead, for Navigation Paths.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NavPath {
+    /// The agent's object.
+    pub object: String,
+    /// Where the agent is now, then each point still ahead.
+    pub points: Vec<[f64; 3]>,
+    pub destination: Option<[f64; 3]>,
+    /// `idle`, `moving`, `arrived` or `unreachable`, as Lua reads it.
+    pub status: &'static str,
+}
+
+/// A Navigation Area as it applies this tick.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NavArea {
+    pub object: String,
+    /// The box's corners in world space; bit 0 of the index is +x, bit 1
+    /// is +y and bit 2 is +z in the box's own axes.
+    pub corners: [[f64; 3]; 8],
+    pub cost: f32,
+    pub blocked: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Snapshot {
     pub tick: u64,
@@ -60,6 +83,10 @@ pub struct Snapshot {
     /// Every Vehicle's wheels.
     pub wheels: Vec<Wheel>,
     pub truncated: bool,
+    /// Every enabled Nav Agent's path, in scene order.
+    pub nav_paths: Vec<NavPath>,
+    /// Every enabled Navigation Area, in scene order.
+    pub nav_areas: Vec<NavArea>,
 }
 
 impl Snapshot {
@@ -70,4 +97,6 @@ impl Snapshot {
     pub(super) const ID_LIMIT: usize = 256;
     /// Walkable-ground edges kept, in Play and in the editor's outline.
     pub const WALKABLE_LIMIT: usize = 4096;
+    /// Nav Agent paths and Navigation Areas kept, each.
+    pub const NAV_LIMIT: usize = 256;
 }

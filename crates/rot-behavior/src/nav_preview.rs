@@ -149,6 +149,34 @@ pub fn walkable_outline(
     Ok(preview)
 }
 
+/// The enabled Navigation Areas of a scene as authored, placed by
+/// `world`, for the Scene view. Empty when the scene has none.
+pub fn area_outlines(
+    scene: &ComponentScene,
+    world: &[glam::DMat4],
+) -> Vec<crate::physics_debug::NavArea> {
+    let slots = NavAreaSlot::collect(scene);
+    if slots.is_empty() {
+        return Vec::new();
+    }
+    let Ok(hierarchy) = scene.validate() else {
+        return Vec::new();
+    };
+    let enabled = |owner: usize| hierarchy.effectively_enabled.get(owner) == Some(&true);
+    area_boxes(&slots, &AreaStates::new(), world, enabled)
+        .iter()
+        .filter_map(|area| {
+            let slot = slots.iter().find(|slot| slot.id == area.id)?;
+            Some(crate::physics_debug::NavArea {
+                object: scene.objects[slot.owner].id.clone(),
+                corners: area.corners().map(|corner| corner.to_array()),
+                cost: area.cost,
+                blocked: area.blocked,
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -343,6 +371,32 @@ mod tests {
         runtime.configure_physics_debug(1);
         engine.step(&mut runtime).unwrap();
         assert_eq!(runtime.physics_debug().unwrap().walkable, preview.segments);
+    }
+
+    #[test]
+    fn area_outlines_place_each_enabled_area() {
+        let mut scene = base_scene();
+        assert!(area_outlines(&scene, &[]).is_empty());
+        for (id, enabled, cost) in [("mud", true, 4.0), ("off", false, 2.0)] {
+            let mut owner = box_object(id, [2.0, 0.0, 0.0], [0.5; 3], None);
+            owner.components = vec![ComponentInstance {
+                id: format!("{id}-area"),
+                enabled,
+                kind: Component::NavArea(rot_scene::navigation::NavArea {
+                    size: [2.0, 1.0, 4.0],
+                    cost,
+                    ..Default::default()
+                }),
+            }];
+            scene.objects.push(owner);
+        }
+        let world = vec![glam::DMat4::from_translation(glam::DVec3::new(2.0, 0.0, 0.0)); 2];
+        let outlines = area_outlines(&scene, &world);
+        assert_eq!(outlines.len(), 1);
+        assert_eq!(outlines[0].object, "mud");
+        assert_eq!(outlines[0].cost, 4.0);
+        assert_eq!(outlines[0].corners[0], [1.0, -0.5, -2.0]);
+        assert_eq!(outlines[0].corners[7], [3.0, 0.5, 2.0]);
     }
 
     #[test]

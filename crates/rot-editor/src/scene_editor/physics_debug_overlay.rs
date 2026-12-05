@@ -3,11 +3,14 @@
 #[path = "nav_overlay.rs"]
 mod nav_overlay;
 
+#[path = "nav_paths_overlay.rs"]
+mod nav_draw;
+
 use super::{outlines::projected_segment, Projector};
 use crate::{behavior_worker::Frame, editor_theme, strings::Text};
 use eframe::egui;
 use glam::DVec3;
-use rot_behavior::physics_debug::{Shape, Snapshot};
+use rot_behavior::physics_debug::{NavArea, Shape, Snapshot};
 use rot_scene::physics_settings::{LayerAssignment, PhysicsSettings, LAYER_COUNT};
 
 #[derive(Default)]
@@ -18,6 +21,8 @@ pub(in crate::scene_editor::component_workspace) struct Overlay {
     joints: bool,
     wheels: bool,
     walkable: bool,
+    /// Nav Agent paths in Play, and Navigation Areas.
+    pub(in crate::scene_editor::component_workspace) nav_paths: bool,
     selected_only: bool,
     layer: Option<LayerAssignment>,
     generation: u64,
@@ -47,7 +52,13 @@ impl Overlay {
 
     /// Whether anything is ticked, so Play should sample diagnostics.
     fn any(&self) -> bool {
-        self.contacts || self.normals || self.sensors || self.joints || self.wheels || self.walkable
+        self.contacts
+            || self.normals
+            || self.sensors
+            || self.joints
+            || self.wheels
+            || self.walkable
+            || self.nav_paths
     }
 
     pub(in crate::scene_editor::component_workspace) fn menu(
@@ -71,6 +82,8 @@ impl Overlay {
                 .on_hover_text(Text::PhysicsDebugWheelsHint.plain());
             ui.checkbox(&mut self.walkable, Text::PhysicsDebugWalkable.plain())
                 .on_hover_text(Text::PhysicsDebugWalkableHint.plain());
+            ui.checkbox(&mut self.nav_paths, Text::PhysicsDebugNavPaths.plain())
+                .on_hover_text(Text::PhysicsDebugNavPathsHint.plain());
             if was_off && self.any() {
                 self.generation = self.generation.wrapping_add(1).max(1);
             }
@@ -120,6 +133,31 @@ impl Overlay {
         });
     }
 
+    /// The Game view's frame with Navigation Paths added as debug lines,
+    /// while the entry is ticked and the frame has its sample; otherwise
+    /// the frame as it is.
+    pub(in crate::scene_editor::component_workspace) fn with_nav_paths<'a>(
+        &self,
+        draw: std::borrow::Cow<'a, rot_scene::SceneDrawFrame>,
+        frame: Option<&Frame>,
+        palette: &crate::ui_kit::palette::Palette,
+    ) -> std::borrow::Cow<'a, rot_scene::SceneDrawFrame> {
+        let Some(sample) = self.sample(frame).filter(|_| self.nav_paths) else {
+            return draw;
+        };
+        if sample.nav_paths.is_empty() {
+            return draw;
+        }
+        let mut owned = draw.into_owned();
+        let mut shapes = owned
+            .debug_shapes()
+            .map(|shapes| (**shapes).clone())
+            .unwrap_or_default();
+        nav_draw::shapes(palette, &sample.nav_paths, &mut shapes.shapes);
+        owned.set_debug_shapes(Some(std::sync::Arc::new(shapes)));
+        std::borrow::Cow::Owned(owned)
+    }
+
     fn sample<'a>(&self, frame: Option<&'a Frame>) -> Option<&'a Snapshot> {
         let frame = frame?;
         frame.physics_debug.as_deref().filter(|sample| {
@@ -152,6 +190,7 @@ impl Overlay {
         frame: Option<&Frame>,
         settings: &PhysicsSettings,
         selection: &std::collections::HashSet<String>,
+        authored_areas: &[NavArea],
     ) {
         let mut projector = Projector::new(viewport);
         projector.rect = viewport.player_content.unwrap_or(viewport.rect);
@@ -176,8 +215,15 @@ impl Overlay {
             {
                 walkable(&outline.segments);
             }
+            if self.nav_paths {
+                nav_draw::areas(&painter, projector, palette, authored_areas);
+            }
             return;
         };
+        if self.nav_paths {
+            nav_draw::areas(&painter, projector, palette, &sample.nav_areas);
+            nav_draw::paths(&painter, projector, palette, &sample.nav_paths);
+        }
         let pair_matches = |shapes: &[Shape; 2]| {
             self.matches_endpoints(
                 &shapes

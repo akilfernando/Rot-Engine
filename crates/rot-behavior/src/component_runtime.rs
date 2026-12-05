@@ -1415,6 +1415,13 @@ impl Runtime {
                 .outline(super::physics_debug::Snapshot::WALKABLE_LIMIT);
             snapshot.walkable = walkable;
             snapshot.truncated |= cut;
+            let cut = world.nav.debug(
+                &world.scene,
+                &world.nav_agents,
+                &world.world_matrices,
+                &mut snapshot,
+            );
+            snapshot.truncated |= cut;
         }
         self.physics_debug = Some(Arc::new(snapshot));
     }

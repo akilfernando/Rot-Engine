@@ -244,6 +244,14 @@ pub(crate) struct AreaCache(std::rc::Rc<std::cell::RefCell<Option<HeldSlots>>>);
 type HeldSlots = (Weak<ComponentScene>, Arc<[NavAreaSlot]>);
 
 impl AreaCache {
+    /// The slots collected for `scene`, if they were.
+    fn slots_of(&self, scene: &ComponentScene) -> Arc<[NavAreaSlot]> {
+        match &*self.0.borrow() {
+            Some((held, slots)) if std::ptr::eq(held.as_ptr(), scene) => Arc::clone(slots),
+            _ => NavAreaSlot::collect(scene),
+        }
+    }
+
     pub(crate) fn slots(&self, scene: &Arc<ComponentScene>) -> Arc<[NavAreaSlot]> {
         if let Some((held, slots)) = &*self.0.borrow() {
             if std::ptr::eq(held.as_ptr(), Arc::as_ptr(scene)) {
@@ -257,6 +265,60 @@ impl AreaCache {
 }
 
 impl NavRuntime {
+    /// Fill the Navigation Paths part of a Physics Debug snapshot. Returns
+    /// whether some were left out.
+    pub(crate) fn debug(
+        &self,
+        scene: &ComponentScene,
+        agents: &[super::NavAgentSlot],
+        world: &[DMat4],
+        snapshot: &mut crate::physics_debug::Snapshot,
+    ) -> bool {
+        use crate::physics_debug::{NavArea as Area, NavPath, Snapshot};
+        let mut cut = false;
+        for slot in agents {
+            let Some(state) = self.states.get(&slot.id) else {
+                continue;
+            };
+            if snapshot.nav_paths.len() >= Snapshot::NAV_LIMIT {
+                cut = true;
+                break;
+            }
+            let Some(at) = world.get(slot.owner) else {
+                continue;
+            };
+            let here = at.w_axis.truncate().to_array();
+            let mut points = vec![here];
+            if state.status == super::NavStatus::Moving {
+                points.extend(state.ahead());
+            }
+            snapshot.nav_paths.push(NavPath {
+                object: scene.objects[slot.owner].id.clone(),
+                points,
+                destination: state.destination,
+                status: state.status.name(),
+            });
+        }
+        let slots = self.area_cache.slots_of(scene);
+        for area in self.areas.iter() {
+            if snapshot.nav_areas.len() >= Snapshot::NAV_LIMIT {
+                cut = true;
+                break;
+            }
+            let owner = slots
+                .iter()
+                .find(|slot| slot.id == area.id)
+                .map_or_else(String::new, |slot| scene.objects[slot.owner].id.clone());
+            snapshot.nav_areas.push(Area {
+                object: owner,
+                corners: area.corners().map(|corner| corner.to_array()),
+                cost: area.cost,
+                blocked: area.blocked,
+            });
+        }
+        cut
+    }
+
     /// Apply new areas to every baked grid, binding links again, and queue
     /// every moving agent to find its route again.
     pub(super) fn reshape(

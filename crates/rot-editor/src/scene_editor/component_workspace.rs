@@ -4109,12 +4109,21 @@ impl ComponentWorkspace {
             })
             .flatten();
         self.walkable_ground_frame(&ctx, editing);
+        let authored_areas = if editing && self.physics_debug.nav_paths {
+            rot_behavior::nav_preview::area_outlines(
+                self.session.scene(),
+                self.preview_world.as_slice(),
+            )
+        } else {
+            Vec::new()
+        };
         self.physics_debug.draw(
             ui,
             &interaction,
             physics_frame,
             &self.physics_settings,
             &self.selection,
+            &authored_areas,
         );
         self.draw_collider_outlines(ui, &interaction, frame.as_ref());
         if frame.is_none() {

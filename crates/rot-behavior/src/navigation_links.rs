@@ -407,6 +407,24 @@ impl LinkRoute {
         self.links_left > 0
     }
 
+    /// The points still ahead: each corner, and each link's takeoff and
+    /// landing.
+    pub(super) fn ahead(&self) -> Vec<[f64; 3]> {
+        let mut points = Vec::new();
+        for (offset, segment) in self.segments[self.next..].iter().enumerate() {
+            match segment {
+                Segment::Walk(point) => points.push(*point),
+                Segment::Cross(crossing) => {
+                    if offset != 0 || !self.is_crossing() {
+                        points.push(crossing.start);
+                    }
+                    points.push(crossing.end);
+                }
+            }
+        }
+        points
+    }
+
     pub(super) fn remaining(&self, mut from: [f64; 3]) -> f64 {
         let mut total = 0.0;
         for (offset, segment) in self.segments[self.next..].iter().enumerate() {

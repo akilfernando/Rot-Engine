@@ -3239,6 +3239,8 @@ editor_text! {
     PhysicsDebugWalkable => "Walkable Ground",
     PhysicsDebugWalkableHint => "Outlines where Nav Agents can stand.",
     PhysicsDebugWalkableFailed => "Couldn't outline walkable ground.",
+    PhysicsDebugNavPaths => "Navigation Paths",
+    PhysicsDebugNavPathsHint => "Each Nav Agent's path and status in Play, and Navigation Areas by cost.",
     PhysicsDebugSelected => "Selection Only",
     PhysicsDebugLayer => "Layer",
     PhysicsDebugAllLayers => "All Layers",

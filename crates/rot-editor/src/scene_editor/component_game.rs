@@ -405,11 +405,16 @@ impl ComponentWorkspace {
         let show_debug_draw = self.game_view.show_debug_draw;
         let drawn = game_draw_frame(frame.as_ref(), timeline, self.game_view.preview.as_ref()).map(
             |(draw, _)| {
-                if show_debug_draw {
+                let draw = if show_debug_draw {
                     std::borrow::Cow::Borrowed(draw)
                 } else {
                     draw.without_debug_shapes()
-                }
+                };
+                self.physics_debug.with_nav_paths(
+                    draw,
+                    frame.as_ref(),
+                    crate::editor_theme::colors(ui),
+                )
             },
         );
         let draw = drawn.as_deref();
