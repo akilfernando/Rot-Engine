@@ -274,7 +274,7 @@ mod tests {
         assert!(table.column_widths(155.0, 13.0).1);
 
         let ctx = egui::Context::default();
-        let output = ctx.run_ui(
+        let mut output = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -284,6 +284,7 @@ mod tests {
             },
             |ui| table.show(ui),
         );
+        output.textures_delta.clear();
         let galley = output
             .shapes
             .iter()

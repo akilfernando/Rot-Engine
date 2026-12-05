@@ -36,8 +36,8 @@ to pick them up. A follow-up turn still asks for project access.
 **Forget Saved Conversation** removes the saved copy and keeps the open
 conversation available.
 
-Completed replies format code blocks and inline code. Select reply text
-directly in the dock.
+Completed replies format comparison tables, code blocks and inline code.
+Select reply text directly in the dock.
 
 Try the [Cart Course](../../examples/content/chase-camera/README.md). Select
 **Chase Camera** and ask the agent to keep the cart in view through the turn
