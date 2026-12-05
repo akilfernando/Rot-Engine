@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-REFERENCE-LIST-READABILITY](briefs/P5B-AI-REFERENCE-LIST-READABILITY.md) | Read Script list targets in the Inspector | in progress — Sol, 2026-12-06 |
 
 ### Authoring guidance rollout
 
