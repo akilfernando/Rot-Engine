@@ -3,7 +3,7 @@ use super::component_workspace::component_declared_properties::{ReferenceKind, R
 use super::{combo_focus::ComboFocus, component_field, component_inspector};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
-use rot_scene::component_scene::{CameraView, ThirdPersonFollowView};
+use rot_scene::component_scene::{CameraLookAt, CameraView, ThirdPersonFollowView};
 use rot_scene::input::{ActionKind, ActionMap};
 
 const MODE: &str = "camera-mode";
@@ -53,7 +53,18 @@ pub(super) fn view_fields(
         let escape = choosing
             && !ui.ctx().text_edit_focused()
             && ui.input(|input| input.key_pressed(egui::Key::Escape));
-        let picked = target_field(ui, current, references, begin);
+        let picked = target_field(
+            ui,
+            TargetRow {
+                salt: TARGET,
+                label: Text::CameraTarget,
+                hint: None,
+                none: false,
+            },
+            current,
+            references,
+            begin,
+        );
         if let Some(target) = picked.chosen {
             if current != Some(target.as_str()) {
                 if let CameraView::ThirdPersonFollow(view) = view {
@@ -82,7 +93,10 @@ pub(super) fn view_fields(
     }
 
     let fields_changed = match view {
-        CameraView::Transform(_) => component_inspector::transform_camera_fields(ui, view),
+        CameraView::Transform(_) => {
+            let lens = component_inspector::transform_camera_fields(ui, view);
+            look_at_fields(ui, view, references) || lens
+        }
         CameraView::ThirdPersonFollow(view) => {
             let follow = follow_fields(ui, view);
             look_fields(ui, view, actions) || follow
@@ -176,10 +190,23 @@ struct TargetSearch {
 struct TargetPick {
     chosen: Option<String>,
     escaped: bool,
+    /// The None row was picked.
+    cleared: bool,
+}
+
+/// An object picker row: its id salt, label, hover text and whether it
+/// offers None.
+#[derive(Clone, Copy)]
+struct TargetRow {
+    salt: &'static str,
+    label: Text,
+    hint: Option<Text>,
+    none: bool,
 }
 
 fn target_field(
     ui: &mut egui::Ui,
+    row: TargetRow,
     current: Option<&str>,
     references: &References<'_>,
     begin: bool,
@@ -187,16 +214,23 @@ fn target_field(
     let mut picked = TargetPick {
         chosen: None,
         escaped: false,
+        cleared: false,
     };
-    ui_kit::property_row_with_label(ui, Text::CameraTarget.plain(), |ui, label| {
+    ui_kit::property_row_with_label(ui, row.label.plain(), |ui, label| {
         let title = current
             .map(|id| references.label(ReferenceKind::Object, id).unwrap_or(id))
-            .unwrap_or_else(|| Text::CameraChooseTarget.plain());
-        let trigger = ui.make_persistent_id(egui::IdSalt::new(TARGET));
+            .unwrap_or_else(|| {
+                if row.none {
+                    Text::CameraLookNone.plain()
+                } else {
+                    Text::CameraChooseTarget.plain()
+                }
+            });
+        let trigger = ui.make_persistent_id(egui::IdSalt::new(row.salt));
         let open = egui::ComboBox::is_open(ui.ctx(), trigger);
         picked.escaped = open && ui.input(|input| input.key_pressed(egui::Key::Escape));
-        let focus = ComboFocus::capture(ui, TARGET);
-        let response = egui::ComboBox::from_id_salt(TARGET)
+        let focus = ComboFocus::capture(ui, row.salt);
+        let response = egui::ComboBox::from_id_salt(row.salt)
             .width(ui.available_width())
             .wrap_mode(egui::TextWrapMode::Truncate)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -259,6 +293,17 @@ fn target_field(
                         ui.close();
                     }
                 }
+                if row.none
+                    && ui
+                        .add(egui::Button::selectable(
+                            current.is_none(),
+                            Text::CameraLookNone.plain(),
+                        ))
+                        .clicked()
+                {
+                    picked.cleared = true;
+                    ui.close();
+                }
 
                 egui::ScrollArea::vertical()
                     .max_height(10. * ui.spacing().interact_size.y)
@@ -290,14 +335,87 @@ fn target_field(
             })
             .response
             .labelled_by(label);
-        focus.restore(ui, &response, picked.chosen.is_some());
+        let response = match row.hint {
+            Some(hint) => response.on_hover_text(hint.plain()),
+            None => response,
+        };
+        focus.restore(ui, &response, picked.chosen.is_some() || picked.cleared);
         #[cfg(test)]
-        component_field::remember_test_field(ui, Text::CameraTarget, response.id);
+        component_field::remember_test_field(ui, row.label, response.id);
         if begin {
             response.request_focus();
         }
     });
     picked
+}
+
+const LOOK_AT: &str = "camera-look-at";
+
+/// Look At for a Transform camera: a target, then its offset and damping.
+fn look_at_fields(ui: &mut egui::Ui, view: &mut CameraView, references: &References<'_>) -> bool {
+    let CameraView::Transform(lens) = view else {
+        return false;
+    };
+    let current = lens.look_at().map(|look| look.target.clone());
+    let picked = target_field(
+        ui,
+        TargetRow {
+            salt: LOOK_AT,
+            label: Text::CameraLookAt,
+            hint: Some(Text::CameraLookAtHint),
+            none: true,
+        },
+        current.as_deref(),
+        references,
+        false,
+    );
+    let slot = lens.look_at_mut();
+    let mut changed = false;
+    if picked.cleared && slot.is_some() {
+        *slot = None;
+        changed = true;
+    } else if let Some(target) = picked
+        .chosen
+        .filter(|target| current.as_ref() != Some(target))
+    {
+        match slot {
+            Some(look) => look.target = target,
+            None => *slot = Some(CameraLookAt::new(target)),
+        }
+        changed = true;
+    }
+    if changed {
+        component_field::note(ui, Text::CameraLookAt);
+    }
+    let Some(look) = slot else {
+        return changed;
+    };
+    let scope = ui.scope(|ui| {
+        component_inspector::vector(
+            ui,
+            Text::CameraLookAtOffset,
+            &mut look.offset,
+            0.05,
+            -CameraLookAt::MAX_OFFSET..=CameraLookAt::MAX_OFFSET,
+        )
+    });
+    scope
+        .response
+        .on_hover_text(Text::CameraLookAtOffsetHint.plain());
+    let offset = scope.inner;
+    let before = look.damping;
+    ui_kit::property_row_with_label(ui, Text::CameraLookAtDamping.plain(), |ui, label| {
+        component_field::number(
+            ui,
+            &mut look.damping,
+            Text::CameraLookAtDamping,
+            0.01,
+            0.0..=CameraLookAt::MAX_DAMPING,
+        )
+        .labelled_by(label)
+        .on_hover_text(Text::CameraLookAtDampingHint.plain());
+    });
+    changed || offset.submit || before != look.damping
 }
 
 fn follow_fields(ui: &mut egui::Ui, view: &mut ThirdPersonFollowView) -> bool {

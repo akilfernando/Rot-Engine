@@ -429,3 +429,70 @@ fn render_scale_gpu_probe() {
         full.metrics.sample_count,
     );
 }
+
+/// The centre of the red pixels, or `None` without enough of them.
+fn red_centre(pixels: &[u8]) -> Option<[f64; 2]> {
+    let (mut sum, mut count) = ([0.0_f64; 2], 0_u32);
+    for (index, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+        let [r, g, b, _] = pixel.map(i32::from);
+        if r > 120 && r > g * 2 && r > b * 2 && !in_label(index) {
+            sum[0] += f64::from(index as u32 % SIZE[0]) + 0.5;
+            sum[1] += f64::from(index as u32 / SIZE[0]) + 0.5;
+            count += 1;
+        }
+    }
+    (count > 20).then(|| sum.map(|total| total / f64::from(count)))
+}
+
+#[test]
+#[ignore = "offscreen Vulkan: Lua's screen conversions against the drawn image"]
+fn screen_conversion_gpu_probe() {
+    use rot_scene::camera_screen::{self, GameScreen, ScreenTarget, ScreenView};
+    let harness = Harness::new(SIZE, 4);
+    // The ball alone: the bars cross in front of it.
+    let mut alone = scene(None);
+    alone.objects.retain(|object| object.id == "ball");
+    let frame = SceneDrawFrame::new(alone, None);
+    let screen = GameScreen {
+        size: SIZE,
+        split: false,
+        active_aspect: None,
+        active_viewport: None,
+    };
+    let view = ScreenView::resolve(
+        Some(&screen),
+        ScreenTarget::Gameplay { viewport: None },
+        None,
+    )
+    .unwrap();
+    let ball = [1.6, 0.3, -0.5];
+    let expected = camera_screen::world_to_screen(&camera(), &view, ball)
+        .unwrap()
+        .pixel
+        .unwrap();
+    // The ray through the predicted pixel passes through the ball's centre.
+    let ray = camera_screen::screen_ray(&camera(), &view, expected).unwrap();
+    let miss = {
+        let offset = glam::DVec3::from_array(ball) - glam::DVec3::from_array(ray.origin);
+        let direction = glam::DVec3::from_array(ray.direction);
+        (offset - direction * offset.dot(direction)).length()
+    };
+    assert!(miss < 1e-9, "the ray missed the ball's centre by {miss}");
+    let mut found = Vec::new();
+    for value in [1.0, 0.75, 0.5] {
+        let drawn = draw(&harness, &frame, scale(value));
+        let centre = red_centre(&drawn.pixels).expect("the ball is drawn");
+        let error = (centre[0] - expected[0]).hypot(centre[1] - expected[1]);
+        // The ball is about 16 pixels across; its drawn centre lies within a
+        // pixel of the conversion at every scale.
+        assert!(
+            error < 1.0,
+            "render scale {value}: ball drawn at {centre:?}, conversion says {expected:?}"
+        );
+        found.push(format!("{value}: {centre:.2?} ({error:.2} px)"));
+    }
+    eprintln!(
+        "GPU probe: screen conversions passed (expected {expected:.2?}; drawn {})",
+        found.join(", ")
+    );
+}

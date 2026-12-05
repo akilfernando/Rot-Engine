@@ -1,6 +1,8 @@
 //! Shared bounded 3D viewport. No application behavior or editor state lives here.
 mod asset_gpu;
 pub mod benchmark;
+#[cfg(test)]
+mod camera_screen_tests;
 mod cluster_gpu;
 pub mod component_preview;
 #[cfg(test)]
@@ -853,19 +855,10 @@ pub fn transform_camera_projection(
 }
 
 /// Largest centered content rectangle in physical pixels. An odd spare pixel
-/// falls on the right or bottom edge.
+/// falls on the right or bottom edge. Lua's screen conversions use the same
+/// function.
 fn camera_content_pixels(size: [u32; 2], aspect: Option<f32>) -> [u32; 4] {
-    let [width, height] = size;
-    let (mut w, mut h) = (width, height);
-    if let Some(aspect) = aspect {
-        let aspect = f64::from(aspect);
-        if f64::from(width) > f64::from(height) * aspect {
-            w = ((f64::from(height) * aspect).round() as u32).clamp(1, width);
-        } else {
-            h = ((f64::from(width) / aspect).round() as u32).clamp(1, height);
-        }
-    }
-    [(width - w) / 2, (height - h) / 2, w, h]
+    rot_scene::camera_screen::content_pixels(size, aspect)
 }
 
 /// Observe the same transform camera matrices and normalized content rectangle
@@ -889,6 +882,13 @@ pub fn transform_camera_output_projection(
             h as f32 / height as f32,
         ],
     ))
+}
+
+/// The Game view's size in physical pixels, snapped as the view snaps its
+/// content, for Lua's screen conversions.
+pub fn game_screen_pixels(rect: egui::Rect, dpi: f32) -> Option<[u32; 2]> {
+    let size = (rect.max.to_vec2() * dpi).round() - (rect.min.to_vec2() * dpi).round();
+    (size.x >= 1.0 && size.y >= 1.0).then_some([size.x as u32, size.y as u32])
 }
 
 pub fn transform_camera_viewport(

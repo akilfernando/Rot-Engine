@@ -162,6 +162,15 @@ impl GameUiPainter {
                 let mut rect = draft
                     .or(row.rect.as_ref())
                     .map_or(parent, |rect| resolve_rect(parent, rect, scale));
+                if !DESIGN {
+                    rect = placed_rect(
+                        ui,
+                        &row.elements,
+                        screen,
+                        rect,
+                        painter.ctx().pixels_per_point(),
+                    );
+                }
                 // A scrolling parent shifts this row; the nearest scrolling
                 // row above clips it.
                 if let Some(scroll) = row
@@ -609,6 +618,29 @@ pub(crate) fn scroll_bar_zone(
 
 /// How wide a scroll bar is to the pointer, in reference units.
 const SCROLL_GRAB: f32 = 12.0;
+
+/// A row whose Text or Image a script placed with `set_screen_position`:
+/// its rectangle keeps its size and is centred on that pixel of `screen`.
+pub(crate) fn placed_rect(
+    ui: &UiFrame,
+    elements: &[UiElement],
+    screen: Rect,
+    rect: Rect,
+    pixels_per_point: f32,
+) -> Rect {
+    elements
+        .iter()
+        .find_map(|element| {
+            let (UiElement::Text { id, .. } | UiElement::Image { id, .. }) = element;
+            ui.overrides.get(id)?.position
+        })
+        .map_or(rect, |[x, y]| {
+            Rect::from_center_size(
+                screen.min + vec2(x, y) / pixels_per_point.max(f32::MIN_POSITIVE),
+                rect.size(),
+            )
+        })
+}
 
 pub(crate) fn resolve_rect(parent: Rect, rect: &UiRect, scale: f32) -> Rect {
     let x = |anchor, offset| parent.left() + parent.width() * anchor + offset * scale;
@@ -1231,5 +1263,39 @@ mod tests {
         assert_eq!((thick, big.width()), (8.0, 8.0));
         // Everything fits: no bar.
         assert!(scroll_bar(&scroll(false, 10.0, 100.0), group, 1.0, 0.0).is_none());
+    }
+
+    #[test]
+    fn a_placed_text_centres_its_rectangle_on_the_pixel() {
+        let text = UiElement::Text {
+            id: "label".into(),
+            value: UiText::default(),
+        };
+        let mut overrides = std::collections::BTreeMap::new();
+        let frame = |overrides: &std::collections::BTreeMap<_, _>| UiFrame {
+            plan: Arc::new(UiDrawPlan {
+                has_buttons: false,
+                layers: Vec::new(),
+            }),
+            overrides: Arc::new(overrides.clone()),
+            strings: Arc::default(),
+            language: Arc::default(),
+        };
+        // The Game content starts at 100, 50 in points; two pixels a point.
+        let screen = rect([100.0, 50.0], [740.0, 410.0]);
+        let authored = rect([10.0, 10.0], [90.0, 30.0]);
+        let elements = [text];
+        let unplaced = placed_rect(&frame(&overrides), &elements, screen, authored, 2.0);
+        assert_eq!(unplaced, authored);
+        overrides.insert(
+            "label".to_owned(),
+            rot_scene::game_ui::UiOverride {
+                position: Some([300.0, 120.0]),
+                ..Default::default()
+            },
+        );
+        let placed = placed_rect(&frame(&overrides), &elements, screen, authored, 2.0);
+        assert_eq!(placed.center(), pos2(250.0, 110.0));
+        assert_eq!(placed.size(), authored.size());
     }
 }

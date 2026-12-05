@@ -86,7 +86,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Audio | 2 | 12 of 17 done, 2 partial | A parametric EQ, compression, effect timing controls, a mixer panel, and Windows listening | 5A, 5B |
 | Input | 2 | 10 of 15 done, 4 partial | Several gamepads, hold and tap actions, binding display names, rumble in the editor's Play view, physical controller and Windows coverage | 5A, 5B |
 | Game UI | 2 | 13 of 18 done, 2 partial | Dropdowns, and caret movement, selection and IME in input fields | Future UI work |
-| Cameras | 2 | 10 of 17 done, 3 partial | Cursor lock with a real mouse, camera rails and volumes | 5A, 5B |
+| Cameras | 2 | 14 of 17 done, 3 partial | Cursor lock with a real mouse, camera rails and volumes | 5A, 5B |
 | Scenes and game flow | 2 | 9 of 12 done, 1 partial | Streaming (a part's assets load with the scene that refers to it), a Canvas or Timeline inside a part, objects that survive a scene change, loading progress | 5B |
 | Save data | 2 | 8 of 9 done, 1 partial | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
 | Particles and effects | 2 | 14 of 20 done, 2 partial | Sub-emitters, turbulence, hit events, trail and line renderers for objects, GPU simulation | 5B |
@@ -103,19 +103,26 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 10 of 17 done, 4 partial | A node canvas, general loops, math, drag to reorder, breakpoints | 5B, 6 |
 | Localization | 2 | 12 of 14 done, 1 partial | Edit-mode preview of a language, the system language on Windows, right-to-left text, number and date formats | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 356 done, 93 partial and 75 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 360 done, 93 partial and 71 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine
 and Networking for a session between two machines.
 
-Both breadth-first queues are complete: nine first foundations (2026-12-02)
-and twelve first steps (2026-12-03), with the first step of the FBX reader
-the user chose on 2026-12-04
-([decision](decisions/2026-12-04-own-fbx-reader.md)). What each row could do
-on 2026-12-04, the queues and the review notes are in the
-[archive](archive/PARITY-PLAN-2026-12-04.md). The next queue is ordered in
-[BACKLOG](BACKLOG.md) from the `none` and `partial` rows of parity.csv.
+Three breadth-first queues are complete: nine first foundations
+(2026-12-02), twelve first steps (2026-12-03) with the first step of the FBX
+reader the user chose on 2026-12-04
+([decision](decisions/2026-12-04-own-fbx-reader.md)), and eleven first
+steps ordered by the user on 2026-12-04 (P5B-130 to 141, finished
+2026-12-05). What each row could do on 2026-12-04, the first two queues and
+the review notes are in the [archive](archive/PARITY-PLAN-2026-12-04.md).
+
+The fourth queue, approved by the user on 2026-12-05, is under way in
+[BACKLOG](BACKLOG.md): Assets and import, Profiling and debugging, Visual
+scripting, Prefabs, Navigation and AI, Animation, Build and platforms,
+Lighting and shadows. Later queues are chosen by the coordinator from the
+`none` and `partial` rows of parity.csv, one first step per area, under the
+user's standing permission of 2026-12-05, and posted as each starts.
 
 ## 3. Phases
 
