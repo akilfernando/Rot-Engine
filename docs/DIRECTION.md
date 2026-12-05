@@ -267,6 +267,22 @@ Linux build. A later conflict preserved a manual source edit, and a new
 connection read the accepted source by the same asset ID.
 [Reviewed shared Lua modules](https://github.com/akilfernando/Rot-Engine/pull/116)
 
+In Button Counter, docked Codex proposed opening the door on the fourth
+press. The creator reviewed the one-value diff and applied it in Rot.
+The graph kept its asset ID and sidecar. A fresh approved app read back
+the accepted source. Invalid and discarded proposals kept the saved file
+unchanged. In editor replay and the relocated Linux Development Build,
+the door stayed shut after three presses and rose 2.5 units after four.
+The app-scoped trial left the original sample unchanged.
+[Reviewed Visual Script edits](https://github.com/akilfernando/Rot-Engine/pull/127)
+
+In a fresh Basic 3D project, docked Codex created and attached Space Step,
+bound Space to Step Right and saved the scene. Its attempt to test the key
+through Rot returned an input refusal. A separate editor trial opened the
+editable graph and passed a saved Play Check. In Linux replays the cube's
+X position was 0, 2 and 4 after zero, one and two presses, including a long
+hold. The relocated Development Build agreed with the editor.
+
 With an unsaved edit in Two Rooms, docked Codex read the Save
 requirement from Build inspection. After creator Save, a new turn saw
 availability and submitted a request for review. The creator chose the

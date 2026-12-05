@@ -98,6 +98,63 @@ impl NavLink {
     }
 }
 
+/// A box of ground that costs more or less to walk, or none at all. The
+/// box is in the owner's local space and follows its transform.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NavArea {
+    pub center: [f32; 3],
+    /// Full width, height and depth.
+    pub size: [f32; 3],
+    /// Each unit walked inside counts as this many when agents choose a
+    /// route. It does not change their speed.
+    pub cost: f32,
+    /// No ground inside: agents go round.
+    pub blocked: bool,
+}
+
+impl Default for NavArea {
+    fn default() -> Self {
+        Self {
+            center: [0.0; 3],
+            size: [1.0; 3],
+            cost: 1.0,
+            blocked: false,
+        }
+    }
+}
+
+impl NavArea {
+    pub const MIN_COST: f32 = 0.1;
+    pub const MAX_COST: f32 = 100.0;
+    pub const MAX_SIZE: f32 = 10_000.0;
+
+    pub fn validate(&self, component_id: &str) -> Result<(), SceneError> {
+        if !(Self::MIN_COST..=Self::MAX_COST).contains(&self.cost) {
+            return Err(SceneError::Invalid(format!(
+                "Navigation Area {component_id} cost must be finite in {}..={}",
+                Self::MIN_COST,
+                Self::MAX_COST
+            )));
+        }
+        if self
+            .size
+            .iter()
+            .any(|axis| !(*axis > 0.0 && *axis <= Self::MAX_SIZE))
+            || self
+                .center
+                .iter()
+                .any(|axis| !axis.is_finite() || axis.abs() > Self::MAX_SIZE)
+        {
+            return Err(SceneError::Invalid(format!(
+                "Navigation Area {component_id} needs a finite center and a size above 0 and at most {} on each axis",
+                Self::MAX_SIZE
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// One Nav Agent per object, and nothing else that owns the object's motion.
 pub(crate) fn validate_nav_agents(
     object_id: &str,
@@ -144,6 +201,48 @@ mod tests {
     use super::*;
     use glam::{DMat4, DQuat, DVec3};
     use serde_json::json;
+
+    #[test]
+    fn navigation_area_roundtrips_and_validates_its_cost_and_box() {
+        let payload = json!({
+            "type":"nav_area", "center":[0,0.5,0], "size":[4,1,2],
+            "cost":3.5, "blocked":false
+        });
+        let component: Component = serde_json::from_value(payload).unwrap();
+        let Component::NavArea(area) = &component else {
+            unreachable!()
+        };
+        assert_eq!((area.size, area.cost), ([4.0, 1.0, 2.0], 3.5));
+        assert_eq!(
+            serde_json::from_value::<Component>(serde_json::to_value(&component).unwrap()).unwrap(),
+            component
+        );
+        let defaults: Component = serde_json::from_value(json!({"type":"nav_area"})).unwrap();
+        assert_eq!(defaults, Component::NavArea(NavArea::default()));
+        assert!(NavArea::default().validate("patch").is_ok());
+        let with = |change: fn(&mut NavArea)| {
+            let mut area = NavArea::default();
+            change(&mut area);
+            area
+        };
+        for invalid in [
+            with(|area| area.cost = 0.05),
+            with(|area| area.cost = 101.0),
+            with(|area| area.cost = f32::NAN),
+            with(|area| area.size = [1.0, 0.0, 1.0]),
+            with(|area| area.size = [1.0, f32::INFINITY, 1.0]),
+            with(|area| area.center = [f32::NAN, 0.0, 0.0]),
+        ] {
+            assert!(invalid.validate("patch").is_err(), "{invalid:?}");
+        }
+        for cost in [0.1, 1.0, 100.0] {
+            let area = NavArea {
+                cost,
+                ..NavArea::default()
+            };
+            assert!(area.validate("patch").is_ok());
+        }
+    }
 
     #[test]
     fn navigation_link_roundtrips_local_endpoints_and_rejects_invalid_geometry() {

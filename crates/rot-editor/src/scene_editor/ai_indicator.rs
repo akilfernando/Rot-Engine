@@ -240,6 +240,7 @@ pub(super) fn reports_edit(op: &str) -> bool {
             op,
             "creation_build_request"
                 | "lua_script_source_propose"
+                | "visual_script_source_propose"
                 | "project_scene_create_request"
                 | "project_scene_open_request"
         )
@@ -328,6 +329,7 @@ mod tests {
         for operation in [
             "creation_build_request",
             "lua_script_source_propose",
+            "visual_script_source_propose",
             "project_scene_create_request",
             "project_scene_open_request",
         ] {

@@ -494,7 +494,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -1105,6 +1105,62 @@ A Nav Agent walks its object to a destination across the ground, around fixed co
 | `NavAgent:set_destination(position)` | Finds a path to a finite world position `{x, y, z}` and starts walking. Height is ignored. A point off the walkable ground takes the nearest walkable point within 2 units that the agent can reach. Requires a writable pose. |
 | `NavAgent:stop()` | Drops the path and the destination. |
 | `NavAgent:set_speed(speed)` | Sets the speed for this Play session, in `[0, 1000]`. |
+
+### Path queries
+
+Ask whether and how far a point can be reached before sending anyone
+there, like Unity's `NavMesh.CalculatePath` and `SamplePosition`. Queries
+use the same ground, links and search a Nav Agent uses, need no agent, and
+change nothing, so they are safe to call every tick.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `host.nav` | Read-only namespace for the three queries below. |
+| `host.nav.path(from, to [, options])` | Returns `{status, points, length}`. `status` is `"complete"`, `"partial"` when the search stopped at its limit, or `"unreachable"` when `from` has no ground within 2 units or nothing joins it to `to`. `points` is the start on the ground, then each corner an agent at `from` would walk to, with each Navigation Link's takeoff and landing; a partial path ends at the searched point nearest the goal. `length` is measured across the ground, as `remaining_distance` is. A goal off the ground takes the nearest walkable point within 2 units, as `set_destination` does. |
+| `host.nav.nearest(point, max_distance [, options])` | Returns the walkable point nearest `point`, measured in 3D, within `max_distance` (0 to 50), or `nil`. A point over ground within 0.3 units of its height is kept as it is. |
+| `host.nav.reachable(from, to [, options])` | Returns whether an agent at `from` has a path to `to`. It checks the connected ground and links without searching. |
+
+Points are `{x, y, z}` tables of finite numbers within 1,000,000 of 0.
+`from` is where an agent stands: ground more than 0.3 units above it is not
+used. `options` is `{ radius = r }` (0.05 to 100) or `{ agent = nav_agent }`
+to use that NavAgent's Radius and Slope Limit; without options the default
+agent's are used (0.4 and 45 degrees). A bad argument raises an error that
+names it.
+
+One `path` call searches at most 65,536 cells. The queries of one tick share
+a budget of 262,144 cells: cells searched, cells scanned by `nearest` and
+`reachable`, and the cells sampled when a query is the first to need ground
+for an agent size. A call starts while any budget is left; once it is spent,
+later calls that tick return `nil` and the first one shows a warning naming
+the script. Queries in `on_start` when Play starts return `nil` with the same
+warning: the ground is read from the first tick. Ground for at most 16 agent
+sizes is kept.
+
+### Navigation Areas
+
+Use `host.find("mud"):component("NavArea")` to change a Navigation Area
+during Play, like Unity's `NavMeshModifierVolume` area cost. Changes last for
+the Play session and apply at the end of the tick. The ground changes on the
+next tick, and Nav Agents that are walking find their route again, 16 each
+tick in scene order. An area also follows its object when a script moves it.
+Queries see the same areas.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `NavArea.cost` | What one unit of ground inside counts as when choosing a route: above 1 agents avoid it, below 1 they prefer it. Speed is unchanged. Reads include a change made earlier in the same tick. Read only; use `set_cost`. |
+| `NavArea.blocked` | Whether the area removes the ground inside it and within an agent's radius of it. Read only; use `set_blocked`. |
+| `NavArea.enabled` | Whether the area applies. Read only; use `set_enabled`. |
+| `NavArea:set_cost(cost)` | Sets the cost, a number from 0.1 to 100. Raises an error naming the range otherwise. |
+| `NavArea:set_blocked(blocked)` | Blocks or unblocks the area. |
+| `NavArea:set_enabled(enabled)` | Turns the area on or off. |
+
+Where areas overlap, Blocked wins, otherwise the highest cost applies. An
+agent standing on Blocked ground walks to the nearest ground within 2 units,
+and a destination on it takes the nearest ground within 2 units; with none,
+the agent reports `"unreachable"`. Every agent sees every area: there is no
+per-agent list of areas to ignore. The
+[slow ground sample](../examples/content/navigation/slow-ground.scene.json)
+uses `host.nav.reachable` and `host.nav.path` to pick the nearer goal.
 
 ### AI Controller and Lua navigation
 

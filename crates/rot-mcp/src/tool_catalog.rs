@@ -25,12 +25,14 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
             | super::build_request_tools::REQUEST
             | super::visual_script_tools::CREATE
             | super::visual_script_tools::LUA_CREATE
+            | super::visual_script_tools::PROPOSE
             | super::visual_script_tools::LUA_PROPOSE
     ) || super::music_tools::mutates(name)
         || super::project_scene_tools::is_review_request(name)
         || name == super::timeline_tools::SHOT_INSPECT
         || name == super::reflection_tools::BAKE
         || name == super::reflection_tools::LIGHT_BAKE
+        || name == super::nav_tools::PATH
 }
 
 pub(super) fn advertised(name: &str) -> bool {
@@ -112,7 +114,7 @@ pub(super) fn handle(
             {"name":EDITOR_CONTEXT_TOPIC,"description":"Where to inspect selection, authored and live state, diagnostics and saved results during shared editing."},
             {"name":LUA_TOPIC,"description":"Lua callbacks, host API and handles."},
             {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges."},
-            {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript event and action format: behavior without writing Lua."},
+            {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript events, actions and the source review workflow."},
             {"name":HARBOR_BELL_LIGHTING_TOPIC,"description":"Compare cool overcast and warm low sun in Harbor Bell, then tune stone roughness."},
             {"name":WALK_CONTROLLER_TOPIC,"description":"Create a Walk Controller in Basic 3D, then bind controls, fit collision and test a third-person route."},
             {"name":CAMERA_FRAMING_TOPIC,"description":"Follow-camera framings to try: arm distances, trade-offs and the guarded edit."}
@@ -138,9 +140,15 @@ pub(super) fn handle(
             json!({"name":name,"format":"markdown",
                 "content":include_str!("../../../docs/LUA-API.md")})
         } else if name == VISUAL_SCRIPT_TOPIC {
-            // Generated from the compiler's table; a rot-assets test keeps it current.
-            json!({"name":name,"format":"markdown",
-                "content":include_str!("../../../docs/VISUAL-SCRIPT.md")})
+            json!({"name":name,"format":"markdown","content":concat!(
+                "To propose a change for review in the Linux editor, find the asset ID with ",
+                "`asset_inspect` and read its original JSON with `visual_script_source_inspect`. ",
+                "Call `visual_script_source_propose` with the inspected session, scene revision, ",
+                "asset revision and source digest. The creator can open **AI Connection → Review Visual ",
+                "Script Change** to read the diff and decide whether to apply it.\n\n",
+                // Generated from the compiler's table. A rot-assets test keeps it current.
+                include_str!("../../../docs/VISUAL-SCRIPT.md")
+            )})
         } else if name == CAMERA_FRAMING_TOPIC {
             json!({"name":name,"format":"json",
                 "content":rot_scene::component_catalog::camera_framing_topic()})
@@ -354,6 +362,9 @@ mod tests {
         assert_eq!(visual["result"]["format"], "markdown");
         let visual = visual["result"]["content"].as_str().unwrap();
         assert!(visual.contains("`do: rotate`") && visual.contains("`on: trigger_enter`"));
+        assert!(
+            visual.contains("`visual_script_source_propose`") && visual.contains("AI Connection")
+        );
         let lua = catalog(json!({"action":"describe","name":LUA_TOPIC}));
         assert_eq!(lua["result"]["format"], "markdown");
         let reference = lua["result"]["content"].as_str().unwrap();

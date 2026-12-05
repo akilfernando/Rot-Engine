@@ -218,8 +218,8 @@ pub(super) mod asset_writes;
 pub(super) mod visual_script_source;
 
 #[cfg(target_os = "linux")]
-#[path = "component_lua_review.rs"]
-mod lua_review;
+#[path = "component_script_review.rs"]
+mod script_review;
 
 #[cfg(target_os = "linux")]
 #[path = "component_build_review.rs"]
@@ -244,6 +244,10 @@ mod probe_bake;
 #[path = "component_model_placement.rs"]
 mod model_placement;
 
+#[path = "prefab_marks.rs"]
+mod prefab_marks;
+#[path = "prefab_overrides.rs"]
+mod prefab_overrides;
 #[path = "component_prefab_stage.rs"]
 mod prefab_stage;
 #[path = "component_prefabs.rs"]
@@ -261,6 +265,9 @@ mod component_lod_tests;
 #[cfg(test)]
 #[path = "component_recovery_tests.rs"]
 mod component_recovery_tests;
+#[cfg(test)]
+#[path = "nav_area_mcp_tests.rs"]
+mod nav_area_mcp_tests;
 
 const RUNTIME_GENERATION: u64 = 1;
 
@@ -522,7 +529,7 @@ pub(super) struct ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
     #[cfg(target_os = "linux")]
-    lua_review: lua_review::LuaReview,
+    script_review: script_review::ScriptReview,
     #[cfg(target_os = "linux")]
     build_review: build_review::BuildReview,
     #[cfg(target_os = "linux")]
@@ -704,6 +711,10 @@ pub(super) struct ComponentWorkspace {
     pub(super) request_connection: bool,
     #[cfg(any(unix, windows))]
     pub(super) revoke_ai_connection: bool,
+    /// Prefab instance marks for Hierarchy rows, rebuilt with the rows.
+    prefab_marks: prefab_marks::Marks,
+    /// The Inspector's Overrides list and its Apply All question.
+    prefab_overrides: prefab_overrides::State,
 }
 
 pub(super) fn project_directory(scene_path: &std::path::Path) -> &std::path::Path {
@@ -946,7 +957,7 @@ impl ComponentWorkspace {
             #[cfg(any(target_os = "linux", windows))]
             ai_visual_script_write: None,
             #[cfg(target_os = "linux")]
-            lua_review: Default::default(),
+            script_review: Default::default(),
             #[cfg(target_os = "linux")]
             build_review: Default::default(),
             #[cfg(target_os = "linux")]
@@ -1063,6 +1074,8 @@ impl ComponentWorkspace {
             request_connection: false,
             #[cfg(any(unix, windows))]
             revoke_ai_connection: false,
+            prefab_marks: Default::default(),
+            prefab_overrides: Default::default(),
         };
         if let Some(assets) = editor.assets.take() {
             let mut issues = Vec::new();
@@ -1096,6 +1109,7 @@ impl ComponentWorkspace {
                 .first()
                 .map(|object| object.id.clone()),
         );
+        editor.reveal_after_open();
         editor.load_editor_scripts();
         editor
     }
@@ -1990,6 +2004,7 @@ impl ComponentWorkspace {
             || self.light_aim.is_some()
             || self.collider_fit.is_some()
             || self.unpack_prefab_draft.is_some()
+            || self.prefab_overrides.apply_all.is_some()
     }
 
     fn viewport_edit_active(&self) -> bool {
@@ -2028,6 +2043,7 @@ impl ComponentWorkspace {
         }
         self.rebuild_draft();
         (self.rows, self.parents) = hierarchy_rows(&self.session.scene().objects);
+        self.prefab_marks.invalidate();
         self.hierarchy_focus = None;
         self.hierarchy_rename = None;
         self.refresh_disclosure();
@@ -4155,12 +4171,21 @@ impl ComponentWorkspace {
             })
             .flatten();
         self.walkable_ground_frame(&ctx, editing);
+        let authored_areas = if editing && self.physics_debug.nav_paths {
+            rot_behavior::nav_preview::area_outlines(
+                self.session.scene(),
+                self.preview_world.as_slice(),
+            )
+        } else {
+            Vec::new()
+        };
         self.physics_debug.draw(
             ui,
             &interaction,
             physics_frame,
             &self.physics_settings,
             &self.selection,
+            &authored_areas,
         );
         self.draw_collider_outlines(ui, &interaction, frame.as_ref());
         if frame.is_none() {
@@ -5215,6 +5240,7 @@ impl ComponentWorkspace {
         self.show_light_aim(&ctx);
         self.show_collider_fit(&ctx);
         self.show_unpack_prefab(&ctx);
+        self.show_apply_all_overrides(&ctx);
         self.open_requested_prefab_stage(&ctx);
         self.show_prefab_stage_exit(&ctx);
         self.asset_use_reveal = None;
@@ -5349,6 +5375,9 @@ impl ComponentWorkspace {
             if !cancel && opened.is_none() {
                 self.open_path = Some(path);
             } else {
+                if cancel {
+                    self.asset_browser.uses_reveal = None;
+                }
                 self.browser = Default::default();
                 self.error = None;
             }

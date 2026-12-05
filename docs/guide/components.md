@@ -236,6 +236,17 @@ Walks the object along a path to a destination over the walkable ground. Inspect
 | Slope Limit | `max_slope_degrees` | number | Steepest walkable ground. 0..89. | `45` |
 | Avoid Other Agents | `avoidance` | boolean | Keep clear of other Nav Agents that also have it on. Scripts call set_destination on the NavAgent handle; one per object, not with a Character Controller or a Dynamic Rigid Body. | `true` |
 
+## Navigation Area
+
+Makes the ground inside a box cost more or less for Nav Agents to cross, or blocks it. Inspector header: **Navigation Area**. Catalog type: `nav_area`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Center | `center` | array | Local centre of the box [x,y,z]. Finite. | `[0.0,0.0,0.0]` |
+| Size | `size` | array | Local full width, height and depth [x,y,z], each above 0 and at most 10000. Scaled with the object. | `[1.0,1.0,1.0]` |
+| Cost | `cost` | number | Each unit walked inside counts as this many when Nav Agents and host.nav queries choose a route: above 1 to avoid, below 1 to prefer. 0.1..100. Speed is unchanged. Where areas overlap, the highest cost applies. | `1.0` |
+| Blocked | `blocked` | boolean | No walkable ground inside the box or within an agent's radius of it; wins over any cost where areas overlap. Scripts change cost, blocked and enabled through the NavArea handle during Play. | `false` |
+
 ## Navigation Link
 
 Lets Nav Agents cross a gap between two points on an arc. Inspector header: **Navigation Link**. Catalog type: `nav_link`.

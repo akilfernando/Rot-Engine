@@ -136,8 +136,9 @@ The app can discover the component and Lua references with `rot_tools`.
 For new behavior, an MCP-only client can create a Visual Script, edit its
 graph and attach it, as in [Make a first mechanic](#make-a-first-mechanic).
 The [Walk Controller](walk-controller.md) is a Lua starter available in
-Assets and through MCP. An app can propose a change to project Lua
-for [review in the Linux editor](#review-a-lua-change).
+Assets and through MCP. In the Linux editor, you can review an app's
+[Lua change](#review-a-lua-change) or
+[Visual Script change](visual-scripts.md#use-it-with-an-ai-app) in **AI Connection**.
 The editor or `rot-editor --build` starts a component-project
 build, and `creation_export_inspect` reads its status. These distinctions
 matter for chat clients that have no shell. [Build guide](play-and-build.md#package-the-game-on-linux-or-windows)

@@ -30,6 +30,7 @@ pub(super) const fn type_key(component: &Component) -> &'static str {
         Component::MeshRenderer { .. } => "mesh_renderer",
         Component::NavAgent(_) => "nav_agent",
         Component::NavLink(_) => "nav_link",
+        Component::NavArea(_) => "nav_area",
         Component::NetSync(_) => "net_sync",
         Component::ParticleSystem(_) => "particle_system",
         Component::ReflectionProbe(_) => "reflection_probe",

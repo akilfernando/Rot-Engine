@@ -98,6 +98,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "scene_player_view_set",
     "scene_animation_set",
     "scene_timeline_shot_inspect",
+    "scene_nav_path",
     #[cfg(any(target_os = "linux", windows))]
     "scene_reflection_probe_bake",
     #[cfg(any(target_os = "linux", windows))]
@@ -183,6 +184,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "lua_script_create",
     "lua_script_source_inspect",
     "lua_script_source_propose",
+    "visual_script_source_propose",
     "project_scene_list",
     #[cfg(target_os = "linux")]
     "project_scene_open_request",

@@ -15,6 +15,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 #[path = "component_timeline_mcp.rs"]
 mod timeline_mcp;
 
+#[path = "component_nav_path_mcp.rs"]
+mod nav_path_mcp;
+
 fn history_edit_label(op: &str) -> Text {
     match op {
         "scene_transform" | "scene_transform_many" | "scene_copy_local_transform" => {
@@ -302,6 +305,10 @@ impl ComponentWorkspace {
         if op == "scene_timeline_shot_inspect" {
             return timeline_mcp::inspect(self.session.scene(), token, revision, args);
         }
+        if op == nav_path_mcp::NAME {
+            let meshes = std::sync::Arc::new(self.meshes.clone());
+            return nav_path_mcp::path(self.session.scene(), &meshes, token, revision, args);
+        }
         if op == "behavior_inspect" {
             if args["kind"].as_str() != Some("actions") {
                 return Err((
@@ -383,10 +390,10 @@ impl ComponentWorkspace {
                 .prefabs
                 .iter()
                 .flat_map(|(root, instance)| {
-                    instance
-                        .parts
-                        .values()
-                        .map(move |part| (part.object.as_str(), root))
+                    instance.parts.values().map(move |part| {
+                        let changed = super::prefab_marks::override_count(part);
+                        (part.object.as_str(), (root, changed))
+                    })
                 })
                 .collect();
             let objects = scene.objects.get(offset..).ok_or_else(invalid)?;
@@ -403,8 +410,11 @@ impl ComponentWorkspace {
                     if !object.tags.is_empty() {
                         result["tags"] = json!(object.tags);
                     }
-                    if let Some(root) = linked.get(object.id.as_str()) {
+                    if let Some((root, changed)) = linked.get(object.id.as_str()) {
                         result["prefab_root_id"] = json!(root);
+                        if *changed > 0 {
+                            result["prefab_overrides"] = json!(changed);
+                        }
                     }
                     result
                 })
@@ -1942,6 +1952,11 @@ impl ComponentWorkspace {
                     "object_count": link.parts.len(),
                 })
             });
+        // The instance's overrides, beside prefab_instance, only when it has any.
+        let overrides = instance
+            .as_ref()
+            .and_then(|instance| instance["root_id"].as_str())
+            .and_then(|root| self.override_facts(root));
         if let Some(component_id) = args.get("component_id") {
             let component_id = component_id
                 .as_str()
@@ -1964,6 +1979,9 @@ impl ComponentWorkspace {
                 response["layer"] = json!(layer);
                 if let Some(instance) = instance {
                     response["prefab_instance"] = instance;
+                }
+                if let Some(overrides) = &overrides {
+                    response["prefab_overrides"] = overrides.clone();
                 }
                 return Ok(response);
             }
@@ -1996,6 +2014,9 @@ impl ComponentWorkspace {
                 json!({"object_id":id,"tags":object.tags,"layer":layer,"component":component});
             if let Some(instance) = instance {
                 response["prefab_instance"] = instance;
+            }
+            if let Some(overrides) = &overrides {
+                response["prefab_overrides"] = overrides.clone();
             }
             if let (Component::AiController(controller), Some(frame)) = (
                 &component.kind,
@@ -2264,6 +2285,9 @@ impl ComponentWorkspace {
         });
         if let Some(instance) = instance {
             response["prefab_instance"] = instance;
+        }
+        if let Some(overrides) = &overrides {
+            response["prefab_overrides"] = overrides.clone();
         }
         Ok(response)
     }
@@ -2780,6 +2804,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::UiLayout(_) => "ui_layout",
         Component::NavAgent(_) => "nav_agent",
         Component::NavLink(_) => "nav_link",
+        Component::NavArea(_) => "nav_area",
         Component::AiController(_) => "ai_controller",
         Component::NetSync(_) => "net_sync",
         Component::Timeline(_) => "timeline",

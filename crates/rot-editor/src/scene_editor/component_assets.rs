@@ -286,6 +286,9 @@ pub(in crate::scene_editor) struct Browser {
     /// The Find Uses search, also shown by the Delete dialog.
     #[cfg(target_os = "linux")]
     pub(super) project_uses: Option<super::component_project_uses::Search>,
+    /// A Find Uses row asked to open this scene and select this object.
+    /// The next workspace for that scene takes it; cancelling drops it.
+    pub(super) uses_reveal: Option<(PathBuf, String)>,
 }
 
 impl Default for Browser {
@@ -321,6 +324,7 @@ impl Default for Browser {
             version_control: None,
             #[cfg(target_os = "linux")]
             project_uses: None,
+            uses_reveal: None,
         }
     }
 }
