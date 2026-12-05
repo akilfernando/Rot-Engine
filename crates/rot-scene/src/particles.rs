@@ -18,6 +18,19 @@ pub enum ParticleBlend {
     Additive,
 }
 
+/// How a particle steps through the frames of a sprite sheet texture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SheetMode {
+    /// Every frame once, spread evenly over the particle's lifetime.
+    #[default]
+    Lifetime,
+    /// Frames in order at the sheet frame rate, starting again after the last.
+    Loop,
+    /// One frame chosen at random when the particle is emitted, held for life.
+    Random,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ParticleShape {
@@ -61,6 +74,10 @@ const NEUTRAL_COLOR_KEYS: [ColorKey; 2] = [
     },
 ];
 const MAX_COUNT: u32 = 1_000_000;
+/// Most columns or rows in a particle sprite sheet, as for sprites.
+pub const MAX_SHEET_CELLS: u32 = 256;
+/// Sheet frame rates, in frames per second.
+pub const SHEET_FRAME_RATE: std::ops::RangeInclusive<f32> = 0.01..=1_000.0;
 const MAX_SCALAR: f32 = 1_000_000.0;
 const MIN_SECONDS: f32 = 0.001;
 
@@ -110,6 +127,17 @@ pub struct ParticleSystem {
     /// Particles hit solid colliders in Play. Absent when off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub collision: Option<ParticleCollision>,
+    /// The texture is a sprite sheet this many frames across. 1 shows it whole.
+    #[serde(skip_serializing_if = "is_one")]
+    pub sheet_columns: u32,
+    /// And this many frames down, counted left to right, then top to bottom.
+    #[serde(skip_serializing_if = "is_one")]
+    pub sheet_rows: u32,
+    #[serde(skip_serializing_if = "is_lifetime")]
+    pub sheet_mode: SheetMode,
+    /// Frames per second when the sheet loops.
+    #[serde(skip_serializing_if = "is_ten")]
+    pub sheet_frame_rate: f32,
 }
 
 /// How a particle answers a hit on a solid collider.
@@ -158,6 +186,10 @@ impl Default for ParticleSystem {
             texture: None,
             blend: ParticleBlend::Alpha,
             collision: None,
+            sheet_columns: 1,
+            sheet_rows: 1,
+            sheet_mode: SheetMode::Lifetime,
+            sheet_frame_rate: 10.0,
         }
     }
 }
@@ -200,6 +232,12 @@ fn is_neutral_color(value: &[ColorKey]) -> bool {
 }
 fn is_alpha(value: &ParticleBlend) -> bool {
     *value == ParticleBlend::Alpha
+}
+fn is_one(value: &u32) -> bool {
+    *value == 1
+}
+fn is_lifetime(value: &SheetMode) -> bool {
+    *value == SheetMode::Lifetime
 }
 
 impl ParticleSystem {
@@ -289,7 +327,22 @@ impl ParticleSystem {
         }) {
             return Err(invalid("collision"));
         }
+        let grid = 1..=MAX_SHEET_CELLS;
+        if !grid.contains(&self.sheet_columns) {
+            return Err(invalid("sheet columns"));
+        }
+        if !grid.contains(&self.sheet_rows) {
+            return Err(invalid("sheet rows"));
+        }
+        if !SHEET_FRAME_RATE.contains(&self.sheet_frame_rate) {
+            return Err(invalid("sheet frame rate"));
+        }
         Ok(())
+    }
+
+    /// Frames in the sprite sheet; 1 when the texture is shown whole.
+    pub fn sheet_frames(&self) -> u32 {
+        self.sheet_columns.clamp(1, MAX_SHEET_CELLS) * self.sheet_rows.clamp(1, MAX_SHEET_CELLS)
     }
 }
 
@@ -298,6 +351,8 @@ impl ParticleSystem {
 pub struct ParticleFrame {
     pub particles: Vec<DrawParticle>,
     pub systems: Vec<DrawParticleSystem>,
+    /// Only for systems that spin or use a sheet; see [`DrawParticleSystem::looks`].
+    pub looks: Vec<DrawLook>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -307,7 +362,23 @@ pub struct DrawParticle {
     pub color: [f32; 4],
 }
 
-#[derive(Clone, Debug)]
+/// Per-particle drawing beyond a plain billboard, for systems that need it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DrawLook {
+    /// The sheet frame in the low 16 bits, columns - 1 in the next 8 and
+    /// rows - 1 in the top 8.
+    pub cell: u32,
+}
+
+impl DrawLook {
+    pub fn cell(frame: u32, columns: u32, rows: u32) -> u32 {
+        let columns = columns.clamp(1, MAX_SHEET_CELLS);
+        let rows = rows.clamp(1, MAX_SHEET_CELLS);
+        frame.min(columns * rows - 1) | (columns - 1) << 16 | (rows - 1) << 24
+    }
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct DrawParticleSystem {
     pub owner_id: Option<std::sync::Arc<str>>,
     pub start: usize,
@@ -315,7 +386,15 @@ pub struct DrawParticleSystem {
     pub center: [f32; 3],
     pub texture: Option<std::sync::Arc<str>>,
     pub blend: ParticleBlend,
+    /// Where this system's `count` looks start in [`ParticleFrame::looks`].
+    /// None for plain billboards, which upload nothing more.
+    pub looks: Option<usize>,
+    /// The texture is cut into frames.
+    pub sheet: bool,
 }
+
+#[cfg(test)]
+mod unchanged_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -366,7 +445,44 @@ pub(crate) mod tests {
                 lifetime_loss: 0.5,
                 radius_scale: 0.75,
             }),
+            ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_sprite_sheet_is_absent_from_files_until_set() {
+        let system = ParticleSystem {
+            sheet_columns: 4,
+            sheet_rows: 2,
+            sheet_mode: SheetMode::Random,
+            sheet_frame_rate: 12.5,
+            ..Default::default()
+        };
+        system.validate("flame").unwrap();
+        let wire = serde_json::to_value(&system).unwrap();
+        assert_eq!(wire["sheet_columns"], 4);
+        assert_eq!(wire["sheet_rows"], 2);
+        assert_eq!(wire["sheet_mode"], "random");
+        assert_eq!(wire["sheet_frame_rate"], 12.5);
+        assert_eq!(
+            serde_json::from_value::<ParticleSystem>(wire).unwrap(),
+            system
+        );
+        let plain = serde_json::to_value(ParticleSystem::default()).unwrap();
+        assert_eq!(plain, json!({}));
+        assert_eq!(system.sheet_frames(), 8);
+        assert_eq!(ParticleSystem::default().sheet_frames(), 1);
+        for mode in ["lifetime", "loop", "random"] {
+            let read: ParticleSystem = serde_json::from_value(json!({"sheet_mode": mode})).unwrap();
+            assert_eq!(serde_json::to_value(read.sheet_mode).unwrap(), mode);
+        }
+        assert!(
+            serde_json::from_value::<ParticleSystem>(json!({"sheet_mode": "pingpong"})).is_err()
+        );
+        // Frame 5 of a 4 by 2 sheet, for the shader.
+        assert_eq!(DrawLook::cell(5, 4, 2), 5 | 3 << 16 | 1 << 24);
+        assert_eq!(DrawLook::cell(99, 4, 2), 7 | 3 << 16 | 1 << 24);
+        assert_eq!(DrawLook::cell(65_535, 256, 256), 0xffff_ffff);
     }
 
     #[test]
@@ -565,6 +681,14 @@ pub(crate) mod tests {
             s.color_over_lifetime[1].color[0] = 1.01
         });
         reject("size over lifetime", |s| s.size_over_lifetime[1] = -1.0);
+        reject("sheet columns", |s| s.sheet_columns = 0);
+        reject("sheet columns", |s| s.sheet_columns = 257);
+        reject("sheet rows", |s| s.sheet_rows = 0);
+        reject("sheet rows", |s| s.sheet_rows = 1_000);
+        reject("sheet frame rate", |s| s.sheet_frame_rate = 0.0);
+        reject("sheet frame rate", |s| s.sheet_frame_rate = -5.0);
+        reject("sheet frame rate", |s| s.sheet_frame_rate = 1_000.5);
+        reject("sheet frame rate", |s| s.sheet_frame_rate = f32::NAN);
         assert!(ParticleSystem {
             texture: Some("bad id".into()),
             ..Default::default()

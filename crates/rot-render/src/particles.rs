@@ -20,6 +20,20 @@ pub(super) struct Draw {
     blend: ParticleBlend,
     key: BindingKey,
     texture: Option<Arc<rot_assets::Texture>>,
+    /// The first of this system's looks, for systems that use a sheet.
+    looks: Option<u32>,
+    sheet: bool,
+}
+
+/// What a pipeline draws, beyond its blend and texture.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// Plain billboards from the particle stream alone.
+    Plain,
+    /// Billboards that also read a look: a sheet frame.
+    Look,
+    /// [`Self::Look`] showing one frame of a textured sheet.
+    Sheet,
 }
 
 pub(super) fn draws(
@@ -46,6 +60,13 @@ pub(super) fn draws(
             if system.count == 0 || end > frame.particles.len() {
                 return None;
             }
+            let looks = match system.looks {
+                Some(first) if first.checked_add(system.count)? > frame.looks.len() => {
+                    return None;
+                }
+                Some(first) => Some(u32::try_from(first).ok()?),
+                None => None,
+            };
             let range = u32::try_from(system.start).ok()?..u32::try_from(end).ok()?;
             let texture = system
                 .texture
@@ -65,6 +86,8 @@ pub(super) fn draws(
                     ..Default::default()
                 },
                 texture: texture.cloned(),
+                looks,
+                sheet: system.sheet && looks.is_some(),
             })
         })
         .collect();
@@ -84,9 +107,32 @@ impl Draw {
         )
     }
 
-    fn variant(&self) -> usize {
-        usize::from(self.blend == ParticleBlend::Additive) * 2 + usize::from(self.texture.is_some())
+    fn kind(&self) -> Kind {
+        match self.looks {
+            None => Kind::Plain,
+            Some(_) if self.sheet && self.texture.is_some() => Kind::Sheet,
+            Some(_) => Kind::Look,
+        }
     }
+
+    /// Plain billboards keep the variants 0 to 3 they always had.
+    fn variant(&self) -> usize {
+        self.kind() as usize * 4
+            + usize::from(self.blend == ParticleBlend::Additive) * 2
+            + usize::from(self.texture.is_some())
+    }
+
+    /// Instances drawn: one quad per particle.
+    pub(super) fn instances(&self) -> u32 {
+        self.range.end - self.range.start
+    }
+}
+
+/// One particle's look on the GPU: its packed sheet frame.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Look {
+    cell: u32,
 }
 
 #[repr(C)]
@@ -133,6 +179,9 @@ pub(super) struct ParticleGpu {
     camera_bind: wgpu::BindGroup,
     instances: wgpu::Buffer,
     staging: Vec<Instance>,
+    /// Created on the first frame with looks, so plain effects upload none.
+    looks: Option<wgpu::Buffer>,
+    look_staging: Vec<Look>,
     uploaded: Weak<ParticleFrame>,
 }
 
@@ -186,7 +235,7 @@ impl ParticleGpuShared {
                         &self.layouts[usize::from(samples > 1)],
                         &self.shader,
                         draw.blend,
-                        draw.texture.is_some(),
+                        (draw.kind(), draw.texture.is_some()),
                         target,
                     )
                 });
@@ -215,6 +264,8 @@ impl ParticleGpu {
             camera_bind,
             instances: instance_buffer(device, size_of::<Instance>() as u64),
             staging: Vec::new(),
+            looks: None,
+            look_staging: Vec::new(),
             uploaded: Weak::new(),
         }
     }
@@ -227,8 +278,9 @@ impl ParticleGpu {
         camera: Camera,
     ) -> bool {
         let bytes = frame.particles.len() as u64 * size_of::<Instance>() as u64;
+        let look_bytes = frame.looks.len() as u64 * size_of::<Look>() as u64;
         let max_bytes = device.limits().max_buffer_size;
-        if bytes > max_bytes {
+        if bytes > max_bytes || look_bytes > max_bytes {
             return false;
         }
 
@@ -245,6 +297,19 @@ impl ParticleGpu {
                 }
             }));
             queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&self.staging));
+            if !frame.looks.is_empty() {
+                let looks = match &mut self.looks {
+                    Some(buffer) if buffer.size() >= look_bytes => buffer,
+                    slot => slot.insert(look_buffer(
+                        device,
+                        look_bytes.next_power_of_two().min(max_bytes),
+                    )),
+                };
+                self.look_staging.clear();
+                self.look_staging
+                    .extend(frame.looks.iter().map(|look| Look { cell: look.cell }));
+                queue.write_buffer(looks, 0, bytemuck::cast_slice(&self.look_staging));
+            }
             self.uploaded = Arc::downgrade(frame);
         }
 
@@ -266,8 +331,20 @@ impl ParticleGpu {
         pass.set_bind_group(0, &self.camera_bind, &[]);
         pass.set_bind_group(1, materials.bind(&draw.key), &[]);
         pass.set_bind_group(2, lighting, &[]);
-        pass.set_vertex_buffer(0, self.instances.slice(..));
-        pass.draw(0..6, draw.range.clone());
+        match (draw.looks, &self.looks) {
+            (Some(first), Some(looks)) => {
+                // Both streams start at this system, so instance 0 is its first.
+                let start = u64::from(draw.range.start) * size_of::<Instance>() as u64;
+                let first = u64::from(first) * size_of::<Look>() as u64;
+                pass.set_vertex_buffer(0, self.instances.slice(start..));
+                pass.set_vertex_buffer(1, looks.slice(first..));
+                pass.draw(0..6, 0..draw.instances());
+            }
+            _ => {
+                pass.set_vertex_buffer(0, self.instances.slice(..));
+                pass.draw(0..6, draw.range.clone());
+            }
+        }
     }
 }
 
@@ -280,14 +357,48 @@ fn instance_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     })
 }
 
+fn look_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Particle looks"),
+        size,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 fn pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     blend: ParticleBlend,
-    textured: bool,
+    (kind, textured): (Kind, bool),
     (format, samples): (wgpu::TextureFormat, u32),
 ) -> wgpu::RenderPipeline {
+    let particle = wgpu::VertexBufferLayout {
+        array_stride: size_of::<Instance>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4],
+    };
+    let look = wgpu::VertexBufferLayout {
+        array_stride: size_of::<Look>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &wgpu::vertex_attr_array![2=>Uint32],
+    };
+    let plain = [Some(particle.clone())];
+    let looked = [Some(particle), Some(look)];
+    let (vertex, buffers, fragment): (_, &[Option<wgpu::VertexBufferLayout>], _) = match kind {
+        Kind::Plain => (
+            "vs",
+            &plain,
+            if textured { "fs_textured" } else { "fs_soft" },
+        ),
+        Kind::Look => (
+            "vs_look",
+            &looked,
+            if textured { "fs_textured" } else { "fs_soft" },
+        ),
+        Kind::Sheet => ("vs_look", &looked, "fs_sheet"),
+    };
     let blend = match blend {
         ParticleBlend::Alpha => wgpu::BlendState::ALPHA_BLENDING,
         ParticleBlend::Additive => wgpu::BlendState {
@@ -304,17 +415,13 @@ fn pipeline(
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: Some("vs"),
+            entry_point: Some(vertex),
             compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: size_of::<Instance>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4],
-            })],
+            buffers,
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some(if textured { "fs_textured" } else { "fs_soft" }),
+            entry_point: Some(fragment),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
@@ -337,4 +444,64 @@ fn pipeline(
         multiview_mask: None,
         cache: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rot_scene::particles::{DrawLook, DrawParticle, DrawParticleSystem};
+
+    fn frame(looks: bool) -> ParticleFrame {
+        ParticleFrame {
+            particles: vec![
+                DrawParticle {
+                    position: [0.0; 3],
+                    size: 1.0,
+                    color: [1.0; 4],
+                };
+                4
+            ],
+            systems: vec![
+                DrawParticleSystem {
+                    count: 2,
+                    blend: ParticleBlend::Additive,
+                    ..Default::default()
+                },
+                DrawParticleSystem {
+                    start: 2,
+                    count: 2,
+                    looks: looks.then_some(0),
+                    sheet: looks,
+                    ..Default::default()
+                },
+            ],
+            looks: if looks {
+                vec![DrawLook::default(); 2]
+            } else {
+                Vec::new()
+            },
+        }
+    }
+
+    #[test]
+    fn plain_billboards_keep_their_pipelines_and_upload_only_particles() {
+        // 32 bytes a particle, as before; nothing else for a plain system.
+        assert_eq!(size_of::<Instance>(), 32);
+        let draws = draws(Some(&frame(false)), &BTreeMap::new(), &[], |_| 0.0);
+        let variants: Vec<_> = draws.iter().map(Draw::variant).collect();
+        assert_eq!(variants, [2, 0]);
+        assert!(draws.iter().all(|draw| draw.looks.is_none()));
+    }
+
+    #[test]
+    fn a_sheet_reads_its_looks_and_bad_ranges_are_skipped() {
+        assert_eq!(size_of::<Look>(), 4);
+        let drawn = draws(Some(&frame(true)), &BTreeMap::new(), &[], |_| 0.0);
+        assert_eq!(drawn[1].looks, Some(0));
+        assert!(drawn[1].variant() >= 4, "its own pipeline");
+        let mut short = frame(true);
+        short.looks.pop();
+        let drawn = draws(Some(&short), &BTreeMap::new(), &[], |_| 0.0);
+        assert_eq!(drawn.len(), 1, "a system with too few looks is not drawn");
+    }
 }

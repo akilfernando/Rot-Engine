@@ -1,0 +1,50 @@
+//! Scenes saved before sprite sheets, spin and trails load and save exactly
+//! as they did. The fingerprints of the saved bytes were recorded on the
+//! code before those fields existed (f6542d53).
+use crate::component_scene::ComponentScene;
+
+/// Every example scene with a Particle System.
+const SCENES: [&str; 4] = [
+    "content/particle-collision/fountain.scene.json",
+    "rot-platformer/level-1.scene.json",
+    "rot-platformer/level-2.scene.json",
+    "rot-platformer/level-3.scene.json",
+];
+
+fn fingerprint(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf29ce484222325_u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+    })
+}
+
+#[test]
+fn scenes_with_particles_save_the_same_bytes_as_before() {
+    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut prints = Vec::new();
+    for name in SCENES {
+        let file = std::fs::read(examples.join(name)).unwrap();
+        assert!(
+            String::from_utf8_lossy(&file).contains("particle_system"),
+            "{name}"
+        );
+        let scene = ComponentScene::read_json(file.as_slice()).unwrap();
+        let mut saved = Vec::new();
+        scene.write_json(&mut saved).unwrap();
+        // Saved again after loading what was saved: nothing drifts.
+        let mut again = Vec::new();
+        ComponentScene::read_json(saved.as_slice())
+            .unwrap()
+            .write_json(&mut again)
+            .unwrap();
+        assert_eq!(saved, again, "{name}");
+        prints.push(fingerprint(&saved));
+    }
+    assert_eq!(prints, SAVED, "{prints:#018x?}");
+}
+
+const SAVED: [u64; 4] = [
+    0xa339c0f1208c6646,
+    0xca2ebffefb034139,
+    0xb66dcb41f9345646,
+    0xcdfdcfb64fc7798b,
+];

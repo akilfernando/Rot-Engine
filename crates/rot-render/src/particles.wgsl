@@ -40,6 +40,33 @@ fn vs(
     return Billboard(camera.view_projection * vec4<f32>(world, 1.0), corner, world, color);
 }
 
+// A billboard that also carries its sheet frame.
+struct LookBillboard {
+    @builtin(position) position: vec4<f32>,
+    @location(0) corner: vec2<f32>,
+    @location(1) world: vec3<f32>,
+    @location(2) @interpolate(flat) color: vec4<f32>,
+    // The frame in the low 16 bits, columns - 1 and rows - 1 above it.
+    @location(3) @interpolate(flat) cell: u32,
+};
+
+@vertex
+fn vs_look(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) position_size: vec4<f32>,
+    @location(1) color: vec4<f32>,
+    @location(2) cell: u32,
+) -> LookBillboard {
+    let quad = array<vec2<f32>, 6>(
+        vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(-1.0, 1.0),
+        vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0),
+    );
+    let corner = quad[vertex];
+    let world = position_size.xyz
+        + (camera.right.xyz * corner.x + camera.up.xyz * corner.y) * (position_size.w * 0.5);
+    return LookBillboard(camera.view_projection * vec4<f32>(world, 1.0), corner, world, color, cell);
+}
+
 // Match the surface shader's fog using the same scene lighting packet.
 fn apply_fog(color: vec3<f32>, world_pos: vec3<f32>, view_depth: f32) -> vec3<f32> {
     let mode = ibl.fog_color_mode.w;
@@ -95,6 +122,40 @@ fn shade(in: Billboard, base: vec4<f32>) -> vec4<f32> {
 fn fs_textured(in: Billboard) -> @location(0) vec4<f32> {
     let uv = vec2<f32>(in.corner.x, -in.corner.y) * 0.5 + vec2<f32>(0.5);
     return shade(in, textureSample(base_color_texture, base_color_sampler, uv));
+}
+
+// One frame of a sprite sheet. Filtering never reaches a neighbouring frame:
+// the level of detail stops where a frame is still two texels across, and
+// the coordinates stay half a texel of that level inside the frame.
+@fragment
+fn fs_sheet(in: LookBillboard) -> @location(0) vec4<f32> {
+    let frame = in.cell & 0xffffu;
+    let columns = ((in.cell >> 16u) & 0xffu) + 1u;
+    let rows = (in.cell >> 24u) + 1u;
+    let grid = vec2<f32>(f32(columns), f32(rows));
+    let origin = vec2<f32>(f32(frame % columns), f32(frame / columns));
+    let inside = vec2<f32>(in.corner.x, -in.corner.y) * 0.5 + vec2<f32>(0.5);
+    let uv = (origin + inside) / grid;
+    let size = vec2<f32>(textureDimensions(base_color_texture, 0));
+    let texels = uv * size;
+    let footprint = max(length(dpdx(texels)), length(dpdy(texels)));
+    let frame_texels = min(size.x / grid.x, size.y / grid.y);
+    let deepest = min(
+        max(floor(log2(frame_texels)) - 1.0, 0.0),
+        f32(textureNumLevels(base_color_texture) - 1u),
+    );
+    let level = clamp(log2(max(footprint, 1e-6)), 0.0, deepest);
+    // Trilinear filtering reads the next level up too.
+    let inset = 0.5 * exp2(ceil(level)) / size;
+    let low = origin / grid + inset;
+    let high = (origin + vec2<f32>(1.0)) / grid - inset;
+    let base = textureSampleLevel(
+        base_color_texture,
+        base_color_sampler,
+        clamp(uv, low, max(low, high)),
+        level,
+    );
+    return shade(Billboard(in.position, in.corner, in.world, in.color), base);
 }
 
 @fragment

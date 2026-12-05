@@ -2,7 +2,7 @@
 use super::*;
 use rot_scene::{
     component_scene::{CameraClip, TransformCameraPose, TransformProjection},
-    particles::{DrawParticle, DrawParticleSystem, ParticleBlend, ParticleFrame},
+    particles::{DrawLook, DrawParticle, DrawParticleSystem, ParticleBlend, ParticleFrame},
     BackgroundColor, SceneDrawFrame,
 };
 use std::time::Duration;
@@ -262,6 +262,7 @@ fn single(
         center: position,
         texture: texture.map(Arc::from),
         blend,
+        ..Default::default()
     });
     frame.particles.push(DrawParticle {
         position,
@@ -387,6 +388,11 @@ fn particle_billboard_probe() {
         let front = harness.draw(&frame, &textures, true);
         let red_behind = harness.pixel(&behind, 0.0, 0.65)[0];
         let red_front = harness.pixel(&front, 0.0, 0.65)[0];
+        eprintln!(
+            "{samples}x: alpha {alpha:?} additive {additive:?} interleaved {interleaved:?} \
+             cyan {cyan:?} red behind {red_behind} front {red_front} occluded {:?}",
+            harness.pixel(&mixed, 0.0, -0.65)
+        );
         assert!(
             red_behind + 12 < interleaved[0] && interleaved[0] + 12 < red_front,
             "blended mesh / particle / blended mesh: {red_behind}, {interleaved:?}, {red_front}"
@@ -397,6 +403,117 @@ fn particle_billboard_probe() {
             "opaque depth must occlude particle"
         );
     }
+}
+
+/// A Base Color texture from its whole mip chain, largest first.
+fn base_color(width: u32, height: u32, chain: Vec<Vec<u8>>) -> Arc<rot_assets::Texture> {
+    let mut size = (width, height);
+    let mips = chain
+        .into_iter()
+        .map(|bytes| {
+            let mip = rot_assets::TextureMip {
+                width: size.0,
+                height: size.1,
+                bytes,
+            };
+            size = ((size.0 / 2).max(1), (size.1 / 2).max(1));
+            mip
+        })
+        .collect();
+    Arc::new(rot_assets::Texture {
+        role: rot_assets::TextureRole::BaseColor,
+        format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
+        width,
+        height,
+        mips,
+    })
+}
+
+/// One textured particle with a look, after `single`'s plain ones.
+fn looked(frame: &mut ParticleFrame, position: [f32; 3], texture: &str, look: DrawLook) {
+    frame.systems.push(DrawParticleSystem {
+        start: frame.particles.len(),
+        count: 1,
+        center: position,
+        texture: Some(Arc::from(texture)),
+        looks: Some(frame.looks.len()),
+        sheet: look.cell >> 16 != 0,
+        ..Default::default()
+    });
+    frame.particles.push(DrawParticle {
+        position,
+        size: 0.72,
+        color: [1.0; 4],
+    });
+    frame.looks.push(look);
+}
+
+fn plain_scene() -> Scene {
+    let mut scene = Scene::empty("particle-look-probe");
+    scene.background = Some(BackgroundColor::new([0.0, 0.25, 0.0]).unwrap());
+    scene
+}
+
+#[test]
+#[ignore = "offscreen Vulkan sprite sheet frames and edge filtering readback"]
+fn particle_sheet_probe() {
+    // A two-frame sheet one texel per frame: red, then blue. Linear
+    // filtering would blend the two anywhere between their centres, and
+    // the smaller level mixes them outright.
+    let sheet = base_color(
+        2,
+        1,
+        vec![vec![255, 0, 0, 255, 0, 0, 255, 255], vec![128, 0, 128, 255]],
+    );
+    let textures = [("sheet".into(), sheet)].into();
+    let harness = Harness::new([256, 192], 1);
+    let mut scene = SceneDrawFrame::new(plain_scene(), None);
+    let mut particles = ParticleFrame::default();
+    // A Lifetime sheet of two frames: frame one early, frame two late.
+    let early = DrawLook {
+        cell: DrawLook::cell(0, 2, 1),
+    };
+    let late = DrawLook {
+        cell: DrawLook::cell(1, 2, 1),
+    };
+    looked(&mut particles, [-1.0, 0.0, 0.0], "sheet", early);
+    looked(&mut particles, [1.0, 0.0, 0.0], "sheet", late);
+    // The whole texture on a plain billboard, for comparison.
+    single(
+        &mut particles,
+        [0.0, -0.9, 0.0],
+        [1.0; 4],
+        ParticleBlend::Alpha,
+        Some("sheet"),
+    );
+    scene.set_particles(Some(Arc::new(particles)));
+    let image = harness.draw(&scene, &textures, true);
+    assert_eq!(harness.metrics.lock().unwrap().draw_calls, 3);
+    let early_centre = harness.pixel(&image, -1.0, 0.0);
+    let early_edge = harness.pixel(&image, -1.0 + 0.33, 0.0);
+    let late_centre = harness.pixel(&image, 1.0, 0.0);
+    let late_edge = harness.pixel(&image, 1.0 - 0.33, 0.0);
+    let whole = harness.pixel(&image, 0.0, -0.9);
+    eprintln!(
+        "early centre {early_centre:?} edge {early_edge:?}; late centre {late_centre:?} \
+         edge {late_edge:?}; whole texture centre {whole:?}"
+    );
+    assert!(
+        early_centre[0] > 200 && early_centre[2] < 10,
+        "frame one is red: {early_centre:?}"
+    );
+    assert!(
+        late_centre[2] > 200 && late_centre[0] < 10,
+        "frame two is blue: {late_centre:?}"
+    );
+    assert!(
+        early_edge[2] < 10 && late_edge[0] < 10,
+        "no bleed at the shared edge: {early_edge:?} {late_edge:?}"
+    );
+    assert!(
+        whole[0] > 60 && whole[2] > 60,
+        "the plain billboard does filter between them: {whole:?}"
+    );
 }
 
 #[test]
@@ -431,7 +548,9 @@ fn bench_100k_particle_draw() {
             center: [0.0; 3],
             texture: None,
             blend: ParticleBlend::Alpha,
+            ..Default::default()
         }],
+        ..Default::default()
     })));
     for iteration in 0..(WARMUP + SAMPLES) {
         let pixels = harness.draw(&frame, &BTreeMap::new(), iteration == 0);

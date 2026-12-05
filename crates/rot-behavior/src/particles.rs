@@ -3,8 +3,8 @@ use glam::{DMat4, Mat4, Vec3};
 use rot_scene::{
     component_scene::{Component, ComponentInstance, ComponentScene, ObjectHierarchy},
     particles::{
-        DrawParticle, DrawParticleSystem, ParticleFrame, ParticleShape, ParticleSystem,
-        SimulationSpace,
+        DrawLook, DrawParticle, DrawParticleSystem, ParticleFrame, ParticleShape, ParticleSystem,
+        SheetMode, SimulationSpace,
     },
 };
 use std::{
@@ -44,11 +44,22 @@ impl Random {
         generator
     }
 
-    fn for_id(id: &str) -> Self {
-        let hash = id.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| {
+    fn seed(id: &str) -> u64 {
+        id.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
-        });
-        Self::new(hash, 0)
+        })
+    }
+
+    fn for_id(id: &str) -> Self {
+        Self::new(Self::seed(id), 0)
+    }
+
+    /// A second stream from the same per-effect seed for how particles look:
+    /// sheet frames, rotation and spin. Drawing from it never moves the
+    /// values the emission stream gives positions, speeds, lifetimes and
+    /// sizes, so an effect that turns these on keeps its motion.
+    fn for_look(id: &str) -> Self {
+        Self::new(Self::seed(id), 1)
     }
 
     fn next(&mut self) -> u64 {
@@ -119,6 +130,8 @@ struct Particle {
     age: f64,
     lifetime: f32,
     size: f32,
+    /// The sheet frame held in Random mode.
+    frame: u16,
 }
 
 #[derive(Clone, Debug)]
@@ -129,6 +142,9 @@ struct Emitter {
     texture: Option<Arc<str>>,
     particles: Vec<Particle>,
     random: Random,
+    look_random: Random,
+    /// Sheet frames; 1 when the texture is shown whole.
+    frames: u32,
     playing: bool,
     start_pending: bool,
     time: f64,
@@ -145,6 +161,8 @@ impl Emitter {
             texture: None,
             particles: Vec::new(),
             random: Random::for_id(id),
+            look_random: Random::for_look(id),
+            frames: 1,
             playing: false,
             start_pending: false,
             time: 0.0,
@@ -160,6 +178,7 @@ impl Emitter {
 
     fn refresh_cached_fields(&mut self) {
         self.texture = self.authored.texture.as_deref().map(Arc::from);
+        self.frames = self.authored.sheet_frames();
         let keys = &self.authored.color_over_lifetime;
         self.constant_color = keys.first().and_then(|first| {
             keys.iter()
@@ -375,6 +394,7 @@ impl Emitter {
         if world && !pose.is_finite() {
             return 0;
         }
+        let random_frame = self.frames > 1 && self.authored.sheet_mode == SheetMode::Random;
         let before = self.particles.len();
         self.particles.reserve(count);
         for _ in 0..count {
@@ -386,13 +406,20 @@ impl Emitter {
                 }
                 direction = pose.transform_vector3(direction).normalize_or_zero();
             }
-            self.particles.push(Particle {
+            let mut particle = Particle {
                 position,
                 velocity: direction * self.random.range(self.authored.start_speed),
                 age: 0.0,
                 lifetime: self.random.range(self.authored.start_lifetime),
                 size: self.random.range(self.authored.start_size),
-            });
+                frame: 0,
+            };
+            if random_frame {
+                // At most 65,536 frames, so the index fits.
+                particle.frame = ((self.look_random.fraction() * self.frames as f32) as u32)
+                    .min(self.frames - 1) as u16;
+            }
+            self.particles.push(particle);
         }
         self.particles.len() - before
     }
@@ -409,27 +436,40 @@ impl Emitter {
         let start = frame.particles.len();
         let [size_start, size_end] = self.authored.size_over_lifetime;
         let size_delta = size_end - size_start;
-        frame
-            .particles
-            .extend(self.particles.iter().filter_map(|particle| {
-                let progress = particle.age as f32 / particle.lifetime;
-                let position = if local {
-                    pose.transform_point3(particle.position)
-                } else {
-                    particle.position
-                };
-                if local && !position.is_finite() {
-                    return None;
+        let draw = |particle: &Particle| {
+            let progress = particle.age as f32 / particle.lifetime;
+            let position = if local {
+                pose.transform_point3(particle.position)
+            } else {
+                particle.position
+            };
+            if local && !position.is_finite() {
+                return None;
+            }
+            let color = self.constant_color.unwrap_or_else(|| {
+                multiply_color(self.authored.start_color, self.color_at(progress))
+            });
+            Some(DrawParticle {
+                position: position.to_array(),
+                color,
+                size: particle.size * (size_start + size_delta * progress),
+            })
+        };
+        let sheet = self.frames > 1;
+        let looks = sheet.then_some(frame.looks.len());
+        if looks.is_none() {
+            // Plain billboards: no per-particle work or data beyond these.
+            frame
+                .particles
+                .extend(self.particles.iter().filter_map(draw));
+        } else {
+            for particle in &self.particles {
+                if let Some(drawn) = draw(particle) {
+                    frame.particles.push(drawn);
+                    frame.looks.push(self.look(particle));
                 }
-                let color = self.constant_color.unwrap_or_else(|| {
-                    multiply_color(self.authored.start_color, self.color_at(progress))
-                });
-                Some(DrawParticle {
-                    position: position.to_array(),
-                    color,
-                    size: particle.size * (size_start + size_delta * progress),
-                })
-            }));
+            }
+        }
         let count = frame.particles.len() - start;
         if count != 0 {
             frame.systems.push(DrawParticleSystem {
@@ -439,7 +479,35 @@ impl Emitter {
                 center: center.to_array(),
                 texture: self.texture.clone(),
                 blend: self.authored.blend,
+                looks,
+                sheet,
             });
+        }
+    }
+
+    /// The sheet frame a particle shows now.
+    fn frame(&self, particle: &Particle) -> u32 {
+        let frames = self.frames;
+        match self.authored.sheet_mode {
+            SheetMode::Lifetime => {
+                let progress = particle.age / f64::from(particle.lifetime);
+                ((progress * f64::from(frames)) as u32).min(frames - 1)
+            }
+            SheetMode::Loop => {
+                let played = particle.age * f64::from(self.authored.sheet_frame_rate);
+                (played as u64 % u64::from(frames)) as u32
+            }
+            SheetMode::Random => u32::from(particle.frame).min(frames - 1),
+        }
+    }
+
+    fn look(&self, particle: &Particle) -> DrawLook {
+        DrawLook {
+            cell: DrawLook::cell(
+                self.frame(particle),
+                self.authored.sheet_columns,
+                self.authored.sheet_rows,
+            ),
         }
     }
 
@@ -630,6 +698,7 @@ impl ParticleRuntime {
             buffer.particles.clear();
             buffer.particles.reserve(live);
             buffer.systems.clear();
+            buffer.looks.clear();
             for emitter in self.emitters.values() {
                 emitter.extract(poses[emitter.owner].as_mat4(), buffer);
             }
@@ -695,6 +764,7 @@ impl ParticlePreview {
         for (id, emitter) in &mut self.runtime.emitters {
             emitter.particles.clear();
             emitter.random = Random::for_id(id);
+            emitter.look_random = Random::for_look(id);
             emitter.stop();
             emitter.play();
             set_playing(&mut self.runtime.playing, id, true);
@@ -731,6 +801,12 @@ fn set_playing(states: &mut Option<Arc<BTreeSet<String>>>, id: &str, playing: bo
         }
     }
 }
+
+#[cfg(test)]
+mod unchanged_tests;
+
+#[cfg(test)]
+mod look_tests;
 
 #[cfg(test)]
 mod tests {
