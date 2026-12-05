@@ -1035,6 +1035,13 @@ impl ComponentWorkspace {
         })
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn assets_hidden_by_maximized_play(&self) -> bool {
+        self.dock
+            .as_ref()
+            .is_some_and(|tree| self.game_should_maximize(tree))
+    }
+
     pub(super) fn pane_visible(&mut self, pane: Pane) -> bool {
         self.ensure_dock();
         self.dock
