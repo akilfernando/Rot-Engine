@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-CONVERSATION-SAVE](briefs/P5B-AGENT-CONVERSATION-SAVE.md) | Save an Agent conversation for reopening | open |
 
 ### Authoring guidance rollout
 
