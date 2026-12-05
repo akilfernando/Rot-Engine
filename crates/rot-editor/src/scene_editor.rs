@@ -680,7 +680,13 @@ impl SceneEditor {
         }
     }
 
-    fn prepare_document(&mut self, document: OpenedScene) -> Self {
+    fn prepare_document(
+        &mut self,
+        document: OpenedScene,
+        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] picked_scene: Option<
+            &project_startup::ScenePin,
+        >,
+    ) -> Self {
         let render = self.render.clone();
         let metrics = self.metrics.clone();
         match document {
@@ -692,13 +698,20 @@ impl SceneEditor {
                 next.render = render;
                 next.metrics = metrics;
                 let mut previous = self.component.take();
-                next.component = Some(Box::new(
-                    component_workspace::ComponentWorkspace::open_in_project(
-                        path,
-                        *session,
-                        previous.as_deref_mut(),
-                    ),
+                let component = Box::new(component_workspace::ComponentWorkspace::open_in_project(
+                    path,
+                    *session,
+                    previous.as_deref_mut(),
                 ));
+                #[cfg(target_os = "linux")]
+                let component = {
+                    let mut component = component;
+                    if let (Some(previous), Some(pin)) = (previous.as_deref_mut(), picked_scene) {
+                        component.restore_scene_conversation(previous, pin);
+                    }
+                    component
+                };
+                next.component = Some(component);
                 next
             }
             OpenedScene::Picked(..) => unreachable!("picked scenes unwrap at handoff"),
@@ -777,12 +790,14 @@ impl SceneEditor {
         let mut next = match target {
             ReplacementTarget::Prepared(next) => next,
             ReplacementTarget::Document(document, recovered) => {
-                let mut next = self.prepare_document(*document);
+                let mut next = self.prepare_document(*document, None);
                 next.reopen_recovery = recovered;
                 Box::new(next)
             }
             ReplacementTarget::Picked(pin, document) => {
-                let result = pin.verify().map(|_| self.prepare_document(*document));
+                let result = pin
+                    .verify()
+                    .map(|_| self.prepare_document(*document, Some(&pin)));
                 match result {
                     Ok(next) => Box::new(next),
                     Err(error) => {

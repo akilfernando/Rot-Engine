@@ -3,8 +3,11 @@ use eframe::egui::{self, Key, Modifiers, RichText};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
+mod conversation;
 pub(in crate::scene_editor) mod process;
 mod reply;
+use conversation::SavedConversation;
+pub(in crate::scene_editor) use conversation::SavedSceneKey;
 use process::Running;
 pub(in crate::scene_editor) use process::{find_executable, Provider, TurnConfig};
 use reply::FormattedReply;
@@ -54,26 +57,30 @@ struct Active {
 
 pub(in crate::scene_editor) struct AgentPanel {
     executables: Option<[Option<PathBuf>; PROVIDERS.len()]>,
-    provider: Provider,
+    selected_provider: Option<Provider>,
     attach_selection: bool,
     draft: String,
     request: Option<Request>,
     active: Option<Active>,
     recent: VecDeque<Turn>,
     error: Option<String>,
+    scene_conversations: VecDeque<(SavedSceneKey, SavedConversation)>,
+    reset_composer: bool,
 }
 
 impl Default for AgentPanel {
     fn default() -> Self {
         Self {
             executables: None,
-            provider: Provider::Codex,
+            selected_provider: None,
             attach_selection: false,
             draft: String::new(),
             request: None,
             active: None,
             recent: VecDeque::new(),
             error: None,
+            scene_conversations: VecDeque::new(),
+            reset_composer: true,
         }
     }
 }
@@ -83,6 +90,13 @@ impl AgentPanel {
         let executables = self.executables.as_ref()?;
         let index = PROVIDERS.iter().position(|known| *known == provider)?;
         executables[index].as_deref()
+    }
+
+    fn default_provider(&self) -> Provider {
+        PROVIDERS
+            .into_iter()
+            .find(|provider| self.provider_path(*provider).is_some())
+            .unwrap_or(Provider::Codex)
     }
 
     pub(in crate::scene_editor) fn take_request(&mut self) -> Option<Request> {
@@ -208,30 +222,29 @@ impl AgentPanel {
         if self.executables.is_none() {
             self.executables =
                 Some(PROVIDERS.map(|provider| find_executable(provider.command_name())));
-            if let Some(provider) = PROVIDERS
-                .into_iter()
-                .find(|provider| self.provider_path(*provider).is_some())
-            {
-                self.provider = provider;
-            }
         }
+        let mut provider = self
+            .selected_provider
+            .unwrap_or_else(|| self.default_provider());
         let busy = self.active.is_some();
 
         ui.horizontal(|ui| {
             ui.add_enabled_ui(!busy, |ui| {
                 egui::ComboBox::from_id_salt("agent_provider")
-                    .selected_text(self.provider.label())
+                    .selected_text(provider.label())
                     .width(142.0)
                     .show_ui(ui, |ui| {
-                        for provider in PROVIDERS {
-                            let label = if self.provider_path(provider).is_some() {
-                                provider.label().to_owned()
+                        for choice in PROVIDERS {
+                            let label = if self.provider_path(choice).is_some() {
+                                choice.label().to_owned()
                             } else {
                                 Text::AgentPanelMissingFromPath
                                     .plain()
-                                    .replace("{provider}", provider.label())
+                                    .replace("{provider}", choice.label())
                             };
-                            ui.selectable_value(&mut self.provider, provider, label);
+                            if ui.selectable_value(&mut provider, choice, label).clicked() {
+                                self.selected_provider = Some(choice);
+                            }
                         }
                     })
                     .response
@@ -254,7 +267,7 @@ impl AgentPanel {
         }
         ui.separator();
 
-        let installed = self.provider_path(self.provider).is_some();
+        let installed = self.provider_path(provider).is_some();
         // Leave room for the composer and its action even when the dock is short.
         let transcript_height =
             (ui.available_height() - COMPOSER_HEIGHT - ui.spacing().item_spacing.y).max(20.0);
@@ -269,8 +282,8 @@ impl AgentPanel {
                     ui.label(
                         Text::AgentPanelUnavailable
                             .plain()
-                            .replace("{provider}", self.provider.label())
-                            .replace("{command}", self.provider.command_name()),
+                            .replace("{provider}", provider.label())
+                            .replace("{command}", provider.command_name()),
                     );
                 } else if self.active.is_none() && self.recent.is_empty() && self.error.is_none() {
                     ui.weak(Text::AgentPanelIntro.plain());
@@ -303,7 +316,13 @@ impl AgentPanel {
                 }
             });
 
-        let prompt_id = ui.make_persistent_id("agent_prompt");
+        let prompt_id = composer_id();
+        if std::mem::take(&mut self.reset_composer) {
+            // The dock can reuse this widget across documents. Keep one ID and discard
+            // its previous text edits, selection, and focus on the new document's first draw.
+            ui.data_mut(|data| data.remove::<egui::text_edit::TextEditState>(prompt_id));
+            ui.memory_mut(|memory| memory.surrender_focus(prompt_id));
+        }
         ui.allocate_ui_with_layout(
             egui::vec2(ui.available_width(), COMPOSER_HEIGHT),
             egui::Layout::left_to_right(egui::Align::Min),
@@ -376,7 +395,7 @@ impl AgentPanel {
                         .on_hover_text(Text::AgentPanelSendHint.plain());
                     if can_send && (enter || send.clicked()) {
                         self.request = Some(Request::Send {
-                            provider: self.provider,
+                            provider,
                             prompt: self.context(scene, selection),
                         });
                     }
@@ -384,6 +403,10 @@ impl AgentPanel {
             },
         );
     }
+}
+
+fn composer_id() -> egui::Id {
+    egui::Id::unique("rot_agent_prompt")
 }
 
 fn show_turn(ui: &mut egui::Ui, turn: &Turn) {
@@ -491,7 +514,6 @@ mod tests {
             name: "Chase Camera",
         };
         let draw = |panel: &mut AgentPanel, events, focused| {
-            let mut field = None;
             let mut output = ctx.run_ui(
                 egui::RawInput {
                     focused,
@@ -503,15 +525,13 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    field = Some(ui.make_persistent_id("agent_prompt"));
                     panel.show(ui, scene, Some(object), true);
                 },
             );
             output.textures_delta.clear();
-            field.unwrap()
         };
-        let field = draw(&mut panel, vec![], true);
-        ctx.memory_mut(|memory| memory.request_focus(field));
+        draw(&mut panel, vec![], true);
+        ctx.memory_mut(|memory| memory.request_focus(composer_id()));
         draw(&mut panel, vec![enter(Modifiers::SHIFT)], false);
         assert_eq!(panel.draft.matches('\n').count(), 1);
         assert!(panel.take_request().is_none());
@@ -531,5 +551,78 @@ mod tests {
         let (_, json) = prompt.split_once('\n').unwrap();
         let context: serde_json::Value = serde_json::from_str(json).unwrap();
         assert!(context["selection"].is_null());
+    }
+
+    #[test]
+    fn focused_composer_undo_and_redo_stay_with_the_current_document() {
+        let ctx = egui::Context::default();
+        let mut lift = AgentPanel {
+            executables: Some([Some("/test/codex".into()), None]),
+            draft: "Lift plan".into(),
+            ..Default::default()
+        };
+        let key = |file: &str| SavedSceneKey {
+            file: file.into(),
+            scene_id: file.into(),
+            saved_digest: [0; 32],
+        };
+        let draw = |panel: &mut AgentPanel, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(480.0, 280.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| panel.show(ui, "Scene", None, true),
+            );
+            output.textures_delta.clear();
+        };
+        let focus = || ctx.memory_mut(|memory| memory.request_focus(composer_id()));
+        let shortcut = |key, modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::CTRL | Modifiers::COMMAND | modifiers,
+        };
+        let undo = shortcut(Key::Z, Modifiers::NONE);
+        let redo = shortcut(Key::Z, Modifiers::SHIFT);
+
+        draw(&mut lift, vec![]);
+        focus();
+        draw(&mut lift, vec![egui::Event::Text(" detail".into())]);
+        let lift_draft = lift.draft.clone();
+        assert_eq!(lift_draft, "Lift plan detail");
+        draw(&mut lift, vec![undo.clone()]);
+        assert_eq!(lift.draft, "Lift plan");
+        draw(&mut lift, vec![redo.clone()]);
+        assert_eq!(lift.draft, lift_draft);
+
+        let mut river = lift.for_sibling_scene(Some(key("Lift.rot")), key("River.rot"));
+        draw(&mut river, vec![]);
+        assert!(!ctx.memory(|memory| memory.has_focus(composer_id())));
+        focus();
+        draw(&mut river, vec![undo.clone()]);
+        assert!(river.draft.is_empty());
+        draw(&mut river, vec![redo.clone()]);
+        assert!(river.draft.is_empty());
+        draw(&mut river, vec![egui::Event::Text("River plan".into())]);
+        assert_eq!(river.draft, "River plan");
+        draw(&mut river, vec![undo.clone()]);
+        assert!(river.draft.is_empty());
+        draw(&mut river, vec![redo.clone()]);
+        assert_eq!(river.draft, "River plan");
+
+        let mut lift = river.for_sibling_scene(Some(key("River.rot")), key("Lift.rot"));
+        draw(&mut lift, vec![]);
+        focus();
+        draw(&mut lift, vec![undo]);
+        assert_eq!(lift.draft, lift_draft);
+        draw(&mut lift, vec![redo]);
+        assert_eq!(lift.draft, lift_draft);
     }
 }
