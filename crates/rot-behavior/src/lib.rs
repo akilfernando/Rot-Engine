@@ -95,6 +95,9 @@ mod lua_net;
 mod lua_post;
 mod lua_quality;
 mod lua_save;
+pub mod lua_vector;
+mod sandbox_names;
+pub use sandbox_names::sandbox_globals;
 mod lua_window;
 pub mod net;
 mod save_settings;
@@ -2419,6 +2422,24 @@ fn property_value(lua: &Lua, property: &PropertyValue) -> mlua::Result<Value> {
         PropertyValue::SensorRef(id) => Value::String(lua.create_string(id)?),
         PropertyValue::TextList(entries) => {
             Value::Table(lua.create_sequence_from(entries.iter().map(String::as_str))?)
+        }
+        PropertyValue::NumberList(entries) => {
+            Value::Table(lua.create_sequence_from(entries.iter().copied())?)
+        }
+        // Scripts receive handles from build_props_table; this is the
+        // plain form: IDs, and `false` for an empty entry.
+        PropertyValue::ObjectList(entries)
+        | PropertyValue::AssetList(entries)
+        | PropertyValue::PrefabList(entries)
+        | PropertyValue::SceneList(entries) => {
+            let table = lua.create_table_with_capacity(entries.len(), 0)?;
+            for (index, entry) in entries.iter().enumerate() {
+                match entry {
+                    Some(id) => table.raw_set(index + 1, id.as_str())?,
+                    None => table.raw_set(index + 1, false)?,
+                }
+            }
+            Value::Table(table)
         }
         PropertyValue::ObjectRef(id)
         | PropertyValue::AssetRef(id)

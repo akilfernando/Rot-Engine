@@ -590,6 +590,7 @@ impl ComponentWorkspace {
             "scene_undo" | "scene_redo" => 2,
             "project_audio_edit" | "project_player_edit" | "project_localization_edit" => 4,
             "project_sorting_layers_set" => 3,
+            "project_lua_completion_write" => 2,
             "behavior_action" | "behavior_action_remove" => 3,
             "behavior_action_set" => 4,
             _ => {
@@ -650,6 +651,9 @@ impl ComponentWorkspace {
         }
         if op == "project_sorting_layers_set" {
             return self.edit_sorting_layers(&args["layers"]);
+        }
+        if op == super::lua_completion::OPERATION {
+            return self.ai_lua_completion();
         }
         if op == "project_player_edit" {
             let expected = args["expected_player_fingerprint"]
@@ -2095,6 +2099,7 @@ impl ComponentWorkspace {
                 );
                 response["text_property_guidance"] = json!("Use set_script_text with object_id, component_id, name and a string value, or set_script_text_list with an array of strings for a list. Use null to reset to the declaration.");
                 response["reference_property_guidance"] = json!("Use set_script_reference with object_id, component_id, name, reference_kind (object, asset, prefab, scene or sound) and a stable ID in value; a scene is a saved scene's file name. Use null to clear. Inspect Assets and pass expected_asset_revision for an asset, prefab or sound.");
+                response["list_property_guidance"] = json!("For a list of numbers use set_script_number with an array of numbers in value. For a list of object, asset, prefab or scene references use set_script_reference with that reference_kind and an array of IDs, null for an empty entry. Each list holds at most 64 entries and replaces the whole list; value:null resets it to the declaration.");
                 response["sensor_property_guidance"] = json!("For Kinematic Sphere only, use scene_components_edit operation create_and_bind_box_sensor with exact object_id, component_id and a free property_name. Optionally supply a fresh sensor_object_id. The new unit Box Sensor starts at the scene origin.");
                 response["movement_guidance"] = json!("An exact replace can set component.movement to kinematic_sphere or ordinary (omission keeps it). Kinematic Sphere needs a flat scene, one enabled mover, an enabled uniformly scaled Blocker Sphere, and stationary blockers. Call host.move_and_slide({dx,dy,dz}) once per Step in on_update and set transform.translation = result.suggested_translation (or return {transform=object} in legacy update).");
                 response["sound_cue_guidance"] = json!(
@@ -2321,9 +2326,21 @@ impl ComponentWorkspace {
             _ => None,
         };
         let prior = binding.properties.get(edit.name);
+        // value:null resets a list too: set_script_number for a list of
+        // numbers, set_script_reference for a list of that kind.
+        let list_reset = |prior: &PropertyValue| {
+            edit.value.is_none()
+                && match edit.reference {
+                    Some(reference) => ReferenceKind::of_list(prior) == Some(reference),
+                    None => {
+                        matches!(edit.kind, PropertyValue::Number(_))
+                            && matches!(prior, PropertyValue::NumberList(_))
+                    }
+                }
+        };
         if declared
             .or(prior)
-            .is_some_and(|prior| !edit.kind.same_kind(prior))
+            .is_some_and(|prior| !edit.kind.same_kind(prior) && !list_reset(prior))
         {
             return Err((
                 "invalid_arguments",
@@ -2335,7 +2352,11 @@ impl ComponentWorkspace {
             return Ok(());
         };
         if let Some(reference) = edit.reference {
-            let id = value.reference_id().expect("reference ID").to_owned();
+            // One reference, or each assigned entry of a list, is checked.
+            let ids: Vec<String> = match value.reference_entries() {
+                Some(entries) => entries.iter().flatten().cloned().collect(),
+                None => vec![value.reference_id().expect("reference ID").to_owned()],
+            };
             if !matches!(reference, ReferenceKind::Object | ReferenceKind::Scene) {
                 self.require_component_asset_revision(asset_revision)?;
             }
@@ -2352,13 +2373,18 @@ impl ComponentWorkspace {
                 materials: &self.material_files,
                 scenes: scenes.files(),
             };
-            if references.label(reference, &id).is_none() {
-                return Err((
-                    "reference_unavailable",
-                    format!("Reference target {id:?} is unavailable."),
-                ));
+            for id in &ids {
+                if references.label(reference, id).is_none() {
+                    return Err((
+                        "reference_unavailable",
+                        format!("Reference target {id:?} is unavailable."),
+                    ));
+                }
             }
-            value = reference.value(Some(id), prior);
+            if value.reference_entries().is_none() {
+                let id = ids.into_iter().next().expect("one reference");
+                value = reference.value(Some(id), prior);
+            }
         }
         value
             .validate()
@@ -2907,6 +2933,18 @@ impl ComponentEdit {
                 name,
                 value,
                 ..
+            } if value.is_array() => (
+                component_id,
+                name,
+                value,
+                PropertyValue::NumberList(Vec::new()),
+                None,
+            ),
+            Self::SetScriptNumber {
+                component_id,
+                name,
+                value,
+                ..
             } => (component_id, name, value, PropertyValue::Number(0.0), None),
             Self::SetScriptBool {
                 component_id,
@@ -2960,7 +2998,13 @@ impl ComponentEdit {
                 component_id,
                 name,
                 value,
-                reference_kind.value(None, None),
+                if value.is_array() {
+                    reference_kind
+                        .list(Vec::new())
+                        .ok_or_else(invalid_component_arguments)?
+                } else {
+                    reference_kind.value(None, None)
+                },
                 Some(*reference_kind),
             ),
             _ => return Ok(None),
@@ -2969,8 +3013,14 @@ impl ComponentEdit {
             None
         } else {
             let value = if let Some(reference) = reference {
-                raw.as_str()
-                    .map(|id| reference.value(Some(id.into()), None))
+                if raw.is_array() {
+                    serde_json::from_value::<Vec<Option<String>>>(raw.clone())
+                        .ok()
+                        .and_then(|entries| reference.list(entries))
+                } else {
+                    raw.as_str()
+                        .map(|id| reference.value(Some(id.into()), None))
+                }
             } else {
                 match kind {
                     PropertyValue::Number(_) => raw.as_f64().map(PropertyValue::Number),
@@ -2979,6 +3029,9 @@ impl ComponentEdit {
                     PropertyValue::TextList(_) => serde_json::from_value(raw.clone())
                         .ok()
                         .map(PropertyValue::TextList),
+                    PropertyValue::NumberList(_) => serde_json::from_value(raw.clone())
+                        .ok()
+                        .map(PropertyValue::NumberList),
                     PropertyValue::Vec3(_) => serde_json::from_value(raw.clone())
                         .ok()
                         .map(PropertyValue::Vec3),
@@ -3178,6 +3231,10 @@ pub(super) fn decimal(value: &Value) -> Option<u64> {
     }
     value.parse().ok()
 }
+
+#[cfg(test)]
+#[path = "component_mcp_list_tests.rs"]
+mod list_tests;
 
 #[cfg(test)]
 mod tests {

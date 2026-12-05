@@ -1087,3 +1087,72 @@ fn navigation_slow_ground_sample_walks_to_the_nearer_goal_round_the_mud() {
     );
     assert_eq!(walk(), (said, path), "a second run is identical");
 }
+
+#[test]
+fn waypoints_sample_visits_its_listed_stops_in_order_and_replays_the_same() {
+    // README: the walker goes to the North, East, South and West posts in
+    // the order of its `stops` list, two metres a second, then North again.
+    let walk = || {
+        let mut run = play("waypoints", "patrol.scene.json");
+        let posts: Vec<(&str, [f32; 3])> = ["post-north", "post-east", "post-south", "post-west"]
+            .into_iter()
+            .map(|id| (id, at(&run, id)))
+            .collect();
+        let mut visited: Vec<(&str, u64)> = Vec::new();
+        let mut path = Vec::new();
+        for _ in 0..ticks(11.0) {
+            run.step().unwrap();
+            let translation = at(&run, "walker");
+            // The walker's world matrix: its -Z axis is where it faces.
+            let index = game(&run)
+                .component_scene()
+                .unwrap()
+                .objects
+                .iter()
+                .position(|o| o.id == "walker")
+                .unwrap();
+            let matrix = game(&run).world_matrices().unwrap()[index];
+            assert_eq!(
+                Some(matrix.w_axis.truncate().to_array()),
+                game(&run).object_world_position("walker"),
+                "the matrix is the walker's"
+            );
+            let facing = (-matrix.z_axis.truncate()).normalize().to_array();
+            path.push((translation, facing));
+            if let Some((id, _)) = posts.iter().find(|(_, at)| *at == translation) {
+                if visited.last().is_none_or(|(last, _)| last != id) {
+                    visited.push((*id, run.tick()));
+                }
+            }
+        }
+        (visited, path)
+    };
+    let (visited, path) = walk();
+    let order: Vec<_> = visited.iter().map(|(id, _)| *id).collect();
+    assert_eq!(
+        order,
+        [
+            "post-north",
+            "post-east",
+            "post-south",
+            "post-west",
+            "post-north"
+        ]
+    );
+    // The first leg is 3 m; the others are the 4.24 m diagonals.
+    let seconds = |index: usize| visited[index].1 as f64 * DT.as_secs_f64();
+    assert!((seconds(0) - 1.5).abs() < 0.05, "North at {}", seconds(0));
+    let leg = 18.0_f64.sqrt() / 2.0;
+    for index in 1..visited.len() {
+        let took = seconds(index) - seconds(index - 1);
+        assert!((took - leg).abs() < 0.05, "leg {index} took {took}");
+    }
+    // Halfway from North to East it faces East's way, +X and +Z.
+    let (_, facing) = path[(visited[0].1 + ticks(leg / 2.0)) as usize];
+    let expected = [0.5_f64.sqrt(), 0.0, 0.5_f64.sqrt()];
+    assert!(
+        (0..3).all(|axis| (facing[axis] - expected[axis]).abs() < 1e-4),
+        "facing {facing:?}"
+    );
+    assert_eq!(walk(), (visited, path), "a second run is identical");
+}

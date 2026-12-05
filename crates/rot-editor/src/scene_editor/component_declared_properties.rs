@@ -95,7 +95,7 @@ impl ComponentWorkspace {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub(in crate::scene_editor) enum ReferenceKind {
     Object,
@@ -137,6 +137,31 @@ impl ReferenceKind {
             PropertyValue::PrefabRef(id) => Some((Self::Prefab, id.as_deref())),
             PropertyValue::SceneRef(file) => Some((Self::Scene, file.as_deref())),
             PropertyValue::SoundRef(cue) => Some((Self::Sound, cue.asset_id.as_deref())),
+            _ => None,
+        }
+    }
+
+    /// The kind of each entry of a list of references.
+    /// A list of this kind of reference; there are no lists of sounds.
+    pub(in crate::scene_editor) fn list(
+        self,
+        entries: Vec<Option<String>>,
+    ) -> Option<PropertyValue> {
+        match self {
+            Self::Object => Some(PropertyValue::ObjectList(entries)),
+            Self::Asset => Some(PropertyValue::AssetList(entries)),
+            Self::Prefab => Some(PropertyValue::PrefabList(entries)),
+            Self::Scene => Some(PropertyValue::SceneList(entries)),
+            Self::Sound => None,
+        }
+    }
+
+    pub(in crate::scene_editor) fn of_list(value: &PropertyValue) -> Option<Self> {
+        match value {
+            PropertyValue::ObjectList(_) => Some(Self::Object),
+            PropertyValue::AssetList(_) => Some(Self::Asset),
+            PropertyValue::PrefabList(_) => Some(Self::Prefab),
+            PropertyValue::SceneList(_) => Some(Self::Scene),
             _ => None,
         }
     }
@@ -411,6 +436,22 @@ fn unused_value(value: &PropertyValue) -> String {
         PropertyValue::Vec3([x, y, z]) => format!("({x}, {y}, {z})"),
         PropertyValue::SensorRef(id) => id.clone(),
         PropertyValue::TextList(entries) => entries.join(", "),
+        PropertyValue::NumberList(entries) => entries
+            .iter()
+            .map(f64::to_string)
+            .collect::<Vec<_>>()
+            .join(", "),
+        PropertyValue::ObjectList(entries)
+        | PropertyValue::AssetList(entries)
+        | PropertyValue::PrefabList(entries)
+        | PropertyValue::SceneList(entries) => {
+            let kind = ReferenceKind::of_list(value).expect("reference list");
+            entries
+                .iter()
+                .map(|entry| entry.as_deref().unwrap_or_else(|| kind.empty().plain()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
         _ => {
             let (kind, id) = ReferenceKind::from_value(value).expect("reference value");
             id.unwrap_or_else(|| kind.empty().plain()).to_owned()
@@ -481,12 +522,99 @@ pub(in crate::scene_editor) fn field(
         }
         PropertyValue::SensorRef(_) => {}
         PropertyValue::TextList(entries) => list_field(ui, name, entries),
+        PropertyValue::NumberList(entries) => number_list_field(ui, name, entries),
+        PropertyValue::ObjectList(_)
+        | PropertyValue::AssetList(_)
+        | PropertyValue::PrefabList(_)
+        | PropertyValue::SceneList(_) => reference_list_field(ui, name, value, references, edits),
     }
 }
 
 /// A list of text: a row per entry with its text, Move Up, Move Down and
 /// Remove Entry, then Add Entry.
 fn list_field(ui: &mut egui::Ui, name: &str, entries: &mut Vec<String>) {
+    list_rows(ui, name, entries, String::new, |ui, index, entry, label| {
+        let width = ui.available_width();
+        // Its own ID per entry: the rows are laid out alike, and a
+        // shared ID would let one row drop another's typing.
+        let id = ui.make_persistent_id(("list-entry", index));
+        component_field::text_with_id(ui, id, entry, |edit| {
+            edit.char_limit(rot_scene::MAX_PROPERTY_TEXT_BYTES)
+                .desired_width(width)
+        })
+        .labelled_by(label);
+    });
+}
+
+/// A list of numbers, with the same rows and buttons as a list of text.
+fn number_list_field(ui: &mut egui::Ui, name: &str, entries: &mut Vec<f64>) {
+    list_rows(
+        ui,
+        name,
+        entries,
+        || 0.0,
+        |ui, _, entry, label| {
+            component_field::number(ui, entry, Text::Value, 0.1, -f64::MAX..=f64::MAX)
+                .labelled_by(label);
+        },
+    );
+}
+
+/// A list of references: each row has the picker a single reference of the
+/// same kind uses; Add Entry appends an empty one.
+fn reference_list_field(
+    ui: &mut egui::Ui,
+    name: &str,
+    value: &mut PropertyValue,
+    references: &References<'_>,
+    edits: &mut Edits,
+) {
+    let Some(kind) = ReferenceKind::of_list(value) else {
+        return;
+    };
+    let (PropertyValue::ObjectList(entries)
+    | PropertyValue::AssetList(entries)
+    | PropertyValue::PrefabList(entries)
+    | PropertyValue::SceneList(entries)) = value
+    else {
+        return;
+    };
+    list_rows(
+        ui,
+        name,
+        entries,
+        || None,
+        |ui, index, entry, label| {
+            let title = format!("{name} {}", index + 1);
+            let (chosen, reveal, _) = reference_field_with(
+                ui,
+                (&title, label),
+                kind,
+                entry.as_deref(),
+                references,
+                false,
+                false,
+            );
+            if let Some(id) = chosen {
+                *entry = id;
+            }
+            if reveal.is_some() {
+                edits.reveal = reveal;
+            }
+        },
+    );
+}
+
+/// The rows of a list property: per entry, its title (`name 1`, `name 2`),
+/// Remove Entry, Move Down, Move Up and the field `entry` draws; then Add
+/// Entry, which appends `new()`, up to the list limit.
+fn list_rows<T>(
+    ui: &mut egui::Ui,
+    name: &str,
+    entries: &mut Vec<T>,
+    new: impl FnOnce() -> T,
+    mut entry: impl FnMut(&mut egui::Ui, usize, &mut T, egui::Id),
+) {
     // A small button whose name for assistive tools is its action.
     let action = |ui: &mut egui::Ui, enabled: bool, glyph: &str, label: Text| {
         let response = ui
@@ -498,7 +626,7 @@ fn list_field(ui: &mut egui::Ui, name: &str, entries: &mut Vec<String>) {
     };
     let count = entries.len();
     let mut change = None;
-    for (index, entry) in entries.iter_mut().enumerate() {
+    for (index, value) in entries.iter_mut().enumerate() {
         let title = format!("{name} {}", index + 1);
         ui_kit::property_row_with_label(ui, &title, |ui, label| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -511,15 +639,11 @@ fn list_field(ui: &mut egui::Ui, name: &str, entries: &mut Vec<String>) {
                 if action(ui, index > 0, "\u{2191}", Text::ListMoveUp) {
                     change = Some((index, Some(index - 1)));
                 }
-                let width = ui.available_width();
-                // Its own ID per entry: the rows are laid out alike, and a
-                // shared ID would let one row drop another's typing.
-                let id = ui.make_persistent_id(("list-entry", index));
-                component_field::text_with_id(ui, id, entry, |edit| {
-                    edit.char_limit(rot_scene::MAX_PROPERTY_TEXT_BYTES)
-                        .desired_width(width)
-                })
-                .labelled_by(label);
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.push_id(("list-entry-field", index), |ui| {
+                        entry(ui, index, value, label);
+                    });
+                });
             });
         });
     }
@@ -539,7 +663,7 @@ fn list_field(ui: &mut egui::Ui, name: &str, entries: &mut Vec<String>) {
         .on_disabled_hover_text(Text::ListFull.plain())
         .clicked()
     {
-        entries.push(String::new());
+        entries.push(new());
     }
     if change.is_some() || entries.len() != count {
         component_field::note(ui, Text::Value);
@@ -554,19 +678,45 @@ pub(in crate::scene_editor) fn reference_field(
     references: &References<'_>,
     allow_edit_sound: bool,
 ) -> (Option<Option<String>>, Option<Reveal>, bool) {
+    reference_field_with(
+        ui,
+        (name, label),
+        kind,
+        current,
+        references,
+        allow_edit_sound,
+        true,
+    )
+}
+
+/// A reference field; a list row leaves out the kind icon, which its
+/// heading row already implies, to leave room for the target's name
+/// beside the row's buttons.
+fn reference_field_with(
+    ui: &mut egui::Ui,
+    (name, label): (&str, egui::Id),
+    kind: ReferenceKind,
+    current: Option<&str>,
+    references: &References<'_>,
+    allow_edit_sound: bool,
+    icon: bool,
+) -> (Option<Option<String>>, Option<Reveal>, bool) {
     let display = current.and_then(|id| references.label(kind, id));
     let title = display
         .map(|name| leaf(kind, name))
         .map(str::to_owned)
         .or_else(|| current.map(|id| format!("{} ({id})", Text::AssetMissing.plain())))
         .unwrap_or_else(|| kind.empty().plain().into());
-    let icon_size = ui_kit::tokens::ICON;
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(icon_size, icon_size), egui::Sense::hover());
-    kind.icon().paint(
-        ui.painter(),
-        rect.center(),
-        egui::Stroke::new(1.0, editor_theme::colors(ui).secondary),
-    );
+    if icon {
+        let icon_size = ui_kit::tokens::ICON;
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(icon_size, icon_size), egui::Sense::hover());
+        kind.icon().paint(
+            ui.painter(),
+            rect.center(),
+            egui::Stroke::new(1.0, editor_theme::colors(ui).secondary),
+        );
+    }
     let picker_width = ui_kit::tokens::CONTROL_HEIGHT;
     let reserved = picker_width + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
     let width = (ui.available_width() - reserved).max(1.0);
@@ -868,6 +1018,197 @@ mod tests {
             PropertyValue::SceneRef(Some("hub.scene.json".into()))
         );
         assert_eq!(ReferenceKind::Scene.empty().plain(), "None (Scene)");
+    }
+
+    #[test]
+    fn a_number_list_has_the_same_rows_buttons_and_limit() {
+        let draw = |ctx: &egui::Context, entries: &mut Vec<f64>, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    focused: true,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut value = PropertyValue::NumberList(entries.clone());
+                    let mut edits = Edits {
+                        changed: false,
+                        reveal: None,
+                        sound: None,
+                    };
+                    let audio = Default::default();
+                    let references = References {
+                        revision: 0,
+                        audio: &audio,
+                        objects: &[],
+                        assets: None,
+                        prefabs: &BTreeMap::new(),
+                        materials: &BTreeMap::new(),
+                        scenes: &[],
+                    };
+                    field(ui, "steps", &mut value, &references, &mut edits);
+                    let PropertyValue::NumberList(edited) = value else {
+                        panic!("a number list stays a number list");
+                    };
+                    *entries = edited;
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let ctx = egui::Context::default();
+        let mut entries = vec![1.0, 2.0, 3.0];
+        let output = draw(&ctx, &mut entries, Vec::new());
+        let labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::epaint::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        for label in ["steps 1", "steps 2", "steps 3", "Add Entry (steps)"] {
+            assert!(
+                labels.iter().any(|text| text == label),
+                "{label}: {labels:?}"
+            );
+        }
+        // Enter on each button in turn, from a fresh list each time.
+        let mut outcomes = std::collections::BTreeSet::new();
+        for stops in 1..=16 {
+            let ctx = egui::Context::default();
+            let mut entries = vec![1.0, 2.0, 3.0];
+            draw(&ctx, &mut entries, Vec::new());
+            for _ in 0..stops {
+                draw(&ctx, &mut entries, vec![key(egui::Key::Tab)]);
+            }
+            if ctx.text_edit_focused() {
+                continue;
+            }
+            draw(&ctx, &mut entries, vec![key(egui::Key::Enter)]);
+            draw(&ctx, &mut entries, Vec::new());
+            outcomes.insert(format!("{entries:?}"));
+        }
+        for expected in [
+            "[1.0, 2.0, 3.0, 0.0]",
+            "[2.0, 3.0]",
+            "[1.0, 3.0]",
+            "[1.0, 2.0]",
+            "[2.0, 1.0, 3.0]",
+            "[1.0, 3.0, 2.0]",
+        ] {
+            assert!(
+                outcomes.contains(expected),
+                "{expected} missing from {outcomes:?}"
+            );
+        }
+        let ctx = egui::Context::default();
+        let mut full = vec![0.0; rot_scene::MAX_PROPERTY_LIST_ENTRIES];
+        for _ in 0..(rot_scene::MAX_PROPERTY_LIST_ENTRIES * 4 + 4) {
+            draw(&ctx, &mut full, vec![key(egui::Key::Tab)]);
+            if !ctx.text_edit_focused() {
+                draw(&ctx, &mut full, vec![key(egui::Key::Enter)]);
+            }
+            assert!(full.len() <= rot_scene::MAX_PROPERTY_LIST_ENTRIES);
+        }
+        assert_eq!(
+            unused_value(&PropertyValue::NumberList(vec![0.5, 2.0])),
+            "0.5, 2"
+        );
+    }
+
+    #[test]
+    fn a_reference_list_shows_a_picker_per_entry_and_adds_empty_entries() {
+        let object: ObjectNode = serde_json::from_value(serde_json::json!({
+            "id": "a", "name": "Alpha", "enabled": true, "parent": null,
+            "transform": {"translation":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0],"scale":[1.0,1.0,1.0]},
+            "components": []
+        }))
+        .unwrap();
+        let objects = [object];
+        let audio = Default::default();
+        let references = References {
+            revision: 0,
+            audio: &audio,
+            objects: &objects,
+            assets: None,
+            prefabs: &BTreeMap::new(),
+            materials: &BTreeMap::new(),
+            scenes: &[],
+        };
+        let draw = |ctx: &egui::Context, value: &mut PropertyValue, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    focused: true,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut edits = Edits {
+                        changed: false,
+                        reveal: None,
+                        sound: None,
+                    };
+                    field(ui, "stops", value, &references, &mut edits);
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let ctx = egui::Context::default();
+        let mut value = PropertyValue::ObjectList(vec![Some("a".into()), None]);
+        let output = draw(&ctx, &mut value, Vec::new());
+        let labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::epaint::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        for label in [
+            "stops 1",
+            "Alpha",
+            "stops 2",
+            Text::ScriptNoneObject.plain(),
+            "Add Entry (stops)",
+        ] {
+            assert!(
+                labels.iter().any(|text| text == label),
+                "{label}: {labels:?}"
+            );
+        }
+        // Enter on each button in turn adds, removes and reorders.
+        let mut outcomes = std::collections::BTreeSet::new();
+        for stops in 1..=20 {
+            let ctx = egui::Context::default();
+            let mut value = PropertyValue::ObjectList(vec![Some("a".into()), None]);
+            draw(&ctx, &mut value, Vec::new());
+            for _ in 0..stops {
+                draw(&ctx, &mut value, vec![key(egui::Key::Tab)]);
+            }
+            if ctx.text_edit_focused() {
+                continue;
+            }
+            draw(&ctx, &mut value, vec![key(egui::Key::Enter)]);
+            draw(&ctx, &mut value, Vec::new());
+            outcomes.insert(format!("{value:?}"));
+        }
+        for expected in [
+            r#"ObjectList([Some("a"), None, None])"#,
+            r#"ObjectList([None])"#,
+            r#"ObjectList([Some("a")])"#,
+            r#"ObjectList([None, Some("a")])"#,
+        ] {
+            assert!(
+                outcomes.contains(expected),
+                "{expected} missing from {outcomes:?}"
+            );
+        }
+        assert_eq!(
+            unused_value(&PropertyValue::ObjectList(vec![Some("a".into()), None])),
+            format!("a, {}", Text::ScriptNoneObject.plain())
+        );
     }
 
     #[test]

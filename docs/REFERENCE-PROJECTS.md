@@ -58,6 +58,7 @@ had none before.
 | `content/ui-slider` | ★ `ui_slider_sample_shows_and_applies_the_music_volume` | |
 | `content/ui-toggle` | `toggle_sample_mutes_and_restores_sound` | |
 | `content/visual-script` | `visual_script_sample_opens_the_gate_and_turns_the_fan` | |
+| `content/waypoints` | `waypoints_sample_visits_its_listed_stops_in_order_and_replays_the_same` | List of object references: `component_script_list_tests.rs` (`rot-scene`), `script_list_tests.rs` (`rot-behavior`). Editing the list in the Inspector: `component_declared_properties.rs` tests (`rot-editor`) |
 
 ## Projects without a Play test
 

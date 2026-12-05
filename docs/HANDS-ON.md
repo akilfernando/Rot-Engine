@@ -1,13 +1,13 @@
 # Hands-on checklist
 
-This covers all 53 open rows of size `user` in
+This covers all 54 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-05. They are of two kinds:
 
 - **Hands-on checks** (42 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to Q,
   grouped so each project is opened once. About 132 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
-- **Decisions and supplies** (11 rows): a question only you can answer, or
+- **Decisions and supplies** (12 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
   section, [Decisions and things only you can supply](#decisions-and-things-only-you-can-supply).
 
@@ -388,3 +388,4 @@ decided by you.
 - **Assets and import — "FBX written by Maya, 3ds Max or Mixamo: only Blender 5.3 exports were compared"** (P5B-117). Supply: one or more static-mesh FBX files exported from Maya, 3ds Max or Mixamo, ideally with a GLB of the same model. Now: only Blender 5.3 exports were compared with GLB twins. Closes when you put the files in a folder and tell an agent where.
 - **Assets and import — "The second FBX bind-matrix reading (Transform as the mesh's world matrix)"** (P5B-119). Supply: a skinned character FBX from Maya, 3ds Max or Mixamo (a Mixamo character download is one). Now: that reading is backed only by a file the tests write. Closes when such a file imports with its skin in place.
 - **Assets and import — "FBX curved keys: tangent slopes are read as value per second"** (P5B-123). Supply: an FBX animation with curved (not linear) keys, and one at a frame rate other than 30 fps, from a tool other than Blender, which writes linear keys. Now: the reading has no real file behind it. Closes when such files import and play as in their source tool.
+- **Scripting — "Lua Completion Files were never loaded in a Lua language server"** (P5B-150). Supply: your go-ahead for an agent to install `lua-language-server` (a download) and check the files, or try it yourself: in any project choose **Assets → Create → Lua Completion Files**, open a script in an editor with a Lua language server, and see whether `host.` and `vec3.` complete. Now: the files are written and are valid Lua; nothing has read them.
