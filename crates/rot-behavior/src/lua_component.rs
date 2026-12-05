@@ -971,6 +971,7 @@ fn build_host_table(
             Ok(())
         })?,
     )?;
+    source_audio::add_audio_fades(lua, &audio)?;
     host.raw_set("audio", read_only_table(lua, &audio)?)?;
     let locale = lua.create_table()?;
     locale.raw_set(

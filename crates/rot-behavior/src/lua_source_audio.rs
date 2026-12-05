@@ -1,5 +1,5 @@
 use super::*;
-use rot_scene::component_audio::{AudioCommand, AudioSource, SourceAction};
+use rot_scene::component_audio::{AudioCommand, AudioSource, SourceAction, MAX_FADE_SECONDS};
 
 pub(super) struct AudioSourceHandle {
     pub(super) session: Weak<ObjectSession>,
@@ -59,7 +59,7 @@ impl UserData for AudioSourceHandle {
             Ok(snapshot
                 .audio_sources
                 .get(&handle.id)
-                .map_or(source.volume, |state| state.volume))
+                .map_or(source.volume, |state| state.level()))
         });
         fields.add_field_method_get("pitch", |lua, handle| {
             let snapshot = current_callback(lua)?;
@@ -104,6 +104,33 @@ impl UserData for AudioSourceHandle {
         methods.add_method("set_looping", |lua, handle, value: bool| {
             handle.change(lua, SourceAction::SetLooping(value))
         });
+        methods.add_method("fade_in", |lua, handle, seconds: f32| {
+            handle.change(
+                lua,
+                SourceAction::FadeIn {
+                    seconds: fade_seconds(seconds)?,
+                    equal_power: false,
+                },
+            )
+        });
+        methods.add_method("fade_out", |lua, handle, seconds: f32| {
+            handle.change(
+                lua,
+                SourceAction::FadeOut {
+                    seconds: fade_seconds(seconds)?,
+                    equal_power: false,
+                },
+            )
+        });
+        methods.add_method("fade_to", |lua, handle, (volume, seconds): (f32, f32)| {
+            handle.change(
+                lua,
+                SourceAction::FadeTo {
+                    volume: value_in(volume, 0.0, 1.0, "volume")?,
+                    seconds: fade_seconds(seconds)?,
+                },
+            )
+        });
         methods.add_method("play_one_shot", |lua, handle, value: Option<f32>| {
             handle.change(
                 lua,
@@ -121,4 +148,70 @@ fn value_in(value: f32, min: f32, max: f32, label: &str) -> mlua::Result<f32> {
             "AudioSource {label} must be between {min} and {max}"
         )))
     }
+}
+
+/// Fade lengths scripts may ask for: 0 (at once) up to ten minutes.
+pub(super) fn fade_seconds(seconds: f32) -> mlua::Result<f32> {
+    if (0.0..=MAX_FADE_SECONDS).contains(&seconds) {
+        Ok(seconds)
+    } else {
+        Err(mlua::Error::runtime(format!(
+            "fade seconds must be between 0 and {MAX_FADE_SECONDS}"
+        )))
+    }
+}
+
+/// `host.audio.crossfade(from, to, seconds)`: `from` fades out and stops,
+/// `to` fades in from where it is (from silence if stopped), both on
+/// sine and cosine curves so the summed power stays level.
+pub(super) fn crossfade(
+    lua: &Lua,
+    from: &AudioSourceHandle,
+    to: &AudioSourceHandle,
+    seconds: f32,
+) -> mlua::Result<()> {
+    let seconds = fade_seconds(seconds)?;
+    if from.id == to.id {
+        return Err(mlua::Error::runtime(
+            "crossfade needs two different AudioSources",
+        ));
+    }
+    {
+        let snapshot = current_callback(lua)?;
+        from.source(&snapshot)?;
+        to.source(&snapshot)?;
+        if snapshot.writes.borrow().audio.len() + 2 > crate::MAX_AUDIO_REQUESTS_PER_STEP {
+            return Err(mlua::Error::runtime(
+                "too many AudioSource commands in this tick",
+            ));
+        }
+    }
+    from.change(
+        lua,
+        SourceAction::FadeOut {
+            seconds,
+            equal_power: true,
+        },
+    )?;
+    to.change(
+        lua,
+        SourceAction::FadeIn {
+            seconds,
+            equal_power: true,
+        },
+    )
+}
+
+/// `host.audio.crossfade`, kept with the AudioSource calls it is made of.
+pub(super) fn add_audio_fades(lua: &Lua, audio: &mlua::Table) -> mlua::Result<()> {
+    audio.raw_set(
+        "crossfade",
+        lua.create_function(
+            |lua, (from, to, seconds): (mlua::AnyUserData, mlua::AnyUserData, f32)| {
+                let from = from.borrow::<AudioSourceHandle>()?;
+                let to = to.borrow::<AudioSourceHandle>()?;
+                crossfade(lua, &from, &to, seconds)
+            },
+        )?,
+    )
 }

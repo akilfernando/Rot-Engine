@@ -412,6 +412,57 @@ pub enum SourceAction {
     PlayVariation(Variation),
     /// A one shot with its volume multiplier and a picked variation.
     OneShotVariation(f32, Variation),
+    /// Move the source's level in the mixer over time.
+    Fade(SourceFade),
+    /// A script's `fade_in`: start the source if it is stopped and move its
+    /// level to its Volume. Lowered to `Fade` when the tick commits.
+    FadeIn {
+        seconds: f32,
+        equal_power: bool,
+    },
+    /// A script's `fade_out`: move the level to 0, then stop and rewind.
+    /// Lowered to `Fade` and, at the end, `Stop` when the tick commits.
+    FadeOut {
+        seconds: f32,
+        equal_power: bool,
+    },
+    /// A script's `fade_to`: a new Volume reached over time. Lowered to
+    /// `Fade` when the tick commits.
+    FadeTo {
+        volume: f32,
+        seconds: f32,
+    },
+}
+
+/// A change of level the mixer makes sample by sample, from the level the
+/// source has reached.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct SourceFade {
+    /// The level at the end, 0 to 1.
+    pub level: f32,
+    /// 0 changes at once, with the same short ramp as a volume change.
+    pub seconds: f32,
+    /// Sine and cosine curves, so two sources crossing keep their power.
+    pub equal_power: bool,
+    /// The source was stopped: start it at level 0 with this pick.
+    pub start: Option<Variation>,
+}
+
+/// The longest fade a script can ask for, in seconds.
+pub const MAX_FADE_SECONDS: f32 = 600.0;
+
+/// The level of a fade from `from` to `to` at `t` from 0 to 1. Linear, or
+/// a quarter sine up and a quarter cosine down, whose squares sum to 1 when
+/// two sources cross.
+pub fn fade_level(from: f32, to: f32, t: f32, equal_power: bool) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if !equal_power {
+        from + (to - from) * t
+    } else if to >= from {
+        from + (to - from) * (t * std::f32::consts::FRAC_PI_2).sin()
+    } else {
+        to + (from - to) * (t * std::f32::consts::FRAC_PI_2).cos()
+    }
 }
 
 #[cfg(test)]

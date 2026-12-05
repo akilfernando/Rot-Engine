@@ -2379,6 +2379,10 @@ impl Engine {
             &self.sound_durations,
             0.0,
             &patch.audio_values,
+            runtime.scene_flow.mixer(),
+            runtime.scene_flow.mixer().paused
+                || runtime.ui_session.paused
+                || runtime.scene_flow.scale() == 0.0,
         );
         runtime.audio_batch = (!commands.is_empty()).then_some(super::AudioBatch {
             tick: runtime.tick,
@@ -2895,6 +2899,10 @@ impl Engine {
                 writes
                     .as_ref()
                     .map_or(&[], |writes| writes.audio.as_slice()),
+                runtime.scene_flow.mixer(),
+                runtime.scene_flow.mixer().paused
+                    || runtime.ui_session.paused
+                    || runtime.scene_flow.scale() == 0.0,
             );
             runtime.commit_revision = commit_revision;
             runtime.audio_batch =
@@ -3873,6 +3881,10 @@ impl Engine {
             reset_writes
                 .as_ref()
                 .map_or(&[], |writes| writes.audio.as_slice()),
+            runtime.scene_flow.mixer(),
+            runtime.scene_flow.mixer().paused
+                || runtime.ui_session.paused
+                || runtime.scene_flow.scale() == 0.0,
         );
         if !(commands.is_empty() && reset_cues.is_empty()) {
             runtime.audio_batch = Some(super::AudioBatch {
@@ -5601,6 +5613,10 @@ impl Engine {
                     .as_ref()
                     .map_or(&[], |writes| writes.audio.as_slice()),
             ),
+            runtime.scene_flow.mixer(),
+            runtime.scene_flow.mixer().paused
+                || runtime.ui_session.paused
+                || runtime.scene_flow.scale() == 0.0,
         );
         runtime.audio_batch =
             (!(cues.is_empty() && commands.is_empty())).then_some(super::AudioBatch {

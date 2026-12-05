@@ -561,6 +561,7 @@ survive scene loads and restarts. A new Play session clears the script pause.
 | `host.audio.set_bus_echo(name, amount)` | Stage an echo on a bus: `amount` from 0 to 1 is the share of the bus that is repeated a third of a second later, each repeat quieter, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. |
 | `host.audio.bus_echo(name)` | Read the committed echo amount. |
 | `host.audio.set_paused(paused)` | Stage a Boolean game-audio pause. The UI bus stays active during game pause. |
+| `host.audio.crossfade(from, to, seconds)` | Fade the Audio Source `from` out and stop it, and fade `to` in, over 0 to 600 seconds. `to` starts from silence if it is stopped, or from its level if it is playing. Both follow equal-power curves, so the total loudness stays level while they cross. `from` and `to` must be different sources. |
 
 Unknown bus names and invalid values raise a Lua error. Mixer changes commit
 only when the callback pass succeeds.
@@ -740,7 +741,7 @@ in a built game.
 | Signature | Behavior |
 | --- | --- |
 | `AudioSource.is_playing` | True while the source transport is playing. |
-| `AudioSource.volume` | Current linear volume from 0 to 1. |
+| `AudioSource.volume` | Current linear volume from 0 to 1. During a fade, the level the fade has reached. |
 | `AudioSource.pitch` | Current playback rate from 0.1 to 3. |
 | `AudioSource.looping` | Whether the source repeats. |
 | `AudioSource:play()` | Start the assigned clip, or resume a paused source. Calling Play on an already playing source restarts the clip. |
@@ -750,6 +751,18 @@ in a built game.
 | `AudioSource:set_pitch(pitch)` | Set playback rate from 0.1 to 3. |
 | `AudioSource:set_looping(looping)` | Set whether the source repeats. |
 | `AudioSource:play_one_shot(volume?)` | Play the assigned clip once alongside the source. The optional volume multiplier is 0 to 1 and defaults to 1. |
+| `AudioSource:fade_in(seconds)` | Start the source from silence, or resume it if paused, and raise it to its volume over 0 to 600 seconds. On a playing source the fade starts from the level it has reached. |
+| `AudioSource:fade_out(seconds)` | Lower the source to silence over 0 to 600 seconds, then stop and rewind it. Its volume is kept for the next play. |
+| `AudioSource:fade_to(volume, seconds)` | Move the source to a new volume from 0 to 1 over 0 to 600 seconds. On a stopped source it sets the volume. |
+
+A fade changes the level every sample and starts from the level already
+reached, so a new fade, `set_volume`, `play` or `stop` takes over from an
+earlier one without a jump. `set_volume` ends a fade at the new volume,
+`play` on a playing source restarts it at its volume, and `stop` ends the
+fade and stops at once. A paused source holds its fade, and the fade goes on
+when it resumes. Fades count real time: Time Scale does not change them, and
+they wait while game audio is paused (Time Scale 0 included), except on
+the UI bus.
 
 The first enabled Audio Listener in Hierarchy order supplies the listener
 pose. When no listener is enabled, the active Game camera supplies it. Paused manual Steps stay
