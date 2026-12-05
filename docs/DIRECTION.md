@@ -431,6 +431,16 @@ the scene conversation until the creator returned. The Linux trial used
 app-scoped input and left the sample files unchanged.
 [Resume a saved scene conversation](https://github.com/akilfernando/Rot-Engine/pull/125)
 
+In Lift Dock, **Save Conversation** kept the recent Agent text and
+draft across both the Hub and an editor restart. A freshly approved
+Codex turn used the restored draft, recalled the earlier naming brief,
+and read the live Sliding Gate. A newer draft in memory took precedence
+on a sibling switch. A copied project and a changed saved scene opened
+without the saved conversation. **Forget Saved Conversation** removed
+the local copy. The Linux trials used app-scoped input and preserved
+the scene and assets during conversation actions.
+[Save an Agent conversation](https://github.com/akilfernando/Rot-Engine/pull/134)
+
 In Step Practice, docked Codex offered the Visual Script attached to Cube.
 Ground and a different asset with the same filename stayed selected until
 the creator chose Show in Assets. Rot focused the exact graph in Tuning.
