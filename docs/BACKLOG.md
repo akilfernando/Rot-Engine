@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-CANVAS-CAPTURE](briefs/P5B-AI-CANVAS-CAPTURE.md) | Capture a Canvas-only Game menu for an approved app | in progress — Sol, 2026-12-05 |
 
 ### Authoring guidance rollout
 
