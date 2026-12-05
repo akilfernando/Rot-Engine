@@ -353,9 +353,9 @@ Game view and Play,left out,Saved Play Checks cannot follow more than one room l
 Game view and Play,left out,A routed Play Check requires matching input maps in both rooms,P5B-AI-ROOM-PLAY-CHECK,package,open
 Game view and Play,left out,A routed Play Check cannot use rooms with additive scene parts,P5B-AI-ROOM-PLAY-CHECK,package,open
 Build and platforms,left out,The standalone player does not run saved Play Checks that load another room,P5B-AI-ROOM-PLAY-CHECK,package,open
-AI workflow,left out,An inactive Game capture still needs a Game camera for a Canvas-only menu,P5B-AI-GAME-HUD-CAPTURE,package,open
+AI workflow,left out,An inactive Game capture still needs a Game camera for a Canvas-only menu,P5B-AI-GAME-HUD-CAPTURE,package,done
 AI workflow,left out,Inactive Game capture omits transient Canvas hover and press states,P5B-AI-GAME-HUD-CAPTURE,small,open
-AI workflow,not verified,Script-positioned Canvas geometry across different Game and capture sizes,P5B-AI-GAME-HUD-CAPTURE,small,open
+AI workflow,not verified,Script-positioned Canvas geometry in camera-based captures across view sizes,P5B-AI-GAME-HUD-CAPTURE,small,open
 AI workflow,flaw,Inactive Game capture repeats CPU Canvas texture conversion when the renderer retries,P5B-AI-GAME-HUD-CAPTURE,package,open
 Game view and Play,left out,Recording a Play Check that spans a room load,P5B-AI-RECORD-PLAY-CHECK,package,open
 Game view and Play,left out,Recording pointer-driven Game UI and device events outside the current Play Check frame format,P5B-AI-RECORD-PLAY-CHECK,package,open
