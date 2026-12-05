@@ -819,8 +819,10 @@ fn show_scene(ui: &mut egui::Ui, scene: &SceneResult) {
         }
     }
     if scene.status == Outcome::Stale {
-        ui.label(Text::PlayChecksRefreshSaved.plain())
-            .on_hover_text(scene.diagnostic.as_deref().unwrap_or_default());
+        if let Some(text) = scene.diagnostic.as_deref() {
+            ui.label(text);
+        }
+        ui.label(Text::PlayChecksRefreshSaved.plain());
     } else if scene.failures.is_empty() && scene.status != Outcome::Passed {
         let detail = scene.detail();
         if !detail.is_empty() {

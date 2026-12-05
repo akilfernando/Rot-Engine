@@ -1207,7 +1207,7 @@ impl ComponentWorkspace {
         blocked
     }
 
-    fn assets_loading(&self) -> bool {
+    pub(super) fn assets_loading(&self) -> bool {
         self.assets.is_none() && self.asset_error.is_none()
     }
 
