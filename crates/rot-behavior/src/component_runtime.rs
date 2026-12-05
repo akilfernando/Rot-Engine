@@ -810,7 +810,10 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
         if ov.tint == Some(authored_tint) {
             ov.tint = None;
         }
-        ov.tint.is_some() || ov.enabled.is_some()
+        if ov.cast_shadows == Some(lookup.authored_cast_shadows(id)) {
+            ov.cast_shadows = None;
+        }
+        ov.tint.is_some() || ov.enabled.is_some() || ov.cast_shadows.is_some()
     });
     if overrides.ui.keys().any(|id| !lookup.contains_ui(id)) {
         Arc::make_mut(&mut overrides.ui).retain(|id, _| lookup.contains_ui(id));
@@ -864,6 +867,10 @@ fn build_trial_overrides(
             }
             if let Some(tint) = ov.tint {
                 next.meshes.entry(id.clone()).or_default().tint = Some(tint);
+                visual_changed = true;
+            }
+            if let Some(mode) = ov.cast_shadows {
+                next.meshes.entry(id.clone()).or_default().cast_shadows = Some(mode);
                 visual_changed = true;
             }
         }

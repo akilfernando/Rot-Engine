@@ -518,6 +518,8 @@ and erase stored placements in the [terrain guide](guide/physics.md#paint-foliag
 | `MeshRenderer.enabled` | Component enabled flag. |
 | `MeshRenderer:set_tint({r, g, b [, a]})` | Stages RGB or RGBA channels in `[0, 1]`, keeping existing alpha when omitted. |
 | `MeshRenderer:set_enabled(enabled)` | Stages the Boolean enabled flag. |
+| `MeshRenderer.cast_shadows` | `"on"`, `"off"` or `"shadows_only"`: whether the renderer casts a shadow and whether it is drawn. |
+| `MeshRenderer:set_cast_shadows(mode)` | Stages `"on"`, `"off"` or `"shadows_only"`; any other value raises `set_cast_shadows expects "on", "off" or "shadows_only"`. Applies when the tick commits; the end of Play returns the saved value. |
 
 ### Save data
 
