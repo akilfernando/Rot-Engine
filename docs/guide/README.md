@@ -1,5 +1,9 @@
 # Rot Engine creator guide
 
+In an open project, choose **Help → Authoring Guides…** to search for
+starting points for movement, camera framing and lighting. Read the
+suggested Play check and select the guide title for the full steps.
+
 1. [Getting started](getting-started.md) — install Rot Engine and save your first project.
 2. [Build a scene](scene.md) — organize objects, position them and reuse prefabs.
 3. [Work with assets](assets.md) — bring in models and textures and make materials.

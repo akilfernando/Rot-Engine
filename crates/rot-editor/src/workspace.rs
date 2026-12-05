@@ -153,6 +153,7 @@ pub(super) enum Action {
     LayoutSideBySide,
     ResetLayout,
     Documentation,
+    AuthoringGuides,
     KeyboardShortcuts,
     About,
     CommandPalette,
@@ -183,7 +184,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 127 + cfg!(target_os = "linux") as usize] = [
+    pub const ALL: [Self; 128 + cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -298,6 +299,7 @@ impl Action {
         Self::LayoutSideBySide,
         Self::ResetLayout,
         Self::Documentation,
+        Self::AuthoringGuides,
         Self::KeyboardShortcuts,
         Self::About,
         Self::CommandPalette,
@@ -431,6 +433,7 @@ impl Action {
             Self::LayoutSideBySide => Text::LabelLayoutSideBySide.plain(),
             Self::ResetLayout => Text::LabelResetLayout.plain(),
             Self::Documentation => Text::LabelDocumentation.plain(),
+            Self::AuthoringGuides => Text::AuthoringGuidesCommand.plain(),
             Self::KeyboardShortcuts => Text::LabelKeyboardShortcuts.plain(),
             Self::About => Text::LabelAbout.plain(),
             Self::CommandPalette => Text::LabelCommandPalette.plain(),
@@ -564,6 +567,7 @@ impl Action {
             Self::LayoutSideBySide => "Side by side layout",
             Self::ResetLayout => "Reset layout",
             Self::Documentation => "Documentation",
+            Self::AuthoringGuides => "Authoring guides",
             Self::KeyboardShortcuts => "Keyboard shortcuts",
             Self::About => "About",
             Self::CommandPalette => "Command palette",
@@ -882,6 +886,7 @@ impl Default for Preferences {
                         Action::LayoutSideBySide,
                         Action::ResetLayout,
                         Action::Documentation,
+                        Action::AuthoringGuides,
                         Action::KeyboardShortcuts,
                         Action::About,
                         Action::ShadingNormals,

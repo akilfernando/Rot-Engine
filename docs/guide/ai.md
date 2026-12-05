@@ -3,6 +3,15 @@
 Open the scene you want to work on in Rot Engine. Editor actions and AI
 edits can be used together in the same scene.
 
+## Find a starting point
+
+Ask your AI app to find a Rot guide for movement, camera framing or lighting.
+The app can describe `topic:authoring_guides` with `rot_tools` and pass a
+`query` under `arguments`. Each result includes a short Play check and the
+topic name for the full details. This lookup works before project approval.
+You can search the same guides from **Help → Authoring Guides…** in an open
+Rot project.
+
 ## Prompt an agent inside Rot
 
 On Linux, install and sign in to Codex or Claude Code in a terminal. Enable
