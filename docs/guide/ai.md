@@ -191,15 +191,17 @@ or ask the app to rerun it. [Rot Yard example](../../examples/rot-yard/README.md
 
 ## Request a standalone build
 
-On Linux, save the scene and let Assets finish importing. Ask an approved
-app to request a build and keep its request ID. The request stays available
-when the app finishes its turn.
+On Linux, ask an approved app to check whether Rot can accept a Build
+request. `creation_export_inspect` gives the current request prerequisite.
+For example, it can ask you to save the open scene or wait for Assets.
+Once the request is available, ask the app to request a build and keep
+its request ID. The request stays available when the app finishes its turn.
 
 Open **AI Connection → Review Build Request**. Check the startup scene and
 build options, choose the destination, and press **Build**. Rot's ordinary
 Build controls show progress and let you cancel. Ask an approved app to
-read the exact request ID to see its outcome and the published folder or
-archive. [Build options](play-and-build.md#package-the-game-on-linux-or-windows)
+read the exact request ID to see its outcome, the published folder or
+archive, and any warnings. [Build options](play-and-build.md#package-the-game-on-linux-or-windows)
 
 ## Make a first mechanic
 
