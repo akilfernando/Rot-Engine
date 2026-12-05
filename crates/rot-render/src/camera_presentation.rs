@@ -914,12 +914,15 @@ mod tests {
                     .rect_filled(ui.max_rect(), 0., egui::Color32::MAGENTA);
             });
         });
-        let capture = |scene: &ComponentScene,
+        let capture = |scene: Option<&ComponentScene>,
                        shading_mode,
                        screen_color: Option<PreparedScreenColor>,
                        tint: Option<egui::Color32>| {
-            let frame =
-                ComponentDrawPlan::build_initial_frame(scene, 1, &Default::default()).unwrap();
+            let frame = scene.map(|scene| {
+                ComponentDrawPlan::build_initial_frame(scene, 1, &Default::default()).unwrap()
+            });
+            let meshes = BTreeMap::new();
+            let textures = BTreeMap::new();
             let (sender, receiver) = std::sync::mpsc::channel();
             let editor_pixels = harness.composite(true, |ui| {
                 egui::CentralPanel::no_frame().show(ui, |ui| {
@@ -939,6 +942,10 @@ mod tests {
                             egui::ColorImage::filled([2, 2], color),
                             egui::TextureOptions::NEAREST,
                         );
+                        if scene.is_none() {
+                            assert_eq!(content.min, egui::Pos2::ZERO);
+                            assert_eq!(content.size(), egui::vec2(193., 97.));
+                        }
                         let corner = content.left_top();
                         painter.image(
                             texture.id(),
@@ -976,16 +983,18 @@ mod tests {
                     queue_game_capture(
                         ui,
                         GameCaptureInput {
-                            frame: &frame,
-                            meshes: &BTreeMap::new(),
-                            textures: &BTreeMap::new(),
-                            camera: frame.transform_camera(),
+                            world: frame.as_ref().map(|frame| crate::GameCaptureWorld {
+                                frame,
+                                meshes: &meshes,
+                                textures: &textures,
+                                camera: frame.transform_camera(),
+                                navigation: NavigationOptions {
+                                    shading_mode,
+                                    screen_color: screen_color.clone(),
+                                    ..Default::default()
+                                },
+                            }),
                             size: [193, 97],
-                            navigation: NavigationOptions {
-                                shading_mode,
-                                screen_color: screen_color.clone(),
-                                ..Default::default()
-                            },
                             overlay: tint.map(|_| crate::GameCaptureOverlay {
                                 fonts: egui::FontDefinitions::default(),
                                 paint: &mut paint,
@@ -1006,6 +1015,10 @@ mod tests {
                 .expect("ready private readback")
                 .unwrap();
             assert_eq!(image.image.size, [193, 97]);
+            assert_eq!(image.matrices.is_some(), scene.is_some());
+            if scene.is_none() {
+                assert!(image.player_content.is_none());
+            }
             image
                 .image
                 .pixels
@@ -1015,7 +1028,7 @@ mod tests {
         };
         let pixels = draw(&scene, ShadingMode::Unlit, None);
         assert!(
-            pixels == capture(&scene, ShadingMode::Unlit, None, None),
+            pixels == capture(Some(&scene), ShadingMode::Unlit, None, None),
             "capture and visible split Game output differ",
         );
         let pixel = |pixels: &[u8], x: usize, y: usize| {
@@ -1035,7 +1048,7 @@ mod tests {
         // Each capture has independent managed textures even when egui
         // assigns the same IDs. Neither capture changes the live editor image.
         for color in [egui::Color32::BLUE, egui::Color32::from_rgb(240, 50, 210)] {
-            let composed = capture(&scene, ShadingMode::Unlit, None, Some(color));
+            let composed = capture(Some(&scene), ShadingMode::Unlit, None, Some(color));
             let swatch = pixel(&composed, 13, 22);
             assert!(
                 swatch
@@ -1056,6 +1069,17 @@ mod tests {
                 "authored overlay text must use the private font atlas"
             );
         }
+        let canvas = capture(None, ShadingMode::Unlit, None, Some(egui::Color32::BLUE));
+        let black = [0, 0, 0, 255];
+        assert_eq!(pixel(&canvas, 150, 48), black);
+        assert_eq!(pixel(&canvas, 96, 0), black);
+        assert_eq!(pixel(&canvas, 13, 15), egui::Color32::BLUE.to_array());
+        assert_eq!(pixel(&canvas, 2, 2), egui::Color32::YELLOW.to_array());
+        assert!((50..64).any(|y| (35..95).any(|x| {
+            pixel(&canvas, x, y)[..3]
+                .iter()
+                .all(|channel| *channel > 230)
+        })));
         let effect = prepare_screen_color(
             &harness.render,
             "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
@@ -1073,7 +1097,7 @@ mod tests {
         empty.background = Some(rot_scene::BackgroundColor::new([0.04; 3]).unwrap());
         let affected = draw(&empty, ShadingMode::Lit, Some(effect.clone()));
         assert!(
-            affected == capture(&empty, ShadingMode::Lit, Some(effect), None),
+            affected == capture(Some(&empty), ShadingMode::Lit, Some(effect), None),
             "private capture uses the current split output and its effect",
         );
         for (x, r) in [(25, 0), (75, 255), (110, 0), (165, 255)] {
