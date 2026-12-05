@@ -141,6 +141,9 @@ Draws a texture or a solid rectangle in a Game UI, optionally partly filled like
 | Color | `color` | RGBA | Each channel 0..1 | `[1,1,1,1]` |
 | Fill | `fill` | number | Visible fraction in 0..1 | `1` |
 | Fill Direction, Left, Right, Up, Down | `fill_direction` | enum | left, right, up, down. Direction of growth. | `"right"` |
+| Draw As, Simple, Sliced | `draw_as` | enum | simple stretches the whole texture; sliced keeps the border corners at their size, stretches the edges along one axis and the middle along both. A fill shows part of a sliced image, cut like a simple one. | `"simple"` |
+| Border Left, Border Right, Border Top, Border Bottom (when Draw As is Sliced) | `border` | number[4] | [left, right, top, bottom] of a sliced image in texture pixels, 0..16384; one texture pixel is one reference unit. Left plus right fits the texture's width, top plus bottom its height. A smaller rectangle shrinks the borders in proportion. | `[0,0,0,0]` |
+| Fill Center (when Draw As is Sliced) | `fill_center` | boolean | Whether a sliced image draws its middle. | `true` |
 
 ## Input Field
 

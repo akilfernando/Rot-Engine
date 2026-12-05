@@ -447,6 +447,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("color", &[T::UiColor]),
             f("fill", &[T::UiFill]),
             f("fill_direction", &[T::UiFillDirection, T::UiLeft, T::UiRight, T::UiUp, T::UiDown]),
+            f("draw_as", &[T::UiDrawAs, T::UiDrawSimple, T::UiDrawSliced]),
+            w("border", &[T::UiBorderLeft, T::UiBorderRight, T::UiBorderTop, T::UiBorderBottom], "Draw As is Sliced"),
+            w("fill_center", &[T::UiFillCenter], "Draw As is Sliced"),
         ],
     },
     Entry {

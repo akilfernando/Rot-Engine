@@ -1,0 +1,129 @@
+//! Game UI fields added after the first release: they are optional, not
+//! written at their defaults, and validated.
+use super::*;
+use crate::component_scene::{ComponentInstance, ComponentScene};
+
+/// The UI samples as committed: each reads and saves to the same JSON and,
+/// where the editor wrote the file, the same bytes.
+const SAMPLES: &[(&str, &[u8])] = &[
+    (
+        "button-counter",
+        include_bytes!("../../../examples/content/button-counter/counter.scene.json"),
+    ),
+    (
+        "canvas-design",
+        include_bytes!("../../../examples/content/canvas-design/arrange-hud.scene.json"),
+    ),
+    (
+        "localization",
+        include_bytes!("../../../examples/content/localization/menu.scene.json"),
+    ),
+    (
+        "ui-input",
+        include_bytes!("../../../examples/content/ui-input/name-entry.scene.json"),
+    ),
+    (
+        "ui-layout",
+        include_bytes!("../../../examples/content/ui-layout/menu.scene.json"),
+    ),
+    (
+        "ui-scroll",
+        include_bytes!("../../../examples/content/ui-scroll/save-list.scene.json"),
+    ),
+    (
+        "ui-slider",
+        include_bytes!("../../../examples/content/ui-slider/slider.scene.json"),
+    ),
+    (
+        "ui-toggle",
+        include_bytes!("../../../examples/content/ui-toggle/options.scene.json"),
+    ),
+];
+
+/// Keys this package added, none of which an existing scene writes.
+const P5B_152_FIELDS: &[&str] = &["draw_as", "\"border\"", "fill_center"];
+
+/// The samples whose committed bytes are the editor's own output.
+const EDITOR_WRITTEN: &[&str] = &["localization"];
+
+#[test]
+fn existing_ui_scenes_save_the_same_fields_and_bytes() {
+    let mut same_bytes = Vec::new();
+    for (name, source) in SAMPLES {
+        let scene = ComponentScene::read_json(*source).unwrap();
+        let mut saved = Vec::new();
+        scene.write_json(&mut saved).unwrap();
+        // Saving what was saved gives the same bytes.
+        let mut again = Vec::new();
+        ComponentScene::read_json(saved.as_slice())
+            .unwrap()
+            .write_json(&mut again)
+            .unwrap();
+        assert_eq!(again, saved, "{name}");
+        if saved.trim_ascii_end() == source.trim_ascii_end() {
+            same_bytes.push(*name);
+        }
+        let text = String::from_utf8(saved).unwrap();
+        for field in P5B_152_FIELDS {
+            assert!(!text.contains(field), "{name} wrote {field}");
+        }
+    }
+    // The samples the editor wrote save to their own bytes; the others were
+    // written by hand and leave out fields at their defaults.
+    assert_eq!(same_bytes, EDITOR_WRITTEN, "{same_bytes:?}");
+}
+
+fn image(value: UiImage) -> ComponentInstance {
+    ComponentInstance {
+        id: "image".into(),
+        enabled: true,
+        kind: Component::UiImage(value),
+    }
+}
+
+#[test]
+fn a_sliced_image_round_trips_and_its_border_is_validated() {
+    let sliced = UiImage {
+        draw_as: UiImageDrawAs::Sliced,
+        border: [8.0, 8.0, 4.0, 12.0],
+        fill_center: false,
+        ..UiImage::default()
+    };
+    let json = serde_json::to_value(&sliced).unwrap();
+    assert_eq!(json["draw_as"], "sliced");
+    assert_eq!(json["border"], serde_json::json!([8.0, 8.0, 4.0, 12.0]));
+    assert_eq!(json["fill_center"], false);
+    assert_eq!(serde_json::from_value::<UiImage>(json).unwrap(), sliced);
+    let plain = serde_json::to_value(UiImage::default()).unwrap();
+    assert_eq!(
+        plain.as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["color", "fill", "fill_direction"]
+    );
+    assert!(validate_ui(&[image(sliced.clone())], false).is_ok());
+    for border in [
+        [-1.0, 0.0, 0.0, 0.0],
+        [0.0, f32::NAN, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 20000.0],
+    ] {
+        assert!(
+            validate_ui(
+                &[image(UiImage {
+                    border,
+                    ..sliced.clone()
+                })],
+                false
+            )
+            .is_err(),
+            "{border:?}"
+        );
+    }
+    assert!(sliced.border_fits(16, 16));
+    assert!(
+        !sliced.border_fits(15, 16),
+        "left and right exceed the width"
+    );
+    assert!(
+        !sliced.border_fits(16, 15),
+        "top and bottom exceed the height"
+    );
+}

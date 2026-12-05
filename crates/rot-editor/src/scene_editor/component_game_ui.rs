@@ -5,8 +5,8 @@ use eframe::egui;
 use rot_assets::{AssetKind, AssetStatus, AssetStore, TextureRole};
 use rot_scene::component_scene::{Component, ComponentInstance};
 use rot_scene::game_ui::{
-    UiAlignX, UiAlignY, UiButton, UiCanvas, UiFillDirection, UiImage, UiInputField, UiRect,
-    UiSlider, UiText, UiToggle,
+    UiAlignX, UiAlignY, UiButton, UiCanvas, UiFillDirection, UiImage, UiImageDrawAs, UiInputField,
+    UiRect, UiSlider, UiText, UiToggle,
 };
 use std::ops::RangeInclusive;
 
@@ -564,7 +564,105 @@ pub(in crate::scene_editor) fn image_fields(
     assets: Option<&AssetStore>,
 ) {
     texture_field(ui, &mut value.texture, assets, false);
+    // Borders are texture pixels: each pair fits within the texture.
+    let size = value
+        .texture
+        .as_deref()
+        .and_then(|id| assets?.texture(id))
+        .map(|texture| [texture.width as f32, texture.height as f32]);
     image_values(ui, value);
+    slice_fields(ui, value, size);
+}
+
+/// Why a changed Sliced Image's borders do not fit its texture, naming the
+/// component: left and right must fit the width, top and bottom the height.
+/// None when they fit, or the texture is not loaded.
+pub(super) fn image_border_problem(
+    assets: Option<&AssetStore>,
+    before: &ObjectNode,
+    object: &ObjectNode,
+) -> Option<String> {
+    object.components.iter().find_map(|component| {
+        let Component::UiImage(image) = &component.kind else {
+            return None;
+        };
+        let texture = image.texture.as_deref()?;
+        if image.draw_as != UiImageDrawAs::Sliced {
+            return None;
+        }
+        let unchanged = before.components.iter().any(|prior| {
+            prior.id == component.id
+                && matches!(&prior.kind, Component::UiImage(prior)
+                    if prior.texture == image.texture
+                        && prior.draw_as == image.draw_as
+                        && prior.border == image.border)
+        });
+        if unchanged {
+            return None;
+        }
+        let size = assets?.texture(texture)?;
+        (!image.border_fits(size.width, size.height)).then(|| {
+            let [left, right, top, bottom] = image.border;
+            format!(
+                "Image {} border left {left} + right {right} must fit width {}, and top {top} + bottom {bottom} height {}.",
+                component.id, size.width, size.height
+            )
+        })
+    })
+}
+
+/// Draw As, and for a Sliced image its borders and Fill Center. A border
+/// stays within the texture's size less the opposite border.
+fn slice_fields(ui: &mut egui::Ui, value: &mut UiImage, texture: Option<[f32; 2]>) {
+    selection(
+        ui,
+        Text::UiDrawAs,
+        &mut value.draw_as,
+        &[
+            (UiImageDrawAs::Simple, Text::UiDrawSimple),
+            (UiImageDrawAs::Sliced, Text::UiDrawSliced),
+        ],
+    );
+    if value.draw_as != UiImageDrawAs::Sliced {
+        return;
+    }
+    let limit = |axis: usize, other: f32| {
+        texture.map_or(UiImage::MAX_BORDER, |size| (size[axis] - other).max(0.0))
+    };
+    let [left, right, top, bottom] = value.border;
+    let ranges = [
+        limit(0, right),
+        limit(0, left),
+        limit(1, bottom),
+        limit(1, top),
+    ];
+    for (index, label) in [
+        Text::UiBorderLeft,
+        Text::UiBorderRight,
+        Text::UiBorderTop,
+        Text::UiBorderBottom,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        number(
+            ui,
+            label,
+            &mut value.border[index],
+            1.0,
+            0.0..=ranges[index],
+        );
+    }
+    ui_kit::property_row_with_label(ui, Text::UiFillCenter.plain(), |ui, label| {
+        if ui
+            .checkbox(&mut value.fill_center, "")
+            .labelled_by(label)
+            .on_hover_text(Text::UiFillCenter.plain())
+            .changed()
+        {
+            component_field::note(ui, Text::UiFillCenter);
+        }
+    });
 }
 
 pub(in crate::scene_editor) fn texture_field(
@@ -661,6 +759,7 @@ pub(in crate::scene_editor) fn image_play_fields(ui: &mut egui::Ui, value: &mut 
         });
     }
     image_values(ui, value);
+    slice_fields(ui, value, None);
 }
 
 pub(in crate::scene_editor) fn button_fields(ui: &mut egui::Ui, value: &mut UiButton) {
@@ -1182,3 +1281,7 @@ mod tests {
         assert_eq!(rect.offset_max, [0.0, 0.0]);
     }
 }
+
+#[cfg(test)]
+#[path = "component_game_ui_mcp_tests.rs"]
+mod mcp_tests;

@@ -299,6 +299,17 @@ pub struct UiImage {
     pub color: [f32; 4],
     pub fill: f32,
     pub fill_direction: UiFillDirection,
+    /// How the texture covers the rectangle: stretched whole, or in nine
+    /// parts whose corners keep their size.
+    #[serde(skip_serializing_if = "UiImageDrawAs::is_simple")]
+    pub draw_as: UiImageDrawAs,
+    /// Left, right, top and bottom borders of a Sliced image, in texture
+    /// pixels. A texture pixel is one Canvas reference unit.
+    #[serde(skip_serializing_if = "no_border")]
+    pub border: [f32; 4],
+    /// Whether a Sliced image draws its middle part.
+    #[serde(skip_serializing_if = "is_true")]
+    pub fill_center: bool,
 }
 
 impl Default for UiImage {
@@ -308,7 +319,48 @@ impl Default for UiImage {
             color: [1.0; 4],
             fill: 1.0,
             fill_direction: UiFillDirection::Right,
+            draw_as: UiImageDrawAs::Simple,
+            border: [0.0; 4],
+            fill_center: true,
         }
+    }
+}
+
+/// How an Image draws its texture, like Unity's Image Type.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiImageDrawAs {
+    /// The whole texture stretched over the rectangle.
+    #[default]
+    Simple,
+    /// Corners at their own size, edges stretched along one axis and the
+    /// middle along both.
+    Sliced,
+}
+
+impl UiImageDrawAs {
+    pub fn is_simple(&self) -> bool {
+        *self == Self::Simple
+    }
+}
+
+fn no_border(border: &[f32; 4]) -> bool {
+    *border == [0.0; 4]
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+impl UiImage {
+    /// Largest border on any side, in texture pixels.
+    pub const MAX_BORDER: f32 = 16384.0;
+
+    /// Whether the borders fit a texture of this size: left and right
+    /// together within its width, top and bottom within its height.
+    pub fn border_fits(&self, width: u32, height: u32) -> bool {
+        let [left, right, top, bottom] = self.border;
+        left + right <= width as f32 && top + bottom <= height as f32
     }
 }
 
@@ -660,7 +712,12 @@ pub(crate) fn validate_ui(
                 }
                 (
                     3,
-                    valid_color(value.color) && (0.0..=1.0).contains(&value.fill),
+                    valid_color(value.color)
+                        && (0.0..=1.0).contains(&value.fill)
+                        && value
+                            .border
+                            .iter()
+                            .all(|side| (0.0..=UiImage::MAX_BORDER).contains(side)),
                 )
             }
             Component::UiButton(value) => (
@@ -1145,3 +1202,7 @@ impl UiFrame {
             .find(|button| button.owner == owner && self.interactable(button))
     }
 }
+
+#[cfg(test)]
+#[path = "game_ui_tests.rs"]
+mod tests;

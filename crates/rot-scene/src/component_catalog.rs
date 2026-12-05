@@ -317,7 +317,10 @@ pub fn catalog() -> Value {
             "texture": optional("ID or null", Value::Null, "Base Color texture asset ID, or omit for a solid rectangle."),
             "color": optional("RGBA", [1; 4], "Each channel 0..1"),
             "fill": optional("number", 1, "Visible fraction in 0..1"),
-            "fill_direction": optional("enum", "right", "left, right, up, down. Direction of growth.")
+            "fill_direction": optional("enum", "right", "left, right, up, down. Direction of growth."),
+            "draw_as": optional("enum", "simple", "simple stretches the whole texture; sliced keeps the border corners at their size, stretches the edges along one axis and the middle along both. A fill shows part of a sliced image, cut like a simple one."),
+            "border": optional("number[4]", [0; 4], "[left, right, top, bottom] of a sliced image in texture pixels, 0..16384; one texture pixel is one reference unit. Left plus right fits the texture's width, top plus bottom its height. A smaller rectangle shrinks the borders in proportion."),
+            "fill_center": optional("boolean", true, "Whether a sliced image draws its middle.")
         },
         "foliage": {
             "geometry": optional("object", json!({"type":"cube"}), "Same geometry as Mesh Renderer. An imported mesh must be ready in Assets."),
@@ -762,6 +765,9 @@ mod tests {
             Component::UiText(Default::default()),
             Component::UiImage(crate::game_ui::UiImage {
                 texture: Some("image".into()),
+                draw_as: crate::game_ui::UiImageDrawAs::Sliced,
+                border: [4.0, 4.0, 2.0, 2.0],
+                fill_center: false,
                 ..Default::default()
             }),
             Component::Animator {

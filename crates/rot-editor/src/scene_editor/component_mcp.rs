@@ -2650,6 +2650,11 @@ impl ComponentWorkspace {
                     ));
                 }
             }
+            if let Some(problem) =
+                super::component_game_ui::image_border_problem(self.assets.as_ref(), before, object)
+            {
+                return Err(("image_border_too_large", problem));
+            }
             for panorama in
                 super::super::component_reflection_probe::changed_panoramas(before, object)
             {

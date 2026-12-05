@@ -3455,6 +3455,15 @@ editor_text! {
     GameWindowProjectSettings => "Project settings",
     GameWindowVsyncOn => "Vertical Sync On",
     GameWindowVsyncOff => "Vertical Sync Off",
+    // Game UI: sliced images, Dropdown, opacity and fonts (P5B-152)
+    UiDrawAs => "Draw As",
+    UiDrawSimple => "Simple",
+    UiDrawSliced => "Sliced",
+    UiBorderLeft => "Border Left",
+    UiBorderRight => "Border Right",
+    UiBorderTop => "Border Top",
+    UiBorderBottom => "Border Bottom",
+    UiFillCenter => "Fill Center",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

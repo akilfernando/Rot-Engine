@@ -2,7 +2,9 @@
 use crate::{GameUiNavigation, TextureMap};
 use eframe::egui;
 use egui::{pos2, vec2, Align, Color32, FontId, Galley, Painter, Pos2, Rect, TextureHandle};
-use rot_scene::game_ui::{UiAlignX, UiAlignY, UiElement, UiFillDirection, UiFrame, UiRect, UiText};
+use rot_scene::game_ui::{
+    UiAlignX, UiAlignY, UiElement, UiFillDirection, UiFrame, UiImage, UiImageDrawAs, UiRect, UiText,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
@@ -272,7 +274,21 @@ impl GameUiPainter {
                             let (visible, uv) = filled_rect(rect, fill, value.fill_direction);
                             if let Some(id) = value.texture.as_deref() {
                                 if let Some(texture) = self.texture(painter, textures, id) {
-                                    painter.image(texture, visible, uv, color);
+                                    match (value.draw_as, textures.get(id)) {
+                                        (UiImageDrawAs::Sliced, Some(size)) => paint_sliced(
+                                            painter,
+                                            texture,
+                                            rect,
+                                            visible,
+                                            value,
+                                            [size.width as f32, size.height as f32],
+                                            scale,
+                                            color,
+                                        ),
+                                        _ => {
+                                            painter.image(texture, visible, uv, color);
+                                        }
+                                    }
                                 }
                             } else {
                                 painter.rect_filled(visible, 0.0, color);
@@ -668,6 +684,37 @@ pub(crate) fn resolve_rect(parent: Rect, rect: &UiRect, scale: f32) -> Rect {
             y(rect.anchor_min[1], rect.offset_min[1]),
         ),
     )
+}
+
+/// A Sliced Image as one mesh of up to nine quads, cut to the part its
+/// fill shows. Corners are their texture size times the Canvas scale.
+#[allow(clippy::too_many_arguments)]
+fn paint_sliced(
+    painter: &Painter,
+    texture: egui::TextureId,
+    rect: Rect,
+    visible: Rect,
+    image: &UiImage,
+    size: [f32; 2],
+    scale: f32,
+    color: Color32,
+) {
+    let quads = crate::game_ui_sliced::sliced_quads(
+        rect,
+        image.border,
+        size,
+        scale,
+        image.fill_center,
+        visible,
+    );
+    if quads.is_empty() {
+        return;
+    }
+    let mut mesh = egui::Mesh::with_texture(texture);
+    for (quad, uv) in quads {
+        mesh.add_rect_with_uv(quad, uv, color);
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 fn filled_rect(rect: Rect, fill: f32, direction: UiFillDirection) -> (Rect, Rect) {
@@ -1219,6 +1266,159 @@ mod tests {
             all_samples[p95] < 0.5,
             "Canvas layout, paint and tessellation exceeded 0.5 ms at p95"
         );
+    }
+
+    fn texture_map(id: &str, width: u32, height: u32) -> TextureMap {
+        TextureMap::from([(
+            id.into(),
+            Arc::new(rot_assets::Texture {
+                sampling: Default::default(),
+                role: rot_assets::TextureRole::BaseColor,
+                format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
+                width,
+                height,
+                mips: vec![rot_assets::TextureMip {
+                    width,
+                    height,
+                    bytes: vec![255; (width * height * 4) as usize],
+                }],
+            }),
+        )])
+    }
+
+    /// One Image row filling a 200 by 100 Canvas of reference height 50, so
+    /// one reference unit is two points. Returns the painted shapes.
+    fn paint_image(image: UiImage, textures: &TextureMap) -> Vec<egui::epaint::ClippedShape> {
+        let frame = UiFrame {
+            plan: Arc::new(UiDrawPlan {
+                has_buttons: false,
+                layers: vec![UiLayer {
+                    canvas: "canvas".into(),
+                    order: 0,
+                    reference_height: 50.0,
+                    rows: vec![UiRow {
+                        owner_index: 1,
+                        layout_controlled: false,
+                        parent: None,
+                        rect: Some(UiRect::anchored(
+                            [0.0, 0.0],
+                            [0.0, 0.0],
+                            [10.0, 5.0],
+                            [70.0, 35.0],
+                        )),
+                        elements: vec![UiElement::Image {
+                            id: "image".into(),
+                            value: image,
+                        }],
+                        button: None,
+                        scroll: None,
+                        clip: None,
+                    }],
+                }],
+            }),
+            overrides: Arc::default(),
+            strings: Arc::default(),
+            language: Arc::default(),
+        };
+        let screen = rect([0.0, 0.0], [200.0, 100.0]);
+        let ctx = egui::Context::default();
+        let mut painter = GameUiPainter::default();
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                let layer = ui.ctx().layer_painter(egui::LayerId::background());
+                painter.paint(&layer, screen, &frame, textures);
+            },
+        );
+        output.textures_delta.clear();
+        output.shapes
+    }
+
+    fn meshes(shapes: &[egui::epaint::ClippedShape]) -> Vec<&egui::Mesh> {
+        shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Mesh(mesh) => Some(&**mesh),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_simple_image_submits_one_textured_quad_as_before() {
+        let textures = texture_map("frame", 32, 16);
+        let image = UiImage {
+            texture: Some("frame".into()),
+            fill: 0.5,
+            ..UiImage::default()
+        };
+        let shapes = paint_image(image.clone(), &textures);
+        let meshes = meshes(&shapes);
+        assert_eq!(meshes.len(), 1);
+        // The rectangle is 10..70 by 5..35 units from the bottom left: 20..140
+        // by 30..90 points; half of it fills from the left.
+        let expected = egui::Shape::image(
+            meshes[0].texture_id,
+            rect([20.0, 30.0], [80.0, 90.0]),
+            rect([0.0, 0.0], [0.5, 1.0]),
+            Color32::WHITE,
+        );
+        assert_eq!(egui::Shape::Mesh(Arc::new(meshes[0].clone())), expected);
+        // Borders on a Simple image change nothing.
+        let bordered = paint_image(
+            UiImage {
+                border: [4.0; 4],
+                ..image
+            },
+            &textures,
+        );
+        assert_eq!(
+            shapes.iter().map(|s| &s.shape).collect::<Vec<_>>(),
+            bordered.iter().map(|s| &s.shape).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_sliced_image_submits_nine_quads_with_corners_at_canvas_scale() {
+        let textures = texture_map("frame", 32, 16);
+        let sliced = UiImage {
+            texture: Some("frame".into()),
+            draw_as: UiImageDrawAs::Sliced,
+            border: [8.0, 4.0, 2.0, 6.0],
+            color: [1.0, 0.5, 0.25, 1.0],
+            ..UiImage::default()
+        };
+        let shapes = paint_image(sliced.clone(), &textures);
+        let meshes = meshes(&shapes);
+        assert_eq!(meshes.len(), 1, "one mesh");
+        let mesh = meshes[0];
+        assert_eq!(mesh.vertices.len(), 36);
+        // At two points a unit the left border is 16 points, the right 8, the
+        // top 4 and the bottom 12, in a 120 by 60 rectangle at 20, 30.
+        let corner = &mesh.vertices[0..4];
+        let xs: Vec<f32> = corner.iter().map(|v| v.pos.x).collect();
+        let ys: Vec<f32> = corner.iter().map(|v| v.pos.y).collect();
+        assert_eq!((xs[0], ys[0]), (20.0, 30.0));
+        assert!(xs.contains(&36.0) && ys.contains(&34.0), "{xs:?} {ys:?}");
+        let uvs: Vec<_> = corner.iter().map(|v| (v.uv.x, v.uv.y)).collect();
+        assert!(uvs.contains(&(0.25, 0.125)), "{uvs:?}");
+        let last = &mesh.vertices[32..36];
+        assert!(last.iter().any(|v| v.pos == pos2(140.0, 90.0)));
+        assert!(last.iter().any(|v| v.pos == pos2(132.0, 78.0)));
+        assert!(mesh.vertices.iter().all(|v| v.color == rgba(sliced.color)));
+        // Sliced without a texture is a solid rectangle, as Simple is.
+        let solid = paint_image(
+            UiImage {
+                texture: None,
+                ..sliced
+            },
+            &textures,
+        );
+        assert!(matches!(&solid[0].shape, egui::Shape::Rect(shape)
+            if shape.rect == rect([20.0, 30.0], [140.0, 90.0])));
     }
 
     #[test]
