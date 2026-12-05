@@ -82,7 +82,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AI-VISUAL-SCRIPT-REVIEW](briefs/P5B-AI-VISUAL-SCRIPT-REVIEW.md) | Review an AI proposal for a Visual Script before applying it | open |
+| [P5B-AI-VISUAL-SCRIPT-REVIEW](briefs/P5B-AI-VISUAL-SCRIPT-REVIEW.md) | Review an AI edit to a Visual Script | in progress — Sol, 2026-12-05 |
 
 ### Authoring guidance rollout
 
