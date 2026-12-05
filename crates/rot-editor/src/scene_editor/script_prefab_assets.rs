@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use rot_assets::{AssetStore, PrefabFile};
 use rot_scene::component_scene::{
@@ -382,6 +382,7 @@ pub(super) mod tests {
     use rot_scene::component_scene::{ComponentSession, ObjectNode, PrefabLibrary, ScriptMovement};
     use rot_scene::{BehaviorBinding, BindingTarget, Scene, Session, Transform};
     use std::fs;
+    use std::path::Path;
 
     pub(in crate::scene_editor) fn object(id: &str, parent: Option<&str>) -> ObjectNode {
         ObjectNode {

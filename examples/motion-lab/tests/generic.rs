@@ -1296,6 +1296,7 @@ fn relocated_creation_plays_imported_clip_and_pins_it_for_play_checks() {
         format: FORMAT.into(),
         version: VERSION,
         name: "Clip midpoint".into(),
+        scene_load: None,
         identity: CheckIdentity::capture(
             &session,
             rot_assets::resource_identity(&pins),
