@@ -24,6 +24,14 @@ pub struct GameCaptureWorld<'a> {
 pub struct GameCaptureOverlay<'a> {
     pub fonts: egui::FontDefinitions,
     pub paint: &'a mut dyn FnMut(&egui::Painter, egui::Rect),
+    /// Lay out the overlay at its Game view size before scaling into the capture.
+    pub layout: Option<GameCaptureOverlayLayout>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GameCaptureOverlayLayout {
+    pub size_in_pixels: [u32; 2],
+    pub pixels_per_point: f32,
 }
 
 #[derive(Debug)]
@@ -260,26 +268,61 @@ fn paint_overlay(
     let context = egui::Context::default();
     context.set_fonts(overlay.fonts);
     context.set_global_style(window.global_style());
-    let mut output = context.run_ui(
-        egui::RawInput {
-            screen_rect: Some(screen),
-            max_texture_side: Some(window.input(|input| input.max_texture_side)),
-            ..Default::default()
-        },
-        |ui| (overlay.paint)(&ui.painter().with_clip_rect(content), content),
-    );
-    let primitives = context.tessellate(output.shapes, output.pixels_per_point);
+    let mut input = egui::RawInput {
+        screen_rect: Some(screen),
+        max_texture_side: Some(window.input(|input| input.max_texture_side)),
+        ..Default::default()
+    };
+    let (source, output_scale) = if let Some(layout) = overlay.layout {
+        let [width, height] = layout.size_in_pixels;
+        if !layout.pixels_per_point.is_finite() || layout.pixels_per_point <= 0.0 {
+            return Err("invalid_capture_size");
+        }
+        let size = egui::vec2(width as f32, height as f32) / layout.pixels_per_point;
+        let scale = content.size() / size;
+        if !size.is_finite()
+            || size.min_elem() <= 0.0
+            || !scale.is_finite()
+            || scale.min_elem() <= 0.0
+        {
+            return Err("invalid_capture_size");
+        }
+        let source = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        input.screen_rect = Some(source);
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(layout.pixels_per_point);
+        (source, Some(scale))
+    } else {
+        (content, None)
+    };
+    let mut output = context.run_ui(input, |ui| {
+        (overlay.paint)(&ui.painter().with_clip_rect(source), source);
+    });
+    let mut primitives = context.tessellate(output.shapes, output.pixels_per_point);
+    for primitive in &mut primitives {
+        let egui::epaint::Primitive::Mesh(mesh) = &mut primitive.primitive else {
+            return Err("unsupported_capture_overlay");
+        };
+        if let Some(scale) = output_scale {
+            // Resize the already laid-out overlay without allocating a source-size target.
+            let to_output = |pos: egui::Pos2| content.min + pos.to_vec2() * scale;
+            primitive.clip_rect = egui::Rect::from_min_max(
+                to_output(primitive.clip_rect.min),
+                to_output(primitive.clip_rect.max),
+            );
+            for vertex in &mut mesh.vertices {
+                vertex.pos = to_output(vertex.pos);
+            }
+        }
+    }
     let textures = std::mem::take(&mut output.textures_delta.set)
         .into_iter()
         .flat_map(|(id, updates)| updates.into_iter().map(move |update| (id, update)))
         .collect();
     output.textures_delta.clear();
-    if primitives
-        .iter()
-        .any(|primitive| matches!(&primitive.primitive, egui::epaint::Primitive::Callback(_)))
-    {
-        return Err("unsupported_capture_overlay");
-    }
     Ok((!primitives.is_empty()).then_some(OverlayPaint {
         primitives,
         textures,
