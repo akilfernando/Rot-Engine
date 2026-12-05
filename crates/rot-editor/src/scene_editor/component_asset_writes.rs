@@ -29,7 +29,10 @@ enum Phase {
 
 #[cfg(target_os = "linux")]
 pub(in crate::scene_editor) fn supported(op: &str) -> bool {
-    matches!(op, "asset_import" | "asset_refresh")
+    matches!(
+        op,
+        "asset_import" | "asset_refresh" | "asset_texture_settings"
+    )
 }
 
 /// A `terrain_create` request waiting for the asset worker to write and

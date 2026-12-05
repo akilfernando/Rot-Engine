@@ -93,6 +93,58 @@ object and bone keeps the axes it had in the source tool.
   a bone is missing, a weight or bind matrix is broken, a vertex has no
   weights, or the mesh has more than one skin.
 
+## Set a texture's size, filter and edges
+
+Select a texture in **Assets**. The **Inspector** shows its
+**Imported Size** and three settings that every material, sprite, UI image
+and particle system using it follows:
+
+- **Max Size** limits the longest edge. Rot drops whole mip levels until
+  the texture fits, so a 256 × 96 texture at 64 becomes 64 × 24 and keeps
+  its shape. The built game and the editor both use the smaller texture.
+- **Filter**: **Smooth** blends neighbouring pixels; **Pixel** keeps each
+  pixel sharp, for pixel art.
+- **Edges**: **Repeat** tiles the texture; **Clamp** stretches its edge
+  pixels instead.
+
+A change re-imports only that texture and is one step in **Edit → Undo**.
+A material whose own filter is nearest or whose own edges clamp keeps its
+choice. A sprite and a particle system always clamp; a tilemap is always
+pixel-sharp and clamped.
+
+## Scale a model at import
+
+A model made in centimetres comes in 100 times too large. Select the OBJ,
+GLB, glTF or FBX file in **Assets** and set **Import Scale**, for example
+0.01. Its meshes, node offsets, bones and animated movement scale
+together, so a skinned, animated model moves the same way at the new size,
+and its colliders and bounds follow. The change is one step in
+**Edit → Undo**.
+
+A model already placed in the open scene keeps the offsets it was placed
+with, so Rot refuses a new scale until those placements are removed.
+Place it again after the change. OBJ meshes have no offsets and update in
+place.
+
+## Move an asset to another folder
+
+Right-click an asset and choose **Move to Folder…**, then pick a folder.
+Models, textures, meshes, sounds, scripts, materials and prefabs keep
+their identity, so scenes, prefabs and materials that use them still find
+them. If a script names the file in `require`, an editor script or the
+project settings name it by its path, the move is refused and those files
+are named; change them first. **Edit → Undo** does not reverse a move:
+move it back the same way. Scenes stay at the project root.
+
+## Find where an asset is used
+
+Right-click an asset and choose **Find Uses**. Rot reads the saved scenes,
+prefabs, materials and project settings, without opening them, and lists
+each file that uses the asset with a count, and the open scene, marked
+when it has unsaved changes. Click a scene to open it, or a prefab or
+material to select it. A file that could not be read is named. **Delete…**
+shows the same list before the asset goes to the project trash.
+
 ## Share assets between projects
 
 1. In the **Assets** panel, open the folder you want to share, then choose

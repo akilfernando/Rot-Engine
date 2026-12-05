@@ -15,7 +15,7 @@ pub(super) fn asset_arguments<'a>(
     op: &str,
     args: &'a Value,
 ) -> Result<&'a serde_json::Map<String, Value>, Error> {
-    let fields: &[&str] = if op == "asset_refresh" {
+    let fields: &[&str] = if matches!(op, "asset_refresh" | "asset_texture_settings") {
         &[
             "expected_session_token",
             "expected_revision",
@@ -34,6 +34,17 @@ pub(super) fn asset_arguments<'a>(
     let map = args
         .as_object()
         .ok_or_else(|| error("invalid_arguments", "Expected object arguments"))?;
+    if op == "asset_texture_settings" {
+        if fields.iter().any(|key| !map.contains_key(*key))
+            || map.keys().any(|key| {
+                !fields.contains(&key.as_str())
+                    && !matches!(key.as_str(), "max_size" | "filter" | "edges")
+            })
+        {
+            return Err(error("invalid_arguments", "Unknown or missing argument"));
+        }
+        return Ok(map);
+    }
     if !matches!(op, "asset_import" | "asset_refresh")
         || fields.iter().any(|key| !map.contains_key(*key))
         || map.keys().any(|key| {
@@ -61,6 +72,19 @@ pub(super) fn asset_mutation(
         .as_str()
         .ok_or_else(|| error("invalid_arguments", "asset_id required"))?
         .to_owned();
+    if op == "asset_texture_settings" {
+        let info = store
+            .asset_info(&id)
+            .filter(|info| info.kind == rot_assets::AssetKind::Texture)
+            .ok_or_else(|| {
+                error(
+                    "invalid_arguments",
+                    "Texture import settings require a texture asset",
+                )
+            })?;
+        let settings = texture_settings(map, info.texture_settings)?;
+        return Ok(AssetMutation::SetTextureSettings { id, settings });
+    }
     let setting_keys = ["sound_load_type", "sound_compression", "sound_quality"];
     let settings = if setting_keys.iter().any(|key| map.contains_key(*key)) {
         let before = if op == "asset_refresh" {
@@ -191,6 +215,42 @@ pub(super) fn asset_mutation(
             ))
         }
     })
+}
+
+/// Merge `max_size`, `filter` and `edges` into the texture's current
+/// settings; an omitted key keeps its value.
+pub(super) fn texture_settings(
+    map: &serde_json::Map<String, Value>,
+    mut settings: rot_assets::TextureImportSettings,
+) -> Result<rot_assets::TextureImportSettings, Error> {
+    if let Some(value) = map.get("max_size") {
+        let size = value
+            .as_u64()
+            .and_then(|size| u32::try_from(size).ok())
+            .filter(|size| rot_assets::TEXTURE_MAX_SIZES.contains(size))
+            .ok_or_else(|| {
+                error(
+                    "invalid_arguments",
+                    "max_size must be 32, 64, 128, 256, 512, 1024, 2048, 4096 or 8192",
+                )
+            })?;
+        settings.max_size = Some(size);
+    }
+    if let Some(value) = map.get("filter") {
+        settings.filter = match value.as_str() {
+            Some("smooth") => rot_assets::TextureFilterMode::Smooth,
+            Some("pixel") => rot_assets::TextureFilterMode::Pixel,
+            _ => return Err(error("invalid_arguments", "filter must be smooth or pixel")),
+        };
+    }
+    if let Some(value) = map.get("edges") {
+        settings.edges = match value.as_str() {
+            Some("repeat") => rot_assets::TextureEdgeMode::Repeat,
+            Some("clamp") => rot_assets::TextureEdgeMode::Clamp,
+            _ => return Err(error("invalid_arguments", "edges must be repeat or clamp")),
+        };
+    }
+    Ok(settings.normalized())
 }
 
 fn sound_settings(

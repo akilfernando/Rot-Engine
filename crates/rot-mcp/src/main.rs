@@ -970,6 +970,54 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             && samples("columns")
             && samples("rows");
     }
+    let asset_id = |args: &Map<String, Value>| {
+        args.get("asset_id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| !id.is_empty() && id.len() <= 128)
+    };
+    if name == "asset_texture_settings" {
+        return asset_id(args)
+            && exact_keys(
+                args,
+                &[
+                    "expected_session_token",
+                    "expected_revision",
+                    "expected_asset_revision",
+                    "asset_id",
+                ],
+                &["max_size", "filter", "edges"],
+            )
+            && args.get("max_size").is_none_or(|size| {
+                size.as_u64()
+                    .is_some_and(|size| size.is_power_of_two() && (32..=8192).contains(&size))
+            })
+            && args
+                .get("filter")
+                .is_none_or(|filter| matches!(filter.as_str(), Some("smooth" | "pixel")))
+            && args
+                .get("edges")
+                .is_none_or(|edges| matches!(edges.as_str(), Some("repeat" | "clamp")));
+    }
+    if name == "asset_import_scale" {
+        return asset_id(args)
+            && exact_keys(
+                args,
+                &[
+                    "expected_session_token",
+                    "expected_revision",
+                    "asset_id",
+                    "import_scale",
+                ],
+                &[],
+            )
+            && args
+                .get("import_scale")
+                .and_then(Value::as_f64)
+                .is_some_and(|scale| (0.0001..=10_000.0).contains(&scale));
+    }
+    if name == "asset_find_uses" {
+        return exact_keys(args, &["asset_id"], &[]) && asset_id(args);
+    }
     if name == "terrain_sculpt" {
         let number = |key: &str, low: f64, high: f64| {
             args.get(key)
@@ -1323,6 +1371,9 @@ fn tools() -> Value {
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("terrain_create", "Make a .terrain height file and import it as a mesh. With image, the file goes beside that project image and bright pixels are high ground; without one it is a flat Assets/Terrain.terrain (then Terrain 2, ...) of 129 by 129 samples, its ground a quarter of the way up so lower has room. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
         ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain or Paint Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
+        ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history."),
+        ("asset_import_scale", "Set an OBJ's or a GLB, glTF or FBX model's Import Scale, 0.0001 to 10000 (1 is the default). Positions, node offsets, bind poses and animated translations are multiplied by it, so a skinned clip keeps its shape. Refused while the open scene uses the model's meshes. The scale is written to the sidecar and the watcher re-imports the asset. One step in the shared Undo history."),
+        ("asset_find_uses", "List the saved scenes, prefabs, materials and project settings that name an asset by ID or path, with a count for each, plus the open scene's count and whether it has unsaved changes. Reads files from disk without opening them in the editor; names any file it could not read; partial is true past 4096 files."),
         ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb amount or echo amount (each 0 to 1), in shared Undo. Master takes no effect. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
         ("scene_inspect", "Page scene objects and edit guards. Set screen_color true for the source."),
@@ -1339,7 +1390,7 @@ fn tools() -> Value {
     ] {
         let mut properties = Map::new();
         let mut required = Vec::new();
-        if name != "scene_inspect" && name != "asset_inspect" {
+        if name != "scene_inspect" && name != "asset_inspect" && name != "asset_find_uses" {
             properties.insert("expected_session_token".into(), json!({"type":"string","minLength":1,"maxLength":256}));
             properties.insert("expected_revision".into(), decimal.clone());
             required.extend(["expected_session_token", "expected_revision"]);
@@ -1430,6 +1481,21 @@ fn tools() -> Value {
             properties.insert("strength".into(), json!({"type":"number","exclusiveMinimum":0,"maximum":10000,"description":"Units of height at the centre for raise and lower; 0 to 1 for smooth, flatten and paint."}));
             properties.insert("height".into(), json!({"type":"number","minimum":0,"maximum":10000,"description":"The height flatten moves toward. Required for flatten."}));
             required.extend(["expected_asset_revision", "asset_id", "mode", "radius", "strength"]);
+        }
+        if matches!(name, "asset_texture_settings" | "asset_import_scale" | "asset_find_uses") {
+            properties.insert("asset_id".into(), json!({"type":"string","minLength":1,"maxLength":128}));
+            required.push("asset_id");
+        }
+        if name == "asset_texture_settings" {
+            properties.insert("expected_asset_revision".into(), decimal.clone());
+            properties.insert("max_size".into(), json!({"enum":[32,64,128,256,512,1024,2048,4096,8192]}));
+            properties.insert("filter".into(), json!({"enum":["smooth","pixel"]}));
+            properties.insert("edges".into(), json!({"enum":["repeat","clamp"]}));
+            required.push("expected_asset_revision");
+        }
+        if name == "asset_import_scale" {
+            properties.insert("import_scale".into(), json!({"type":"number","minimum":0.0001,"maximum":10000}));
+            required.push("import_scale");
         }
         if name == "asset_inspect" {
             properties.insert("model_offset".into(), decimal.clone());
@@ -2644,6 +2710,70 @@ mod tests {
     }
 
     #[test]
+    fn asset_settings_and_uses_are_additional_commands_with_checked_arguments() {
+        let all = tool_definitions();
+        for name in [
+            "asset_texture_settings",
+            "asset_import_scale",
+            "asset_find_uses",
+        ] {
+            assert!(!tool_catalog::advertised(name), "{name}");
+            assert!(all.iter().any(|tool| tool["name"] == name), "{name}");
+        }
+        let guards = json!({"expected_session_token": "t", "expected_revision": "1"});
+        let with = |extra: Value| {
+            let mut args = guards.clone();
+            args.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            args
+        };
+        let pixel =
+            with(json!({"expected_asset_revision": "2", "asset_id": "a", "filter": "pixel"}));
+        assert!(valid_arguments("asset_texture_settings", &pixel));
+        assert!(valid_arguments(
+            "asset_texture_settings",
+            &with(
+                json!({"expected_asset_revision": "2", "asset_id": "a", "max_size": 64, "edges": "clamp"})
+            )
+        ));
+        for bad in [
+            json!({"expected_asset_revision": "2", "asset_id": "a", "max_size": 100}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "filter": "nearest"}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "edges": "mirror"}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "texture_filter": "pixel"}),
+            json!({"asset_id": "a", "filter": "pixel"}),
+        ] {
+            assert!(
+                !valid_arguments("asset_texture_settings", &with(bad.clone())),
+                "{bad}"
+            );
+        }
+        assert!(valid_arguments(
+            "asset_import_scale",
+            &with(json!({"asset_id": "m", "import_scale": 0.01}))
+        ));
+        for scale in [json!(0), json!(20000), json!("1")] {
+            assert!(!valid_arguments(
+                "asset_import_scale",
+                &with(json!({"asset_id": "m", "import_scale": scale}))
+            ));
+        }
+        assert!(valid_arguments(
+            "asset_find_uses",
+            &json!({"asset_id": "a"})
+        ));
+        assert!(!valid_arguments(
+            "asset_find_uses",
+            &json!({"asset_id": ""})
+        ));
+        assert!(!valid_arguments(
+            "asset_find_uses",
+            &with(json!({"asset_id": "a"}))
+        ));
+    }
+
+    #[test]
     fn terrain_sculpt_is_an_additional_command_with_checked_arguments() {
         assert!(!tool_catalog::advertised("terrain_sculpt"));
         let all = tool_definitions();
@@ -3239,6 +3369,9 @@ mod tests {
                 "scene_mesh",
                 "terrain_create",
                 "terrain_sculpt",
+                "asset_texture_settings",
+                "asset_import_scale",
+                "asset_find_uses",
                 "project_audio_edit",
                 "project_player_edit",
                 "scene_inspect",

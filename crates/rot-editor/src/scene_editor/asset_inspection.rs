@@ -100,6 +100,13 @@ pub(super) fn page(store: &AssetStore, offset: usize) -> Result<Value, &'static 
                 "texture_role": info.texture_role,
                 "diagnostic": diagnostic, "diagnostic_truncated": truncated,
             });
+            // Written only when set, so a default asset's row is unchanged.
+            if !info.texture_settings.is_default() {
+                asset["texture_settings"] = json!(info.texture_settings);
+            }
+            if let Some(scale) = info.import_scale {
+                asset["import_scale"] = json!(scale.0);
+            }
             if info.kind == rot_assets::AssetKind::Sound {
                 asset["sound_load_type"] = json!(info.sound_load_type);
                 use rot_assets::SoundEncoding;
@@ -151,6 +158,9 @@ pub(super) fn model_summary(model: &rot_assets::ModelInfo) -> Value {
     let mut result = json!({"id":model.id,"source":source,"source_truncated":source.len()!=model.source.len(),
         "hash":model.hash,"status":"accepted","node_count":model.nodes.len(),"material_count":model.materials.len(),
         "clips":clips});
+    if let Some(scale) = model.import_scale {
+        result["import_scale"] = json!(scale.0);
+    }
     let roughness_map_count = model
         .materials
         .values()
