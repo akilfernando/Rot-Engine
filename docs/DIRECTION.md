@@ -283,6 +283,15 @@ editable graph and passed a saved Play Check. In Linux replays the cube's
 X position was 0, 2 and 4 after zero, one and two presses, including a long
 hold. The relocated Development Build agreed with the editor.
 
+With the Play input guide, docked Codex read the current guards and
+committed the press, hold, release and next press on four consecutive
+ticks. It read back X 2, 2, 2 and 4 and stopped Play. The same request
+on the previous adapter returned 11 malformed-input refusals and one
+wrong-route refusal before the client completed the test. The Linux
+editor and relocated game replayed the new graph, and an invalid Step
+left the committed tick unchanged.
+[Verify a game action in Play](https://github.com/akilfernando/Rot-Engine/pull/128)
+
 With an unsaved edit in Two Rooms, docked Codex read the Save
 requirement from Build inspection. After creator Save, a new turn saw
 availability and submitted a request for review. The creator chose the
