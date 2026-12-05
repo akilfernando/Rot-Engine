@@ -19,7 +19,7 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use rot_app::audio::{Output as AudioOutput, OutputStatus, Sounds};
+use rot_app::audio::{MixSnapshot, Output as AudioOutput, OutputStatus, Sounds};
 use rot_app::creation::RuntimeScene;
 use rot_behavior::debug::{
     Breakpoint, DebugError, DebugHandle, DebugRunId, DebugSession, Resume, StopId, StopSnapshot,
@@ -118,6 +118,23 @@ impl Frame {
 pub(super) struct AudioReport {
     pub status: OutputStatus,
     pub last_batch: Option<Arc<rot_behavior::AudioBatch>>,
+    pub committed_mix: Option<CommittedAudioMix>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct CommittedAudioMix {
+    tick: u64,
+    revision: u64,
+    scene_visit: Option<u64>,
+    pub snapshot: MixSnapshot,
+}
+
+impl CommittedAudioMix {
+    pub fn matches(&self, frame: &Frame) -> bool {
+        self.tick == frame.tick
+            && self.revision == frame.commit_revision
+            && self.scene_visit == frame.scene_visit.as_ref().map(|visit| visit.number)
+    }
 }
 
 pub(super) type InputMapIdentity = [u8; 32];
@@ -1470,7 +1487,7 @@ impl Execution {
         if !self.audio_enabled || !active(shared, key) {
             return;
         }
-        if let Some(runtime) = &self.runtime {
+        let mix = if let Some(runtime) = &self.runtime {
             self.audio.frame(runtime.draw_frame(), Instant::now());
             self.audio.set_mixer(
                 runtime.audio_mixer(),
@@ -1487,22 +1504,40 @@ impl Execution {
                 );
                 self.audio_last_batch = Some(Arc::new(batch.clone()));
             }
-        }
-        self.report_audio(shared, key);
+            Some(CommittedAudioMix {
+                tick: runtime.tick(),
+                revision: runtime.commit_revision(),
+                scene_visit: self.scene_visit.as_ref().map(|visit| visit.number),
+                snapshot: self.audio.mix_snapshot(),
+            })
+        } else {
+            None
+        };
+        self.report_audio(shared, key, mix);
     }
 
-    fn report_audio(&mut self, shared: &Shared, key: RunKey) {
+    fn report_audio(&mut self, shared: &Shared, key: RunKey, mix: Option<CommittedAudioMix>) {
         if !self.audio_enabled || !active(shared, key) {
             return;
         }
-        let report = AudioReport {
-            status: self.audio.status(),
-            last_batch: self.audio_last_batch.clone(),
-        };
-        *shared
+        let status = self.audio.status();
+        let mut slot = shared
             .audio_report
             .lock()
-            .unwrap_or_else(|p| p.into_inner()) = Some((key, report));
+            .unwrap_or_else(|p| p.into_inner());
+        // Pause updates output status without replacing the fixed-tick listener
+        // with a later interpolated presentation pose.
+        let committed_mix = mix.or_else(|| {
+            slot.as_mut()
+                .filter(|(owner, _)| *owner == key)
+                .and_then(|(_, report)| report.committed_mix.take())
+        });
+        let report = AudioReport {
+            status,
+            last_batch: self.audio_last_batch.clone(),
+            committed_mix,
+        };
+        *slot = Some((key, report));
     }
 
     fn flush_saves(&self) {
@@ -2027,7 +2062,7 @@ fn finish_reset(
                     );
                 }
                 execution.audio_enabled = true;
-                execution.report_audio(shared, key);
+                execution.report_audio(shared, key, None);
             }
             frame(shared, execution, repaint, false);
             Some(Event::Reset {
@@ -2654,7 +2689,7 @@ fn process(
                     execution.playing = false;
                     execution.due = None;
                     execution.audio.pause(true);
-                    execution.report_audio(shared, key);
+                    execution.report_audio(shared, key, None);
                     Some(Event::State {
                         key,
                         state: State::Paused,

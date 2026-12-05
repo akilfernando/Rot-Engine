@@ -26,6 +26,7 @@ pub(super) fn validate_runtime_args(op: &str, args: &Value) -> Result<()> {
     let (fields, optional): (&[&str], &[&str]) = match op {
         "hud_activate" => (&["expected_run_id", "button_id"], &[]),
         "behavior_runtime_inspect" => (&[], &["offset", "operation_id"]),
+        "behavior_runtime_audio_inspect" => (&["bus_id", "expected_run_id"], &["expected_tick"]),
         "script_debugger_inspect" => (&[], &["expected_run_id", "expected_stop_id", "offset"]),
         "script_debugger_breakpoint" => (
             &["operation", "asset_id", "line"],
@@ -111,6 +112,9 @@ pub(super) fn validate_runtime_args(op: &str, args: &Value) -> Result<()> {
             "enabled" => value.is_boolean(),
             "operation" => matches!(value.as_str(), Some("set" | "remove")),
             "mode" => matches!(value.as_str(), Some("step" | "continue")),
+            "bus_id" => value
+                .as_str()
+                .is_some_and(|id| rot_scene::validate_id(id).is_ok()),
             "asset_id" if op == "script_debugger_breakpoint" => value.as_str().is_some_and(|id| {
                 !id.is_empty()
                     && id.len() <= 128
@@ -148,6 +152,11 @@ pub(super) fn validate_runtime_args(op: &str, args: &Value) -> Result<()> {
 }
 
 pub(super) fn runtime_failure(message: String) -> (String, String) {
+    match message.as_str() {
+        "audio_mix_unavailable" => return (message, "The current Play tick has no matching committed audio mix. Try a paused Step in a scene with audio, then inspect again.".into()),
+        "audio_bus_not_found" => return (message, "Use an exact bus ID from project_audio in scene_inspect.".into()),
+        _ => {}
+    }
     (
         if matches!(
             message.as_str(),

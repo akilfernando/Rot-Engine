@@ -139,6 +139,7 @@ impl ComponentWorkspace {
         } else if matches!(
             op,
             "behavior_runtime_inspect"
+                | "behavior_runtime_audio_inspect"
                 | "hud_activate"
                 | "behavior_runtime_state"
                 | "behavior_runtime_reset"
