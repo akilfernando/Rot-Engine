@@ -72,6 +72,7 @@ mod scene_flow;
 pub use scene_flow::{SceneRequest, SceneSession};
 mod runtime_camera;
 mod runtime_chase_camera;
+mod runtime_look_at;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
 mod component_topology;
 mod editor_script;

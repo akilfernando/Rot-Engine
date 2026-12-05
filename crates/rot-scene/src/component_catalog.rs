@@ -333,7 +333,7 @@ pub fn catalog() -> Value {
             "one_way": optional("enum or null", Value::Null, "up, down, left or right: a one-way platform bodies and Character Controllers land on from that side (the collider's own axes) and pass through from the others. Blockers only. null or omitted is an ordinary collider. Scripts drop through with RigidBody:drop_through(seconds) or CharacterController:drop_through(seconds).")
         },
         "camera": {
-            "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below."),
+            "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below. A Transform view's optional look_at, described below, turns it toward an object."),
             "priority": optional("integer", 0, "Signed 32-bit whole number. Highest enabled gameplay Camera priority supplies the primary Game view. Ties prefer gameplay_camera, then Hierarchy order."),
             "output": optional("object or null", Value::Null, "{type:viewport, rect:[x,y,width,height], primary:boolean, order:integer} with normalized bottom-left coordinates; or {type:texture, name:ID, size:[width,height], format:rgba8_srgb, excluded_objects?:[object IDs]} with 1..4096 pixel dimensions. Omit for the legacy full Game view. Only primary viewports and cameras without an output enter gameplay selection.")
         },
@@ -494,6 +494,11 @@ pub fn catalog() -> Value {
         "number",
         60,
         "10..120 degrees. Field of view of a transform_perspective view.",
+    );
+    catalog["camera"]["view"]["look_at"] = optional(
+        "object or null",
+        Value::Null,
+        "Transform views only. {target: object ID, offset?: vec3 in the target's own axes within ±10000 default [0,0,0], damping?: 0..10 seconds default 0}. The camera keeps its position and turns toward target + offset every tick, upright; damping turns 95% of the way in that many seconds. A destroyed target leaves the last direction. Omit or null for none.",
     );
     catalog["timeline"]["property_tracks"] = property_tracks_entry();
     catalog["particle_system"]["shape"]["types"] = json!(PARTICLE_SHAPES);

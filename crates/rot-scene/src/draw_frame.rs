@@ -708,6 +708,8 @@ enum RuntimeCamera {
     Transform {
         owner_index: usize,
         lens: TransformLens,
+        /// The object Look At aims at, when it has one in the scene.
+        look_target: Option<usize>,
     },
     Orbit {
         view: PlayerView,
@@ -726,6 +728,19 @@ pub struct PlannedChaseCamera {
     pub view: ThirdPersonFollowView,
 }
 
+/// A Transform camera with Look At and a target in the scene.
+#[derive(Clone, Debug)]
+pub struct PlannedLookAt {
+    pub id: Arc<str>,
+    pub owner_index: usize,
+    pub target_id: Arc<str>,
+    pub target_index: usize,
+    pub enabled: bool,
+    pub look: crate::component_scene::CameraLookAt,
+}
+
+/// The pose a follow camera, or a Transform camera with Look At, drew with
+/// at the committed tick. A Look At sample has distance 0 and no look.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChaseCameraSample {
     pub id: Arc<str>,
@@ -785,6 +800,7 @@ pub struct ComponentDrawPlan {
     probe_owners: Vec<(usize, usize, bool)>,
     cameras: BTreeMap<String, RuntimeCamera>,
     chase_cameras: Vec<PlannedChaseCamera>,
+    look_at_cameras: Vec<PlannedLookAt>,
     active_camera: ActiveSelection,
     primary_viewport: Option<([f32; 4], i32)>,
     camera_outputs: Vec<PlannedCameraOutput>,
@@ -919,6 +935,7 @@ impl ComponentDrawPlan {
         base.screen_color = scene.screen_color.clone();
         let mut cameras = BTreeMap::new();
         let mut chase_cameras = Vec::new();
+        let mut look_at_cameras = Vec::new();
         let mut has_camera_outputs = false;
         let mut draw_owners = Vec::new();
         let mut draw_locals = Vec::new();
@@ -951,10 +968,26 @@ impl ComponentDrawPlan {
                 if let Component::Camera { view, output, .. } = &component.kind {
                     has_camera_outputs |= output.is_some();
                     let camera = match view {
-                        CameraView::Transform(lens) => RuntimeCamera::Transform {
-                            owner_index: index,
-                            lens: lens.clone(),
-                        },
+                        CameraView::Transform(lens) => {
+                            let look_target = lens
+                                .look_at()
+                                .and_then(|look| indices.get(look.target.as_str()).copied());
+                            if let (Some(look), Some(target)) = (lens.look_at(), look_target) {
+                                look_at_cameras.push(PlannedLookAt {
+                                    id: Arc::from(component.id.as_str()),
+                                    owner_index: index,
+                                    target_id: Arc::from(look.target.as_str()),
+                                    target_index: target,
+                                    enabled: component.enabled,
+                                    look: look.clone(),
+                                });
+                            }
+                            RuntimeCamera::Transform {
+                                owner_index: index,
+                                lens: lens.clone(),
+                                look_target,
+                            }
+                        }
                         CameraView::Orbit(view) => RuntimeCamera::Orbit {
                             view: view.clone(),
                             follow_index: view
@@ -1264,6 +1297,7 @@ impl ComponentDrawPlan {
             probe_owners,
             cameras,
             chase_cameras,
+            look_at_cameras,
             active_camera,
             primary_viewport,
             camera_outputs,
@@ -1303,6 +1337,21 @@ impl ComponentDrawPlan {
         &self.chase_cameras
     }
 
+    pub fn look_at_cameras(&self) -> &[PlannedLookAt] {
+        &self.look_at_cameras
+    }
+
+    /// The owner and lens of a Transform camera, for a Look At camera whose
+    /// target was destroyed and which keeps its last direction.
+    pub fn transform_camera(&self, id: &str) -> Option<(usize, &TransformLens)> {
+        match self.cameras.get(id)? {
+            RuntimeCamera::Transform {
+                owner_index, lens, ..
+            } => Some((*owner_index, lens)),
+            RuntimeCamera::Orbit { .. } | RuntimeCamera::Chase(_) => None,
+        }
+    }
+
     fn resolve_camera(
         &self,
         id: &str,
@@ -1312,8 +1361,23 @@ impl ComponentDrawPlan {
     ) -> Result<(Option<ResolvedPlayerView>, Option<TransformCameraPose>), SceneError> {
         match self.cameras.get(id) {
             None => Ok((None, None)),
-            Some(RuntimeCamera::Transform { owner_index, lens }) => {
-                let mut pose = lens.resolve_pose(world[*owner_index], rotations[*owner_index])?;
+            Some(RuntimeCamera::Transform {
+                owner_index,
+                lens,
+                look_target,
+            }) => {
+                let rotation = lens
+                    .look_at()
+                    .zip(*look_target)
+                    .and_then(|(look, target)| {
+                        crate::camera_look_at::aim(
+                            world[*owner_index].w_axis.truncate(),
+                            look.aim_point(world[target].w_axis.truncate(), rotations[target]),
+                            rotations[*owner_index],
+                        )
+                    })
+                    .unwrap_or(rotations[*owner_index]);
+                let mut pose = lens.resolve_pose(world[*owner_index], rotation)?;
                 if let Some(fov) = fov {
                     if !matches!(lens, TransformLens::Perspective(_))
                         || !fov.is_finite()

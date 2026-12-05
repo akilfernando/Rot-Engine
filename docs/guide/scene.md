@@ -152,6 +152,31 @@ component to a guarded `scene_components_edit` replacement with the
 pose. The selected rig's detail in `scene_components_inspect` reports
 its committed Play camera even when another camera is active.
 
+## Aim a camera at a moving object
+
+Select a camera whose **Camera Mode** is **Transform**. Open **Look At**,
+search for the object to aim at and pick it; **None** turns the option
+off. The camera keeps its own position, and its parent still carries it,
+but it turns every tick so the object stays in the centre of the picture,
+with the picture upright. **Look At Offset** moves the aim point in the
+target's own axes, for example 0, 1, 0 to aim one unit above a
+character's origin. **Look At Damping** is how many seconds the view takes
+to turn most of the way when the target moves; 0 aims at once. While
+stopped, **Game** and **Camera Preview** aim at once.
+
+A Look At camera takes part in priorities, blends and outputs like any
+other camera. Looking straight up or down keeps the picture's top where
+the camera's back pointed. When the target is destroyed in **Play**, the
+camera keeps facing where it last looked; a disabled target is still
+aimed at where it stands. Deleting the target while a camera aims at it
+is refused with a message naming the camera; pick another target or
+**None** first.
+
+A connected AI app sets it with `scene_components_edit`: replace the
+Camera with its complete `view`, adding
+`look_at: {target, offset, damping}`. `describe topic:components` through
+`rot_tools` lists the fields.
+
 ## Split Game or show a camera on a monitor
 
 To split **Game**, set **Camera → Output** to **Viewport** on both cameras.

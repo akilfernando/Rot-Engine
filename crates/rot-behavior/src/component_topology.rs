@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use rot_scene::component_scene::{
-    Component, ComponentScene, ObjectHierarchy, ObjectNode, RuntimePrefabInstance,
+    CameraView, Component, ComponentScene, ObjectHierarchy, ObjectNode, RuntimePrefabInstance,
 };
 use rot_scene::{PropertyValue, Transform};
 
@@ -518,6 +518,13 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 Component::Camera { view, .. } => {
                     if view.followed_target().is_some_and(|id| !live.contains(id)) {
                         return false;
+                    }
+                    // A destroyed Look At target leaves the camera facing
+                    // where it last looked (see runtime_look_at.rs).
+                    if let CameraView::Transform(lens) = view {
+                        if lens.look_at().is_some_and(|look| !live.contains(&look.target)) {
+                            *lens.look_at_mut() = None;
+                        }
                     }
                     gameplay_camera_present |= scene.gameplay_camera.as_deref() == Some(component.id.as_str());
                 }
