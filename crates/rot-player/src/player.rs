@@ -138,6 +138,8 @@ pub struct PlayerApp {
     script_logs_to_stderr: bool,
     /// Whether `host.debug` shapes are queued and drawn (`--debug-draw`).
     debug_draw: bool,
+    /// The log file `host.log_path()` returns.
+    log_path: Option<String>,
     pending_input: Option<ActionFrame>,
     last_input: Option<(u64, ActionFrame, &'static str)>,
     run_epoch: u64,
@@ -220,6 +222,7 @@ impl PlayerApp {
             physical_input_owned: false,
             script_logs_to_stderr: false,
             debug_draw: false,
+            log_path: None,
             pending_input: None,
             last_input: None,
             run_epoch: 0,
@@ -263,6 +266,14 @@ impl PlayerApp {
         self.debug_draw = enabled;
         if let Some(engine) = &mut self.engine {
             engine.set_debug_draw(enabled);
+        }
+    }
+
+    /// The log file scripts read with `host.log_path()`.
+    pub fn set_log_path(&mut self, path: Option<String>) {
+        self.log_path = path.clone();
+        if let Some(engine) = &mut self.engine {
+            engine.set_log_path(path);
         }
     }
 
@@ -469,6 +480,7 @@ impl PlayerApp {
         candidate.initial_session = self.runtime.as_ref().map(|r| r.scene_session_for(file));
         candidate.script_logs_to_stderr = self.script_logs_to_stderr;
         candidate.debug_draw = self.debug_draw;
+        candidate.log_path = self.log_path.clone();
         candidate.set_sounds(target.sounds);
         candidate.set_clips(target.clips);
         candidate.set_input_settings(self.input_settings);
@@ -903,10 +915,10 @@ impl PlayerApp {
 }
 
 fn emit_script_logs(runtime: &Runtime, to_stderr: bool) {
-    emit_script_entries(runtime.script_logs(), to_stderr);
+    emit_script_entries(runtime.script_logs(), to_stderr, runtime);
 }
 
-fn emit_script_entries(entries: &[rot_behavior::ScriptLog], to_stderr: bool) {
+fn emit_script_entries(entries: &[rot_behavior::ScriptLog], to_stderr: bool, runtime: &Runtime) {
     use crate::log_file::{self, Level};
     for entry in entries {
         let warning = entry.level == rot_behavior::ScriptLogLevel::Warning;
@@ -916,7 +928,12 @@ fn emit_script_entries(entries: &[rot_behavior::ScriptLog], to_stderr: bool) {
             println!("[Script][{}] {}", entry.object_id, entry.message);
         }
         let text = match &entry.location {
-            Some((path, line)) => {
+            Some((source, line)) => {
+                // The log names the project file, as the editor's Console does.
+                let path = runtime
+                    .component_scene()
+                    .and_then(|scene| scene.script_files.get(source))
+                    .map_or(source.as_str(), |file| file.path.as_str());
                 format!(
                     "[Script][{}] {} ({path}:{line})",
                     entry.object_id, entry.message
@@ -955,6 +972,10 @@ impl PlayerApp {
             if let Some(runtime) = &self.runtime {
                 for warning in runtime.flush_saves() {
                     eprintln!("[Save] {warning}");
+                    crate::log_file::line(
+                        crate::log_file::Level::Warning,
+                        &format!("[Save] {warning}"),
+                    );
                 }
             }
         }
@@ -963,9 +984,10 @@ impl PlayerApp {
     fn finish_play(&self) {
         if let Some((engine, runtime)) = self.engine.as_ref().zip(self.runtime.as_ref()) {
             let (entries, error) = engine.stop_components(runtime);
-            emit_script_entries(&entries, self.script_logs_to_stderr);
+            emit_script_entries(&entries, self.script_logs_to_stderr, runtime);
             if let Some(error) = error {
                 eprintln!("{error}");
+                crate::log_file::line(crate::log_file::Level::Error, &error.to_string());
             }
             self.flush_saves();
         }
@@ -1054,6 +1076,7 @@ impl Application for PlayerApp {
             });
             let mut engine = self.report(result)?;
             engine.set_debug_draw(self.debug_draw);
+            engine.set_log_path(self.log_path.clone());
             self.engine = Some(engine);
         }
         // Without a save store nothing remembers the player's language, so

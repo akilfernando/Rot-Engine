@@ -787,6 +787,12 @@ impl Engine {
         self.debug_draw = enabled;
     }
 
+    /// The built game's log file, which `host.log_path()` returns; `None`
+    /// (nil) in editor Play and in runs that write no log.
+    pub fn set_log_path(&mut self, path: Option<String>) {
+        self.lua.set_app_data(crate::lua_debug_draw::LogPath(path));
+    }
+
     pub fn debug_draw(&self) -> bool {
         self.debug_draw
     }

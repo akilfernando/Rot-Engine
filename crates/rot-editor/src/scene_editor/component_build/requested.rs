@@ -216,6 +216,7 @@ mod tests {
             run: false,
             request_id: id,
             warnings: Vec::new(),
+            log_path: None,
         });
         sender
     }

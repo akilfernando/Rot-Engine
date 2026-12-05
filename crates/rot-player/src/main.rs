@@ -435,12 +435,13 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     app.set_debug_draw(debug_draw_requested(&options));
     let game_name = manifest.save_game_name();
     if !options.headless {
-        start_log(
+        let path = start_log(
             &manifest,
             descriptor,
             &game_name,
             debug_draw_requested(&options),
         );
+        app.set_log_path(path.map(|path| path.display().to_string()));
     }
     let store = rot_support::platform::dirs::data_dir()
         .ok_or_else(|| "No absolute per-user application data directory is available.".to_owned())
@@ -625,14 +626,17 @@ fn localization_problem(problem: &dyn std::fmt::Display) {
 /// Opens the game's log next to its saves and writes the start-up facts.
 /// Only a native window run writes it; `--headless` and Play Check runs
 /// and editor Play do not. The path is printed once.
-fn start_log(manifest: &CreationManifest, descriptor: &Path, game_name: &str, debug_draw: bool) {
+fn start_log(
+    manifest: &CreationManifest,
+    descriptor: &Path,
+    game_name: &str,
+    debug_draw: bool,
+) -> Option<PathBuf> {
     let folder = rot_support::platform::dirs::data_dir()
         // The save folder's rules: a game name that cannot name a folder has none.
         .filter(|base| rot_support::save_data::SaveStore::for_game(base, game_name).is_ok())
         .map(|base| base.join(game_name).join("logs"));
-    let Some(path) = log_file::start(folder.as_deref()) else {
-        return;
-    };
+    let path = log_file::start(folder.as_deref())?;
     eprintln!("[Log] {}", path.display());
     log_file::install_panic_hook();
     log_file::fact("Game", &manifest.title);
@@ -653,6 +657,7 @@ fn start_log(manifest: &CreationManifest, descriptor: &Path, game_name: &str, de
     log_file::fact("Engine", concat!("Rot ", env!("CARGO_PKG_VERSION")));
     log_file::fact("System", std::env::consts::OS);
     log_file::fact("Debug Draw", if debug_draw { "on" } else { "off" });
+    Some(path)
 }
 
 /// `YYYY-MM-DD HH:MM UTC` without a date library.

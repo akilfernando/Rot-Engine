@@ -2645,6 +2645,7 @@ editor_text! {
     GameStatsHint => "Show Game rendering statistics",
     GameDebugDraw => "Debug Draw",
     GameDebugDrawHint => "Show the lines and shapes scripts draw with host.debug",
+    BuildLogFile => "Log file: {path}",
     MaximizeOnPlay => "Maximize on Play",
     MaximizeOnPlayHint => "Fill the dock area when Game is active during Play",
     SwitchToGameOnPlay => "Switch to Game on Play",

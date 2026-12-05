@@ -196,6 +196,7 @@ seed.
 | `host.find_all_with_tag(tag)` | Returns every exact tag match in scene order as a 1-based array. |
 | `host.time()` | Scaled simulation seconds since Play started. This clock continues across scene changes. |
 | `host.frame()` | The current simulation tick, starting at zero during Play initialization. |
+| `host.log_path()` | The built game's log file as a string, or `nil` in editor Play and in runs without a log. See [Find the log of a built game](guide/play-and-build.md#find-the-log-of-a-built-game). |
 | `host.dt()` | The tick length in seconds multiplied by time scale. |
 | `host.randomize()` | Seeds the shared Lua random sequence from the operating system. |
 | `host.spawn(template_or_prefab, pose [, parent])` | Queues a prefab asset instance or a clone of an authored object at the given local pose. Returns the pending root handle. The optional parent can be a live or pending object. |

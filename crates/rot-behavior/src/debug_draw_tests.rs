@@ -467,3 +467,22 @@ fn with_debug_drawing_off_calls_queue_nothing_and_grow_no_memory() {
     let (_, on) = growth(10.0, true);
     assert_eq!(on, 4 * 20 + 30);
 }
+
+#[test]
+fn log_path_is_nil_until_the_player_sets_it() {
+    let code = r#"return { on_start = function(_, _, host)
+        host.log(tostring(host.log_path()))
+    end }"#;
+    let (_, runtime) = start_with(&scene(code), true);
+    assert_eq!(runtime.script_logs()[0].message, "nil");
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    engine.set_log_path(Some("/data/Yard/logs/player.log".into()));
+    let session = SceneSession::new(Vec::new(), "probe".into());
+    let runtime = engine
+        .reset_component_with_session(&scene(code), 0, false, session)
+        .unwrap();
+    assert_eq!(
+        runtime.script_logs()[0].message,
+        "/data/Yard/logs/player.log"
+    );
+}

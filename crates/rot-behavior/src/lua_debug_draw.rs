@@ -35,6 +35,18 @@ impl Call {
     }
 }
 
+/// The built game's log file path, set by the player.
+pub(super) struct LogPath(pub(super) Option<String>);
+
+/// `host.log_path()`: the log file's path, or nil when there is none.
+pub(super) fn log_path(lua: &Lua) -> mlua::Result<mlua::Function> {
+    lua.create_function(|lua, ()| {
+        Ok(lua
+            .app_data_ref::<LogPath>()
+            .and_then(|path| path.0.clone()))
+    })
+}
+
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
     let debug = lua.create_table_with_capacity(0, 5)?;
     for call in [Call::Line, Call::Ray, Call::Box, Call::Sphere, Call::Text] {
