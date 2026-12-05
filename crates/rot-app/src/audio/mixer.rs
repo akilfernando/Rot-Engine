@@ -658,6 +658,17 @@ impl Device<OutputStream> {
     }
 }
 
+impl Device<super::offline::Offline> {
+    pub(super) fn new_offline() -> Result<Self, String> {
+        Self::new(())
+    }
+
+    /// Render interleaved stereo into `samples`.
+    pub(super) fn render(&mut self, samples: &mut [f32]) {
+        self.manager.backend_mut().render(samples);
+    }
+}
+
 impl<B: Backend> Device<B> {
     fn new(settings: B::Settings) -> Result<Self, String>
     where

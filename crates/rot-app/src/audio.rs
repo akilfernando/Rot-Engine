@@ -10,8 +10,11 @@ use std::{collections::BTreeMap, sync::Arc, time::Instant};
 mod device;
 mod gain;
 mod mixer;
+mod offline;
 use gain::Curve;
-use mixer::{Device, Route, Values, VoiceRequest};
+use mixer::{Route, Values, VoiceRequest};
+use offline::Sink;
+pub use offline::OFFLINE_SAMPLE_RATE;
 
 pub const MAX_ACTIVE_VOICES: usize = 64;
 pub type Sounds = BTreeMap<String, Arc<ResolvedSound>>;
@@ -45,7 +48,9 @@ pub struct Output {
     mixer: Arc<AudioMixerState>,
     status: Option<OutputStatus>,
     unavailable: bool,
-    device: Option<Device>,
+    device: Option<Sink>,
+    /// Renders into memory instead of the audio output.
+    offline: bool,
     frame: Option<Arc<AudioFrame>>,
     listener: Option<AudioPose>,
     values: BTreeMap<String, Values>,
@@ -63,12 +68,36 @@ impl Output {
         *self = Self {
             sounds,
             guard,
+            offline: self.offline,
             ..Self::default()
         };
     }
 
     pub fn stop(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            offline: self.offline,
+            ..Self::default()
+        };
+    }
+
+    /// An output that renders into memory at [`OFFLINE_SAMPLE_RATE`] and
+    /// opens no device. Read what it played with [`Output::render`].
+    pub fn offline(sounds: Sounds) -> Self {
+        Self {
+            sounds,
+            offline: true,
+            ..Self::default()
+        }
+    }
+
+    /// The next `frames` stereo frames an offline output plays, interleaved.
+    /// Silence before its first voice, and from an output on a device.
+    pub fn render(&mut self, frames: usize) -> Vec<f32> {
+        let mut samples = vec![0.0; frames * 2];
+        if let Some(device) = &mut self.device {
+            device.render(&mut samples);
+        }
+        samples
     }
 
     /// Host pause also covers the debugger and single-step.
@@ -339,7 +368,7 @@ impl Output {
             return;
         };
         if self.device.is_none() {
-            let mut device = match Device::open(self.guard.clone()) {
+            let mut device = match Sink::open(self.offline, self.guard.clone()) {
                 Ok(device) => device,
                 Err(error) => {
                     self.unavailable = true;
@@ -358,7 +387,7 @@ impl Output {
     }
 
     pub fn status(&mut self) -> OutputStatus {
-        if self.device.as_mut().is_some_and(Device::failed) {
+        if self.device.as_mut().is_some_and(Sink::failed) {
             self.device = None;
             self.unavailable = true;
         }

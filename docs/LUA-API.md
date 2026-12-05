@@ -556,8 +556,8 @@ survive scene loads and restarts. A new Play session clears the script pause.
 | `host.audio.bus_low_pass(name)` | Read the committed cutoff in hertz, or `nil` without a filter. |
 | `host.audio.set_bus_high_pass(name, hz)` | Stage a high-pass filter on a bus: sound below `hz` is thinned out. Use 20 to 20000, or `nil` to remove the filter. The change fades in, lasts for the session and is not saved. Master cannot have one. |
 | `host.audio.bus_high_pass(name)` | Read the committed high-pass cutoff in hertz, or `nil` without a filter. |
-| `host.audio.set_bus_reverb(name, amount)` | Stage reverb on a bus: `amount` from 0 to 1 is the share of the bus that rings on, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. |
-| `host.audio.bus_reverb(name)` | Read the committed reverb amount. |
+| `host.audio.set_bus_reverb(name, amount)` | Stage reverb on a bus: `amount` from 0 to 1 is the share of the bus that rings on, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. Inside an Audio Reverb Zone for the bus, the zone's amount replaces this one; across the zone's Blend Distance the reverb moves from the zone's amount back to this one. |
+| `host.audio.bus_reverb(name)` | Read the committed reverb amount: the bus's own, set in Project Settings or by `set_bus_reverb`, not what a zone gives it. |
 | `host.audio.set_bus_echo(name, amount)` | Stage an echo on a bus: `amount` from 0 to 1 is the share of the bus that is repeated a third of a second later, each repeat quieter, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. |
 | `host.audio.bus_echo(name)` | Read the committed echo amount. |
 | `host.audio.set_paused(paused)` | Stage a Boolean game-audio pause. The UI bus stays active during game pause. |

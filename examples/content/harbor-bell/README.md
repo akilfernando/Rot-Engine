@@ -4,6 +4,19 @@ Open [Harbor Bell](harbor-bell.scene.json) and press Play to hear the
 six-second cue through an ordinary nonspatial Audio Source. The source plays
 once at startup and leaves a rest in each measure.
 
+**Walker** walks the pier and back with a footstep every half second
+([Walk.lua](Assets/Walk.lua)). Its Audio Source picks from three clips,
+[Step1](Assets/Step1.wav), [Step2](Assets/Step2.wav) and
+[Step3](Assets/Step3.wav), never the same twice in a row, and varies each
+step's pitch by up to 8% and volume by up to 25%. When the Walker enters the
+boathouse, [Boathouse.lua](Assets/Boathouse.lua) crossfades the looping
+[Pier](Assets/Pier.wav) music into the [Boathouse](Assets/Boathouse.wav)
+music over a second and a half, and back when it leaves. The Audio Reverb
+Zone on **Boathouse** gives the SFX bus a reverb of 0.7 inside, fading out
+over a metre outside, so the footsteps ring while the Walker is indoors.
+The five new sounds are rendered by the Music Composer from the scores in
+[Music](Music).
+
 Open **Window → Music Composer**, choose **Harbor**, and play the arrangement
 to hear A4, then C5 and E5, then A4 again. The [editable score](Music/Harbor.rotsong)
 uses two one-bar patterns at 120 BPM. Editing the A pattern changes both

@@ -903,6 +903,8 @@ const SAMPLE_OBJECTS: &[(&str, &str)] = &[
     ("Gate", "platformer-2d/platformer.scene.json"),
     ("Backdrop", "platformer-2d/platformer.scene.json"),
     ("Director", "timeline/lift-and-door.scene.json"),
+    ("Walker", "harbor-bell/harbor-bell.scene.json"),
+    ("Boathouse", "harbor-bell/harbor-bell.scene.json"),
 ];
 
 /// The sample scene that holds an object with this name, if the label is one.
