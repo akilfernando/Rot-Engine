@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-ASSET-HANDOFF](briefs/P5B-AI-ASSET-HANDOFF.md) | Show an authored asset in Rot | open |
 
 ### Authoring guidance rollout
 
