@@ -35,10 +35,9 @@ while Scene stays active.
 Play started by an AI app keeps the current pane and dock layout.
 On Linux, approved apps can create plain Lua starters and propose project
 Lua changes for review in AI Connection.
-Through `rot_tools`, approved apps can list saved scenes and their Build
-order, and look up a registered asset by exact ID.
-An approved Linux app can check readiness and request a build.
-The creator reviews it and chooses the destination.
+Approved apps list saved scenes and Build order and find assets by ID.
+On Linux, apps can request New Project or check readiness and request a build.
+The creator confirms the new project and chooses the build destination.
 `rot_tools` indexes commands, components and [Lua](LUA-API.md). Help → Documentation
 opens the [guide](guide/README.md). Compare two skies and sun settings at fixed exposure in the
 [Harbor Bell exercise](guide/harbor-bell-lighting.md), also in `rot_tools`.

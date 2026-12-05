@@ -143,7 +143,7 @@ on the editor before expanding the API.
 
 | Route | Starting point on 2026-12-04 | Proposed next work |
 | --- | --- | --- |
-| Connect and start | The native stdio adapter discovers an open editor. In discovery mode, `project_connect` can launch an existing project or scene. | Trial the actual ChatGPT connection from a fresh session, including project selection, approval and reconnect. Track new-project creation separately. Native client success covers the native route. A browser view of the editor is a separate, deferred pilot. [Connection guide](../crates/rot-mcp/README.md#connecting) · [Pairing decision](decisions/2026-11-15-browser-project-pairing.md) |
+| Connect and start | The native stdio adapter discovers an open editor. In discovery mode, `project_connect` can launch an existing project or scene. | Trial the actual ChatGPT connection from a fresh session, including project selection, approval and reconnect. The local Linux New Project request is covered in the rollout below. A browser view of the editor is a separate, deferred pilot. [Connection guide](../crates/rot-mcp/README.md#connecting) · [Pairing decision](decisions/2026-11-15-browser-project-pairing.md) |
 | Author the foundation | The catalog describes components and Lua. An agent can edit hierarchies, materials and prefabs, create and attach a plain Lua starter for review, and create, inspect or replace a Visual Script on Linux. A real Claude Code client made a cube turn on a held button in new Basic 3D using MCP. | Prove that references survive refactoring and exercise them in a growing project across levels. [Lua review](guide/ai.md#review-a-lua-change) · [Script tools](../crates/rot-mcp/src/visual_script_tools.rs) |
 | Iterate in Play | MCP can reset, play, pause, step with named input, inspect committed state, use the Lua debugger and request a Game capture. | Exercise a tuning edit and a recoverable script error. Expose any missing diagnostic or profiling measurement through the shared service. Time the warm loop and count handoffs. [Runtime tools](../crates/rot-mcp/src/runtime_tools.rs) |
 | Hand over a build | The editor and CLI start builds. An approved app can read the saved build order, request a build for creator review, and inspect progress and destination. | Check readiness and warnings with real clients. Verify relocated gameplay on physical target platforms. [Build tools](../crates/rot-mcp/src/export_tools.rs) · [CLI builder](../crates/rot-editor/src/cli_build.rs) |
@@ -307,6 +307,16 @@ the draft left its original frames intact. The Linux trial used
 app-scoped input in a private display for ordinary Play. Recording covers
 one scene and the current Play Check input format.
 [Record Play input](https://github.com/akilfernando/Rot-Engine/pull/122)
+
+An external Codex trial on Linux started without an open project and
+opened Rot’s New Project form. The creator chose Basic 3D and the name
+and folder. After a fresh Allow Once in the resulting scene, Codex read
+its four starter objects. The native trial matched discovery after an
+alternate folder spelling. Cancelling kept its result after another
+project opened in the same Hub, and disabled AI connections opened no
+window. Existing Codex setups can pass the desktop session through
+Connect an AI App.
+[Start a project from an external app](https://github.com/akilfernando/Rot-Engine/pull/123)
 
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated

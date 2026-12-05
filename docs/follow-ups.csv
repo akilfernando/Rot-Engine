@@ -359,3 +359,4 @@ AI workflow,not verified,Script-positioned Canvas geometry across different Game
 AI workflow,flaw,Inactive Game capture repeats CPU Canvas texture conversion when the renderer retries,P5B-AI-GAME-HUD-CAPTURE,package,open
 Game view and Play,left out,Recording a Play Check that spans a room load,P5B-AI-RECORD-PLAY-CHECK,package,open
 Game view and Play,left out,Recording pointer-driven Game UI and device events outside the current Play Check frame format,P5B-AI-RECORD-PLAY-CHECK,package,open
+AI workflow,left out,"Reuse an existing Project Hub or coordinate pending New Project windows across local AI apps",P5B-AI-PROJECT-START,package,open
