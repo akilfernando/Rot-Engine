@@ -291,6 +291,13 @@ date. The editor test used app-scoped input on Linux. This slice covers
 one listed room load with matching input maps.
 [Saved room check](https://github.com/akilfernando/Rot-Engine/pull/120)
 
+In Canopy Crossing, inactive and visible Game showed the same three
+hearts and coin count at the same paused tick. Docked Codex read those
+values from the image while Scene stayed active. A separate Linux trial
+confirmed the project font and legacy HUD text. Refreshing the project
+fonts retired the old capture. The native trials used app-scoped input.
+[Game capture with Canvas and HUD](https://github.com/akilfernando/Rot-Engine/pull/121)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the
