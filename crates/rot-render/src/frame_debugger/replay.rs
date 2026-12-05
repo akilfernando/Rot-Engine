@@ -98,7 +98,9 @@ impl ColorReplay<'_> {
                     let draw = &scene.particles.as_ref().expect("recorded particles").draws[index];
                     Event {
                         vertices: 6,
-                        instances: draw.range.end - draw.range.start,
+                        // Billboards, and the six-vertex ribbon segments
+                        // drawn before them for a system with trails.
+                        instances: draw.instances() + draw.trail_segments(),
                         texture: draw
                             .material_inputs()
                             .0

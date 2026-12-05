@@ -40,6 +40,85 @@ fn vs(
     return Billboard(camera.view_projection * vec4<f32>(world, 1.0), corner, world, color);
 }
 
+// A billboard that may be turned and also carries its sheet frame.
+struct LookBillboard {
+    @builtin(position) position: vec4<f32>,
+    @location(0) corner: vec2<f32>,
+    @location(1) world: vec3<f32>,
+    @location(2) @interpolate(flat) color: vec4<f32>,
+    // The frame in the low 16 bits, columns - 1 and rows - 1 above it.
+    @location(3) @interpolate(flat) cell: u32,
+};
+
+@vertex
+fn vs_look(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) position_size: vec4<f32>,
+    @location(1) color: vec4<f32>,
+    @location(2) rotation: f32,
+    @location(3) cell: u32,
+) -> LookBillboard {
+    let quad = array<vec2<f32>, 6>(
+        vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(-1.0, 1.0),
+        vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0),
+    );
+    // The texture turns with the quad: only the offset rotates.
+    let corner = quad[vertex];
+    let c = cos(rotation);
+    let s = sin(rotation);
+    let turned = vec2<f32>(c * corner.x - s * corner.y, s * corner.x + c * corner.y);
+    let world = position_size.xyz
+        + (camera.right.xyz * turned.x + camera.up.xyz * turned.y) * (position_size.w * 0.5);
+    return LookBillboard(camera.view_projection * vec4<f32>(world, 1.0), corner, world, color, cell);
+}
+
+// A trail ribbon, drawn one segment per instance between two points.
+struct TrailVertex {
+    @builtin(position) position: vec4<f32>,
+    // -1 on one edge of the ribbon, 1 on the other.
+    @location(0) across: f32,
+    @location(1) world: vec3<f32>,
+    @location(2) color: vec4<f32>,
+};
+
+@vertex
+fn vs_trail(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) a_point: vec4<f32>,
+    @location(1) a_tangent: vec4<f32>,
+    @location(2) a_color: vec4<f32>,
+    @location(3) b_point: vec4<f32>,
+    @location(4) b_tangent: vec4<f32>,
+    @location(5) b_color: vec4<f32>,
+) -> TrailVertex {
+    // A negative width on the second point starts another trail: nothing
+    // joins the two, so the segment collapses to a point outside the view.
+    if b_point.w < 0.0 {
+        return TrailVertex(vec4<f32>(0.0, 0.0, -2.0, 1.0), 0.0, vec3<f32>(0.0), vec4<f32>(0.0));
+    }
+    let ends = array<u32, 6>(0u, 0u, 1u, 0u, 1u, 1u);
+    let sides = array<f32, 6>(-1.0, 1.0, -1.0, 1.0, 1.0, -1.0);
+    let at_b = ends[vertex] == 1u;
+    let side = sides[vertex];
+    let point = select(a_point, b_point, at_b);
+    let tangent = select(a_tangent, b_tangent, at_b);
+    let color = select(a_color, b_color, at_b);
+    // Face the camera: across the ribbon is across both its direction and
+    // the line of sight. Edge-on, it narrows to nothing rather than fail.
+    let perspective = camera.eye_mode.w > 0.5;
+    let to_camera = select(camera.view_z.xyz, camera.eye_mode.xyz - point.xyz, perspective);
+    let across = cross(tangent.xyz, to_camera);
+    let length_across = length(across);
+    let unit = select(vec3<f32>(0.0), across / max(length_across, 1e-12), length_across > 1e-6);
+    let world = point.xyz + unit * (abs(point.w) * side);
+    return TrailVertex(
+        camera.view_projection * vec4<f32>(world, 1.0),
+        side,
+        world,
+        vec4<f32>(color.rgb, color.a * tangent.w),
+    );
+}
+
 // Match the surface shader's fog using the same scene lighting packet.
 fn apply_fog(color: vec3<f32>, world_pos: vec3<f32>, view_depth: f32) -> vec3<f32> {
     let mode = ibl.fog_color_mode.w;
@@ -95,6 +174,48 @@ fn shade(in: Billboard, base: vec4<f32>) -> vec4<f32> {
 fn fs_textured(in: Billboard) -> @location(0) vec4<f32> {
     let uv = vec2<f32>(in.corner.x, -in.corner.y) * 0.5 + vec2<f32>(0.5);
     return shade(in, textureSample(base_color_texture, base_color_sampler, uv));
+}
+
+// One frame of a sprite sheet. Filtering never reaches a neighbouring frame:
+// the level of detail stops where a frame is still two texels across, and
+// the coordinates stay half a texel of that level inside the frame.
+@fragment
+fn fs_sheet(in: LookBillboard) -> @location(0) vec4<f32> {
+    let frame = in.cell & 0xffffu;
+    let columns = ((in.cell >> 16u) & 0xffu) + 1u;
+    let rows = (in.cell >> 24u) + 1u;
+    let grid = vec2<f32>(f32(columns), f32(rows));
+    let origin = vec2<f32>(f32(frame % columns), f32(frame / columns));
+    let inside = vec2<f32>(in.corner.x, -in.corner.y) * 0.5 + vec2<f32>(0.5);
+    let uv = (origin + inside) / grid;
+    let size = vec2<f32>(textureDimensions(base_color_texture, 0));
+    let texels = uv * size;
+    let footprint = max(length(dpdx(texels)), length(dpdy(texels)));
+    let frame_texels = min(size.x / grid.x, size.y / grid.y);
+    let deepest = min(
+        max(floor(log2(frame_texels)) - 1.0, 0.0),
+        f32(textureNumLevels(base_color_texture) - 1u),
+    );
+    let level = clamp(log2(max(footprint, 1e-6)), 0.0, deepest);
+    // Trilinear filtering reads the next level up too.
+    let inset = 0.5 * exp2(ceil(level)) / size;
+    let low = origin / grid + inset;
+    let high = (origin + vec2<f32>(1.0)) / grid - inset;
+    let base = textureSampleLevel(
+        base_color_texture,
+        base_color_sampler,
+        clamp(uv, low, max(low, high)),
+        level,
+    );
+    return shade(Billboard(in.position, in.corner, in.world, in.color), base);
+}
+
+// Solid along the ribbon with softened edges across it.
+@fragment
+fn fs_trail(in: TrailVertex) -> @location(0) vec4<f32> {
+    let edge = 1.0 - smoothstep(0.6, 1.0, abs(in.across));
+    let depth = -dot(camera.view_z, vec4<f32>(in.world, 1.0));
+    return vec4<f32>(apply_fog(in.color.rgb, in.world, depth), in.color.a * edge);
 }
 
 @fragment

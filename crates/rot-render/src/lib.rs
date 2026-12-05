@@ -3981,7 +3981,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     transparent.extend(particle_cursor.map(|(index, _)| TransparentDraw::Particles(index)));
     triangles += particle_draws
         .iter()
-        .map(|draw| u64::from(draw.range.end - draw.range.start) * 2)
+        .map(particles::Draw::triangles)
         .sum::<u64>();
     let particles = (!particle_draws.is_empty()).then(|| ParticleDraws {
         snapshot: Arc::clone(draw.particles.expect("particle draws require a snapshot")),
@@ -6427,7 +6427,9 @@ impl SceneCallback {
                 .particles
                 .as_ref()
                 .filter(|_| particles_ready)
-                .map_or(0, |particles| particles.draws.len());
+                .map_or(0, |drawn| {
+                    drawn.draws.iter().map(particles::Draw::calls).sum()
+                });
         metrics.objects = visible_count;
         metrics.reflection_cube_bytes = r.ibl_shared.local.bytes();
         metrics.reflection_bakes = r.ibl_shared.local.bakes;

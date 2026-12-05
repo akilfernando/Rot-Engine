@@ -6,7 +6,7 @@ use eframe::egui;
 use rot_assets::AssetStore;
 use rot_scene::particles::{
     Burst, ColorKey, ParticleBlend, ParticleCollision, ParticleShape, ParticleSystem,
-    SimulationSpace,
+    ParticleTrail, SheetMode, SimulationSpace, MAX_DEGREES, MAX_SHEET_CELLS, SHEET_FRAME_RATE,
 };
 use std::ops::RangeInclusive;
 
@@ -39,6 +39,9 @@ property_list! {
     Space => simulation_space, Rate => emission_rate, Bursts => bursts,
     Shape => shape, ColorLifetime => color_over_lifetime, SizeLifetime => size_over_lifetime,
     Texture => texture, Blend => blend, Collision => collision,
+    StartRotation => start_rotation, Spin => spin, SpinDirection => random_spin_direction,
+    SheetColumns => sheet_columns, SheetRows => sheet_rows, Frames => sheet_mode,
+    FrameRate => sheet_frame_rate, Trail => trail,
 }
 
 impl Property {
@@ -182,7 +185,7 @@ fn draw_fields(
             record(
                 property,
                 shared_value(ui, label, mixed(property), |ui| {
-                    pair(ui, label, values, true, floor, unit)
+                    pair(ui, label, values, true, floor..=LIMIT, unit)
                 }),
             );
         }
@@ -251,6 +254,42 @@ fn draw_fields(
                 ],
             ),
         );
+        for (property, label, hint, values, unit) in [
+            (
+                StartRotation,
+                Text::ParticleStartRotation,
+                Text::ParticleStartRotationHint,
+                &mut value.start_rotation,
+                "°",
+            ),
+            (
+                Spin,
+                Text::ParticleSpin,
+                Text::ParticleSpinHint,
+                &mut value.spin,
+                "°/s",
+            ),
+        ] {
+            record(
+                property,
+                hinted(ui, hint, |ui| {
+                    shared_value(ui, label, mixed(property), |ui| {
+                        pair(ui, label, values, true, -MAX_DEGREES..=MAX_DEGREES, unit)
+                    })
+                }),
+            );
+        }
+        record(
+            SpinDirection,
+            hinted(ui, Text::ParticleSpinDirectionHint, |ui| {
+                checkbox(
+                    ui,
+                    Text::ParticleSpinDirection,
+                    &mut value.random_spin_direction,
+                    mixed(SpinDirection),
+                )
+            }),
+        );
     });
     ui_kit::section(ui, Text::ParticleEmission.plain(), false, |ui| {
         record(
@@ -295,7 +334,7 @@ fn draw_fields(
                     Text::ComponentSize,
                     &mut value.size_over_lifetime,
                     false,
-                    0.0,
+                    0.0..=LIMIT,
                     "",
                 )
             }),
@@ -319,6 +358,8 @@ fn draw_fields(
                 ],
             ),
         );
+        sheet(ui, value, &mixed, &mut record);
+        trail(ui, value, &mixed, &mut record);
     });
     ui_kit::section(ui, Text::ParticleCollision.plain(), false, |ui| {
         let mut on = value.collision.is_some();
@@ -346,6 +387,137 @@ fn draw_fields(
         }
     });
     edits
+}
+
+/// Shows `hint` when the pointer rests anywhere on the rows `add` draws.
+fn hinted<R>(ui: &mut egui::Ui, hint: Text, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let shown = ui.scope(add);
+    shown.response.on_hover_text(hint.plain());
+    shown.inner
+}
+
+/// Sheet Columns, Sheet Rows, Sheet Mode and, while looping, Frame Rate.
+fn sheet(
+    ui: &mut egui::Ui,
+    value: &mut ParticleSystem,
+    mixed: &impl Fn(Property) -> bool,
+    record: &mut impl FnMut(Property, bool),
+) {
+    use Property::*;
+    for (property, label, hint) in [
+        (
+            SheetColumns,
+            Text::ParticleSheetColumns,
+            Text::ParticleSheetColumnsHint,
+        ),
+        (
+            SheetRows,
+            Text::ParticleSheetRows,
+            Text::ParticleSheetRowsHint,
+        ),
+    ] {
+        let (cells, other) = match property {
+            SheetColumns => (&mut value.sheet_columns, value.sheet_rows),
+            _ => (&mut value.sheet_rows, value.sheet_columns),
+        };
+        // Columns times rows stays within the cells a sheet can hold.
+        let most = (MAX_SHEET_CELLS / other.max(1)).max(1) as i32;
+        let mut count = (*cells).clamp(1, most as u32) as i32;
+        let changed = hinted(ui, hint, |ui| {
+            number(ui, label, &mut count, 0.05, 1..=most, mixed(property), "")
+        });
+        if changed {
+            *cells = count as u32;
+        }
+        record(property, changed);
+    }
+    let sheet = value.sheet_columns * value.sheet_rows > 1;
+    if sheet || mixed(SheetColumns) || mixed(SheetRows) || mixed(Frames) {
+        record(
+            Frames,
+            hinted(ui, Text::ParticleSheetModeHint, |ui| {
+                choice(
+                    ui,
+                    Text::ParticleSheetMode,
+                    &mut value.sheet_mode,
+                    mixed(Frames),
+                    &[
+                        (SheetMode::Lifetime, Text::ParticleSheetLifetime),
+                        (SheetMode::Loop, Text::ParticleSheetLoop),
+                        (SheetMode::Random, Text::ParticleSheetRandom),
+                    ],
+                )
+            }),
+        );
+    }
+    if (sheet && value.sheet_mode == SheetMode::Loop) || mixed(Frames) || mixed(FrameRate) {
+        record(
+            FrameRate,
+            hinted(ui, Text::ParticleSheetFrameRateHint, |ui| {
+                number(
+                    ui,
+                    Text::ParticleSheetFrameRate,
+                    &mut value.sheet_frame_rate,
+                    0.1,
+                    SHEET_FRAME_RATE,
+                    mixed(FrameRate),
+                    " /s",
+                )
+            }),
+        );
+    }
+}
+
+/// The Trails switch and, while on, the trail's time, width and fade.
+fn trail(
+    ui: &mut egui::Ui,
+    value: &mut ParticleSystem,
+    mixed: &impl Fn(Property) -> bool,
+    record: &mut impl FnMut(Property, bool),
+) {
+    let mut on = value.trail.is_some();
+    if hinted(ui, Text::ParticleTrailsHint, |ui| {
+        checkbox(ui, Text::ParticleTrails, &mut on, mixed(Property::Trail))
+    }) {
+        value.trail = on.then(ParticleTrail::default);
+        record(Property::Trail, true);
+    }
+    let Some(trail) = &mut value.trail else {
+        return;
+    };
+    let mixed = mixed(Property::Trail);
+    for (label, hint, field, limits, suffix) in [
+        (
+            Text::ParticleTrailTime,
+            Text::ParticleTrailTimeHint,
+            &mut trail.time,
+            ParticleTrail::TIME,
+            " s",
+        ),
+        (
+            Text::ParticleTrailWidth,
+            Text::ParticleTrailWidthHint,
+            &mut trail.width,
+            ParticleTrail::WIDTH,
+            "",
+        ),
+    ] {
+        record(
+            Property::Trail,
+            hinted(ui, hint, |ui| {
+                number(ui, label, field, 0.01, limits, mixed, suffix)
+            }),
+        );
+    }
+    record(
+        Property::Trail,
+        hinted(ui, Text::ParticleTrailFadeHint, |ui| {
+            checkbox(ui, Text::ParticleTrailFade, &mut trail.fade, mixed)
+        }),
+    );
+    if value.max_particles > ParticleTrail::MAX_TRAILS {
+        ui.label(egui::RichText::new(Text::ParticleTrailCap.plain()).weak());
+    }
 }
 
 fn checkbox(ui: &mut egui::Ui, label: Text, value: &mut bool, mixed: bool) -> bool {
@@ -474,9 +646,10 @@ fn pair(
     label: Text,
     values: &mut [f32; 2],
     ordered: bool,
-    floor: f32,
+    limits: RangeInclusive<f32>,
     units: &str,
 ) -> bool {
+    let (floor, ceiling) = limits.into_inner();
     let before = *values;
     ui.push_id(label.plain(), |ui| {
         ui_kit::property_row(ui, label.plain(), |ui| {
@@ -499,13 +672,13 @@ fn pair(
                     ui,
                     labels[0],
                     first,
-                    floor..=if ordered { *last } else { LIMIT },
+                    floor..=if ordered { *last } else { ceiling },
                 );
                 field(
                     ui,
                     labels[1],
                     last,
-                    (if ordered { *first } else { floor })..=LIMIT,
+                    (if ordered { *first } else { floor })..=ceiling,
                 );
             });
         });
@@ -856,5 +1029,37 @@ mod tests {
         fields.write(&mut second);
         assert_eq!(second.duration, 3.0);
         assert_eq!(second.start_color, [0.0, 1.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn a_spin_edit_across_systems_keeps_their_sheets_and_trails() {
+        let first = ParticleSystem {
+            sheet_columns: 4,
+            spin: [90.0, 90.0],
+            trail: Some(ParticleTrail::default()),
+            ..Default::default()
+        };
+        let mut second = ParticleSystem {
+            sheet_columns: 2,
+            sheet_rows: 2,
+            ..Default::default()
+        };
+        let mut fields = MultiFields::new(&first);
+        fields.observe(&second);
+        assert_eq!(
+            fields.mixed,
+            Property::SheetColumns.bit()
+                | Property::SheetRows.bit()
+                | Property::Spin.bit()
+                | Property::Trail.bit()
+        );
+        fields.values.spin = [-30.0, 30.0];
+        fields.edits = Property::Spin.bit();
+        fields.write(&mut second);
+        assert_eq!(second.spin, [-30.0, 30.0]);
+        assert_eq!([second.sheet_columns, second.sheet_rows], [2, 2]);
+        assert_eq!(second.trail, None);
+        // All 28 fields fit the edit mask.
+        assert!((Property::Trail as u32) < 32);
     }
 }
