@@ -1884,6 +1884,7 @@ impl Engine {
                     | Component::UiCanvas(_)
                     | Component::AudioSource(_)
                     | Component::AudioListener
+                    | Component::AudioReverbZone(_)
                     | Component::ParticleSystem(_)
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
@@ -2388,6 +2389,10 @@ impl Engine {
             &self.sound_durations,
             0.0,
             &patch.audio_values,
+            runtime.scene_flow.mixer(),
+            runtime.scene_flow.mixer().paused
+                || runtime.ui_session.paused
+                || runtime.scene_flow.scale() == 0.0,
         );
         runtime.audio_batch = (!commands.is_empty()).then_some(super::AudioBatch {
             tick: runtime.tick,
@@ -2904,6 +2909,10 @@ impl Engine {
                 writes
                     .as_ref()
                     .map_or(&[], |writes| writes.audio.as_slice()),
+                runtime.scene_flow.mixer(),
+                runtime.scene_flow.mixer().paused
+                    || runtime.ui_session.paused
+                    || runtime.scene_flow.scale() == 0.0,
             );
             runtime.commit_revision = commit_revision;
             runtime.audio_batch =
@@ -3882,6 +3891,10 @@ impl Engine {
             reset_writes
                 .as_ref()
                 .map_or(&[], |writes| writes.audio.as_slice()),
+            runtime.scene_flow.mixer(),
+            runtime.scene_flow.mixer().paused
+                || runtime.ui_session.paused
+                || runtime.scene_flow.scale() == 0.0,
         );
         if !(commands.is_empty() && reset_cues.is_empty()) {
             runtime.audio_batch = Some(super::AudioBatch {
@@ -5601,6 +5614,12 @@ impl Engine {
             .draw_frame
             .set_ui_strings(runtime.scene_flow.ui_strings());
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
+        let audio_paused = runtime.scene_flow.mixer().paused
+            || runtime.ui_session.paused
+            || runtime.scene_flow.scale() == 0.0;
+        runtime
+            .scene_flow
+            .advance_bus_fades(if simulate { unscaled_dt } else { 0.0 }, audio_paused);
         let commands = runtime.source_audio.commit(
             runtime.draw_frame.audio().map(AsRef::as_ref),
             &self.sound_durations,
@@ -5610,6 +5629,10 @@ impl Engine {
                     .as_ref()
                     .map_or(&[], |writes| writes.audio.as_slice()),
             ),
+            runtime.scene_flow.mixer(),
+            runtime.scene_flow.mixer().paused
+                || runtime.ui_session.paused
+                || runtime.scene_flow.scale() == 0.0,
         );
         runtime.audio_batch =
             (!(cues.is_empty() && commands.is_empty())).then_some(super::AudioBatch {

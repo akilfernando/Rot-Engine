@@ -92,6 +92,7 @@ pub use shadows::{
     validate_shadow_distance, CastShadows, ShadowCastRows, SHADOW_DISTANCE_RANGE,
     SHADOW_FADE_FRACTION,
 };
+pub mod audio_zone;
 pub mod sprite;
 pub mod tilemap;
 pub mod timeline;

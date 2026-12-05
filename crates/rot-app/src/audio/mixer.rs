@@ -1,3 +1,4 @@
+use super::gain::{BusGainBuilder, Curve, GainSound, LevelControl};
 use super::{OutputStatus, PlaybackGuard, MAX_ACTIVE_VOICES};
 use crate::audio::device::OutputStream;
 use glam::{Mat3, Quat, Vec3};
@@ -21,8 +22,8 @@ use kira::{
 use rot_assets::{AssetError, ResolvedSound, SoundDecoder, SoundStream};
 use rot_scene::audio_mixer::LOW_PASS_RANGE;
 use rot_scene::{
-    audio_mixer::{AudioMixerState, MASTER_BUS, UI_BUS},
-    component_audio::{AudioFrame, AudioPose, AudioSource},
+    audio_mixer::{AudioMixerState, BusFade, MASTER_BUS, UI_BUS},
+    component_audio::{AudioFrame, AudioPose, AudioSource, Variation},
 };
 use std::{
     collections::BTreeMap,
@@ -58,6 +59,24 @@ pub(super) struct VoiceRequest {
     pub bus: String,
     pub route: Route,
     pub values: Values,
+    /// The pick of a source with variations. Its factors scale `values`
+    /// for this play only, so a later volume or pitch keeps them.
+    pub variation: Variation,
+    /// Start silent, for a fade in.
+    pub silent: bool,
+}
+
+impl VoiceRequest {
+    /// The level this voice is heard at: the volume with its pick.
+    fn level(&self) -> f32 {
+        self.values.volume * self.variation.volume
+    }
+
+    fn rate(&self) -> PlaybackRate {
+        PlaybackRate(f64::from(
+            (self.values.pitch * self.variation.pitch).clamp(0.1, 3.0),
+        ))
+    }
 }
 
 struct StreamDecoder(SoundDecoder);
@@ -120,7 +139,6 @@ impl VoiceHandle {
     handle_method!(stop(tween: Tween));
     handle_method!(pause(tween: Tween));
     handle_method!(resume(tween: Tween));
-    handle_method!(set_volume(volume: Decibels, tween: Tween));
     handle_method!(set_playback_rate(rate: PlaybackRate, tween: Tween));
 
     fn set_looping(&mut self, looping: bool) {
@@ -142,6 +160,35 @@ enum VoiceSound {
     Streaming(StreamingSoundData<AssetError>),
 }
 
+/// A voice's sound with its level, its share and its pan applied by a
+/// `GainSound` around it instead of by the sound's own volume.
+struct GainedSound {
+    sound: VoiceSound,
+    level: Arc<LevelControl>,
+    factor: Arc<LevelControl>,
+    pan: Panning,
+    publish: bool,
+}
+
+impl SoundData for GainedSound {
+    type Handle = VoiceHandle;
+    type Error = AssetError;
+
+    fn into_sound(self) -> Result<(Box<dyn Sound>, Self::Handle), Self::Error> {
+        let (inner, handle) = self.sound.into_sound()?;
+        Ok((
+            Box::new(GainSound::new(
+                inner,
+                self.level,
+                self.factor,
+                self.pan,
+                self.publish,
+            )),
+            handle,
+        ))
+    }
+}
+
 impl SoundData for VoiceSound {
     type Handle = VoiceHandle;
     type Error = AssetError;
@@ -160,34 +207,69 @@ impl SoundData for VoiceSound {
 }
 
 impl VoiceData {
+    /// One path of a voice. The sound plays at 0 dB and centre; its
+    /// `GainSound` applies the level, this path's share and the pan.
     fn sound(
         &self,
-        values: Values,
-        gain: f32,
+        request: &VoiceRequest,
+        gains: &VoiceGains,
+        factor: &Arc<LevelControl>,
         start: f64,
         pan: Option<f32>,
-    ) -> Result<VoiceSound, AssetError> {
-        let gain = db(values.volume * gain);
-        let rate = PlaybackRate(f64::from(values.pitch));
-        let region = values.looping.then_some(Region::from(..));
-        let pan = Panning(pan.unwrap_or_default());
-        match self {
-            Self::Static(data) => Ok(VoiceSound::Static(
-                data.volume(gain)
-                    .playback_rate(rate)
+    ) -> Result<GainedSound, AssetError> {
+        let rate = request.rate();
+        let region = request.values.looping.then_some(Region::from(..));
+        let sound = match self {
+            Self::Static(data) => VoiceSound::Static(
+                data.playback_rate(rate)
                     .loop_region(region)
-                    .start_position(start)
-                    .panning(pan),
-            )),
-            Self::Streaming(stream) => Ok(VoiceSound::Streaming(
+                    .start_position(start),
+            ),
+            Self::Streaming(stream) => VoiceSound::Streaming(
                 StreamingSoundData::from_decoder(StreamDecoder(stream.decoder()?))
-                    .volume(gain)
                     .playback_rate(rate)
                     .loop_region(region)
-                    .start_position(start)
-                    .panning(pan),
-            )),
+                    .start_position(start),
+            ),
+        };
+        Ok(GainedSound {
+            sound,
+            level: Arc::clone(&gains.level),
+            factor: Arc::clone(factor),
+            pan: Panning(pan.unwrap_or_default()),
+            publish: Arc::ptr_eq(factor, &gains.dry),
+        })
+    }
+}
+
+/// The levels of one voice: its volume and fades, shared by both paths,
+/// and each path's share, with the shares last sent.
+struct VoiceGains {
+    level: Arc<LevelControl>,
+    dry: Arc<LevelControl>,
+    wet: Arc<LevelControl>,
+    sent: (f32, f32),
+}
+
+impl VoiceGains {
+    fn new(level: f32, dry: f32, wet: f32) -> Self {
+        Self {
+            level: LevelControl::new(level),
+            dry: LevelControl::new(dry),
+            wet: LevelControl::new(wet),
+            sent: (dry, wet),
         }
+    }
+
+    /// Move the shares with the short ramp, only when they change.
+    fn share(&mut self, dry: f32, wet: f32) {
+        if self.sent.0 != dry {
+            self.dry.ramp(dry, 0.0, Curve::Linear);
+        }
+        if self.sent.1 != wet {
+            self.wet.ramp(wet, 0.0, Curve::Linear);
+        }
+        self.sent = (dry, wet);
     }
 }
 
@@ -196,6 +278,7 @@ struct Voice {
     data: VoiceData,
     spatial: Option<(SpatialTrackHandle, VoiceHandle)>,
     request: VoiceRequest,
+    gains: VoiceGains,
     gain: f32,
     paused: bool,
 }
@@ -218,6 +301,7 @@ impl Voice {
     }
 
     fn pause(&mut self) {
+        self.gains.level.hold(self.paused);
         if self.paused {
             self.apply(|voice| voice.pause(Tween::default()));
         } else {
@@ -227,12 +311,10 @@ impl Voice {
 
     fn refresh(&mut self, frame: Option<&AudioFrame>, listener: Option<AudioPose>) {
         let (position, wet, dry) = route_mix(&self.request.route, frame, listener);
-        self.gain = self.request.values.volume * (wet + dry);
-        self.dry
-            .set_volume(db(self.request.values.volume * dry), Tween::default());
-        if let Some((track, sound)) = &mut self.spatial {
+        self.gain = self.request.level() * (wet + dry);
+        self.gains.share(dry, wet);
+        if let Some((track, _)) = &mut self.spatial {
             track.set_position(Vec3::from_array(position), Tween::default());
-            sound.set_volume(db(self.request.values.volume * wet), Tween::default());
         }
     }
 }
@@ -265,9 +347,54 @@ struct BusTrack {
     track: TrackHandle,
     handles: BusHandles,
     spatial_pages: Vec<TrackHandle>,
-    volume: f32,
+    volume: BusVolume,
     effects: BusEffects,
     paused: bool,
+}
+
+/// How long a bus takes to reach a plain new volume, so it does not click.
+const BUS_VOLUME_SECONDS: f32 = 0.05;
+
+/// A bus's volume and fades, set through its `BusGain` effect, with the
+/// volume and fade last sent.
+struct BusVolume {
+    gain: Arc<LevelControl>,
+    volume: f32,
+    serial: u64,
+}
+
+impl BusVolume {
+    /// A bus heard at `level` now, on its way to `volume` if it is fading.
+    fn new(level: f32, volume: f32, fade: Option<&BusFade>) -> Self {
+        let mut bus = Self {
+            gain: LevelControl::new(level),
+            volume: level,
+            serial: 0,
+        };
+        bus.set(volume, fade, None);
+        bus
+    }
+
+    /// Ramp to `volume`: over what is left of a new fade, or the short ramp
+    /// for a plain change. `start` jumps first, for a mixer that has not
+    /// heard the earlier changes.
+    fn set(&mut self, volume: f32, fade: Option<&BusFade>, start: Option<f32>) {
+        let seconds = match fade {
+            Some(fade) if fade.serial != self.serial => {
+                self.serial = fade.serial;
+                Some((fade.seconds - fade.elapsed).max(0.0))
+            }
+            Some(_) => None,
+            None => (self.volume != volume || start.is_some()).then_some(BUS_VOLUME_SECONDS),
+        };
+        if let Some(seconds) = seconds {
+            match start {
+                Some(start) => self.gain.ramp_from(start, volume, seconds, Curve::Linear),
+                None => self.gain.ramp(volume, seconds, Curve::Linear),
+            }
+        }
+        self.volume = volume;
+    }
 }
 
 /// The effect settings of one bus.
@@ -287,11 +414,10 @@ const ECHO_FEEDBACK_DB: f32 = -7.0;
 
 /// A bus track with its filters, its echo and its reverb, each unheard
 /// until the bus asks for it.
-fn bus_track_builder(volume: f32, effects: BusEffects) -> (TrackBuilder, BusHandles) {
+fn bus_track_builder(gain: &Arc<LevelControl>, effects: BusEffects) -> (TrackBuilder, BusHandles) {
     let low_pass = effects.low_pass;
     let high_pass = effects.high_pass;
     let mut builder = TrackBuilder::new()
-        .volume(db(volume))
         .sound_capacity(MAX_ACTIVE_VOICES * 2)
         .sub_track_capacity(MAX_ACTIVE_VOICES / 4);
     let high_filter = builder.add_effect(
@@ -320,6 +446,8 @@ fn bus_track_builder(volume: f32, effects: BusEffects) -> (TrackBuilder, BusHand
             .mix(Mix(effects.echo)),
     );
     let reverb = builder.add_effect(ReverbBuilder::new().mix(Mix(effects.reverb)));
+    // Last, so the bus volume and its fades scale what the effects give.
+    builder.add_effect(BusGainBuilder(Arc::clone(gain)));
     (
         builder,
         BusHandles {
@@ -335,7 +463,7 @@ impl BusTrack {
     fn new(
         track: TrackHandle,
         handles: BusHandles,
-        volume: f32,
+        volume: BusVolume,
         effects: BusEffects,
         paused: bool,
     ) -> Self {
@@ -347,11 +475,11 @@ impl BusTrack {
             effects,
             paused: false,
         };
-        bus.configure(volume, effects, paused);
+        bus.configure(effects, paused);
         bus
     }
 
-    fn configure(&mut self, volume: f32, effects: BusEffects, paused: bool) {
+    fn configure(&mut self, effects: BusEffects, paused: bool) {
         let low_pass = effects.low_pass;
         if self.effects.reverb != effects.reverb {
             self.handles
@@ -362,10 +490,6 @@ impl BusTrack {
         if self.effects.echo != effects.echo {
             self.handles.echo.set_mix(Mix(effects.echo), VOLUME_TWEEN);
             self.effects.echo = effects.echo;
-        }
-        if self.volume != volume {
-            self.volume = volume;
-            self.track.set_volume(db(volume), VOLUME_TWEEN);
         }
         if self.effects.low_pass != low_pass {
             // Fade the filter in and out so a change does not click; a new
@@ -435,7 +559,7 @@ impl BusTrack {
         &mut self,
         listener: &ListenerHandle,
         position: [f32; 3],
-        sound: VoiceSound,
+        sound: GainedSound,
     ) -> Option<(SpatialTrackHandle, VoiceHandle)> {
         let mut track = self
             .spatial_page()?
@@ -468,6 +592,15 @@ fn bus_effects(mixer: &AudioMixerState, id: &str) -> BusEffects {
         })
 }
 
+/// A bus's effects with the reverb Audio Reverb Zones give it now.
+fn zoned_effects(mixer: &AudioMixerState, zones: &BTreeMap<String, f32>, id: &str) -> BusEffects {
+    let mut effects = bus_effects(mixer, id);
+    if let Some(reverb) = zones.get(id) {
+        effects.reverb = *reverb;
+    }
+    effects
+}
+
 fn bus_volume(mixer: &AudioMixerState, id: &str) -> f32 {
     mixer
         .settings
@@ -475,6 +608,20 @@ fn bus_volume(mixer: &AudioMixerState, id: &str) -> f32 {
         .iter()
         .find(|bus| bus.id == id)
         .map_or(1.0, |bus| bus.volume)
+}
+
+/// The volume a bus track applies, with its fade. Master's is on the main
+/// track, so a source routed to Master has a track at 1.
+fn bus_target(mixer: &AudioMixerState, id: &str) -> (f32, f32, Option<BusFade>) {
+    if id == MASTER_BUS {
+        (1.0, 1.0, None)
+    } else {
+        (
+            mixer.level(id),
+            bus_volume(mixer, id),
+            mixer.fades.get(id).copied(),
+        )
+    }
 }
 
 fn bus_paused(hard_paused: bool, game_paused: bool, bus: &str) -> bool {
@@ -489,6 +636,13 @@ pub(super) struct Device<B: Backend = OutputStream> {
     clips: BTreeMap<String, Arc<StaticSoundData>>,
     voices: Vec<Voice>,
     buses: BTreeMap<String, BusTrack>,
+    /// Master's volume and fades, on the main track.
+    master: BusVolume,
+    /// Whether Master has heard the mixer yet.
+    master_heard: bool,
+    /// The reverb Audio Reverb Zones give buses at the listener, for buses
+    /// a zone reaches.
+    zones: BTreeMap<String, f32>,
     mixer: Arc<AudioMixerState>,
     hard_paused: bool,
     game_paused: bool,
@@ -504,6 +658,17 @@ impl Device<OutputStream> {
     }
 }
 
+impl Device<super::offline::Offline> {
+    pub(super) fn new_offline() -> Result<Self, String> {
+        Self::new(())
+    }
+
+    /// Render interleaved stereo into `samples`.
+    pub(super) fn render(&mut self, samples: &mut [f32]) {
+        self.manager.backend_mut().render(samples);
+    }
+}
+
 impl<B: Backend> Device<B> {
     fn new(settings: B::Settings) -> Result<Self, String>
     where
@@ -512,9 +677,12 @@ impl<B: Backend> Device<B> {
     {
         // Kira recycles resources on its audio callback. Spare backend slots
         // let a new voice start even when a stopped voice is still retiring.
+        let master = BusVolume::new(1.0, 1.0, None);
+        let mut main_track_builder = MainTrackBuilder::new().sound_capacity(0);
+        main_track_builder.add_effect(BusGainBuilder(Arc::clone(&master.gain)));
         let mut settings = AudioManagerSettings {
             backend_settings: settings,
-            main_track_builder: MainTrackBuilder::new().sound_capacity(0),
+            main_track_builder,
             ..AudioManagerSettings::default()
         };
         settings.capacities.sub_track_capacity = MAX_ACTIVE_VOICES * 4;
@@ -530,6 +698,9 @@ impl<B: Backend> Device<B> {
             clips: BTreeMap::new(),
             voices: Vec::with_capacity(MAX_ACTIVE_VOICES),
             buses: BTreeMap::new(),
+            master,
+            master_heard: false,
+            zones: BTreeMap::new(),
             mixer: Arc::default(),
             hard_paused: false,
             game_paused: false,
@@ -561,29 +732,52 @@ impl<B: Backend> Device<B> {
             return;
         }
         if changed {
-            let gain = bus_volume(mixer, MASTER_BUS);
-            if gain != bus_volume(&self.mixer, MASTER_BUS) {
-                let tween = if self.buses.is_empty() {
-                    IMMEDIATE
-                } else {
-                    VOLUME_TWEEN
-                };
-                self.manager.main_track().set_volume(db(gain), tween);
-            }
+            // A mixer that has heard nothing yet starts at the level reached.
+            let start = (!self.master_heard).then(|| mixer.level(MASTER_BUS));
+            self.master_heard = true;
+            self.master.set(
+                bus_volume(mixer, MASTER_BUS),
+                mixer.fades.get(MASTER_BUS),
+                start,
+            );
             self.mixer = Arc::clone(mixer);
+            self.zones = self.zone_reverbs();
         }
+        // Master's fade waits while the host holds every bus.
+        self.master.gain.hold(hard_paused);
         self.hard_paused = hard_paused;
         self.game_paused = game_paused;
         for (id, bus) in &mut self.buses {
-            let volume = if id == MASTER_BUS {
-                1.0
-            } else {
-                bus_volume(mixer, id)
-            };
+            let (_, volume, fade) = bus_target(mixer, id);
+            bus.volume.set(volume, fade.as_ref(), None);
             bus.configure(
-                volume,
-                bus_effects(mixer, id),
+                zoned_effects(mixer, &self.zones, id),
                 bus_paused(hard_paused, game_paused, id),
+            );
+        }
+    }
+
+    /// Each zoned bus's reverb for the frame and listener now.
+    fn zone_reverbs(&self) -> BTreeMap<String, f32> {
+        let zones = self.frame.as_deref().map_or(&[][..], |frame| &frame.zones);
+        if zones.is_empty() {
+            return BTreeMap::new();
+        }
+        rot_scene::audio_zone::zone_reverbs(&self.mixer, zones, self.pose.map(|pose| pose.position))
+    }
+
+    /// Move each bus's reverb to what the zones give it now, if it changed.
+    /// The change fades in as a script's reverb change does.
+    fn refresh_zones(&mut self) {
+        let zones = self.zone_reverbs();
+        if zones == self.zones {
+            return;
+        }
+        self.zones = zones;
+        for (id, bus) in &mut self.buses {
+            bus.configure(
+                zoned_effects(&self.mixer, &self.zones, id),
+                bus_paused(self.hard_paused, self.game_paused, id),
             );
         }
     }
@@ -592,13 +786,10 @@ impl<B: Backend> Device<B> {
         if self.buses.contains_key(id) {
             return true;
         }
-        let volume = if id == MASTER_BUS {
-            1.0
-        } else {
-            bus_volume(&self.mixer, id)
-        };
-        let effects = bus_effects(&self.mixer, id);
-        let (builder, handles) = bus_track_builder(volume, effects);
+        let (level, volume, fade) = bus_target(&self.mixer, id);
+        let volume = BusVolume::new(level, volume, fade.as_ref());
+        let effects = zoned_effects(&self.mixer, &self.zones, id);
+        let (builder, handles) = bus_track_builder(&volume.gain, effects);
         let Ok(track) = self.manager.add_sub_track(builder) else {
             return false;
         };
@@ -634,6 +825,7 @@ impl<B: Backend> Device<B> {
         }
         self.pose = listener;
         self.frame = frame.cloned();
+        self.refresh_zones();
         self.reap();
         self.voices.retain_mut(|voice| {
             if let Route::Source(id) = &voice.request.route {
@@ -644,12 +836,15 @@ impl<B: Backend> Device<B> {
             }
             let frame = frame.map(AsRef::as_ref);
             if voice.spatial.is_none() && spatial_enabled(&voice.request.route, frame) {
-                let (position, wet, _) = route_mix(&voice.request.route, frame, listener);
-                if let Ok(sound) =
-                    voice
-                        .data
-                        .sound(voice.request.values, wet, voice.dry.position(), None)
-                {
+                let (position, wet, dry) = route_mix(&voice.request.route, frame, listener);
+                voice.gains.share(dry, wet);
+                if let Ok(sound) = voice.data.sound(
+                    &voice.request,
+                    &voice.gains,
+                    &voice.gains.wet,
+                    voice.dry.position(),
+                    None,
+                ) {
                     if let Some(bus) = self.buses.get_mut(&voice.request.bus) {
                         voice.spatial = bus.play_spatial(&self.listener, position, sound);
                     }
@@ -706,16 +901,30 @@ impl<B: Backend> Device<B> {
             let old = voice.request.values;
             voice.request.values = values;
             if old.volume != values.volume {
+                let level = voice.request.level();
+                voice.gains.level.ramp(level, 0.0, Curve::Linear);
                 voice.refresh(frame.as_deref(), listener);
             }
             if old.pitch != values.pitch {
-                voice.apply(|sound| {
-                    sound.set_playback_rate(PlaybackRate(f64::from(values.pitch)), Tween::default())
-                });
+                let rate = voice.request.rate();
+                voice.apply(|sound| sound.set_playback_rate(rate, Tween::default()));
             }
             if old.looping != values.looping {
                 voice.apply(|sound| sound.set_looping(values.looping));
             }
+        }
+    }
+
+    /// Move a source's level over `seconds` from where it is now. The
+    /// volume it ends at stays for later changes.
+    pub(super) fn fade_source(&mut self, id: &str, volume: f32, seconds: f32, curve: Curve) {
+        let listener = self.pose;
+        let frame = self.frame.clone();
+        if let Some(voice) = self.source(id) {
+            voice.request.values.volume = volume;
+            let level = voice.request.level();
+            voice.gains.level.ramp(level, seconds, curve);
+            voice.refresh(frame.as_deref(), listener);
         }
     }
 
@@ -770,11 +979,13 @@ impl<B: Backend> Device<B> {
             Route::Flat(pan) => pan,
             _ => None,
         };
-        let Ok(dry_sound) = data.sound(request.values, dry, 0.0, pan) else {
+        let level = if request.silent { 0.0 } else { request.level() };
+        let gains = VoiceGains::new(level, dry, wet);
+        let Ok(dry_sound) = data.sound(&request, &gains, &gains.dry, 0.0, pan) else {
             return OutputStatus::Unavailable;
         };
         let mut spatial = if spatial_enabled(&request.route, self.frame.as_deref()) {
-            let Ok(wet_sound) = data.sound(request.values, wet, 0.0, None) else {
+            let Ok(wet_sound) = data.sound(&request, &gains, &gains.wet, 0.0, None) else {
                 return OutputStatus::Unavailable;
             };
             let Some(voice) = bus.play_spatial(&self.listener, position, wet_sound) else {
@@ -804,7 +1015,8 @@ impl<B: Backend> Device<B> {
             dry: dry_handle,
             data,
             spatial,
-            gain: request.values.volume * (wet + dry),
+            gain: request.level() * (wet + dry),
+            gains,
             paused: false,
             request,
         });
@@ -847,7 +1059,7 @@ fn route_mix(
     (position, wet, dry)
 }
 
-fn db(gain: f32) -> Decibels {
+pub(super) fn db(gain: f32) -> Decibels {
     if gain <= 0.0 {
         Decibels::SILENCE
     } else {
@@ -940,6 +1152,8 @@ mod tests {
                 pitch: 1.0,
                 looping: managed.is_some(),
             },
+            variation: Variation::NONE,
+            silent: false,
         }
     }
 
@@ -1338,6 +1552,7 @@ mod tests {
         let mut output = Output {
             frame: Some(Arc::new(AudioFrame {
                 listener: None,
+                zones: Vec::new(),
                 emitters: [("music", MUSIC_BUS), ("ui", UI_BUS)]
                     .into_iter()
                     .map(|(id, bus)| {
@@ -1367,17 +1582,17 @@ mod tests {
         assert_eq!(
             output
                 .pending_plays
-                .iter()
+                .keys()
                 .map(String::as_str)
                 .collect::<Vec<_>>(),
             ["music"]
         );
         output.pause(true);
         output.command("ui", SourceAction::Play);
-        assert!(output.pending_plays.contains("ui"));
+        assert!(output.pending_plays.contains_key("ui"));
         output.pause(false);
-        assert!(!output.pending_plays.contains("ui"));
-        assert!(output.pending_plays.contains("music"));
+        assert!(!output.pending_plays.contains_key("ui"));
+        assert!(output.pending_plays.contains_key("music"));
         output.set_mixer(&mixer, false);
         assert!(output.pending_plays.is_empty());
 
@@ -1434,6 +1649,8 @@ mod tests {
                                 pitch: 1.0,
                                 looping: true
                             },
+                            variation: Variation::NONE,
+                            silent: false,
                         }
                     ),
                     OutputStatus::Ready
@@ -1509,6 +1726,7 @@ mod tests {
         let frame = |position| {
             Arc::new(AudioFrame {
                 listener: Some(pose),
+                zones: Vec::new(),
                 emitters: [(
                     "music".into(),
                     Emitter {
@@ -1533,6 +1751,8 @@ mod tests {
                         pitch: 1.0,
                         looping: true
                     },
+                    variation: Variation::NONE,
+                    silent: false,
                 }
             ),
             OutputStatus::Ready
@@ -1577,6 +1797,8 @@ mod tests {
                         pitch: 1.0,
                         looping,
                     },
+                    variation: Variation::NONE,
+                    silent: false,
                 },
             )
         };
@@ -1603,4 +1825,10 @@ mod tests {
         assert!(device.source("replacement").is_some());
         assert!(device.source("quiet-shot").is_none());
     }
+
+    mod fades;
+
+    mod bus_fades;
+
+    mod zones;
 }

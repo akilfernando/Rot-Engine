@@ -642,16 +642,18 @@ survive scene loads and restarts. A new Play session clears the script pause.
 | Signature | Behavior |
 | --- | --- |
 | `host.audio.set_bus_volume(name, volume)` | Stage a linear gain from 0 to 1. Use the current display name. Names are case-sensitive. |
-| `host.audio.bus_volume(name)` | Read the committed gain. A write in the same callback leaves the getter unchanged until commit. |
+| `host.audio.bus_volume(name)` | Read the committed gain. During a fade, the level the fade has reached. A write in the same callback leaves the getter unchanged until commit. |
 | `host.audio.set_bus_low_pass(name, hz)` | Stage a low-pass filter on a bus: sound above `hz` is muffled. Use 20 to 20000, or `nil` to remove the filter. The change fades in, lasts for the session and is not saved. Master cannot have one. |
 | `host.audio.bus_low_pass(name)` | Read the committed cutoff in hertz, or `nil` without a filter. |
 | `host.audio.set_bus_high_pass(name, hz)` | Stage a high-pass filter on a bus: sound below `hz` is thinned out. Use 20 to 20000, or `nil` to remove the filter. The change fades in, lasts for the session and is not saved. Master cannot have one. |
 | `host.audio.bus_high_pass(name)` | Read the committed high-pass cutoff in hertz, or `nil` without a filter. |
-| `host.audio.set_bus_reverb(name, amount)` | Stage reverb on a bus: `amount` from 0 to 1 is the share of the bus that rings on, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. |
-| `host.audio.bus_reverb(name)` | Read the committed reverb amount. |
+| `host.audio.set_bus_reverb(name, amount)` | Stage reverb on a bus: `amount` from 0 to 1 is the share of the bus that rings on, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. Inside an Audio Reverb Zone for the bus, the zone's amount replaces this one; across the zone's Blend Distance the reverb moves from the zone's amount back to this one. |
+| `host.audio.bus_reverb(name)` | Read the committed reverb amount: the bus's own, set in Project Settings or by `set_bus_reverb`, not what a zone gives it. |
 | `host.audio.set_bus_echo(name, amount)` | Stage an echo on a bus: `amount` from 0 to 1 is the share of the bus that is repeated a third of a second later, each repeat quieter, and 0 turns it off. The change fades in, lasts for the session and is not saved. Master cannot have it. |
 | `host.audio.bus_echo(name)` | Read the committed echo amount. |
 | `host.audio.set_paused(paused)` | Stage a Boolean game-audio pause. The UI bus stays active during game pause. |
+| `host.audio.fade_bus(name, volume, seconds)` | Move a bus to a gain from 0 to 1 over 0 to 600 seconds, from the level it has reached. The target is saved, not a level on the way. A later `set_bus_volume` or `fade_bus` takes over from where the fade got to. The fade counts real time and waits while game audio is paused, except on Master and UI. |
+| `host.audio.crossfade(from, to, seconds)` | Fade the Audio Source `from` out and stop it, and fade `to` in, over 0 to 600 seconds. `to` starts from silence if it is stopped, or from its level if it is playing. Both follow equal-power curves, so the total loudness stays level while they cross. `from` and `to` must be different sources. |
 
 Unknown bus names and invalid values raise a Lua error. Mixer changes commit
 only when the callback pass succeeds.
@@ -868,7 +870,7 @@ in a built game.
 | Signature | Behavior |
 | --- | --- |
 | `AudioSource.is_playing` | True while the source transport is playing. |
-| `AudioSource.volume` | Current linear volume from 0 to 1. |
+| `AudioSource.volume` | Current linear volume from 0 to 1. During a fade, the level the fade has reached. |
 | `AudioSource.pitch` | Current playback rate from 0.1 to 3. |
 | `AudioSource.looping` | Whether the source repeats. |
 | `AudioSource:play()` | Start the assigned clip, or resume a paused source. Calling Play on an already playing source restarts the clip. |
@@ -878,6 +880,18 @@ in a built game.
 | `AudioSource:set_pitch(pitch)` | Set playback rate from 0.1 to 3. |
 | `AudioSource:set_looping(looping)` | Set whether the source repeats. |
 | `AudioSource:play_one_shot(volume?)` | Play the assigned clip once alongside the source. The optional volume multiplier is 0 to 1 and defaults to 1. |
+| `AudioSource:fade_in(seconds)` | Start the source from silence, or resume it if paused, and raise it to its volume over 0 to 600 seconds. On a playing source the fade starts from the level it has reached. |
+| `AudioSource:fade_out(seconds)` | Lower the source to silence over 0 to 600 seconds, then stop and rewind it. Its volume is kept for the next play. |
+| `AudioSource:fade_to(volume, seconds)` | Move the source to a new volume from 0 to 1 over 0 to 600 seconds. On a stopped source it sets the volume. |
+
+A fade changes the level every sample and starts from the level already
+reached, so a new fade, `set_volume`, `play` or `stop` takes over from an
+earlier one without a jump. `set_volume` ends a fade at the new volume,
+`play` on a playing source restarts it at its volume, and `stop` ends the
+fade and stops at once. A paused source holds its fade, and the fade goes on
+when it resumes. Fades count real time: Time Scale does not change them, and
+they wait while game audio is paused (Time Scale 0 included), except on
+the UI bus.
 
 The first enabled Audio Listener in Hierarchy order supplies the listener
 pose. When no listener is enabled, the active Game camera supplies it. Paused manual Steps stay

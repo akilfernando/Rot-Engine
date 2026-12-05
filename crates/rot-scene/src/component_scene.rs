@@ -720,6 +720,7 @@ impl ComponentScene {
                 match &component.kind {
                     Component::AudioSource(source) => source.validate(&component.id)?,
                     Component::AudioListener => {}
+                    Component::AudioReverbZone(zone) => zone.validate(&component.id)?,
                     Component::ParticleSystem(system) => system.validate(&component.id)?,
                     Component::SpriteRenderer(sprite) => sprite.validate(&component.id)?,
                     Component::NavLink(link) => link.validate(&component.id)?,
@@ -1404,7 +1405,7 @@ impl ComponentScene {
         for component in self.objects.iter().flat_map(|object| &object.components) {
             if let Component::AudioSource(source) = &component.kind {
                 refs.uses_sound |= source.clip.is_some();
-                refs.assets.extend(source.clip.iter().cloned());
+                refs.assets.extend(source.clip_ids().map(str::to_owned));
             }
             let Component::Script { binding, .. } = &component.kind else {
                 continue;
@@ -2335,6 +2336,7 @@ pub enum Component {
     Foliage(crate::foliage::Foliage),
     TwoBoneIk(crate::two_bone_ik::TwoBoneIk),
     Vehicle(crate::vehicle::Vehicle),
+    AudioReverbZone(crate::audio_zone::AudioReverbZone),
 
     Camera {
         view: CameraView,

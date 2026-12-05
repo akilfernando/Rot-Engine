@@ -7,6 +7,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ai_controller",
     "animator",
     "audio_listener",
+    "audio_reverb_zone",
     "audio_source",
     "camera",
     "character_controller",
@@ -153,6 +154,21 @@ pub fn camera_framing_topic() -> Value {
     })
 }
 
+/// The Audio Reverb Zone. Kept apart so the catalog's other entries stay
+/// as they were.
+fn audio_reverb_zone_entry() -> Value {
+    let zone = crate::audio_zone::AudioReverbZone::default();
+    json!({
+        "shape": optional("enum", "box", "box or sphere, centred on the object and turning and scaling with it."),
+        "size": optional("number[3]", zone.size, "Box width, height and depth, each above 0 and at most 10000."),
+        "radius": optional("number", zone.radius, "Sphere radius, above 0 and at most 10000."),
+        "bus": optional("ID", zone.bus, "Stable project audio bus ID whose reverb the zone sets. Not master; a bus the project does not have is refused."),
+        "reverb": optional("number", zone.reverb, "0..1. The bus's reverb while the listener is inside."),
+        "blend_distance": optional("number", zone.blend_distance, "0..1000 scene units outside the shape over which the amount blends back to the bus's own (Project Settings or set_bus_reverb)."),
+        "priority": optional("integer", zone.priority, "-1000..1000. Where zones overlap the highest wins, then the nearest centre. Scripts read the bus's own amount with host.audio.bus_reverb.")
+    })
+}
+
 /// The Timeline's keyed component fields. Kept apart so the catalog's other
 /// entries stay as they were.
 fn property_tracks_entry() -> Value {
@@ -187,7 +203,10 @@ pub fn catalog() -> Value {
             "spatial_blend": optional("number", 0, "0 for 2D, 1 for fully spatial."),
             "min_distance": optional("number", 1, "0.001..1000000 scene units, full gain within this distance."),
             "max_distance": optional("number", 50, "At least min_distance. Fully spatial sound is silent beyond this distance."),
-            "rolloff": optional("enum", "logarithmic", "logarithmic or linear")
+            "rolloff": optional("enum", "logarithmic", "logarithmic or linear"),
+            "clips": optional("array", json!([]), "More ready sound asset IDs, at most 256, no repeats; needs clip. Each play picks one of them or clip, never the same twice in a row. Use expected_asset_revision to assign."),
+            "pitch_variation": optional("number", 0, "0..1. Each play multiplies pitch by a random factor from 1 - this to 1 + this, kept within 0.1..3."),
+            "volume_variation": optional("number", 0, "0..1. Each play multiplies volume by a random factor from 1 - this to 1.")
         },
         "ui_button": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. Controls pointer and focus eligibility."),
@@ -515,6 +534,7 @@ pub fn catalog() -> Value {
     catalog["timeline"]["property_tracks"] = property_tracks_entry();
     catalog["particle_system"]["shape"]["types"] = json!(PARTICLE_SHAPES);
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
+    catalog["audio_reverb_zone"] = audio_reverb_zone_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
         fields["id"] = required(
             "ID",
@@ -613,6 +633,7 @@ mod tests {
             Component::TwoBoneIk(_) => "two_bone_ik",
             Component::Vehicle(_) => "vehicle",
             Component::UiLayout(_) => "ui_layout",
+            Component::AudioReverbZone(_) => "audio_reverb_zone",
         };
         ComponentInstance {
             id: id.into(),
@@ -659,6 +680,9 @@ mod tests {
                 min_distance: 2.0,
                 max_distance: 25.0,
                 rolloff: crate::component_audio::Rolloff::Linear,
+                clips: vec!["step".into()],
+                pitch_variation: 0.1,
+                volume_variation: 0.2,
             }),
             Component::ParticleSystem(crate::particles::tests::non_default_system()),
             foliage,
@@ -758,6 +782,15 @@ mod tests {
                 }],
             }),
             Component::UiLayout(Default::default()),
+            Component::AudioReverbZone(crate::audio_zone::AudioReverbZone {
+                shape: crate::audio_zone::ZoneShape::Sphere,
+                size: [1.0, 2.0, 3.0],
+                radius: 4.0,
+                bus: "music".into(),
+                reverb: 0.25,
+                blend_distance: 3.0,
+                priority: 7,
+            }),
             Component::UiCanvas(Default::default()),
             Component::UiRect(Default::default()),
             Component::UiText(Default::default()),

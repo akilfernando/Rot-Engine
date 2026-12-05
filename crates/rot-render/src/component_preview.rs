@@ -919,6 +919,7 @@ pub fn project_editor_with_world(
                 | Component::Skin { .. }
                 | Component::AudioSource(_)
                 | Component::AudioListener
+                | Component::AudioReverbZone(_)
                 | Component::ParticleSystem(_)
                 | Component::UiCanvas(_)
                 | Component::UiRect(_)

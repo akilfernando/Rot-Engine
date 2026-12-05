@@ -2524,6 +2524,10 @@ mod ragdoll_tests;
 #[cfg(test)]
 mod root_motion_tests;
 #[cfg(test)]
+mod source_fade_tests;
+#[cfg(test)]
+mod source_variation_tests;
+#[cfg(test)]
 mod spatial_tests;
 #[cfg(test)]
 mod state_tests;

@@ -1,7 +1,7 @@
 //! Authored project mixer settings and stable routing identities.
 use crate::{validate_id, SceneError};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MASTER_BUS: &str = "master";
 pub const MUSIC_BUS: &str = "music";
@@ -47,6 +47,47 @@ pub struct AudioMixerSettings {
 pub struct AudioMixerState {
     pub settings: AudioMixerSettings,
     pub paused: bool,
+    /// Bus fades in progress, by bus ID. The bus's `volume` already holds
+    /// where each ends, so a save keeps the target, not a level on the way.
+    pub fades: BTreeMap<String, BusFade>,
+    /// The serial of the last fade begun.
+    pub fade_serial: u64,
+}
+
+/// A bus moving to its volume over time, counted on unscaled time that waits
+/// while the bus is paused. The mixer makes the same ramp sample by sample.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BusFade {
+    /// The level when the fade began.
+    pub from: f32,
+    pub seconds: f32,
+    pub elapsed: f32,
+    /// A new number for each fade, so the mixer starts each one once.
+    pub serial: u64,
+}
+
+impl BusFade {
+    /// The level reached on the way to `to`.
+    pub fn level(&self, to: f32) -> f32 {
+        if self.seconds <= 0.0 {
+            return to;
+        }
+        let t = (self.elapsed / self.seconds).clamp(0.0, 1.0);
+        self.from + (to - self.from) * t
+    }
+}
+
+impl AudioMixerState {
+    /// A bus's level now: its volume, or how far a fade has brought it.
+    pub fn level(&self, id: &str) -> f32 {
+        let volume = self
+            .settings
+            .buses
+            .iter()
+            .find(|bus| bus.id == id)
+            .map_or(1.0, |bus| bus.volume);
+        self.fades.get(id).map_or(volume, |fade| fade.level(volume))
+    }
 }
 
 impl Default for AudioMixerSettings {

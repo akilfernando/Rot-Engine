@@ -1589,6 +1589,40 @@ impl ComponentWorkspace {
         }))
     }
 
+    /// An Audio Reverb Zone given a bus names one of the project's buses.
+    /// A zone whose bus was removed later keeps it until it is changed.
+    fn check_zone_buses(
+        &self,
+        before: &rot_scene::component_scene::ObjectNode,
+        object: &rot_scene::component_scene::ObjectNode,
+    ) -> Result<(), (&'static str, String)> {
+        for component in &object.components {
+            let Component::AudioReverbZone(zone) = &component.kind else {
+                continue;
+            };
+            let kept = before.components.iter().any(|prior| {
+                prior.id == component.id
+                    && matches!(&prior.kind, Component::AudioReverbZone(prior) if prior.bus == zone.bus)
+            });
+            if !kept
+                && !self
+                    .audio_settings
+                    .buses
+                    .iter()
+                    .any(|bus| bus.id == zone.bus)
+            {
+                return Err((
+                    "audio_bus_unavailable",
+                    format!(
+                        "Audio Reverb Zone {} uses bus {}, which the project does not have.",
+                        component.id, zone.bus
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn require_component_asset_revision(
         &self,
         expected: Option<u64>,
@@ -2636,29 +2670,29 @@ impl ComponentWorkspace {
                 let Component::AudioSource(source) = &component.kind else {
                     continue;
                 };
-                let Some(clip) = &source.clip else {
-                    continue;
-                };
-                let retained = before.components.iter().any(|prior| {
+                for clip in source.clip_ids() {
+                    let retained = before.components.iter().any(|prior| {
                     prior.id == component.id
                         && matches!(&prior.kind,
-                        Component::AudioSource(source) if source.clip.as_ref() == Some(clip))
+                        Component::AudioSource(source) if source.clip_ids().any(|prior| prior == clip))
                 });
-                if !retained {
-                    self.require_component_asset_revision(asset_revision)?;
-                    if self
-                        .assets
-                        .as_ref()
-                        .and_then(|assets| super::component_sound::ready_sound(assets, clip))
-                        .is_none()
-                    {
-                        return Err((
-                            "sound_unavailable",
-                            format!("Select a ready WAV. Audio clip {clip} is unavailable."),
-                        ));
+                    if !retained {
+                        self.require_component_asset_revision(asset_revision)?;
+                        if self
+                            .assets
+                            .as_ref()
+                            .and_then(|assets| super::component_sound::ready_sound(assets, clip))
+                            .is_none()
+                        {
+                            return Err((
+                                "sound_unavailable",
+                                format!("Select a ready WAV. Audio clip {clip} is unavailable."),
+                            ));
+                        }
                     }
                 }
             }
+            self.check_zone_buses(before, object)?;
             let new_textures = object.components.iter().filter_map(|component| {
                 let texture = component_texture(component)?;
                 (!before.components.iter().any(|prior| {
@@ -2823,6 +2857,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Skin { .. } => "skin",
         Component::AudioSource(_) => "audio_source",
         Component::AudioListener => "audio_listener",
+        Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
         Component::Tilemap(_) => "tilemap",

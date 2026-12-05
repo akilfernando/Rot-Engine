@@ -223,6 +223,7 @@ impl ObjectSession {
                     | Component::UiImage(_)
                     | Component::AudioSource(_)
                     | Component::AudioListener
+                    | Component::AudioReverbZone(_)
                     | Component::ParticleSystem(_)
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
@@ -577,6 +578,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::RigidBody { .. }
                 | Component::AudioSource(_)
                 | Component::AudioListener
+                | Component::AudioReverbZone(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
                 | Component::ReflectionProbe(_)

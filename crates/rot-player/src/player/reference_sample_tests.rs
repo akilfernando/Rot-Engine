@@ -1088,6 +1088,163 @@ fn navigation_slow_ground_sample_walks_to_the_nearer_goal_round_the_mud() {
     assert_eq!(walk(), (said, path), "a second run is identical");
 }
 
+/// The Harbor Bell sample's sounds, imported from a scratch copy.
+fn harbor_sounds() -> rot_app::audio::Sounds {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/harbor-bell");
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&tmp).unwrap();
+    let temp = tempfile::Builder::new()
+        .prefix("harbor-sounds-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &temp.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    assets.sound_snapshots()
+}
+
+/// What Harbor Bell plays, rendered offline as the player feeds its output,
+/// with the commands each tick sent.
+struct HarborRender {
+    samples: Vec<f32>,
+    commands: Vec<(u64, rot_scene::component_audio::AudioCommand)>,
+    /// The Audio Reverb Zone's reverb for SFX at the listener, each tick.
+    zone: Vec<Option<f32>>,
+}
+
+fn render_harbor(seconds: f64) -> HarborRender {
+    use rot_app::audio::{Output, OutputStatus, OFFLINE_SAMPLE_RATE};
+    let sounds = harbor_sounds();
+    let mut run = play_with("harbor-bell", "harbor-bell.scene.json", |app| {
+        app.set_sounds(sounds.clone())
+    });
+    let mut output = Output::offline(sounds);
+    let per_tick = (f64::from(OFFLINE_SAMPLE_RATE) * DT.as_secs_f64()) as usize;
+    let mut rendered = HarborRender {
+        samples: Vec::new(),
+        commands: Vec::new(),
+        zone: Vec::new(),
+    };
+    for tick in 0..=ticks(seconds) {
+        if tick > 0 {
+            run.step().unwrap();
+        }
+        let game = game(&run);
+        // The player's own wiring, as in `live_step_committed`.
+        let frame = game.draw_frame();
+        output.frame(frame, std::time::Instant::now());
+        output.set_mixer(
+            game.audio_mixer(),
+            game.ui_session().paused || game.time_scale() == 0.0,
+        );
+        output.pause(false);
+        if let Some(batch) = game.audio_batch() {
+            rendered
+                .commands
+                .extend(batch.commands.iter().map(|command| (tick, command.clone())));
+            output.consume_frame(
+                batch.commit_revision,
+                &batch.commands,
+                batch
+                    .cues
+                    .iter()
+                    .map(|cue| (cue.asset_id.as_str(), cue.gain, cue.pan, cue.position)),
+            );
+        }
+        let listener = frame.audio_listener(std::time::Instant::now());
+        let zones = frame.audio().map_or(&[][..], |audio| &audio.zones);
+        rendered.zone.push(
+            rot_scene::audio_zone::zone_reverbs(
+                game.audio_mixer(),
+                zones,
+                listener.map(|pose| pose.position),
+            )
+            .get("sfx")
+            .copied(),
+        );
+        rendered.samples.extend(output.render(per_tick));
+    }
+    assert_ne!(output.status(), OutputStatus::Unavailable);
+    // The player's own output stays closed: the host is not running.
+    assert_eq!(run.app_mut().audio.status(), OutputStatus::Idle);
+    rendered
+}
+
+#[test]
+fn harbor_bell_sample_steps_crossfades_at_the_boathouse_and_renders_the_same_twice() {
+    use rot_scene::component_audio::SourceAction;
+    let first = render_harbor(9.0);
+    let second = render_harbor(9.0);
+    assert_eq!(first.samples.len(), second.samples.len());
+    let differing = first
+        .samples
+        .iter()
+        .zip(&second.samples)
+        .filter(|(a, b)| a.to_bits() != b.to_bits())
+        .count();
+    let energy: f64 = first.samples.iter().map(|s| f64::from(*s).powi(2)).sum();
+    eprintln!(
+        "harbor render: {} frames, energy {energy:.3}, samples differing between runs {differing}",
+        first.samples.len() / 2
+    );
+    assert!(energy > 1.0, "the sample is heard: {energy}");
+    assert_eq!(differing, 0, "two runs render the same output");
+
+    // Footsteps: every half second, never the same clip twice in a row.
+    let steps: Vec<_> = first
+        .commands
+        .iter()
+        .filter_map(|(tick, command)| match command.action {
+            SourceAction::PlayVariation(variation) if command.source_id == "walker-steps" => {
+                Some((*tick, variation))
+            }
+            _ => None,
+        })
+        .collect();
+    eprintln!(
+        "steps: {} plays, clips {:?}",
+        steps.len(),
+        steps.iter().map(|(_, v)| v.clip).collect::<Vec<_>>()
+    );
+    assert!(steps.len() >= 16, "{}", steps.len());
+    assert!(steps
+        .windows(2)
+        .all(|pair| pair[0].1.clip != pair[1].1.clip));
+    assert!((0..3).all(|clip| steps.iter().any(|(_, v)| v.clip == clip)));
+    assert!(steps
+        .iter()
+        .all(|(_, v)| (0.92..=1.08).contains(&v.pitch) && (0.75..=1.0).contains(&v.volume)));
+
+    // Music crossfades when the Walker enters the boathouse.
+    let fades = |source: &str| -> Vec<u64> {
+        first
+            .commands
+            .iter()
+            .filter(|(_, c)| c.source_id == source && matches!(c.action, SourceAction::Fade(_)))
+            .map(|(tick, _)| *tick)
+            .collect()
+    };
+    let (pier, boathouse) = (fades("pier-music-source"), fades("boathouse-music-source"));
+    eprintln!("crossfade ticks: pier {pier:?}, boathouse {boathouse:?}");
+    assert!(
+        !boathouse.is_empty() && boathouse[0] == pier[0],
+        "{pier:?} {boathouse:?}"
+    );
+    assert!(
+        (ticks(2.5)..ticks(3.5)).contains(&boathouse[0]),
+        "{}",
+        boathouse[0]
+    );
+
+    // The zone gives SFX its reverb inside the boathouse, and SFX's own, 0,
+    // at the far end of the pier.
+    let inside = first.zone[ticks(4.5) as usize];
+    let start = first.zone[0];
+    eprintln!("sfx zone reverb: start {start:?}, inside {inside:?}");
+    assert_eq!(start, Some(0.0));
+    assert_eq!(inside, Some(0.7));
+}
+
 #[test]
 fn waypoints_sample_visits_its_listed_stops_in_order_and_replays_the_same() {
     // README: the walker goes to the North, East, South and West posts in

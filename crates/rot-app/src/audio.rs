@@ -2,18 +2,19 @@
 use rot_assets::ResolvedSound;
 use rot_scene::{
     audio_mixer::{AudioMixerState, SFX_BUS, UI_BUS},
-    component_audio::{AudioCommand, AudioFrame, AudioPose, SourceAction},
+    component_audio::{AudioCommand, AudioFrame, AudioPose, SourceAction, SourceFade, Variation},
     SceneDrawFrame,
 };
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-    time::Instant,
-};
+use std::{collections::BTreeMap, sync::Arc, time::Instant};
 
 mod device;
+mod gain;
 mod mixer;
-use mixer::{Device, Route, Values, VoiceRequest};
+mod offline;
+use gain::Curve;
+use mixer::{Route, Values, VoiceRequest};
+use offline::Sink;
+pub use offline::OFFLINE_SAMPLE_RATE;
 
 pub const MAX_ACTIVE_VOICES: usize = 64;
 pub type Sounds = BTreeMap<String, Arc<ResolvedSound>>;
@@ -47,11 +48,15 @@ pub struct Output {
     mixer: Arc<AudioMixerState>,
     status: Option<OutputStatus>,
     unavailable: bool,
-    device: Option<Device>,
+    device: Option<Sink>,
+    /// Renders into memory instead of the audio output.
+    offline: bool,
     frame: Option<Arc<AudioFrame>>,
     listener: Option<AudioPose>,
     values: BTreeMap<String, Values>,
-    pending_plays: BTreeSet<String>,
+    /// Plays held while their bus is paused, with what each picked and the
+    /// fade in each starts with.
+    pending_plays: BTreeMap<String, (Variation, Option<SourceFade>)>,
 }
 
 impl Output {
@@ -63,12 +68,36 @@ impl Output {
         *self = Self {
             sounds,
             guard,
+            offline: self.offline,
             ..Self::default()
         };
     }
 
     pub fn stop(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            offline: self.offline,
+            ..Self::default()
+        };
+    }
+
+    /// An output that renders into memory at [`OFFLINE_SAMPLE_RATE`] and
+    /// opens no device. Read what it played with [`Output::render`].
+    pub fn offline(sounds: Sounds) -> Self {
+        Self {
+            sounds,
+            offline: true,
+            ..Self::default()
+        }
+    }
+
+    /// The next `frames` stereo frames an offline output plays, interleaved.
+    /// Silence before its first voice, and from an output on a device.
+    pub fn render(&mut self, frames: usize) -> Vec<f32> {
+        let mut samples = vec![0.0; frames * 2];
+        if let Some(device) = &mut self.device {
+            device.render(&mut samples);
+        }
+        samples
     }
 
     /// Host pause also covers the debugger and single-step.
@@ -105,8 +134,8 @@ impl Output {
             }
         }
         if pause_changed && !self.hard_paused {
-            for id in std::mem::take(&mut self.pending_plays) {
-                self.play_source(&id, None);
+            for (id, (variation, fade)) in std::mem::take(&mut self.pending_plays) {
+                self.play_source(&id, None, variation, fade);
             }
         }
     }
@@ -133,7 +162,7 @@ impl Output {
                     .is_some_and(|(before, after)| before.source.clip == after.source.clip)
             });
             self.pending_plays
-                .retain(|id| next.is_some_and(|frame| frame.emitters.contains_key(id)));
+                .retain(|id, _| next.is_some_and(|frame| frame.emitters.contains_key(id)));
             self.frame = next.cloned();
         }
         if let Some(device) = &mut self.device {
@@ -196,6 +225,8 @@ impl Output {
                         pitch: 1.0,
                         looping: false,
                     },
+                    variation: Variation::NONE,
+                    silent: false,
                 },
             );
         }
@@ -203,8 +234,17 @@ impl Output {
 
     fn command(&mut self, id: &str, action: SourceAction) {
         match action {
-            SourceAction::Play => self.play_source(id, None),
-            SourceAction::OneShot(gain) => self.play_source(id, Some(gain)),
+            SourceAction::Play => self.play_source(id, None, Variation::NONE, None),
+            SourceAction::OneShot(gain) => self.play_source(id, Some(gain), Variation::NONE, None),
+            SourceAction::PlayVariation(variation) => self.play_source(id, None, variation, None),
+            SourceAction::OneShotVariation(gain, variation) => {
+                self.play_source(id, Some(gain), variation, None)
+            }
+            SourceAction::Fade(fade) => self.fade_source(id, fade),
+            // Scripts' requests; rot-behavior lowers them to `Fade`.
+            SourceAction::FadeIn { .. }
+            | SourceAction::FadeOut { .. }
+            | SourceAction::FadeTo { .. } => {}
             SourceAction::Stop => {
                 self.pending_plays.remove(id);
                 if let Some(device) = &mut self.device {
@@ -241,16 +281,46 @@ impl Output {
         }
     }
 
-    fn play_source(&mut self, id: &str, one_shot: Option<f32>) {
+    /// Move a source's level from where it is. A fade that starts a stopped
+    /// source plays it from silence.
+    fn fade_source(&mut self, id: &str, fade: SourceFade) {
         let Some(emitter) = self.frame.as_ref().and_then(|frame| frame.emitters.get(id)) else {
             return;
         };
-        let Some(clip) = emitter.source.clip.clone() else {
+        self.values
+            .entry(id.into())
+            .or_insert_with(|| Values::from(emitter.source.as_ref()))
+            .volume = fade.level;
+        if let Some(start) = fade.start {
+            self.play_source(id, None, start, Some(fade));
+            return;
+        }
+        if let Some((_, Some(pending))) = self.pending_plays.get_mut(id) {
+            pending.level = fade.level;
+            pending.seconds = fade.seconds;
+            pending.equal_power = fade.equal_power;
+        }
+        if let Some(device) = &mut self.device {
+            device.fade_source(id, fade.level, fade.seconds, curve(fade));
+        }
+    }
+
+    fn play_source(
+        &mut self,
+        id: &str,
+        one_shot: Option<f32>,
+        variation: Variation,
+        fade: Option<SourceFade>,
+    ) {
+        let Some(emitter) = self.frame.as_ref().and_then(|frame| frame.emitters.get(id)) else {
+            return;
+        };
+        let Some(clip) = emitter.source.clip_at(variation.clip).map(str::to_owned) else {
             return;
         };
         if self.bus_paused(&emitter.source.bus) {
             if one_shot.is_none() {
-                self.pending_plays.insert(id.into());
+                self.pending_plays.insert(id.into(), (variation, fade));
             }
             return;
         }
@@ -280,8 +350,13 @@ impl Output {
                 bus,
                 route: Route::Source(id.to_owned()),
                 values,
+                variation,
+                silent: fade.is_some(),
             },
         );
+        if let (Some(fade), Some(device)) = (fade, &mut self.device) {
+            device.fade_source(id, fade.level, fade.seconds, curve(fade));
+        }
     }
 
     fn play_voice(&mut self, id: &str, request: VoiceRequest) {
@@ -293,7 +368,7 @@ impl Output {
             return;
         };
         if self.device.is_none() {
-            let mut device = match Device::open(self.guard.clone()) {
+            let mut device = match Sink::open(self.offline, self.guard.clone()) {
                 Ok(device) => device,
                 Err(error) => {
                     self.unavailable = true;
@@ -312,7 +387,7 @@ impl Output {
     }
 
     pub fn status(&mut self) -> OutputStatus {
-        if self.device.as_mut().is_some_and(Device::failed) {
+        if self.device.as_mut().is_some_and(Sink::failed) {
             self.device = None;
             self.unavailable = true;
         }
@@ -483,6 +558,8 @@ mod audition {
                     pitch,
                     looping: false,
                 },
+                variation: rot_scene::component_audio::Variation::NONE,
+                silent: false,
             },
         ) != OutputStatus::Ready
         {
@@ -498,5 +575,13 @@ mod audition {
             thread::park_timeout(Duration::from_millis(10));
         }
         Ok(())
+    }
+}
+
+fn curve(fade: SourceFade) -> Curve {
+    if fade.equal_power {
+        Curve::EqualPower
+    } else {
+        Curve::Linear
     }
 }

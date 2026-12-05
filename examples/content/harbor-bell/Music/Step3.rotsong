@@ -1,0 +1,21 @@
+{
+  "tempo_bpm": 480.0,
+  "instrument": "saw",
+  "patterns": [
+    {
+      "id": "a",
+      "name": "A",
+      "notes": [
+        {
+          "pitch": 38,
+          "start": 0,
+          "duration": 2,
+          "velocity": 104
+        }
+      ]
+    }
+  ],
+  "arrangement": [
+    "a"
+  ]
+}

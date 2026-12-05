@@ -1338,6 +1338,7 @@ impl ComponentDrawPlan {
                     | Component::Timeline(_)
                     | Component::UiLayout(_)
                     | Component::UiImage(_)
+                    | Component::AudioReverbZone(_)
                     | Component::Script { .. } => {}
                 }
             }
