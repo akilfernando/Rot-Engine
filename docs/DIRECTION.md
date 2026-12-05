@@ -367,6 +367,17 @@ creator request reached the next turn as context. Partial replies stayed
 in the transcript.
 [Continue after Stop](https://github.com/akilfernando/Rot-Engine/pull/118)
 
+In Rot Yard, approved docked Codex learned a tuning brief in Lift Dock.
+The creator opened Riverside through Project Scenes, where the transcript
+and composer started empty. Returning to the unchanged Lift Dock brought
+back its own transcript and draft. A freshly approved turn read the current
+scene and recalled the original brief. Leaving during an unapproved turn
+marked the request stopped. The same filename with changed saved bytes and
+an identical scene in a different project started fresh. Prefab Mode hid
+the scene conversation until the creator returned. The Linux trial used
+app-scoped input and left the sample files unchanged.
+[Resume a saved scene conversation](https://github.com/akilfernando/Rot-Engine/pull/125)
+
 **Pilot exercise.** In Cart Course, select the follow camera and ask
 the agent to keep the player visible by a wall while preserving the field
 of view. Play the corner and try Undo and Redo on the agent's edit.

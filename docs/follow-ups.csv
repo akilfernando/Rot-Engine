@@ -96,7 +96,7 @@ Navigation and AI,left out,MCP path queries,,small,open
 Navigation and AI,left out,Behavior trees,,package,open
 Lighting and shadows,not verified,First-frame time of a new shadowed Basic 3D project in a focused window,P5B-11,user,open
 Scene view,not verified,Open time and idle frames of the new-scene look in a focused window,P5B-08,user,open
-Visual scripting,left out,"General loops, math, a node canvas, drag to reorder, breakpoints on actions",,package,open
+Visual scripting,left out,"A node canvas, drag to reorder, breakpoints on actions",,package,open
 Visual scripting,not verified,Typing in the editor and the Create menu item were tested in-process only,,user,open
 Visual scripting,flaw,A combo opened by an injected click swallowed the first Escape,,small,open
 Networking,left out,"UDP gameplay traffic, encryption, client prediction",,package,open
@@ -359,7 +359,7 @@ AI workflow,not verified,Script-positioned Canvas geometry across different Game
 AI workflow,flaw,Inactive Game capture repeats CPU Canvas texture conversion when the renderer retries,P5B-AI-GAME-HUD-CAPTURE,package,open
 Game view and Play,left out,Recording a Play Check that spans a room load,P5B-AI-RECORD-PLAY-CHECK,package,open
 Game view and Play,left out,Recording pointer-driven Game UI and device events outside the current Play Check frame format,P5B-AI-RECORD-PLAY-CHECK,package,open
-AI workflow,left out,"Reuse an existing Project Hub or coordinate pending New Project windows across local AI apps",P5B-AI-PROJECT-START,package,open
+AI workflow,left out,Reuse an existing Project Hub or coordinate pending New Project windows across local AI apps,P5B-AI-PROJECT-START,package,open
 Build and platforms,left out,Run packaged checks for a non-startup scene or a route that crosses rooms,P5B-AI-BUILT-PLAY-CHECK,package,open
 Assets and import,left out,"A model's Import Scale is refused while any scene or prefab places it; placed copies are not rescaled, because a copy has no per-node link back to its model",P5B-142,package,open
 Assets and import,left out,"Scenes (kept at the project root) and fonts cannot be moved; a move is refused when a Lua require, editor script or setting names the file by path, and is not an Undo step",P5B-142,small,open
@@ -370,3 +370,7 @@ Profiling and debugging,flaw,Debug lines take the scene's post-processing; label
 Profiling and debugging,left out,The Debug Draw toggle is not saved across editor sessions; behavior_runtime_inspect lists at most 16 debug shapes; render-texture cameras draw none,P5B-143,small,open
 Profiling and debugging,not verified,"That a host.debug call allocates nothing when drawing is off is argued from the code (no counting allocator without unsafe); at the cap a frame uploads 5.9 MB for 2,048 spheres",P5B-143,small,open
 Profiling and debugging,not verified,The Windows log path (%APPDATA%\<game>\logs\player.log) and the panic line were not run on Windows; nobody has opened a log after a real crash,P5B-143,small,open
+AI workflow,left out,Resume Agent conversations after reopening through the Hub or restarting the editor,P5B-AGENT-SCENE-CONTINUITY,package,open
+Visual scripting,left out,"Game Variables (P5B-144 step 4) were not built. Helper's design: game-variables.json at the project root, game.<name> in scripts, host.vars.get and set, change events on the next tick",P5B-144,package,open
+Visual scripting,not verified,"Variable and event name fields in the Visual Script editor could not be typed into by the driver, so the driven script kept default names; names are covered by MCP and the sample",P5B-144,user,open
+Visual scripting,flaw,"rot-editor --build opens scene.json when a project has no startup settings, so a sample whose scene has another name builds only from a renamed copy (seen in P5B-137, 141 and 144)",P5B-144,small,open

@@ -13,8 +13,12 @@ Select an object in Hierarchy and enable **Attach selection** to include it.
 Type a request and press Enter or choose **Send**. Shift+Enter adds a line.
 When Rot asks for project access, choose **Allow Once** or **Deny**. Each
 turn uses the selected provider's existing sign-in and talks to the scene
-through Rot MCP. The panel passes a short recent conversation to follow-up
-turns while the scene stays open.
+through Rot MCP. The panel passes recent messages to follow-up turns.
+When you visit another saved scene through Project Scenes and return to
+the same saved revision, Agent restores that scene’s recent conversation
+and unsent prompt. Rot remembers up to 16 other scenes while the editor
+stays open. If you discard unsaved scene changes on leaving, the scene's
+current conversation and draft also go away.
 
 Completed replies format code blocks and inline code. Select reply text
 directly in the dock.
