@@ -10,10 +10,19 @@ use crate::{error, AssetError, MAX_LUA_SOURCE_BYTES};
 use serde_json::{Map, Value};
 use std::fmt::Write as _;
 
+#[path = "visual_script_calc.rs"]
+mod calc;
+pub use calc::{sentence, Calc, CalcOp, Shape, MAX_CALC_DEPTH};
+
 pub const EXTENSION: &str = ".vscript";
 /// A Target spelling that cannot be a declared variable name.
 pub const CURRENT_OBJECT_TARGET: &str = "$current";
 const MAX_DEPTH: usize = 32;
+/// Repeat and While run at most this many times in all, per event each
+/// time it runs and per tick; a Wait starts the count again.
+pub const MAX_LOOP_STEPS: usize = 10_000;
+/// At most this many Repeat and While actions inside one another.
+pub const MAX_LOOP_DEPTH: usize = 8;
 const MAX_NAME_BYTES: usize = 128;
 const HEADER: &str = "-- Generated from a .vscript file. Edit the .vscript file.\n";
 
@@ -285,7 +294,28 @@ pub const EVENTS: &[Spec] = &[
         ],
         example: r#"{ "on": "event", "name": "open", "actions": [{ "do": "set_enabled", "value": false }] }"#,
     },
+    Spec {
+        name: "button_pressed",
+        title: "Button Pressed",
+        about: "Once, on the tick an Input action's button goes down. Keyboard, mouse and gamepad alike.",
+        fields: &[INPUT_ACTION, ACTIONS_FIELD],
+        example: r#"{ "on": "button_pressed", "action": "jump", "actions": [{ "do": "add", "var": "count", "value": 1 }] }"#,
+    },
+    Spec {
+        name: "button_released",
+        title: "Button Released",
+        about: "Once, on the tick an Input action's button goes up.",
+        fields: &[INPUT_ACTION, ACTIONS_FIELD],
+        example: r#"{ "on": "button_released", "action": "jump", "actions": [{ "do": "log", "message": "Up" }] }"#,
+    },
 ];
+
+const INPUT_ACTION: Field = req(
+    "action",
+    "Input Action",
+    FieldKind::Name,
+    "Name of a button Input action, as in Project Settings › Input Actions.",
+);
 
 pub const ACTIONS: &[Spec] = &[
     Spec {
@@ -478,7 +508,107 @@ pub const ACTIONS: &[Spec] = &[
         ],
         example: r#"{ "do": "for_each_tagged", "tag": "gate", "actions": [{ "do": "move", "target": "$current", "by": [0, 2, 0], "per_second": false }] }"#,
     },
+    Spec {
+        name: "repeat",
+        title: "Repeat",
+        about: "Runs the actions a number of times. Index counts from 1.",
+        fields: &[
+            req(
+                "times",
+                "Times",
+                FieldKind::Number,
+                "Number of times. A fraction is rounded down; 0 or less runs nothing.",
+            ),
+            req(
+                "actions",
+                "Actions",
+                FieldKind::Actions,
+                "Actions to repeat.",
+            ),
+        ],
+        example: r#"{ "do": "repeat", "times": 3, "actions": [{ "do": "log", "message": { "get": "index" } }] }"#,
+    },
+    Spec {
+        name: "while",
+        title: "While",
+        about: "Runs the actions again and again while the condition holds.",
+        fields: &[
+            req(
+                "condition",
+                "Condition",
+                FieldKind::Condition,
+                "Checked before each run.",
+            ),
+            req(
+                "actions",
+                "Actions",
+                FieldKind::Actions,
+                "Actions to repeat.",
+            ),
+        ],
+        example: r#"{ "do": "while", "condition": { "left": { "var": "count" }, "op": "<", "right": 3 }, "actions": [{ "do": "add", "var": "count", "value": 1 }] }"#,
+    },
 ];
+
+/// The Calculations section of the reference: one row and example per operation.
+fn calc_reference(out: &mut String) {
+    out.push_str(
+        "\n## Calculations\n\n\
+         A value can be `{ \"calc\": operation, \"args\": [ ... ] }`: an operation on number or \
+         vector values, which can be calculations too, at most 8 inside one another. Each \
+         operand must be the type the operation takes there; a mismatch is refused with the \
+         path to the operand, such as `events[0].actions[0].value.args[1]: Scale takes a number \
+         here, found an [x, y, z] vector`. The editor reads a calculation out, such as \
+         `speed × 2 + 1`.\n\n\
+         When a result is not a finite number (division or remainder by zero, an overflow, \
+         normalizing a zero vector) it is 0, or `[0, 0, 0]` for a vector, and the Console shows \
+         one warning for that place, such as \
+         `On Update › Set Variable (events[0].actions[0].value): division by zero; using 0`. \
+         `random` uses the game's seeded random numbers, so a replay gives the same values.\n\n\
+         | Operation | Takes | Gives | Result | Example |\n| --- | --- | --- | --- | --- |\n",
+    );
+    for op in CalcOp::ALL {
+        let shapes = |list: &[Shape]| {
+            list.iter()
+                .map(|shape| match shape {
+                    Shape::Number => "number",
+                    Shape::Vector => "vector",
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let (takes, gives) = op.operands(Shape::Number);
+        let mut takes = shapes(takes);
+        let gives = shapes(&[gives]);
+        if matches!(op, CalcOp::Add | CalcOp::Subtract) {
+            takes.push_str(" (or vector, vector, giving a vector)");
+        }
+        let _ = writeln!(
+            out,
+            "| `{}` | {takes} | {gives} | {} | `{}` |",
+            op.name(),
+            op.about(),
+            calc_example(op)
+        );
+    }
+}
+
+/// An example of each operation, using the `speed` and `aim` variables.
+fn calc_example(op: CalcOp) -> String {
+    let (takes, _) = op.operands(Shape::Number);
+    let args = takes
+        .iter()
+        .enumerate()
+        .map(|(index, shape)| match (shape, index) {
+            (Shape::Number, 0) => "{ \"var\": \"speed\" }".to_owned(),
+            (Shape::Number, index) => (index + 1).to_string(),
+            (Shape::Vector, 0) => "{ \"var\": \"aim\" }".to_owned(),
+            (Shape::Vector, _) => "[0, 1, 0]".to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("{{ \"calc\": \"{}\", \"args\": [{args}] }}", op.name())
+}
 
 /// The variables the table examples use, so every example compiles.
 #[cfg(test)]
@@ -502,7 +632,8 @@ pub fn reference_markdown() -> String {
          ## Values and conditions\n\n\
          A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); \
          `{ \"var\": name }`; or `{ \"get\": \"dt\" | \"time\" | \"axis\" | \"button\", \"name\" }` \
-         (`axis` and `button` need an Input action `name`; `button` is true while held). \
+         (`axis` and `button` need an Input action `name`; `button` is true while held), \
+         or `{ \"get\": \"index\" }` inside a `repeat`: the innermost Repeat's run, counting from 1. \
          A condition is `{ \"left\", \"op\": \"==\" | \"!=\" | \"<\" | \"<=\" | \">\" | \">=\", \"right\" }` \
          or a Boolean value.\n\n\
          ## Events\n\nEach event is `{ \"on\", \"actions\": [...] }`. An event with a `wait` runs its actions \
@@ -531,6 +662,13 @@ pub fn reference_markdown() -> String {
         }
     };
     table(&mut out, EVENTS, "on");
+    out.push_str(
+        "\n`button_pressed` and `button_released` read the same recorded input as Lua's \
+         `host.button(action).pressed` and `.released`, so a replay or Play Check runs them \
+         the same way. A button in a control set that is off does not fire. `action` must name \
+         a button Input action; an unknown name stops the script with an error naming it.\n",
+    );
+    calc_reference(&mut out);
     out.push_str("\n## Actions\n\nEach action is `{ \"do\", ... }`.\n\n");
     table(&mut out, ACTIONS, "do");
     out.push_str(
@@ -539,6 +677,12 @@ pub fn reference_markdown() -> String {
          within that body. A nested loop uses its own Current Object until it ends. Waits pause \
          the event's sequence and keep the original membership. Actions targeting a removed \
          Current Object are skipped.\n\n\
+         `repeat` and `while` share one limit: their actions run at most 10000 times in all \
+         each time an event runs, in one tick. At the limit the loop stops, the event goes on \
+         after it, and the Console shows one warning for that loop, such as \
+         `On Update › While (events[0].actions[1]): stopped after 10000 loop steps in one tick`. \
+         A `wait` inside starts the count again. Loops can be inside one another at most 8 deep; \
+         a file with more is refused with the path to the ninth.\n\n\
          The generated Lua starts with a `-- Generated from` comment and marks each action with \
          `-- events[E].actions[N]`, so a Console error line can be traced back to the file.\n",
     );
@@ -617,6 +761,8 @@ pub enum Expr {
     Vector(Box<[Expr; 3]>),
     Var(String),
     Get(Get),
+    /// A calculation: `{ "calc": "add", "args": [a, b] }`.
+    Calc(Box<Calc>),
 }
 
 impl Expr {
@@ -635,6 +781,8 @@ pub enum Get {
     Axis(String),
     /// Whether an Input action's button is held.
     Button(String),
+    /// The innermost Repeat's run, counting from 1.
+    Index,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -975,6 +1123,10 @@ fn parse_expr(path: &str, value: &Value, depth: usize) -> Result<Expr> {
                     .ok_or_else(|| at(&format!("{path}.name"), "expected a name in quotes"))
             };
             Expr::Get(match map["get"].as_str().unwrap_or_default() {
+                "index" => {
+                    known_keys(path, map, &["get"])?;
+                    Get::Index
+                }
                 get @ ("dt" | "time") => {
                     known_keys(path, map, &["get"])?;
                     if get == "dt" {
@@ -988,12 +1140,46 @@ fn parse_expr(path: &str, value: &Value, depth: usize) -> Result<Expr> {
                 _ => {
                     return Err(at(
                         &format!("{path}.get"),
-                        "expected \"dt\", \"time\", \"axis\" or \"button\"",
+                        "expected \"dt\", \"time\", \"axis\", \"button\" or \"index\"",
                     ))
                 }
             })
         }
-        Value::Object(_) => return Err(at(path, "a value object needs \"var\" or \"get\"")),
+        Value::Object(map) if map.contains_key("calc") => {
+            known_keys(path, map, &["calc", "args"])?;
+            let op = map["calc"]
+                .as_str()
+                .and_then(CalcOp::from_name)
+                .ok_or_else(|| {
+                    at(
+                        &format!("{path}.calc"),
+                        format!(
+                            "expected one of {}",
+                            CalcOp::ALL.map(CalcOp::name).join(", ")
+                        ),
+                    )
+                })?;
+            let args = map.get("args").ok_or_else(|| at(path, "needs \"args\""))?;
+            let args = array(&format!("{path}.args"), args)?;
+            if args.len() != op.arity() {
+                return Err(at(
+                    &format!("{path}.args"),
+                    format!("{:?} takes {} values", op.name(), op.arity()),
+                ));
+            }
+            let args = args
+                .iter()
+                .enumerate()
+                .map(|(index, arg)| parse_expr(&format!("{path}.args[{index}]"), arg, depth + 1))
+                .collect::<Result<_>>()?;
+            Expr::Calc(Box::new(Calc { op, args }))
+        }
+        Value::Object(_) => {
+            return Err(at(
+                path,
+                "a value object needs \"var\", \"get\" or \"calc\"",
+            ))
+        }
         Value::Null => return Err(at(path, "null is not a value")),
     })
 }
@@ -1155,6 +1341,7 @@ fn write_expr(out: &mut String, expr: &Expr) {
         Expr::Get(get) => match get {
             Get::TickLength => out.push_str("{ \"get\": \"dt\" }"),
             Get::Time => out.push_str("{ \"get\": \"time\" }"),
+            Get::Index => out.push_str("{ \"get\": \"index\" }"),
             Get::Axis(name) => {
                 let _ = write!(
                     out,
@@ -1170,6 +1357,20 @@ fn write_expr(out: &mut String, expr: &Expr) {
                 );
             }
         },
+        Expr::Calc(calc) => {
+            let _ = write!(
+                out,
+                "{{ \"calc\": {}, \"args\": [",
+                json_string(calc.op.name())
+            );
+            for (index, arg) in calc.args.iter().enumerate() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                write_expr(out, arg);
+            }
+            out.push_str("] }");
+        }
     }
 }
 
@@ -1314,10 +1515,38 @@ struct Scope {
     other: bool,
     current: bool,
     indent: usize,
+    /// Repeat and While actions this one is inside.
+    loops: usize,
+    /// Whether the event counts loop steps in `steps`.
+    counted: bool,
+}
+
+impl Scope {
+    fn new(other: bool, indent: usize) -> Self {
+        Self {
+            other,
+            current: false,
+            indent,
+            loops: 0,
+            counted: false,
+        }
+    }
 }
 
 struct Compiler {
     vars: Vec<(String, Ty)>,
+    /// Repeat actions the value being compiled is inside.
+    repeats: std::cell::Cell<usize>,
+    /// The event being compiled, in words: `On Update`.
+    event: String,
+    /// Whether the Lua needs `warn_once`.
+    warns: std::cell::Cell<bool>,
+    /// Calculations the value being compiled is inside.
+    calcs: std::cell::Cell<usize>,
+    /// Whether the Lua needs the calculation helpers.
+    calculates: std::cell::Cell<bool>,
+    /// The action being compiled, in words: `Set Variable`.
+    action: std::cell::Cell<&'static str>,
 }
 
 type Result<T> = std::result::Result<T, AssetError>;
@@ -1415,7 +1644,15 @@ impl VisualScript {
     /// The Lua for this script, or the first name or type mistake with the
     /// path to it.
     pub fn compile(&self) -> Result<String> {
-        let mut compiler = Compiler { vars: Vec::new() };
+        let mut compiler = Compiler {
+            vars: Vec::new(),
+            repeats: std::cell::Cell::new(0),
+            event: String::new(),
+            warns: std::cell::Cell::new(false),
+            calcs: std::cell::Cell::new(0),
+            calculates: std::cell::Cell::new(false),
+            action: std::cell::Cell::new(""),
+        };
         let mut properties = String::new();
         let mut state = String::new();
         for (index, variable) in self.variables.iter().enumerate() {
@@ -1492,15 +1729,27 @@ impl VisualScript {
                         "        host.on({}, function(payload, host)",
                         lua_string(event)
                     );
-                    (
-                        &mut listeners,
-                        3,
-                        Scope {
-                            other: false,
-                            current: false,
-                            indent: 3,
-                        },
-                    )
+                    (&mut listeners, 3, Scope::new(false, 3))
+                }
+                "button_pressed" | "button_released" => {
+                    // Read from the tick's input in on_update, the same
+                    // recorded input Lua's host.button sees.
+                    let action = name(&format!("{path}.action"), event.name("action"))?;
+                    let part = if on == "button_pressed" {
+                        "pressed"
+                    } else {
+                        "released"
+                    };
+                    let _ = writeln!(
+                        body,
+                        "        if host.button({}).{part} then",
+                        lua_string(action)
+                    );
+                    let slot = CALLBACKS
+                        .iter()
+                        .position(|(event, _, _)| *event == "update")
+                        .expect("update callback");
+                    (&mut bodies[slot], 3, Scope::new(false, 3))
                 }
                 _ => {
                     let slot = CALLBACKS
@@ -1512,25 +1761,9 @@ impl VisualScript {
                         let marker = name(&format!("{path}.name"), event.name("name"))?;
                         let _ =
                             writeln!(body, "        if event_name == {} then", lua_string(marker));
-                        (
-                            &mut bodies[slot],
-                            3,
-                            Scope {
-                                other,
-                                current: false,
-                                indent: 3,
-                            },
-                        )
+                        (&mut bodies[slot], 3, Scope::new(other, 3))
                     } else {
-                        (
-                            &mut bodies[slot],
-                            2,
-                            Scope {
-                                other,
-                                current: false,
-                                indent: 2,
-                            },
-                        )
+                        (&mut bodies[slot], 2, Scope::new(other, 2))
                     }
                 }
             };
@@ -1539,6 +1772,11 @@ impl VisualScript {
                 let _ = writeln!(body, "{}host.start_coroutine(function()", pad(indent));
                 scope.indent = indent + 1;
             }
+            if loops(actions) {
+                let _ = writeln!(body, "{}local steps = 0", pad(scope.indent));
+                scope.counted = true;
+            }
+            compiler.event = format!("On {}", event.spec.title);
             for (number, action) in actions.iter().enumerate() {
                 let action_path = format!("{path}.actions[{number}]");
                 let _ = writeln!(body, "{}-- {action_path}", pad(scope.indent));
@@ -1570,7 +1808,16 @@ impl VisualScript {
              if type(value) == \"table\" and value[3] ~= nil then\n        \
              return number_text(value[1]) .. \", \" .. number_text(value[2]) .. \", \" .. number_text(value[3])\n    end\n    \
              return tostring(value)\nend\n\
-             local function state(properties)\n    if vars == nil then\n        vars = {}\n",
+             ",
+        );
+        if compiler.warns.get() {
+            out.push_str(WARN_ONCE);
+        }
+        if compiler.calculates.get() {
+            out.push_str(calc::LUA_HELPERS);
+        }
+        out.push_str(
+            "local function state(properties)\n    if vars == nil then\n        vars = {}\n",
         );
         out.push_str(&state);
         out.push_str("    end\n    return vars\nend\n\nreturn {\n    properties = {\n");
@@ -1632,6 +1879,29 @@ fn default(path: &str, value: &VariableValue) -> Result<(String, Ty)> {
         VariableValue::Object => ("\"object\"".into(), Ty::Object),
         VariableValue::Sound => ("\"sound\"".into(), Ty::Sound),
         VariableValue::Prefab => ("\"prefab\"".into(), Ty::Prefab),
+    })
+}
+
+/// Lua for a warning shown once per object and place.
+const WARN_ONCE: &str = "\
+local warned = {}
+local function warn_once(host, at, message)
+    if not warned[at] then
+        warned[at] = true
+        host.warn(message)
+    end
+end
+";
+
+/// Whether any action in the list, or inside one, is a loop.
+fn loops(actions: &[Node]) -> bool {
+    actions.iter().any(|action| {
+        matches!(action.spec.name, "repeat" | "while")
+            || action
+                .args
+                .iter()
+                .flatten()
+                .any(|arg| matches!(arg, Arg::Actions(children) if loops(children)))
     })
 }
 
@@ -1705,7 +1975,85 @@ impl Compiler {
                     Ty::Bool,
                 )
             }
+            Expr::Get(Get::Index) => match self.repeats.get() {
+                0 => return Err(at(path, "Index exists only inside Repeat actions")),
+                repeats => (format!("index{repeats}"), Ty::Number),
+            },
+            Expr::Calc(calc) => {
+                let level = self.calcs.get();
+                if level >= MAX_CALC_DEPTH {
+                    return Err(at(
+                        path,
+                        format!(
+                            "calculations are inside one another more than {MAX_CALC_DEPTH} deep"
+                        ),
+                    ));
+                }
+                self.calcs.set(level + 1);
+                let result = self.calc(path, calc, depth);
+                self.calcs.set(level);
+                result?
+            }
         })
+    }
+
+    /// A calculation's Lua and type. Each operand must be the number or
+    /// vector the operation takes there.
+    fn calc(&self, path: &str, calc: &Calc, depth: usize) -> Result<(String, Ty)> {
+        let op = calc.op;
+        if calc.args.len() != op.arity() {
+            return Err(at(
+                &format!("{path}.args"),
+                format!("{:?} takes {} values", op.name(), op.arity()),
+            ));
+        }
+        let shape_ty = |shape| match shape {
+            Shape::Number => Ty::Number,
+            Shape::Vector => Ty::Vector,
+        };
+        let mut codes = Vec::with_capacity(calc.args.len());
+        let mut first = Shape::Number;
+        for (index, arg) in calc.args.iter().enumerate() {
+            let arg_path = format!("{path}.args[{index}]");
+            let (code, ty) = self.value(&arg_path, arg, depth + 1)?;
+            let shape = match ty {
+                Ty::Number => Shape::Number,
+                Ty::Vector => Shape::Vector,
+                other => {
+                    return Err(at(
+                        &arg_path,
+                        format!(
+                            "expected a number or an [x, y, z] vector, found {}",
+                            other.name()
+                        ),
+                    ))
+                }
+            };
+            if index == 0 {
+                first = shape;
+            }
+            let wanted = op.operands(first).0[index];
+            if wanted != shape {
+                return Err(at(
+                    &arg_path,
+                    format!(
+                        "{} takes {} here, found {}",
+                        op.title(),
+                        shape_ty(wanted).name(),
+                        ty.name()
+                    ),
+                ));
+            }
+            codes.push(code);
+        }
+        let result = op.operands(first).1;
+        self.warns.set(true);
+        self.calculates.set(true);
+        let place = format!("{} › {} ({path})", self.event, self.action.get());
+        Ok((
+            op.lua(&codes, result, &lua_string(&place)),
+            shape_ty(result),
+        ))
     }
 
     fn expect(&self, path: &str, value: &Expr, ty: Ty, depth: usize) -> Result<String> {
@@ -1796,6 +2144,7 @@ impl Compiler {
             ));
         }
         node.check(path, "do")?;
+        self.action.set(node.spec.title);
         let i = pad(scope.indent);
         let field = |key: &str| format!("{path}.{key}");
         let value = |key: &str| expr(&field(key), node.arg(key));
@@ -1906,6 +2255,9 @@ impl Compiler {
                 let seconds =
                     self.expect(&field("seconds"), value("seconds")?, Ty::Number, depth)?;
                 let _ = writeln!(out, "{i}host.wait({seconds})");
+                if scope.counted {
+                    let _ = writeln!(out, "{i}steps = 0");
+                }
             }
             "set" | "add" => {
                 let (name, ty) = self.var(&field("var"), node.name("var"))?;
@@ -2010,6 +2362,62 @@ impl Compiler {
                     let _ = writeln!(out, "{}-- {child}", pad(inner.indent));
                     self.action(out, &child, action, inner, depth + 1)?;
                 }
+                let _ = writeln!(out, "{i}end");
+            }
+            "repeat" | "while" => {
+                if scope.loops >= MAX_LOOP_DEPTH {
+                    return Err(at(
+                        path,
+                        format!("loops are inside one another more than {MAX_LOOP_DEPTH} deep"),
+                    ));
+                }
+                let repeats = self.repeats.get();
+                if what == "repeat" {
+                    let times = self.expect(&field("times"), value("times")?, Ty::Number, depth)?;
+                    let _ = writeln!(out, "{i}for index{} = 1, {times} do", repeats + 1);
+                } else {
+                    let condition = match node.arg("condition") {
+                        Some(Arg::Condition(condition)) => {
+                            self.condition(&field("condition"), condition)?
+                        }
+                        _ => return Err(at(&field("condition"), "expected a condition")),
+                    };
+                    let _ = writeln!(out, "{i}while {condition} do");
+                }
+                self.warns.set(true);
+                let place = format!("{} › {} ({path})", self.event, node.spec.title);
+                let message =
+                    format!("{place}: stopped after {MAX_LOOP_STEPS} loop steps in one tick");
+                let _ = writeln!(out, "{i}    if steps >= {MAX_LOOP_STEPS} then");
+                let _ = writeln!(
+                    out,
+                    "{i}        warn_once(host, {}, {})",
+                    lua_string(path),
+                    lua_string(&message)
+                );
+                let _ = writeln!(out, "{i}        break");
+                let _ = writeln!(out, "{i}    end");
+                let _ = writeln!(out, "{i}    steps = steps + 1");
+                let inner = Scope {
+                    indent: scope.indent + 1,
+                    loops: scope.loops + 1,
+                    ..scope
+                };
+                if what == "repeat" {
+                    self.repeats.set(repeats + 1);
+                }
+                let result = node
+                    .actions("actions")
+                    .unwrap_or_default()
+                    .iter()
+                    .enumerate()
+                    .try_for_each(|(index, action)| {
+                        let child = format!("{path}.actions[{index}]");
+                        let _ = writeln!(out, "{}-- {child}", pad(inner.indent));
+                        self.action(out, &child, action, inner, depth + 1)
+                    });
+                self.repeats.set(repeats);
+                result?;
                 let _ = writeln!(out, "{i}end");
             }
             _ => unreachable!("every action in ACTIONS is compiled"),

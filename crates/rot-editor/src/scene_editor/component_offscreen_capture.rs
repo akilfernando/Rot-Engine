@@ -1,4 +1,4 @@
-//! On-demand Game camera capture with the dock and its input left alone.
+//! On-demand Game capture with the dock and its input left alone.
 use super::super::component_game::GameCaptureFrame;
 use super::{capture_commands, runtime_identity, CancelOnDrop, ComponentWorkspace, State};
 use crate::behavior_worker::RunKey;
@@ -16,7 +16,7 @@ use std::time::Duration;
 const SIZE_LIMIT: [u32; 2] = [512, 512];
 const POLL: Duration = Duration::from_millis(16);
 
-#[derive(Clone, Eq, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) struct GameCaptureStamp {
     scene_revision: u64,
     asset_revision: Option<u64>,
@@ -29,6 +29,7 @@ pub(super) struct GameCaptureStamp {
     timeline: Option<(String, u64)>,
     aspect: GameAspect,
     project_size: Option<PlayerWindowSize>,
+    visible_canvas_layout: Option<rot_render::GameCaptureOverlayLayout>,
 }
 
 impl GameCaptureStamp {
@@ -94,11 +95,16 @@ impl GameCaptureSource {
 }
 
 impl ComponentWorkspace {
-    pub(super) fn wants_offscreen_game(&self, args: &Map<String, Value>) -> bool {
-        args.get("view").and_then(Value::as_str) == Some("game")
-            && !self.live_views.contains(&rot_render::ViewKey::Game)
-            && self.capture.game.view.is_none()
+    pub(super) fn wants_offscreen_game(&self, view: rot_render::ViewKey) -> bool {
+        view == rot_render::ViewKey::Game
+            && self.can_capture_offscreen_game()
             && self.screen_color_renderer.is_some()
+    }
+
+    fn can_capture_offscreen_game(&self) -> bool {
+        self.capture.game.view.is_none()
+            && (!self.live_views.contains(&rot_render::ViewKey::Game)
+                || self.capture.visible_canvas_layout().is_some())
     }
 
     pub(super) fn offscreen_game_slot(&mut self) -> Result<(GameCaptureStamp, u64), &'static str> {
@@ -154,6 +160,7 @@ impl ComponentWorkspace {
             },
             aspect: self.workspace.prefs.game_aspect,
             project_size: self.game_view.project_size,
+            visible_canvas_layout: self.capture.visible_canvas_layout(),
         }
     }
 
@@ -161,8 +168,7 @@ impl ComponentWorkspace {
         &self,
         source: &GameCaptureSource,
     ) -> Result<(), &'static str> {
-        if self.capture.game.view.is_some()
-            || self.live_views.contains(&rot_render::ViewKey::Game)
+        if !self.can_capture_offscreen_game()
             || self
                 .capture
                 .offscreen_game
@@ -237,29 +243,38 @@ impl ComponentWorkspace {
         if frame.runtime_frame != game.stamp.runtime
             || frame.runtime_run_id != game.stamp.runtime_run_id
             || frame.timeline_preview != game.stamp.timeline.is_some()
+            || game.stamp.visible_canvas_layout.is_some() && frame.draws_world
         {
             return State::Finished(Err("stale_capture".into()));
         }
-        let screen_color = self.screen_color.for_view(
-            self.screen_color_renderer.as_ref(),
-            ui.ctx(),
-            frame.draw.scene().screen_color.as_ref(),
-            |error| {
-                self.console.push(
-                    crate::console::Level::Warning,
-                    Text::ScreenColorShader.plain(),
-                    error,
-                );
-            },
-        );
-        let navigation = rot_render::NavigationOptions {
-            view_key: rot_render::ViewKey::Game,
-            player_view: true,
-            show_controls: false,
-            screen_color,
-            quality: self.game_view.navigation.quality,
-            ..Default::default()
-        };
+        let world = frame.draws_world.then(|| {
+            let screen_color = self.screen_color.for_view(
+                self.screen_color_renderer.as_ref(),
+                ui.ctx(),
+                frame.draw.scene().screen_color.as_ref(),
+                |error| {
+                    self.console.push(
+                        crate::console::Level::Warning,
+                        Text::ScreenColorShader.plain(),
+                        error,
+                    );
+                },
+            );
+            rot_render::GameCaptureWorld {
+                frame: &frame.draw,
+                meshes: &self.meshes,
+                textures: &self.textures,
+                camera: frame.camera,
+                navigation: rot_render::NavigationOptions {
+                    view_key: rot_render::ViewKey::Game,
+                    player_view: true,
+                    show_controls: false,
+                    screen_color,
+                    quality: self.game_view.navigation.quality,
+                    ..Default::default()
+                },
+            }
+        });
         let cancelled = Arc::new(AtomicBool::new(false));
         let (sender, receiver) = mpsc::sync_channel(1);
         let cancel = CancelOnDrop(cancelled.clone());
@@ -292,18 +307,15 @@ impl ComponentWorkspace {
             rot_render::GameCaptureOverlay {
                 fonts,
                 paint: &mut paint,
+                layout: (!frame.draws_world).then_some(frame.source_layout),
             }
         });
         let cancelled_work = cancelled.clone();
         let queued = rot_render::queue_game_capture(
             ui,
             rot_render::GameCaptureInput {
-                frame: &frame.draw,
-                meshes: &self.meshes,
-                textures: &self.textures,
-                camera,
+                world,
                 size: frame.size,
-                navigation,
                 overlay,
             },
             cancelled,
@@ -352,8 +364,12 @@ fn encode_game_image(
     let mut image = capture_commands::capture_image(&rendered.image, bounds, 1.0, false)?;
     let fields = image.as_object_mut().expect("thumbnail object");
     fields.extend(metadata);
-    fields.insert("view_matrix".into(), json!(rendered.matrices.0));
-    fields.insert("projection_matrix".into(), json!(rendered.matrices.1));
+    let Some((view, projection)) = rendered.matrices else {
+        fields.insert("game_content".into(), json!("canvas_only"));
+        return Ok(image);
+    };
+    fields.insert("view_matrix".into(), json!(view));
+    fields.insert("projection_matrix".into(), json!(projection));
     fields.insert(
         "matrix_convention".into(),
         json!("column_major; right_handed; depth_zero_to_one"),
@@ -446,11 +462,102 @@ mod tests {
     }
 
     #[test]
+    fn canvas_visibility_and_resize_retire_offscreen_tickets() {
+        use rot_render::{GameCaptureOverlayLayout, ViewKey};
+
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::authored_empty("menu")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        let paint = |editor: &mut ComponentWorkspace| {
+            ctx.run_ui(egui::RawInput::default(), |_| {
+                editor.finish_capture_frame(&ctx, [None, None]);
+            })
+            .textures_delta
+            .clear();
+        };
+        let (stamp, rev) = editor.offscreen_game_slot().unwrap();
+        let inactive = GameCaptureSource::new(stamp, rev);
+
+        editor.live_views.push(ViewKey::Game);
+        editor.game_view.canvas_capture_layout = Some(GameCaptureOverlayLayout {
+            size_in_pixels: [850, 425],
+            pixels_per_point: 1.0,
+        });
+        paint(&mut editor);
+        assert_eq!(editor.check_offscreen_game(&inactive), Err("stale_capture"));
+        assert!(editor.can_capture_offscreen_game());
+        assert_eq!(editor.requested_view(&Map::new()), Ok(ViewKey::Game));
+        assert_eq!(editor.game_capture_size(SIZE_LIMIT), Ok([512, 256]));
+        let (stamp, rev) = editor.offscreen_game_slot().unwrap();
+        let visible = GameCaptureSource::new(stamp, rev);
+        paint(&mut editor);
+        assert_eq!(editor.check_offscreen_game(&visible), Ok(()));
+
+        editor.game_view.canvas_capture_layout = Some(GameCaptureOverlayLayout {
+            size_in_pixels: [850, 425],
+            pixels_per_point: 1.25,
+        });
+        paint(&mut editor);
+        assert_eq!(editor.check_offscreen_game(&visible), Err("stale_capture"));
+        let (stamp, rev) = editor.offscreen_game_slot().unwrap();
+        let scaled = GameCaptureSource::new(stamp, rev);
+
+        editor.game_view.canvas_capture_layout = Some(GameCaptureOverlayLayout {
+            size_in_pixels: [730, 425],
+            pixels_per_point: 1.25,
+        });
+        paint(&mut editor);
+        assert_eq!(editor.check_offscreen_game(&scaled), Err("stale_capture"));
+        assert_eq!(editor.game_capture_size(SIZE_LIMIT), Ok([512, 298]));
+        editor.game_view.canvas_capture_layout = None;
+        paint(&mut editor);
+        assert!(!editor.can_capture_offscreen_game());
+
+        editor.live_views.clear();
+        paint(&mut editor);
+        assert!(editor.can_capture_offscreen_game());
+        assert_ne!(
+            editor.offscreen_game_slot().unwrap().1,
+            inactive.view_revision
+        );
+        assert_eq!(editor.check_offscreen_game(&inactive), Err("stale_capture"));
+        assert_eq!(editor.check_offscreen_game(&visible), Err("stale_capture"));
+    }
+
+    #[test]
+    fn canvas_only_metadata_has_no_camera_or_world_matrices() {
+        let rendered = rot_render::GameCaptureImage {
+            image: egui::ColorImage::filled([24, 16], egui::Color32::BLACK),
+            matrices: None,
+            player_content: None,
+        };
+        let image = encode_game_image(rendered, Map::new(), None).unwrap();
+        assert_eq!(image["status"], "ready");
+        assert_eq!(image["game_content"], "canvas_only");
+        assert_eq!(image["width"], 24);
+        assert_eq!(image["height"], 16);
+        for key in [
+            "player_camera",
+            "view_matrix",
+            "projection_matrix",
+            "matrix_convention",
+        ] {
+            assert!(image.get(key).is_none(), "Canvas-only image reported {key}");
+        }
+    }
+
+    #[test]
     fn offset_game_camera_reports_normalized_origin_and_extent() {
         use rot_scene::component_scene::{TransformCameraPose, TransformProjection};
         let rendered = rot_render::GameCaptureImage {
             image: egui::ColorImage::filled([100, 80], egui::Color32::BLACK),
-            matrices: ([[0.0; 4]; 4], [[0.0; 4]; 4]),
+            matrices: Some(([[0.0; 4]; 4], [[0.0; 4]; 4])),
             player_content: Some(egui::Rect::from_min_size(
                 egui::pos2(25.0, 20.0),
                 egui::vec2(50.0, 40.0),

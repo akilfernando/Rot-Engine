@@ -26,6 +26,7 @@ had none before.
 | `content/beacon-workshop` | ★ `beacon_workshop_sample_rolls_the_cart_into_the_kiln_room` | GPU `reflection_capture_gpu_probe`; CPU `moving_probe_owner_updates_preview_without_reprojecting_scene` (`rot-render`) |
 | `content/belt-crossing` | ★ `belt_crossing_sample_courier_crosses_both_conveyors_to_receiving` | Material graph: `material_shader_probe.rs` tests (`rot-render`) |
 | `content/bridge-delivery` | ★ `bridge_delivery_sample_carrier_jumps_the_missing_span_and_delivers` | Send Back with a bidirectional link: manual |
+| `content/button-counter` | `button_counter_sample_counts_three_presses_and_opens_the_door` | Button events, loops and calculations: `visual_script_flow_tests.rs` (`rot-behavior`); editor menus: `component_visual_script_tests.rs` (`rot-editor`) |
 | `content/canvas-design` | ★ `canvas_design_sample_confirm_button_says_confirmed` | Canvas editing: `component_canvas_design_tests.rs` (`rot-editor`) |
 | `content/chase-camera` | `chase_camera_course_clears_the_wall_recovers_at_fixed_rate_and_turns` (`rot-behavior`) | Player Look: `chase_camera_player_look_mouse_and_stick_turn_the_same_at_any_render_rate` (`rot-behavior`). Cursor lock and a real mouse: manual |
 | `content/debug-draw` | `debug_draw_sample_draws_the_ray_and_its_hit_point_only_when_asked` | Lines through geometry: GPU `debug_lines_depth_gpu_probe` (`rot-render`); calls, cap and replay: `debug_draw_tests.rs` (`rot-behavior`). Labels on screen: manual |

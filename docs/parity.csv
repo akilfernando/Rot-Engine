@@ -607,14 +607,14 @@ Networking,Simulate lag and packet loss while testing,Network Simulator,Network 
 Visual scripting,Create a visual script and attach it to an object,Script Graph and Script Machine,Blueprint Class,common,done,guide/visual-scripts.md; P5B-60
 Visual scripting,Run actions on start and every frame,On Start and On Update,Event BeginPlay and Event Tick,common,done,
 Visual scripting,React to triggers and collisions,On Trigger Enter,On Component Begin Overlap,common,done,"Trigger enter and exit, collision enter"
-Visual scripting,React to the player pressing a button,On Input System Event Button,Enhanced Input Action event,common,partial,Reads axis and button values; no pressed or released event
+Visual scripting,React to the player pressing a button,On Input System Event Button,Enhanced Input Action event,common,done,On Button Pressed and On Button Released name an input action (P5B-144)
 Visual scripting,"Move, rotate and switch objects on and off",Transform and SetActive nodes,Set Actor Location and Set Visibility,common,done,"Move, Rotate and Set Enabled actions"
 Visual scripting,Keep variables on an object,Object Variables,Blueprint Variables,common,done,Per-attachment values in the Script section
-Visual scripting,Share variables across a scene or the game,Scene and Application Variables,Game Instance variables,common,none,
+Visual scripting,Share variables across a scene or the game,Scene and Application Variables,Game Instance variables,common,none,Game Variables were briefed in P5B-144 and not built; design in follow-ups
 Visual scripting,Branch on a condition,If,Branch,common,done,
 Visual scripting,Wait before the next action,Wait For Seconds,Delay,common,done,
-Visual scripting,Loop over objects or a count,For Each Loop and For Loop,For Each Loop and For Loop,common,partial,For each tagged object only; no counted or while loops
-Visual scripting,Do arithmetic and vector maths,Math nodes,Math nodes,common,partial,Add to a variable only; follow-ups: math left out
+Visual scripting,Loop over objects or a count,For Each Loop and For Loop,For Each Loop and For Loop,common,done,"For Each Tagged Object, Repeat with Index, While; 10,000 steps a tick at most (P5B-144)"
+Visual scripting,Do arithmetic and vector maths,Math nodes,Math nodes,common,done,"Calculate in the value menu: sixteen number and vector operations, nested to 8 (P5B-144)"
 Visual scripting,Spawn and destroy objects,Instantiate and Destroy,Spawn Actor and Destroy Actor,common,done,Spawn and Destroy actions
 Visual scripting,"Play a sound, log text or load a scene",Audio and Scene Manager nodes,Play Sound and Open Level,common,done,"play_sound, log and load_scene actions"
 Visual scripting,Send custom events between scripts,Custom Event and Trigger Custom Event,Event Dispatcher,common,done,Emit Event and On Event; Lua host.on hears them

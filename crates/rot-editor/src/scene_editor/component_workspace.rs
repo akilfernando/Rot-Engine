@@ -1104,7 +1104,56 @@ impl ComponentWorkspace {
     }
 
     #[cfg(target_os = "linux")]
+    pub(super) fn agent_scene_available(&self) -> bool {
+        self.prefab_stage.is_none()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn agent_scene_key(&self) -> Option<super::agent_panel::SavedSceneKey> {
+        if !self.agent_scene_available() {
+            return None;
+        }
+        let saved = self.session.saved_pin()?;
+        Some(super::agent_panel::SavedSceneKey {
+            file: saved.path().file_name()?.to_owned(),
+            scene_id: saved.scene().id.clone(),
+            saved_digest: saved.digest(),
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn restore_scene_conversation(
+        &mut self,
+        previous: &mut Self,
+        pin: &super::project_startup::ScenePin,
+    ) {
+        if !previous.agent_panel.has_scene_conversations() {
+            return;
+        }
+        let (Ok(previous_project), Ok(project)) =
+            (&previous.startup_project, &self.startup_project)
+        else {
+            return;
+        };
+        if !pin.matches_project(previous_project)
+            || !pin.matches_project(project)
+            || !previous_project.direct_sibling(&previous.path)
+        {
+            return;
+        }
+        let Some(arriving) = self.agent_scene_key() else {
+            return;
+        };
+        let leaving = previous.agent_scene_key();
+        self.agent_panel = previous.agent_panel.for_sibling_scene(leaving, arriving);
+    }
+
+    #[cfg(target_os = "linux")]
     fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv) {
+        if !self.agent_scene_available() {
+            ui.weak(Text::AgentPanelPrefab.plain());
+            return;
+        }
         let scene = self
             .path
             .file_name()
@@ -1124,7 +1173,7 @@ impl ComponentWorkspace {
                 name: &object.name,
             });
         let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
-        let can_send = enabled && !env.transform_active && self.prefab_stage.is_none();
+        let can_send = enabled && !env.transform_active;
         ui.add_enabled_ui(enabled, |ui| {
             self.agent_panel.show(ui, scene, selection, can_send);
         });

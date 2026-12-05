@@ -298,6 +298,15 @@ confirmed the project font and legacy HUD text. Refreshing the project
 fonts retired the old capture. The native trials used app-scoped input.
 [Game capture with Canvas and HUD](https://github.com/akilfernando/Rot-Engine/pull/121)
 
+The Canopy Crossing title menu was captured in a disposable copy with
+its only camera removed. The stopped and paused captures matched the
+native Game layout. Changing pane, aspect or size retired the old
+capture. A Lua-positioned marker stayed in the same relative place
+in the bounded image. Docked Codex read Canopy Crossing, Play,
+Options and Quit while Scene stayed active. The source project remained
+unchanged. Linux was checked with app-scoped input.
+[Capture a Canvas-only Game menu](https://github.com/akilfernando/Rot-Engine/pull/126)
+
 In Rot Yard, ordinary Play recorded 229 input frames across pause and
 resume. Use Recording replaced only the draft's frames. The saved check
 changed after Save Check. The editor, terminal and freshly approved
@@ -366,6 +375,17 @@ constraints and read the 4.0-unit arm and 55° field of view. The stopped
 creator request reached the next turn as context. Partial replies stayed
 in the transcript.
 [Continue after Stop](https://github.com/akilfernando/Rot-Engine/pull/118)
+
+In Rot Yard, approved docked Codex learned a tuning brief in Lift Dock.
+The creator opened Riverside through Project Scenes, where the transcript
+and composer started empty. Returning to the unchanged Lift Dock brought
+back its own transcript and draft. A freshly approved turn read the current
+scene and recalled the original brief. Leaving during an unapproved turn
+marked the request stopped. The same filename with changed saved bytes and
+an identical scene in a different project started fresh. Prefab Mode hid
+the scene conversation until the creator returned. The Linux trial used
+app-scoped input and left the sample files unchanged.
+[Resume a saved scene conversation](https://github.com/akilfernando/Rot-Engine/pull/125)
 
 **Pilot exercise.** In Cart Course, select the follow camera and ask
 the agent to keep the player visible by a wall while preserving the field

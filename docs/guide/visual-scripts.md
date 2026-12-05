@@ -100,6 +100,47 @@ activation. If an object is removed, actions targeting it are skipped.
 **Current Object** points to the item of the innermost loop, then returns
 to the outer loop's item after the inner loop finishes.
 
+## Count button presses, repeat and calculate
+
+Open the [Button Counter](../../examples/content/button-counter). Press
+Space, click, or press the gamepad's bottom face button: the blue counter
+grows with each press, and on the third the door rises.
+
+The counter's `Counter.vscript` uses an **On Button Pressed** event. Its
+**Input Action** is `press`, the scene's button action; type the name or
+choose it from the **⌄** menu beside the field, which lists the open
+scene's button actions. **On Button Released** fires when the button goes
+up. Both fire once, on the tick the button changes, for every key, mouse
+button and gamepad button bound to the action. They read the same recorded
+input as Lua's `host.button`, so a replay or Play Check runs them the same
+way, and a button in a control set that is off does not fire.
+
+The event adds 1 to `presses` and sets the counter's scale to `presses × 0.25
++ 0.5`. To build a value like that, open the value's **⌄** menu and choose
+**Calculate**, then an operation such as **Add**. The value becomes the
+operation's first operand, and the calculation reads in place, in brackets,
+as `presses × 0.25 + 0.5` does: each operand is a field with its own **⌄** menu,
+so an operand can be a variable or another calculation, and the operation
+itself is a menu you can change without losing the operands. Numbers have
+Add, Subtract, Multiply, Divide, Remainder, Minimum, Maximum, Absolute,
+Round, Floor, Ceiling, Clamp and Random; vectors have Add, Subtract, Scale,
+Length, Distance, Normalize and Dot. **Random** uses the game's seeded random
+numbers, so a replay gives the same values. Dividing by zero, a remainder by
+zero, an overflow or normalizing a zero vector gives 0 (or `[0, 0, 0]`), and
+the **Console** shows one warning naming the event, action and place.
+
+When `presses` reaches 3, a **Repeat** runs ten times: it moves the door up by
+`lift ÷ 10` and **Wait**s 0.05 seconds. Inside a Repeat, the **⌄** menu offers
+**Index**, the run number counting from 1. **While** runs its actions again
+and again while a condition holds.
+
+A loop cannot hang the game. Repeat and While together run their actions at
+most 10000 times each time an event runs, in one tick; then the loop stops,
+the event goes on after it, and the **Console** shows one warning such as
+`On Update › While (events[0].actions[1]): stopped after 10000 loop steps in
+one tick`. A **Wait** inside a loop starts the count again. Loops can be
+inside one another 8 deep, and calculations 8 deep.
+
 ## The file underneath
 
 You never need to open the file, but an AI app or a code editor can. The
@@ -158,6 +199,22 @@ A counter with a decision:
 { "do": "if", "condition": { "left": { "var": "count" }, "op": "==", "right": 1 },
   "then": [{ "do": "log", "message": "First visitor" }] }
 ```
+
+The counter's button event, loop and calculations are written:
+
+```json
+{ "on": "button_pressed", "action": "press", "actions": [...] }
+{ "do": "repeat", "times": 10, "actions": [...] }
+{ "do": "while", "condition": { "left": { "var": "count" }, "op": "<", "right": 3 }, "actions": [...] }
+{ "do": "log", "message": { "get": "index" } }
+{ "calc": "divide", "args": [{ "var": "lift" }, 10] }
+```
+
+A file that uses these needs this version of the editor. An older editor
+refuses it by name and marks the asset invalid rather than guessing: for
+example `events[0].on: unknown event "button_pressed"`, `unknown action
+"repeat"`, or for a calculation `...value: a value object needs "var" or
+"get"`. Files without them load, run and save exactly as before.
 
 If a file edited by hand has a mistake, such as a misspelled key, the
 **Console** shows one line with its place, for example

@@ -48,7 +48,9 @@ impl Host {
             .as_ref()
             .map(|component| (self.editor.generation, component.document_epoch));
         let visible_and_allowed = self.editor.component.as_ref().is_some_and(|component| {
-            component.agent_panel_visible() && component.ai_listening_allowed()
+            component.agent_panel_visible()
+                && component.ai_listening_allowed()
+                && component.agent_scene_available()
         });
         if current != Some(pinned)
             || !visible_and_allowed
@@ -72,6 +74,9 @@ impl Host {
         let component = self.editor.component.as_ref().unwrap();
         if !component.ai_listening_allowed() {
             return Err(Text::AiAccessDisabled.plain().into());
+        }
+        if !component.agent_scene_available() {
+            return Err(Text::AgentPanelPrefab.plain().into());
         }
         if !self.editor.ai_listen {
             return Err("Choose Start Listening in AI Connection first.".into());

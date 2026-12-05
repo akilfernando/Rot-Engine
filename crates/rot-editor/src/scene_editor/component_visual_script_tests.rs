@@ -473,6 +473,45 @@ fn tab_reaches_every_kind_of_control() {
     );
 }
 
+#[test]
+fn a_button_event_takes_its_input_action_from_the_scenes_menu() {
+    let ctx = egui::Context::default();
+    let mut editor = Editor::open(
+        "counter".into(),
+        "Assets/Counter.vscript".into(),
+        Ok(r#"{ "events": [] }"#.into()),
+    );
+    editor.inputs = InputNames {
+        buttons: vec!["jump".into(), "use".into()],
+        axes: vec!["steer".into()],
+    };
+    frame(&ctx, &mut editor, Vec::new());
+    click(&ctx, &mut editor, "add-event");
+    click(&ctx, &mut editor, "add-event:button_pressed");
+    // A new event names no action yet; Save says where.
+    let message = editor.check().unwrap().1.unwrap();
+    assert!(
+        message.starts_with("On Button Pressed › Input Action: names are 1 to 128 bytes"),
+        "{message}"
+    );
+    click(&ctx, &mut editor, "events[0].action?");
+    click(&ctx, &mut editor, "events[0].action?use");
+    assert_eq!(
+        event_title(&draft(&editor).events[0]),
+        "On Button Pressed: use"
+    );
+    let Some(Outcome::Save(text)) = click(&ctx, &mut editor, "save") else {
+        panic!("a button event with an action compiles");
+    };
+    assert!(
+        text.contains(
+            r#""on": "button_pressed",
+      "action": "use","#
+        ),
+        "{text}"
+    );
+}
+
 /// The text the editor saves goes through the asset worker, is read back,
 /// and runs: one tick of Play moves the object.
 #[cfg(target_os = "linux")]
@@ -600,4 +639,90 @@ fn a_saved_visual_script_is_written_reimported_and_runs() {
     engine.step(&mut runtime).unwrap();
     let moved = runtime.component_transforms().unwrap()[0].translation[0] - start;
     assert!((moved - 0.2).abs() < 1e-4, "{moved}");
+}
+
+#[test]
+fn index_is_offered_only_inside_a_repeat() {
+    let ctx = egui::Context::default();
+    let source = r#"{ "events": [{ "on": "start", "actions": [
+        { "do": "repeat", "times": 3, "actions": [{ "do": "log", "message": "x" }] }
+    ] }] }"#;
+    let mut editor = Editor::open(
+        "door".into(),
+        "Assets/Door.vscript".into(),
+        Ok(source.into()),
+    );
+    frame(&ctx, &mut editor, Vec::new());
+    let message = "events[0].actions[0].actions[0].message";
+    click(&ctx, &mut editor, &format!("{message}~"));
+    click(&ctx, &mut editor, &format!("{message}~Index"));
+    // The Repeat's own Times is outside it, so its menu has no Index.
+    click(&ctx, &mut editor, "events[0].actions[0].times~");
+    let offered = ctx.data(|data| {
+        data.get_temp::<egui::Id>(
+            egui::Id::unique("visual-script-test").with("events[0].actions[0].times~Index"),
+        )
+    });
+    assert_eq!(offered, None);
+    click(&ctx, &mut editor, "events[0].actions[0].times~");
+    let Some(Outcome::Save(text)) = click(&ctx, &mut editor, "save") else {
+        panic!("a Repeat logging its Index compiles");
+    };
+    assert!(
+        text.contains(r#"{ "do": "log", "message": { "get": "index" } }"#),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_calculation_is_built_from_the_value_menu_and_reads_as_a_sentence() {
+    let ctx = egui::Context::default();
+    let source = r#"{ "variables": [{ "name": "speed", "value": 2 }, { "name": "total", "value": 0 }],
+        "events": [{ "on": "start", "actions": [{ "do": "set", "var": "total", "value": 0 }] }] }"#;
+    let mut editor = Editor::open(
+        "door".into(),
+        "Assets/Door.vscript".into(),
+        Ok(source.into()),
+    );
+    frame(&ctx, &mut editor, Vec::new());
+    let value = "events[0].actions[0].value";
+    let pick = |ctx: &egui::Context, editor: &mut Editor, path: &str, submenu: &str, item: &str| {
+        click(ctx, editor, &format!("{path}~"));
+        click(ctx, editor, &format!("{path}~{submenu}"));
+        click(ctx, editor, &format!("{path}~{item}"));
+    };
+    // total = speed × 2 + 1, made with the ⌄ menus and typed numbers.
+    pick(&ctx, &mut editor, value, "Calculate", "calc:add");
+    let first = format!("{value}.args[0]");
+    pick(&ctx, &mut editor, &first, "Calculate", "calc:multiply");
+    pick(
+        &ctx,
+        &mut editor,
+        &format!("{first}.args[0]"),
+        "Variable",
+        "var:speed",
+    );
+    type_into(&ctx, &mut editor, &format!("{first}.args[1]"), "2");
+    type_into(&ctx, &mut editor, &format!("{value}.args[1]"), "1");
+    let read = |editor: &Editor| {
+        let Some(Arg::Actions(actions)) = draft(editor).events[0].arg("actions") else {
+            panic!("actions");
+        };
+        let Some(Arg::Value(expr)) = actions[0].arg("value") else {
+            panic!("value");
+        };
+        rot_assets::visual_script::sentence(expr)
+    };
+    assert_eq!(read(&editor), "speed × 2 + 1");
+    // The operation is changed in place and keeps its operands.
+    click(&ctx, &mut editor, &format!("{value}.calc"));
+    click(&ctx, &mut editor, &format!("{value}.calc=subtract"));
+    assert_eq!(read(&editor), "speed × 2 − 1");
+    let Some(Outcome::Save(text)) = click(&ctx, &mut editor, "save") else {
+        panic!("the calculation compiles");
+    };
+    assert!(
+        text.contains(r#"{ "do": "set", "var": "total", "value": { "calc": "subtract", "args": [{ "calc": "multiply", "args": [{ "var": "speed" }, 2] }, 1] } }"#),
+        "{text}"
+    );
 }
