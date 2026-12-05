@@ -300,6 +300,11 @@ pub struct UiText {
     pub align_x: UiAlignX,
     pub align_y: UiAlignY,
     pub wrap: bool,
+    /// The project path of one of the Game Fonts to draw with first, or
+    /// empty for the list's own order. A character it lacks comes from the
+    /// rest of the list, then the built-in font.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub font: String,
 }
 
 impl Default for UiText {
@@ -312,8 +317,15 @@ impl Default for UiText {
             align_x: UiAlignX::Center,
             align_y: UiAlignY::Center,
             wrap: true,
+            font: String::new(),
         }
     }
+}
+
+/// A Text's or Input Field's Font: empty, or a project path a Game Font
+/// could have.
+pub fn valid_font(font: &str) -> bool {
+    font.is_empty() || crate::localization::validate_font_path(font).is_ok()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -604,6 +616,9 @@ pub struct UiInputField {
     pub highlighted: [f32; 4],
     pub pressed: [f32; 4],
     pub disabled: [f32; 4],
+    /// As a Text's Font.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub font: String,
 }
 
 impl Default for UiInputField {
@@ -621,6 +636,7 @@ impl Default for UiInputField {
             highlighted: tints.highlighted,
             pressed: tints.pressed,
             disabled: tints.disabled,
+            font: String::new(),
         }
     }
 }
@@ -635,6 +651,7 @@ impl UiInputField {
             && self.placeholder.chars().count() <= Self::MAX_LENGTH as usize
             && !self.placeholder.chars().any(char::is_control)
             && (1.0..=1024.0).contains(&self.font_size)
+            && valid_font(&self.font)
             && [
                 self.text_color,
                 self.placeholder_color,
@@ -895,7 +912,8 @@ pub(crate) fn validate_ui(
                     && value.key.len() <= MAX_UI_KEY_BYTES
                     && !value.key.contains('\0')
                     && valid_color(value.color)
-                    && (1.0..=1024.0).contains(&value.font_size),
+                    && (1.0..=1024.0).contains(&value.font_size)
+                    && valid_font(&value.font),
             ),
             Component::UiImage(value) => {
                 if let Some(id) = &value.texture {

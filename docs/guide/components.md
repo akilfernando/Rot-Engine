@@ -180,6 +180,7 @@ Lets a player type one line of text into a Game UI. Inspector header: **Input Fi
 | Highlighted Tint | `highlighted` | RGBA | Tint when hovered or focused. Channels 0..1. | Long; see `topic:components` |
 | Pressed Tint | `pressed` | RGBA | Tint while held. Channels 0..1. | Long; see `topic:components` |
 | Disabled Tint | `disabled` | RGBA | Tint when Interactable is off. Channels 0..1. | Long; see `topic:components` |
+| Font, Default | `font` | string | As ui_text.font: a Game Font path to draw the text and placeholder with first, or empty. | `""` |
 
 ## Joint
 
@@ -431,6 +432,7 @@ Draws text in a Game UI, optionally replaced by a translation in Play. Inspector
 | Horizontal, Left, Center, Right | `align_x` | enum | left, center, right | `"center"` |
 | Vertical, Top, Center, Bottom | `align_y` | enum | top, center, bottom | `"center"` |
 | Wrap | `wrap` | boolean | Wrap to the Rect Transform's width | `true` |
+| Font, Default | `font` | string | Project path of one of the Game Fonts in Project Settings > Localization to draw with first, such as Assets/Fonts/Title.ttf. Empty uses the list in order. A character it lacks comes from the rest of the list, then the built-in font. A path not in the list draws with the default and warns once. | `""` |
 
 ## Tilemap
 

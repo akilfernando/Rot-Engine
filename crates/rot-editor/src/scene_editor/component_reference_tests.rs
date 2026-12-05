@@ -480,6 +480,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("text_color", &[T::UiTextColor]),
             f("placeholder_color", &[T::UiPlaceholderColor]),
             TINTS[0], TINTS[1], TINTS[2], TINTS[3],
+            f("font", &[T::UiFont, T::UiFontDefault]),
         ],
     },
     Entry {
@@ -536,6 +537,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("align_x", &[T::UiHorizontalAlignment, T::UiLeft, T::UiCenter, T::UiRight]),
             f("align_y", &[T::UiVerticalAlignment, T::UiTop, T::UiCenter, T::UiBottom]),
             f("wrap", &[T::UiWrap]),
+            f("font", &[T::UiFont, T::UiFontDefault]),
         ],
     },
     Entry {

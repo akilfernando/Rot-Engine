@@ -10,6 +10,7 @@ use rot_scene::game_ui::{
 };
 use rot_scene::game_ui::{UiDropdown, UiDropdownOption};
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 
 impl ComponentWorkspace {
     pub(super) fn create_game_ui(&mut self, action: Action) {
@@ -570,6 +571,64 @@ pub(in crate::scene_editor) fn text_fields(ui: &mut egui::Ui, value: &mut UiText
             .labelled_by(label)
             .on_hover_text(Text::UiWrap.plain());
     });
+    font_field(ui, &mut value.font);
+}
+
+fn font_choices_id() -> egui::Id {
+    egui::Id::unique("rot-game-font-choices")
+}
+
+/// The Game Fonts the Font field lists, from Project Settings > Localization.
+pub(in crate::scene_editor) fn set_font_choices(ctx: &egui::Context, paths: Vec<String>) {
+    ctx.data_mut(|data| data.insert_temp(font_choices_id(), Arc::new(paths)));
+}
+
+/// Font: Default first, then each of the project's Game Fonts. A path not
+/// in the list shows as such until another is chosen.
+fn font_field(ui: &mut egui::Ui, font: &mut String) {
+    let choices: Arc<Vec<String>> = ui
+        .ctx()
+        .data(|data| data.get_temp(font_choices_id()))
+        .unwrap_or_default();
+    ui_kit::property_row_with_label(ui, Text::UiFont.plain(), |ui, label_id| {
+        let focus = ComboFocus::capture(ui, "ui-text-font");
+        let caption = if font.is_empty() {
+            Text::UiFontDefault.plain().to_owned()
+        } else if choices.contains(font) {
+            font.clone()
+        } else {
+            Text::UiFontNotListed.plain().replace("{path}", font)
+        };
+        let mut chosen = false;
+        let response = egui::ComboBox::from_id_salt("ui-text-font")
+            .width(ui.available_width())
+            .truncate()
+            .selected_text(caption)
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(font.is_empty(), Text::UiFontDefault.plain())
+                    .clicked()
+                {
+                    font.clear();
+                    chosen = true;
+                    ui.close();
+                }
+                for path in choices.iter() {
+                    if ui.selectable_label(font == path, path).clicked() {
+                        path.clone_into(font);
+                        chosen = true;
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(label_id)
+            .on_hover_text(Text::UiFontHint.plain());
+        focus.restore(ui, &response, chosen);
+        if chosen {
+            component_field::note(ui, Text::UiFont);
+        }
+    });
 }
 
 pub(in crate::scene_editor) fn image_fields(
@@ -919,6 +978,7 @@ pub(in crate::scene_editor) fn input_fields(ui: &mut egui::Ui, value: &mut UiInp
         1.0,
         1.0..=1024.0,
     );
+    font_field(ui, &mut value.font);
     for (label, tint) in [
         (Text::UiTextColor, &mut value.text_color),
         (Text::UiPlaceholderColor, &mut value.placeholder_color),

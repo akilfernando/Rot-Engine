@@ -99,7 +99,46 @@ impl GameFonts {
                 .filter(|name| definitions.font_data.contains_key(*name))
                 .cloned(),
         );
+        // One family per font: that font first, then the rest of the list
+        // in order, then the built-in fonts.
+        definitions.families.retain(
+            |family, _| !matches!(family, FontFamily::Name(name) if name.starts_with(FONT_PREFIX)),
+        );
+        for index in 0..self.fonts.len() {
+            let mut own = Vec::with_capacity(names.len());
+            own.push(names[index].clone());
+            own.extend(
+                names
+                    .iter()
+                    .enumerate()
+                    .filter(|(other, _)| *other != index)
+                    .map(|(_, name)| name.clone()),
+            );
+            definitions.families.insert(
+                FontFamily::Name(format!("{FONT_PREFIX}{index}").into()),
+                own,
+            );
+        }
         definitions.families.insert(family, names);
+    }
+
+    /// The family for a Text whose Font is `path`: the default family for
+    /// an empty path, that font's own family for one in the list, and
+    /// `None` for a path not in the list.
+    pub fn family_for(&self, ctx: &egui::Context, path: &str) -> Option<FontFamily> {
+        let default = self.family(ctx);
+        if path.is_empty() {
+            return Some(default);
+        }
+        let index = self.fonts.iter().position(|(listed, _)| listed == path)?;
+        let family = FontFamily::Name(format!("{FONT_PREFIX}{index}").into());
+        Some(
+            if ctx.fonts(|fonts| fonts.definitions().families.contains_key(&family)) {
+                family
+            } else {
+                default
+            },
+        )
     }
 }
 
@@ -255,3 +294,7 @@ fn trial(data: &Arc<FontData>) -> Result<(), String> {
 #[cfg(test)]
 #[path = "game_fonts_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "game_fonts_choice_tests.rs"]
+mod choice_tests;

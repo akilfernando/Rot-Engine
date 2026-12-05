@@ -41,7 +41,13 @@ const SAMPLES: &[(&str, &[u8])] = &[
 ];
 
 /// Keys this package added, none of which an existing scene writes.
-const P5B_152_FIELDS: &[&str] = &["draw_as", "\"border\"", "fill_center", "\"opacity\""];
+const P5B_152_FIELDS: &[&str] = &[
+    "draw_as",
+    "\"border\"",
+    "fill_center",
+    "\"opacity\"",
+    "\"font\"",
+];
 
 /// The samples whose committed bytes are the editor's own output.
 const EDITOR_WRITTEN: &[&str] = &["localization"];
@@ -185,5 +191,38 @@ fn opacity_is_written_only_when_below_1_and_kept_between_0_and_1() {
     }
     for opacity in [-0.1, 1.1, f32::NAN] {
         assert!(validate_ui(&[rect(opacity)], false).is_err(), "{opacity}");
+    }
+}
+
+#[test]
+fn a_font_is_a_project_path_written_only_when_set() {
+    let plain = serde_json::to_value(UiText::default()).unwrap();
+    assert!(plain.get("font").is_none());
+    let titled = UiText {
+        font: "Assets/Fonts/Title.ttf".into(),
+        ..UiText::default()
+    };
+    let json = serde_json::to_value(&titled).unwrap();
+    assert_eq!(json["font"], "Assets/Fonts/Title.ttf");
+    assert_eq!(serde_json::from_value::<UiText>(json).unwrap(), titled);
+    let text = |font: &str| ComponentInstance {
+        id: "text".into(),
+        enabled: true,
+        kind: Component::UiText(UiText {
+            font: font.into(),
+            ..UiText::default()
+        }),
+    };
+    let field = |font: &str| UiInputField {
+        font: font.into(),
+        ..UiInputField::default()
+    };
+    for font in ["", "Assets/Fonts/Title.ttf", "Fonts/Body.otf"] {
+        assert!(validate_ui(&[text(font)], false).is_ok(), "{font}");
+        assert!(field(font).is_valid(), "{font}");
+    }
+    for font in ["/etc/fonts/a.ttf", "../a.ttf", "Assets/a.png", "C:/a.ttf"] {
+        assert!(validate_ui(&[text(font)], false).is_err(), "{font}");
+        assert!(!field(font).is_valid(), "{font}");
     }
 }

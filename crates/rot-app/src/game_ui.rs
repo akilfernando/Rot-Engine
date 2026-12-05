@@ -67,6 +67,9 @@ pub struct GameUiPainter {
     tints: Vec<[f32; 4]>,
     /// Per row: its opacity times those of the rows above it.
     opacities: Vec<f32>,
+    /// Texts and Input Fields whose Font is not in the Game Fonts list,
+    /// with that path: each is warned about once.
+    missing_fonts: std::cell::RefCell<HashSet<(String, String)>>,
     /// Per row: the viewport its children scroll in, and the one that clips it.
     views: Vec<Option<Rect>>,
     clips: Vec<Option<Rect>>,
@@ -257,6 +260,7 @@ impl GameUiPainter {
                 for element in &row.elements {
                     match element {
                         UiElement::Text { id, value } => {
+                            let family = self.font_family(painter.ctx(), id, &value.font, &family);
                             let changed = ui.overrides.get(id);
                             let text = ui.text(id, value);
                             let color =
@@ -395,7 +399,8 @@ impl GameUiPainter {
                 };
                 let color = fade(color, *opacity);
                 let inner = rect.shrink2(vec2(6.0 * scale, 0.0));
-                let font = FontId::new(field.font_size * scale, family.clone());
+                let family = self.font_family(painter.ctx(), &button.id, &field.font, &family);
+                let font = FontId::new(field.font_size * scale, family);
                 let galley = painter.layout_no_wrap(text.to_owned(), font, rgba(color));
                 let size = galley.size();
                 // Room for the caret; a text too long for the box shows its end.
@@ -520,6 +525,43 @@ impl GameUiPainter {
                 }
             }
         }
+    }
+
+    /// The family a Text or Input Field draws with: its Font's own, or the
+    /// default with one warning naming it when its Font is not in the list.
+    fn font_family(
+        &self,
+        ctx: &egui::Context,
+        id: &str,
+        font: &str,
+        default: &egui::FontFamily,
+    ) -> egui::FontFamily {
+        if font.is_empty() {
+            return default.clone();
+        }
+        if let Some(family) = self.fonts.family_for(ctx, font) {
+            return family;
+        }
+        if self
+            .missing_fonts
+            .borrow_mut()
+            .insert((id.to_owned(), font.to_owned()))
+        {
+            log::warn!(
+                target: "rot_game_ui",
+                "{id} uses the font {font}, which is not in the Game Fonts list; \
+                 it draws with the default font"
+            );
+        }
+        default.clone()
+    }
+
+    /// Texts and Input Fields warned about for a Font not in the list: the
+    /// component ID and the path.
+    pub fn missing_fonts(&self) -> Vec<(String, String)> {
+        let mut missing: Vec<_> = self.missing_fonts.borrow().iter().cloned().collect();
+        missing.sort();
+        missing
     }
 
     fn retain_textures(&mut self, ui: &UiFrame, textures: &TextureMap) {

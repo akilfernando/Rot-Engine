@@ -3474,6 +3474,10 @@ editor_text! {
     UiListColor => "List Color",
     UiHighlightColor => "Highlight Color",
     UiOpacity => "Opacity",
+    UiFont => "Font",
+    UiFontDefault => "Default",
+    UiFontNotListed => "{path} (not in Game Fonts)",
+    UiFontHint => "A Game Font from Project Settings > Localization to draw with first.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.
