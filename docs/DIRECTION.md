@@ -305,6 +305,14 @@ transcript as the explanation. A live Codex reply with Lua and JSON was
 checked for wrapping, scrolling and selection in narrow and wide docks.
 [Code in the Agent dock](https://github.com/akilfernando/Rot-Engine/pull/113)
 
+The Cart Course follow-up trial stopped each provider before approval.
+After the creator saved a 4.0-unit arm edit in the Inspector, Codex and
+Claude Code each requested fresh access, recalled the creator’s two
+constraints and read the 4.0-unit arm and 55° field of view. The stopped
+creator request reached the next turn as context. Partial replies stayed
+in the transcript.
+[Continue after Stop](https://github.com/akilfernando/Rot-Engine/pull/118)
+
 **Pilot exercise.** In Cart Course, select the follow camera and ask
 the agent to keep the player visible by a wall while preserving the field
 of view. Play the corner and try Undo and Redo on the agent's edit.
