@@ -3332,6 +3332,7 @@ mod tests {
                 "viewport_capture_start",
                 "viewport_capture_inspect",
                 "creation_export_inspect",
+                "asset_entry_inspect",
                 "creation_build_request",
                 "creation_build_request_inspect",
                 "project_scene_list",
