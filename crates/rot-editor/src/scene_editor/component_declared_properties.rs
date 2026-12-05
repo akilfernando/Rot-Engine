@@ -5,7 +5,7 @@ use eframe::egui;
 use rot_assets::{AssetKind, AssetStatus, AssetStore, MaterialFile, PrefabFile};
 use rot_scene::component_scene::{Component, ObjectNode, ScriptSourceKind};
 use rot_scene::PropertyValue;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::{asset_panel::AssetDrag, ComponentWorkspace, HierarchyDrag};
 use crate::scene_editor::{combo_focus, component_field, script_assets, toolbar_icons::Icon};
@@ -95,7 +95,7 @@ impl ComponentWorkspace {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(in crate::scene_editor) enum ReferenceKind {
     Object,

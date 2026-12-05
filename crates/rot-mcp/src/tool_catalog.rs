@@ -208,7 +208,9 @@ pub(super) fn handle(
         return json!({"ok":true,"result":result});
     }
     let Some(tool) = tool_definition(name).filter(|_| {
-        !advertised(name) || name == "scene_components_edit" && args["action"] == "describe"
+        !advertised(name)
+            || matches!(name, "scene_components_edit" | "scene_components_inspect")
+                && args["action"] == "describe"
     }) else {
         return domain_error(
             "unknown_additional_tool",
@@ -268,6 +270,28 @@ pub(super) fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn describes_advertised_component_inspection_without_calling_the_editor() {
+        let mut server = super::super::tests::ready();
+        let request = |action: &str| json!({"action":action,"name":"scene_components_inspect"});
+        let mut local = |_: &str, _: &Value| panic!("component description needs no editor");
+        let result = handle(&mut server, &request("describe"), &mut local);
+        let definition = tool_definition("scene_components_inspect").unwrap();
+        assert_eq!(result["result"]["inputSchema"], definition["inputSchema"]);
+        assert_eq!(result["result"]["annotations"]["readOnlyHint"], true);
+        assert!(result["result"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("Pass component_id for declared Lua settings."));
+
+        let refused = handle(
+            &mut server,
+            &json!({"action":"call","name":"scene_components_inspect","arguments":{"object_id":"walker"}}),
+            &mut local,
+        );
+        assert_eq!(refused["error"]["code"], "unknown_additional_tool");
+    }
 
     #[test]
     fn project_player_profile_discovery_rejects_missing_guards_and_invalid_values() {
