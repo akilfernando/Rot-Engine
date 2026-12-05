@@ -313,18 +313,22 @@ pub struct Emitter {
 pub struct AudioFrame {
     pub listener: Option<AudioPose>,
     pub emitters: BTreeMap<String, Emitter>,
+    /// Enabled Audio Reverb Zones where they are this frame.
+    pub zones: Vec<crate::audio_zone::ZoneFrame>,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct AudioPlan {
     listeners: Vec<usize>,
     emitters: BTreeMap<String, (usize, Arc<AudioSource>)>,
+    zones: Vec<(usize, crate::audio_zone::AudioReverbZone)>,
 }
 
 impl AudioPlan {
     pub(crate) fn new(scene: &ComponentScene, hierarchy: &ObjectHierarchy) -> Option<Self> {
         let mut listeners = Vec::new();
         let mut emitters = BTreeMap::new();
+        let mut zones = Vec::new();
         for &index in &hierarchy.order {
             if !hierarchy.effectively_enabled[index] {
                 continue;
@@ -337,13 +341,17 @@ impl AudioPlan {
                     Component::AudioListener => {
                         listeners.push(index);
                     }
+                    Component::AudioReverbZone(zone) => {
+                        zones.push((index, zone.clone()));
+                    }
                     _ => {}
                 }
             }
         }
-        (!listeners.is_empty() || !emitters.is_empty()).then_some(Self {
+        (!listeners.is_empty() || !emitters.is_empty() || !zones.is_empty()).then_some(Self {
             listeners,
             emitters,
+            zones,
         })
     }
 
@@ -385,6 +393,15 @@ impl AudioPlan {
                             position: position(*index)?,
                         },
                     ))
+                })
+                .collect(),
+            zones: self
+                .zones
+                .iter()
+                .filter(|(index, _)| enabled(*index) && world[*index].is_finite())
+                .map(|(index, zone)| crate::audio_zone::ZoneFrame {
+                    zone: zone.clone(),
+                    world: world[*index],
                 })
                 .collect(),
         })

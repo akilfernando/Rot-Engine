@@ -3441,6 +3441,10 @@ editor_text! {
     AudioPitchVariationHint => "Each play changes the pitch by up to this share, up or down.",
     AudioVolumeVariation => "Volume Variation",
     AudioVolumeVariationHint => "Each play lowers the volume by up to this share.",
+    AudioReverbZone => "Audio Reverb Zone",
+    AudioZoneReverbHint => "The bus's reverb while the listener is inside.",
+    AudioZoneBlendHint => "Distance outside over which the reverb returns to the bus's own.",
+    AudioZonePriorityHint => "Where zones overlap, the highest wins, then the nearest.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

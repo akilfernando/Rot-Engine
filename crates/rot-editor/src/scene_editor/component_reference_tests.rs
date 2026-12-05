@@ -124,6 +124,20 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "audio_reverb_zone",
+        headers: &[],
+        purpose: "Sets a bus's reverb while the listener is inside a box or sphere on this object.",
+        fields: &[
+            f("shape", &[T::ComponentColliderShape, T::ComponentBox, T::ComponentSphere]),
+            w("size", &[T::ComponentSize], "Shape is Box"),
+            w("radius", &[T::ComponentRadius], "Shape is Sphere"),
+            f("bus", &[T::AudioBus]),
+            f("reverb", &[T::AudioReverb]),
+            f("blend_distance", &[T::ReflectionProbeBlend]),
+            f("priority", &[T::CameraPriority]),
+        ],
+    },
+    Entry {
         key: "camera",
         headers: &[],
         purpose: "Shows the scene from this object in Game, a part of it, or a render texture.",
@@ -610,6 +624,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::DirectionalLight,
         A::ReflectionProbe,
         A::LightProbe,
+        A::AudioReverbZone,
     ]
     .into_iter()
     .map(|add| add.instance("sample".into()).kind)

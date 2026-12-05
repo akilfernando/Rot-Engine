@@ -33,6 +33,20 @@ Hears the scene's spatial sound from this object instead of from the active Game
 
 It has no settings.
 
+## Audio Reverb Zone
+
+Sets a bus's reverb while the listener is inside a box or sphere on this object. Inspector header: **Audio Reverb Zone**. Catalog type: `audio_reverb_zone`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Shape, Box, Sphere | `shape` | enum | box or sphere, centred on the object and turning and scaling with it. | `"box"` |
+| Size (when Shape is Box) | `size` | number[3] | Box width, height and depth, each above 0 and at most 10000. | `[10.0,5.0,10.0]` |
+| Radius (when Shape is Sphere) | `radius` | number | Sphere radius, above 0 and at most 10000. | `5.0` |
+| Bus | `bus` | ID | Stable project audio bus ID whose reverb the zone sets. Not master; a bus the project does not have is refused. | `"sfx"` |
+| Reverb | `reverb` | number | 0..1. The bus's reverb while the listener is inside. | `0.5` |
+| Blend Distance | `blend_distance` | number | 0..1000 scene units outside the shape over which the amount blends back to the bus's own (Project Settings or set_bus_reverb). | `2.0` |
+| Priority | `priority` | integer | -1000..1000. Where zones overlap the highest wins, then the nearest centre. Scripts read the bus's own amount with host.audio.bus_reverb. | `0` |
+
 ## Audio Source
 
 Plays a sound asset from this object, in 2D or positioned in the scene. Inspector header: **Audio Source**. Catalog type: `audio_source`.

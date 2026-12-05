@@ -592,6 +592,15 @@ fn bus_effects(mixer: &AudioMixerState, id: &str) -> BusEffects {
         })
 }
 
+/// A bus's effects with the reverb Audio Reverb Zones give it now.
+fn zoned_effects(mixer: &AudioMixerState, zones: &BTreeMap<String, f32>, id: &str) -> BusEffects {
+    let mut effects = bus_effects(mixer, id);
+    if let Some(reverb) = zones.get(id) {
+        effects.reverb = *reverb;
+    }
+    effects
+}
+
 fn bus_volume(mixer: &AudioMixerState, id: &str) -> f32 {
     mixer
         .settings
@@ -631,6 +640,9 @@ pub(super) struct Device<B: Backend = OutputStream> {
     master: BusVolume,
     /// Whether Master has heard the mixer yet.
     master_heard: bool,
+    /// The reverb Audio Reverb Zones give buses at the listener, for buses
+    /// a zone reaches.
+    zones: BTreeMap<String, f32>,
     mixer: Arc<AudioMixerState>,
     hard_paused: bool,
     game_paused: bool,
@@ -677,6 +689,7 @@ impl<B: Backend> Device<B> {
             buses: BTreeMap::new(),
             master,
             master_heard: false,
+            zones: BTreeMap::new(),
             mixer: Arc::default(),
             hard_paused: false,
             game_paused: false,
@@ -717,6 +730,7 @@ impl<B: Backend> Device<B> {
                 start,
             );
             self.mixer = Arc::clone(mixer);
+            self.zones = self.zone_reverbs();
         }
         // Master's fade waits while the host holds every bus.
         self.master.gain.hold(hard_paused);
@@ -726,8 +740,33 @@ impl<B: Backend> Device<B> {
             let (_, volume, fade) = bus_target(mixer, id);
             bus.volume.set(volume, fade.as_ref(), None);
             bus.configure(
-                bus_effects(mixer, id),
+                zoned_effects(mixer, &self.zones, id),
                 bus_paused(hard_paused, game_paused, id),
+            );
+        }
+    }
+
+    /// Each zoned bus's reverb for the frame and listener now.
+    fn zone_reverbs(&self) -> BTreeMap<String, f32> {
+        let zones = self.frame.as_deref().map_or(&[][..], |frame| &frame.zones);
+        if zones.is_empty() {
+            return BTreeMap::new();
+        }
+        rot_scene::audio_zone::zone_reverbs(&self.mixer, zones, self.pose.map(|pose| pose.position))
+    }
+
+    /// Move each bus's reverb to what the zones give it now, if it changed.
+    /// The change fades in as a script's reverb change does.
+    fn refresh_zones(&mut self) {
+        let zones = self.zone_reverbs();
+        if zones == self.zones {
+            return;
+        }
+        self.zones = zones;
+        for (id, bus) in &mut self.buses {
+            bus.configure(
+                zoned_effects(&self.mixer, &self.zones, id),
+                bus_paused(self.hard_paused, self.game_paused, id),
             );
         }
     }
@@ -738,7 +777,7 @@ impl<B: Backend> Device<B> {
         }
         let (level, volume, fade) = bus_target(&self.mixer, id);
         let volume = BusVolume::new(level, volume, fade.as_ref());
-        let effects = bus_effects(&self.mixer, id);
+        let effects = zoned_effects(&self.mixer, &self.zones, id);
         let (builder, handles) = bus_track_builder(&volume.gain, effects);
         let Ok(track) = self.manager.add_sub_track(builder) else {
             return false;
@@ -775,6 +814,7 @@ impl<B: Backend> Device<B> {
         }
         self.pose = listener;
         self.frame = frame.cloned();
+        self.refresh_zones();
         self.reap();
         self.voices.retain_mut(|voice| {
             if let Route::Source(id) = &voice.request.route {
@@ -1501,6 +1541,7 @@ mod tests {
         let mut output = Output {
             frame: Some(Arc::new(AudioFrame {
                 listener: None,
+                zones: Vec::new(),
                 emitters: [("music", MUSIC_BUS), ("ui", UI_BUS)]
                     .into_iter()
                     .map(|(id, bus)| {
@@ -1674,6 +1715,7 @@ mod tests {
         let frame = |position| {
             Arc::new(AudioFrame {
                 listener: Some(pose),
+                zones: Vec::new(),
                 emitters: [(
                     "music".into(),
                     Emitter {
@@ -1776,4 +1818,6 @@ mod tests {
     mod fades;
 
     mod bus_fades;
+
+    mod zones;
 }

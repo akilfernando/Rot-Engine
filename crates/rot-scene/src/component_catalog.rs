@@ -7,6 +7,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ai_controller",
     "animator",
     "audio_listener",
+    "audio_reverb_zone",
     "audio_source",
     "camera",
     "character_controller",
@@ -150,6 +151,21 @@ pub fn camera_framing_topic() -> Value {
             "object_id":"chase","component_id":"chase-view","authored_arm_distance":4.5,
             "check":"Stopped Game shows the clear arm. In Play the probe pulls the camera in at the wall and it recovers at recovery_speed."
         }
+    })
+}
+
+/// The Audio Reverb Zone. Kept apart so the catalog's other entries stay
+/// as they were.
+fn audio_reverb_zone_entry() -> Value {
+    let zone = crate::audio_zone::AudioReverbZone::default();
+    json!({
+        "shape": optional("enum", "box", "box or sphere, centred on the object and turning and scaling with it."),
+        "size": optional("number[3]", zone.size, "Box width, height and depth, each above 0 and at most 10000."),
+        "radius": optional("number", zone.radius, "Sphere radius, above 0 and at most 10000."),
+        "bus": optional("ID", zone.bus, "Stable project audio bus ID whose reverb the zone sets. Not master; a bus the project does not have is refused."),
+        "reverb": optional("number", zone.reverb, "0..1. The bus's reverb while the listener is inside."),
+        "blend_distance": optional("number", zone.blend_distance, "0..1000 scene units outside the shape over which the amount blends back to the bus's own (Project Settings or set_bus_reverb)."),
+        "priority": optional("integer", zone.priority, "-1000..1000. Where zones overlap the highest wins, then the nearest centre. Scripts read the bus's own amount with host.audio.bus_reverb.")
     })
 }
 
@@ -517,6 +533,7 @@ pub fn catalog() -> Value {
     catalog["timeline"]["property_tracks"] = property_tracks_entry();
     catalog["particle_system"]["shape"]["types"] = json!(PARTICLE_SHAPES);
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
+    catalog["audio_reverb_zone"] = audio_reverb_zone_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
         fields["id"] = required(
             "ID",
@@ -615,6 +632,7 @@ mod tests {
             Component::TwoBoneIk(_) => "two_bone_ik",
             Component::Vehicle(_) => "vehicle",
             Component::UiLayout(_) => "ui_layout",
+            Component::AudioReverbZone(_) => "audio_reverb_zone",
         };
         ComponentInstance {
             id: id.into(),
@@ -763,6 +781,15 @@ mod tests {
                 }],
             }),
             Component::UiLayout(Default::default()),
+            Component::AudioReverbZone(crate::audio_zone::AudioReverbZone {
+                shape: crate::audio_zone::ZoneShape::Sphere,
+                size: [1.0, 2.0, 3.0],
+                radius: 4.0,
+                bus: "music".into(),
+                reverb: 0.25,
+                blend_distance: 3.0,
+                priority: 7,
+            }),
             Component::UiCanvas(Default::default()),
             Component::UiRect(Default::default()),
             Component::UiText(Default::default()),

@@ -10,6 +10,8 @@ use crate::{
 use eframe::egui;
 use rot_scene::{
     audio_mixer::AudioMixerSettings,
+    audio_mixer::MASTER_BUS,
+    audio_zone::{AudioReverbZone, ZoneShape},
     component_audio::{AudioSource, Rolloff, MAX_AUDIO_CLIPS},
 };
 
@@ -37,7 +39,7 @@ pub(in crate::scene_editor) fn source_fields(
         component_field::note(ui, Text::AudioClip);
     }
     let reveal = clips_field(ui, source, references).or(reveal);
-    bus_field(ui, &mut source.bus, references.audio);
+    bus_field(ui, "source-bus", &mut source.bus, references.audio, true);
     values(ui, source);
     audition.controls(
         ui,
@@ -146,10 +148,15 @@ pub(in crate::scene_editor) fn bus_name<'a>(audio: &'a AudioMixerSettings, id: &
         .map_or(Text::AudioMissingBus.plain(), |bus| bus.name.as_str())
 }
 
-fn bus_field(ui: &mut egui::Ui, current: &mut String, audio: &AudioMixerSettings) {
+fn bus_field(
+    ui: &mut egui::Ui,
+    salt: &str,
+    current: &mut String,
+    audio: &AudioMixerSettings,
+    master: bool,
+) {
     let label = Text::AudioBus;
     ui_kit::property_row_with_label(ui, label.plain(), |ui, label_id| {
-        let salt = "source-bus";
         let focus = ComboFocus::capture(ui, salt);
         let mut chosen = false;
         let response = egui::ComboBox::from_id_salt(salt)
@@ -157,7 +164,11 @@ fn bus_field(ui: &mut egui::Ui, current: &mut String, audio: &AudioMixerSettings
             .truncate()
             .selected_text(bus_name(audio, current))
             .show_ui(ui, |ui| {
-                for bus in &audio.buses {
+                for bus in audio
+                    .buses
+                    .iter()
+                    .filter(|bus| master || bus.id != MASTER_BUS)
+                {
                     if ui.selectable_label(*current == bus.id, &bus.name).clicked() {
                         chosen = *current != bus.id;
                         current.clone_from(&bus.id);
@@ -276,5 +287,96 @@ fn number(
         component_field::number(ui, value, label, speed, range)
             .labelled_by(id)
             .on_hover_text(label.plain());
+    });
+}
+
+/// An Audio Reverb Zone: its shape and size, the bus it sets, and how.
+pub(in crate::scene_editor) fn zone_fields(
+    ui: &mut egui::Ui,
+    zone: &mut AudioReverbZone,
+    audio: &AudioMixerSettings,
+) {
+    use crate::scene_editor::component_inspector::vector;
+    ui_kit::property_row_with_label(ui, Text::ComponentColliderShape.plain(), |ui, label_id| {
+        let salt = "reverb-zone-shape";
+        let focus = ComboFocus::capture(ui, salt);
+        let mut chosen = false;
+        let name = |shape| match shape {
+            ZoneShape::Box => Text::ComponentBox,
+            ZoneShape::Sphere => Text::ComponentSphere,
+        };
+        let response = egui::ComboBox::from_id_salt(salt)
+            .selected_text(name(zone.shape).plain())
+            .width(ui.available_width())
+            .truncate()
+            .show_ui(ui, |ui| {
+                for shape in [ZoneShape::Box, ZoneShape::Sphere] {
+                    if ui
+                        .selectable_value(&mut zone.shape, shape, name(shape).plain())
+                        .clicked()
+                    {
+                        chosen = true;
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(label_id);
+        focus.restore(ui, &response, chosen);
+        if chosen {
+            component_field::note(ui, Text::ComponentColliderShape);
+        }
+    });
+    match zone.shape {
+        ZoneShape::Box => {
+            vector(
+                ui,
+                Text::ComponentSize,
+                &mut zone.size,
+                0.05,
+                0.01..=AudioReverbZone::MAX_SIZE,
+            );
+        }
+        ZoneShape::Sphere => number(
+            ui,
+            Text::ComponentRadius,
+            &mut zone.radius,
+            0.05,
+            0.01..=AudioReverbZone::MAX_SIZE,
+        ),
+    }
+    bus_field(ui, "reverb-zone-bus", &mut zone.bus, audio, false);
+    for (label, hint, value, speed, range) in [
+        (
+            Text::AudioReverb,
+            Text::AudioZoneReverbHint,
+            &mut zone.reverb,
+            0.01,
+            0.0..=1.0,
+        ),
+        (
+            Text::ReflectionProbeBlend,
+            Text::AudioZoneBlendHint,
+            &mut zone.blend_distance,
+            0.05,
+            0.0..=AudioReverbZone::MAX_BLEND,
+        ),
+    ] {
+        ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+            component_field::number(ui, value, label, speed, range)
+                .labelled_by(id)
+                .on_hover_text(hint.plain());
+        });
+    }
+    ui_kit::property_row_with_label(ui, Text::CameraPriority.plain(), |ui, id| {
+        component_field::number(
+            ui,
+            &mut zone.priority,
+            Text::CameraPriority,
+            1.0,
+            AudioReverbZone::PRIORITY,
+        )
+        .labelled_by(id)
+        .on_hover_text(Text::AudioZonePriorityHint.plain());
     });
 }

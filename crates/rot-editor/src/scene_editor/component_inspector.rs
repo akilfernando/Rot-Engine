@@ -60,6 +60,7 @@ pub(super) enum AddComponent {
     ReflectionProbe,
     LightProbe,
     Script { source: String, owner: String },
+    AudioReverbZone,
 }
 
 impl AddComponent {
@@ -67,6 +68,7 @@ impl AddComponent {
         match self {
             Self::AudioSource => Text::AudioSource,
             Self::AudioListener => Text::AudioListener,
+            Self::AudioReverbZone => Text::AudioReverbZone,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
             Self::Tilemap => Text::Tilemap,
@@ -112,6 +114,7 @@ impl AddComponent {
             kind: match self {
                 Self::AudioSource => Component::AudioSource(Default::default()),
                 Self::AudioListener => Component::AudioListener,
+                Self::AudioReverbZone => Component::AudioReverbZone(Default::default()),
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
                 Self::Tilemap => Component::Tilemap(Default::default()),
@@ -390,6 +393,7 @@ pub(super) fn component_label(component: &Component) -> Text {
     match component {
         Component::AudioSource(_) => Text::AudioSource,
         Component::AudioListener => Text::AudioListener,
+        Component::AudioReverbZone(_) => Text::AudioReverbZone,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
         Component::Tilemap(_) => Text::Tilemap,
@@ -602,6 +606,7 @@ pub(super) fn components(
                 | Component::Skin { .. }
                 | Component::AudioSource(_)
                 | Component::AudioListener
+                | Component::AudioReverbZone(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
                 | Component::Tilemap(_)
@@ -1308,6 +1313,9 @@ pub(super) fn components(
                 }
             }
             Component::AudioListener => {}
+            Component::AudioReverbZone(zone) => {
+                component_audio::zone_fields(ui, zone, references.audio);
+            }
             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
             Component::Tilemap(value) => super::component_workspace::component_tilemap::fields(
                 ui,
@@ -3475,6 +3483,7 @@ impl ComponentPicker {
                 AddComponent::Foliage,
                 AddComponent::AudioSource,
                 AddComponent::AudioListener,
+                AddComponent::AudioReverbZone,
                 AddComponent::ParticleSystem,
                 AddComponent::SpriteRenderer,
                 AddComponent::Tilemap,

@@ -41,6 +41,8 @@ struct Guide {
 pub(super) struct Guides {
     icons: Vec<Guide>,
     audio_ranges: Vec<(usize, [f32; 2])>,
+    /// Audio Reverb Zones, outlined while their object is selected.
+    reverb_zones: Vec<(usize, rot_scene::audio_zone::AudioReverbZone)>,
 }
 
 pub(super) fn guides(
@@ -52,6 +54,7 @@ pub(super) fn guides(
     let mut guides = Guides {
         icons: Vec::new(),
         audio_ranges: Vec::new(),
+        reverb_zones: Vec::new(),
     };
     for &(owner, _) in rows {
         let object = &scene.objects[owner];
@@ -75,6 +78,10 @@ pub(super) fn guides(
                         .audio_ranges
                         .push((owner, [source.min_distance, source.max_distance]));
                     Kind::Audio
+                }
+                Component::AudioReverbZone(zone) => {
+                    guides.reverb_zones.push((owner, zone.clone()));
+                    continue;
                 }
                 _ => continue,
             };
@@ -123,7 +130,8 @@ impl ComponentWorkspace {
     ) -> Option<Marker> {
         let guides = &self.component_markers;
         let show_icons = self.workspace.prefs.show_scene_icons && !guides.icons.is_empty();
-        let show_ranges = !guides.audio_ranges.is_empty() && !self.selection.is_empty();
+        let show_ranges = !(guides.audio_ranges.is_empty() && guides.reverb_zones.is_empty())
+            && !self.selection.is_empty();
         if !show_icons && !show_ranges {
             return None;
         }
@@ -154,6 +162,21 @@ impl ComponentWorkspace {
                     let center = origin(owner);
                     range_sphere(&painter, rect, vp, center, near, color);
                     range_sphere(&painter, rect, vp, center, far, color.gamma_multiply(0.55));
+                }
+            }
+            for (owner, zone) in &guides.reverb_zones {
+                let flags = self.view_flags.get(*owner).copied().unwrap_or_default();
+                if !flags.hidden && self.selection.contains(&scene.objects[*owner].id) {
+                    let color = if flags.locked {
+                        colors.secondary.gamma_multiply(0.55)
+                    } else {
+                        colors.accent
+                    };
+                    let world = transients
+                        .get(owner)
+                        .unwrap_or(&self.preview_world[*owner])
+                        .to_cols_array();
+                    zone_outline(&painter, rect, vp, world, zone, color);
                 }
             }
         }
@@ -283,6 +306,62 @@ fn icon(
         }
     }
 }
+/// An Audio Reverb Zone's box edges, or its sphere's three circles, in the
+/// object's space.
+fn zone_outline(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    vp: transform_gizmo_egui::math::DMat4,
+    world: [f64; 16],
+    zone: &rot_scene::audio_zone::AudioReverbZone,
+    color: egui::Color32,
+) {
+    use rot_scene::audio_zone::ZoneShape;
+    let world = transform_gizmo_egui::math::DMat4::from_cols_array(&world);
+    let stroke = egui::Stroke::new(1.0, color);
+    let line = |a: DVec3, b: DVec3| {
+        let (a, b) = (world.transform_point3(a), world.transform_point3(b));
+        if let Some(points) = lighting_viewport::segment(rect, vp, a, b) {
+            painter.line_segment(points, stroke);
+        }
+    };
+    match zone.shape {
+        ZoneShape::Box => {
+            let half = DVec3::from_array(zone.size.map(f64::from)) * 0.5;
+            let corner = |i: u8| {
+                DVec3::new(
+                    if i & 1 == 0 { -half.x } else { half.x },
+                    if i & 2 == 0 { -half.y } else { half.y },
+                    if i & 4 == 0 { -half.z } else { half.z },
+                )
+            };
+            for i in 0..8u8 {
+                for bit in [1, 2, 4] {
+                    if i & bit == 0 {
+                        line(corner(i), corner(i | bit));
+                    }
+                }
+            }
+        }
+        ZoneShape::Sphere => {
+            let radius = f64::from(zone.radius);
+            for (x, y) in [
+                (DVec3::X, DVec3::Y),
+                (DVec3::X, DVec3::Z),
+                (DVec3::Y, DVec3::Z),
+            ] {
+                let point = |step: u32| {
+                    let angle = std::f64::consts::TAU * f64::from(step) / 48.0;
+                    radius * (x * angle.cos() + y * angle.sin())
+                };
+                for step in 0..48 {
+                    line(point(step), point(step + 1));
+                }
+            }
+        }
+    }
+}
+
 fn range_sphere(
     painter: &egui::Painter,
     rect: egui::Rect,

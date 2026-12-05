@@ -2785,6 +2785,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Skin { .. } => "skin",
         Component::AudioSource(_) => "audio_source",
         Component::AudioListener => "audio_listener",
+        Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
         Component::Tilemap(_) => "tilemap",
