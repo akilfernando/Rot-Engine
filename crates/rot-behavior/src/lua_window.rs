@@ -5,7 +5,7 @@ use rot_scene::window_settings::{WindowChange, WindowMode, MAX_SIZE_ARGUMENT};
 use crate::lua_component::{current_callback, read_only_table};
 
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
-    let window = lua.create_table_with_capacity(0, 4)?;
+    let window = lua.create_table_with_capacity(0, 5)?;
     window.raw_set(
         "get",
         lua.create_function(|lua, ()| {
@@ -41,6 +41,13 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
         lua.create_function(|lua, value: Value| {
             let change = parse_change(value)?;
             current_callback(lua)?.scene.window_set(change);
+            Ok(())
+        })?,
+    )?;
+    window.raw_set(
+        "reset",
+        lua.create_function(|lua, ()| {
+            current_callback(lua)?.scene.window_reset();
             Ok(())
         })?,
     )?;

@@ -16,6 +16,9 @@ use window_mode::WindowMode;
 pub struct HostOptions {
     pub title: String,
     pub player_window: PlayerWindow,
+    /// The window the player chose last time (`host.window`, F11), over
+    /// `player_window`; read from the game's saved settings.
+    pub saved_window: Option<rot_scene::window_settings::WindowChange>,
     /// Enable F11 and compositor status for packaged players.
     pub player_window_controls: bool,
     pub app_id: String,
@@ -30,6 +33,7 @@ impl Default for HostOptions {
         Self {
             title: "Application".into(),
             player_window: PlayerWindow::default(),
+            saved_window: None,
             player_window_controls: false,
             app_id: "org.rot.application".into(),
             tick_duration: Duration::from_millis(100),
@@ -140,20 +144,26 @@ fn run_host<A: Application>(
     setup.instance_descriptor.backends = wgpu::Backends::VULKAN;
     rot_render::configure_setup(&mut setup);
     options.player_window.validate()?;
-    let size = options.player_window.effective_size();
+    // The saved choice is applied before the first frame; its size is
+    // checked against the display once the display is known.
+    let start = window::start_target(&options.player_window, options.saved_window);
+    let start_window = window::start_player_window(&options.player_window, start);
+    let size = start_window.effective_size();
+    let mut wgpu_options = eframe::egui_wgpu::WgpuConfiguration::default();
+    wgpu_options.surface.present_mode = window::present_mode(start.vsync);
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([size.width as f32, size.height as f32])
             .with_min_inner_size([MIN_WINDOW_SIZE.width as f32, MIN_WINDOW_SIZE.height as f32])
             .with_fullscreen(
-                options.player_window.effective_mode() == PlayerWindowMode::BorderlessFullscreen,
+                start_window.effective_mode() == PlayerWindowMode::BorderlessFullscreen,
             )
             .with_app_id(&options.app_id)
             .with_icon(icon.unwrap_or_else(rot_render::window_icon)),
         renderer: eframe::Renderer::Wgpu,
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
             wgpu_setup: WgpuSetup::CreateNew(setup),
-            ..Default::default()
+            ..wgpu_options
         },
         ..Default::default()
     };
@@ -180,8 +190,8 @@ fn run_host<A: Application>(
         });
         Ok(Box::new(Host {
             development,
-            window_mode: options.player_window_controls.then(|| WindowMode::new(cc, &options.player_window)),
-            window: Default::default(),
+            window_mode: options.player_window_controls.then(|| WindowMode::new(cc, &start_window)),
+            window: window::HostWindow::starting(options.player_window_controls.then_some(start)),
             game_ui_needs_focus: true,
             action_surface: None,
             action_surface_rect: None,
@@ -931,6 +941,37 @@ impl<A: Application> Host<A> {
         });
         if let Some(state) = self.window.changed(state) {
             self.runtime.app_mut().set_window_state(state);
+            let monitor_known = ctx.input(|input| input.viewport().monitor_size.is_some());
+            self.fit_start(ctx, state, monitor_known);
+        }
+    }
+
+    /// Once the display is known, a saved size that does not fit falls back
+    /// to the project's (`WindowTarget::fit`), and a size the window did
+    /// not get is asked for once. It runs one time, so it cannot loop.
+    fn fit_start(
+        &mut self,
+        ctx: &egui::Context,
+        state: rot_scene::window_settings::WindowState,
+        monitor_known: bool,
+    ) {
+        let (Some(mode), Some(start)) =
+            (&mut self.window_mode, self.window.take_start(monitor_known))
+        else {
+            return;
+        };
+        let project = window::project_target(&self.options.player_window);
+        let target = start.fit(project, state.display());
+        let ppp = ctx.pixels_per_point();
+        let windowed = egui::vec2(
+            target.windowed[0] as f32 / ppp,
+            target.windowed[1] as f32 / ppp,
+        );
+        let fullscreen = target.mode == rot_scene::window_settings::WindowMode::Borderless;
+        if !fullscreen && [state.width, state.height] != target.windowed {
+            mode.resize(ctx, windowed);
+        } else {
+            mode.aim(ctx, fullscreen, windowed);
         }
     }
 

@@ -8,9 +8,28 @@ use rot_scene::window_settings::{WindowMode, WindowRequest, WindowState, WindowT
 #[derive(Default)]
 pub(super) struct HostWindow {
     reported: Option<WindowState>,
+    /// The window the game started with, until the display is known.
+    start: Option<WindowTarget>,
 }
 
 impl HostWindow {
+    pub(super) fn starting(start: Option<WindowTarget>) -> Self {
+        Self {
+            reported: None,
+            start,
+        }
+    }
+
+    /// The start window, once, on the first report that has a display of
+    /// its own (a monitor size), not the window's size standing in for it.
+    pub(super) fn take_start(&mut self, monitor_known: bool) -> Option<WindowTarget> {
+        if monitor_known {
+            self.start.take()
+        } else {
+            None
+        }
+    }
+
     /// The window to report when it differs from the last report.
     pub(super) fn changed(&mut self, state: Option<WindowState>) -> Option<WindowState> {
         let state = state?;
@@ -49,6 +68,35 @@ pub(super) fn project_target(player: &crate::creation::PlayerWindow) -> WindowTa
         },
         windowed: [size.width, size.height],
         vsync: true,
+    }
+}
+
+/// The window a game starts with: the project's, with the saved choice
+/// over it.
+pub(super) fn start_target(
+    player: &crate::creation::PlayerWindow,
+    saved: Option<rot_scene::window_settings::WindowChange>,
+) -> WindowTarget {
+    project_target(player).with(saved.unwrap_or_default())
+}
+
+/// The project's player settings with the start window's mode and size,
+/// the size kept within the player's accepted Initial Size range.
+pub(super) fn start_player_window(
+    player: &crate::creation::PlayerWindow,
+    start: WindowTarget,
+) -> crate::creation::PlayerWindow {
+    use crate::creation::{PlayerWindowMode, PlayerWindowSize, MAX_WINDOW_SIZE, MIN_WINDOW_SIZE};
+    crate::creation::PlayerWindow {
+        mode: Some(match start.mode {
+            WindowMode::Windowed => PlayerWindowMode::Windowed,
+            WindowMode::Borderless => PlayerWindowMode::BorderlessFullscreen,
+        }),
+        initial_size: Some(PlayerWindowSize {
+            width: start.windowed[0].clamp(MIN_WINDOW_SIZE.width, MAX_WINDOW_SIZE.width),
+            height: start.windowed[1].clamp(MIN_WINDOW_SIZE.height, MAX_WINDOW_SIZE.height),
+        }),
+        ..player.clone()
     }
 }
 
@@ -228,5 +276,92 @@ mod tests {
         assert!(!waits_for_display(wgpu::PresentMode::AutoNoVsync));
         assert!(!waits_for_display(wgpu::PresentMode::Immediate));
         assert!(!waits_for_display(wgpu::PresentMode::Mailbox));
+    }
+
+    #[test]
+    fn a_saved_choice_opens_the_window_before_the_first_frame() {
+        use crate::creation::{PlayerWindow, PlayerWindowMode, PlayerWindowSize};
+        use rot_scene::window_settings::WindowChange;
+        let project = PlayerWindow::default();
+        // Nothing saved: exactly the project's window, vertical sync on.
+        let start = start_target(&project, None);
+        assert_eq!(start, project_target(&project));
+        let window = start_player_window(&project, start);
+        assert_eq!(window.effective_mode(), project.effective_mode());
+        assert_eq!(window.effective_size(), project.effective_size());
+        assert_eq!(present_mode(start.vsync), wgpu::PresentMode::AutoVsync);
+
+        // Saved Windowed 960 x 540 with vertical sync off.
+        let saved = WindowChange {
+            mode: Some(WindowMode::Windowed),
+            size: Some([960, 540]),
+            vsync: Some(false),
+        };
+        let start = start_target(&project, Some(saved));
+        let window = start_player_window(&project, start);
+        assert_eq!(window.effective_mode(), PlayerWindowMode::Windowed);
+        assert_eq!(
+            window.effective_size(),
+            PlayerWindowSize {
+                width: 960,
+                height: 540
+            }
+        );
+        assert_eq!(present_mode(start.vsync), wgpu::PresentMode::AutoNoVsync);
+        // The rest of the project's player settings are kept.
+        assert_eq!(window.quality, project.quality);
+
+        // Saved Borderless only: fullscreen at start, the project's size
+        // kept for leaving it.
+        let start = start_target(
+            &project,
+            Some(WindowChange {
+                mode: Some(WindowMode::Borderless),
+                ..Default::default()
+            }),
+        );
+        let window = start_player_window(&project, start);
+        assert_eq!(
+            window.effective_mode(),
+            PlayerWindowMode::BorderlessFullscreen
+        );
+        assert_eq!(window.effective_size(), project.effective_size());
+        assert!(window.validate().is_ok());
+
+        // A saved size beyond the accepted Initial Size range opens within
+        // it; the display check on the first frame narrows it further.
+        let start = start_target(
+            &project,
+            Some(WindowChange {
+                size: Some([16_000, 9_000]),
+                ..Default::default()
+            }),
+        );
+        let window = start_player_window(&project, start);
+        assert_eq!(
+            window.effective_size(),
+            PlayerWindowSize {
+                width: 3840,
+                height: 2160
+            }
+        );
+        assert!(window.validate().is_ok());
+    }
+
+    #[test]
+    fn the_start_window_is_checked_once_and_only_against_a_real_display() {
+        let target = WindowTarget {
+            mode: WindowMode::Windowed,
+            windowed: [2560, 1440],
+            vsync: true,
+        };
+        let mut window = HostWindow::starting(Some(target));
+        // No monitor size yet: wait.
+        assert_eq!(window.take_start(false), None);
+        assert_eq!(window.take_start(true), Some(target));
+        // Once only, so the fallback can never loop.
+        assert_eq!(window.take_start(true), None);
+        // A host without window controls never checks.
+        assert_eq!(HostWindow::starting(None).take_start(true), None);
     }
 }

@@ -234,7 +234,16 @@ impl WindowMode {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(fullscreen));
             ctx.request_repaint_after(PROBE_INTERVAL);
         } else if !fullscreen && resized && self.requested.is_none() {
-            self.restore_until = Some(now + SIZE_RESTORE_TIME);
+            self.resize(ctx, windowed);
+        }
+    }
+
+    /// Ask for a windowed size and wait for the compositor to apply it.
+    /// Fullscreen, or a mode change in progress, only keeps the size.
+    pub(super) fn resize(&mut self, ctx: &egui::Context, windowed: egui::Vec2) {
+        self.windowed_size = windowed;
+        if self.requested.is_none() && self.observed != Some(true) {
+            self.restore_until = Some(Instant::now() + SIZE_RESTORE_TIME);
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(windowed));
             ctx.request_repaint_after(PROBE_INTERVAL);
         }

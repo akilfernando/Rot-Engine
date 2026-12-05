@@ -284,3 +284,150 @@ fn a_play_check_is_the_same_with_and_without_window_calls() {
         serde_json::to_value(&reports[1]).unwrap()
     );
 }
+
+fn stored(store: &rot_support::save_data::SaveStore) -> SceneSession {
+    session().with_save_store(store.clone())
+}
+
+fn saved(store: &rot_support::save_data::SaveStore) -> serde_json::Value {
+    store
+        .load("default")
+        .map(|slot| serde_json::Value::Object(slot.data))
+        .unwrap_or_default()
+}
+
+#[test]
+fn the_window_choice_is_saved_only_as_asked_and_a_reset_clears_it() {
+    use rot_scene::window_settings::WindowChange;
+    let temp = tempfile::tempdir().unwrap();
+    let store =
+        rot_support::save_data::SaveStore::for_game(&temp.path().canonicalize().unwrap(), "Window")
+            .unwrap();
+    // A game that never asks writes nothing at all.
+    let (mut engine, mut runtime) = start(
+        &scene("return { on_update = function() end }"),
+        stored(&store),
+    );
+    engine.step(&mut runtime).unwrap();
+    assert!(runtime.flush_saves().is_empty());
+    assert_eq!(saved(&store), serde_json::json!({}));
+    assert_eq!(crate::saved_window(&store), None);
+
+    let (mut engine, mut runtime) = start(
+        &scene(
+            r#"return { on_update = function(_, _, _, host)
+                host.window.set({ mode = "Windowed", width = 960, height = 540 })
+            end }"#,
+        ),
+        stored(&store),
+    );
+    for _ in 0..3 {
+        engine.step(&mut runtime).unwrap();
+    }
+    assert!(runtime.flush_saves().is_empty());
+    // Only the fields asked for; vertical sync stays the project's.
+    assert_eq!(
+        saved(&store)["rot.settings"]["window"],
+        serde_json::json!({"mode": "windowed", "width": 960, "height": 540})
+    );
+    assert_eq!(
+        crate::saved_window(&store),
+        Some(WindowChange {
+            mode: Some(WindowMode::Windowed),
+            size: Some([960, 540]),
+            vsync: None
+        })
+    );
+    // A later choice keeps the earlier fields it does not name.
+    let (mut engine, mut runtime) = start(
+        &scene(
+            r#"return { on_update = function(_, _, _, host)
+                host.window.set({ vsync = false })
+            end }"#,
+        ),
+        stored(&store),
+    );
+    engine.step(&mut runtime).unwrap();
+    assert!(runtime.flush_saves().is_empty());
+    assert_eq!(
+        saved(&store)["rot.settings"]["window"],
+        serde_json::json!({"mode": "windowed", "width": 960, "height": 540, "vsync": false})
+    );
+    // Reset clears the saved choice and asks the host for the project's.
+    let (mut engine, mut runtime) = start(
+        &scene(r#"return { on_update = function(_, _, _, host) host.window.reset() end }"#),
+        stored(&store),
+    );
+    engine.step(&mut runtime).unwrap();
+    assert!(runtime.flush_saves().is_empty());
+    assert_eq!(
+        saved(&store)
+            .get("rot.settings")
+            .and_then(|s| s.get("window")),
+        None
+    );
+    assert_eq!(crate::saved_window(&store), None);
+    assert_eq!(
+        runtime.take_window_request(),
+        Some(rot_scene::window_settings::WindowRequest {
+            reset: true,
+            change: WindowChange::default()
+        })
+    );
+}
+
+fn put(store: &rot_support::save_data::SaveStore, data: &serde_json::Value) {
+    let revision = store.load("default").unwrap().revision;
+    store
+        .write("default", &revision, data.as_object().unwrap())
+        .unwrap();
+}
+
+#[test]
+fn saved_window_files_load_in_both_directions() {
+    let temp = tempfile::tempdir().unwrap();
+    let store =
+        rot_support::save_data::SaveStore::for_game(&temp.path().canonicalize().unwrap(), "Window")
+            .unwrap();
+    // A file from before this version, with quality and a binding only,
+    // loads and has no window choice.
+    let older = serde_json::json!({
+        "rot.settings": {"quality": {"level": "Low"}, "language": "fr"},
+        "progress": 3
+    });
+    put(&store, &older);
+    assert_eq!(crate::saved_window(&store), None);
+    // Saving a window choice keeps every other key as it was.
+    let (mut engine, mut runtime) = start(
+        &scene(
+            r#"return { on_update = function(_, _, _, host) host.window.set({ mode = "borderless" }) end }"#,
+        ),
+        stored(&store),
+    );
+    engine.step(&mut runtime).unwrap();
+    assert!(runtime.flush_saves().is_empty());
+    let mut newer = older.clone();
+    newer["rot.settings"]["window"] = serde_json::json!({"mode": "borderless"});
+    assert_eq!(saved(&store), newer);
+    // An older player reads only the keys it knows and, writing its own
+    // settings, copies the settings map whole, so the window key it does
+    // not know survives: `update_settings` edits a clone of the map.
+    let (mut engine, mut runtime) = start(
+        &scene(r#"return { on_update = function(_, _, _, host) host.quality.set("High") end }"#),
+        stored(&store).with_quality(rot_scene::quality::QualitySettings::default()),
+    );
+    engine.step(&mut runtime).unwrap();
+    assert!(runtime.flush_saves().is_empty());
+    assert_eq!(
+        saved(&store)["rot.settings"]["window"],
+        serde_json::json!({"mode": "borderless"})
+    );
+    // Damaged fields are left out, not refused.
+    put(
+        &store,
+        &serde_json::json!({"rot.settings": {"window": {
+            "mode": "Exclusive", "width": 0, "height": 720, "vsync": "yes"
+        }}}),
+    );
+    assert_eq!(crate::saved_window(&store), None);
+}

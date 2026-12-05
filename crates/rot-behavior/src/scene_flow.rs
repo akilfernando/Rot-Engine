@@ -21,6 +21,7 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
+pub use window::saved_window;
 
 /// The languages a game has registered and the one it shows, kept across
 /// scene loads.

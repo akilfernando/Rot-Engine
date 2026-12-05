@@ -24,7 +24,33 @@ impl SceneFlow {
     pub(super) fn commit_window(&mut self, request: WindowRequest) {
         let pending = &mut self.session.window.pending;
         *pending = Some(pending.map_or(request, |earlier| earlier.then(request)));
+        self.save_window(&request);
     }
+
+    /// Remember a choice with the other player settings, in the same file
+    /// and with the same atomic write as quality and bindings. Nothing is
+    /// written when the saved choice would not change, so a script that
+    /// asks every frame does not write every frame.
+    fn save_window(&self, request: &WindowRequest) {
+        use crate::save_settings::update_window;
+        let mut saves = self.saves.borrow_mut();
+        let saves = std::sync::Arc::make_mut(&mut saves);
+        let before = saves.settings();
+        let mut after = before.clone();
+        update_window(&mut after, request);
+        if after != before {
+            saves.update_settings(|settings| update_window(settings, request));
+        }
+    }
+}
+
+/// The window choice saved in a game's default slot, read before its
+/// window opens so the first frame already has it. `None` when nothing is
+/// saved or the slot cannot be read.
+pub fn saved_window(store: &rot_support::save_data::SaveStore) -> Option<WindowChange> {
+    let slot = store.load(crate::lua_save::DEFAULT_SLOT).ok()?;
+    let settings = slot.data.get(crate::lua_save::SETTINGS_KEY)?.as_object()?;
+    crate::save_settings::window(settings)
 }
 
 impl crate::Runtime {
@@ -60,6 +86,14 @@ impl SceneCallback {
                 .window
                 .map_or(request, |earlier| earlier.then(request)),
         );
+    }
+
+    /// Stage a return to the project's window; the saved choice is cleared.
+    pub(crate) fn window_reset(&self) {
+        self.stage_window(WindowRequest {
+            reset: true,
+            change: WindowChange::default(),
+        });
     }
 
     /// Stage a validated change; a size is kept within the minimum and the

@@ -204,11 +204,70 @@ impl WindowTarget {
         target.windowed = clamp_size(target.windowed, display);
         target
     }
+
+    /// The window a game starts with on a display it can now measure. A
+    /// windowed size larger than the display in either direction (a saved
+    /// choice from a bigger display) falls back to the project's own size,
+    /// clamped to the display. A size that fits is kept as it is.
+    pub fn fit(self, project: Self, display: [u32; 2]) -> Self {
+        let fits = (0..2).all(|axis| display[axis] == 0 || self.windowed[axis] <= display[axis]);
+        if fits {
+            return self;
+        }
+        Self {
+            windowed: clamp_size(project.windowed, display),
+            ..self
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_size_that_no_longer_fits_falls_back_to_the_project_size() {
+        let project = WindowTarget {
+            mode: WindowMode::Windowed,
+            windowed: [1100, 760],
+            vsync: true,
+        };
+        let saved = WindowTarget {
+            mode: WindowMode::Windowed,
+            windowed: [2560, 1440],
+            vsync: false,
+        };
+        // Fits: kept.
+        assert_eq!(saved.fit(project, [2560, 1440]), saved);
+        // Too wide for 1920 x 1080: the project's size, mode and vsync kept.
+        assert_eq!(
+            saved.fit(project, [1920, 1080]),
+            WindowTarget {
+                windowed: [1100, 760],
+                ..saved
+            }
+        );
+        // The project's size does not fit either: clamped to the display.
+        assert_eq!(saved.fit(project, [1024, 600]).windowed, [1024, 600]);
+        // Borderless keeps its mode; only the windowed size it returns to
+        // falls back.
+        let borderless = WindowTarget {
+            mode: WindowMode::Borderless,
+            ..saved
+        };
+        assert_eq!(
+            borderless.fit(project, [1280, 720]),
+            WindowTarget {
+                mode: WindowMode::Borderless,
+                windowed: [1100, 720],
+                vsync: false
+            }
+        );
+        // An unknown display keeps the choice; fitting again changes nothing.
+        assert_eq!(saved.fit(project, [0, 0]), saved);
+        let once = saved.fit(project, [1280, 720]);
+        assert_eq!(once.fit(project, [1280, 720]), once);
+    }
 
     #[test]
     fn sizes_are_clamped_to_the_minimum_and_the_display() {
