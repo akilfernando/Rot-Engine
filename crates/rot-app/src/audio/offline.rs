@@ -48,8 +48,8 @@ impl Offline {
 
 /// The device an Output plays through: the audio output, or memory.
 pub(super) enum Sink {
-    Live(Device),
-    Offline(Device<Offline>),
+    Live(Box<Device>),
+    Offline(Box<Device<Offline>>),
 }
 
 macro_rules! each {
@@ -64,9 +64,9 @@ macro_rules! each {
 impl Sink {
     pub(super) fn open(offline: bool, guard: Option<super::PlaybackGuard>) -> Result<Self, String> {
         if offline {
-            Device::<Offline>::new_offline().map(Self::Offline)
+            Device::<Offline>::new_offline().map(|device| Self::Offline(Box::new(device)))
         } else {
-            Device::open(guard).map(Self::Live)
+            Device::open(guard).map(|device| Self::Live(Box::new(device)))
         }
     }
 

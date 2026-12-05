@@ -87,10 +87,10 @@ fn picks(commands: &[(String, SourceAction)]) -> Vec<Variation> {
     commands
         .iter()
         .filter(|(id, _)| id == "steps")
-        .filter_map(|(_, action)| match action {
+        .map(|(_, action)| match action {
             SourceAction::OneShotVariation(gain, variation) => {
                 assert_eq!(*gain, 0.5);
-                Some(*variation)
+                *variation
             }
             other => panic!("{other:?}"),
         })

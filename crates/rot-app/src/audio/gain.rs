@@ -343,7 +343,7 @@ mod tests {
         // A new command starts from the level reached, not from 0 or 1.
         control.ramp(1.0, 0.5, Curve::EqualPower);
         ramp.poll(&control, dt);
-        assert_eq!(ramp.next() > 0.5, true);
+        assert!(ramp.next() > 0.5);
         for _ in 0..24_000 {
             ramp.next();
         }
