@@ -1367,6 +1367,12 @@ impl ComponentWorkspace {
                 Err(super::HistoryStepError::PlayActive) => {
                     return Err(("play_active", Text::InputActionsStopPlay.plain().into()));
                 }
+                Err(error) if error.is_player_profile_conflict() => {
+                    return Err((
+                        "stale_player_profile",
+                        super::super::project_startup::PLAYER_HISTORY_CHANGED.into(),
+                    ));
+                }
                 Err(super::HistoryStepError::Scene(error)) => Err(error),
             },
             _ => unreachable!("checked command"),

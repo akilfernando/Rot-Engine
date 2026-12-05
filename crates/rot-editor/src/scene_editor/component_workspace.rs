@@ -757,6 +757,13 @@ pub(super) enum HistoryStepError {
     Scene(SceneError),
 }
 
+impl HistoryStepError {
+    pub(super) fn is_player_profile_conflict(&self) -> bool {
+        matches!(self, Self::Scene(SceneError::Invalid(reason))
+            if reason == super::project_startup::PLAYER_HISTORY_CHANGED)
+    }
+}
+
 impl ComponentWorkspace {
     pub(super) fn new(path: PathBuf, session: ComponentSession) -> Self {
         Self::open_in_project(path, session, None)

@@ -16,6 +16,8 @@ const LIMIT: u64 = rot_app::creation::MAX_DESCRIPTOR_BYTES as u64;
 const MAX_BUILD_SCENES: usize = 4096;
 pub(crate) const CHANGED: &str = "Project Startup changed. Close and reopen this panel.";
 pub(super) const STRINGS_CHANGED: &str = "strings.csv changed. Refresh Localization and try again.";
+pub(super) const PLAYER_HISTORY_CHANGED: &str =
+    "Player settings changed since this edit. Review the current Player settings before making another change.";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2099,7 +2101,7 @@ impl Observation {
             self.verify_settings()?;
             let mut settings = self.settings_value()?;
             if settings.player != *expected {
-                return Err(CHANGED.into());
+                return Err(PLAYER_HISTORY_CHANGED.into());
             }
             if settings.player == player {
                 return Ok(());
