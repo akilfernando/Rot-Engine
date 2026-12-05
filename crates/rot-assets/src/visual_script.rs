@@ -10,6 +10,10 @@ use crate::{error, AssetError, MAX_LUA_SOURCE_BYTES};
 use serde_json::{Map, Value};
 use std::fmt::Write as _;
 
+#[path = "visual_script_calc.rs"]
+mod calc;
+pub use calc::{sentence, Calc, CalcOp, Shape, MAX_CALC_DEPTH};
+
 pub const EXTENSION: &str = ".vscript";
 /// A Target spelling that cannot be a declared variable name.
 pub const CURRENT_OBJECT_TARGET: &str = "$current";
@@ -546,6 +550,66 @@ pub const ACTIONS: &[Spec] = &[
     },
 ];
 
+/// The Calculations section of the reference: one row and example per operation.
+fn calc_reference(out: &mut String) {
+    out.push_str(
+        "\n## Calculations\n\n\
+         A value can be `{ \"calc\": operation, \"args\": [ ... ] }`: an operation on number or \
+         vector values, which can be calculations too, at most 8 inside one another. Each \
+         operand must be the type the operation takes there; a mismatch is refused with the \
+         path to the operand, such as `events[0].actions[0].value.args[1]: Scale takes a number \
+         here, found an [x, y, z] vector`. The editor reads a calculation out, such as \
+         `speed × 2 + 1`.\n\n\
+         When a result is not a finite number (division or remainder by zero, an overflow, \
+         normalizing a zero vector) it is 0, or `[0, 0, 0]` for a vector, and the Console shows \
+         one warning for that place, such as \
+         `On Update › Set Variable (events[0].actions[0].value): division by zero; using 0`. \
+         `random` uses the game's seeded random numbers, so a replay gives the same values.\n\n\
+         | Operation | Takes | Gives | Result | Example |\n| --- | --- | --- | --- | --- |\n",
+    );
+    for op in CalcOp::ALL {
+        let shapes = |list: &[Shape]| {
+            list.iter()
+                .map(|shape| match shape {
+                    Shape::Number => "number",
+                    Shape::Vector => "vector",
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let (takes, gives) = op.operands(Shape::Number);
+        let mut takes = shapes(takes);
+        let gives = shapes(&[gives]);
+        if matches!(op, CalcOp::Add | CalcOp::Subtract) {
+            takes.push_str(" (or vector, vector, giving a vector)");
+        }
+        let _ = writeln!(
+            out,
+            "| `{}` | {takes} | {gives} | {} | `{}` |",
+            op.name(),
+            op.about(),
+            calc_example(op)
+        );
+    }
+}
+
+/// An example of each operation, using the `speed` and `aim` variables.
+fn calc_example(op: CalcOp) -> String {
+    let (takes, _) = op.operands(Shape::Number);
+    let args = takes
+        .iter()
+        .enumerate()
+        .map(|(index, shape)| match (shape, index) {
+            (Shape::Number, 0) => "{ \"var\": \"speed\" }".to_owned(),
+            (Shape::Number, index) => (index + 1).to_string(),
+            (Shape::Vector, 0) => "{ \"var\": \"aim\" }".to_owned(),
+            (Shape::Vector, _) => "[0, 1, 0]".to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("{{ \"calc\": \"{}\", \"args\": [{args}] }}", op.name())
+}
+
 /// The variables the table examples use, so every example compiles.
 #[cfg(test)]
 const EXAMPLE_VARIABLES: &str = r#"[{ "name": "count", "value": 0 }, { "name": "door", "type": "object" },
@@ -604,6 +668,7 @@ pub fn reference_markdown() -> String {
          the same way. A button in a control set that is off does not fire. `action` must name \
          a button Input action; an unknown name stops the script with an error naming it.\n",
     );
+    calc_reference(&mut out);
     out.push_str("\n## Actions\n\nEach action is `{ \"do\", ... }`.\n\n");
     table(&mut out, ACTIONS, "do");
     out.push_str(
@@ -696,6 +761,8 @@ pub enum Expr {
     Vector(Box<[Expr; 3]>),
     Var(String),
     Get(Get),
+    /// A calculation: `{ "calc": "add", "args": [a, b] }`.
+    Calc(Box<Calc>),
 }
 
 impl Expr {
@@ -1078,7 +1145,41 @@ fn parse_expr(path: &str, value: &Value, depth: usize) -> Result<Expr> {
                 }
             })
         }
-        Value::Object(_) => return Err(at(path, "a value object needs \"var\" or \"get\"")),
+        Value::Object(map) if map.contains_key("calc") => {
+            known_keys(path, map, &["calc", "args"])?;
+            let op = map["calc"]
+                .as_str()
+                .and_then(CalcOp::from_name)
+                .ok_or_else(|| {
+                    at(
+                        &format!("{path}.calc"),
+                        format!(
+                            "expected one of {}",
+                            CalcOp::ALL.map(CalcOp::name).join(", ")
+                        ),
+                    )
+                })?;
+            let args = map.get("args").ok_or_else(|| at(path, "needs \"args\""))?;
+            let args = array(&format!("{path}.args"), args)?;
+            if args.len() != op.arity() {
+                return Err(at(
+                    &format!("{path}.args"),
+                    format!("{:?} takes {} values", op.name(), op.arity()),
+                ));
+            }
+            let args = args
+                .iter()
+                .enumerate()
+                .map(|(index, arg)| parse_expr(&format!("{path}.args[{index}]"), arg, depth + 1))
+                .collect::<Result<_>>()?;
+            Expr::Calc(Box::new(Calc { op, args }))
+        }
+        Value::Object(_) => {
+            return Err(at(
+                path,
+                "a value object needs \"var\", \"get\" or \"calc\"",
+            ))
+        }
         Value::Null => return Err(at(path, "null is not a value")),
     })
 }
@@ -1256,6 +1357,20 @@ fn write_expr(out: &mut String, expr: &Expr) {
                 );
             }
         },
+        Expr::Calc(calc) => {
+            let _ = write!(
+                out,
+                "{{ \"calc\": {}, \"args\": [",
+                json_string(calc.op.name())
+            );
+            for (index, arg) in calc.args.iter().enumerate() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                write_expr(out, arg);
+            }
+            out.push_str("] }");
+        }
     }
 }
 
@@ -1426,6 +1541,12 @@ struct Compiler {
     event: String,
     /// Whether the Lua needs `warn_once`.
     warns: std::cell::Cell<bool>,
+    /// Calculations the value being compiled is inside.
+    calcs: std::cell::Cell<usize>,
+    /// Whether the Lua needs the calculation helpers.
+    calculates: std::cell::Cell<bool>,
+    /// The action being compiled, in words: `Set Variable`.
+    action: std::cell::Cell<&'static str>,
 }
 
 type Result<T> = std::result::Result<T, AssetError>;
@@ -1528,6 +1649,9 @@ impl VisualScript {
             repeats: std::cell::Cell::new(0),
             event: String::new(),
             warns: std::cell::Cell::new(false),
+            calcs: std::cell::Cell::new(0),
+            calculates: std::cell::Cell::new(false),
+            action: std::cell::Cell::new(""),
         };
         let mut properties = String::new();
         let mut state = String::new();
@@ -1688,6 +1812,9 @@ impl VisualScript {
         );
         if compiler.warns.get() {
             out.push_str(WARN_ONCE);
+        }
+        if compiler.calculates.get() {
+            out.push_str(calc::LUA_HELPERS);
         }
         out.push_str(
             "local function state(properties)\n    if vars == nil then\n        vars = {}\n",
@@ -1852,7 +1979,81 @@ impl Compiler {
                 0 => return Err(at(path, "Index exists only inside Repeat actions")),
                 repeats => (format!("index{repeats}"), Ty::Number),
             },
+            Expr::Calc(calc) => {
+                let level = self.calcs.get();
+                if level >= MAX_CALC_DEPTH {
+                    return Err(at(
+                        path,
+                        format!(
+                            "calculations are inside one another more than {MAX_CALC_DEPTH} deep"
+                        ),
+                    ));
+                }
+                self.calcs.set(level + 1);
+                let result = self.calc(path, calc, depth);
+                self.calcs.set(level);
+                result?
+            }
         })
+    }
+
+    /// A calculation's Lua and type. Each operand must be the number or
+    /// vector the operation takes there.
+    fn calc(&self, path: &str, calc: &Calc, depth: usize) -> Result<(String, Ty)> {
+        let op = calc.op;
+        if calc.args.len() != op.arity() {
+            return Err(at(
+                &format!("{path}.args"),
+                format!("{:?} takes {} values", op.name(), op.arity()),
+            ));
+        }
+        let shape_ty = |shape| match shape {
+            Shape::Number => Ty::Number,
+            Shape::Vector => Ty::Vector,
+        };
+        let mut codes = Vec::with_capacity(calc.args.len());
+        let mut first = Shape::Number;
+        for (index, arg) in calc.args.iter().enumerate() {
+            let arg_path = format!("{path}.args[{index}]");
+            let (code, ty) = self.value(&arg_path, arg, depth + 1)?;
+            let shape = match ty {
+                Ty::Number => Shape::Number,
+                Ty::Vector => Shape::Vector,
+                other => {
+                    return Err(at(
+                        &arg_path,
+                        format!(
+                            "expected a number or an [x, y, z] vector, found {}",
+                            other.name()
+                        ),
+                    ))
+                }
+            };
+            if index == 0 {
+                first = shape;
+            }
+            let wanted = op.operands(first).0[index];
+            if wanted != shape {
+                return Err(at(
+                    &arg_path,
+                    format!(
+                        "{} takes {} here, found {}",
+                        op.title(),
+                        shape_ty(wanted).name(),
+                        ty.name()
+                    ),
+                ));
+            }
+            codes.push(code);
+        }
+        let result = op.operands(first).1;
+        self.warns.set(true);
+        self.calculates.set(true);
+        let place = format!("{} › {} ({path})", self.event, self.action.get());
+        Ok((
+            op.lua(&codes, result, &lua_string(&place)),
+            shape_ty(result),
+        ))
     }
 
     fn expect(&self, path: &str, value: &Expr, ty: Ty, depth: usize) -> Result<String> {
@@ -1943,6 +2144,7 @@ impl Compiler {
             ));
         }
         node.check(path, "do")?;
+        self.action.set(node.spec.title);
         let i = pad(scope.indent);
         let field = |key: &str| format!("{path}.{key}");
         let value = |key: &str| expr(&field(key), node.arg(key));

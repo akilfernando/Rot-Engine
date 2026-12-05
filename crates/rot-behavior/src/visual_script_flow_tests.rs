@@ -241,3 +241,111 @@ fn a_wait_inside_a_loop_starts_the_step_count_again() {
     assert_eq!(position, [9_000.0, 0.0, 0.0]);
     assert!(logs.is_empty(), "{logs:?}");
 }
+
+fn logs_of(json: &str, ticks: usize) -> Vec<String> {
+    run_logged(&subject_with(json), ticks).1
+}
+
+#[test]
+fn calculations_follow_the_stated_rules() {
+    let calcs = [
+        (r#"{ "calc": "add", "args": [1, 2] }"#, "3"),
+        (r#"{ "calc": "subtract", "args": [5, 7] }"#, "-2"),
+        (
+            r#"{ "calc": "multiply", "args": [{ "var": "speed" }, 2] }"#,
+            "5",
+        ),
+        (r#"{ "calc": "divide", "args": [7, 2] }"#, "3.5"),
+        (r#"{ "calc": "remainder", "args": [-7, 3] }"#, "2"),
+        (r#"{ "calc": "min", "args": [4, -1] }"#, "-1"),
+        (r#"{ "calc": "max", "args": [4, -1] }"#, "4"),
+        (r#"{ "calc": "abs", "args": [-4] }"#, "4"),
+        (r#"{ "calc": "round", "args": [2.5] }"#, "3"),
+        (r#"{ "calc": "round", "args": [-2.5] }"#, "-3"),
+        (r#"{ "calc": "floor", "args": [-1.5] }"#, "-2"),
+        (r#"{ "calc": "ceil", "args": [1.2] }"#, "2"),
+        (r#"{ "calc": "clamp", "args": [15, 0, 10] }"#, "10"),
+        (r#"{ "calc": "clamp", "args": [5, 10, 0] }"#, "10"),
+        (r#"{ "calc": "length", "args": [[3, 4, 0]] }"#, "5"),
+        (
+            r#"{ "calc": "distance", "args": [[1, 1, 1], [4, 5, 1]] }"#,
+            "5",
+        ),
+        (r#"{ "calc": "dot", "args": [[1, 2, 3], [4, 5, 6]] }"#, "32"),
+        (r#"{ "calc": "normalize", "args": [[0, 3, 0]] }"#, "0, 1, 0"),
+        (r#"{ "calc": "scale", "args": [[1, 2, 3], 2] }"#, "2, 4, 6"),
+        (
+            r#"{ "calc": "add", "args": [[1, 2, 3], [1, 1, 1]] }"#,
+            "2, 3, 4",
+        ),
+        (
+            r#"{ "calc": "subtract", "args": [[1, 2, 3], [1, 1, 1]] }"#,
+            "0, 1, 2",
+        ),
+        (
+            r#"{ "calc": "add", "args": [{ "calc": "multiply", "args": [{ "var": "speed" }, 2] }, 1] }"#,
+            "6",
+        ),
+    ];
+    let actions = calcs
+        .iter()
+        .map(|(calc, _)| format!(r#"{{ "do": "log", "message": {calc} }}"#))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let logs = logs_of(
+        &format!(
+            r#"{{ "variables": [{{ "name": "speed", "value": 2.5 }}],
+                "events": [{{ "on": "start", "actions": [{actions}] }}] }}"#
+        ),
+        1,
+    );
+    let expected: Vec<String> = calcs
+        .iter()
+        .map(|(_, text)| format!("Info {text}"))
+        .collect();
+    assert_eq!(logs, expected);
+}
+
+#[test]
+fn division_by_zero_and_non_finite_results_give_zero_with_one_warning() {
+    let logs = logs_of(
+        r#"{ "variables": [{ "name": "zero", "value": 0 }], "events": [{ "on": "update", "actions": [
+            { "do": "log", "message": { "calc": "divide", "args": [1, { "var": "zero" }] } },
+            { "do": "log", "message": { "calc": "remainder", "args": [1, { "var": "zero" }] } },
+            { "do": "log", "message": { "calc": "multiply", "args": [1e308, 10] } },
+            { "do": "log", "message": { "calc": "normalize", "args": [[0, 0, 0]] } }
+        ] }] }"#,
+        2,
+    );
+    let tick = ["Info 0", "Info 0", "Info 0", "Info 0, 0, 0"];
+    let warnings = [
+        "Warning On Update › Log (events[0].actions[0].message): division by zero; using 0",
+        "Warning On Update › Log (events[0].actions[1].message): remainder by zero; using 0",
+        "Warning On Update › Log (events[0].actions[2].message): the result is not a finite number; using 0",
+        "Warning On Update › Log (events[0].actions[3].message): cannot normalize a zero vector; using [0, 0, 0]",
+    ];
+    // The first tick warns once per place; the second only logs.
+    let mut first: Vec<&str> = Vec::new();
+    for (value, warning) in tick.iter().zip(warnings) {
+        first.push(warning);
+        first.push(value);
+    }
+    let expected: Vec<&str> = first.into_iter().chain(tick).collect();
+    assert_eq!(logs, expected);
+}
+
+#[test]
+fn random_comes_from_the_seeded_random_and_replays_the_same() {
+    let json = r#"{ "events": [{ "on": "start", "actions": [
+        { "do": "repeat", "times": 5, "actions": [
+            { "do": "log", "message": { "calc": "random", "args": [0, 10] } }] }
+    ] }] }"#;
+    let first = logs_of(json, 1);
+    assert_eq!(first.len(), 5);
+    for log in &first {
+        let value: f64 = log.strip_prefix("Info ").unwrap().parse().unwrap();
+        assert!((0.0..10.0).contains(&value), "{log}");
+    }
+    assert_ne!(first[0], first[1]);
+    assert_eq!(logs_of(json, 1), first);
+}

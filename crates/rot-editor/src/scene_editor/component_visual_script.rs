@@ -10,8 +10,8 @@ use crate::workspace::{Action, Workspace};
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
 use rot_assets::visual_script::{
-    Arg, Condition, Expr, FieldKind, Get, Node, Op, Spec, Variable, VariableType, VariableValue,
-    VisualScript, ACTIONS, CURRENT_OBJECT_TARGET, EVENTS,
+    Arg, Calc, CalcOp, Condition, Expr, FieldKind, Get, Node, Op, Shape, Spec, Variable,
+    VariableType, VariableValue, VisualScript, ACTIONS, CURRENT_OBJECT_TARGET, EVENTS,
 };
 use std::collections::VecDeque;
 
@@ -1274,6 +1274,7 @@ fn value_ui(
                 Expr::Get(Get::Index) => {
                     ui.label(Text::VisualScriptIndex.plain());
                 }
+                Expr::Calc(calc) => calc_ui(ui, path, calc, cx, label),
                 Expr::Get(Get::Axis(action)) => {
                     input_action_ui(ui, path, action, &cx.inputs.axes, label);
                 }
@@ -1419,6 +1420,7 @@ fn value_menu(
         Expr::Get(Get::Axis(_)) => 7,
         Expr::Get(Get::Button(_)) => 8,
         Expr::Get(Get::Index) => 9,
+        Expr::Calc(_) => 10,
     };
     let same = |candidate: &Expr| form(candidate) == form(expr);
     let types = value_types(kind);
@@ -1437,14 +1439,20 @@ fn value_menu(
                 .filter(|variable| types.contains(&variable.value.ty()))
                 .collect();
             ui.add_enabled_ui(!usable.is_empty(), |ui| {
-                ui.menu_button(Text::VisualScriptVariable.plain(), |ui| {
+                let menu = ui.menu_button(Text::VisualScriptVariable.plain(), |ui| {
                     for variable in &usable {
                         let selected = matches!(expr, Expr::Var(name) if *name == variable.name);
-                        if ui.selectable_label(selected, &variable.name).clicked() && !selected {
+                        let item = ui.selectable_label(selected, &variable.name);
+                        #[cfg(test)]
+                        remember(ui, &format!("{path}~var:{}", variable.name), item.id);
+                        if item.clicked() && !selected {
                             chosen = Some(Expr::Var(variable.name.clone()));
                         }
                     }
                 });
+                #[cfg(test)]
+                remember(ui, &format!("{path}~Variable"), menu.response.id);
+                let _ = menu;
             });
             for (text, candidate) in gets
                 .iter()
@@ -1458,12 +1466,213 @@ fn value_menu(
                     chosen = Some(candidate.clone());
                 }
             }
+            if let Some(op) = calculate_menu(ui, path, kind) {
+                chosen = Some(new_calc(op, expr, kind, cx.variables));
+            }
             if chosen.is_some() {
                 ui.close();
             }
             chosen
         })
         .and_then(|response| response.inner)
+}
+
+/// The result a value of this kind needs, if a calculation can give it.
+fn calc_result(kind: FieldKind) -> Option<Option<Shape>> {
+    match kind {
+        FieldKind::Number => Some(Some(Shape::Number)),
+        FieldKind::Vector => Some(Some(Shape::Vector)),
+        FieldKind::Value => Some(None),
+        _ => None,
+    }
+}
+
+/// The ⌄ menu's Calculate submenu: the operations that give this kind.
+fn calculate_menu(ui: &mut egui::Ui, path: &str, kind: FieldKind) -> Option<CalcOp> {
+    let result = calc_result(kind)?;
+    let mut chosen = None;
+    let menu = ui.menu_button(Text::VisualScriptCalculate.plain(), |ui| {
+        for op in CalcOp::ALL
+            .into_iter()
+            .filter(|op| result.is_none_or(|result| op.gives(result)))
+        {
+            let item = ui.button(op.title()).on_hover_text(about(op.about()));
+            #[cfg(test)]
+            remember(ui, &format!("{path}~calc:{}", op.name()), item.id);
+            if item.clicked() {
+                chosen = Some(op);
+            }
+        }
+    });
+    #[cfg(test)]
+    remember(ui, &format!("{path}~Calculate"), menu.response.id);
+    let _ = (menu, path);
+    chosen
+}
+
+/// Whether a value is a number or a vector, as far as the editor can tell.
+fn shape(expr: &Expr, variables: &[Variable]) -> Shape {
+    match expr {
+        Expr::Vector(_) => Shape::Vector,
+        Expr::Var(name) => match variables.iter().find(|variable| variable.name == *name) {
+            Some(variable) if variable.value.ty() == VariableType::Vector => Shape::Vector,
+            _ => Shape::Number,
+        },
+        Expr::Calc(calc) => {
+            let first = calc
+                .args
+                .first()
+                .map_or(Shape::Number, |arg| shape(arg, variables));
+            calc.op.operands(first).1
+        }
+        _ => Shape::Number,
+    }
+}
+
+/// A starting operand: 1 where it multiplies, divides or is an upper end.
+fn operand(op: CalcOp, index: usize, shape: Shape) -> Expr {
+    match shape {
+        Shape::Vector => Expr::vector([0.0; 3]),
+        Shape::Number => Expr::Number(match (op, index) {
+            (CalcOp::Multiply | CalcOp::Divide | CalcOp::Scale | CalcOp::Random, 1)
+            | (CalcOp::Clamp, 2) => 1.0,
+            _ => 0.0,
+        }),
+    }
+}
+
+/// The first operand's shape for an operation giving `result`.
+fn first_shape(op: CalcOp, result: Option<Shape>) -> Shape {
+    if matches!(op, CalcOp::Add | CalcOp::Subtract) && result == Some(Shape::Vector) {
+        Shape::Vector
+    } else {
+        op.operands(Shape::Number).0[0]
+    }
+}
+
+/// A new calculation that keeps the value as its first operand when it fits.
+fn new_calc(op: CalcOp, expr: &Expr, kind: FieldKind, variables: &[Variable]) -> Expr {
+    let first = first_shape(op, calc_result(kind).flatten());
+    let takes = op.operands(first).0;
+    let keep = !matches!(
+        expr,
+        Expr::Bool(_) | Expr::Text(_) | Expr::Get(Get::Button(_))
+    ) && shape(expr, variables) == first;
+    let args = takes
+        .iter()
+        .enumerate()
+        .map(|(index, &want)| {
+            if index == 0 && keep {
+                expr.clone()
+            } else {
+                operand(op, index, want)
+            }
+        })
+        .collect();
+    Expr::Calc(Box::new(Calc { op, args }))
+}
+
+/// How an operation reads between its operands, or before them.
+fn op_label(op: CalcOp) -> &'static str {
+    match op {
+        CalcOp::Add => "+",
+        CalcOp::Subtract => "\u{2212}",
+        CalcOp::Multiply | CalcOp::Scale => "\u{00d7}",
+        CalcOp::Divide => "\u{00f7}",
+        CalcOp::Remainder => "mod",
+        op => op.title(),
+    }
+}
+
+/// A calculation drawn as it reads, such as `speed × 2 + 1`: each operand
+/// in place, with the operation as a menu between or before them.
+fn calc_ui(ui: &mut egui::Ui, path: &str, calc: &mut Calc, cx: &Cx, label: egui::Id) {
+    let first = calc
+        .args
+        .first()
+        .map_or(Shape::Number, |arg| shape(arg, cx.variables));
+    let (takes, result) = calc.op.operands(first);
+    let infix = takes.len() == 2
+        && matches!(
+            calc.op,
+            CalcOp::Add
+                | CalcOp::Subtract
+                | CalcOp::Multiply
+                | CalcOp::Divide
+                | CalcOp::Remainder
+                | CalcOp::Scale
+        );
+    let mut chosen = calc.op;
+    let sentence = rot_assets::visual_script::sentence(&Expr::Calc(Box::new(calc.clone())));
+    let op_menu = |ui: &mut egui::Ui, chosen: &mut CalcOp| {
+        let combo = egui::ComboBox::from_id_salt("calc")
+            .width(if infix { 48.0 } else { 96.0 })
+            .selected_text(op_label(*chosen))
+            .show_ui(ui, |ui| {
+                for op in CalcOp::ALL.into_iter().filter(|op| op.gives(result)) {
+                    let item = ui.selectable_value(chosen, op, op.title());
+                    #[cfg(test)]
+                    remember(ui, &format!("{path}.calc={}", op.name()), item.id);
+                    let _ = item;
+                }
+            })
+            .response
+            .on_hover_text(&sentence);
+        combo.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::ComboBox,
+                true,
+                Text::VisualScriptOperation.plain(),
+            )
+        });
+        #[cfg(test)]
+        remember(ui, &format!("{path}.calc"), combo.id);
+        let _ = combo;
+    };
+    let kind = |shape: Shape| match shape {
+        Shape::Number => FieldKind::Number,
+        Shape::Vector => FieldKind::Vector,
+    };
+    let count = calc.args.len();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = SPACE_XS;
+        ui.label("(");
+        if !infix {
+            op_menu(ui, &mut chosen);
+        }
+        for (index, arg) in calc.args.iter_mut().enumerate() {
+            let want = takes.get(index).copied().unwrap_or(Shape::Number);
+            value_ui(
+                ui,
+                &format!("{path}.args[{index}]"),
+                arg,
+                kind(want),
+                cx,
+                label,
+            );
+            if infix && index == 0 {
+                op_menu(ui, &mut chosen);
+            } else if !infix && index + 1 < count {
+                ui.label(",");
+            }
+        }
+        ui.label(")");
+    });
+    if chosen != calc.op {
+        // Keep the operands the new operation can still use.
+        let first = first_shape(chosen, Some(result));
+        let takes = chosen.operands(first).0;
+        let old = std::mem::take(&mut calc.args);
+        calc.args = takes
+            .iter()
+            .enumerate()
+            .map(|(index, &want)| match old.get(index) {
+                Some(arg) if shape(arg, cx.variables) == want => arg.clone(),
+                _ => operand(chosen, index, want),
+            })
+            .collect();
+        calc.op = chosen;
+    }
 }
 
 fn condition_ui(

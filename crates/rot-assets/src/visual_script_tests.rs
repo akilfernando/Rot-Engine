@@ -639,3 +639,120 @@ fn loops_count_index_share_a_step_limit_and_check_their_depth() {
         "{plain}"
     );
 }
+
+fn with_calc(value: &str) -> String {
+    format!(
+        r#"{{ "variables": [{{ "name": "speed", "value": 2 }}, {{ "name": "aim", "value": [1, 0, 0] }},
+            {{ "name": "label", "value": "x" }}],
+            "events": [{{ "on": "start", "actions": [{{ "do": "log", "message": {value} }}] }}] }}"#
+    )
+}
+
+#[test]
+fn calculations_save_read_out_and_compile_for_every_operation() {
+    for op in CalcOp::ALL {
+        let example = calc_example(op);
+        let json = with_calc(&example);
+        let script = VisualScript::parse(&json).unwrap();
+        assert!(script.to_json().contains(&example), "{example}");
+        let lua = script
+            .compile()
+            .unwrap_or_else(|failure| panic!("{example}: {failure}"));
+        assert!(
+            lua.contains("local function finite(host, n, at)"),
+            "{example}"
+        );
+    }
+    let value = |json: &str| {
+        let script = VisualScript::parse(&with_calc(json)).unwrap();
+        let Some(Arg::Actions(actions)) = script.events[0].arg("actions") else {
+            panic!("actions");
+        };
+        let Some(Arg::Value(expr)) = actions[0].arg("message") else {
+            panic!("message");
+        };
+        expr.clone()
+    };
+    for (json, words) in [
+        (
+            r#"{ "calc": "add", "args": [{ "calc": "multiply", "args": [{ "var": "speed" }, 2] }, 1] }"#,
+            "speed × 2 + 1",
+        ),
+        (
+            r#"{ "calc": "multiply", "args": [{ "calc": "add", "args": [{ "var": "speed" }, 1] }, 2] }"#,
+            "(speed + 1) × 2",
+        ),
+        (
+            r#"{ "calc": "subtract", "args": [10, { "calc": "subtract", "args": [{ "var": "speed" }, 1] }] }"#,
+            "10 − (speed − 1)",
+        ),
+        (
+            r#"{ "calc": "clamp", "args": [{ "var": "speed" }, 0, 10] }"#,
+            "clamp(speed, 0, 10)",
+        ),
+        (
+            r#"{ "calc": "scale", "args": [{ "var": "aim" }, 0.5] }"#,
+            "aim × 0.5",
+        ),
+    ] {
+        assert_eq!(sentence(&value(json)), words);
+    }
+}
+
+#[test]
+fn calculations_check_types_arity_and_depth_by_path() {
+    for (json, expected) in [
+        (
+            r#"{ "calc": "add", "args": [1, { "var": "aim" }] }"#,
+            "events[0].actions[0].message.args[1]: Add takes a number here, found an [x, y, z] vector",
+        ),
+        (
+            r#"{ "calc": "scale", "args": [{ "var": "aim" }, { "var": "aim" }] }"#,
+            "events[0].actions[0].message.args[1]: Scale takes a number here, found an [x, y, z] vector",
+        ),
+        (
+            r#"{ "calc": "length", "args": [3] }"#,
+            "events[0].actions[0].message.args[0]: Length takes an [x, y, z] vector here, found a number",
+        ),
+        (
+            r#"{ "calc": "abs", "args": [{ "var": "label" }] }"#,
+            "events[0].actions[0].message.args[0]: expected a number or an [x, y, z] vector, found text",
+        ),
+        (
+            r#"{ "calc": "divide", "args": [1] }"#,
+            "events[0].actions[0].message.args: \"divide\" takes 2 values",
+        ),
+        (
+            r#"{ "calc": "power", "args": [1, 2] }"#,
+            "events[0].actions[0].message.calc: expected one of add, subtract,",
+        ),
+        (
+            r#"{ "calc": "add", "args": [1, 2], "by": 3 }"#,
+            "events[0].actions[0].message.by: unknown key",
+        ),
+    ] {
+        let message = failure(&with_calc(json));
+        assert!(message.starts_with(expected), "{json}\n{message}");
+    }
+    // A number field refuses a vector result, by the action's key.
+    assert!(failure(
+        r#"{ "variables": [{ "name": "aim", "value": [1, 0, 0] }], "events": [{ "on": "start", "actions": [
+            { "do": "wait", "seconds": { "calc": "normalize", "args": [{ "var": "aim" }] } }] }] }"#
+    )
+    .starts_with("events[0].actions[0].seconds: expected a number, found an [x, y, z] vector"));
+    let nested = |depth: usize| {
+        let mut value = "1".to_owned();
+        for _ in 0..depth {
+            value = format!(r#"{{ "calc": "abs", "args": [{value}] }}"#);
+        }
+        with_calc(&value)
+    };
+    assert!(compile(&nested(8)).is_ok());
+    assert_eq!(
+        failure(&nested(9)),
+        format!(
+            "events[0].actions[0].message{}: calculations are inside one another more than 8 deep",
+            ".args[0]".repeat(8)
+        )
+    );
+}

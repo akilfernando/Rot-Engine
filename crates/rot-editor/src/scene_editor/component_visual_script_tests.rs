@@ -673,3 +673,56 @@ fn index_is_offered_only_inside_a_repeat() {
         "{text}"
     );
 }
+
+#[test]
+fn a_calculation_is_built_from_the_value_menu_and_reads_as_a_sentence() {
+    let ctx = egui::Context::default();
+    let source = r#"{ "variables": [{ "name": "speed", "value": 2 }, { "name": "total", "value": 0 }],
+        "events": [{ "on": "start", "actions": [{ "do": "set", "var": "total", "value": 0 }] }] }"#;
+    let mut editor = Editor::open(
+        "door".into(),
+        "Assets/Door.vscript".into(),
+        Ok(source.into()),
+    );
+    frame(&ctx, &mut editor, Vec::new());
+    let value = "events[0].actions[0].value";
+    let pick = |ctx: &egui::Context, editor: &mut Editor, path: &str, submenu: &str, item: &str| {
+        click(ctx, editor, &format!("{path}~"));
+        click(ctx, editor, &format!("{path}~{submenu}"));
+        click(ctx, editor, &format!("{path}~{item}"));
+    };
+    // total = speed × 2 + 1, made with the ⌄ menus and typed numbers.
+    pick(&ctx, &mut editor, value, "Calculate", "calc:add");
+    let first = format!("{value}.args[0]");
+    pick(&ctx, &mut editor, &first, "Calculate", "calc:multiply");
+    pick(
+        &ctx,
+        &mut editor,
+        &format!("{first}.args[0]"),
+        "Variable",
+        "var:speed",
+    );
+    type_into(&ctx, &mut editor, &format!("{first}.args[1]"), "2");
+    type_into(&ctx, &mut editor, &format!("{value}.args[1]"), "1");
+    let read = |editor: &Editor| {
+        let Some(Arg::Actions(actions)) = draft(editor).events[0].arg("actions") else {
+            panic!("actions");
+        };
+        let Some(Arg::Value(expr)) = actions[0].arg("value") else {
+            panic!("value");
+        };
+        rot_assets::visual_script::sentence(expr)
+    };
+    assert_eq!(read(&editor), "speed × 2 + 1");
+    // The operation is changed in place and keeps its operands.
+    click(&ctx, &mut editor, &format!("{value}.calc"));
+    click(&ctx, &mut editor, &format!("{value}.calc=subtract"));
+    assert_eq!(read(&editor), "speed × 2 − 1");
+    let Some(Outcome::Save(text)) = click(&ctx, &mut editor, "save") else {
+        panic!("the calculation compiles");
+    };
+    assert!(
+        text.contains(r#"{ "do": "set", "var": "total", "value": { "calc": "subtract", "args": [{ "calc": "multiply", "args": [{ "var": "speed" }, 2] }, 1] } }"#),
+        "{text}"
+    );
+}

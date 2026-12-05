@@ -41,6 +41,33 @@ Each event is `{ "on", "actions": [...] }`. An event with a `wait` runs its acti
 
 `button_pressed` and `button_released` read the same recorded input as Lua's `host.button(action).pressed` and `.released`, so a replay or Play Check runs them the same way. A button in a control set that is off does not fire. `action` must name a button Input action; an unknown name stops the script with an error naming it.
 
+## Calculations
+
+A value can be `{ "calc": operation, "args": [ ... ] }`: an operation on number or vector values, which can be calculations too, at most 8 inside one another. Each operand must be the type the operation takes there; a mismatch is refused with the path to the operand, such as `events[0].actions[0].value.args[1]: Scale takes a number here, found an [x, y, z] vector`. The editor reads a calculation out, such as `speed × 2 + 1`.
+
+When a result is not a finite number (division or remainder by zero, an overflow, normalizing a zero vector) it is 0, or `[0, 0, 0]` for a vector, and the Console shows one warning for that place, such as `On Update › Set Variable (events[0].actions[0].value): division by zero; using 0`. `random` uses the game's seeded random numbers, so a replay gives the same values.
+
+| Operation | Takes | Gives | Result | Example |
+| --- | --- | --- | --- | --- |
+| `add` | number, number (or vector, vector, giving a vector) | number | Two numbers or two vectors added. | `{ "calc": "add", "args": [{ "var": "speed" }, 2] }` |
+| `subtract` | number, number (or vector, vector, giving a vector) | number | The second number or vector taken from the first. | `{ "calc": "subtract", "args": [{ "var": "speed" }, 2] }` |
+| `multiply` | number, number | number | Two numbers multiplied. | `{ "calc": "multiply", "args": [{ "var": "speed" }, 2] }` |
+| `divide` | number, number | number | The first number divided by the second. By zero: 0 and a warning. | `{ "calc": "divide", "args": [{ "var": "speed" }, 2] }` |
+| `remainder` | number, number | number | What is left after dividing; it has the sign of the second number. By zero: 0. | `{ "calc": "remainder", "args": [{ "var": "speed" }, 2] }` |
+| `min` | number, number | number | The smaller of two numbers. | `{ "calc": "min", "args": [{ "var": "speed" }, 2] }` |
+| `max` | number, number | number | The larger of two numbers. | `{ "calc": "max", "args": [{ "var": "speed" }, 2] }` |
+| `abs` | number | number | The number without its sign. | `{ "calc": "abs", "args": [{ "var": "speed" }] }` |
+| `round` | number | number | The nearest whole number; halves round away from zero. | `{ "calc": "round", "args": [{ "var": "speed" }] }` |
+| `floor` | number | number | The whole number at or below. | `{ "calc": "floor", "args": [{ "var": "speed" }] }` |
+| `ceil` | number | number | The whole number at or above. | `{ "calc": "ceil", "args": [{ "var": "speed" }] }` |
+| `clamp` | number, number, number | number | The number kept between a minimum and a maximum. | `{ "calc": "clamp", "args": [{ "var": "speed" }, 2, 3] }` |
+| `random` | number, number | number | A number from the first up to the second, from the game's seeded random. | `{ "calc": "random", "args": [{ "var": "speed" }, 2] }` |
+| `scale` | vector, number | vector | A vector multiplied by a number. | `{ "calc": "scale", "args": [{ "var": "aim" }, 2] }` |
+| `length` | vector | number | A vector's length. | `{ "calc": "length", "args": [{ "var": "aim" }] }` |
+| `distance` | vector, vector | number | The distance between two points. | `{ "calc": "distance", "args": [{ "var": "aim" }, [0, 1, 0]] }` |
+| `normalize` | vector | vector | A vector in the same direction with length 1. A zero vector gives zero. | `{ "calc": "normalize", "args": [{ "var": "aim" }] }` |
+| `dot` | vector, vector | number | The dot product of two vectors. | `{ "calc": "dot", "args": [{ "var": "aim" }, [0, 1, 0]] }` |
+
 ## Actions
 
 Each action is `{ "do", ... }`.

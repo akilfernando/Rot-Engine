@@ -3304,6 +3304,8 @@ editor_text! {
     VisualScriptChooseInputAction => "Choose Input Action",
     VisualScriptNoInputActions => "No matching Input actions in this scene",
     VisualScriptIndex => "Index",
+    VisualScriptCalculate => "Calculate",
+    VisualScriptOperation => "Operation",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.
