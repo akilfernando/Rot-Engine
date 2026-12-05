@@ -35,7 +35,7 @@ pub(super) struct GameView {
     project_fonts: Option<rot_app::game_fonts::LoadedFonts>,
     pub(super) font_revision: u64,
     #[cfg(any(unix, windows))]
-    pub(super) canvas_capture_size: Option<[u32; 2]>,
+    pub(super) canvas_capture_layout: Option<rot_render::GameCaptureOverlayLayout>,
     pub(super) was_in_play: bool,
     pub(super) before_play: Option<Pane>,
     pub(super) maximized: Option<egui_tiles::Tree<Pane>>,
@@ -110,7 +110,7 @@ impl Default for GameView {
             project_fonts: None,
             font_revision: 0,
             #[cfg(any(unix, windows))]
-            canvas_capture_size: None,
+            canvas_capture_layout: None,
             was_in_play: false,
             before_play: None,
             maximized: None,
@@ -207,17 +207,17 @@ pub(super) struct GameCaptureFrame {
     pub(super) camera: Option<rot_scene::component_scene::TransformCameraPose>,
     pub(super) draws_world: bool,
     pub(super) size: [u32; 2],
+    pub(super) source_layout: rot_render::GameCaptureOverlayLayout,
     pub(super) timeline_preview: bool,
     pub(super) runtime_frame: Option<(RunKey, u64, u64)>,
     pub(super) runtime_run_id: Option<String>,
 }
 
 #[cfg(any(unix, windows))]
-fn capture_size(
+fn project_capture_layout(
     size: PlayerWindowSize,
     aspect: GameAspect,
-    max_size: [u32; 2],
-) -> Result<[u32; 2], &'static str> {
+) -> Result<rot_render::GameCaptureOverlayLayout, &'static str> {
     if size.width == 0 || size.height == 0 {
         return Err("invalid_capture_size");
     }
@@ -226,22 +226,24 @@ fn capture_size(
         egui::Pos2::ZERO,
         egui::vec2(size.width as f32, size.height as f32),
     );
-    let output = aspect_rect(rect, 1.0, aspect.ratio(size)).size();
-    fit_capture_size(output, max_size)
+    let content = aspect_rect(rect, 1.0, aspect.ratio(size));
+    let size_in_pixels =
+        rot_render::game_screen_pixels(content, 1.0).ok_or("invalid_capture_size")?;
+    Ok(rot_render::GameCaptureOverlayLayout {
+        size_in_pixels,
+        pixels_per_point: 1.0,
+    })
 }
 
 #[cfg(any(unix, windows))]
-fn fit_capture_size(output: egui::Vec2, max_size: [u32; 2]) -> Result<[u32; 2], &'static str> {
-    if max_size.contains(&0) || output.x <= 0.0 || output.y <= 0.0 {
+fn fit_capture_size(output: [u32; 2], max_size: [u32; 2]) -> Result<[u32; 2], &'static str> {
+    if max_size.contains(&0) || output.contains(&0) {
         return Err("invalid_capture_size");
     }
-    let scale = (max_size[0] as f32 / output.x)
-        .min(max_size[1] as f32 / output.y)
+    let scale = (max_size[0] as f32 / output[0] as f32)
+        .min(max_size[1] as f32 / output[1] as f32)
         .min(1.0);
-    let pixels = [
-        (output.x * scale).round() as u32,
-        (output.y * scale).round() as u32,
-    ];
+    let pixels = output.map(|edge| (edge as f32 * scale).round() as u32);
     if pixels.contains(&0) {
         return Err("invalid_capture_size");
     }
@@ -299,14 +301,18 @@ impl ComponentWorkspace {
         &mut self,
         max_size: [u32; 2],
     ) -> Result<[u32; 2], &'static str> {
-        if let Some([width, height]) = self.capture.visible_canvas_size() {
-            return fit_capture_size(egui::vec2(width as f32, height as f32), max_size);
+        let layout = self.game_capture_layout()?;
+        fit_capture_size(layout.size_in_pixels, max_size)
+    }
+
+    #[cfg(any(unix, windows))]
+    fn game_capture_layout(
+        &mut self,
+    ) -> Result<rot_render::GameCaptureOverlayLayout, &'static str> {
+        if let Some(layout) = self.capture.visible_canvas_layout() {
+            return Ok(layout);
         }
-        capture_size(
-            self.game_project_size(),
-            self.workspace.prefs.game_aspect,
-            max_size,
-        )
+        project_capture_layout(self.game_project_size(), self.workspace.prefs.game_aspect)
     }
 
     #[cfg(any(unix, windows))]
@@ -318,7 +324,8 @@ impl ComponentWorkspace {
         if self.prefab_stage.is_some() {
             return Err("game_unavailable_in_prefab_mode");
         }
-        let size = self.game_capture_size(max_size)?;
+        let source_layout = self.game_capture_layout()?;
+        let size = fit_capture_size(source_layout.size_in_pixels, max_size)?;
         let frame = self.runtime.displayed_frame();
         let in_play = self.runtime.in_play_mode();
         if in_play && frame.is_none() {
@@ -369,6 +376,7 @@ impl ComponentWorkspace {
             camera,
             draws_world,
             size,
+            source_layout,
             timeline_preview: source == GameFrameSource::Timeline,
             runtime_frame,
             runtime_run_id,
@@ -382,7 +390,7 @@ impl ComponentWorkspace {
     ) -> Option<PaintedViewport> {
         #[cfg(any(unix, windows))]
         {
-            self.game_view.canvas_capture_size = None;
+            self.game_view.canvas_capture_layout = None;
         }
         if self.prefab_stage.is_some() {
             self.game_view.canvas_design.exit();
@@ -449,7 +457,13 @@ impl ComponentWorkspace {
         let canvas = draw.and_then(SceneDrawFrame::ui).cloned();
         #[cfg(any(unix, windows))]
         if !draws_world && canvas.is_some() && ui.clip_rect().intersect(output).is_positive() {
-            self.game_view.canvas_capture_size = rot_render::game_screen_pixels(output, dpi);
+            self.game_view.canvas_capture_layout =
+                rot_render::game_screen_pixels(output, dpi).map(|size_in_pixels| {
+                    rot_render::GameCaptureOverlayLayout {
+                        size_in_pixels,
+                        pixels_per_point: dpi,
+                    }
+                });
         }
         let buttons = canvas
             .as_ref()
@@ -901,20 +915,15 @@ mod tests {
     #[cfg(any(unix, windows))]
     #[test]
     fn game_capture_fits_the_selected_aspect_into_the_size_limit() {
+        let capture = |aspect, limit| {
+            let layout = project_capture_layout(DEFAULT_WINDOW_SIZE, aspect)?;
+            fit_capture_size(layout.size_in_pixels, limit)
+        };
+        assert_eq!(capture(GameAspect::Free, [640, 480]), Ok([640, 442]),);
+        assert_eq!(capture(GameAspect::Ratio16x9, [640, 480]), Ok([640, 360]),);
+        assert_eq!(capture(GameAspect::Ratio4x3, [640, 360]), Ok([480, 360]),);
         assert_eq!(
-            capture_size(DEFAULT_WINDOW_SIZE, GameAspect::Free, [640, 480]),
-            Ok([640, 442]),
-        );
-        assert_eq!(
-            capture_size(DEFAULT_WINDOW_SIZE, GameAspect::Ratio16x9, [640, 480]),
-            Ok([640, 360]),
-        );
-        assert_eq!(
-            capture_size(DEFAULT_WINDOW_SIZE, GameAspect::Ratio4x3, [640, 360]),
-            Ok([480, 360]),
-        );
-        assert_eq!(
-            capture_size(DEFAULT_WINDOW_SIZE, GameAspect::Free, [0, 480]),
+            capture(GameAspect::Free, [0, 480]),
             Err("invalid_capture_size"),
         );
     }

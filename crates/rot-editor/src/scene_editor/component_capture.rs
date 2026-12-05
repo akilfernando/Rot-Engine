@@ -83,7 +83,7 @@ pub(super) struct ComponentCapture {
     scene: ViewSlot,
     game: ViewSlot,
     offscreen_game: Option<(GameCaptureStamp, u64)>,
-    visible_canvas_size: Option<[u32; 2]>,
+    visible_canvas_layout: Option<rot_render::GameCaptureOverlayLayout>,
     next_view_revision: u64,
     input_active: bool,
     camera_pending: bool,
@@ -97,13 +97,13 @@ struct ViewSlot {
 }
 
 impl ComponentCapture {
-    pub(super) fn visible_canvas_size(&self) -> Option<[u32; 2]> {
-        self.visible_canvas_size
+    pub(super) fn visible_canvas_layout(&self) -> Option<rot_render::GameCaptureOverlayLayout> {
+        self.visible_canvas_layout
     }
 
-    fn update_visible_canvas(&mut self, size: Option<[u32; 2]>) {
-        if self.visible_canvas_size != size {
-            self.visible_canvas_size = size;
+    fn update_visible_canvas(&mut self, layout: Option<rot_render::GameCaptureOverlayLayout>) {
+        if self.visible_canvas_layout != layout {
+            self.visible_canvas_layout = layout;
             self.offscreen_game = None;
         }
     }
@@ -258,7 +258,7 @@ impl ComponentWorkspace {
             .update(ViewKey::Game, game.as_ref().map(|painted| painted.view));
         let game_visible = self.live_views.contains(&ViewKey::Game);
         let visible_canvas = if game_visible && game.is_none() {
-            self.game_view.canvas_capture_size
+            self.game_view.canvas_capture_layout
         } else {
             None
         };
@@ -360,7 +360,7 @@ impl ComponentWorkspace {
         match args.get("view") {
             None => {
                 let focused = self.focused_view;
-                let visible_canvas = self.capture.visible_canvas_size().is_some();
+                let visible_canvas = self.capture.visible_canvas_layout().is_some();
                 if self.capture.slot(focused).view.is_some()
                     || focused == ViewKey::Scene && self.capture.camera_pending
                     || focused == ViewKey::Game && visible_canvas

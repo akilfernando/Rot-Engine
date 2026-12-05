@@ -16,7 +16,7 @@ use std::time::Duration;
 const SIZE_LIMIT: [u32; 2] = [512, 512];
 const POLL: Duration = Duration::from_millis(16);
 
-#[derive(Clone, Eq, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) struct GameCaptureStamp {
     scene_revision: u64,
     asset_revision: Option<u64>,
@@ -29,7 +29,7 @@ pub(super) struct GameCaptureStamp {
     timeline: Option<(String, u64)>,
     aspect: GameAspect,
     project_size: Option<PlayerWindowSize>,
-    visible_canvas_size: Option<[u32; 2]>,
+    visible_canvas_layout: Option<rot_render::GameCaptureOverlayLayout>,
 }
 
 impl GameCaptureStamp {
@@ -104,7 +104,7 @@ impl ComponentWorkspace {
     fn can_capture_offscreen_game(&self) -> bool {
         self.capture.game.view.is_none()
             && (!self.live_views.contains(&rot_render::ViewKey::Game)
-                || self.capture.visible_canvas_size().is_some())
+                || self.capture.visible_canvas_layout().is_some())
     }
 
     pub(super) fn offscreen_game_slot(&mut self) -> Result<(GameCaptureStamp, u64), &'static str> {
@@ -160,7 +160,7 @@ impl ComponentWorkspace {
             },
             aspect: self.workspace.prefs.game_aspect,
             project_size: self.game_view.project_size,
-            visible_canvas_size: self.capture.visible_canvas_size(),
+            visible_canvas_layout: self.capture.visible_canvas_layout(),
         }
     }
 
@@ -243,7 +243,7 @@ impl ComponentWorkspace {
         if frame.runtime_frame != game.stamp.runtime
             || frame.runtime_run_id != game.stamp.runtime_run_id
             || frame.timeline_preview != game.stamp.timeline.is_some()
-            || game.stamp.visible_canvas_size.is_some() && frame.draws_world
+            || game.stamp.visible_canvas_layout.is_some() && frame.draws_world
         {
             return State::Finished(Err("stale_capture".into()));
         }
@@ -307,6 +307,7 @@ impl ComponentWorkspace {
             rot_render::GameCaptureOverlay {
                 fonts,
                 paint: &mut paint,
+                layout: (!frame.draws_world).then_some(frame.source_layout),
             }
         });
         let cancelled_work = cancelled.clone();
@@ -462,7 +463,7 @@ mod tests {
 
     #[test]
     fn canvas_visibility_and_resize_retire_offscreen_tickets() {
-        use rot_render::ViewKey;
+        use rot_render::{GameCaptureOverlayLayout, ViewKey};
 
         let project = tempfile::tempdir().unwrap();
         let path = project.path().join("scene.json");
@@ -474,15 +475,20 @@ mod tests {
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
         let ctx = egui::Context::default();
         let paint = |editor: &mut ComponentWorkspace| {
-            let _ = ctx.run_ui(egui::RawInput::default(), |_| {
+            ctx.run_ui(egui::RawInput::default(), |_| {
                 editor.finish_capture_frame(&ctx, [None, None]);
-            });
+            })
+            .textures_delta
+            .clear();
         };
         let (stamp, rev) = editor.offscreen_game_slot().unwrap();
         let inactive = GameCaptureSource::new(stamp, rev);
 
         editor.live_views.push(ViewKey::Game);
-        editor.game_view.canvas_capture_size = Some([850, 425]);
+        editor.game_view.canvas_capture_layout = Some(GameCaptureOverlayLayout {
+            size_in_pixels: [850, 425],
+            pixels_per_point: 1.0,
+        });
         paint(&mut editor);
         assert_eq!(editor.check_offscreen_game(&inactive), Err("stale_capture"));
         assert!(editor.can_capture_offscreen_game());
@@ -493,11 +499,23 @@ mod tests {
         paint(&mut editor);
         assert_eq!(editor.check_offscreen_game(&visible), Ok(()));
 
-        editor.game_view.canvas_capture_size = Some([730, 425]);
+        editor.game_view.canvas_capture_layout = Some(GameCaptureOverlayLayout {
+            size_in_pixels: [850, 425],
+            pixels_per_point: 1.25,
+        });
         paint(&mut editor);
         assert_eq!(editor.check_offscreen_game(&visible), Err("stale_capture"));
+        let (stamp, rev) = editor.offscreen_game_slot().unwrap();
+        let scaled = GameCaptureSource::new(stamp, rev);
+
+        editor.game_view.canvas_capture_layout = Some(GameCaptureOverlayLayout {
+            size_in_pixels: [730, 425],
+            pixels_per_point: 1.25,
+        });
+        paint(&mut editor);
+        assert_eq!(editor.check_offscreen_game(&scaled), Err("stale_capture"));
         assert_eq!(editor.game_capture_size(SIZE_LIMIT), Ok([512, 298]));
-        editor.game_view.canvas_capture_size = None;
+        editor.game_view.canvas_capture_layout = None;
         paint(&mut editor);
         assert!(!editor.can_capture_offscreen_game());
 
