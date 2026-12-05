@@ -4982,6 +4982,99 @@ mod tests {
     }
 
     #[test]
+    fn a_spinning_trailing_spark_is_built_through_mcp_with_one_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let mut legacy = Scene::empty("sparks");
+        legacy
+            .objects
+            .push(rot_scene::Object::cube("emitter", None));
+        let scene = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let spark = json!({
+            "id":"sparks", "enabled":true, "type":"particle_system",
+            "start_rotation":[0.0, 360.0], "spin":[180.0, 360.0],
+            "random_spin_direction":true,
+            "sheet_columns":2, "sheet_rows":2, "sheet_mode":"random",
+            "trail":{"time":0.4, "width":0.3}
+        });
+        let edit = |editor: &mut ComponentWorkspace, operation: &str, component: &Value| {
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":[{"operation":operation, "object_id":"emitter",
+                        "component":component}]
+                }),
+            )
+        };
+        let revision = editor.session.revision();
+        for (field, invalid) in [
+            ("sheet_columns", json!(0)),
+            ("sheet_rows", json!(300)),
+            ("sheet_frame_rate", json!(0.0)),
+            ("sheet_mode", json!("pingpong")),
+            ("start_rotation", json!([90.0, 0.0])),
+            ("spin", json!([0.0, 40_000.0])),
+            ("trail", json!({"time":20.0})),
+            ("trail", json!({"width":0.0})),
+            ("trail", json!({"length":1.0})),
+        ] {
+            let mut component = spark.clone();
+            component[field] = invalid.clone();
+            let refused = edit(&mut editor, "add", &component);
+            assert_eq!(refused["ok"], false, "{field} {invalid}: {refused}");
+        }
+        let mut component = spark.clone();
+        component["sheet_columns"] = json!(32);
+        component["sheet_rows"] = json!(16);
+        let refused = edit(&mut editor, "add", &component);
+        assert!(
+            refused.to_string().contains("sheet"),
+            "more than 256 frames: {refused}"
+        );
+        assert_eq!(editor.session.revision(), revision);
+
+        let added = edit(&mut editor, "add", &spark);
+        assert_eq!(added["ok"], true, "{added}");
+        let stored = editor
+            .inspect_components(&json!({"object_id":"emitter", "component_id":"sparks"}))
+            .unwrap()["component"]
+            .clone();
+        assert_eq!(stored["spin"], json!([180.0, 360.0]));
+        assert_eq!(stored["sheet_mode"], "random");
+        assert_eq!(
+            stored["trail"],
+            json!({"time":0.4f32, "width":0.3f32, "fade":true}),
+            "the trail's unset fields take their defaults"
+        );
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &scene, "one Undo step");
+        editor.command(Action::Redo);
+        assert!(editor.save());
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("\"random_spin_direction\": true"), "{saved}");
+        assert!(
+            !saved.contains("sheet_frame_rate"),
+            "defaults stay out of the file"
+        );
+
+        // Turning the trail off again is one replace.
+        let mut off = spark.clone();
+        off["trail"] = Value::Null;
+        let replaced = edit(&mut editor, "replace", &off);
+        assert_eq!(replaced["ok"], true, "{replaced}");
+        let catalog = rot_scene::component_catalog::catalog();
+        for field in ["sheet_columns", "sheet_mode", "spin", "trail"] {
+            assert!(catalog["particle_system"][field].is_object(), "{field}");
+        }
+    }
+
+    #[test]
     fn script_numbers_are_guarded_per_component_and_share_history() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("scene.json");

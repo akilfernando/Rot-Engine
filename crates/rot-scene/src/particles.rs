@@ -395,6 +395,9 @@ impl ParticleSystem {
         if !grid.contains(&self.sheet_rows) {
             return Err(invalid("sheet rows"));
         }
+        if self.sheet_columns * self.sheet_rows > MAX_SHEET_CELLS {
+            return Err(invalid("sheet frames"));
+        }
         if !SHEET_FRAME_RATE.contains(&self.sheet_frame_rate) {
             return Err(invalid("sheet frame rate"));
         }
@@ -548,7 +551,18 @@ pub(crate) mod tests {
                 lifetime_loss: 0.5,
                 radius_scale: 0.75,
             }),
-            ..Default::default()
+            sheet_columns: 4,
+            sheet_rows: 2,
+            sheet_mode: SheetMode::Loop,
+            sheet_frame_rate: 12.0,
+            start_rotation: [-45.0, 45.0],
+            spin: [90.0, 180.0],
+            random_spin_direction: true,
+            trail: Some(ParticleTrail {
+                time: 0.5,
+                width: 0.25,
+                fade: false,
+            }),
         }
     }
 
@@ -840,6 +854,10 @@ pub(crate) mod tests {
         reject("sheet columns", |s| s.sheet_columns = 257);
         reject("sheet rows", |s| s.sheet_rows = 0);
         reject("sheet rows", |s| s.sheet_rows = 1_000);
+        reject("sheet frames", |s| {
+            s.sheet_columns = 32;
+            s.sheet_rows = 16;
+        });
         reject("sheet frame rate", |s| s.sheet_frame_rate = 0.0);
         reject("sheet frame rate", |s| s.sheet_frame_rate = -5.0);
         reject("sheet frame rate", |s| s.sheet_frame_rate = 1_000.5);

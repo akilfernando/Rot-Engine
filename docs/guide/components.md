@@ -282,6 +282,14 @@ Emits and draws many small particles for smoke, sparks, dust and similar effects
 | Texture (when the Renderer section is open) | `texture` | ID or null | Optional Base Color texture asset ID | None |
 | Blend, Alpha, Additive (when the Renderer section is open) | `blend` | enum | alpha or additive | `"alpha"` |
 | Collide With World, Bounce, Lifetime Loss, Radius Scale (when the Collision section is open) | `collision` | object or null | {bounce:0..1 default 0.5, lifetime_loss:0..1 default 0, radius_scale:0..1 default 1}: in Play particles hit solid colliders, keep that share of their speed reflected, and lose that share of their lifetime per hit. radius_scale is the share of the drawn size that collides: 1 rests a particle's edge on the surface, 0 its centre. null or omitted is off. | None |
+| Sheet Columns (when the Renderer section is open) | `sheet_columns` | integer | 1..256 frames across the texture; columns times rows is at most 256. 1 by 1 draws the whole texture | `1` |
+| Sheet Rows (when the Renderer section is open) | `sheet_rows` | integer | 1..256 frames down the texture, numbered left to right, then top to bottom | `1` |
+| Sheet Mode, Over Lifetime, Loop, Random Frame (when the Renderer section is open and the sheet has more than one frame) | `sheet_mode` | enum | lifetime plays the frames once over each particle's life, loop repeats them at sheet_frame_rate, random holds one frame chosen at emission | `"lifetime"` |
+| Frame Rate (when the Renderer section is open and Sheet Mode is Loop) | `sheet_frame_rate` | number | 0.01..1000 frames per second, for loop | `10.0` |
+| Start Rotation, Min, Max (when the Main section is open) | `start_rotation` | number[2] | Ordered [min,max] in -36000..36000 degrees, counter-clockwise as the camera sees it | `[0.0,0.0]` |
+| Spin, Min, Max (when the Main section is open) | `spin` | number[2] | Ordered [min,max] in -36000..36000 degrees per second, positive counter-clockwise | `[0.0,0.0]` |
+| Random Spin Direction (when the Main section is open) | `random_spin_direction` | boolean | Half of the particles, chosen at random, spin the other way | `false` |
+| Trails, Trail Time, Trail Width, Fade to Tail (when the Renderer section is open) | `trail` | object or null | {time:0.01..10 seconds default 0.25, width:0.01..10 default 0.5, fade:boolean default true}: each particle draws a camera-facing ribbon through where it was over the last time seconds, width times its size wide, in its colour and the system's blend, fading to the tail when fade is on. Up to 4096 particles of a system carry one at once. null or omitted is off. | None |
 
 ## Rect Transform
 

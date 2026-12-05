@@ -464,7 +464,15 @@ pub fn catalog() -> Value {
         "size_over_lifetime": optional("number[2]", particle.size_over_lifetime, "Start and end size multipliers, each in 0..1000000"),
         "texture": optional("ID or null", particle.texture, "Optional Base Color texture asset ID"),
         "blend": optional("enum", particle.blend, "alpha or additive"),
-        "collision": optional("object or null", particle.collision, "{bounce:0..1 default 0.5, lifetime_loss:0..1 default 0, radius_scale:0..1 default 1}: in Play particles hit solid colliders, keep that share of their speed reflected, and lose that share of their lifetime per hit. radius_scale is the share of the drawn size that collides: 1 rests a particle's edge on the surface, 0 its centre. null or omitted is off.")
+        "collision": optional("object or null", particle.collision, "{bounce:0..1 default 0.5, lifetime_loss:0..1 default 0, radius_scale:0..1 default 1}: in Play particles hit solid colliders, keep that share of their speed reflected, and lose that share of their lifetime per hit. radius_scale is the share of the drawn size that collides: 1 rests a particle's edge on the surface, 0 its centre. null or omitted is off."),
+        "sheet_columns": optional("integer", particle.sheet_columns, "1..256 frames across the texture; columns times rows is at most 256. 1 by 1 draws the whole texture"),
+        "sheet_rows": optional("integer", particle.sheet_rows, "1..256 frames down the texture, numbered left to right, then top to bottom"),
+        "sheet_mode": optional("enum", particle.sheet_mode, "lifetime plays the frames once over each particle's life, loop repeats them at sheet_frame_rate, random holds one frame chosen at emission"),
+        "sheet_frame_rate": optional("number", particle.sheet_frame_rate, "0.01..1000 frames per second, for loop"),
+        "start_rotation": optional("number[2]", particle.start_rotation, "Ordered [min,max] in -36000..36000 degrees, counter-clockwise as the camera sees it"),
+        "spin": optional("number[2]", particle.spin, "Ordered [min,max] in -36000..36000 degrees per second, positive counter-clockwise"),
+        "random_spin_direction": optional("boolean", particle.random_spin_direction, "Half of the particles, chosen at random, spin the other way"),
+        "trail": optional("object or null", particle.trail, "{time:0.01..10 seconds default 0.25, width:0.01..10 default 0.5, fade:boolean default true}: each particle draws a camera-facing ribbon through where it was over the last time seconds, width times its size wide, in its colour and the system's blend, fading to the tail when fade is on. Up to 4096 particles of a system carry one at once. null or omitted is off.")
     });
     catalog["camera"]["view"]["third_person_follow"] = chase_camera_view_schema();
     catalog["particle_system"]["shape"]["types"] = json!(PARTICLE_SHAPES);
