@@ -91,6 +91,8 @@ pub struct SceneSession {
     physics: Arc<PhysicsSettings>,
     locale: Arc<Locale>,
     quality: Quality,
+    /// The player's camera shake setting, 0 to 1.
+    shake_scale: f64,
 }
 
 /// The project's quality levels and the player's choice among them, kept
@@ -127,6 +129,7 @@ impl SceneSession {
             physics: Arc::default(),
             locale: Arc::default(),
             quality: Quality::default(),
+            shake_scale: 1.0,
         }
     }
 
@@ -215,6 +218,15 @@ impl SceneSession {
         self
     }
 
+    /// Start with a camera shake scale a previous run chose. A host without
+    /// a save store uses this to keep it across Reset; a saved choice wins.
+    pub fn with_shake_scale(mut self, scale: f64) -> Self {
+        if (0.0..=1.0).contains(&scale) {
+            self.shake_scale = scale;
+        }
+        self
+    }
+
     /// Seed a fresh Play session from authored mixer settings.
     pub fn with_audio_settings(mut self, settings: AudioMixerSettings) -> Self {
         self.mixer = Arc::new(AudioMixerState {
@@ -299,6 +311,7 @@ impl SceneFlow {
             physics: self.session.physics.clone(),
             locale: self.session.locale.clone(),
             quality: self.session.quality,
+            shake_scale: self.session.shake_scale,
         }
     }
 
@@ -333,6 +346,11 @@ impl SceneFlow {
         self.session.time_scale
     }
 
+    /// The player's camera shake setting, 0 to 1.
+    pub(super) fn shake_scale(&self) -> f64 {
+        self.session.shake_scale
+    }
+
     pub(super) fn time(&self) -> f64 {
         self.session.time
     }
@@ -355,6 +373,7 @@ impl SceneFlow {
             physics: self.session.physics.clone(),
             locale: self.session.locale.clone(),
             quality: self.session.quality,
+            shake_scale: self.session.shake_scale,
             net: self.net.view(),
             post: Rc::clone(&self.post),
             debug: self.debug.view(time),
@@ -390,6 +409,9 @@ impl SceneFlow {
         if let Some(choice) = save_settings::quality(&settings) {
             self.session.quality.choice = choice;
         }
+        if let Some(scale) = save_settings::shake_scale(&settings) {
+            self.session.shake_scale = scale;
+        }
         if let Some(previous) = self.session.previous_bindings.take() {
             bindings.inherit_compatible(&previous);
         }
@@ -411,6 +433,15 @@ impl SceneFlow {
         let saves = Arc::make_mut(&mut saves);
         if save_settings::quality(&saves.settings()) != Some(choice) {
             saves.update_settings(|settings| save_settings::set_quality(settings, choice));
+        }
+    }
+
+    /// Remember the camera shake scale a script chose, unless it is saved.
+    fn save_shake_scale(&self, scale: f64) {
+        let mut saves = self.saves.borrow_mut();
+        let saves = Arc::make_mut(&mut saves);
+        if save_settings::shake_scale(&saves.settings()) != Some(scale) {
+            saves.update_settings(|settings| save_settings::set_shake_scale(settings, scale));
         }
     }
 
@@ -537,6 +568,10 @@ impl SceneFlow {
         if !writes.post.is_empty() {
             Rc::make_mut(&mut self.post).commit(writes.post);
         }
+        if let Some(scale) = writes.shake_scale {
+            self.save_shake_scale(scale);
+            self.session.shake_scale = scale;
+        }
         self.debug
             .commit(std::mem::take(&mut writes.debug), self.session.time);
         if let Some(request) = writes.request {
@@ -566,6 +601,8 @@ pub(super) struct SceneWrites {
     quality: Option<QualityChoice>,
     /// Post-processing values scripts set, by field.
     post: Vec<rot_scene::post_effects::PostOverride>,
+    /// A camera shake scale a script chose.
+    shake_scale: Option<f64>,
     saves: SaveUpdates,
     net: crate::net::NetWrites,
     /// Shapes `host.debug` drew in this pass.
@@ -584,6 +621,7 @@ pub(super) struct SceneCallback {
     physics: Arc<PhysicsSettings>,
     locale: Arc<Locale>,
     quality: Quality,
+    shake_scale: f64,
     net: crate::net::NetView,
     post: Rc<crate::lua_post::PostState>,
     /// `None` while debug drawing is off.
@@ -1188,6 +1226,21 @@ impl GlobalGraph {
 }
 
 impl SceneCallback {
+    /// The camera shake scale now, counting one set earlier in this callback.
+    pub(super) fn shake_scale(&self) -> f64 {
+        self.writes.borrow().shake_scale.unwrap_or(self.shake_scale)
+    }
+
+    pub(super) fn set_shake_scale(&self, value: Option<f64>) -> mlua::Result<()> {
+        let Some(value) = value.filter(|value| (0.0..=1.0).contains(value)) else {
+            return Err(mlua::Error::runtime(
+                "host.set_shake_scale takes a number from 0 to 1",
+            ));
+        };
+        self.writes.borrow_mut().shake_scale = Some(value);
+        Ok(())
+    }
+
     /// The quality now, counting a choice made earlier in this callback.
     pub(super) fn quality(&self) -> (QualityChoice, ResolvedQuality) {
         let choice = self.writes.borrow().quality.unwrap_or(self.quality.choice);

@@ -1406,6 +1406,9 @@ impl ComponentSession {
                             if let Some(target) = view.followed_target_mut() {
                                 remap(target);
                             }
+                            if let Some(target) = view.look_at_target_mut() {
+                                remap(target);
+                            }
                         }
                         Component::Script { binding, .. } => {
                             if let BindingTarget::Object(id) | BindingTarget::Group(id) =
@@ -3861,5 +3864,73 @@ mod tests {
         assert_eq!(session.scene().materials["metal"], parent);
         assert_eq!(session.scene().materials["red"], red);
         assert!(session.undo(2).is_err(), "nothing else to undo");
+    }
+
+    #[test]
+    fn duplicating_a_look_at_camera_with_its_target_aims_the_copy_at_the_copy() {
+        use crate::component_scene::{CameraLookAt, ComponentInstance, TransformLens};
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("shot")).unwrap()).unwrap();
+        for id in ["turret", "cart"] {
+            scene.objects.push(ObjectNode {
+                tags: Vec::new(),
+                layer: 0,
+                layer_generation: 0,
+                id: id.into(),
+                name: id.into(),
+                enabled: true,
+                parent: None,
+                transform: Transform::default(),
+                components: Vec::new(),
+            });
+        }
+        let mut view = CameraView::transform_perspective(60.);
+        if let CameraView::Transform(lens) = &mut view {
+            *lens.look_at_mut() = Some(CameraLookAt::new("cart".into()));
+        }
+        scene.objects[0].components.push(ComponentInstance {
+            id: "turret-camera".into(),
+            enabled: true,
+            kind: Component::Camera {
+                view,
+                priority: 0,
+                output: None,
+            },
+        });
+        let target = |session: &ComponentSession, id: &str| {
+            let object = session
+                .scene()
+                .objects
+                .iter()
+                .find(|object| object.id == id)
+                .unwrap();
+            match &object.components[0].kind {
+                Component::Camera {
+                    view: CameraView::Transform(TransformLens::Perspective(lens)),
+                    ..
+                } => lens.look_at.as_ref().unwrap().target.clone(),
+                _ => panic!("a Transform camera"),
+            }
+        };
+        let mut session = ComponentSession::new(scene.clone()).unwrap();
+        let both = session.duplicate_selection(0, &["turret", "cart"]).unwrap();
+        assert_eq!(
+            target(&session, &both.object_ids["turret"]),
+            both.object_ids["cart"]
+        );
+        let alone = session.duplicate_selection(1, &["turret"]).unwrap();
+        assert_eq!(target(&session, &alone.object_ids["turret"]), "cart");
+        // Deleting an aimed-at object is refused while a camera aims at it.
+        let error = session.remove_subtree(2, "cart").unwrap_err().to_string();
+        assert!(error.contains("Look At target cart is missing"), "{error}");
+        assert_eq!(session.revision(), 2);
+
+        let mut missing = scene;
+        missing.objects.retain(|object| object.id != "cart");
+        let Err(error) = ComponentSession::new(missing) else {
+            panic!("a missing Look At target is refused")
+        };
+        let error = error.to_string();
+        assert!(error.contains("Look At target cart is missing"), "{error}");
     }
 }

@@ -425,6 +425,37 @@ fn a_keyed_text_shows_its_string_with_values_in_each_language() {
     assert_eq!(seen, ["Jouer Ada", "Own", "Jouer 3", "Jouer {name}"]);
 }
 
+/// An Inspector edit of the Text during Play must not drop the values a
+/// script gave it: they are the only thing its override entry holds.
+#[test]
+fn an_authored_edit_in_play_keeps_a_keyed_texts_values() {
+    let first = menu(Some(
+        r#"return {
+            on_start = function(_, _, host)
+                host.self:component("UiText"):set_values({ name = "Ada" })
+            end,
+        }"#,
+    ));
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(&first, 0, false, valued())
+        .unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(shown(&runtime), "Play Ada");
+
+    let mut edited = first.clone();
+    for component in &mut edited.objects[1].components {
+        if let Component::UiText(text) = &mut component.kind {
+            text.wrap = !text.wrap;
+        }
+    }
+    let patch = LiveComponentPatch::from_scene_diff(&first, &edited).unwrap();
+    engine.apply_live_patch(&mut runtime, &patch).unwrap();
+    assert_eq!(shown(&runtime), "Play Ada");
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(shown(&runtime), "Play Ada");
+}
+
 #[test]
 fn set_values_needs_a_text_with_a_key() {
     let mut scene = menu(Some(

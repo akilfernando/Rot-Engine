@@ -2764,6 +2764,7 @@ pub(super) fn transform_camera_fields(ui: &mut egui::Ui, view: &mut CameraView) 
         response.response.labelled_by(label);
     });
     if orthographic != original_ortho {
+        let look_at = lens.look_at().cloned();
         *view = match lens {
             TransformLens::Perspective(lens) => {
                 CameraView::Transform(TransformLens::Orthographic(TransformOrthographic::new(
@@ -2790,6 +2791,9 @@ pub(super) fn transform_camera_fields(ui: &mut egui::Ui, view: &mut CameraView) 
                 }),
             ),
         };
+        if let CameraView::Transform(lens) = view {
+            *lens.look_at_mut() = look_at;
+        }
     }
     let CameraView::Transform(lens) = view else {
         unreachable!()

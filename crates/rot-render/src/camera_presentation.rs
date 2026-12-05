@@ -57,22 +57,12 @@ fn snap_rect(rect: egui::Rect, dpi: f32) -> ([f64; 2], [u32; 2]) {
     )
 }
 
-fn viewport_pixels(size: [u32; 2], [x, y, w, h]: [f32; 4]) -> Option<PixelRect> {
-    let edge = |v: f32, axis: usize| {
-        let extent = f64::from(size[axis]);
-        // An endpoint computed as start + length can differ from the same
-        // authored start by one f32 ulp (for example 0.1 + 0.6 and 0.7).
-        // Treat both sides of a half-pixel tie as the upper pixel.
-        let precise = (f64::from(v.clamp(0., 1.)) + f64::from(f32::EPSILON)) * extent;
-        (precise.round() as u32).min(size[axis])
-    };
-    // Round vertical edges in the authored bottom-left direction as well so
-    // every occurrence of a shared boundary snaps to the same physical pixel.
-    let rect = PixelRect {
-        min: [edge(x, 0), size[1] - edge(y + h, 1)],
-        max: [edge(x + w, 0), size[1] - edge(y, 1)],
-    };
-    (rect.max[0] > rect.min[0] && rect.max[1] > rect.min[1]).then_some(rect)
+fn viewport_pixels(size: [u32; 2], rect: [f32; 4]) -> Option<PixelRect> {
+    // Lua's screen conversions use the same rounding.
+    rot_scene::camera_screen::viewport_pixels(size, rect).map(|[x0, y0, x1, y1]| PixelRect {
+        min: [x0, y0],
+        max: [x1, y1],
+    })
 }
 
 fn parent_content(rect: egui::Rect, dpi: f32, camera: Option<TransformCameraPose>) -> egui::Rect {
@@ -225,10 +215,11 @@ pub(super) fn render_game_draw_frame_to(
         let Some(pixels) = viewport_pixels(size, *rect) else {
             continue;
         };
-        let content = pixels.letterbox(output.pose.aspect_ratio);
+        // Shake moves only the drawn view.
+        let pose = frame.shaken_pose(&output.component_id, output.pose);
+        let content = pixels.letterbox(pose.aspect_ratio);
         let [width, height] = content.size();
-        let Some(matrices) = transform_camera_matrices(output.pose, width as f32 / height as f32)
-        else {
+        let Some(matrices) = transform_camera_matrices(pose, width as f32 / height as f32) else {
             continue;
         };
         label_views.push((content.points(origin, dpi), matrices.1 * matrices.0));
@@ -246,7 +237,7 @@ pub(super) fn render_game_draw_frame_to(
                 context,
                 content.points(origin, dpi).size(),
                 matrices,
-                transform_camera_eye_mode(output.pose),
+                transform_camera_eye_mode(pose),
                 start,
             ),
         });

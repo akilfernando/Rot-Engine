@@ -1,7 +1,7 @@
 //! Shared hit testing and focus for the editor Game view and packaged player.
 use crate::{
     egui,
-    game_ui::{resolve_rect, scroll_bar_zone, scroll_view},
+    game_ui::{placed_rect, resolve_rect, scroll_bar_zone, scroll_view},
 };
 use egui::{Pos2, Rect, Vec2};
 use rot_scene::{
@@ -552,7 +552,14 @@ impl GameUiNavigation {
         }
     }
 
-    fn layout(&mut self, frame: Option<&UiFrame>, screen: Rect, clip: Rect, session: &UiSession) {
+    fn layout(
+        &mut self,
+        frame: Option<&UiFrame>,
+        screen: Rect,
+        clip: Rect,
+        session: &UiSession,
+        pixels_per_point: f32,
+    ) {
         self.hits.clear();
         self.views.clear();
         let mut canvases = HashSet::new();
@@ -569,6 +576,7 @@ impl GameUiNavigation {
                         .rect
                         .as_ref()
                         .map_or(parent, |rect| resolve_rect(parent, rect, scale));
+                    rect = placed_rect(frame, &row.elements, screen, rect, pixels_per_point);
                     // A scrolling parent shifts this row.
                     if let Some(scroll) = row
                         .parent
@@ -856,7 +864,13 @@ impl GameUiNavigation {
         capture_binding: bool,
     ) -> GameUiInput {
         let ctx = ui.ctx().clone();
-        self.layout(frame, screen, screen.intersect(ui.clip_rect()), session);
+        self.layout(
+            frame,
+            screen,
+            screen.intersect(ui.clip_rect()),
+            session,
+            ctx.pixels_per_point(),
+        );
         if self.last_frame == Some(ctx.cumulative_frame_nr()) {
             return GameUiInput {
                 pointer: self.pointer_owned,

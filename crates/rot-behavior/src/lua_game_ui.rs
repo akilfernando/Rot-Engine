@@ -55,6 +55,37 @@ impl UiHandle {
         self.change(&snapshot, |entry| entry.color = Some(color));
         Ok(())
     }
+
+    /// `set_screen_position(x, y)` on a Text or Image: centre its object on
+    /// a pixel of the Game content, as `Camera:world_to_screen` returns.
+    fn set_screen_position(&self, lua: &Lua, x: Value, y: Value) -> mlua::Result<()> {
+        let snapshot = current_callback(lua)?;
+        if !matches!(
+            self.kind(&snapshot),
+            Some(Component::UiText(_) | Component::UiImage(_))
+        ) {
+            return Err(mlua::Error::runtime(
+                "set_screen_position requires a live UI Text or Image component",
+            ));
+        }
+        let number = |value: &Value| {
+            match value {
+                Value::Integer(value) => Some(*value as f64),
+                Value::Number(value) => Some(*value),
+                _ => None,
+            }
+            .filter(|value| value.is_finite() && value.abs() <= 1.0e6)
+        };
+        let (Some(x), Some(y)) = (number(&x), number(&y)) else {
+            return Err(mlua::Error::runtime(
+                "set_screen_position requires pixel coordinates x, y within 1000000",
+            ));
+        };
+        self.change(&snapshot, |entry| {
+            entry.position = Some([x as f32, y as f32])
+        });
+        Ok(())
+    }
 }
 
 pub(super) fn component(
@@ -496,6 +527,10 @@ impl UserData for UiTextHandle {
         methods.add_method("set_color", |lua, handle, color: Table| {
             handle.0.set_color(lua, color)
         });
+        methods.add_method(
+            "set_screen_position",
+            |lua, handle, (x, y): (Value, Value)| handle.0.set_screen_position(lua, x, y),
+        );
     }
 }
 
@@ -540,6 +575,10 @@ impl UserData for UiImageHandle {
         methods.add_method("set_color", |lua, handle, color: Table| {
             handle.0.set_color(lua, color)
         });
+        methods.add_method(
+            "set_screen_position",
+            |lua, handle, (x, y): (Value, Value)| handle.0.set_screen_position(lua, x, y),
+        );
     }
 }
 

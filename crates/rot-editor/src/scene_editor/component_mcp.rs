@@ -490,6 +490,18 @@ impl ComponentWorkspace {
             }
             return self.inspect_assets(args);
         }
+        if op == "asset_entry_inspect" {
+            let id = args["asset_id"]
+                .as_str()
+                .filter(|id| map.len() == 1 && rot_scene::validate_id(id).is_ok())
+                .ok_or_else(|| {
+                    (
+                        "invalid_arguments",
+                        "Supply one registered asset_id.".into(),
+                    )
+                })?;
+            return self.inspect_asset_entry(id);
+        }
         #[cfg(any(target_os = "linux", windows))]
         if op == "creation_export_inspect" {
             if !map.is_empty() {
@@ -1586,6 +1598,50 @@ impl ComponentWorkspace {
         Ok(())
     }
 
+    fn asset_catalog_for_inspection(&self) -> Result<&rot_assets::AssetStore, CommandError> {
+        if self.assets_loading() {
+            return Err((
+                "assets_loading",
+                "Wait for the project assets to load.".into(),
+            ));
+        }
+        self.assets.as_ref().ok_or_else(assets_unavailable)
+    }
+
+    fn add_source_vcs(&self, row: &mut Value) {
+        if let Some(vcs) = self.version_control.status().and_then(|status| {
+            row["source"]
+                .as_str()
+                .and_then(|source| status.asset(source))
+        }) {
+            row["vcs"] = json!(vcs.name());
+        }
+    }
+
+    fn add_asset_row_context(&self, row: &mut Value) {
+        #[cfg(target_os = "linux")]
+        if let Some((status, message)) = row["id"]
+            .as_str()
+            .and_then(|id| self.asset_browser.source_restore_status(id))
+        {
+            row["source_restore"] = json!({"status":status, "message":message.plain()});
+        }
+        self.add_source_vcs(row);
+    }
+
+    fn inspect_asset_entry(&self, id: &str) -> Result<Value, CommandError> {
+        let store = self.asset_catalog_for_inspection()?;
+        let info = store.asset_info(id).ok_or_else(|| {
+            (
+                "asset_not_found",
+                "Use asset_inspect to find a registered ID in the Assets catalog.".into(),
+            )
+        })?;
+        let mut asset = asset_inspection::asset_row(store, info);
+        self.add_asset_row_context(&mut asset);
+        Ok(json!({"asset":asset, "asset_revision":store.revision().to_string()}))
+    }
+
     fn inspect_assets(&self, args: &Value) -> Result<Value, CommandError> {
         let invalid = || ("invalid_arguments", "Check the asset page offsets.".into());
         let map = args.as_object().ok_or_else(invalid)?;
@@ -1603,35 +1659,15 @@ impl ComponentWorkspace {
                 .and_then(|value| usize::try_from(value).ok())
                 .ok_or_else(invalid)
         };
-        if self.assets_loading() {
-            return Err((
-                "assets_loading",
-                "Wait for the project assets to load.".into(),
-            ));
-        }
-        let store = self.assets.as_ref().ok_or_else(assets_unavailable)?;
+        let store = self.asset_catalog_for_inspection()?;
         let mut result =
             asset_inspection::page_with_models(store, offset("offset")?, offset("model_offset")?)
                 .map_err(|message| ("invalid_arguments", message.into()))?;
-        #[cfg(target_os = "linux")]
-        if let Some(items) = result["assets"].as_array_mut() {
-            for item in items {
-                if let Some((status, message)) = item["id"]
-                    .as_str()
-                    .and_then(|id| self.asset_browser.source_restore_status(id))
-                {
-                    item["source_restore"] = json!({"status":status, "message":message.plain()});
-                }
-            }
+        for item in result["assets"].as_array_mut().into_iter().flatten() {
+            self.add_asset_row_context(item);
         }
-        if let Some(status) = self.version_control.status() {
-            for list in ["assets", "models"] {
-                for item in result[list].as_array_mut().into_iter().flatten() {
-                    if let Some(vcs) = item["source"].as_str().and_then(|s| status.asset(s)) {
-                        item["vcs"] = json!(vcs.name());
-                    }
-                }
-            }
+        for item in result["models"].as_array_mut().into_iter().flatten() {
+            self.add_source_vcs(item);
         }
         let prefab_offset = offset("prefab_offset")?;
         if prefab_offset > self.prefab_files.len() {
@@ -3116,6 +3152,119 @@ mod tests {
         component_scene::{ComponentScene, ComponentSession},
         Scene, Session,
     };
+
+    #[test]
+    fn asset_entry_inspect_matches_catalog_rows_and_stays_read_only() {
+        use crate::scene_editor::play_checks::suite::tests::Project;
+
+        let project = Project::new();
+        project.scene("lookup", None);
+        let path = project.root.join("lookup.scene.json");
+        let session = ComponentSession::open(&path).unwrap();
+        let mut editor = ComponentWorkspace::new(path.clone(), session);
+        let inspect = |editor: &mut ComponentWorkspace, args| {
+            editor.ai_command("session", "asset_entry_inspect", &args)
+        };
+        #[cfg(any(target_os = "linux", windows))]
+        assert_eq!(
+            inspect(&mut editor, json!({"asset_id":"ready"}))["error"]["code"],
+            "assets_loading"
+        );
+
+        let mut store = rot_assets::AssetStore::open(&project.root).unwrap();
+        let mesh = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+        for (id, source, text) in [
+            ("ready", "Assets/ready.obj", mesh),
+            ("missing", "Assets/missing.lua", "return {}\n"),
+            ("invalid", "Assets/invalid.obj", mesh),
+        ] {
+            std::fs::write(project.root.join(source), text).unwrap();
+            store.import(id, source).unwrap();
+        }
+        std::fs::remove_file(project.root.join("Assets/missing.lua")).unwrap();
+        assert!(store.refresh("missing").is_err());
+        std::fs::write(project.root.join("Assets/invalid.obj"), "é".repeat(400)).unwrap();
+        assert!(store.refresh("invalid").is_err());
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &[], &[], &[]);
+        editor.assets = Some(store);
+
+        // The last accepted catalog still says Ready until an import notices
+        // this edit. Inspection itself must neither read nor refresh the file.
+        std::fs::remove_file(project.root.join("Assets/ready.obj")).unwrap();
+        let files = project.files();
+        let page = editor.ai_command("session", "asset_inspect", &json!({}));
+        assert_eq!(page["ok"], true, "{page}");
+        let page = &page["result"];
+        let rows = page["assets"].as_array().unwrap();
+        for id in ["ready", "missing", "invalid"] {
+            let row = rows.iter().find(|row| row["id"] == id).unwrap();
+            let exact = inspect(&mut editor, json!({"asset_id":id}));
+            assert_eq!(exact["ok"], true, "{exact}");
+            assert_eq!(exact["result"]["asset"], *row);
+            assert_eq!(exact["result"]["asset_revision"], page["asset_revision"]);
+            assert_eq!(row["status"], id);
+            if id == "invalid" {
+                assert_eq!(row["diagnostic_truncated"], true);
+            }
+            #[cfg(target_os = "linux")]
+            if id == "missing" {
+                assert!(row["source_restore"]["message"].is_string());
+            }
+        }
+        let unknown = inspect(&mut editor, json!({"asset_id":"unregistered"}));
+        assert_eq!(unknown["error"]["code"], "asset_not_found");
+        assert!(unknown["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("asset_inspect"));
+        for args in [
+            json!({}),
+            json!([]),
+            json!({"asset_id":30}),
+            json!({"asset_id":""}),
+            json!({"asset_id":"Assets/ready.obj"}),
+            json!({"asset_id":"a".repeat(129)}),
+            json!({"asset_id":"ready","offset":"0"}),
+        ] {
+            assert_eq!(
+                inspect(&mut editor, args.clone())["error"]["code"],
+                "invalid_arguments",
+                "{args}"
+            );
+        }
+        assert_eq!(editor.session.revision(), 0);
+        assert_eq!(project.files(), files);
+
+        #[cfg(unix)]
+        {
+            use crate::scene_editor::{Host, SceneEditor};
+            use std::time::{Duration, Instant};
+
+            let mut host = Host {
+                editor: SceneEditor::with_component_for_test(
+                    path.clone(),
+                    ComponentSession::open(&path).unwrap(),
+                ),
+                input: Default::default(),
+                bridge: None,
+            };
+            host.editor.component = Some(Box::new(editor));
+            host.editor.ai_status.paused = true;
+            let (bridge, mut response) = crate::bridge::queued_test_bridge(
+                json!({"operation":"asset_entry_inspect","arguments":{"asset_id":"ready"}}),
+                Instant::now() + Duration::from_secs(5),
+            );
+            host.bridge = Some(bridge);
+            host.service_bridge(&egui::Context::default());
+            let answer = response().unwrap();
+            assert_eq!(answer["ok"], true, "{answer}");
+            let ready = rows.iter().find(|row| row["id"] == "ready").unwrap();
+            assert_eq!(answer["result"]["asset"], *ready);
+            assert_eq!(project.files(), files);
+        }
+    }
 
     #[test]
     fn particle_edit_is_validated_and_uses_shared_editor_history() {

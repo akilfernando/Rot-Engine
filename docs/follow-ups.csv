@@ -220,7 +220,7 @@ AI workflow,not verified,Whether Redo of an AI's Player settings entry overwrite
 Inspector,flaw,A refused number does not show the allowed range (a light intensity of 30 against 0 to 16),dry run 2026-12-04,small,done
 Inspector,not verified,"Injected text was ignored in Inspector name, Display Name and Product Version fields; harness limit or product fault is undetermined",dry run 2026-12-04,small,done
 Editor shell,left out,"Crash recovery offers Recover as New Scene but no Restore into the original scene with the edits unsaved, as Unreal's Restore Packages does (design choice)",P5B-125,user,open
-Lighting and shadows,flaw,Quality only changes anti-aliasing and has no editor preview,dry run 2026-12-04,small,open
+Lighting and shadows,flaw,"Quality levels have no editor preview: a creator sees Low, Medium or High only in Play or a build",dry run 2026-12-04,small,open
 Physics,not verified,"Vehicle wheels from the side (steer angle, spin, suspension travel) and the Wheels debug overlay were never seen on screen; tests only",P5B-115,small,done
 Physics,not verified,How the buggy sample feels with real keys or a gamepad; it was driven by a script and by tests,P5B-115,user,open
 Physics,left out,"Vehicle gears and an engine curve, anti-roll bars, handbrake and drift tuning, wheel particles and skid sounds, tracked or two-wheeled vehicles",P5B-115,package,open
@@ -327,12 +327,14 @@ Timeline and cinematics,not verified,"A property key's Value was set by an injec
 Timeline and cinematics,flaw,"Refusing to key a non-number field says it 'holds object', a technical word; Add Key always lands one second after the last key (the helper's choice)",P5B-137,small,open
 Particles and effects,flaw,"Two Particle Systems on one object raise egui widget ID warnings in the Inspector because sections are keyed by title (found by P5B-138, older than it)",P5B-138,small,open
 Particles and effects,left out,"Trails are capped per system (16 points a particle, 4,096 trailed particles), not across the scene; every particle record grew from 40 to 56 bytes whether or not the effect uses the new features",P5B-138,small,open
-Particles and effects,not verified,"Sheet, spin and trail number fields were set through files and MCP, not typed; cost is counted (349,482 vertices at the trail cap against 30,000) but not timed on a quiet machine",P5B-138,user,open
+Particles and effects,not verified,"Sheet, spin and trail number fields were set through files and MCP, not typed",P5B-138,user,open
+Particles and effects,not verified,"Particle trail cost is counted (349,482 vertices at the trail cap against 30,000 without) but not timed on a quiet machine",P5B-138,small,open
 AI workflow,flaw,"viewport_screenshot returns view_busy during Play, and a texture reference in scene_components_edit needs expected_asset_revision: two things an agent must know to build an effect",P5B-138,small,open
 Post-processing,flaw,"A Lookup Table strip uses Unreal's layout (top row is green 0); a Unity-made strip reads flipped in green, with no option to flip it. The helper's choice",P5B-139,small,open
 Post-processing,flaw,Chromatic aberration gives very bright edges near the top and bottom of the centre line a slight fringe; only the exact centre is unchanged,P5B-139,small,open
 Post-processing,left out,"Lookup tables, grain and aberration draw only in on-screen HDR Lit views: not in render textures or Legacy SDR. Scripts cannot choose the table's texture",P5B-139,small,open
-Post-processing,not verified,"Post-processing fields were set through MCP, not typed; the Inspector's Camera Preview was not checked; an older editor refusing a scene with the new fields is stated, not run",P5B-139,user,open
+Post-processing,not verified,"Post-processing fields were set through MCP, not typed; the Inspector's Camera Preview was not checked",P5B-139,user,open
+Post-processing,not verified,"An older editor refusing a scene that sets a lookup table, grain or aberration is stated in the guide but was not run against an old build",P5B-139,small,open
 Post-processing,not verified,"Cost of aberration with FXAA (up to 22 scene samples a pixel against 11) is counted, not timed on a quiet machine",P5B-139,small,open
 Localization,left out,"Windows reports no system languages, so a Windows game starts in the default language; macOS reads the Linux variables and was not run",P5B-140,small,open
 Localization,flaw,The localization sample has a ja column but no font (none may be bundled): on a Japanese system it starts in Japanese and shows boxes until the creator adds a font to Game Fonts,P5B-140,small,open
@@ -340,3 +342,10 @@ Localization,flaw,"With Game Fonts listed, Latin text also draws in the first li
 Localization,not verified,"Plural rules for 22 languages were written from memory of CLDR, not checked against its data; fr, es, it and pt use 'many' for millions as recent CLDR does. Wants a native reader",P5B-140,user,open
 Localization,not verified,"An older editor reports a project that sets a default language or fonts as needing repair (read from the code, not run); a 3,000-glyph CJK page at 40 px costs a 32 MiB atlas",P5B-140,small,open
 Localization,flaw,"A string taken from the fallback language uses the shown language's plural rules; a broken string is reported at format time only, not again when the language changes",P5B-140,small,open
+AI workflow,flaw,Completed Agent replies display raw Markdown table delimiters in the dock,P5B-AI-ASSET-LOOKUP,small,open
+Cameras,left out,"Shake does not move orbit cameras, render-texture cameras or a camera mid-blend; Look At is for Transform cameras and has no Lua call to change its target",P5B-141,small,open
+Cameras,flaw,"A split-screen viewport draws no border, so its edge is hard to see; a Look At camera with no published sample (a disabled one) reports its unaimed pose to Lua",P5B-141,small,open
+Cameras,not verified,"Shake and Look At were proved the same on repeated runs by tests, not by a saved Play Check or a recorded replay file; in the editor the shake setting is lost on Reset without a save store",P5B-141,small,open
+Cameras,not verified,"Camera shake has not been felt by a person: strength units (0.05 units and 0.5 degrees per unit), quadratic decay and the comfort setting are the helper's choices",P5B-141,user,open
+Cameras,flaw,"Deleting an object a camera looks at is refused, and a destroyed target in Play leaves the camera holding its last direction; both are the helper's choices",P5B-141,small,open
+Editor shell,flaw,"scripts/ui_drive.py's disposable copy leaves out an Assets folder that has no catalog, so Play silently does nothing for a script-only sample (found by P5B-141)",P5B-141,small,open

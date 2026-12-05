@@ -274,6 +274,15 @@ destination. The completed build contained both selected rooms, and
 a fresh turn read the exact warning for the omitted Landing scene.
 [Build request readiness](https://github.com/akilfernando/Rot-Engine/pull/117)
 
+In Canopy Crossing, moving the HUD texture and player script with their
+sidecars preserved both IDs and accepted hashes. Docked Codex found
+the HUD texture’s current path and Ready status by exact ID. Its
+metadata lookup took one call and 413 result bytes. Reading the same
+row through the stock catalog took two calls and 29,107 bytes. The
+second course still used both assets, and the original first-course
+Play Check passed at tick 268. All four scene files stayed unchanged.
+[Exact asset lookup](https://github.com/akilfernando/Rot-Engine/pull/119)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the

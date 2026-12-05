@@ -48,14 +48,17 @@ mod draw_frame;
 pub use draw_frame::{
     chase_sample, draw_matrix, raise_camera_priorities, ActiveCamera, CameraBlend,
     ChaseCameraSample, ComponentDrawPlan, HierarchyDraw, LightRuntimeOverride, MeshLodRows,
-    MeshRuntimeOverride, PlannedChaseCamera, RuntimeVisualOverrides, SceneDrawFrame,
+    MeshRuntimeOverride, PlannedChaseCamera, PlannedLookAt, RuntimeVisualOverrides, SceneDrawFrame,
 };
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
 mod animation;
 pub mod audio_mixer;
 mod authoring;
+pub mod camera_look_at;
 pub mod camera_output;
+pub mod camera_screen;
+pub mod camera_shake;
 mod chase_camera;
 mod collider;
 pub mod component_audio;
