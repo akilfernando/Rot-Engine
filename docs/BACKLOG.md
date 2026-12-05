@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-BUILD-READINESS](briefs/P5B-AI-BUILD-READINESS.md) | Show the prerequisite for an AI Build request | open |
 
 ### Authoring guidance rollout
 
