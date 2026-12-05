@@ -616,7 +616,9 @@ fn frame_debugger_gpu_probe() {
                     center: [1.0, 0.2, 0.75],
                     texture: None,
                     blend: rot_scene::particles::ParticleBlend::Alpha,
+                    ..Default::default()
                 }],
+                ..Default::default()
             });
             let draws = particles::draws(Some(&emitter), &BTreeMap::new(), &[], |_| 0.0);
             let callback = SceneCallback {

@@ -7,10 +7,8 @@ use crate::scene_editor::project_assets::{LuaSourceWrite, LuaSourceWriteResult};
 use crate::strings::Text;
 use eframe::egui;
 use rot_assets::{AssetInfo, AssetStateIdentity, AssetStore, MAX_LUA_SOURCE_BYTES};
-use rot_scene::component_scene::{Component, ScriptSourceKind};
 use serde_json::{json, Value};
 use std::ops::Range;
-use std::path::Path;
 use std::sync::{mpsc, Arc};
 
 type ReviewError = (String, String);
@@ -179,9 +177,7 @@ fn runtime_path(source: &str) -> bool {
         && source
             .split('/')
             .all(|part| !part.is_empty() && !part.starts_with('.'))
-        && Path::new(source)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("lua"))
+        && source.ends_with(".lua")
 }
 
 fn replacement(args: &Value, original: &str) -> Result<Arc<str>, ReviewError> {
@@ -219,28 +215,24 @@ fn replacement(args: &Value, original: &str) -> Result<Arc<str>, ReviewError> {
 }
 
 impl ComponentWorkspace {
-    fn attached_lua(&self, id: &str) -> Result<(&AssetStore, &AssetInfo, &Arc<str>), ReviewError> {
-        let attached = self.prefab_stage.is_none()
-            && self.session.scene().objects.iter().any(|object| {
-                object.components.iter().any(|instance| {
-                    matches!(
-                        &instance.kind,
-                        Component::Script { binding, source_kind: Some(ScriptSourceKind::Asset), .. }
-                            if binding.source_id == id
-                    )
-                })
-            });
+    fn project_lua(&self, id: &str) -> Result<(&AssetStore, &AssetInfo, &Arc<str>), ReviewError> {
         let store = self
             .assets
             .as_ref()
             .ok_or_else(|| failure("assets_unavailable", "Wait for the project assets to load."))?;
+        if self.prefab_stage.is_some() {
+            return Err(failure(
+                "lua_script_unavailable",
+                "Return to the project scene to review Lua source.",
+            ));
+        }
         let Some((info, text)) = store
             .ready_script(id)
-            .filter(|(info, _)| attached && runtime_path(&info.source))
+            .filter(|(info, _)| runtime_path(&info.source))
         else {
             return Err(failure(
                 "lua_script_unavailable",
-                "Choose a Ready Lua asset attached to a Script in the open scene.",
+                "Choose a Ready .lua asset under the project's Assets folder.",
             ));
         };
         Ok((store, info, text))
@@ -249,7 +241,7 @@ impl ComponentWorkspace {
     pub(in crate::scene_editor) fn inspect_lua_source(&self, token: &str, args: &Value) -> Value {
         let result = (|| {
             let id = required_string(args, "asset_id")?;
-            let (store, info, text) = self.attached_lua(id)?;
+            let (store, info, text) = self.project_lua(id)?;
             let offset = match (args.get("offset"), args.get("expected_source_digest")) {
                 (None, None) => 0,
                 (Some(offset), Some(digest)) => {
@@ -357,7 +349,7 @@ impl ComponentWorkspace {
                     .map(|(_, pid)| format!("AI app (process {pid})"))
             })
             .ok_or_else(|| failure("authority_required", "Approve this app in AI Connection."))?;
-        let (store, info, before) = self.attached_lua(required_string(args, "asset_id")?)?;
+        let (store, info, before) = self.project_lua(required_string(args, "asset_id")?)?;
         let digest = required_string(args, "expected_source_digest")?;
         if info.hash.as_deref() != Some(digest) {
             return Err(changed_source());
@@ -411,7 +403,7 @@ impl ComponentWorkspace {
                 "The scene changed. Ask for a fresh Lua proposal.",
             ));
         }
-        let (store, info, _) = self.attached_lua(&draft.asset_id)?;
+        let (store, info, _) = self.project_lua(&draft.asset_id)?;
         if info.source != draft.source || info.hash.as_deref() != Some(&draft.digest) {
             return Err(changed_source());
         }
@@ -684,9 +676,23 @@ impl ComponentWorkspace {
 mod tests {
     use super::*;
     use crate::scene_editor::{Host, OpenedScene, SceneEditor};
-    use rot_scene::component_scene::{ComponentScene, ComponentSession};
-    use rot_scene::{Scene, Session};
+    use rot_scene::component_scene::{
+        Component, ComponentInstance, ComponentScene, ComponentSession, ScriptSourceKind,
+    };
+    use rot_scene::{BehaviorBinding, BindingTarget, Scene, Session};
     use std::time::{Duration, Instant};
+    use std::{fs, path::Path};
+
+    fn wait_for<T>(mut poll: impl FnMut() -> Option<T>, message: &str) -> T {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(value) = poll() {
+                return value;
+            }
+            assert!(Instant::now() < deadline, "{message}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 
     #[test]
     fn lua_review_ranges_are_utf8_and_keep_unchanged_source() {
@@ -709,11 +715,232 @@ mod tests {
             "Editor/Turn.lua",
             "Assets/../Turn.lua",
             "Assets/.private/Turn.lua",
+            "Assets/Turn.LUA",
             "Assets/Turn.vscript",
         ] {
             assert!(!runtime_path(source));
         }
         assert!(runtime_path("Assets/Logic/Turn.lua"));
+    }
+
+    #[test]
+    fn lua_review_accepts_project_modules_and_preserves_conflicting_source() {
+        const CALLER: &str = "Assets/Caller.lua";
+        const SHARED: &str = "Assets/Logic/Shared.lua";
+        const UNUSED: &str = "Assets/Logic/Unused.lua";
+        const VISUAL: &str = "Assets/Logic/Graph.vscript";
+        const CALLER_TEXT: &str = "local shared = require('Logic/Shared')\nreturn {on_update = function(o) if shared.speed > 0 then return o end end}\n";
+        const BEFORE: &str = "return { speed = 3 }\n";
+        const REVIEWED: &str = "return { speed = 6 }\n";
+        const EXTERNAL: &str = "return { speed = 10 }\n";
+        const PREFAB: &str = "prefab-18ea72b6abf728b3";
+
+        let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        fs::create_dir_all(&scratch).unwrap();
+        let folder = tempfile::tempdir_in(scratch.canonicalize().unwrap()).unwrap();
+        let root = folder.path();
+        fs::create_dir_all(root.join("Assets/Logic")).unwrap();
+        for (name, text) in [
+            (CALLER, CALLER_TEXT),
+            (SHARED, BEFORE),
+            (UNUSED, BEFORE),
+            (VISUAL, r#"{"events":[]}"#),
+        ] {
+            fs::write(root.join(name), text).unwrap();
+        }
+        rot_assets::publish_project_prefab(
+            root,
+            "Assets/Riverside.prefab",
+            PREFAB,
+            None,
+            Some(include_bytes!(
+                "../../../../examples/rot-yard/Assets/Riverside.prefab"
+            )),
+        )
+        .unwrap();
+        let (store, _) = AssetStore::open_project(root).unwrap();
+        let asset_id = |source: &str| {
+            store
+                .infos()
+                .find(|info| info.source == source)
+                .unwrap()
+                .id
+                .clone()
+        };
+        let [caller, shared, unused, visual] = [CALLER, SHARED, UNUSED, VISUAL].map(asset_id);
+        assert!(store.ready_script(&visual).is_some());
+        drop(store);
+
+        let path = root.join("scene.json");
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let owner = scene.objects[0].id.clone();
+        scene.objects[0].components.push(ComponentInstance {
+            id: "caller-script".into(),
+            enabled: true,
+            kind: Component::Script {
+                source_kind: Some(ScriptSourceKind::Asset),
+                movement: Default::default(),
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object(owner),
+                    source_id: caller.clone(),
+                    enabled: true,
+                    properties: Default::default(),
+                    commands: Default::default(),
+                    state_defaults: Default::default(),
+                },
+            },
+        });
+        scene.save_new(&path).unwrap();
+        let saved_scene = fs::read(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        wait_for(
+            || {
+                editor.poll_assets(&ctx);
+                (!editor.assets_loading()).then_some(())
+            },
+            "initial assets did not import",
+        );
+        let inspect = |editor: &ComponentWorkspace, id: &str| {
+            editor.inspect_lua_source("test-token", &json!({"asset_id": id}))
+        };
+        for (id, source, text) in [
+            (&caller, CALLER, CALLER_TEXT),
+            (&shared, SHARED, BEFORE),
+            (&unused, UNUSED, BEFORE),
+        ] {
+            let answer = inspect(&editor, id);
+            assert_eq!(answer["ok"], true, "{answer}");
+            assert_eq!(answer["result"]["asset_id"], *id);
+            assert_eq!(answer["result"]["source"], source);
+            assert_eq!(answer["result"]["text"], text);
+        }
+        for id in [visual.as_str(), SHARED] {
+            assert_eq!(
+                inspect(&editor, id)["error"]["code"],
+                "lua_script_unavailable"
+            );
+        }
+
+        let propose = |editor: &mut ComponentWorkspace, id: &str, text: &str| {
+            let pinned = inspect(editor, id)["result"].clone();
+            let (lease, mut reply, _origin) = crate::bridge::owned_test_lease_from_app(
+                Instant::now() + Duration::from_secs(10),
+                Some("claude-code"),
+            );
+            editor.dispatch_lua_proposal(
+                &ctx,
+                "test-token",
+                &json!({
+                    "asset_id": id,
+                    "expected_session_token": "test-token",
+                    "expected_revision": editor.session.revision().to_string(),
+                    "expected_asset_revision": pinned["asset_revision"],
+                    "expected_source_digest": pinned["source_digest"],
+                    "text": text,
+                }),
+                lease,
+            );
+            let result = wait_for(
+                || {
+                    editor.poll_lua_review(&ctx, false);
+                    reply()
+                },
+                "proposal did not answer",
+            );
+            assert_eq!(result["result"]["status"], "awaiting_review", "{result}");
+            assert_eq!(result["result"]["asset_id"], id);
+            result["result"]["proposal_id"]
+                .as_str()
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+        };
+        propose(&mut editor, &unused, REVIEWED);
+        editor.clear_lua_review();
+        assert_eq!(fs::read_to_string(root.join(UNUSED)).unwrap(), BEFORE);
+
+        let proposal = propose(&mut editor, &shared, REVIEWED);
+        let file = root.join(SHARED);
+        assert_eq!(fs::read_to_string(&file).unwrap(), BEFORE);
+        editor.runtime.poll(&ctx);
+        let running = editor.ai_command(
+            "test-token",
+            "behavior_runtime_reset",
+            &json!({
+                "expected_session_token": "test-token",
+                "expected_revision": editor.session.revision().to_string(),
+            }),
+        );
+        assert_eq!(running["ok"], true, "{running}");
+        wait_for(
+            || {
+                editor.poll_runtime(&ctx);
+                editor.runtime.in_play_mode().then_some(())
+            },
+            "Play did not open",
+        );
+        assert_eq!(
+            editor.apply_lua_review(proposal).unwrap_err().0,
+            "play_active"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), BEFORE);
+        editor
+            .runtime
+            .stop(super::super::RUNTIME_GENERATION, editor.session.revision());
+        wait_for(
+            || {
+                editor.poll_runtime(&ctx);
+                editor.runtime.play_save_data_idle().then_some(())
+            },
+            "Play did not stop",
+        );
+        editor.apply_lua_review(proposal).unwrap();
+        wait_for(
+            || {
+                editor.poll_lua_review(&ctx, false);
+                (!editor.lua_review_publishing()).then_some(())
+            },
+            "Lua change did not finish publishing",
+        );
+        assert_eq!(
+            editor.lua_review.notice.as_deref(),
+            Some("Lua change imported.")
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), REVIEWED);
+        let updated = inspect(&editor, &shared);
+        assert_eq!(updated["result"]["asset_id"], shared);
+        assert_eq!(updated["result"]["source"], SHARED);
+        assert_eq!(updated["result"]["text"], REVIEWED);
+
+        let proposal = propose(&mut editor, &shared, BEFORE);
+        fs::write(&file, EXTERNAL).unwrap();
+        wait_for(
+            || {
+                editor.poll_assets(&ctx);
+                (inspect(&editor, &shared)["result"]["text"] == EXTERNAL).then_some(())
+            },
+            "external Lua edit was not imported",
+        );
+        assert_eq!(
+            editor.apply_lua_review(proposal).unwrap_err().0,
+            "source_changed"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), EXTERNAL);
+        assert_eq!(editor.lua_review.draft.as_ref().unwrap().id, proposal);
+        assert!(!editor.lua_review_publishing());
+        assert_eq!(fs::read(&path).unwrap(), saved_scene);
+        assert_eq!(fs::read_to_string(root.join(CALLER)).unwrap(), CALLER_TEXT);
+
+        editor.clear_lua_review();
+        editor.open_prefab_stage(PREFAB).unwrap();
+        let prefab = inspect(&editor, &shared);
+        assert_eq!(prefab["error"]["code"], "lua_script_unavailable");
+        assert!(prefab["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Return to the project scene"));
     }
 
     #[test]

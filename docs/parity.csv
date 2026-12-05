@@ -409,13 +409,13 @@ Particles and effects,Change size over a particle's life,Size over Lifetime,Scal
 Particles and effects,"Apply gravity, drag and a steady force",Force over Lifetime,"Gravity Force, Drag",common,done,
 Particles and effects,Simulate in local or world space,Simulation Space,Local Space,common,done,
 Particles and effects,Use a textured material with alpha or additive blending,Particle renderer material,Sprite Renderer,common,done,Billboards only
-Particles and effects,Animate particles through a sprite sheet,Texture Sheet Animation,SubUV Animation,common,none,
-Particles and effects,Spin particles over their life,Rotation over Lifetime,Sprite Rotation Rate,common,none,
+Particles and effects,Animate particles through a sprite sheet,Texture Sheet Animation,SubUV Animation,common,done,"Sheet Columns, Rows and Mode: over lifetime, loop or random frame (P5B-138)"
+Particles and effects,Spin particles over their life,Rotation over Lifetime,Sprite Rotation Rate,common,done,Start Rotation and Spin ranges with Random Spin Direction (P5B-138)
 Particles and effects,Add turbulence to particle motion,Noise module,Curl Noise Force,common,none,
 Particles and effects,Bounce particles off the level and react to hits,Collision module,Collision,common,partial,Play only; no Scene preview collision or hit callbacks
 Particles and effects,"Start, stop and emit from script","ParticleSystem.Play, Emit","Activate, Deactivate",common,done,LUA-API.md Particle System
 Particles and effects,Preview an effect in the editor,Scene view playback,Niagara preview,common,done,Pause and Restart in Scene
-Particles and effects,Leave trails behind particles,Trails module,Ribbon Renderer,common,none,Follow-ups row P5B-42
+Particles and effects,Leave trails behind particles,Trails module,Ribbon Renderer,common,done,"Trails: time, width, fade; 16 points a particle, 4,096 trailed particles a system (P5B-138)"
 Particles and effects,Spawn new particles when one dies or hits,Sub Emitters module,Event Handlers,common,none,Follow-ups row P5B-42
 Particles and effects,Draw a trail behind a moving object,Trail Renderer,,common,none,
 Particles and effects,Draw a line or beam between points,Line Renderer,Beam emitter,common,none,

@@ -65,7 +65,7 @@ Localization,left out,"A separate default-language setting, edit-mode preview, p
 Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,done
 Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,done
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,open
-Particles and effects,left out,Sub-emitters and trails,"P5B-42, 43",package,open
+Particles and effects,left out,Sub-emitters,"P5B-42, 43",package,open
 Scripting,left out,"Script list properties: lists of numbers, vectors and references (references need remapping)",P5B-41,package,open
 Physics,left out,"Joint position and spring drives, Ball joints, breakable joints",P5B-20,package,open
 Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,done
@@ -325,3 +325,7 @@ Timeline and cinematics,left out,"Property tracks play only eleven listed fields
 Timeline and cinematics,flaw,"An older editor refuses to open a scene that has property tracks (unknown field); Preview does not show sound values, and the Game view preview does not show a keyed sprite frame",P5B-137,small,open
 Timeline and cinematics,not verified,"A property key's Value was set by an injected set-value event, not typed; the built-game captures are not tied to a known timeline time (the player test proves the values)",P5B-137,user,open
 Timeline and cinematics,flaw,"Refusing to key a non-number field says it 'holds object', a technical word; Add Key always lands one second after the last key (the helper's choice)",P5B-137,small,open
+Particles and effects,flaw,"Two Particle Systems on one object raise egui widget ID warnings in the Inspector because sections are keyed by title (found by P5B-138, older than it)",P5B-138,small,open
+Particles and effects,left out,"Trails are capped per system (16 points a particle, 4,096 trailed particles), not across the scene; every particle record grew from 40 to 56 bytes whether or not the effect uses the new features",P5B-138,small,open
+Particles and effects,not verified,"Sheet, spin and trail number fields were set through files and MCP, not typed; cost is counted (349,482 vertices at the trail cap against 30,000) but not timed on a quiet machine",P5B-138,user,open
+AI workflow,flaw,"viewport_screenshot returns view_busy during Play, and a texture reference in scene_components_edit needs expected_asset_revision: two things an agent must know to build an effect",P5B-138,small,open

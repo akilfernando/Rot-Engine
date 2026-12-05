@@ -2,7 +2,9 @@
 use super::*;
 use rot_scene::{
     component_scene::{CameraClip, TransformCameraPose, TransformProjection},
-    particles::{DrawParticle, DrawParticleSystem, ParticleBlend, ParticleFrame},
+    particles::{
+        DrawLook, DrawParticle, DrawParticleSystem, DrawTrailPoint, ParticleBlend, ParticleFrame,
+    },
     BackgroundColor, SceneDrawFrame,
 };
 use std::time::Duration;
@@ -262,6 +264,7 @@ fn single(
         center: position,
         texture: texture.map(Arc::from),
         blend,
+        ..Default::default()
     });
     frame.particles.push(DrawParticle {
         position,
@@ -387,6 +390,11 @@ fn particle_billboard_probe() {
         let front = harness.draw(&frame, &textures, true);
         let red_behind = harness.pixel(&behind, 0.0, 0.65)[0];
         let red_front = harness.pixel(&front, 0.0, 0.65)[0];
+        eprintln!(
+            "{samples}x: alpha {alpha:?} additive {additive:?} interleaved {interleaved:?} \
+             cyan {cyan:?} red behind {red_behind} front {red_front} occluded {:?}",
+            harness.pixel(&mixed, 0.0, -0.65)
+        );
         assert!(
             red_behind + 12 < interleaved[0] && interleaved[0] + 12 < red_front,
             "blended mesh / particle / blended mesh: {red_behind}, {interleaved:?}, {red_front}"
@@ -397,6 +405,256 @@ fn particle_billboard_probe() {
             "opaque depth must occlude particle"
         );
     }
+}
+
+/// A Base Color texture from its whole mip chain, largest first.
+fn base_color(width: u32, height: u32, chain: Vec<Vec<u8>>) -> Arc<rot_assets::Texture> {
+    let mut size = (width, height);
+    let mips = chain
+        .into_iter()
+        .map(|bytes| {
+            let mip = rot_assets::TextureMip {
+                width: size.0,
+                height: size.1,
+                bytes,
+            };
+            size = ((size.0 / 2).max(1), (size.1 / 2).max(1));
+            mip
+        })
+        .collect();
+    Arc::new(rot_assets::Texture {
+        role: rot_assets::TextureRole::BaseColor,
+        format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
+        width,
+        height,
+        mips,
+    })
+}
+
+/// One textured particle with a look, after `single`'s plain ones.
+fn looked(frame: &mut ParticleFrame, position: [f32; 3], texture: &str, look: DrawLook) {
+    frame.systems.push(DrawParticleSystem {
+        start: frame.particles.len(),
+        count: 1,
+        center: position,
+        texture: Some(Arc::from(texture)),
+        looks: Some(frame.looks.len()),
+        sheet: look.cell >> 16 != 0,
+        ..Default::default()
+    });
+    frame.particles.push(DrawParticle {
+        position,
+        size: 0.72,
+        color: [1.0; 4],
+    });
+    frame.looks.push(look);
+}
+
+fn plain_scene() -> Scene {
+    let mut scene = Scene::empty("particle-look-probe");
+    scene.background = Some(BackgroundColor::new([0.0, 0.25, 0.0]).unwrap());
+    scene
+}
+
+#[test]
+#[ignore = "offscreen Vulkan sprite sheet frames and edge filtering readback"]
+fn particle_sheet_probe() {
+    // A two-frame sheet one texel per frame: red, then blue. Linear
+    // filtering would blend the two anywhere between their centres, and
+    // the smaller level mixes them outright.
+    let sheet = base_color(
+        2,
+        1,
+        vec![vec![255, 0, 0, 255, 0, 0, 255, 255], vec![128, 0, 128, 255]],
+    );
+    let textures = [("sheet".into(), sheet)].into();
+    let harness = Harness::new([256, 192], 1);
+    let mut scene = SceneDrawFrame::new(plain_scene(), None);
+    let mut particles = ParticleFrame::default();
+    // A Lifetime sheet of two frames: frame one early, frame two late.
+    let early = DrawLook {
+        cell: DrawLook::cell(0, 2, 1),
+        ..Default::default()
+    };
+    let late = DrawLook {
+        cell: DrawLook::cell(1, 2, 1),
+        ..Default::default()
+    };
+    looked(&mut particles, [-1.0, 0.0, 0.0], "sheet", early);
+    looked(&mut particles, [1.0, 0.0, 0.0], "sheet", late);
+    // The whole texture on a plain billboard, for comparison.
+    single(
+        &mut particles,
+        [0.0, -0.9, 0.0],
+        [1.0; 4],
+        ParticleBlend::Alpha,
+        Some("sheet"),
+    );
+    scene.set_particles(Some(Arc::new(particles)));
+    let image = harness.draw(&scene, &textures, true);
+    assert_eq!(harness.metrics.lock().unwrap().draw_calls, 3);
+    let early_centre = harness.pixel(&image, -1.0, 0.0);
+    let early_edge = harness.pixel(&image, -1.0 + 0.33, 0.0);
+    let late_centre = harness.pixel(&image, 1.0, 0.0);
+    let late_edge = harness.pixel(&image, 1.0 - 0.33, 0.0);
+    let whole = harness.pixel(&image, 0.0, -0.9);
+    eprintln!(
+        "early centre {early_centre:?} edge {early_edge:?}; late centre {late_centre:?} \
+         edge {late_edge:?}; whole texture centre {whole:?}"
+    );
+    assert!(
+        early_centre[0] > 200 && early_centre[2] < 10,
+        "frame one is red: {early_centre:?}"
+    );
+    assert!(
+        late_centre[2] > 200 && late_centre[0] < 10,
+        "frame two is blue: {late_centre:?}"
+    );
+    assert!(
+        early_edge[2] < 10 && late_edge[0] < 10,
+        "no bleed at the shared edge: {early_edge:?} {late_edge:?}"
+    );
+    assert!(
+        whole[0] > 60 && whole[2] > 60,
+        "the plain billboard does filter between them: {whole:?}"
+    );
+}
+
+#[test]
+#[ignore = "offscreen Vulkan particle rotation readback"]
+fn particle_spin_probe() {
+    let white = base_color(1, 1, vec![vec![255; 4]]);
+    let textures = [("white".into(), white)].into();
+    let harness = Harness::new([256, 192], 1);
+    let mut scene = SceneDrawFrame::new(plain_scene(), None);
+    let mut particles = ParticleFrame::default();
+    // The same square plain, turned by nothing, and turned an eighth.
+    single(
+        &mut particles,
+        [-1.2, 0.0, 0.0],
+        [1.0; 4],
+        ParticleBlend::Alpha,
+        Some("white"),
+    );
+    let still = DrawLook::default();
+    let turned = DrawLook {
+        rotation: std::f32::consts::FRAC_PI_4,
+        ..Default::default()
+    };
+    looked(&mut particles, [0.0, 0.0, 0.0], "white", still);
+    looked(&mut particles, [1.2, 0.0, 0.0], "white", turned);
+    scene.set_particles(Some(Arc::new(particles)));
+    let image = harness.draw(&scene, &textures, true);
+    // Inside a corner of the square, and past the middle of its right side.
+    let corner = |x: f32| harness.pixel(&image, x + 0.3, 0.3);
+    let side = |x: f32| harness.pixel(&image, x + 0.45, 0.0);
+    let (plain, still, turned) = (
+        [corner(-1.2), side(-1.2)],
+        [corner(0.0), side(0.0)],
+        [corner(1.2), side(1.2)],
+    );
+    eprintln!("corner and side: plain {plain:?} unturned {still:?} turned {turned:?}");
+    assert_eq!(plain, still, "a look of no rotation draws as before");
+    assert!(still[0][0] > 200 && still[1][0] < 10, "{still:?}");
+    assert!(
+        turned[0][0] < 10 && turned[1][0] > 200,
+        "the corner moved off the diagonal and onto the side: {turned:?}"
+    );
+}
+
+#[test]
+#[ignore = "offscreen Vulkan particle trail ribbon readback"]
+fn particle_trail_probe() {
+    let harness = Harness::new([256, 192], 1);
+    let mut scene = SceneDrawFrame::new(plain_scene(), None);
+    let mut particles = ParticleFrame::default();
+    // Two particles moving along +X, one high and one low, each with a
+    // ribbon reaching two units back that fades to its tail. A third
+    // particle stands still and has none.
+    let heads = [[1.0, 0.8, 0.0], [1.0, -0.8, 0.0], [-1.0, 0.0, 0.0]];
+    for head in heads {
+        particles.particles.push(DrawParticle {
+            position: head,
+            size: 0.3,
+            color: [1.0; 4],
+        });
+    }
+    for [x, y, _] in &heads[..2] {
+        for step in 0..=8 {
+            let back = step as f32 * 0.25;
+            particles.trail_points.push(DrawTrailPoint {
+                position: [x - back, *y, 0.0],
+                half_width: if step == 0 { -0.1 } else { 0.1 },
+                tangent: [1.0, 0.0, 0.0],
+                fade: 1.0 - back / 2.0,
+                color: [1.0; 4],
+            });
+        }
+    }
+    particles.systems.push(DrawParticleSystem {
+        count: 3,
+        trail: Some(0..particles.trail_points.len()),
+        ..Default::default()
+    });
+    scene.set_particles(Some(Arc::new(particles)));
+    let image = harness.draw(&scene, &BTreeMap::new(), true);
+    assert_eq!(
+        harness.metrics.lock().unwrap().draw_calls,
+        2,
+        "one draw for the ribbons, one for the billboards"
+    );
+    let behind = harness.pixel(&image, 0.3, 0.8);
+    let far_behind = harness.pixel(&image, -0.6, 0.8);
+    let beside = harness.pixel(&image, 0.3, 0.8 + 0.25);
+    let lower = harness.pixel(&image, 0.3, -0.8);
+    // A segment joining the first ribbon's tail to the second's head would
+    // cross the middle; the still particle sits at the left.
+    let between = harness.pixel(&image, 0.0, 0.0);
+    let still = harness.pixel(&image, -1.0 + 0.3, 0.0);
+    eprintln!(
+        "behind {behind:?} far behind {far_behind:?} beside {beside:?} lower {lower:?} \
+         between {between:?} beside the still particle {still:?}"
+    );
+    let background = [0, 137, 0];
+    assert!(behind[0] > 150, "pixels behind the particle: {behind:?}");
+    assert!(lower[0] > 150, "and behind the second: {lower:?}");
+    assert!(
+        far_behind[0] > 20 && far_behind[0] + 30 < behind[0],
+        "fading towards the tail: {far_behind:?} {behind:?}"
+    );
+    assert_eq!(beside, background, "the ribbon is its width");
+    assert_eq!(between, background, "trails are not joined");
+    assert_eq!(still, background, "no trail without one");
+
+    // Through a perspective camera framing the same three units at z = 0,
+    // the ribbon still faces the eye.
+    let perspective = TransformCameraPose {
+        eye: [0.0, 0.0, 5.0],
+        forward: [0.0, 0.0, -1.0],
+        up: [0.0, 1.0, 0.0],
+        projection: TransformProjection::Perspective {
+            vertical_fov_degrees: 2.0 * 0.3_f32.atan().to_degrees(),
+        },
+        aspect_ratio: None,
+        clip: Some(CameraClip {
+            near: 0.1,
+            far: Some(100.0),
+        }),
+    };
+    let image = harness.draw_from(
+        &scene,
+        &BTreeMap::new(),
+        true,
+        ShadingMode::Lit,
+        perspective,
+    );
+    let (behind, beside) = (
+        harness.pixel(&image, 0.3, 0.8),
+        harness.pixel(&image, 0.3, 0.8 + 0.25),
+    );
+    eprintln!("perspective: behind {behind:?} beside {beside:?}");
+    assert!(behind[0] > 150, "{behind:?}");
+    assert_eq!(beside, background);
 }
 
 #[test]
@@ -431,7 +689,9 @@ fn bench_100k_particle_draw() {
             center: [0.0; 3],
             texture: None,
             blend: ParticleBlend::Alpha,
+            ..Default::default()
         }],
+        ..Default::default()
     })));
     for iteration in 0..(WARMUP + SAMPLES) {
         let pixels = harness.draw(&frame, &BTreeMap::new(), iteration == 0);

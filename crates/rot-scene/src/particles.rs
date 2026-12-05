@@ -18,6 +18,19 @@ pub enum ParticleBlend {
     Additive,
 }
 
+/// How a particle steps through the frames of a sprite sheet texture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SheetMode {
+    /// Every frame once, spread evenly over the particle's lifetime.
+    #[default]
+    Lifetime,
+    /// Frames in order at the sheet frame rate, starting again after the last.
+    Loop,
+    /// One frame chosen at random when the particle is emitted, held for life.
+    Random,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ParticleShape {
@@ -61,6 +74,13 @@ const NEUTRAL_COLOR_KEYS: [ColorKey; 2] = [
     },
 ];
 const MAX_COUNT: u32 = 1_000_000;
+/// Most columns or rows in a particle sprite sheet, as for sprites.
+pub const MAX_SHEET_CELLS: u32 = 256;
+/// Sheet frame rates, in frames per second.
+pub const SHEET_FRAME_RATE: std::ops::RangeInclusive<f32> = 0.01..=1_000.0;
+/// Largest start rotation in degrees, and spin in degrees per second, either
+/// way: a hundred turns.
+pub const MAX_DEGREES: f32 = 36_000.0;
 const MAX_SCALAR: f32 = 1_000_000.0;
 const MIN_SECONDS: f32 = 0.001;
 
@@ -110,6 +130,65 @@ pub struct ParticleSystem {
     /// Particles hit solid colliders in Play. Absent when off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub collision: Option<ParticleCollision>,
+    /// The texture is a sprite sheet this many frames across. 1 shows it whole.
+    #[serde(skip_serializing_if = "is_one")]
+    pub sheet_columns: u32,
+    /// And this many frames down, counted left to right, then top to bottom.
+    #[serde(skip_serializing_if = "is_one")]
+    pub sheet_rows: u32,
+    #[serde(skip_serializing_if = "is_lifetime")]
+    pub sheet_mode: SheetMode,
+    /// Frames per second when the sheet loops.
+    #[serde(skip_serializing_if = "is_ten")]
+    pub sheet_frame_rate: f32,
+    /// Ordered [min,max] angle each particle starts at, in degrees.
+    /// Positive turns counter-clockwise as seen by the camera.
+    #[serde(skip_serializing_if = "is_zero_pair")]
+    pub start_rotation: [f32; 2],
+    /// Ordered [min,max] turn rate each particle keeps, in degrees per second.
+    #[serde(skip_serializing_if = "is_zero_pair")]
+    pub spin: [f32; 2],
+    /// Each particle spins the other way half of the time.
+    #[serde(skip_serializing_if = "is_false")]
+    pub random_spin_direction: bool,
+    /// Each particle draws a ribbon behind it. Absent when off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trail: Option<ParticleTrail>,
+}
+
+/// A ribbon along where a particle has just been.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ParticleTrail {
+    /// How long the ribbon reaches back, in seconds.
+    pub time: f32,
+    /// Its width as a share of the particle's drawn size.
+    pub width: f32,
+    /// It fades from the particle to nothing at its tail.
+    pub fade: bool,
+}
+
+impl Default for ParticleTrail {
+    fn default() -> Self {
+        Self {
+            time: 0.25,
+            width: 0.5,
+            fade: true,
+        }
+    }
+}
+
+impl ParticleTrail {
+    /// Trail times, in seconds.
+    pub const TIME: std::ops::RangeInclusive<f32> = 0.01..=10.0;
+    /// Trail widths, as a share of the particle's size.
+    pub const WIDTH: std::ops::RangeInclusive<f32> = 0.01..=10.0;
+    /// Points remembered behind each particle. The particle itself is one
+    /// more, so a trail draws at most this many segments.
+    pub const POINTS: usize = 16;
+    /// Particles of one system that carry a trail at the same time. Others
+    /// emitted while this many trails are live draw without one.
+    pub const MAX_TRAILS: u32 = 4_096;
 }
 
 /// How a particle answers a hit on a solid collider.
@@ -158,6 +237,14 @@ impl Default for ParticleSystem {
             texture: None,
             blend: ParticleBlend::Alpha,
             collision: None,
+            sheet_columns: 1,
+            sheet_rows: 1,
+            sheet_mode: SheetMode::Lifetime,
+            sheet_frame_rate: 10.0,
+            start_rotation: [0.0; 2],
+            spin: [0.0; 2],
+            random_spin_direction: false,
+            trail: None,
         }
     }
 }
@@ -200,6 +287,18 @@ fn is_neutral_color(value: &[ColorKey]) -> bool {
 }
 fn is_alpha(value: &ParticleBlend) -> bool {
     *value == ParticleBlend::Alpha
+}
+fn is_one(value: &u32) -> bool {
+    *value == 1
+}
+fn is_lifetime(value: &SheetMode) -> bool {
+    *value == SheetMode::Lifetime
+}
+fn is_zero_pair(value: &[f32; 2]) -> bool {
+    *value == [0.0; 2]
+}
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl ParticleSystem {
@@ -289,7 +388,43 @@ impl ParticleSystem {
         }) {
             return Err(invalid("collision"));
         }
+        let grid = 1..=MAX_SHEET_CELLS;
+        if !grid.contains(&self.sheet_columns) {
+            return Err(invalid("sheet columns"));
+        }
+        if !grid.contains(&self.sheet_rows) {
+            return Err(invalid("sheet rows"));
+        }
+        if self.sheet_columns * self.sheet_rows > MAX_SHEET_CELLS {
+            return Err(invalid("sheet frames"));
+        }
+        if !SHEET_FRAME_RATE.contains(&self.sheet_frame_rate) {
+            return Err(invalid("sheet frame rate"));
+        }
+        for (field, [min, max]) in [("start rotation", self.start_rotation), ("spin", self.spin)] {
+            if !(-MAX_DEGREES..=MAX_DEGREES).contains(&min) || !(min..=MAX_DEGREES).contains(&max) {
+                return Err(invalid(field));
+            }
+        }
+        if let Some(trail) = self.trail {
+            if !ParticleTrail::TIME.contains(&trail.time) {
+                return Err(invalid("trail time"));
+            }
+            if !ParticleTrail::WIDTH.contains(&trail.width) {
+                return Err(invalid("trail width"));
+            }
+        }
         Ok(())
+    }
+
+    /// Particles turn: they start at an angle or spin.
+    pub fn rotates(&self) -> bool {
+        self.start_rotation != [0.0; 2] || self.spin != [0.0; 2]
+    }
+
+    /// Frames in the sprite sheet; 1 when the texture is shown whole.
+    pub fn sheet_frames(&self) -> u32 {
+        self.sheet_columns.clamp(1, MAX_SHEET_CELLS) * self.sheet_rows.clamp(1, MAX_SHEET_CELLS)
     }
 }
 
@@ -298,6 +433,26 @@ impl ParticleSystem {
 pub struct ParticleFrame {
     pub particles: Vec<DrawParticle>,
     pub systems: Vec<DrawParticleSystem>,
+    /// Only for systems that spin or use a sheet; see [`DrawParticleSystem::looks`].
+    pub looks: Vec<DrawLook>,
+    /// Only for systems with trails; see [`DrawParticleSystem::trail`].
+    pub trail_points: Vec<DrawTrailPoint>,
+}
+
+/// One point of a trail ribbon, in world space. A system's points are its
+/// trails one after another, each from the particle back to the tail.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DrawTrailPoint {
+    pub position: [f32; 3],
+    /// Half the ribbon's width here. Negative on the first point of each
+    /// trail, so no ribbon joins it to the trail before.
+    pub half_width: f32,
+    /// The unit direction along the ribbon, pointing towards the particle
+    /// and never turning back on the point before, so the ribbon cannot twist.
+    pub tangent: [f32; 3],
+    /// Multiplies the colour's alpha: 1 at the particle, 0 at a faded tail.
+    pub fade: f32,
+    pub color: [f32; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -307,7 +462,25 @@ pub struct DrawParticle {
     pub color: [f32; 4],
 }
 
-#[derive(Clone, Debug)]
+/// Per-particle drawing beyond a plain billboard, for systems that need it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DrawLook {
+    /// Radians, counter-clockwise as seen by the camera.
+    pub rotation: f32,
+    /// The sheet frame in the low 16 bits, columns - 1 in the next 8 and
+    /// rows - 1 in the top 8.
+    pub cell: u32,
+}
+
+impl DrawLook {
+    pub fn cell(frame: u32, columns: u32, rows: u32) -> u32 {
+        let columns = columns.clamp(1, MAX_SHEET_CELLS);
+        let rows = rows.clamp(1, MAX_SHEET_CELLS);
+        frame.min(columns * rows - 1) | (columns - 1) << 16 | (rows - 1) << 24
+    }
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct DrawParticleSystem {
     pub owner_id: Option<std::sync::Arc<str>>,
     pub start: usize,
@@ -315,7 +488,19 @@ pub struct DrawParticleSystem {
     pub center: [f32; 3],
     pub texture: Option<std::sync::Arc<str>>,
     pub blend: ParticleBlend,
+    /// Where this system's `count` looks start in [`ParticleFrame::looks`],
+    /// for systems that rotate or use a sheet.
+    /// None for plain billboards, which upload nothing more.
+    pub looks: Option<usize>,
+    /// The texture is cut into frames.
+    pub sheet: bool,
+    /// This system's points in [`ParticleFrame::trail_points`], drawn
+    /// before its billboards. None without trails.
+    pub trail: Option<std::ops::Range<usize>>,
 }
+
+#[cfg(test)]
+mod unchanged_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -366,7 +551,107 @@ pub(crate) mod tests {
                 lifetime_loss: 0.5,
                 radius_scale: 0.75,
             }),
+            sheet_columns: 4,
+            sheet_rows: 2,
+            sheet_mode: SheetMode::Loop,
+            sheet_frame_rate: 12.0,
+            start_rotation: [-45.0, 45.0],
+            spin: [90.0, 180.0],
+            random_spin_direction: true,
+            trail: Some(ParticleTrail {
+                time: 0.5,
+                width: 0.25,
+                fade: false,
+            }),
         }
+    }
+
+    #[test]
+    fn a_sprite_sheet_is_absent_from_files_until_set() {
+        let system = ParticleSystem {
+            sheet_columns: 4,
+            sheet_rows: 2,
+            sheet_mode: SheetMode::Random,
+            sheet_frame_rate: 12.5,
+            ..Default::default()
+        };
+        system.validate("flame").unwrap();
+        let wire = serde_json::to_value(&system).unwrap();
+        assert_eq!(wire["sheet_columns"], 4);
+        assert_eq!(wire["sheet_rows"], 2);
+        assert_eq!(wire["sheet_mode"], "random");
+        assert_eq!(wire["sheet_frame_rate"], 12.5);
+        assert_eq!(
+            serde_json::from_value::<ParticleSystem>(wire).unwrap(),
+            system
+        );
+        let plain = serde_json::to_value(ParticleSystem::default()).unwrap();
+        assert_eq!(plain, json!({}));
+        assert_eq!(system.sheet_frames(), 8);
+        assert_eq!(ParticleSystem::default().sheet_frames(), 1);
+        for mode in ["lifetime", "loop", "random"] {
+            let read: ParticleSystem = serde_json::from_value(json!({"sheet_mode": mode})).unwrap();
+            assert_eq!(serde_json::to_value(read.sheet_mode).unwrap(), mode);
+        }
+        assert!(
+            serde_json::from_value::<ParticleSystem>(json!({"sheet_mode": "pingpong"})).is_err()
+        );
+        // Frame 5 of a 4 by 2 sheet, for the shader.
+        assert_eq!(DrawLook::cell(5, 4, 2), 5 | 3 << 16 | 1 << 24);
+        assert_eq!(DrawLook::cell(99, 4, 2), 7 | 3 << 16 | 1 << 24);
+        assert_eq!(DrawLook::cell(65_535, 256, 256), 0xffff_ffff);
+    }
+
+    #[test]
+    fn a_trail_is_off_in_old_files_and_fills_its_defaults() {
+        let read = |wire| serde_json::from_value::<ParticleSystem>(wire).unwrap();
+        assert_eq!(read(json!({})).trail, None);
+        let on = read(json!({"trail": {}}));
+        assert_eq!(on.trail, Some(ParticleTrail::default()));
+        assert_eq!(
+            serde_json::to_value(&on).unwrap(),
+            json!({"trail": {"time": 0.25, "width": 0.5, "fade": true}})
+        );
+        let set = read(json!({"trail": {"time": 1.5, "fade": false}}));
+        assert_eq!(
+            set.trail,
+            Some(ParticleTrail {
+                time: 1.5,
+                width: 0.5,
+                fade: false
+            })
+        );
+        set.validate("sparks").unwrap();
+        assert!(
+            serde_json::from_value::<ParticleSystem>(json!({"trail": {"length": 1.0}})).is_err()
+        );
+    }
+
+    #[test]
+    fn spin_is_absent_from_files_until_set() {
+        let system = ParticleSystem {
+            start_rotation: [-30.0, 30.0],
+            spin: [90.0, 180.0],
+            random_spin_direction: true,
+            ..Default::default()
+        };
+        assert!(system.rotates() && !ParticleSystem::default().rotates());
+        let wire = serde_json::to_value(&system).unwrap();
+        assert_eq!(
+            wire,
+            json!({"start_rotation": [-30.0, 30.0], "spin": [90.0, 180.0],
+                "random_spin_direction": true})
+        );
+        assert_eq!(
+            serde_json::from_value::<ParticleSystem>(wire).unwrap(),
+            system
+        );
+        // A spin direction without a spin draws nothing different.
+        assert!(!ParticleSystem {
+            random_spin_direction: true,
+            ..Default::default()
+        }
+        .rotates());
     }
 
     #[test]
@@ -565,6 +850,45 @@ pub(crate) mod tests {
             s.color_over_lifetime[1].color[0] = 1.01
         });
         reject("size over lifetime", |s| s.size_over_lifetime[1] = -1.0);
+        reject("sheet columns", |s| s.sheet_columns = 0);
+        reject("sheet columns", |s| s.sheet_columns = 257);
+        reject("sheet rows", |s| s.sheet_rows = 0);
+        reject("sheet rows", |s| s.sheet_rows = 1_000);
+        reject("sheet frames", |s| {
+            s.sheet_columns = 32;
+            s.sheet_rows = 16;
+        });
+        reject("sheet frame rate", |s| s.sheet_frame_rate = 0.0);
+        reject("sheet frame rate", |s| s.sheet_frame_rate = -5.0);
+        reject("sheet frame rate", |s| s.sheet_frame_rate = 1_000.5);
+        reject("sheet frame rate", |s| s.sheet_frame_rate = f32::NAN);
+        reject("start rotation", |s| s.start_rotation = [90.0, 0.0]);
+        reject("start rotation", |s| s.start_rotation = [0.0, 36_001.0]);
+        reject("start rotation", |s| s.start_rotation = [f32::NAN, 0.0]);
+        reject("spin", |s| s.spin = [-36_001.0, 0.0]);
+        reject("spin", |s| s.spin = [10.0, -10.0]);
+        reject("spin", |s| s.spin = [0.0, f32::INFINITY]);
+        fn trail(time: f32, width: f32) -> Option<ParticleTrail> {
+            Some(ParticleTrail {
+                time,
+                width,
+                fade: true,
+            })
+        }
+        reject("trail time", |s| s.trail = trail(0.0, 0.5));
+        reject("trail time", |s| s.trail = trail(10.5, 0.5));
+        reject("trail time", |s| s.trail = trail(f32::NAN, 0.5));
+        reject("trail width", |s| s.trail = trail(0.5, 0.0));
+        reject("trail width", |s| s.trail = trail(0.5, -1.0));
+        reject("trail width", |s| s.trail = trail(0.5, 11.0));
+        ParticleSystem {
+            start_rotation: [-180.0, 180.0],
+            spin: [-36_000.0, 36_000.0],
+            random_spin_direction: true,
+            ..Default::default()
+        }
+        .validate("sparks")
+        .unwrap();
         assert!(ParticleSystem {
             texture: Some("bad id".into()),
             ..Default::default()

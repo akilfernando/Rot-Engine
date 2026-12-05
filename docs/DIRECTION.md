@@ -144,7 +144,7 @@ on the editor before expanding the API.
 | Route | Starting point on 2026-12-04 | Proposed next work |
 | --- | --- | --- |
 | Connect and start | The native stdio adapter discovers an open editor. In discovery mode, `project_connect` can launch an existing project or scene. | Trial the actual ChatGPT connection from a fresh session, including project selection, approval and reconnect. Track new-project creation separately. Native client success covers the native route. A browser view of the editor is a separate, deferred pilot. [Connection guide](../crates/rot-mcp/README.md#connecting) · [Pairing decision](decisions/2026-11-15-browser-project-pairing.md) |
-| Author the foundation | The catalog describes components and Lua. An agent can edit hierarchies, materials and prefabs, create and attach a plain Lua starter for review, and create, inspect or replace a Visual Script on Linux. A real Claude Code client made a cube turn on a held button in new Basic 3D using MCP. | Address authoring shared Lua modules, preserving references through refactoring, and growing an existing project across levels. [Lua review](guide/ai.md#review-a-lua-change) · [Script tools](../crates/rot-mcp/src/visual_script_tools.rs) |
+| Author the foundation | The catalog describes components and Lua. An agent can edit hierarchies, materials and prefabs, create and attach a plain Lua starter for review, and create, inspect or replace a Visual Script on Linux. A real Claude Code client made a cube turn on a held button in new Basic 3D using MCP. | Prove that references survive refactoring and exercise them in a growing project across levels. [Lua review](guide/ai.md#review-a-lua-change) · [Script tools](../crates/rot-mcp/src/visual_script_tools.rs) |
 | Iterate in Play | MCP can reset, play, pause, step with named input, inspect committed state, use the Lua debugger and request a Game capture. | Exercise a tuning edit and a recoverable script error. Expose any missing diagnostic or profiling measurement through the shared service. Time the warm loop and count handoffs. [Runtime tools](../crates/rot-mcp/src/runtime_tools.rs) |
 | Hand over a build | The editor and CLI start builds. An approved app can read the saved build order, request a build for creator review, and inspect progress and destination. | Check readiness and warnings with real clients. Verify relocated gameplay on physical target platforms. [Build tools](../crates/rot-mcp/src/export_tools.rs) · [CLI builder](../crates/rot-editor/src/cli_build.rs) |
 
@@ -258,6 +258,21 @@ verified edits with the hints. The full advertised response is 14,997
 bytes under the 15,000-byte cap. Follow-ups for direct animation command
 advertising, operation-specific component fields and tile arguments stay
 open. [Tool discovery trial and counts](https://github.com/akilfernando/Rot-Engine/pull/115)
+
+Canopy's shared progression module was inspected and proposed for review
+by its project asset ID. In Two Rooms, docked Codex proposed one setting
+change in the module used by both rooms. After creator Apply, both rooms
+reopened and replayed the new value at tick 1 in the editor and relocated
+Linux build. A later conflict preserved a manual source edit, and a new
+connection read the accepted source by the same asset ID.
+[Reviewed shared Lua modules](https://github.com/akilfernando/Rot-Engine/pull/116)
+
+With an unsaved edit in Two Rooms, docked Codex read the Save
+requirement from Build inspection. After creator Save, a new turn saw
+availability and submitted a request for review. The creator chose the
+destination. The completed build contained both selected rooms, and
+a fresh turn read the exact warning for the omitted Landing scene.
+[Build request readiness](https://github.com/akilfernando/Rot-Engine/pull/117)
 
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
