@@ -148,6 +148,21 @@ pub fn camera_framing_topic() -> Value {
     })
 }
 
+/// The Timeline's keyed component fields. Kept apart so the catalog's other
+/// entries stay as they were.
+fn property_tracks_entry() -> Value {
+    let played = crate::timeline_property::PLAYED_FIELDS
+        .iter()
+        .map(|(kind, field)| format!("{kind}.{field}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    optional(
+        "array",
+        json!([]),
+        &format!("At most 64 of {{target: object ID, component: ID of a component on it, field: catalog field name (a.b for a nested one), keys: [{{time, value, ease}}]}}, one per component and field; 1..256 keys in rising time within the duration. value is a number, a boolean, or [r,g,b] / [r,g,b,a] channels as the field stores them; ease is linear (default), smooth or step, shaping the stretch to the next key. Booleans and integers step. Values are held to the field's range. While the timeline plays, each tick writes the value as a script's setter does, before scripts run, so a script writing the same field wins. Keyable fields: {played}. A track whose object, component or field is missing does nothing. Omitted when empty."),
+    )
+}
+
 pub fn catalog() -> Value {
     let coordinates = "Each axis -10000..10000 local units";
     let flags = "X, Y, Z";
@@ -467,6 +482,12 @@ pub fn catalog() -> Value {
         "collision": optional("object or null", particle.collision, "{bounce:0..1 default 0.5, lifetime_loss:0..1 default 0, radius_scale:0..1 default 1}: in Play particles hit solid colliders, keep that share of their speed reflected, and lose that share of their lifetime per hit. radius_scale is the share of the drawn size that collides: 1 rests a particle's edge on the surface, 0 its centre. null or omitted is off.")
     });
     catalog["camera"]["view"]["third_person_follow"] = chase_camera_view_schema();
+    catalog["camera"]["view"]["vertical_fov_degrees"] = optional(
+        "number",
+        60,
+        "10..120 degrees. Field of view of a transform_perspective view.",
+    );
+    catalog["timeline"]["property_tracks"] = property_tracks_entry();
     catalog["particle_system"]["shape"]["types"] = json!(PARTICLE_SHAPES);
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
     for (name, fields) in catalog.as_object_mut().unwrap() {
@@ -674,7 +695,19 @@ mod tests {
             Component::NavAgent(Default::default()),
             Component::NavLink(Default::default()),
             Component::NetSync(Default::default()),
-            Component::Timeline(Default::default()),
+            Component::Timeline(crate::timeline::Timeline {
+                property_tracks: vec![crate::timeline_property::TimelinePropertyTrack {
+                    target: "lamp".into(),
+                    component: "lamp-light".into(),
+                    field: "intensity".into(),
+                    keys: vec![crate::timeline_property::TimelinePropertyKey {
+                        time: 0.0,
+                        value: crate::timeline_property::TimelineValue::Number(1.0),
+                        ease: Default::default(),
+                    }],
+                }],
+                ..Default::default()
+            }),
             Component::TwoBoneIk(crate::two_bone_ik::TwoBoneIk {
                 target: Some("lever".into()),
                 pole: Some("elbow".into()),

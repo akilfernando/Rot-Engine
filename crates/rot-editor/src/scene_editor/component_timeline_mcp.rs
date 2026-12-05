@@ -169,4 +169,121 @@ mod tests {
         let restored = query(&mut editor, 2, 4.0);
         assert_eq!(restored["result"]["pose"], midpoint["result"]["pose"]);
     }
+
+    /// The light's intensity in Play after `ticks` ticks of the edited scene.
+    fn played_intensity(scene: &ComponentScene, ticks: usize) -> f32 {
+        let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(scene, 0).unwrap();
+        for _ in 0..ticks {
+            engine.step(&mut runtime).unwrap();
+        }
+        let frame = runtime.draw_frame();
+        let lighting = frame.hierarchy().unwrap().lighting();
+        lighting.light("lamp-light").unwrap().intensity
+    }
+
+    #[test]
+    fn mcp_alone_builds_changes_and_removes_a_dimming_light() {
+        use rot_scene::{Scene, Session};
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("dimming")).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let call = |editor: &mut ComponentWorkspace, op: &str, mut args: Value| {
+            args["expected_session_token"] = json!("session");
+            args["expected_revision"] = json!(editor.session.revision().to_string());
+            editor.ai_command("session", op, &args)
+        };
+        for (id, name) in [("lamp", "Lamp"), ("director", "Director")] {
+            let created = call(
+                &mut editor,
+                "scene_create",
+                json!({"object_id":id, "name":name}),
+            );
+            assert_eq!(created["ok"], true, "{created}");
+        }
+        let light = call(
+            &mut editor,
+            "scene_components_edit",
+            json!({"edits":[{"operation":"add", "object_id":"lamp", "component":{
+                "id":"lamp-light", "enabled":true, "type":"light", "color":[1, 0.8, 0.5],
+                "intensity":3, "kind":{"type":"point", "range":8}}}]}),
+        );
+        assert_eq!(light["ok"], true, "{light}");
+        let timeline = |tracks: Value| {
+            json!({"edits":[{"operation":"add", "object_id":"director", "component":{
+                "id":"director-timeline", "enabled":true, "type":"timeline", "duration":2,
+                "play_on_start":true, "property_tracks":tracks}}]})
+        };
+        let dims = |field: &str, to: Value| {
+            json!([{"target":"lamp", "component":"lamp-light", "field":field,
+                "keys":[{"time":0, "value":3}, {"time":2, "value":to}]}])
+        };
+        // Refused: a field that is not a number, toggle or colour, a field
+        // Play does not change, a missing component, a value of the wrong
+        // kind. Nothing is written.
+        let revision = editor.session.revision();
+        for (tracks, says) in [
+            (
+                dims("kind", json!(0)),
+                "only numbers, whole numbers, toggles and colours",
+            ),
+            (
+                dims("brightness", json!(0)),
+                "the component has no such field",
+            ),
+            (
+                json!([{"target":"lamp", "component":"gone", "field":"intensity",
+                    "keys":[{"time":0, "value":1}]}]),
+                "its component is missing",
+            ),
+            (dims("color", json!(0)), "wrong kind"),
+        ] {
+            let refused = call(&mut editor, "scene_components_edit", timeline(tracks));
+            assert_eq!(refused["ok"], false, "{refused}");
+            let message = refused["error"]["message"].as_str().unwrap();
+            assert!(message.contains(says), "{message}");
+        }
+        assert_eq!(editor.session.revision(), revision);
+        // Accepted: the light dims from 3 to 0 over two seconds.
+        let added = call(
+            &mut editor,
+            "scene_components_edit",
+            timeline(dims("intensity", json!(0))),
+        );
+        assert_eq!(added["ok"], true, "{added}");
+        assert_eq!(played_intensity(editor.session.scene(), 121), 0.0);
+        assert!((played_intensity(editor.session.scene(), 61) - 1.5).abs() < 1e-4);
+        // The value read back through inspect is the one sent.
+        let read = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":"director", "component_id":"director-timeline"}),
+        );
+        let mut component = read["result"]["component"].clone();
+        assert_eq!(
+            component["property_tracks"][0]["keys"][1]["value"], 0.0,
+            "{read}"
+        );
+        // Change a key: dim only to 1.
+        component["property_tracks"][0]["keys"][1]["value"] = json!(1);
+        let replace = |component: &Value| json!({"edits":[{"operation":"replace", "object_id":"director", "component":component}]});
+        let changed = call(&mut editor, "scene_components_edit", replace(&component));
+        assert_eq!(changed["ok"], true, "{changed}");
+        assert_eq!(played_intensity(editor.session.scene(), 121), 1.0);
+        // Remove the track: the light keeps its saved intensity.
+        component["property_tracks"] = json!([]);
+        let removed = call(&mut editor, "scene_components_edit", replace(&component));
+        assert_eq!(removed["ok"], true, "{removed}");
+        assert_eq!(played_intensity(editor.session.scene(), 121), 3.0);
+        editor.command(Action::Undo);
+        assert_eq!(
+            played_intensity(editor.session.scene(), 121),
+            1.0,
+            "Undo restores it"
+        );
+    }
 }

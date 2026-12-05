@@ -14,6 +14,8 @@ use rot_scene::timeline::{
 
 #[path = "component_timeline_lists.rs"]
 mod lists;
+#[path = "component_timeline_properties.rs"]
+mod properties;
 #[path = "component_timeline_sheet.rs"]
 mod sheet;
 pub(in crate::scene_editor) use sheet::{
@@ -295,6 +297,7 @@ pub(in crate::scene_editor) fn timeline_fields(
             });
         }
     }
+    properties::property_tracks(ui, component_id, value, objects);
     ui.separator();
     ui.label(Text::TimelineEvents.plain());
     let mut remove_event = None;

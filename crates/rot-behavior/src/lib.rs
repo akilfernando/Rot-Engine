@@ -106,6 +106,7 @@ mod physics_lock;
 mod physics_mesh;
 mod root_motion;
 mod timeline;
+mod timeline_property;
 mod two_bone_ik;
 pub use physics_mesh::{mesh_collider_outline, MeshColliderOutline};
 
@@ -2462,6 +2463,8 @@ mod spatial_tests;
 mod state_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod timeline_property_tests;
 #[cfg(test)]
 mod timeline_tests;
 #[cfg(test)]

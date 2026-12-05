@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::camera_output::CameraOutput;
 use crate::component_scene::{Component, ComponentScene, ObjectHierarchy, TransformCameraPose};
 use crate::timeline::{Timeline, TimelineTrack, MAX_TIMELINE_DURATION, MAX_TIMELINE_SPEED};
+use crate::timeline_property::{self, ResolvedProperty, TimelinePropertyTrack};
 use crate::{
     raise_camera_priorities, CameraBlend, ComponentDrawPlan, RuntimeVisualOverrides,
     SceneDrawFrame, SceneError, Transform,
@@ -45,6 +46,8 @@ pub struct TimelinePreview {
     cue_ticks: Vec<(f32, f64)>,
     plan: Option<(usize, ComponentDrawPlan)>,
     transforms: Transforms,
+    /// Property tracks that find their field, drawn as Play's overrides.
+    properties: Vec<(TimelinePropertyTrack, ResolvedProperty)>,
 }
 
 struct Transforms {
@@ -281,6 +284,7 @@ impl TimelinePreview {
             cue_ticks: Vec::new(),
             plan: None,
             transforms: Transforms::new(scene),
+            properties: timeline_property::resolve_all(scene, timeline),
         };
         let plan = ComponentDrawPlan::new(
             scene,
@@ -345,11 +349,27 @@ impl TimelinePreview {
         self.transforms
             .resolve(&self.scene, &self.hierarchy, &self.tracks, tracks, seconds)?;
         let plan = &self.plan.as_ref().expect("Timeline preview draw plan").1;
-        let mut frame = plan.build_frame(
-            &self.scene,
-            &self.transforms.world,
-            &self.transforms.rotations,
-        )?;
+        let mut frame = if self.properties.is_empty() {
+            plan.build_frame(
+                &self.scene,
+                &self.transforms.world,
+                &self.transforms.rotations,
+            )?
+        } else {
+            let overrides = timeline_property::preview_overrides(
+                &self.scene,
+                &self.properties,
+                seconds as f32,
+                &self.hierarchy.effectively_enabled,
+            );
+            plan.build_frame_with_overrides(
+                &self.scene,
+                &self.hierarchy,
+                &self.transforms.world,
+                &self.transforms.rotations,
+                &overrides,
+            )?
+        };
         let mut shot = TimelineShot {
             seconds,
             active_camera_id: frame
