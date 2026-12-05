@@ -316,6 +316,14 @@ impl Host {
                     component.dispatch_script_create(&token, op, &args, lease);
                     return;
                 }
+                #[cfg(target_os = "linux")]
+                if matches!(op, "asset_find_uses" | "asset_import_scale") {
+                    let response = component.dispatch_asset_project_op(&token, op, &args);
+                    if !lease.is_expired() {
+                        lease.respond(response);
+                    }
+                    return;
+                }
                 #[cfg(not(target_os = "linux"))]
                 if matches!(op, "lua_script_create" | "visual_script_create") {
                     lease.respond(json!({"ok":false,"error":{"code":"unsupported_platform","message":"Creating a script needs the Linux editor's asset worker."}}));

@@ -196,6 +196,111 @@ pub struct Texture {
     pub height: u32,
     /// Complete chain, including level0 and the final1x1 level.
     pub mips: Vec<TextureMip>,
+    /// The texture's own sampling choice; a user that sets its own wins.
+    pub sampling: TextureSampling,
+}
+
+/// How a texture's texels are filtered when its user does not choose.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum TextureFilterMode {
+    #[default]
+    Smooth,
+    Pixel,
+}
+
+/// What a texture does past its edges when its user does not choose.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum TextureEdgeMode {
+    #[default]
+    Repeat,
+    Clamp,
+}
+
+/// The sampling a texture asks for. The default asks for nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TextureSampling {
+    pub filter: TextureFilterMode,
+    pub edges: TextureEdgeMode,
+}
+
+/// The Max Size choices. 8192 is the import limit, so it changes nothing.
+pub const TEXTURE_MAX_SIZES: [u32; 9] = [32, 64, 128, 256, 512, 1024, 2048, 4096, 8192];
+
+/// Per-texture import settings stored in the sidecar. Defaults are not written.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(deny_unknown_fields)]
+pub struct TextureImportSettings {
+    /// Longest edge of the imported texture; `None` keeps the source size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_size: Option<u32>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub filter: TextureFilterMode,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub edges: TextureEdgeMode,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+impl TextureImportSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// A Max Size of 8192 is stored as no limit, so it writes nothing.
+    pub fn normalized(mut self) -> Self {
+        if self.max_size == Some(MAX_TEXTURE_EDGE) {
+            self.max_size = None;
+        }
+        self
+    }
+
+    pub fn validate(&self) -> Result<(), AssetError> {
+        match self.max_size {
+            Some(size) if !TEXTURE_MAX_SIZES.contains(&size) => {
+                Err(error("Max Size must be a power of two from 32 to 8192."))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub fn sampling(&self) -> TextureSampling {
+        TextureSampling {
+            filter: self.filter,
+            edges: self.edges,
+        }
+    }
+
+    /// Drop the mips above Max Size, so the stored chain, the cooked file
+    /// and the GPU copy all shrink, then record the sampling choice. The
+    /// remaining chain is the one import already made; each level halves
+    /// the one above, rounding down, so a non-square or non-power-of-two
+    /// source keeps its shape to within one texel.
+    pub fn apply(&self, mut texture: Texture) -> Texture {
+        if let Some(limit) = self.max_size {
+            let keep_from = texture
+                .mips
+                .iter()
+                .position(|mip| mip.width.max(mip.height) <= limit)
+                .unwrap_or(texture.mips.len().saturating_sub(1));
+            if keep_from > 0 {
+                texture.mips.drain(..keep_from);
+                texture.width = texture.mips[0].width;
+                texture.height = texture.mips[0].height;
+            }
+        }
+        texture.sampling = self.sampling();
+        texture
+    }
 }
 impl Texture {
     /// Logical retained bytes, excluding container overhead and older snapshots.
@@ -677,6 +782,7 @@ fn build_texture_with_format(
         });
     }
     let texture = Texture {
+        sampling: Default::default(),
         role,
         format,
         width,
@@ -1172,6 +1278,7 @@ pub(crate) fn read_cache(
         return Err(error("invalid texture cache checksum/length"));
     }
     let texture = Texture {
+        sampling: Default::default(),
         role,
         format,
         width,

@@ -39,6 +39,7 @@ fn panorama_with(
         })
         .collect();
     Arc::new(rot_assets::Texture {
+        sampling: Default::default(),
         role: rot_assets::TextureRole::BaseColor,
         format: rot_assets::TextureFormat::Rgba16Float,
         width,

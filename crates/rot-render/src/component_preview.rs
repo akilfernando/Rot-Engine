@@ -383,6 +383,7 @@ impl ComponentPreview {
             shader_time: 0.0,
             lod_bias: 1.0,
             post_process: self.scene.post_process.as_ref(),
+            debug_shapes: None,
         }
     }
 
@@ -1383,6 +1384,7 @@ mod tests {
             shader_time: 0.0,
             lod_bias: 1.0,
             post_process: None,
+            debug_shapes: None,
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();

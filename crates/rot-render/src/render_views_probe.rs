@@ -117,6 +117,7 @@ impl Fixture {
 fn solid(rgba: [u8; 4]) -> Arc<rot_assets::Texture> {
     let role = rot_assets::TextureRole::BaseColor;
     Arc::new(rot_assets::Texture {
+        sampling: Default::default(),
         role,
         format: rot_assets::TextureFormat::for_role(role),
         width: 1,

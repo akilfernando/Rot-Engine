@@ -201,6 +201,7 @@ impl BuildUi {
                             )
                             .on_hover_text(&full);
                             self.show_size_report(ui);
+                            self.show_log_path(ui);
                             self.show_warnings(ui);
                             ui.add_space(SPACE_S);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
@@ -286,6 +287,29 @@ impl BuildUi {
     }
 }
 
+impl BuildUi {
+    /// Where the built game writes its log on this computer.
+    fn show_log_path(&self, ui: &mut egui::Ui) {
+        let Some(path) = &self.log_path else {
+            return;
+        };
+        let full = path.display().to_string();
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(
+                    Text::BuildLogFile
+                        .plain()
+                        .replace("{path}", &middle_truncate(&full, PATH_CHARS)),
+                )
+                .size(TEXT_SMALL)
+                .color(editor_theme::colors(ui).secondary),
+            )
+            .selectable(false),
+        )
+        .on_hover_text(&full);
+    }
+}
+
 fn seconds_text(template: &str, seconds: u64) -> String {
     template.replace("{seconds}", &seconds.to_string())
 }
@@ -323,6 +347,7 @@ mod tests {
             #[cfg(target_os = "linux")]
             request_id: None,
             warnings: Vec::new(),
+            log_path: None,
         });
         sender
     }
@@ -445,6 +470,37 @@ mod tests {
             assert!(shown.contains(warning), "{warning} in {shown:?}");
         }
         assert_eq!(build.inspect()["warnings"], serde_json::json!(warnings));
+    }
+
+    /// The card and Build inspect say where the built game writes its log.
+    #[test]
+    fn the_finished_card_shows_where_the_game_logs() {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().canonicalize().unwrap().join("Game Build");
+        std::fs::create_dir(&output).unwrap();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut build = BuildUi::default();
+        let sender = running(&mut build);
+        let log = super::super::game_log_path(root.path().join("data"), "Yard").unwrap();
+        assert_eq!(log, root.path().join("data/Yard/logs/player.log"));
+        assert_eq!(super::super::game_log_path(root.path().into(), "a/b"), None);
+        build.worker.as_mut().unwrap().log_path = Some(log.clone());
+        sender
+            .send(Ok(BuildArtifact::Folder(FolderArtifact {
+                path: output.clone(),
+                directory: super::super::host_build::open_directory(&output).unwrap(),
+                check_warning: None,
+            })))
+            .unwrap();
+        build.poll();
+        let shown = labels(&ctx, &mut build);
+        let line = format!(
+            "Log file: {}",
+            middle_truncate(&log.display().to_string(), PATH_CHARS)
+        );
+        assert!(shown.contains(&line), "{line} in {shown:?}");
+        assert_eq!(build.inspect()["log_file"], log.display().to_string());
     }
 
     #[test]

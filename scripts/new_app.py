@@ -63,6 +63,14 @@ TEST_INPUTS = (
     "examples/vertex-colors/EmissiveSign.gltf",
     "examples/vertex-colors/UnlitPaint.gltf",
     "examples/vertex-colors/VertexPaint.gltf",
+    "crates/rot-assets/tests/fixtures/fbx/animated_arm.fbx",
+    "crates/rot-assets/tests/fixtures/fbx/animated_arm.glb",
+    "crates/rot-assets/tests/fixtures/fbx/skinned_arm.glb",
+    "examples/content/material-instances/Assets/Materials/Painted Metal.material.json",
+    "examples/content/material-instances/Assets/Materials/Painted Metal.material.json.rotmeta",
+    "examples/content/material-instances/Assets/Materials/Blue Paint.material.json",
+    "examples/content/material-instances/Assets/Materials/Blue Paint.material.json.rotmeta",
+    "examples/rot-platformer/Assets/Coin.prefab",
 )
 VENDOR_FILES = ("Cargo.toml", "Cargo.toml.orig", "build.rs", "README.md", "LICENSE.MIT", "LICENSE.APACHE", "ROT-PATCH.md")
 # Rot's patched egui-winit: rot-app calls its Rot-only input/cursor API, so the

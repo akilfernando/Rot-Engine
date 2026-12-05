@@ -65,6 +65,7 @@ pub mod component_audio;
 pub mod component_catalog;
 pub mod component_scene;
 pub mod cooked_scene;
+pub mod debug_draw;
 pub mod decal;
 pub mod foliage;
 pub mod physics_settings;

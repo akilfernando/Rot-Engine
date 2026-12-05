@@ -31,6 +31,7 @@ fn sheet() -> Arc<rot_assets::Texture> {
         .flat_map(|[r, g, b]| [*r, *g, *b, 255])
         .collect();
     let texture = rot_assets::Texture {
+        sampling: Default::default(),
         role: rot_assets::TextureRole::BaseColor,
         format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 4,

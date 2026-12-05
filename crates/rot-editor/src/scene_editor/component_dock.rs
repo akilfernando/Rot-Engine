@@ -1847,6 +1847,9 @@ impl ComponentWorkspace {
                         self.place_asset(&asset, None);
                     }
                     self.sound_audition_controls(ui, blocked);
+                    self.texture_import_controls(ui, blocked);
+                    #[cfg(any(target_os = "linux", windows))]
+                    self.import_scale_controls(ui, blocked);
                 });
             return;
         }

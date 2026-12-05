@@ -155,6 +155,8 @@ pub(super) fn render_game_draw_frame_to(
     let draw = DrawScene::from_frame(frame);
     let mut regions = Vec::new();
     let mut primary_matrices = (Mat4::IDENTITY, Mat4::IDENTITY, Mat4::IDENTITY);
+    // Where each view's debug labels go, and its camera.
+    let mut label_views = Vec::new();
 
     if let Some(content) = player_content {
         let orbit = || {
@@ -181,6 +183,7 @@ pub(super) fn render_game_draw_frame_to(
         };
         if let Some((matrices, eye)) = resolved {
             primary_matrices = matrices;
+            label_views.push((content, matrices.1 * matrices.0));
             let (normalized, order) = frame.primary_viewport().unwrap_or(([0., 0., 1., 1.], 0));
             let id = frame
                 .active_camera()
@@ -219,6 +222,7 @@ pub(super) fn render_game_draw_frame_to(
         let Some(matrices) = transform_camera_matrices(pose, width as f32 / height as f32) else {
             continue;
         };
+        label_views.push((content.points(origin, dpi), matrices.1 * matrices.0));
         regions.push(Region {
             id: output.component_id.clone(),
             order: *order,
@@ -273,7 +277,13 @@ pub(super) fn render_game_draw_frame_to(
             ),
             regions,
         }));
+        let window = output_target.is_window();
         output_target.submit(ui.painter(), parent, callback);
+        if let Some(shapes) = draw.debug_shapes.filter(|_| window) {
+            for (rect, view_projection) in label_views {
+                crate::debug_lines::paint_labels(ui.painter(), rect, view_projection, shapes);
+            }
+        }
     }
     let (view, projection, gizmo_projection) = primary_matrices;
     ViewportInteraction {
@@ -365,6 +375,7 @@ pub(super) fn scene_packet(
         context: context.clone(),
         prepared: std::sync::atomic::AtomicBool::new(false),
         quality: navigation.quality,
+        debug_lines: crate::debug_lines::with_pieces(draw.debug_shapes),
     }
 }
 

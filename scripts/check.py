@@ -196,12 +196,14 @@ GPU_PROBES = (
     "particle_billboard_probe",
     "sprite_sheet_order_probe",
     "tilemap_cells_probe",
+    "texture_filter_setting_probe",
     "sun_shadow_gpu_retirement_lifecycle_probe",
     "sun_shadow_depth_readback_probe",
     "particle_sheet_probe",
     "particle_spin_probe",
     "particle_trail_probe",
     "post_effects_gpu_probe",
+    "debug_lines_depth_gpu_probe",
 )
 
 

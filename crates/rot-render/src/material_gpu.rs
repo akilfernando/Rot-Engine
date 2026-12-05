@@ -90,6 +90,24 @@ impl BindingKey {
     }
 }
 
+/// The sampler a draw uses. A user's own non-default choice wins: Nearest
+/// or Clamp on the material (or sprite, tilemap, particle) stays. Where the
+/// user keeps the default (Linear, Repeat), the Base Color texture's own
+/// Filter and Edges apply. With no texture setting this is `material`.
+pub(super) fn effective_sampling(material: u8, texture: Option<&Arc<Texture>>) -> u8 {
+    let Some(texture) = texture else {
+        return material;
+    };
+    let mut sampling = material;
+    if texture.sampling.filter == rot_assets::TextureFilterMode::Pixel {
+        sampling &= !1;
+    }
+    if texture.sampling.edges == rot_assets::TextureEdgeMode::Clamp {
+        sampling |= 2;
+    }
+    sampling
+}
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct MaterialTextureInputs<'a> {
     pub texture: Option<&'a Arc<rot_assets::Texture>>,
@@ -246,6 +264,7 @@ impl GpuTexture {
         bytes: Vec<u8>,
     ) -> Self {
         let source = Arc::new(rot_assets::Texture {
+            sampling: Default::default(),
             role,
             format: rot_assets::TextureFormat::for_role(role),
             width: 1,
@@ -714,7 +733,8 @@ impl MaterialGpu {
                 None if key.render_texture.is_some() => &self.missing.view,
                 None => &self.white.view,
             };
-            if let Some(sampler) = self.samplers.get(usize::from(key.sampling)) {
+            let sampling = effective_sampling(key.sampling, inputs.texture);
+            if let Some(sampler) = self.samplers.get(usize::from(sampling)) {
                 self.bindings.insert(
                     key.clone(),
                     self.binding_with_base(device, key, inputs, color, sampler),
@@ -820,7 +840,7 @@ impl MaterialGpu {
             key,
             inputs,
             color,
-            &self.samplers[usize::from(key.sampling)],
+            &self.samplers[usize::from(effective_sampling(key.sampling, inputs.texture))],
         )
     }
 
@@ -851,3 +871,57 @@ impl MaterialGpu {
 #[cfg(test)]
 #[path = "texture_bc_probe.rs"]
 mod texture_bc_probe;
+
+#[cfg(test)]
+mod sampling_tests {
+    use super::*;
+    use rot_assets::{TextureEdgeMode, TextureFilterMode, TextureSampling};
+
+    fn texture(sampling: TextureSampling) -> Arc<Texture> {
+        Arc::new(Texture {
+            role: rot_assets::TextureRole::BaseColor,
+            format: TextureFormat::Rgba8Srgb,
+            width: 1,
+            height: 1,
+            mips: vec![rot_assets::TextureMip {
+                width: 1,
+                height: 1,
+                bytes: vec![255; 4],
+            }],
+            sampling,
+        })
+    }
+
+    #[test]
+    fn a_users_own_filter_and_edges_win_over_the_textures() {
+        const LINEAR_REPEAT: u8 = 1;
+        const NEAREST_REPEAT: u8 = 0;
+        const LINEAR_CLAMP: u8 = 3;
+        const NEAREST_CLAMP: u8 = 2;
+        let plain = texture(TextureSampling::default());
+        let pixel_clamp = texture(TextureSampling {
+            filter: TextureFilterMode::Pixel,
+            edges: TextureEdgeMode::Clamp,
+        });
+        // Nothing set on the texture: every material keeps its own choice.
+        for material in 0..4 {
+            assert_eq!(effective_sampling(material, Some(&plain)), material);
+            assert_eq!(effective_sampling(material, None), material);
+        }
+        // A default material (Linear, Repeat) follows the texture.
+        assert_eq!(
+            effective_sampling(LINEAR_REPEAT, Some(&pixel_clamp)),
+            NEAREST_CLAMP
+        );
+        // A material's Nearest or Clamp stays whatever the texture says.
+        let smooth_repeat = texture(TextureSampling::default());
+        assert_eq!(
+            effective_sampling(NEAREST_REPEAT, Some(&smooth_repeat)),
+            NEAREST_REPEAT
+        );
+        assert_eq!(
+            effective_sampling(LINEAR_CLAMP, Some(&smooth_repeat)),
+            LINEAR_CLAMP
+        );
+    }
+}

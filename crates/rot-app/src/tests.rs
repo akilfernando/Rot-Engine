@@ -224,6 +224,7 @@ fn content_rejects_missing_references_and_invalid_mesh_before_rendering() {
         .unwrap()
         .contains("missing texture color"));
     let texture = Arc::new(rot_assets::Texture {
+        sampling: Default::default(),
         role: rot_assets::TextureRole::BaseColor,
         format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 1,
@@ -267,6 +268,7 @@ fn content_rejects_missing_references_and_invalid_mesh_before_rendering() {
         .unwrap_err()
         .contains("missing texture roughness"));
     let roughness = Arc::new(rot_assets::Texture {
+        sampling: Default::default(),
         role: rot_assets::TextureRole::Roughness,
         format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::Roughness),
         width: 1,
@@ -309,6 +311,7 @@ fn content_rejects_missing_references_and_invalid_mesh_before_rendering() {
             edge /= 2;
         }
         Arc::new(rot_assets::Texture {
+            sampling: Default::default(),
             role,
             format,
             width: 4096,
@@ -355,6 +358,7 @@ fn content_rejects_missing_references_and_invalid_mesh_before_rendering() {
     );
     Content::with_textures(plain_scene.clone(), MeshMap::new(), mixed).unwrap();
     let invalid_texture = Arc::new(rot_assets::Texture {
+        sampling: Default::default(),
         role: rot_assets::TextureRole::BaseColor,
         format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 1,
