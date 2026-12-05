@@ -99,6 +99,14 @@ An app can also suggest a name for a new scene in the open project. In
 **AI Connection**, choose **Review New Scene Request**. Edit the name in
 New Scene if desired, then create the scene using the usual dialog.
 
+## Take over an asset edit
+
+On Linux, ask the approved app to show you the asset it worked on. Rot
+shows its project path in **Agent** and **AI Connection**. Click **Show
+in Assets** to select the exact asset in its folder, or choose **Dismiss**
+to keep your current selection. For a Visual Script, choose **Edit
+Visual Script…** in the Inspector to continue by hand.
+
 ## Review recent AI edits
 
 Choose **Recent Activity** in **AI Connection** to see which approved app

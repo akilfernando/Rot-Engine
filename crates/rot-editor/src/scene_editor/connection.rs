@@ -53,6 +53,7 @@ impl SceneEditor {
                 component.clear_script_review();
                 component.clear_build_request(None);
                 component.clear_scene_requests(None);
+                component.clear_asset_handoff(None);
             }
         }
         #[cfg(unix)]

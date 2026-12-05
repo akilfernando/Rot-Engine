@@ -229,6 +229,10 @@ mod build_review;
 #[path = "component_scene_request.rs"]
 mod scene_request;
 
+#[cfg(target_os = "linux")]
+#[path = "component_asset_handoff.rs"]
+mod asset_handoff;
+
 #[cfg(any(unix, windows))]
 #[path = "component_scene_list.rs"]
 mod scene_list;
@@ -534,6 +538,8 @@ pub(super) struct ComponentWorkspace {
     build_review: build_review::BuildReview,
     #[cfg(target_os = "linux")]
     scene_request_review: scene_request::SceneRequestReview,
+    #[cfg(target_os = "linux")]
+    asset_handoff: asset_handoff::AssetHandoff,
     #[cfg(any(unix, windows))]
     ai_scene_list: Option<scene_list::PendingSceneList>,
     #[cfg(target_os = "linux")]
@@ -962,6 +968,8 @@ impl ComponentWorkspace {
             build_review: Default::default(),
             #[cfg(target_os = "linux")]
             scene_request_review: Default::default(),
+            #[cfg(target_os = "linux")]
+            asset_handoff: Default::default(),
             #[cfg(any(unix, windows))]
             ai_scene_list: None,
             #[cfg(target_os = "linux")]
@@ -1165,6 +1173,13 @@ impl ComponentWorkspace {
             ui.weak(Text::AgentPanelPrefab.plain());
             return;
         }
+        let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
+        if ui
+            .add_enabled_ui(enabled, |ui| self.show_asset_handoff(ui))
+            .inner
+        {
+            return;
+        }
         let scene = self
             .path
             .file_name()
@@ -1183,7 +1198,6 @@ impl ComponentWorkspace {
                 id: &object.id,
                 name: &object.name,
             });
-        let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
         let can_send = enabled && !env.transform_active;
         ui.add_enabled_ui(enabled, |ui| {
             self.agent_panel.show(ui, scene, selection, can_send);

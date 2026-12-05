@@ -143,7 +143,7 @@ impl AgentPanel {
         }
     }
 
-    pub(in crate::scene_editor) fn poll(&mut self) -> Option<String> {
+    pub(in crate::scene_editor) fn poll(&mut self) -> Option<(String, bool)> {
         let active = self.active.as_mut()?;
         let snapshot = active.running.snapshot();
         active.turn.reply = bounded(&snapshot.text, REPLY_CHARS);
@@ -158,16 +158,18 @@ impl AgentPanel {
             stopping,
             ..
         } = self.active.take().expect("turn was just polled");
-        turn.outcome = Some(match terminal {
+        let outcome = match terminal {
             _ if stopping => Outcome::Stopped,
             Ok(()) => Outcome::Complete(FormattedReply::parse(&turn.reply)),
             Err(error) => {
                 self.fail(error);
                 Outcome::Failed
             }
-        });
+        };
+        let completed = matches!(outcome, Outcome::Complete(_));
+        turn.outcome = Some(outcome);
         self.recent.push_front(turn);
-        Some(app)
+        Some((app, completed))
     }
 
     pub(in crate::scene_editor) fn fail(&mut self, message: String) {
