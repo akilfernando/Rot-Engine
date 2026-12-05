@@ -442,6 +442,9 @@ pub trait Application: 'static {
         self.action_physical_input(&frame.transitions)
     }
     fn gamepad_connection_changed(&mut self, _connected: bool) {}
+    /// The Game view's size in physical pixels this frame, for Lua's
+    /// conversions between the screen and the world.
+    fn game_screen_changed(&mut self, _size: Option<[u32; 2]>) {}
     fn binding_capture_active(&self) -> bool {
         false
     }

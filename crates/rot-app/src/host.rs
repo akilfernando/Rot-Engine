@@ -686,6 +686,9 @@ impl<A: Application> Host<A> {
                         ui, app.content().scene(), selected.as_slice(), &mut self.navigation,
                     )
                 };
+                self.runtime.app_mut().game_screen_changed(
+                    rot_render::game_screen_pixels(surface.rect, ctx.pixels_per_point()),
+                );
                 let content = self.runtime.app().content();
                 let draw = content.draw_frame();
                 let split = draw.has_screen_camera_outputs();

@@ -422,4 +422,7 @@ pub struct InputDevices {
     /// The admitted snapshot's raw mouse X, Y and wheel movement, so mouse
     /// look turns by distance at any tick rate. Zero for supplied frames.
     pub mouse_motion: [f64; 3],
+    /// The Game view's size in physical pixels while a window shows it,
+    /// for converting between the screen and the world.
+    pub game_screen: Option<[u32; 2]>,
 }

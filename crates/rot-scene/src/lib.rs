@@ -56,6 +56,7 @@ mod animation;
 pub mod audio_mixer;
 mod authoring;
 pub mod camera_output;
+pub mod camera_screen;
 mod chase_camera;
 mod collider;
 pub mod component_audio;

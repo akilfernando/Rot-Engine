@@ -3909,6 +3909,9 @@ impl UserData for ObjectHandle {
 #[path = "lua_particles.rs"]
 mod particles;
 
+#[path = "lua_camera_view.rs"]
+mod camera_view;
+
 #[path = "lua_sprites.rs"]
 mod sprites;
 #[path = "lua_tilemap.rs"]
@@ -4288,6 +4291,7 @@ impl UserData for CameraHandle {
             }
             Ok(())
         });
+        camera_view::add_methods(methods);
     }
 }
 

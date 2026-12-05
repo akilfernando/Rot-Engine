@@ -3889,6 +3889,7 @@ impl Engine {
                     })?
                     .with_mouse_position(mouse_position)
                     .with_mouse_motion(devices.mouse_motion)
+                    .with_game_screen(devices.game_screen)
                     .with_devices(Arc::clone(&binding_view), devices.gamepad_connected),
                 runtime.input_bindings.actions(),
             ),

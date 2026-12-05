@@ -4512,3 +4512,6 @@ mod locale_table_tests;
 
 #[path = "lua_component_quality_tests.rs"]
 mod quality_tests;
+
+#[path = "lua_camera_view_tests.rs"]
+mod camera_view_tests;

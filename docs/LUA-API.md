@@ -807,6 +807,8 @@ The position lasts for the Play session; it is not saved with the scene.
 | `Camera:set_priority(priority)` | Stages a signed 32-bit whole-number priority for this Play session. A change in the active camera cuts. |
 | `Camera.look_yaw` | Third Person Follow only, otherwise `nil`. The committed Player Look turn from behind the target in degrees, within `(-180, 180]`; positive turns the view right. Assigning a finite number stages a new yaw and restarts the Recenter Delay. |
 | `Camera.look_pitch` | Third Person Follow only, otherwise `nil`. The committed view angle above horizontal in degrees; it starts at Elevation. Assigning a finite number stages a pitch held within Pitch Min and Pitch Max and restarts the Recenter Delay. |
+| `Camera:screen_ray(x, y)` | Returns `origin, direction`, two `{x, y, z}` tables: the world-space ray through pixel `x, y`, starting on the near plane, with `direction` of length 1. Pass it to `host.raycast` to find what is under a pixel: `camera:screen_ray(host.mouse_position())`. Returns `nil` when `x` is `nil` (no pointer), when the pixel is outside the camera's rectangle, or when no window shows the Game view. Other values raise an error. |
+| `Camera:world_to_screen(point)` | Returns `x, y, depth, visible` for a world point `{x, y, z}`: the pixel where it appears, its distance in front of the camera along the view, and whether it is between the near and far planes and inside the camera's rectangle. A point level with or behind the camera returns `nil, nil, depth, false`. Returns `nil` when no window shows the Game view. |
 
 These requests take effect when the callback's tick commits. A blend eases
 position, orientation and perspective FOV on rendered frames using the
@@ -815,6 +817,20 @@ Changes in projection type, clip planes or fixed aspect take effect at the
 midpoint. A new target during a blend starts from the current blended view.
 The transition clock advances while the Game view is paused. Stop or Reset
 restores the saved priorities.
+
+`screen_ray` and `world_to_screen` measure pixels as `host.mouse_position()`
+does: physical pixels from the top left of the active camera's picture, so
+bars added for a fixed aspect are not part of it. They use the camera's pose
+at the start of the tick, the same rectangles and projection the frame draws
+with, and never the shake. A gameplay camera answers in that space; one that
+is not active answers as if it were. A split-screen viewport answers in the
+same space, measured from the active camera's corner, so its pixels can lie
+right of or below the active picture. A render texture camera answers in the
+texture's own pixels and needs no window. Render Scale does not change the
+answers. During a blend, `host.active_camera()` is the destination, and its
+answers are the destination's view, not the mixed picture on screen. Headless
+runs, Play Checks and supplied input have no Game view; the answers are
+`nil` there, except for render texture cameras.
 
 ### RigidBody
 

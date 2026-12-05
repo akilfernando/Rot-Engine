@@ -486,6 +486,14 @@ struct PendingPhysicsSettings {
     settings: rot_scene::physics_settings::PhysicsSettings,
 }
 
+impl Shared {
+    fn game_screen(&self) -> Option<[u32; 2]> {
+        let packed = self.game_screen.load(Ordering::Relaxed);
+        let size = [(packed >> 32) as u32, packed as u32];
+        (size[0] > 0 && size[1] > 0).then_some(size)
+    }
+}
+
 struct Shared {
     epoch: AtomicU64,
     cancel: Arc<AtomicBool>,
@@ -494,6 +502,8 @@ struct Shared {
     hud_epoch: AtomicU64,
     input_enabled: AtomicBool,
     gamepad_connected: AtomicBool,
+    /// The Game view's size in pixels, width high and height low; 0 for none.
+    game_screen: AtomicU64,
     capture_active: AtomicBool,
     input_settings: Mutex<InputSettings>,
     audio_settings: Mutex<rot_scene::audio_mixer::AudioMixerSettings>,
@@ -638,6 +648,7 @@ impl Worker {
             hud_epoch: AtomicU64::new(0),
             input_enabled: AtomicBool::new(false),
             gamepad_connected: AtomicBool::new(false),
+            game_screen: AtomicU64::new(0),
             capture_active: AtomicBool::new(false),
             input_settings: Mutex::default(),
             audio_settings: Mutex::default(),
@@ -778,6 +789,12 @@ impl Worker {
         self.shared
             .gamepad_connected
             .store(connected, Ordering::Relaxed);
+    }
+
+    /// Record the Game view's pixel size for Lua's screen conversions.
+    pub fn observe_game_screen(&self, size: Option<[u32; 2]>) {
+        let packed = size.map_or(0, |[w, h]| (u64::from(w) << 32) | u64::from(h));
+        self.shared.game_screen.store(packed, Ordering::Relaxed);
     }
 
     pub fn set_input_settings(&self, settings: InputSettings) {
@@ -2350,6 +2367,7 @@ fn process(
                 gamepad_connected: shared.gamepad_connected.load(Ordering::Relaxed),
                 binding_change: None,
                 mouse_motion: [0.0; 3],
+                game_screen: shared.game_screen(),
             };
             dispatch_game_ui(execution, shared, repaint, input, devices)
         }
@@ -2598,6 +2616,7 @@ fn step(
                 gamepad_connected: shared.gamepad_connected.load(Ordering::Relaxed),
                 binding_change: slot.keys.take_devices().binding_change,
                 mouse_motion: snapshot.mouse_motion(),
+                game_screen: shared.game_screen(),
             },
             frame: snapshot.into_frame(),
             map_identity: slot.map_identity,

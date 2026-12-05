@@ -132,6 +132,8 @@ pub struct PlayerApp {
     string_table: Option<Arc<rot_scene::localization::StringTable>>,
     quality_settings: rot_scene::quality::QualitySettings,
     gamepad_connected: bool,
+    /// The Game view's size in pixels for Lua's screen conversions.
+    game_screen: Option<[u32; 2]>,
     physical_input_owned: bool,
     script_logs_to_stderr: bool,
     pending_input: Option<ActionFrame>,
@@ -211,6 +213,7 @@ impl PlayerApp {
             string_table: None,
             quality_settings: Default::default(),
             gamepad_connected: false,
+            game_screen: None,
             physical_input_owned: false,
             script_logs_to_stderr: false,
             pending_input: None,
@@ -1192,6 +1195,7 @@ impl Application for PlayerApp {
                     gamepad_connected: self.gamepad_connected,
                     binding_change: None,
                     mouse_motion: [0.0; 3],
+                    game_screen: self.game_screen,
                 },
             )?;
         }
@@ -1318,6 +1322,10 @@ impl Application for PlayerApp {
         Ok(())
     }
 
+    fn game_screen_changed(&mut self, size: Option<[u32; 2]>) {
+        self.game_screen = size;
+    }
+
     fn gamepad_connection_changed(&mut self, connected: bool) {
         self.gamepad_connected = connected;
         if !self.physical_input_owned {
@@ -1393,6 +1401,7 @@ impl Application for PlayerApp {
         let mouse_position = self.action_keys.mouse_position();
         let mut devices = self.action_keys.take_devices();
         devices.gamepad_connected = self.gamepad_connected;
+        devices.game_screen = self.game_screen;
         let mut input = supplied.unwrap_or_else(|| {
             let snapshot = self.action_keys.take_snapshot();
             devices.mouse_motion = snapshot.mouse_motion();

@@ -772,6 +772,7 @@ impl ActionFrame {
             mouse_motion: [0.0; 3],
             binding_view: None,
             gamepad_connected: false,
+            game_screen: None,
             values: actions
                 .iter()
                 .map(|(id, definition)| {
@@ -801,6 +802,8 @@ pub struct ValidatedActionFrame {
     mouse_motion: [f64; 3],
     binding_view: Option<std::sync::Arc<SessionBindings>>,
     gamepad_connected: bool,
+    /// The Game view's size in physical pixels, when a window shows it.
+    game_screen: Option<[u32; 2]>,
 }
 
 impl Serialize for ValidatedActionFrame {
@@ -823,6 +826,7 @@ impl PartialEq for ValidatedActionFrame {
         self.values == other.values
             && self.mouse_position == other.mouse_position
             && self.gamepad_connected == other.gamepad_connected
+            && self.game_screen == other.game_screen
     }
 }
 
@@ -876,6 +880,18 @@ impl ValidatedActionFrame {
 
     pub fn mouse_motion(&self) -> [f64; 3] {
         self.mouse_motion
+    }
+
+    /// Carry the size of the Game view the tick was admitted for.
+    pub fn with_game_screen(mut self, size: Option<[u32; 2]>) -> Self {
+        self.game_screen = size.filter(|size| size[0] > 0 && size[1] > 0);
+        self
+    }
+
+    /// The Game view's size in physical pixels; `None` in headless runs,
+    /// Play Checks and while no window shows the Game view.
+    pub fn game_screen(&self) -> Option<[u32; 2]> {
+        self.game_screen
     }
 
     /// The part of an Axis action's value that came from moving the mouse:
@@ -1244,6 +1260,7 @@ impl KeyEventAccumulator {
             gamepad_connected: self.gamepad_connected,
             binding_change: self.candidate.take(),
             mouse_motion: [0.0; 3],
+            game_screen: None,
         }
     }
 
@@ -1425,6 +1442,7 @@ impl KeyEventAccumulator {
             mouse_motion: [x, y, scroll],
             binding_view: None,
             gamepad_connected: self.gamepad_connected,
+            game_screen: None,
         }
     }
 
