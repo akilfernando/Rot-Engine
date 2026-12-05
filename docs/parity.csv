@@ -453,11 +453,11 @@ Navigation and AI,Make agents step around each other,Obstacle Avoidance,RVO Avoi
 Navigation and AI,Jump or cross a gap between two points,NavMesh Link,Nav Link Proxy,common,done,Navigation Link; Bridge Delivery
 Navigation and AI,Avoid or carve around moving obstacles,NavMesh Obstacle,Dynamic Obstacle and Nav Modifier,common,none,follow-ups: moving obstacles left out
 Navigation and AI,Walk on floors under roofs and across bridges,NavMesh Surface (multi-level),Recast NavMesh (multi-level),common,none,follow-ups: needs stacked ground
-Navigation and AI,Make some ground cost more or forbid it,NavMesh Areas and costs,Nav Area and Nav Modifier Volume,common,none,
-Navigation and AI,Ask for a path or the nearest walkable point from script,NavMesh.CalculatePath and SamplePosition,Find Path To Location and Project Point,common,none,set_destination snaps within 2 units but returns no path
+Navigation and AI,Make some ground cost more or forbid it,NavMesh Areas and costs,Nav Area and Nav Modifier Volume,common,done,Navigation Area: a box with Cost 0.1 to 100 or Blocked; every agent sees every area (P5B-146)
+Navigation and AI,Ask for a path or the nearest walkable point from script,NavMesh.CalculatePath and SamplePosition,Find Path To Location and Project Point,common,done,"host.nav.path, nearest and reachable; scene_nav_path through MCP (P5B-146)"
 Navigation and AI,Build a patrol and chase without code,Unity Behavior graph,Behavior Tree,common,done,AI Controller with Move To and Wait states; Guard Patrol (P5B-76)
 Navigation and AI,Author behaviour trees with a shared blackboard,Unity Behavior graph,Behavior Tree and Blackboard,common,none,follow-ups: behavior trees left out
-Navigation and AI,See an agent's path and decision while playing,NavMeshAgent gizmos,Gameplay Debugger,common,partial,Walkable outline and Current State shown; no drawn path line
+Navigation and AI,See an agent's path and decision while playing,NavMeshAgent gizmos,Gameplay Debugger,common,done,"Navigation Paths overlay draws path, destination and status; Current State in the Inspector (P5B-146)"
 Navigation and AI,Let agents see and hear the player,,AI Perception,advanced,none,Target Within checks distance only; no line of sight
 Navigation and AI,Rebuild walkable ground at runtime when the level changes,NavMeshSurface.UpdateNavMesh,Runtime Generation: Dynamic,advanced,none,Baked once per Play; later obstacle moves are not seen
 Navigation and AI,Pick a spot by scoring candidates such as cover,,Environment Query System,advanced,none,

@@ -92,7 +92,7 @@ Timeline and cinematics,left out,"Curves, multi-select, Animator state previews,
 "Terrain, foliage, water",flaw,The per-layer Tiling number has no label of its own,P5B-93,small,open
 Navigation and AI,left out,Ground under roofs and bridges (needs stacked ground; agent height waits on it),,package,open
 Navigation and AI,left out,Moving obstacles and crowd avoidance,,package,open
-Navigation and AI,left out,MCP path queries,,small,open
+Navigation and AI,left out,MCP path queries,,small,done
 Navigation and AI,left out,Behavior trees,,package,open
 Lighting and shadows,not verified,First-frame time of a new shadowed Basic 3D project in a focused window,P5B-11,user,open
 Scene view,not verified,Open time and idle frames of the new-scene look in a focused window,P5B-08,user,open
@@ -378,3 +378,6 @@ Prefabs,left out,"Tags, layer and script overrides cannot be applied or reverted
 Prefabs,flaw,"A prefab nested in a scene instance shows as an italic part with no tag, while Find Uses lists it as an instance inside the outer prefab",P5B-145,small,open
 Prefabs,left out,Select All Instances is only in the Uses dialog and Find Uses only in the Assets context menu; neither is in the Inspector's Prefab section,P5B-145,small,open
 Prefabs,not verified,The override in the Overrides captures was made through MCP (Inspector number fields did not take injected drags); nobody has changed a value by hand and used Apply or Revert from the list,P5B-145,user,open
+Navigation and AI,left out,"Every agent sees every Navigation Area: no per-agent area mask or per-agent costs; cost changes route choice only, never speed",P5B-146,small,open
+Navigation and AI,flaw,host.nav queries in on_start return nil because the ground exists only from the first tick; ground is kept for at most 16 agent sizes,P5B-146,small,open
+Navigation and AI,not verified,Navigation Paths and areas were not run in a built game (off by design; the optional built run was skipped); captures are injected events,P5B-146,small,open
