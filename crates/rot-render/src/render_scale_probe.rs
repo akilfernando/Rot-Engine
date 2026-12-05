@@ -284,7 +284,7 @@ fn render_scale_gpu_probe() {
         },
         ..PostProcess::cinematic()
     };
-    let frame = SceneDrawFrame::new(scene(Some(post)), None);
+    let frame = SceneDrawFrame::new(scene(Some(post.clone())), None);
     let post_full = draw(&harness, &frame, scale(1.0));
     let post_half = draw(&harness, &frame, scale(0.5));
     dump("post-1.0", &post_full.pixels);
@@ -303,7 +303,7 @@ fn render_scale_gpu_probe() {
     // blurred), auto exposure and FXAA read the smaller colour and depth.
     let sharp = PostProcess {
         anti_aliasing: rot_scene::AntiAliasing::Fxaa,
-        ..post
+        ..post.clone()
     };
     let lens = PostProcess {
         anti_aliasing: rot_scene::AntiAliasing::Fxaa,

@@ -484,7 +484,7 @@ impl PostGpu {
         color_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
         projection: Mat4,
-        post: Option<rot_scene::PostProcess>,
+        post: Option<&rot_scene::PostProcess>,
         scene: SceneChange,
         mut debugger: Option<&mut crate::frame_debugger::Builder>,
     ) -> PostOutputs<'a> {
@@ -1002,6 +1002,7 @@ mod tests {
                 light_probes: Default::default(),
                 fog: None,
                 post_process: post,
+                post_extras: Default::default(),
                 shading_mode: crate::ShadingMode::Lit,
                 screen_color: None,
                 camera: (proj * view).to_cols_array(),
@@ -1580,7 +1581,7 @@ mod tests {
             view_b,
             proj_720,
             eye_b,
-            Some(cine),
+            Some(cine.clone()),
             ssao_groups(),
         );
         let mut frame_ms = Vec::with_capacity(60);
@@ -1593,7 +1594,7 @@ mod tests {
                 view_b,
                 proj_720,
                 eye_b,
-                Some(cine),
+                Some(cine.clone()),
                 ssao_groups(),
             );
             frame_ms.push(t0.elapsed().as_secs_f64() * 1000.0);

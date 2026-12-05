@@ -486,6 +486,24 @@ impl DrawDependencies {
                 ));
             }
         }
+        // A lookup table is read as stored, so it is packaged as Linear data.
+        if let Some(id) = scene
+            .post_process
+            .as_ref()
+            .and_then(|post| post.color_lookup.texture.as_ref())
+        {
+            if dependencies.meshes.contains(id)
+                || dependencies.lod_meshes.contains(id)
+                || dependencies
+                    .texture_roles
+                    .insert(id.clone(), TextureRole::Data)
+                    .is_some_and(|role| role != TextureRole::Data)
+            {
+                return Err(format!(
+                    "Lookup table texture {id} requires the Linear data import role."
+                ));
+            }
+        }
         Ok(dependencies)
     }
 
@@ -1673,6 +1691,40 @@ mod tests {
             error.contains("noise is used as Base Color and as Linear data"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_lookup_table_is_a_linear_data_dependency() {
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("graded")).unwrap()).unwrap();
+        let mut post = rot_scene::PostProcess::default();
+        post.color_lookup.texture = Some("grade-lut".into());
+        scene.post_process = Some(post.clone());
+        let dependencies = DrawDependencies::from_components(&scene).unwrap();
+        assert_eq!(
+            dependencies.texture_roles,
+            [("grade-lut".into(), TextureRole::Data)].into()
+        );
+        // Used as colour elsewhere, it is refused by name.
+        scene.sky_image = Some(rot_scene::SkyImage {
+            texture: "grade-lut".into(),
+            rotation_degrees: 0.0,
+        });
+        let Err(error) = DrawDependencies::from_components(&scene) else {
+            panic!("a lookup table used as colour was accepted");
+        };
+        assert_eq!(
+            error,
+            "Lookup table texture grade-lut requires the Linear data import role."
+        );
+        // Without a table there is no dependency.
+        scene.sky_image = None;
+        post.color_lookup.texture = None;
+        scene.post_process = Some(post);
+        assert!(DrawDependencies::from_components(&scene)
+            .unwrap()
+            .texture_roles
+            .is_empty());
     }
 
     #[test]

@@ -4515,6 +4515,8 @@ mod quality_tests;
 
 #[path = "lua_camera_view_tests.rs"]
 mod camera_view_tests;
+#[path = "lua_component_post_tests.rs"]
+mod post_tests;
 
 #[path = "lua_camera_shake_tests.rs"]
 mod camera_shake_tests;

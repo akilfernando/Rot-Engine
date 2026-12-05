@@ -1,4 +1,5 @@
 //! Scene Display and background color; the editor owns transactions and authority.
+use rot_scene::post_effects::{post_field, post_groups, PostField, PostKind, POST_FIELDS};
 use serde_json::{json, Map, Value};
 
 const TOOLS: &[(&str, &str, &[&str])] = &[(
@@ -69,46 +70,43 @@ fn fog_schema() -> Value {
     ]})
 }
 
+/// The bound as written in the scene's table: 0.05, not 0.05000000074505806.
+fn decimal(value: f32) -> f64 {
+    value.to_string().parse().unwrap_or(f64::from(value))
+}
+
+fn post_value_schema(field: &PostField) -> Value {
+    match field.kind {
+        PostKind::Number { min, max } => {
+            json!({"type":"number","minimum":decimal(min),"maximum":decimal(max)})
+        }
+        PostKind::Toggle => json!({"type":"boolean"}),
+        PostKind::Choice(names) => json!({"enum":names}),
+        PostKind::Texture => json!({"type":["string","null"],"minLength":1,"maxLength":128,
+            "pattern":"^[A-Za-z0-9_.-]+$",
+            "description":"Asset ID of a strip of 256x16, 1024x32 or 4096x64 imported as Linear data, or null."}),
+    }
+}
+
+/// Built from the scene's own table of post-processing names and ranges.
 fn post_process_schema() -> Value {
+    let mut properties = Map::new();
+    for field in POST_FIELDS.iter().filter(|field| field.group.is_empty()) {
+        properties.insert(field.name.into(), post_value_schema(field));
+    }
+    for group in post_groups() {
+        let fields: Map<String, Value> = POST_FIELDS
+            .iter()
+            .filter(|field| field.group == group)
+            .map(|field| (field.name.into(), post_value_schema(field)))
+            .collect();
+        properties.insert(
+            group.into(),
+            super::object_schema(Value::Object(fields), vec![]),
+        );
+    }
     json!({"anyOf":[
-        super::object_schema(
-            json!({
-                "anti_aliasing":{"enum":["msaa4x","msaa2x","fxaa","off"]},
-                "ssao":super::object_schema(json!({
-                    "enabled":{"type":"boolean"},
-                    "radius":{"type":"number","minimum":0.05,"maximum":5.0},
-                    "intensity":{"type":"number","minimum":0.0,"maximum":4.0},
-                    "bias":{"type":"number","minimum":0.0,"maximum":0.5}
-                }), vec![]),
-                "bloom":super::object_schema(json!({
-                    "enabled":{"type":"boolean"},
-                    "threshold":{"type":"number","minimum":0.0,"maximum":16.0},
-                    "soft_knee":{"type":"number","minimum":0.0,"maximum":1.0},
-                    "intensity":{"type":"number","minimum":0.0,"maximum":2.0}
-                }), vec![]),
-                "grading":super::object_schema(json!({
-                    "tonemapper":{"enum":["pbr_neutral","aces_fitted","reinhard","none"]},
-                    "saturation":{"type":"number","minimum":0.0,"maximum":2.0},
-                    "contrast":{"type":"number","minimum":0.5,"maximum":2.0},
-                    "temperature":{"type":"number","minimum":-1.0,"maximum":1.0},
-                    "tint":{"type":"number","minimum":-1.0,"maximum":1.0},
-                    "vignette":{"type":"number","minimum":0.0,"maximum":1.0}
-                }), vec![]),
-                "depth_of_field":super::object_schema(json!({
-                    "enabled":{"type":"boolean"},
-                    "focus_distance":{"type":"number","minimum":0.1,"maximum":1000.0},
-                    "focus_range":{"type":"number","minimum":0.0,"maximum":1000.0},
-                    "blur":{"type":"number","minimum":0.0,"maximum":1.0}
-                }), vec![]),
-                "auto_exposure":super::object_schema(json!({
-                    "enabled":{"type":"boolean"},
-                    "min_stops":{"type":"number","minimum":-8.0,"maximum":8.0},
-                    "max_stops":{"type":"number","minimum":-8.0,"maximum":8.0},
-                    "speed":{"type":"number","minimum":0.1,"maximum":20.0}
-                }), vec![])
-            }),
-            vec![]
-        ),
+        super::object_schema(Value::Object(properties), vec![]),
         {"type":"null"}
     ]})
 }
@@ -265,6 +263,23 @@ fn valid_fog(value: &Value) -> bool {
         && fog.get("sky_affect").is_none_or(|v| number(v, 0.0, 1.0))
 }
 
+fn valid_post_value(field: &PostField, value: &Value) -> bool {
+    match field.kind {
+        PostKind::Number { min, max } => number(value, decimal(min), decimal(max)),
+        PostKind::Toggle => value.is_boolean(),
+        PostKind::Choice(names) => value.as_str().is_some_and(|name| names.contains(&name)),
+        PostKind::Texture => {
+            value.is_null()
+                || value.as_str().is_some_and(|id| {
+                    (1..=128).contains(&id.len())
+                        && id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+                })
+        }
+    }
+}
+
 fn valid_post_process(value: &Value) -> bool {
     if value.is_null() {
         return true;
@@ -272,93 +287,31 @@ fn valid_post_process(value: &Value) -> bool {
     let Some(post) = value.as_object() else {
         return false;
     };
-    if !super::exact_keys(
-        post,
-        &[],
-        &[
-            "ssao",
-            "bloom",
-            "grading",
-            "anti_aliasing",
-            "depth_of_field",
-            "auto_exposure",
-        ],
-    ) {
-        return false;
-    }
-    let aa_ok = post.get("anti_aliasing").is_none_or(|v| {
-        v.as_str()
-            .is_some_and(|s| matches!(s, "msaa4x" | "msaa2x" | "fxaa" | "off"))
-    });
-    let ssao_ok = post.get("ssao").is_none_or(|v| {
-        v.as_object().is_some_and(|m| {
-            super::exact_keys(m, &[], &["enabled", "radius", "intensity", "bias"])
-                && m.get("enabled").is_none_or(Value::is_boolean)
-                && m.get("radius").is_none_or(|x| number(x, 0.05, 5.0))
-                && m.get("intensity").is_none_or(|x| number(x, 0.0, 4.0))
-                && m.get("bias").is_none_or(|x| number(x, 0.0, 0.5))
-        })
-    });
-    let bloom_ok = post.get("bloom").is_none_or(|v| {
-        v.as_object().is_some_and(|m| {
-            super::exact_keys(m, &[], &["enabled", "threshold", "soft_knee", "intensity"])
-                && m.get("enabled").is_none_or(Value::is_boolean)
-                && m.get("threshold").is_none_or(|x| number(x, 0.0, 16.0))
-                && m.get("soft_knee").is_none_or(|x| number(x, 0.0, 1.0))
-                && m.get("intensity").is_none_or(|x| number(x, 0.0, 2.0))
-        })
-    });
-    let grading_ok = post.get("grading").is_none_or(|v| {
-        v.as_object().is_some_and(|m| {
-            super::exact_keys(
-                m,
-                &[],
-                &[
-                    "tonemapper",
-                    "saturation",
-                    "contrast",
-                    "temperature",
-                    "tint",
-                    "vignette",
-                ],
-            ) && m.get("tonemapper").is_none_or(|x| {
-                x.as_str().is_some_and(|s| {
-                    matches!(s, "pbr_neutral" | "aces_fitted" | "reinhard" | "none")
+    let values_ok = post.iter().all(|(key, value)| {
+        if post_groups().any(|group| group == key) {
+            value.as_object().is_some_and(|group| {
+                group.iter().all(|(name, value)| {
+                    post_field(&format!("{key}.{name}"))
+                        .is_some_and(|field| valid_post_value(field, value))
                 })
-            }) && m.get("saturation").is_none_or(|x| number(x, 0.0, 2.0))
-                && m.get("contrast").is_none_or(|x| number(x, 0.5, 2.0))
-                && m.get("temperature").is_none_or(|x| number(x, -1.0, 1.0))
-                && m.get("tint").is_none_or(|x| number(x, -1.0, 1.0))
-                && m.get("vignette").is_none_or(|x| number(x, 0.0, 1.0))
-        })
+            })
+        } else {
+            POST_FIELDS
+                .iter()
+                .find(|field| field.group.is_empty() && field.name == key)
+                .is_some_and(|field| valid_post_value(field, value))
+        }
     });
-    let dof_ok = post.get("depth_of_field").is_none_or(|v| {
-        v.as_object().is_some_and(|m| {
-            super::exact_keys(
-                m,
-                &[],
-                &["enabled", "focus_distance", "focus_range", "blur"],
-            ) && m.get("enabled").is_none_or(Value::is_boolean)
-                && m.get("focus_distance")
-                    .is_none_or(|x| number(x, 0.1, 1000.0))
-                && m.get("focus_range").is_none_or(|x| number(x, 0.0, 1000.0))
-                && m.get("blur").is_none_or(|x| number(x, 0.0, 1.0))
-        })
-    });
-    let exposure_ok = post.get("auto_exposure").is_none_or(|v| {
-        v.as_object().is_some_and(|m| {
+    let exposure_ok = post
+        .get("auto_exposure")
+        .and_then(Value::as_object)
+        .is_none_or(|m| {
             let stops = |key, default: f64| m.get(key).map_or(Some(default), Value::as_f64);
-            super::exact_keys(m, &[], &["enabled", "min_stops", "max_stops", "speed"])
-                && m.get("enabled").is_none_or(Value::is_boolean)
-                && m.get("min_stops").is_none_or(|x| number(x, -8.0, 8.0))
-                && m.get("max_stops").is_none_or(|x| number(x, -8.0, 8.0))
-                && m.get("speed").is_none_or(|x| number(x, 0.1, 20.0))
-                && stops("min_stops", -2.0)
-                    .zip(stops("max_stops", 2.0))
-                    .is_some_and(|(min, max)| min <= max)
-        })
-    });
-    aa_ok && ssao_ok && bloom_ok && grading_ok && dof_ok && exposure_ok
+            stops("min_stops", -2.0)
+                .zip(stops("max_stops", 2.0))
+                .is_some_and(|(min, max)| min <= max)
+        });
+    values_ok && exposure_ok
 }
 
 pub fn valid(name: &str, arguments: &Value) -> bool {
@@ -589,6 +542,49 @@ mod tests {
         ] {
             let args = json!({"expected_session_token":"scene","expected_revision":"0","post_process":bad_post});
             assert!(!valid("scene_display_set", &args), "{args}");
+        }
+    }
+
+    #[test]
+    fn post_effects_are_on_the_wire_with_the_scene_ranges() {
+        let advertised = list();
+        let post = &advertised[0]["inputSchema"]["properties"]["post_process"]["anyOf"][0];
+        let properties = &post["properties"];
+        assert_eq!(
+            properties["film_grain"]["properties"]["size"],
+            json!({"type":"number","minimum":0.5,"maximum":4.0})
+        );
+        assert_eq!(
+            properties["chromatic_aberration"]["properties"]["strength"],
+            json!({"type":"number","minimum":0.0,"maximum":1.0})
+        );
+        assert_eq!(
+            properties["ssao"]["properties"]["radius"]["minimum"],
+            json!(0.05)
+        );
+        assert_eq!(
+            properties["color_lookup"]["properties"]["texture"]["type"],
+            json!(["string", "null"])
+        );
+        let args = |post: Value| json!({"expected_session_token":"scene","expected_revision":"0","post_process":post});
+        for good in [
+            json!({"color_lookup":{"texture":"grade-lut","strength":0.5}}),
+            json!({"color_lookup":{"texture":null}}),
+            json!({"film_grain":{"strength":0.3,"size":2.0},"chromatic_aberration":{"strength":1}}),
+            json!({"anti_aliasing":"fxaa","grading":{"saturation":0.5}}),
+        ] {
+            assert!(valid("scene_display_set", &args(good.clone())), "{good}");
+        }
+        for bad in [
+            json!({"color_lookup":{"texture":"bad id"}}),
+            json!({"color_lookup":{"strength":2}}),
+            json!({"film_grain":{"size":8}}),
+            json!({"film_grain":{"grain":1}}),
+            json!({"chromatic_aberration":0.5}),
+            json!({"lens":{}}),
+            json!({"auto_exposure":{"min_stops":3,"max_stops":1}}),
+        ] {
+            assert!(!valid("scene_display_set", &args(bad.clone())), "{bad}");
         }
     }
 }

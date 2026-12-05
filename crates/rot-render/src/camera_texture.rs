@@ -71,6 +71,12 @@ impl TexturePackets {
                     transform_camera_eye_mode(output.pose),
                     start,
                 );
+                // Post effects after the tonemapper belong to the screen,
+                // as the screen colour shader does.
+                let scene = SceneCallback {
+                    post_extras: Default::default(),
+                    ..scene
+                };
                 Some(Producer {
                     name: name.clone(),
                     camera: output.component_id.clone(),

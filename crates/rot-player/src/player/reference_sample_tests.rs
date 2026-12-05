@@ -719,3 +719,54 @@ fn graphics_settings_sample_switches_levels_and_keeps_the_choice() {
         Some("Medium  |  Scale 85%  |  2x AA  |  Shadows 1024  |  LOD 0.75")
     );
 }
+
+#[test]
+fn graded_look_sample_grades_the_frame_and_fades_its_colour() {
+    let mut run = play_with("graded-look", "graded.scene.json", |_| {});
+    // The scene's lookup table is an imported Linear data strip the
+    // renderer can use.
+    let table = run
+        .app()
+        .content
+        .textures()
+        .get("warm-grade")
+        .cloned()
+        .unwrap();
+    assert_eq!(table.role, rot_assets::TextureRole::Data);
+    assert_eq!(
+        rot_scene::post_effects::lut_layout(table.width, table.height),
+        Ok(16)
+    );
+    let drawn = |run: &Run| game(run).draw_frame().post_process().cloned().unwrap();
+    let authored = game(&run)
+        .draw_frame()
+        .scene()
+        .post_process
+        .clone()
+        .unwrap();
+    assert_eq!(authored.color_lookup.texture.as_deref(), Some("warm-grade"));
+    assert!(authored.film_grain.strength > 0.0);
+    assert!(authored.chromatic_aberration.strength > 0.0);
+    assert_eq!(authored.grading.saturation, 1.1);
+    // Before the fade, after half of it and after it: the saturation
+    // follows game time; everything else stays as authored.
+    step(&mut run, ticks(1.5));
+    assert_eq!(drawn(&run).grading.saturation, 1.1);
+    step(&mut run, ticks(2.0));
+    let halfway = drawn(&run).grading.saturation;
+    assert!((halfway - 0.55).abs() < 0.02, "{halfway}");
+    step(&mut run, ticks(2.0));
+    let faded = drawn(&run);
+    assert_eq!(faded.grading.saturation, 0.0);
+    let mut expected = authored.clone();
+    expected.grading.saturation = 0.0;
+    assert_eq!(faded, expected);
+    // The scene the game was loaded from keeps its own values.
+    assert_eq!(
+        game(&run).draw_frame().scene().post_process,
+        Some(authored.clone())
+    );
+    // Reset starts from the scene's look again.
+    run.reset().unwrap();
+    assert_eq!(drawn(&run), authored);
+}

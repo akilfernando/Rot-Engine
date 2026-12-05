@@ -2387,6 +2387,18 @@ editor_text! {
     ScenePostMaxStops => "Max Exposure (EV)",
     ScenePostAdaptSpeed => "Adaptation Speed",
     ScenePostInvalid => "Check post-processing values (finite within bounds).",
+    ScenePostLookup => "Lookup Table",
+    ScenePostLookupNone => "None",
+    ScenePostLookupHint => "Grades the image after tonemapping: a 256x16, 1024x32 or 4096x64 strip.",
+    ScenePostLookupStrength => "Lookup Strength",
+    ScenePostLookupStrengthHint => "0 to 1: how much of the table's grade to use.",
+    ScenePostLookupUnusable => "Lookup Table {texture} {problem}. The image is not graded.",
+    ScenePostGrain => "Film Grain",
+    ScenePostGrainHint => "0 to 1. Moves in Play, holds still when paused or in Edit mode.",
+    ScenePostGrainSize => "Grain Size",
+    ScenePostGrainSizeHint => "0.5 to 4. The same share of the view at any resolution.",
+    ScenePostAberration => "Chromatic Aberration",
+    ScenePostAberrationHint => "0 to 1: red and blue drawn apart towards the edges, none at the centre.",
 
     // Export Commands
     BuildCancel => "Cancel Build",

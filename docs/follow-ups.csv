@@ -329,3 +329,8 @@ Particles and effects,flaw,"Two Particle Systems on one object raise egui widget
 Particles and effects,left out,"Trails are capped per system (16 points a particle, 4,096 trailed particles), not across the scene; every particle record grew from 40 to 56 bytes whether or not the effect uses the new features",P5B-138,small,open
 Particles and effects,not verified,"Sheet, spin and trail number fields were set through files and MCP, not typed; cost is counted (349,482 vertices at the trail cap against 30,000) but not timed on a quiet machine",P5B-138,user,open
 AI workflow,flaw,"viewport_screenshot returns view_busy during Play, and a texture reference in scene_components_edit needs expected_asset_revision: two things an agent must know to build an effect",P5B-138,small,open
+Post-processing,flaw,"A Lookup Table strip uses Unreal's layout (top row is green 0); a Unity-made strip reads flipped in green, with no option to flip it. The helper's choice",P5B-139,small,open
+Post-processing,flaw,Chromatic aberration gives very bright edges near the top and bottom of the centre line a slight fringe; only the exact centre is unchanged,P5B-139,small,open
+Post-processing,left out,"Lookup tables, grain and aberration draw only in on-screen HDR Lit views: not in render textures or Legacy SDR. Scripts cannot choose the table's texture",P5B-139,small,open
+Post-processing,not verified,"Post-processing fields were set through MCP, not typed; the Inspector's Camera Preview was not checked; an older editor refusing a scene with the new fields is stated, not run",P5B-139,user,open
+Post-processing,not verified,"Cost of aberration with FXAA (up to 22 scene samples a pixel against 11) is counted, not timed on a quiet machine",P5B-139,small,open

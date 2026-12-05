@@ -78,7 +78,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Materials | 2 | 11 of 15 done, 3 partial | Instances made in code at runtime, a preview in the material editor, and the remaining glTF material extensions | 5B |
 | Shaders | 2 | 8 of 17 done, 6 partial | Vertex movement, a normal output, noise and subgraphs in the graph, node previews, and per-camera shader settings | 5B |
 | Lighting and shadows | 2 | 10 of 15 done, 2 partial | Baked lightmaps, probe grids and more than one bounce, area lights, soft shadow options | 5B |
-| Post-processing | 2 | 10 of 18 done, 0 partial | Per-camera or volume settings; motion blur, TAA; bokeh shapes and exposure metering choices | 5B |
+| Post-processing | 2 | 14 of 18 done, 0 partial | Per-camera or volume settings; motion blur, TAA; bokeh shapes and exposure metering choices | 5B |
 | Rendering at scale | 2 | 6 of 9 done, 1 partial | Occlusion by meshes other than large cubes, automatic mesh LOD, static batching, streaming, an attributed mixed-scene tail | 5A, 5B |
 | Scripting | 2 | 14 of 20 done, 4 partial | Lists of numbers and references, and nested Inspector fields | Future scripting work |
 | Physics | 2 | 14 of 17 done, 3 partial | Vehicle gears, an engine curve, anti-roll, drift tuning and wheel effects; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 10 of 17 done, 4 partial | A node canvas, general loops, math, drag to reorder, breakpoints | 5B, 6 |
 | Localization | 2 | 8 of 14 done, 2 partial | Plurals, fonts for non-Latin scripts, edit-mode preview, a separate default-language setting | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 348 done, 94 partial and 82 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 352 done, 94 partial and 78 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

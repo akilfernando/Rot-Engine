@@ -198,7 +198,7 @@ Post-processing,Choose a tonemapper,Tonemapping,Tone Mapper,common,done,Four ton
 Post-processing,Set exposure by hand,Exposure (Fixed),Exposure (Manual),common,done,Exposure (EV) in Scene Display
 Post-processing,Adapt exposure to the scene's brightness,Exposure (Automatic),Auto Exposure,common,done,No metering modes or compensation curve (P5B-107)
 Post-processing,"Adjust contrast, saturation and white balance",Color Adjustments and White Balance,Color Grading,common,done,Temperature and tint; guide/look.md
-Post-processing,Grade with a lookup table,Color Lookup,Color Grading LUT,common,none,
+Post-processing,Grade with a lookup table,Color Lookup,Color Grading LUT,common,done,"Lookup Table strip (256x16, 1024x32, 4096x64, Unreal layout) with Lookup Strength (P5B-139)"
 Post-processing,Darken the screen edges,Vignette,Vignette,common,done,
 Post-processing,Add ambient occlusion,Screen Space Ambient Occlusion,Ambient Occlusion,common,done,SSAO in Post-Processing
 Post-processing,Smooth jagged edges with MSAA or FXAA,MSAA and FXAA,MSAA and FXAA,common,done,
@@ -208,9 +208,9 @@ Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,none,
 Post-processing,Add distance and height fog,Fog,Exponential Height Fog,common,done,Linear and exponential with height; guide/look.md
 Post-processing,Change post-processing by area of the level,Volume,Post Process Volume,common,none,Settings are per scene
 Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camera Post Process Settings,common,none,Per-camera lens settings are a P5B-107 follow-up
-Post-processing,Change post-processing from script,Volume weight and profile,Set Post Process Settings,common,none,
-Post-processing,Add chromatic aberration,Chromatic Aberration,Chromatic Aberration,common,none,
-Post-processing,Add film grain,Film Grain,Film Grain,common,none,
+Post-processing,Change post-processing from script,Volume weight and profile,Set Post Process Settings,common,done,"host.post.get and set, numbers blending over game time; not the table's texture (P5B-139)"
+Post-processing,Add chromatic aberration,Chromatic Aberration,Chromatic Aberration,common,done,"Chromatic Aberration 0 to 1, zero at the centre (P5B-139)"
+Post-processing,Add film grain,Film Grain,Film Grain,common,done,"Film Grain and Grain Size, moving on the game clock (P5B-139)"
 Post-processing,Add screen-space reflections,Screen Space Reflection,Screen Space Reflections,advanced,none,
 Post-processing,Add lens flares from bright lights,Lens Flare (SRP),Lens Flares,advanced,none,
 Rendering at scale,Draw many copies of a mesh cheaply,GPU Instancing,Instanced Static Mesh,common,done,Automatic instancing

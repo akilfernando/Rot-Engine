@@ -69,6 +69,9 @@ pub struct SceneDrawFrame {
     meshes: crate::tilemap::GeneratedMeshes,
     /// Seconds of Play for material shaders; 0 outside Play.
     shader_time: f32,
+    /// Post-processing a script set while the game runs, drawn instead of
+    /// the scene's own. Never saved.
+    post_override: Option<Arc<crate::PostProcess>>,
     /// Shake added to cameras' drawn views; poses above stay steady.
     camera_shakes: Option<Arc<[crate::camera_shake::CameraShakeSample]>>,
 }
@@ -95,6 +98,7 @@ impl SceneDrawFrame {
             sprites: None,
             meshes: Default::default(),
             shader_time: 0.0,
+            post_override: None,
             camera_shakes: None,
         }
     }
@@ -121,6 +125,7 @@ impl SceneDrawFrame {
             sprites: None,
             meshes: Default::default(),
             shader_time: 0.0,
+            post_override: None,
             camera_shakes: None,
         }
     }
@@ -163,6 +168,23 @@ impl SceneDrawFrame {
 
     pub fn set_shader_time(&mut self, seconds: f32) {
         self.shader_time = seconds;
+    }
+
+    /// The post-processing to draw: a running game's, or the scene's own.
+    pub fn post_process(&self) -> Option<&crate::PostProcess> {
+        match &self.post_override {
+            Some(post) => Some(post),
+            None => self.scene.post_process.as_ref(),
+        }
+    }
+
+    /// What a running game set over the scene's post-processing, if anything.
+    pub fn post_override(&self) -> Option<&Arc<crate::PostProcess>> {
+        self.post_override.as_ref()
+    }
+
+    pub fn set_post_override(&mut self, post: Option<Arc<crate::PostProcess>>) {
+        self.post_override = post;
     }
 
     pub fn audio(&self) -> Option<&Arc<crate::component_audio::AudioFrame>> {
@@ -968,7 +990,7 @@ impl ComponentDrawPlan {
         base.sky = scene.sky;
         base.sky_image.clone_from(&scene.sky_image);
         base.fog = scene.fog;
-        base.post_process = scene.post_process;
+        base.post_process.clone_from(&scene.post_process);
         base.screen_color = scene.screen_color.clone();
         let mut cameras = BTreeMap::new();
         let mut chase_cameras = Vec::new();

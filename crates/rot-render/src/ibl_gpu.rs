@@ -1439,6 +1439,7 @@ mod tests {
                 light_probes: Default::default(),
                 fog,
                 post_process: None,
+                post_extras: Default::default(),
                 shading_mode: ShadingMode::Lit,
                 screen_color: None,
                 camera: (proj * view).to_cols_array(),
@@ -1893,6 +1894,7 @@ mod tests {
                     anti_aliasing: AntiAliasing::Off,
                     ..Default::default()
                 }),
+                post_extras: Default::default(),
                 shading_mode: ShadingMode::Lit,
                 screen_color: None,
                 camera: (proj * view).to_cols_array(),

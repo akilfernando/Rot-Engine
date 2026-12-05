@@ -300,6 +300,7 @@ fn verify_case(
         light_probes: Default::default(),
         fog: None,
         post_process: None,
+        post_extras: Default::default(),
         shading_mode: ShadingMode::Lit,
         screen_color: None,
         inv_camera: Mat4::IDENTITY.to_cols_array(),

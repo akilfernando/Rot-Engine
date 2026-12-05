@@ -622,6 +622,8 @@ pub(super) struct ComponentWorkspace {
     display_draft: Option<component_display::Draft>,
     /// The missing sky panorama already reported, with the loaded texture count.
     sky_panorama_warned: Option<(String, usize)>,
+    /// The unusable lookup table already reported, why, and the texture count.
+    lookup_table_warned: Option<(String, String, usize)>,
     screen_color: rot_render::ScreenColorCache,
     screen_color_renderer: Option<eframe::egui_wgpu::RenderState>,
     screen_color_context: Option<egui::Context>,
@@ -982,6 +984,7 @@ impl ComponentWorkspace {
             sensor_binding: None,
             display_draft: None,
             sky_panorama_warned: None,
+            lookup_table_warned: None,
             screen_color: Default::default(),
             screen_color_renderer: None,
             screen_color_context: None,
@@ -3832,18 +3835,24 @@ impl ComponentWorkspace {
         let mut show_scene_icons = self.workspace.prefs.show_scene_icons;
         self.navigation.flat_view = self.workspace.prefs.scene_2d;
         let mut animate_materials = self.animate_materials.is_some();
-        // Material shaders see this view's own clock while editing with the
-        // box ticked, and the game clock in Play. Repaint only when there is
+        // Material shaders and film grain see this view's own clock while
+        // editing with the box ticked, and the game clock in Play. Repaint only when there is
         // a shader to animate, so an idle editor stays idle.
         self.navigation.shader_time = self
             .animate_materials
             .filter(|_| editing)
             .map(|since| since.elapsed().as_secs_f32());
+        // Film grain moves with the same clock.
+        let grain = scene
+            .post_process
+            .as_ref()
+            .is_some_and(|post| post.film_grain.strength > 0.0);
         if self.navigation.shader_time.is_some()
-            && scene
-                .materials
-                .values()
-                .any(|material| material.surface_shader.is_some())
+            && (grain
+                || scene
+                    .materials
+                    .values()
+                    .any(|material| material.surface_shader.is_some()))
         {
             ui.ctx().request_repaint();
         }
@@ -4731,6 +4740,7 @@ impl ComponentWorkspace {
         }
         self.runtime.input_escape(&ctx);
         self.warn_missing_sky_panorama();
+        self.warn_unusable_lookup_table();
         self.run_queued_editor_script();
         self.reload_saved_editor_scripts(&ctx);
         crate::focus::track_focus(&ctx);

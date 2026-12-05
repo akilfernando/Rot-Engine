@@ -88,6 +88,7 @@ mod lua_component;
 mod lua_json;
 mod lua_modules;
 mod lua_net;
+mod lua_post;
 mod lua_quality;
 mod lua_save;
 pub mod net;

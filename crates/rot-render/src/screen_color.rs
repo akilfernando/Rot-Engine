@@ -28,6 +28,22 @@ pub struct PreparedScreenColor(Arc<Pipelines>);
 struct Pipelines {
     host: wgpu::RenderPipeline,
     region: wgpu::RenderPipeline,
+    /// The validated function, for the post effects variant.
+    function: String,
+    format: wgpu::TextureFormat,
+    /// The same effect in the post effects composite, made the first time
+    /// a view with an effect on draws it; `None` if that failed.
+    extras: std::sync::OnceLock<Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>>,
+}
+
+/// The composite source with the screen colour function in its hook.
+fn compose(composite: &str, function: &str) -> String {
+    let (before, after) = composite
+        .split_once(HOOK)
+        .expect("composite has a screen color hook");
+    format!(
+        "{before}rgb = clamp(screen_color(rgb, uv), vec3<f32>(0.0), vec3<f32>(1.0));{after}\n{function}"
+    )
 }
 
 /// Compile a candidate without changing any active view. Can run on a worker:
@@ -66,12 +82,7 @@ impl PreparedScreenColor {
         source: &str,
     ) -> Result<Self, String> {
         let function = validated_function(source)?;
-        let (before, after) = include_str!("composite.wgsl")
-            .split_once(HOOK)
-            .expect("composite has a screen color hook");
-        let composite = format!(
-            "{before}rgb = clamp(screen_color(rgb, uv), vec3<f32>(0.0), vec3<f32>(1.0));{after}\n{function}"
-        );
+        let composite = compose(include_str!("composite.wgsl"), &function);
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("screen color composite"),
@@ -96,7 +107,47 @@ impl PreparedScreenColor {
         if let Some(error) = pollster::block_on(scope.pop()) {
             return Err(format!("screen color shader rejected: {error}"));
         }
-        Ok(Self(Arc::new(Pipelines { host, region })))
+        Ok(Self(Arc::new(Pipelines {
+            host,
+            region,
+            function,
+            format,
+            extras: std::sync::OnceLock::new(),
+        })))
+    }
+
+    /// Make this effect's post effects pipelines once, before a view with
+    /// an effect on draws it.
+    pub(super) fn ensure_extras(&self, device: &wgpu::Device, shared: &crate::post_extras::Shared) {
+        self.0.extras.get_or_init(|| {
+            let composite = compose(
+                &crate::post_extras::source(include_str!("composite.wgsl")),
+                &self.0.function,
+            );
+            on_compiler_stack(|| {
+                let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+                let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("screen color post effects composite"),
+                    source: wgpu::ShaderSource::Wgsl(composite.into()),
+                });
+                let pipelines = crate::post_extras::pipelines(
+                    device,
+                    &shader,
+                    &shared.pipeline_layout,
+                    self.0.format,
+                );
+                match pollster::block_on(scope.pop()) {
+                    Some(error) => Err(error.to_string()),
+                    None => Ok(pipelines),
+                }
+            })
+            .ok()
+        });
+    }
+
+    /// The post effects host and region pipelines, once made.
+    pub(super) fn extras(&self) -> Option<&(wgpu::RenderPipeline, wgpu::RenderPipeline)> {
+        self.0.extras.get().and_then(Option::as_ref)
     }
 
     pub(super) fn host(&self) -> &wgpu::RenderPipeline {
