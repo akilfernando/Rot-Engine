@@ -64,7 +64,7 @@ fn shown(runtime: &crate::Runtime) -> String {
         .flat_map(|row| &row.elements)
         .find_map(|element| match element {
             rot_scene::game_ui::UiElement::Text { id, value } if id == "play-text" => {
-                Some(ui.text(id, value).to_owned())
+                Some(ui.text(id, value).into_owned())
             }
             _ => None,
         })
@@ -322,3 +322,123 @@ fn host_locale_system_returns_what_the_host_read_and_nothing_otherwise() {
 }
 
 use rot_scene::localization::LocalizationSettings;
+
+fn valued() -> SceneSession {
+    let table = Arc::new(
+        StringTable::parse(
+            "key,en,fr\nmenu.play,Play {name},Jouer {name}\nbroken,Hello {name,Salut\n",
+        )
+        .unwrap(),
+    );
+    SceneSession::new(Vec::new(), "locale-table".into()).with_string_table(table)
+}
+
+fn messages(runtime: &crate::Runtime) -> Vec<(crate::ScriptLogLevel, String)> {
+    runtime
+        .script_logs()
+        .iter()
+        .map(|log| (log.level, log.message.clone()))
+        .collect()
+}
+
+#[test]
+fn host_locale_format_fills_places_and_reports_each_problem_once() {
+    use crate::ScriptLogLevel::{Info, Warning};
+    let scene = menu(Some(
+        r#"return { on_start = function(_, _, host)
+            host.log(host.locale.format("menu.play", { name = "Ada" }))
+            host.log(host.locale.format("menu.play", {}))
+            host.log(host.locale.format("menu.play"))
+            host.log(host.locale.format("broken", { name = "Ada" }))
+            host.log(host.locale.format("broken", { name = "Ada" }))
+            host.log(tostring(host.locale.format("menu.none", {})))
+            host.locale.set("fr")
+            host.log(host.locale.format("menu.play", { name = 7 }))
+        end }"#,
+    ));
+    let logs = messages(&start(&scene, valued()));
+    let info = |text: &str| (Info, text.to_owned());
+    assert_eq!(
+        logs,
+        [
+            info("Play Ada"),
+            (Warning, "String menu.play (en): no value for {name}".into()),
+            info("Play {name}"),
+            info("Play {name}"),
+            (Warning, "String broken (en): a { is not closed".into()),
+            info("Hello {name"),
+            info("Hello {name"),
+            info("nil"),
+            info("Jouer 7"),
+        ]
+    );
+    // Values a script gives wrongly are the script's error.
+    for (values, error) in [
+        (r#"{ [1] = "x" }"#, "Value names must be strings"),
+        (r#"{ name = {} }"#, "must be a string or a finite number"),
+        (r#"{ ["a b"] = 1 }"#, "must be 1 to 64 letters"),
+        ("{ name = 0/0 }", "must be a string or a finite number"),
+    ] {
+        let scene = menu(Some(&format!(
+            r#"return {{ on_start = function(_, _, host)
+                host.locale.format("menu.play", {values})
+            end }}"#
+        )));
+        let failure = Engine::new(Limits::default())
+            .unwrap()
+            .reset_component_with_session(&scene, 0, false, valued())
+            .map(|_| ())
+            .expect_err("bad values fail");
+        assert!(failure.to_string().contains(error), "{failure}");
+    }
+}
+
+#[test]
+fn a_keyed_text_shows_its_string_with_values_in_each_language() {
+    let scene = menu(Some(
+        r#"local step = 0
+        return {
+            on_start = function(_, _, host)
+                host.self:component("UiText"):set_values({ name = "Ada" })
+            end,
+            on_update = function(_, _, _, host)
+                step = step + 1
+                local text = host.self:component("UiText")
+                if step == 1 then host.locale.set("fr")
+                elseif step == 2 then text:set_text("Own")
+                elseif step == 3 then text:set_values({ name = 3 })
+                elseif step == 4 then text:set_values(nil) end
+            end,
+        }"#,
+    ));
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(&scene, 0, false, valued())
+        .unwrap();
+    assert_eq!(shown(&runtime), "Play Ada");
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        engine.step(&mut runtime).unwrap();
+        seen.push(shown(&runtime));
+    }
+    assert_eq!(seen, ["Jouer Ada", "Own", "Jouer 3", "Jouer {name}"]);
+}
+
+#[test]
+fn set_values_needs_a_text_with_a_key() {
+    let mut scene = menu(Some(
+        r#"return { on_start = function(_, _, host)
+            host.self:component("UiText"):set_values({ name = "Ada" })
+        end }"#,
+    ));
+    let Component::UiText(text) = &mut scene.objects[1].components[1].kind else {
+        unreachable!()
+    };
+    text.key.clear();
+    let error = Engine::new(Limits::default())
+        .unwrap()
+        .reset_component_with_session(&scene, 0, false, valued())
+        .map(|_| ())
+        .expect_err("set_values on a Text without a key fails");
+    assert!(error.to_string().contains("Localization Key"), "{error}");
+}

@@ -733,6 +733,9 @@ pub struct UiOverride {
     /// A slider's value during Play, or a toggle's: 1 for on, 0 for off;
     /// a scrolling Layout Group's position from 0 to 1.
     pub value: Option<f32>,
+    /// Values for the places in a keyed Text's string, from `set_values`.
+    /// Empty shows the string as written. A script's text replaces them.
+    pub values: Option<Arc<crate::localization::format::FormatValues>>,
 }
 
 #[derive(Clone, Debug)]
@@ -1003,21 +1006,25 @@ pub struct UiFrame {
 
 impl UiFrame {
     /// What a Text shows: a script's own text first, then the current
-    /// language's string for its key, then the authored text.
-    pub fn text<'a>(&'a self, id: &str, value: &'a UiText) -> &'a str {
-        if let Some(text) = self
-            .overrides
-            .get(id)
-            .and_then(|entry| entry.text.as_deref())
-        {
-            return text;
+    /// language's string for its key, filled with the script's values, then
+    /// the authored text.
+    pub fn text<'a>(&'a self, id: &str, value: &'a UiText) -> std::borrow::Cow<'a, str> {
+        use std::borrow::Cow;
+        let entry = self.overrides.get(id);
+        if let Some(text) = entry.and_then(|entry| entry.text.as_deref()) {
+            return Cow::Borrowed(text);
         }
         if !value.key.is_empty() {
             if let Some(text) = self.strings.get(&value.key) {
-                return text;
+                return match entry.and_then(|entry| entry.values.as_deref()) {
+                    Some(values) if !values.is_empty() => {
+                        crate::localization::format::format(text, values).text
+                    }
+                    _ => Cow::Borrowed(text),
+                };
             }
         }
-        &value.text
+        Cow::Borrowed(&value.text)
     }
 
     pub fn interactable(&self, button: &ButtonEntry) -> bool {

@@ -231,7 +231,7 @@ impl GameUiPainter {
                                 rect,
                                 scale,
                                 value,
-                                text,
+                                &text,
                                 rgba(multiply_color(color, tint)),
                             );
                         }

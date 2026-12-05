@@ -2351,7 +2351,7 @@ fn format_lua_log(value: Value) -> mlua::Result<String> {
     Ok(text[..end].to_owned())
 }
 
-fn push_script_log(lua: &Lua, level: ScriptLogLevel, value: Value) -> mlua::Result<()> {
+pub(super) fn push_script_log(lua: &Lua, level: ScriptLogLevel, value: Value) -> mlua::Result<()> {
     let snapshot = current_callback(lua)?;
     let mut logs = snapshot.logs.borrow_mut();
     if logs.len() >= MAX_LOGS_PER_TICK {

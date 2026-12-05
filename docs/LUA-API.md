@@ -560,9 +560,33 @@ save store keeps the choice across Reset only.
 | `host.locale.language()` | The current language, including one set earlier in the same callback. Empty before any is set. |
 | `host.locale.text(key)` | The current language's string for a key, else the fallback language's, or `nil`. It sees strings and a language staged earlier in the same callback. |
 | `host.locale.system()` | A list of the system's languages as it reported them, most preferred first, such as `{"pt_BR", "en"}`. Empty when the system reports none and in runs that do not read it. |
+| `host.locale.format(key, values)` | The current language's string for a key with its places filled from `values`, or `nil` when no language has the key. `values` maps names to strings or finite numbers; it may be left out. |
 
 Changes commit only when the callback pass succeeds, and the Canvas shows
 them from the next drawn frame.
+
+#### Values in strings
+
+A string can carry values. Name each place in braces, such as
+`{name} found {count} coins`, and give the values from a script with
+`host.locale.format(key, values)` or a Text's `set_values(values)`:
+
+```lua
+-- strings.csv: score,{name} found {count} coins,{name} a trouvé {count} pièces
+host.log(host.locale.format("score", { name = "Ada", count = 3 }))
+host.self:component("UiText"):set_values({ name = "Ada", count = 3 })
+```
+
+A place name is 1 to 64 letters, digits, `_` or `.`, and a string takes at
+most 64 values. Spaces inside the braces are ignored. Write `\{`, `\}` or
+`\\` for a brace or a backslash; any other backslash is kept. A string with
+values is filled only when values are given, so a cell with braces shows as
+written until a script gives it values. A place with no value is shown as
+written, such as `{name}`, and a malformed string, such as one with a `{`
+that is never closed, is shown exactly as written. Either is reported once
+per session as a Console warning that names the key and the language. The
+result is cut at 16 KiB. A value with a wrong name or type is the script's
+error.
 
 ### Graphics quality
 
@@ -702,6 +726,7 @@ Text and fill getters read the last committed frame.
 | --- | --- |
 | `UiText.text` | The current UTF-8 text. |
 | `UiText:set_text(text)` | Stages up to 16 KiB of UTF-8 text. |
+| `UiText:set_values(values)` | Stages values for the places in the string of the Text's **Localization Key**, shown in each language the game switches to. `nil` shows the string as written. It replaces text from `set_text`, and `set_text` replaces it. A Text without a key raises an error. See [Values in strings](#values-in-strings). |
 | `UiText:set_color(color)` | Stages RGB or RGBA channels in 0 to 1. Omitted alpha keeps its current value. |
 | `UiImage.fill` | The currently visible fraction from 0 to 1. |
 | `UiImage:set_fill(fraction)` | Stages a visible fraction from 0 to 1 along the Image's fill direction. |

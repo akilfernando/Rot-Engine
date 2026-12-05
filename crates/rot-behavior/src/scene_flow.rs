@@ -33,6 +33,9 @@ pub(super) struct Locale {
     fallback: Option<String>,
     /// The system's languages, read once by the host before the run.
     system: Arc<[String]>,
+    /// String problems already reported in this session. Only the Console
+    /// reads it; it never changes what the game does.
+    reported: Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
 }
 
 impl Locale {
@@ -743,6 +746,19 @@ impl SceneCallback {
     /// must not depend on the machine, such as Play Checks.
     pub(super) fn locale_system(&self) -> Arc<[String]> {
         self.locale.system.clone()
+    }
+
+    /// Whether a string problem is new to this session. After 256 problems
+    /// no more are reported.
+    pub(super) fn locale_report(&self, problem: &str) -> bool {
+        const MAX_REPORTED: usize = 256;
+        let Ok(mut reported) = self.locale.reported.lock() else {
+            return false;
+        };
+        if reported.len() >= MAX_REPORTED || reported.contains(problem) {
+            return false;
+        }
+        reported.insert(problem.to_owned())
     }
 
     pub(super) fn bus_volume(&self, name: &str) -> mlua::Result<f32> {

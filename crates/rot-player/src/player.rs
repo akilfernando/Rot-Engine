@@ -1966,7 +1966,7 @@ mod tests {
                     .flat_map(|row| &row.elements)
                     .find_map(|element| match element {
                         UiElement::Text { id, value } if id == wanted => {
-                            Some(ui.text(id, value).to_owned())
+                            Some(ui.text(id, value).into_owned())
                         }
                         _ => None,
                     })
