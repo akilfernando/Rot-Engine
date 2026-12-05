@@ -120,9 +120,15 @@ the review notes are in the [archive](archive/PARITY-PLAN-2026-12-04.md).
 The fourth queue, approved by the user on 2026-12-05, is under way in
 [BACKLOG](BACKLOG.md): Assets and import, Profiling and debugging, Visual
 scripting, Prefabs, Navigation and AI, Animation, Build and platforms,
-Lighting and shadows. Later queues are chosen by the coordinator from the
-`none` and `partial` rows of parity.csv, one first step per area, under the
-user's standing permission of 2026-12-05, and posted as each starts.
+Lighting and shadows; six have landed and the last two are with helpers.
+Later queues are chosen by the coordinator from the `none` and `partial`
+rows of parity.csv, one first step per area, under the user's standing
+permission of 2026-12-05, and posted as each starts.
+
+The fifth queue, the coordinator's choice on 2026-12-05, started as slots
+freed: Scripting, Audio, Game UI, Scene view, Networking, Terrain, foliage
+and water, Materials, Scenes and game flow, Game view and Play, Shaders,
+Extensibility, Timeline.
 
 ## 3. Phases
 
