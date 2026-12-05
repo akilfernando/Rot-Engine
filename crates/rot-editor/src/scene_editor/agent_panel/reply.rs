@@ -4,7 +4,65 @@ use std::ops::Range;
 
 use crate::ui_kit;
 
-pub(super) struct FormattedReply(Vec<Run>);
+mod table;
+
+pub(super) struct FormattedReply(Vec<Block>);
+
+enum Block {
+    Text(InlineReply),
+    Table(table::Table),
+}
+
+struct InlineReply(Vec<Run>);
+
+impl FormattedReply {
+    pub(super) fn parse(source: &str) -> Option<Self> {
+        let tables = if source.contains('|') {
+            table::parse(source)
+        } else {
+            Vec::new()
+        };
+        if tables.is_empty() {
+            return InlineReply::parse(source).map(|text| Self(vec![Block::Text(text)]));
+        }
+        let mut blocks = Vec::new();
+        let mut cursor = 0;
+        for (span, table) in tables {
+            append_text_block(&mut blocks, source.get(cursor..span.start)?);
+            blocks.push(Block::Table(table));
+            cursor = span.end;
+        }
+        append_text_block(&mut blocks, source.get(cursor..)?);
+        Some(Self(blocks))
+    }
+
+    pub(super) fn show(&self, ui: &mut egui::Ui) {
+        if let [Block::Text(text)] = self.0.as_slice() {
+            text.show(ui, false);
+            return;
+        }
+        ui.push_id(ui.next_auto_id(), |ui| {
+            for (index, block) in self.0.iter().enumerate() {
+                match block {
+                    Block::Text(text) => {
+                        text.show(ui, false);
+                    }
+                    Block::Table(table) => {
+                        ui.push_id(index, |ui| table.show(ui));
+                    }
+                }
+            }
+        });
+    }
+}
+
+fn append_text_block(blocks: &mut Vec<Block>, text: &str) {
+    if !text.trim().is_empty() {
+        blocks.push(Block::Text(InlineReply::or_plain(
+            text.trim_matches(['\r', '\n']),
+        )));
+    }
+}
 
 struct Run {
     text: String,
@@ -42,8 +100,17 @@ fn closed_fence(source: &str, range: Range<usize>) -> Option<Range<usize>> {
     Some(range.start - indent..range.end)
 }
 
-impl FormattedReply {
-    pub(super) fn parse(source: &str) -> Option<Self> {
+impl InlineReply {
+    fn or_plain(source: &str) -> Self {
+        Self::parse(source).unwrap_or_else(|| {
+            Self(vec![Run {
+                text: source.to_owned(),
+                style: Style::default(),
+            }])
+        })
+    }
+
+    fn parse(source: &str) -> Option<Self> {
         let mut runs = Vec::new();
         let mut style = Style::default();
         let mut cursor = 0;
@@ -136,7 +203,7 @@ impl FormattedReply {
         Some(Self(runs))
     }
 
-    pub(super) fn show(&self, ui: &mut egui::Ui) {
+    fn show(&self, ui: &mut egui::Ui, strong: bool) -> egui::Response {
         let mut job = egui::text::LayoutJob::default();
         let body_size = egui::TextStyle::Body.resolve(ui.style()).size;
         for run in &self.0 {
@@ -144,7 +211,7 @@ impl FormattedReply {
             if run.style.code {
                 text = text.code();
             }
-            if run.style.strong > 0 {
+            if strong || run.style.strong > 0 {
                 text = text.strong();
                 if !run.style.code {
                     text = text.font(ui_kit::semibold(body_size));
@@ -160,7 +227,7 @@ impl FormattedReply {
                 egui::Align::Center,
             );
         }
-        ui.add(egui::Label::new(job).wrap().selectable(true));
+        ui.add(egui::Label::new(job).wrap().selectable(true))
     }
 }
 
@@ -169,7 +236,7 @@ mod tests {
     use super::*;
 
     fn displayed(source: &str) -> String {
-        FormattedReply::parse(source).map_or_else(
+        InlineReply::parse(source).map_or_else(
             || source.to_owned(),
             |reply| reply.0.into_iter().map(|run| run.text).collect(),
         )
@@ -177,7 +244,7 @@ mod tests {
 
     #[test]
     fn styles_nested_unicode_and_code_in_one_reply() {
-        let reply = FormattedReply::parse("Ås **0.25 *m*** with `dodge_distance`").unwrap();
+        let reply = InlineReply::parse("Ås **0.25 *m*** with `dodge_distance`").unwrap();
         let runs = reply
             .0
             .iter()
@@ -214,7 +281,7 @@ mod tests {
     #[test]
     fn styles_fenced_code_and_keeps_prose_boundaries_and_code_whitespace() {
         let source = "**Avant**\n\n  ~~~~lua\n    local café = '**text**'  \n\n  \treturn café\n  ~~~~~  \n\n*Après* and `id`.";
-        let reply = FormattedReply::parse(source).unwrap();
+        let reply = InlineReply::parse(source).unwrap();
         let code = "  local café = '**text**'  \n\n\treturn café\n";
         assert_eq!(displayed(source), format!("Avant\n\n{code}\nAprès and id."));
         assert_eq!(
@@ -236,7 +303,7 @@ mod tests {
             displayed("````text\r\ninner ```\r\n````\r\n\r\nnext"),
             "inner ```\n\r\nnext"
         );
-        let only_block = FormattedReply::parse("```\n雪\n```").unwrap();
+        let only_block = InlineReply::parse("```\n雪\n```").unwrap();
         assert_eq!(only_block.0.len(), 1);
         assert!(only_block.0[0].style.code);
         assert_eq!(only_block.0[0].text, "雪\n");
@@ -261,6 +328,31 @@ mod tests {
             displayed("**Before**\n\n```\n  `literal`"),
             "Before\n\n```\n  `literal`"
         );
+    }
+
+    #[test]
+    fn completed_table_keeps_prose_and_fenced_pipes_in_their_original_order() {
+        let source = concat!(
+            "**Before**\n\n",
+            "| Asset | Kind |\n| --- | --- |\n| Heart Strip | Texture |\n\n",
+            "*After*\n\n```text\n| a | b |\n| --- | --- |\n| c | d |\n```",
+        );
+        let reply = FormattedReply::parse(source).unwrap();
+        let [Block::Text(before), Block::Table(_), Block::Text(after)] = reply.0.as_slice() else {
+            panic!("expected one table between two text blocks");
+        };
+        assert!(before
+            .0
+            .iter()
+            .any(|run| run.text == "Before" && run.style.strong > 0));
+        assert!(after
+            .0
+            .iter()
+            .any(|run| run.text == "After" && run.style.emphasis > 0));
+        assert!(after
+            .0
+            .iter()
+            .any(|run| run.style.code && run.text == "| a | b |\n| --- | --- |\n| c | d |\n"));
     }
 
     #[test]
