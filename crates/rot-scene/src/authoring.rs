@@ -184,6 +184,8 @@ pub enum PropertyValue {
     SensorRef(String),
     /// A list of text, such as lines of dialogue.
     TextList(Vec<String>),
+    /// A list of finite numbers.
+    NumberList(Vec<f64>),
 }
 
 /// Check a `SceneRef` value: one saved scene file directly in the project
@@ -202,7 +204,7 @@ pub fn validate_scene_file(file: &str) -> Result<(), SceneError> {
     Ok(())
 }
 
-/// Most entries a text list property may hold.
+/// Most entries a list property (text, numbers or references) may hold.
 pub const MAX_PROPERTY_LIST_ENTRIES: usize = 64;
 
 impl PropertyValue {
@@ -245,6 +247,16 @@ impl PropertyValue {
             {
                 return Err(SceneError::Invalid(
                     "property list entry exceeds 1024 UTF-8 bytes".into(),
+                ))
+            }
+            Self::NumberList(entries) if entries.len() > MAX_PROPERTY_LIST_ENTRIES => {
+                return Err(SceneError::Invalid(format!(
+                    "property list exceeds {MAX_PROPERTY_LIST_ENTRIES} entries"
+                )))
+            }
+            Self::NumberList(entries) if !entries.iter().all(|n| n.is_finite()) => {
+                return Err(SceneError::Invalid(
+                    "property list numbers must be finite".into(),
                 ))
             }
             Self::ObjectRef(Some(id))
@@ -721,6 +733,44 @@ mod tests {
     use super::*;
     use crate::Object;
     use serde_json::json;
+
+    #[test]
+    fn a_number_list_property_round_trips_and_is_bounded() {
+        let list = PropertyValue::NumberList(vec![0.5, -2.0, 3.0]);
+        list.validate().unwrap();
+        let stored = serde_json::to_value(&list).unwrap();
+        assert_eq!(
+            stored,
+            json!({"type":"number_list", "value":[0.5, -2.0, 3.0]})
+        );
+        assert_eq!(
+            serde_json::from_value::<PropertyValue>(stored).unwrap(),
+            list
+        );
+        PropertyValue::NumberList(Vec::new()).validate().unwrap();
+        PropertyValue::NumberList(vec![1.0; MAX_PROPERTY_LIST_ENTRIES])
+            .validate()
+            .unwrap();
+        let too_many = PropertyValue::NumberList(vec![1.0; MAX_PROPERTY_LIST_ENTRIES + 1])
+            .validate()
+            .unwrap_err()
+            .to_string();
+        assert!(too_many.contains("64 entries"), "{too_many}");
+        for bad in [f64::NAN, f64::INFINITY] {
+            assert!(PropertyValue::NumberList(vec![1.0, bad])
+                .validate()
+                .is_err());
+        }
+        // Its own kind: not a vector, not a text list.
+        assert!(list.same_kind(&PropertyValue::NumberList(Vec::new())));
+        assert!(!list.same_kind(&PropertyValue::Vec3([0.0; 3])));
+        assert!(!list.same_kind(&PropertyValue::TextList(Vec::new())));
+        assert_eq!(list.reference_id(), None);
+        assert!(serde_json::from_value::<PropertyValue>(
+            json!({"type":"number_list", "value":["1"]})
+        )
+        .is_err());
+    }
 
     #[test]
     fn a_text_list_property_round_trips_and_is_bounded() {

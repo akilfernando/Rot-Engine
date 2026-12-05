@@ -109,6 +109,7 @@ return {
         label = "Player",
         offset = {0, 1, 0},
         lines = { "Hello", "Mind the gap" },
+        delays = { "number", 0.5, 1, 2 },
         target = "object",
         model = "asset",
         projectile = "prefab",
@@ -126,7 +127,12 @@ return {
 A number, Boolean, string, or three-number table declares the corresponding
 type and default. A table of one or more strings declares a list of text:
 the Inspector shows a row per entry with Add Entry, Remove Entry, Move Up
-and Move Down, and Lua receives an array of strings, up to 64 entries. The strings `"object"`, `"asset"`, `"prefab"`,
+and Move Down, and Lua receives an array of strings, up to 64 entries.
+A table whose first entry is the word `"number"` declares a list of the
+numbers after it: `{ "number", 0.5, 1, 2 }` has three entries and
+`{ "number" }` is empty. Three bare numbers stay a vector, which is why a
+list of numbers starts with the word. Lua receives an array of numbers,
+with the same rows and the same 64-entry limit. The strings `"object"`, `"asset"`, `"prefab"`,
 `"scene"` and `"sound"` declare empty references. The Inspector shows literal fields in
 declaration order and sorts keys constructed at runtime by name. Values
 you change in the Inspector override the defaults for that attachment.

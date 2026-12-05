@@ -193,6 +193,13 @@ pub(super) fn clamp(value: PropertyValue) -> PropertyValue {
                 .map(text)
                 .collect(),
         ),
+        PropertyValue::NumberList(entries) => PropertyValue::NumberList(
+            entries
+                .into_iter()
+                .take(rot_scene::MAX_PROPERTY_LIST_ENTRIES)
+                .map(|entry| if entry.is_finite() { entry } else { 0.0 })
+                .collect(),
+        ),
         PropertyValue::ObjectRef(value) => PropertyValue::ObjectRef(id(value)),
         PropertyValue::AssetRef(value) => PropertyValue::AssetRef(id(value)),
         PropertyValue::PrefabRef(value) => PropertyValue::PrefabRef(id(value)),

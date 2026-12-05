@@ -521,6 +521,9 @@ fn argument_value(lua: &mlua::Lua, value: &PropertyValue) -> mlua::Result<Value>
         PropertyValue::TextList(entries) => {
             Value::Table(lua.create_sequence_from(entries.iter().map(String::as_str))?)
         }
+        PropertyValue::NumberList(entries) => {
+            Value::Table(lua.create_sequence_from(entries.iter().copied())?)
+        }
         PropertyValue::ObjectRef(_)
         | PropertyValue::AssetRef(_)
         | PropertyValue::PrefabRef(_)

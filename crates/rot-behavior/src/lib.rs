@@ -2413,6 +2413,9 @@ fn property_value(lua: &Lua, property: &PropertyValue) -> mlua::Result<Value> {
         PropertyValue::TextList(entries) => {
             Value::Table(lua.create_sequence_from(entries.iter().map(String::as_str))?)
         }
+        PropertyValue::NumberList(entries) => {
+            Value::Table(lua.create_sequence_from(entries.iter().copied())?)
+        }
         PropertyValue::ObjectRef(id)
         | PropertyValue::AssetRef(id)
         | PropertyValue::PrefabRef(id)
