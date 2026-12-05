@@ -1107,6 +1107,7 @@ impl PrefabSource {
             hud: Default::default(),
             gameplay_camera: None,
             gravity: None,
+            shadow_distance: None,
         })
     }
 

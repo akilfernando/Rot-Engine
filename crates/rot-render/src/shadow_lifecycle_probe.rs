@@ -123,6 +123,7 @@ impl Probe {
                 instances: vec![instance],
                 range: 0..1,
                 visible_range: 0..1,
+                casts_shadows: true,
             }],
             context,
             repaint_requests,
@@ -174,6 +175,7 @@ impl Probe {
                         timestamps: None,
                         shader_time: 0.0,
                         max_sun_size: None,
+                        reach: None,
                     },
                     &mut [],
                     None,
@@ -587,6 +589,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
             instances: vec![object],
             range: 0..1,
             visible_range: 0..1,
+            casts_shadows: true,
         }],
         camera: Mat4::IDENTITY.to_cols_array(),
         cluster_camera: ClusterCamera::default(),
@@ -607,6 +610,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         prepared: AtomicBool::new(false),
         debug_lines: None,
         quality: Default::default(),
+        shadow_distance: None,
     };
     let second = SceneCallback {
         particles: None,
@@ -640,6 +644,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         prepared: AtomicBool::new(false),
         debug_lines: None,
         quality: Default::default(),
+        shadow_distance: None,
     };
     let screen = egui_wgpu::ScreenDescriptor {
         size_in_pixels: [SIZE, SIZE],
@@ -1088,6 +1093,7 @@ fn verify_asset_submission_backpressure(
                 }],
                 range: 0..1,
                 visible_range: 0..1,
+                casts_shadows: true,
             }],
             camera: Mat4::IDENTITY.to_cols_array(),
             cluster_camera: ClusterCamera::default(),
@@ -1106,6 +1112,7 @@ fn verify_asset_submission_backpressure(
             prepared: AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            shadow_distance: None,
         }
     };
     let mut a = make_callback(1., [255, 0, 0, 255], 64.);

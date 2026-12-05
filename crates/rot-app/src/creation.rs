@@ -1830,6 +1830,7 @@ mod tests {
                     tint: [1.0; 4],
                     material: Some("metal".into()),
                     lod_levels: Vec::new(),
+                    cast_shadows: Default::default(),
                 },
             }],
             ..sprite("crate", None)
@@ -1935,6 +1936,7 @@ mod tests {
                 tint: [1.0; 4],
                 material: Some("metal".into()),
                 lod_levels: Vec::new(),
+                cast_shadows: Default::default(),
             },
         });
         let Err(error) = DrawDependencies::from_components(&scene) else {
@@ -2075,6 +2077,7 @@ mod tests {
                             tint: [1.0; 4],
                             material: None,
                             lod_levels: Vec::new(),
+                            cast_shadows: Default::default(),
                         },
                     },
                     ComponentInstance {
@@ -2156,6 +2159,7 @@ mod tests {
                             tint: [1.0; 4],
                             material: None,
                             lod_levels: Vec::new(),
+                            cast_shadows: Default::default(),
                         },
                     }]
                 } else {

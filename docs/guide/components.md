@@ -200,7 +200,7 @@ Lights the scene from a point, a cone or one direction, with optional shadows. I
 | --- | --- | --- | --- | --- |
 | Color | `color` | RGB | Three numbers in 0..1 | Required |
 | Intensity | `intensity` | number | 0..16 | Required |
-| Shadows, Range, Inner Half-Angle, Outer Half-Angle, Quality | `kind` | object | {type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, quality:standard\|high for directional. | Required |
+| Shadows, Range, Inner Half-Angle, Outer Half-Angle, Quality | `kind` | object | {type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, optional softness in 0..1 (0 sharp, 1 widens the edge over 4 shadow texels), quality:standard\|high for directional. | Required |
 
 ## Light Probe
 
@@ -223,6 +223,7 @@ Draws a mesh with a material. Inspector header: **Mesh Renderer**. Catalog type:
 | Material | `material` | ID or null | Existing scene material | None |
 | Tint | `tint` | RGBA | Four numbers in 0..1 | Required |
 | Level of Detail | `lod_levels` | array | Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold. | `[]` |
+| Cast Shadows | `cast_shadows` | string | on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected. | `"on"` |
 
 ## Nav Agent
 

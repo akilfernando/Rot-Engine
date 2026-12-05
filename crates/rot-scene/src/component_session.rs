@@ -324,6 +324,7 @@ enum SceneChange {
         root: String,
         value: Option<PrefabInstance>,
     },
+    ShadowDistance(Option<f32>),
 }
 
 impl SceneChange {
@@ -414,6 +415,9 @@ impl SceneChange {
             }
             Self::GameplayCamera(value) => {
                 Self::GameplayCamera(std::mem::replace(&mut scene.gameplay_camera, value))
+            }
+            Self::ShadowDistance(value) => {
+                Self::ShadowDistance(std::mem::replace(&mut scene.shadow_distance, value))
             }
             Self::Action { id, value } => {
                 let value = match value {
@@ -1021,6 +1025,21 @@ impl ComponentSession {
             screen_color,
             sky_image,
         )])
+    }
+
+    /// Set how far Sun shadows reach, in metres, or None for the automatic
+    /// reach, as one reversible authoring edit.
+    pub fn set_shadow_distance(
+        &mut self,
+        expected: u64,
+        shadow_distance: Option<f32>,
+    ) -> Result<u64, SceneError> {
+        self.check_revision(expected)?;
+        crate::shadows::validate_shadow_distance(shadow_distance)?;
+        if shadow_distance == self.scene.shadow_distance {
+            return Ok(self.revision);
+        }
+        self.commit([SceneChange::ShadowDistance(shadow_distance)])
     }
 
     /// Sync one already-referenced material in the scene with an updated asset

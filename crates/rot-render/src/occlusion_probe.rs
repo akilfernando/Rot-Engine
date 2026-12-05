@@ -201,6 +201,7 @@ fn frame(
         prepared: std::sync::atomic::AtomicBool::new(false),
         debug_lines: None,
         quality: Default::default(),
+        shadow_distance: None,
     };
     let pixels =
         selection_probe::render_sized(device, queue, resources, &callback, COLOR, step.size);

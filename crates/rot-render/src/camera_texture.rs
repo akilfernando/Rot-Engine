@@ -458,6 +458,7 @@ mod tests {
                 material: Some(id.into()),
                 lod_levels: Vec::new(),
                 tint: [1.; 4],
+                cast_shadows: Default::default(),
             },
         )
     }

@@ -178,9 +178,9 @@ Lighting and shadows,Add point and spot lights with range and cone,Point Light a
 Lighting and shadows,Cast real-time shadows from the sun,Shadow Cascades,Cascaded Shadow Maps,common,done,Four cascades
 Lighting and shadows,Cast shadows from point and spot lights,Light Shadow Type,Cast Shadows on light,common,done,16-tile local shadow atlas
 Lighting and shadows,Fix shadow acne and gaps,Shadow Bias and Normal Bias,Shadow Bias,common,done,Advanced Shadows on each light
-Lighting and shadows,Set how far shadows reach,Shadow Distance,Dynamic Shadow Distance,common,none,Automatic and capped at 250 m (shadow_math.rs)
-Lighting and shadows,Soften shadow edges,Soft Shadows,Source Radius,common,partial,Fixed 3x3 PCF; no softness control
-Lighting and shadows,Turn shadow casting off for one object,Mesh Renderer Cast Shadows,Cast Shadow,common,none,
+Lighting and shadows,Set how far shadows reach,Shadow Distance,Dynamic Shadow Distance,common,done,"Shadow Distance in Scene Display, 1 to 1000 m with a fade; unset is automatic (P5B-149)"
+Lighting and shadows,Soften shadow edges,Soft Shadows,Source Radius,common,done,"Softness 0 to 1 per light, up to four shadow texels; Legacy SDR stays sharp (P5B-149)"
+Lighting and shadows,Turn shadow casting off for one object,Mesh Renderer Cast Shadows,Cast Shadow,common,done,"Cast Shadows On, Off or Shadows Only on Mesh Renderer; foliage always casts (P5B-149)"
 Lighting and shadows,Change lights from script,Light.intensity and color,Set Intensity and Set Light Color,common,done,"Light:set_intensity, set_color, set_enabled; LUA-API.md"
 Lighting and shadows,Use a procedural sky,Procedural Skybox,Sky Atmosphere,common,done,Procedural Sky with presets; guide/look.md
 Lighting and shadows,Light the scene from an HDRI image,Panoramic Skybox,HDRI Backdrop,common,done,guide/look.md

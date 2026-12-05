@@ -2439,12 +2439,23 @@ impl ComponentWorkspace {
             } else if let Some(property) = action.script_property()? {
                 self.apply_script_property(&mut changed[index], property, asset_revision)?;
             } else {
+                let kept_casting = crate::scene_editor::component_shadows::cast_shadows_to_keep(
+                    &changed[index],
+                    fields,
+                );
                 action.apply(
                     &mut changed[index],
                     fields.get("movement").is_some(),
                     fields.get("playback_speed").is_some(),
                     fields.get("lod_levels").is_some() || fields.get("placements").is_some(),
                 )?;
+                if let Some((id, mode)) = kept_casting {
+                    crate::scene_editor::component_shadows::keep_cast_shadows(
+                        &mut changed[index],
+                        &id,
+                        mode,
+                    );
+                }
             }
         }
         let parents = std::cell::LazyCell::new(|| {
@@ -6333,6 +6344,7 @@ mod tests {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cast_shadows: Default::default(),
                 },
             }],
         });
@@ -6484,6 +6496,7 @@ mod tests {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cast_shadows: Default::default(),
                 },
             }],
         });

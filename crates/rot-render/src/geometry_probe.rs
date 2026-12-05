@@ -100,6 +100,7 @@ fn verify_mesh_memory_accounting(device: &wgpu::Device, queue: &wgpu::Queue) {
         instances: Vec::new(),
         range: 0..0,
         visible_range: 0..0,
+        casts_shadows: true,
     };
     let context = egui::Context::default();
     let mut r = Resources::new(device, queue, COLOR, 1);
@@ -264,6 +265,7 @@ fn verify_case(
                 }],
                 range: index as u32..index as u32 + 1,
                 visible_range: index as u32..index as u32 + 1,
+                casts_shadows: true,
             }
         })
         .collect();
@@ -322,6 +324,7 @@ fn verify_case(
         prepared: std::sync::atomic::AtomicBool::new(false),
         debug_lines: None,
         quality: Default::default(),
+        shadow_distance: None,
     };
     let screen = egui_wgpu::ScreenDescriptor {
         size_in_pixels: [width as u32, 192],

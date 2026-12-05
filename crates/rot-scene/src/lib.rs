@@ -87,6 +87,11 @@ pub mod net_sync;
 pub mod particles;
 pub mod post_effects;
 pub mod quality;
+pub mod shadows;
+pub use shadows::{
+    validate_shadow_distance, CastShadows, ShadowCastRows, SHADOW_DISTANCE_RANGE,
+    SHADOW_FADE_FRACTION,
+};
 pub mod sprite;
 pub mod tilemap;
 pub mod timeline;
@@ -715,6 +720,9 @@ pub struct Scene {
     /// Imported clip bindings keyed by their placement root Group ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub animations: BTreeMap<String, AnimationBinding>,
+    /// The authored Shadow Distance carried by a runtime projection.
+    #[serde(skip)]
+    pub shadow_distance: Option<f32>,
 }
 
 impl Scene {
@@ -737,6 +745,7 @@ impl Scene {
             screen_color: None,
             player_view: None,
             animations: BTreeMap::new(),
+            shadow_distance: None,
         }
     }
 
@@ -786,6 +795,7 @@ impl Scene {
                 collider: None,
             })
             .collect(),
+            shadow_distance: None,
         }
     }
 
@@ -1711,6 +1721,7 @@ impl From<LegacyDocument> for Document {
                         collider: None,
                     })
                     .collect(),
+                shadow_distance: None,
             },
             authoring: Authoring::default(),
             undo: old
@@ -1811,6 +1822,7 @@ impl From<V2Document> for Document {
                         collider: None,
                     })
                     .collect(),
+                shadow_distance: None,
             },
             authoring: Authoring::default(),
             undo: old

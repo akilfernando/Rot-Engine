@@ -3455,6 +3455,18 @@ editor_text! {
     GameWindowProjectSettings => "Project settings",
     GameWindowVsyncOn => "Vertical Sync On",
     GameWindowVsyncOff => "Vertical Sync Off",
+    CastShadows => "Cast Shadows",
+    CastShadowsOn => "On",
+    CastShadowsOff => "Off",
+    CastShadowsOnly => "Shadows Only",
+    CastShadowsHint => "Shadows Only casts a shadow without drawing; Scene shows it when selected.",
+    ShadowSoftness => "Softness",
+    ShadowSoftnessHint => "0 is a sharp edge; 1 widens the edge filter to 4 shadow texels.",
+    ShadowDistance => "Shadow Distance",
+    ShadowDistanceAuto => "Automatic",
+    ShadowDistanceHint => "Sun shadows reach this far from the camera, in metres, and fade at the end.",
+    ShadowDistanceInvalid => "Enter a Shadow Distance from 1 to 1000 metres.",
+    ShadowDistanceAutoHint => "Automatic follows the scene's size, from 60 to 250 metres.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

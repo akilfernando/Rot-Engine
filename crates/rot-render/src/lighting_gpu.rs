@@ -47,6 +47,7 @@ pub(super) struct LocalShadowCaster {
     pub outer_degrees: f32,
     pub depth_bias_texels: f32,
     pub normal_bias_texels: f32,
+    pub softness: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -319,6 +320,7 @@ impl PackedLighting {
                                 outer_degrees,
                                 depth_bias_texels: shadow.depth_bias_texels,
                                 normal_bias_texels: shadow.normal_bias_texels,
+                                softness: shadow.softness,
                             });
                         }
                     }

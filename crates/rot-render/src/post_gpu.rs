@@ -970,6 +970,7 @@ mod tests {
                 range: 0..count,
                 visible_range: 0..count,
                 instances,
+                casts_shadows: true,
             }
         };
         let ambient_packed = PackedLighting::try_pack(&Lighting::Authored {
@@ -1024,6 +1025,7 @@ mod tests {
                 prepared: AtomicBool::new(false),
                 debug_lines: None,
                 quality: Default::default(),
+                shadow_distance: None,
             };
             selection_probe::render_sized(device, queue, resources, &cb, COLOR, size)
         };

@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 52 open rows of size `user` in
+This covers all 53 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-05. They are of two kinds:
 
-- **Hands-on checks** (41 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (42 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to Q,
-  grouped so each project is opened once. About 130 minutes of checks plus
+  grouped so each project is opened once. About 132 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Decisions and supplies** (11 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
@@ -62,6 +62,7 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Start a stopwatch as you click **Create Project**. If you are offered an AI app, choose **Not Now**. 2. Stop it when the lit cube with its shadow on the ground first appears.
 - Works: The scene appears within the 2 s "Open a small project" budget, and the cube's shadow is attached at its base with clean ground (no stripes).
 - Fault: The time is over 2 s, there are blank or black frames before the scene, or the ground shows shadow acne or stripes.
+- Also covers (P5B-149): "Nobody has judged soft shadows or a Shadows Only blocker by eye…". While here (2 min, needs an editor from main after P5B-149): 1. Select the cube and set **Cast Shadows** to **Off**, then **Shadows Only**. 2. Select the sun and set **Softness** to 1. 3. Choose **Edit → Scene Display**, clear **Automatic** beside **Shadow Distance** and type 5. Works: the shadow goes, then the cube goes and its shadow stays; the edge softens without swimming as you orbit; distant shadows fade out. Fault: any of those does not happen, or typing in the field resets it.
 
 ### A3. Scene view — Open time and idle frames of the new-scene look in a focused window (2 min)
 - Open: Continue in Hands-On. Leave the window focused.

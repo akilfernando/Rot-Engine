@@ -328,7 +328,8 @@ pub fn catalog() -> Value {
             "geometry": required("object", "{type:cube}, {type:primitive, shape:sphere|capsule|triangular_prism|cylinder|plane}, or {type:imported, asset:mesh ID}"),
             "lod_levels": optional("array", json!([]), "Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold."),
             "tint": required("RGBA", "Four numbers in 0..1"),
-            "material": optional("ID or null", Value::Null, "Existing scene material")
+            "material": optional("ID or null", Value::Null, "Existing scene material"),
+            "cast_shadows": optional("string", json!("on"), "on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected.")
         },
         "script": {
             "binding": required("object", "For a Lua asset use {object_id:owner ID, source_id:Lua asset ID, enabled:same as component, properties:{}}. Up to 64 saved overrides. For Lua modules with a properties table, values follow the declared type and defaults are omitted. Values use {type,value}, with types number, bool, text, vec3, object_ref, asset_ref, prefab_ref, scene_ref, sound_ref and sensor_ref. Reference values use stable object or asset IDs; a scene_ref uses a saved scene's file name, such as room.scene.json. Legacy bindings can use a tagged target in place of object_id, plus optional state_defaults and commands."),
@@ -358,7 +359,7 @@ pub fn catalog() -> Value {
         "light": {
             "color": required("RGB", "Three numbers in 0..1"),
             "intensity": required("number", "0..16"),
-            "kind": required("object", "{type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, quality:standard|high for directional.")
+            "kind": required("object", "{type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, optional softness in 0..1 (0 sharp, 1 widens the edge over 4 shadow texels), quality:standard|high for directional.")
         },
         "rigid_body": {
             "body_type": optional("enum", "dynamic", "dynamic, kinematic or static; one body per object, mutually exclusive with character_controller"),
@@ -883,6 +884,7 @@ mod tests {
                     screen_height: 0.5,
                     geometry: Geometry::Cube,
                 }],
+                cast_shadows: crate::CastShadows::ShadowsOnly,
             },
             Component::RigidBody {
                 body_type: RigidBodyType::Kinematic,

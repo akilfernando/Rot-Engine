@@ -3769,6 +3769,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {
@@ -4075,6 +4076,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {

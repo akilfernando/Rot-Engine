@@ -826,6 +826,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 instances: vec![floor_instance],
                 range: 0..1,
                 visible_range: 0..1,
+                casts_shadows: true,
             },
             DrawGroup {
                 alpha_mode: caster_mode,
@@ -846,6 +847,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 instances: vec![caster_instance],
                 range: 1..2,
                 visible_range: 1..2,
+                casts_shadows: true,
             },
         ];
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -871,6 +873,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                     quality: ShadowQuality::Standard,
                     depth_bias_texels: 1.0,
                     normal_bias_texels: 0.5,
+                    softness: 0.0,
                 }),
                 direction,
                 builtin: true,
@@ -882,6 +885,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 timestamps: None,
                 shader_time: 0.0,
                 max_sun_size: None,
+                reach: None,
             },
             &mut [],
             None,

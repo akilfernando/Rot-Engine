@@ -830,6 +830,7 @@ pub(crate) fn build_sm_scene(
                 tint: [1.0; 4],
                 material: None,
                 lod_levels: Vec::new(),
+                cast_shadows: Default::default(),
             },
         });
         arm_components.push(ComponentInstance {
@@ -890,6 +891,7 @@ pub(crate) fn build_sm_scene(
         actions: Default::default(),
         gameplay_camera: None,
         gravity: None,
+        shadow_distance: None,
     };
 
     let mut engine = Engine::new(Limits {
