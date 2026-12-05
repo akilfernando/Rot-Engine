@@ -26,6 +26,10 @@ The Hub's ordinary New Project form already offers Empty and Basic 3D.
    and recovery surfaces. Respect disabled AI connections. The
    creator edits and submits the existing form, or cancels as usual.
    Keep the preapproval operation limited to opening this window.
+   The real Codex client initially dropped the desktop environment
+   when it started the adapter. Forward the required desktop names
+   in new Linux Codex registrations. Existing registrations stay
+   under the creator's Connect an AI App action.
 3. Return `requested`, `awaiting_creator`, `cancelled`, `created` or
    a clear refusal or exit result from observed events. Use a private,
    bounded child output pipe for form events and the exact newly

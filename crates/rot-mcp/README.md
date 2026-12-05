@@ -9,8 +9,11 @@ editor's Undo history.
 
 In the editor, Window → AI Connection… → Connect an AI App… registers
 `rot-mcp` with the AI apps it finds, with Undo. By hand, register `rot-mcp`
-as a stdio MCP server with no arguments or environment variables (Codex:
-forward `XDG_RUNTIME_DIR` and `XDG_CONFIG_HOME` with `env_vars`). While a scene is open, every editor listens at
+as a stdio MCP server. In a manual Linux Codex setup, forward
+`XDG_RUNTIME_DIR` and `XDG_CONFIG_HOME` with `env_vars`. To let Codex open
+an editor window, also forward `WAYLAND_DISPLAY`, `DISPLAY`, `XAUTHORITY`
+and `DBUS_SESSION_BUS_ADDRESS`. Rot adds those names when you connect
+Codex from **Connect an AI App…**. While a scene is open, every editor listens at
 `$XDG_RUNTIME_DIR/rot/<pid>.sock` and describes itself in `<pid>.json`
 (project folder, scene, process start). `rot-mcp` picks the editor whose
 project folder contains its working directory, else the only one open.
@@ -19,7 +22,15 @@ project folder contains its working directory, else the only one open.
   project name, folder, scene file or ID.
 - Given a folder or scene that is not open, `project_connect` starts Rot
   Engine on it.
-- With none open, tools answer "Rot Engine is not running".
+- With no discoverable scenes, `project_list` is empty. In local Linux
+  discovery it gives the `rot_tools` call to `project_new_request` with
+  `{"action":"open"}`. Rot starts a separate Project Hub with **New
+  Project**. The creator chooses the template, name and location and
+  confirms in Rot. Use `{"action":"status"}` in the same connection to
+  check the request. After `created`, wait for the returned `editor_id`
+  and `scene` in `project_list`, then pass the editor ID as `project` to
+  `project_connect`. The usual editor approval applies. Confirm its
+  returned `editor.scene` still matches before editing.
 - The first time an app connects, the editor asks Allow Always, Allow Once
   or Deny. Allow Always remembers approval across restarts and rebuilds.
   The app is named by `rot-mcp --client NAME` or by its MCP
