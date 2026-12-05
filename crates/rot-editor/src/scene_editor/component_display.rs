@@ -385,8 +385,6 @@ fn edit_fog(ui: &mut egui::Ui, draft: &mut FogDraft) {
 
 struct PostProcessDraft {
     enabled: bool,
-    /// Values the dialog has no field for, kept as they are.
-    base: PostProcess,
     anti_aliasing: AntiAliasing,
     tonemapper: Tonemapper,
     ssao_enabled: bool,
@@ -410,6 +408,13 @@ struct PostProcessDraft {
     min_stops: String,
     max_stops: String,
     adapt_speed: String,
+    lookup_texture: Option<String>,
+    /// Imported lookup table strips by ID, with their file names.
+    lookup_tables: std::collections::BTreeMap<String, String>,
+    lookup_strength: String,
+    grain_strength: String,
+    grain_size: String,
+    aberration: String,
 }
 
 impl PostProcessDraft {
@@ -418,7 +423,6 @@ impl PostProcessDraft {
         let p = value.unwrap_or_default();
         Self {
             enabled,
-            base: p.clone(),
             anti_aliasing: p.anti_aliasing,
             tonemapper: p.grading.tonemapper,
             ssao_enabled: p.ssao.enabled,
@@ -442,6 +446,12 @@ impl PostProcessDraft {
             min_stops: format!("{}", p.auto_exposure.min_stops),
             max_stops: format!("{}", p.auto_exposure.max_stops),
             adapt_speed: format!("{}", p.auto_exposure.speed),
+            lookup_texture: p.color_lookup.texture.clone(),
+            lookup_tables: Default::default(),
+            lookup_strength: format!("{}", p.color_lookup.strength),
+            grain_strength: format!("{}", p.film_grain.strength),
+            grain_size: format!("{}", p.film_grain.size),
+            aberration: format!("{}", p.chromatic_aberration.strength),
         }
     }
 
@@ -507,7 +517,17 @@ impl PostProcessDraft {
                 max_stops: parse(&self.max_stops)?,
                 speed: parse(&self.adapt_speed)?,
             },
-            ..self.base.clone()
+            color_lookup: rot_scene::post_effects::ColorLookupSettings {
+                texture: self.lookup_texture.clone(),
+                strength: parse(&self.lookup_strength)?,
+            },
+            film_grain: rot_scene::post_effects::FilmGrainSettings {
+                strength: parse(&self.grain_strength)?,
+                size: parse(&self.grain_size)?,
+            },
+            chromatic_aberration: rot_scene::post_effects::ChromaticAberrationSettings {
+                strength: parse(&self.aberration)?,
+            },
         };
         candidate
             .validate()
@@ -670,6 +690,86 @@ fn edit_post_process(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
     edit_fog_field(ui, Text::ScenePostTemperature, &mut draft.temperature);
     edit_fog_field(ui, Text::ScenePostTint, &mut draft.tint);
     edit_fog_field(ui, Text::ScenePostVignette, &mut draft.vignette);
+    edit_post_effects(ui, draft);
+}
+
+/// A post-processing number field with a hint on hover.
+fn edit_hinted_field(ui: &mut egui::Ui, text: Text, hint: Text, buf: &mut String) {
+    ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+        let before = buf.clone();
+        let width = ui.available_width();
+        let _field =
+            component_field::text(ui, buf, |field| field.char_limit(16).desired_width(width))
+                .labelled_by(label)
+                .on_hover_text(hint.plain());
+        #[cfg(test)]
+        component_field::remember_test_field(ui, text, _field.id);
+        if *buf != before {
+            component_field::note(ui, text);
+        }
+    });
+}
+
+/// The lookup table, film grain and chromatic aberration, after grading.
+fn edit_post_effects(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
+    ui_kit::property_row_with_label(ui, Text::ScenePostLookup.plain(), |ui, label| {
+        let shown = match &draft.lookup_texture {
+            None => Text::ScenePostLookupNone.plain().to_owned(),
+            Some(id) => draft.lookup_tables.get(id).unwrap_or(id).clone(),
+        };
+        egui::ComboBox::from_id_salt("post_lookup")
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(
+                        draft.lookup_texture.is_none(),
+                        Text::ScenePostLookupNone.plain(),
+                    )
+                    .clicked()
+                {
+                    draft.lookup_texture = None;
+                    component_field::note(ui, Text::ScenePostLookup);
+                    ui.close();
+                }
+                for (id, name) in &draft.lookup_tables {
+                    let chosen = draft.lookup_texture.as_deref() == Some(id.as_str());
+                    if ui.selectable_label(chosen, name).clicked() {
+                        draft.lookup_texture = Some(id.clone());
+                        component_field::note(ui, Text::ScenePostLookup);
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(label)
+            .on_hover_text(Text::ScenePostLookupHint.plain());
+    });
+    if draft.lookup_texture.is_some() {
+        edit_hinted_field(
+            ui,
+            Text::ScenePostLookupStrength,
+            Text::ScenePostLookupStrengthHint,
+            &mut draft.lookup_strength,
+        );
+    }
+    edit_hinted_field(
+        ui,
+        Text::ScenePostGrain,
+        Text::ScenePostGrainHint,
+        &mut draft.grain_strength,
+    );
+    edit_hinted_field(
+        ui,
+        Text::ScenePostGrainSize,
+        Text::ScenePostGrainSizeHint,
+        &mut draft.grain_size,
+    );
+    edit_hinted_field(
+        ui,
+        Text::ScenePostAberration,
+        Text::ScenePostAberrationHint,
+        &mut draft.aberration,
+    );
 }
 
 fn srgb_hex(color: BackgroundColor) -> String {
@@ -929,7 +1029,10 @@ impl ComponentWorkspace {
                 )
             },
             fog: FogDraft::new(self.session.scene().fog),
-            post_process: PostProcessDraft::new(self.session.scene().post_process.clone()),
+            post_process: PostProcessDraft {
+                lookup_tables: self.lookup_tables(),
+                ..PostProcessDraft::new(self.session.scene().post_process.clone())
+            },
             shader: ShaderDraft::new(self.session.scene().screen_color.clone()),
             opened_frame: None,
             error: None,
@@ -984,6 +1087,55 @@ impl ComponentWorkspace {
 
     fn is_panorama(&self, id: &str) -> bool {
         self.panoramas().contains_key(id)
+    }
+
+    /// Imported textures that can grade the image: Linear data strips.
+    fn lookup_tables(&self) -> std::collections::BTreeMap<String, String> {
+        let Some(assets) = &self.assets else {
+            return Default::default();
+        };
+        assets
+            .infos()
+            .filter(|info| {
+                rot_render::lookup_table(self.textures.get(&info.id).map(AsRef::as_ref)).is_ok()
+            })
+            .map(|info| {
+                let name = info.source.rsplit('/').next().unwrap_or(&info.source);
+                (info.id.clone(), name.to_owned())
+            })
+            .collect()
+    }
+
+    /// Why the scene's lookup table cannot grade the image, if it cannot.
+    fn lookup_problem(&self) -> Option<(String, String)> {
+        let scene = self.session.scene();
+        let id = scene.post_process.as_ref()?.color_lookup.active_texture()?;
+        rot_render::lookup_table(self.textures.get(id).map(AsRef::as_ref))
+            .err()
+            .map(|problem| (id.to_owned(), problem.to_string()))
+    }
+
+    /// Say once in the Console when the lookup table cannot be used. The
+    /// image is drawn ungraded meanwhile.
+    pub(super) fn warn_unusable_lookup_table(&mut self) {
+        let unusable = self
+            .lookup_problem()
+            .filter(|_| self.assets.is_some())
+            .map(|(id, problem)| (id, problem, self.textures.len()));
+        if unusable == self.lookup_table_warned {
+            return;
+        }
+        if let Some((texture, problem, _)) = &unusable {
+            self.console.push(
+                crate::console::Level::Warning,
+                Text::ScenePost.plain(),
+                Text::ScenePostLookupUnusable
+                    .plain()
+                    .replace("{texture}", texture)
+                    .replace("{problem}", problem),
+            );
+        }
+        self.lookup_table_warned = unusable;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1397,7 +1549,7 @@ impl ComponentWorkspace {
                     .map_err(|error| ("invalid_arguments".into(), error.to_string()))?,
             ),
         };
-        let post_process = match args.get("post_process") {
+        let post_process: Option<PostProcess> = match args.get("post_process") {
             None => scene.post_process.clone(),
             Some(value) if value.is_null() => None,
             Some(value) => Some(
@@ -1405,6 +1557,19 @@ impl ComponentWorkspace {
                     .map_err(|error| ("invalid_arguments".into(), error.to_string()))?,
             ),
         };
+        if let Some(id) = post_process
+            .as_ref()
+            .filter(|_| args.get("post_process").is_some())
+            .and_then(|post| post.color_lookup.texture.as_deref())
+        {
+            if let Err(problem) = rot_render::lookup_table(self.textures.get(id).map(AsRef::as_ref))
+            {
+                return Err(fail(
+                    "texture_unavailable",
+                    &format!("Lookup table {id} {problem}. Inspect the project assets."),
+                ));
+            }
+        }
         let shader = match args.get("screen_color") {
             None => scene.screen_color.clone(),
             Some(value) if value.is_null() => None,
@@ -2483,5 +2648,165 @@ mod tests {
         let draft = PostProcessDraft::new(reopened.session.scene().post_process.clone());
         assert!(draft.dof_enabled && draft.exposure_enabled);
         assert_eq!(draft.value(), Ok(Some(set)));
+    }
+
+    fn strip(role: rot_assets::TextureRole, width: u32, height: u32) -> Arc<rot_assets::Texture> {
+        let format = match role {
+            rot_assets::TextureRole::Data => rot_assets::TextureFormat::Rgba8Unorm,
+            _ => rot_assets::TextureFormat::Rgba8Srgb,
+        };
+        Arc::new(rot_assets::Texture {
+            role,
+            format,
+            width,
+            height,
+            mips: vec![rot_assets::TextureMip {
+                width,
+                height,
+                bytes: vec![128; (width * height * 4) as usize],
+            }],
+        })
+    }
+
+    fn graded_workspace() -> (tempfile::TempDir, ComponentWorkspace) {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let legacy = rot_scene::Session::new(rot_scene::Scene::demo()).unwrap();
+        ComponentScene::from_legacy(&legacy)
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.textures.insert(
+            "grade-lut".into(),
+            strip(rot_assets::TextureRole::Data, 256, 16),
+        );
+        editor.textures.insert(
+            "photo".into(),
+            strip(rot_assets::TextureRole::BaseColor, 256, 16),
+        );
+        editor.textures.insert(
+            "square".into(),
+            strip(rot_assets::TextureRole::Data, 16, 16),
+        );
+        (directory, editor)
+    }
+
+    #[test]
+    fn mcp_sets_the_lookup_table_grain_and_aberration_and_refuses_unusable_tables() {
+        let (_directory, mut editor) = graded_workspace();
+        let set = |editor: &mut ComponentWorkspace, post: serde_json::Value| {
+            editor.ai_command(
+                "scene",
+                "scene_display_set",
+                &json!({
+                    "expected_session_token":"scene",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "post_process":post,
+                }),
+            )
+        };
+        let reply = set(
+            &mut editor,
+            json!({
+                "color_lookup":{"texture":"grade-lut","strength":0.75},
+                "film_grain":{"strength":0.3,"size":2},
+                "chromatic_aberration":{"strength":0.4},
+            }),
+        );
+        assert_eq!(reply["ok"], true, "{reply}");
+        let post = editor.session.scene().post_process.clone().unwrap();
+        assert_eq!(post.color_lookup.texture.as_deref(), Some("grade-lut"));
+        assert_eq!(post.color_lookup.strength, 0.75);
+        assert_eq!(post.film_grain.strength, 0.3);
+        assert_eq!(post.film_grain.size, 2.0);
+        assert_eq!(post.chromatic_aberration.strength, 0.4);
+        assert_eq!(
+            reply["result"]["post_process"]["color_lookup"]["texture"],
+            "grade-lut"
+        );
+        let revision = editor.session.revision();
+        for (texture, message) in [
+            (
+                "photo",
+                "Lookup table photo must be imported as Linear data.",
+            ),
+            (
+                "square",
+                "Lookup table square is 16x16; use a strip of 256x16, 1024x32 or 4096x64.",
+            ),
+            ("absent", "Lookup table absent is not imported."),
+        ] {
+            let reply = set(&mut editor, json!({"color_lookup":{"texture":texture}}));
+            assert_eq!(reply["ok"], false, "{reply}");
+            assert_eq!(reply["error"]["code"], "texture_unavailable", "{reply}");
+            assert!(
+                reply["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with(message),
+                "{reply}"
+            );
+            assert_eq!(editor.session.revision(), revision);
+        }
+        // The dialog lists only usable tables and keeps the new values.
+        assert_eq!(
+            editor.lookup_tables().keys().collect::<Vec<_>>(),
+            Vec::<&String>::new(),
+            "no asset store: nothing to list"
+        );
+        let draft = PostProcessDraft::new(Some(post.clone()));
+        assert_eq!(draft.lookup_texture.as_deref(), Some("grade-lut"));
+        assert_eq!(draft.value(), Ok(Some(post)));
+        let mut draft = draft;
+        draft.grain_size = "9".into();
+        assert_eq!(draft.value(), Err(Text::ScenePostInvalid));
+    }
+
+    #[test]
+    fn an_unusable_lookup_table_warns_once_by_name() {
+        let (directory, mut editor) = graded_workspace();
+        let warnings = |editor: &ComponentWorkspace| {
+            editor
+                .console
+                .entries()
+                .filter(|entry| entry.text.starts_with("Lookup Table"))
+                .map(|entry| entry.repeats)
+                .sum::<u32>()
+        };
+        let mut post = PostProcess::default();
+        post.color_lookup.texture = Some("square".into());
+        editor
+            .commit_display(
+                editor.session.revision(),
+                editor.session.scene().display,
+                None,
+                None,
+                None,
+                Some(post),
+                None,
+                None,
+            )
+            .unwrap();
+        editor.warn_unusable_lookup_table();
+        assert_eq!(warnings(&editor), 0, "nothing while assets load");
+        editor.assets = Some(rot_assets::AssetStore::open(directory.path()).unwrap());
+        for _ in 0..4 {
+            editor.warn_unusable_lookup_table();
+        }
+        assert_eq!(warnings(&editor), 1);
+        assert_eq!(
+            editor.console.entries().last().unwrap().text,
+            "Lookup Table square is 16x16; use a strip of 256x16, 1024x32 or 4096x64. \
+             The image is not graded."
+        );
+        editor.textures.remove("square");
+        editor.warn_unusable_lookup_table();
+        assert_eq!(
+            editor.console.entries().last().unwrap().text,
+            "Lookup Table square is not imported. The image is not graded."
+        );
+        assert_eq!(warnings(&editor), 2);
     }
 }

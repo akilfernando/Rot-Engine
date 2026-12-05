@@ -622,6 +622,8 @@ pub(super) struct ComponentWorkspace {
     display_draft: Option<component_display::Draft>,
     /// The missing sky panorama already reported, with the loaded texture count.
     sky_panorama_warned: Option<(String, usize)>,
+    /// The unusable lookup table already reported, why, and the texture count.
+    lookup_table_warned: Option<(String, String, usize)>,
     screen_color: rot_render::ScreenColorCache,
     screen_color_renderer: Option<eframe::egui_wgpu::RenderState>,
     screen_color_context: Option<egui::Context>,
@@ -982,6 +984,7 @@ impl ComponentWorkspace {
             sensor_binding: None,
             display_draft: None,
             sky_panorama_warned: None,
+            lookup_table_warned: None,
             screen_color: Default::default(),
             screen_color_renderer: None,
             screen_color_context: None,
@@ -4737,6 +4740,7 @@ impl ComponentWorkspace {
         }
         self.runtime.input_escape(&ctx);
         self.warn_missing_sky_panorama();
+        self.warn_unusable_lookup_table();
         self.run_queued_editor_script();
         self.reload_saved_editor_scripts(&ctx);
         crate::focus::track_focus(&ctx);
