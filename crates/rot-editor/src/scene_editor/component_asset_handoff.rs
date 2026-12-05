@@ -420,7 +420,7 @@ mod tests {
         crate::editor_theme::configure(&ctx);
         ctx.enable_accesskit();
         let draw = |editor: &mut ComponentWorkspace, events| {
-            ctx.run_ui(
+            let mut output = ctx.run_ui(
                 egui::RawInput {
                     focused: true,
                     screen_rect: Some(egui::Rect::from_min_size(
@@ -433,7 +433,9 @@ mod tests {
                 |ui| {
                     editor.show_asset_handoff(ui);
                 },
-            )
+            );
+            output.textures_delta.clear();
+            output
         };
         let initial = draw(&mut editor, Vec::new());
         let tree = initial.platform_output.accesskit_update.unwrap();
