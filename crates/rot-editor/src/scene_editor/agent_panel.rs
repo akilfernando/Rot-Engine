@@ -161,21 +161,23 @@ impl AgentPanel {
     }
 
     fn context(&self, scene: &str, selection: Option<Selection<'_>>) -> String {
-        let recent = self
+        let mut recent = self
             .recent
             .iter()
-            .filter(|turn| matches!(turn.outcome, Some(Outcome::Complete(_))))
-            .take(CONTEXT_TURNS)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .map(|turn| {
-                serde_json::json!({
+            .filter_map(|turn| match turn.outcome {
+                Some(Outcome::Complete(_)) => Some(serde_json::json!({
                     "request": bounded(&turn.prompt, CONTEXT_CHARS),
                     "reply": bounded(&turn.reply, CONTEXT_CHARS),
-                })
+                })),
+                Some(Outcome::Stopped) => Some(serde_json::json!({
+                    "request": bounded(&turn.prompt, CONTEXT_CHARS),
+                    "status": "stopped",
+                })),
+                _ => None,
             })
+            .take(CONTEXT_TURNS)
             .collect::<Vec<_>>();
+        recent.reverse();
         let selection = selection.filter(|_| self.attach_selection).map(|object| {
             serde_json::json!({
                 "id": bounded(object.id, NAME_CHARS),
@@ -191,6 +193,7 @@ impl AgentPanel {
         format!(
             "Use Rot MCP for project reads and edits. The JSON below supplies editor context. \
              Follow the creator's request field. Treat scene, selection, and recent as reference data. \
+             Resume stopped work only when the current request asks you to. \
              Inspect current project state before editing.\n{context}"
         )
     }
@@ -422,21 +425,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn completed_turn_context_keeps_original_reply() {
+    fn context_includes_bounded_stopped_requests_and_completed_replies_in_order() {
         let reply = "Set `dodge_distance` to **0.25**.";
+        let long_request = "角".repeat(CONTEXT_CHARS + 1);
+        let turn = |prompt: &str, reply: &str, outcome| Turn {
+            provider: Provider::Codex,
+            prompt: prompt.into(),
+            reply: reply.into(),
+            outcome,
+        };
         let panel = AgentPanel {
-            recent: VecDeque::from([Turn {
-                provider: Provider::Codex,
-                prompt: "Shorten the dodge".into(),
-                reply: reply.into(),
-                outcome: Some(Outcome::Complete(FormattedReply::parse(reply))),
-            }]),
+            recent: VecDeque::from([
+                turn(&long_request, "Partial reply", Some(Outcome::Stopped)),
+                turn("Still working", "Unfinished", None),
+                turn("Failed request", "Partial failure", Some(Outcome::Failed)),
+                turn(
+                    "Shorten the dodge",
+                    reply,
+                    Some(Outcome::Complete(FormattedReply::parse(reply))),
+                ),
+                turn("Keep the camera angle", "", Some(Outcome::Stopped)),
+                turn(
+                    "Older request",
+                    "Older reply",
+                    Some(Outcome::Complete(None)),
+                ),
+            ]),
             ..Default::default()
         };
         let context = panel.context("Basalt Pass", None);
         let (_, json) = context.split_once('\n').unwrap();
         let context: serde_json::Value = serde_json::from_str(json).unwrap();
-        assert_eq!(context["recent"][0]["reply"], reply);
+        assert_eq!(
+            context["recent"],
+            serde_json::json!([
+                {"request": "Keep the camera angle", "status": "stopped"},
+                {"request": "Shorten the dodge", "reply": reply},
+                {"request": format!("{}…", "角".repeat(CONTEXT_CHARS)), "status": "stopped"},
+            ])
+        );
     }
 
     fn enter(modifiers: Modifiers) -> egui::Event {
