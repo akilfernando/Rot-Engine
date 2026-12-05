@@ -413,6 +413,15 @@ and missing ID. Picker keyboard focus, exact reveal, reorder and Undo
 worked at both sizes in the Linux editor.
 [Readable reference lists](https://github.com/akilfernando/Rot-Engine/pull/139)
 
+In Graphics Settings, native Undo of an app’s Player edit was followed
+by an independent edit to the saved title and version. Native and MCP
+Redo kept both values and the pending history entry. The editor pointed
+to Player settings, and MCP returned `stale_player_profile`. A second
+editor reopened the same scene and read the manual values in Player
+settings. After restoring the expected Player profile, the original
+editor redid the edit and kept an unrelated Development Build change.
+[Player settings history conflicts](https://github.com/akilfernando/Rot-Engine/pull/140)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the
