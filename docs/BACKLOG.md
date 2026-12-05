@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-ASSET-LOOKUP](briefs/P5B-AI-ASSET-LOOKUP.md) | Find the accepted source for a known asset ID | open |
 
 ### Authoring guidance rollout
 
