@@ -118,6 +118,7 @@ editor_text! {
     AgentPanelStopped => "Stopped",
     AgentPanelNoResponse => "Turn complete.",
     AgentPanelAlreadyRunning => "Stop the current turn before starting another.",
+    AgentStartupFailed => "Rot could not start its AI connection. Restart Rot Engine and try again.",
     AgentPanelProblem => "⚠ Agent error",
     AgentReplyTableScroll => "Table Scroll",
     AgentReplyTableScrollHint => "Press Left or Right to scroll the table.",
