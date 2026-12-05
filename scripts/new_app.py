@@ -71,6 +71,15 @@ TEST_INPUTS = (
     "examples/content/material-instances/Assets/Materials/Blue Paint.material.json",
     "examples/content/material-instances/Assets/Materials/Blue Paint.material.json.rotmeta",
     "examples/rot-platformer/Assets/Coin.prefab",
+    # Game UI samples whose saves the rot-scene Game UI tests compare.
+    "examples/content/button-counter/counter.scene.json",
+    "examples/content/canvas-design/arrange-hud.scene.json",
+    "examples/content/localization/menu.scene.json",
+    "examples/content/ui-input/name-entry.scene.json",
+    "examples/content/ui-layout/menu.scene.json",
+    "examples/content/ui-scroll/save-list.scene.json",
+    "examples/content/ui-slider/slider.scene.json",
+    "examples/content/ui-toggle/options.scene.json",
 )
 VENDOR_FILES = ("Cargo.toml", "Cargo.toml.orig", "build.rs", "README.md", "LICENSE.MIT", "LICENSE.APACHE", "ROT-PATCH.md")
 # Rot's patched egui-winit: rot-app calls its Rot-only input/cursor API, so the
