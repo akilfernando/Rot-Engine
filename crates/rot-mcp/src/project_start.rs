@@ -80,7 +80,7 @@ mod native {
                 Self::Unconfirmed => {
                     return domain_error(
                         "project_request_unconfirmed",
-                        "Rot could not confirm this New Project request. Check the editor window.",
+                        "Rot could not confirm this New Project request. Check the editor window or the app’s desktop environment.",
                     );
                 }
             };

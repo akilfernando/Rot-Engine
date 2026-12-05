@@ -9,8 +9,11 @@ editor's Undo history.
 
 In the editor, Window → AI Connection… → Connect an AI App… registers
 `rot-mcp` with the AI apps it finds, with Undo. By hand, register `rot-mcp`
-as a stdio MCP server with no arguments or environment variables (Codex:
-forward `XDG_RUNTIME_DIR` and `XDG_CONFIG_HOME` with `env_vars`). While a scene is open, every editor listens at
+as a stdio MCP server. In a manual Linux Codex setup, forward
+`XDG_RUNTIME_DIR` and `XDG_CONFIG_HOME` with `env_vars`. To let Codex open
+an editor window, also forward `WAYLAND_DISPLAY`, `DISPLAY`, `XAUTHORITY`
+and `DBUS_SESSION_BUS_ADDRESS`. Rot adds those names when you connect
+Codex from **Connect an AI App…**. While a scene is open, every editor listens at
 `$XDG_RUNTIME_DIR/rot/<pid>.sock` and describes itself in `<pid>.json`
 (project folder, scene, process start). `rot-mcp` picks the editor whose
 project folder contains its working directory, else the only one open.

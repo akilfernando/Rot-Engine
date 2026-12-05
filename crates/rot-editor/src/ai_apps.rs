@@ -406,11 +406,13 @@ fn with_rot_table(text: &str, adapter: &Path) -> String {
         }
         text.push('\n');
     }
-    // Codex passes MCP servers only the environment it is told to; rot-mcp
-    // needs these to find the editor and the trusted-apps file.
+    // Keep the user's paths and desktop session available to the local adapter
+    // when Codex starts it with a limited environment.
     #[cfg(windows)]
     let env_vars = r#"["LOCALAPPDATA", "USERPROFILE"]"#;
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    let env_vars = r#"["XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS"]"#;
+    #[cfg(not(any(windows, target_os = "linux")))]
     let env_vars = r#"["XDG_RUNTIME_DIR", "XDG_CONFIG_HOME"]"#;
     text.push_str(&format!(
         "[mcp_servers.{NAME}]\ncommand = {}\nenv_vars = {env_vars}\n",
@@ -521,7 +523,11 @@ mod tests {
         let change = connect(&apps[0], &machine, Path::new("/opt/rot/rot-mcp")).unwrap();
         let written = std::fs::read_to_string(&config).unwrap();
         assert!(written.starts_with(original));
-        assert!(written.ends_with("\n[mcp_servers.rot]\ncommand = \"/opt/rot/rot-mcp\"\nenv_vars = [\"XDG_RUNTIME_DIR\", \"XDG_CONFIG_HOME\"]\n"));
+        assert!(written.contains("\n[mcp_servers.rot]\ncommand = \"/opt/rot/rot-mcp\"\n"));
+        #[cfg(target_os = "linux")]
+        assert!(written.ends_with("env_vars = [\"XDG_RUNTIME_DIR\", \"XDG_CONFIG_HOME\", \"WAYLAND_DISPLAY\", \"DISPLAY\", \"XAUTHORITY\", \"DBUS_SESSION_BUS_ADDRESS\"]\n"));
+        #[cfg(not(target_os = "linux"))]
+        assert!(written.ends_with("env_vars = [\"XDG_RUNTIME_DIR\", \"XDG_CONFIG_HOME\"]\n"));
         assert!(connected(&apps[0], &machine));
         connect(&apps[0], &machine, Path::new("/opt/rot/rot-mcp")).unwrap();
         assert_eq!(
@@ -548,7 +554,7 @@ mod tests {
         let toml = std::fs::read_to_string(project.join(".codex/config.toml")).unwrap();
         assert_eq!(
             toml,
-            "model = \"o3\"\n\n[mcp_servers.rot]\ncommand = \"/opt/rot/rot-mcp\"\nenv_vars = [\"XDG_RUNTIME_DIR\", \"XDG_CONFIG_HOME\"]\n"
+            with_rot_table("model = \"o3\"", Path::new("/opt/rot/rot-mcp"))
         );
         add_to_project(&project, &machine, Path::new("/opt/rot/rot-mcp")).unwrap();
         assert_eq!(

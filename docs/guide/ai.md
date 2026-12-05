@@ -71,7 +71,9 @@ On Linux, a local app already connected to `rot-mcp` can ask Rot to open
 **New Project**. Ask it to bring up the form for a fresh game. Choose the
 template, name and folder in Rot, then select **Create Project** or
 **Cancel**. If Rot asks you to choose a style on first launch, finish that
-step to reach the form.
+step to reach the form. If an existing Codex connection can inspect a
+scene but cannot open New Project, reconnect Codex through **Connect an
+AI App…** to pass the desktop session to Rot.
 
 After the scene opens, ask the same app to connect to the new project.
 Choose **Allow Once** when Rot asks for access. The app can check for the
