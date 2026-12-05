@@ -239,6 +239,7 @@ pub(super) fn reports_edit(op: &str) -> bool {
         && !matches!(
             op,
             "creation_build_request"
+                | "asset_reveal_request"
                 | "lua_script_source_propose"
                 | "visual_script_source_propose"
                 | "project_scene_create_request"

@@ -382,3 +382,11 @@ Navigation and AI,left out,"Every agent sees every Navigation Area: no per-agent
 Navigation and AI,flaw,host.nav queries in on_start return nil because the ground exists only from the first tick; ground is kept for at most 16 agent sizes,P5B-146,small,open
 Navigation and AI,not verified,Navigation Paths and areas were not run in a built game (off by design; the optional built run was skipped); captures are injected events,P5B-146,small,open
 AI workflow,left out,Creator review of Visual Script proposals in the Windows editor,P5B-AI-VISUAL-SCRIPT-REVIEW,package,open
+Animation,left out,"The stopped Edit preview shows the base blend only, not additive layers; layers hold one clip each, not Blend Trees; no nested trees",P5B-147,small,open
+Animation,not verified,"Two-parameter blending and additive layers were not run in a built game; pose differences in the captures are subtle, so the proof is numeric tests, not a person's look",P5B-147,small,open
+Animation,flaw,"The MCP schema check ignores 'minimum', so a negative reference_time is refused by scene validation, not by the schema",P5B-147,small,open
+Build and platforms,not verified,"Borderless from host.window was never confirmed: headless gamescope fills the output but does not report fullscreen. Nobody has switched mode, size or vertical sync on a real desktop",P5B-148,user,open
+Build and platforms,left out,"Exclusive fullscreen (winit ignores it on Wayland), choosing a monitor, and the refresh rate (host.window.get reports nil)",P5B-148,package,open
+Build and platforms,not verified,Vertical sync off asks for an unsynced present mode and falls back to synced where the compositor offers nothing else; whether frames stop waiting was not measured; only DPI scale 1 was run,P5B-148,small,open
+Build and platforms,flaw,Window mode warnings such as 'The desktop did not confirm fullscreen.' are set but shown nowhere; the Low button has a focus ring at a second start of the Graphics Settings sample,P5B-148,small,open
+AI workflow,left out,Creator-controlled asset handoff in the Windows editor,P5B-AI-ASSET-HANDOFF,package,open

@@ -59,6 +59,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
                             | "locale"
                             | "net"
                             | "quality"
+                            | "window"
                             | "post"
                             | "debug"
                             | "nav"
@@ -90,7 +91,7 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
     members.borrow_mut().insert(('.', "globals".into()));
     check("host");
     for namespace in [
-        "ui", "audio", "save", "locale", "net", "quality", "debug", "nav",
+        "ui", "audio", "save", "locale", "net", "quality", "debug", "nav", "window",
     ] {
         let table: Table = cache.host_table(true, true).get(namespace)?;
         let backing: Table = table.metatable().unwrap().raw_get("__index")?;

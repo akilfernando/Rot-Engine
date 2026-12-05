@@ -283,6 +283,15 @@ editable graph and passed a saved Play Check. In Linux replays the cube's
 X position was 0, 2 and 4 after zero, one and two presses, including a long
 hold. The relocated Development Build agreed with the editor.
 
+With the Play input guide, docked Codex read the current guards and
+committed the press, hold, release and next press on four consecutive
+ticks. It read back X 2, 2, 2 and 4 and stopped Play. The same request
+on the previous adapter returned 11 malformed-input refusals and one
+wrong-route refusal before the client completed the test. The Linux
+editor and relocated game replayed the new graph, and an invalid Step
+left the committed tick unchanged.
+[Verify a game action in Play](https://github.com/akilfernando/Rot-Engine/pull/128)
+
 With an unsaved edit in Two Rooms, docked Codex read the Save
 requirement from Build inspection. After creator Save, a new turn saw
 availability and submitted a request for review. The creator chose the
@@ -402,6 +411,16 @@ an identical scene in a different project started fresh. Prefab Mode hid
 the scene conversation until the creator returned. The Linux trial used
 app-scoped input and left the sample files unchanged.
 [Resume a saved scene conversation](https://github.com/akilfernando/Rot-Engine/pull/125)
+
+In Step Practice, docked Codex offered the Visual Script attached to Cube.
+Ground and a different asset with the same filename stayed selected until
+the creator chose Show in Assets. Rot focused the exact graph in Tuning.
+The creator opened it with Edit Visual Script. The same native action
+worked in AI Connection. Dismiss, disconnect and stale offers preserved
+the selection. An offer waited through maximized Play, and releasing a
+held click on a replacement offer did not select it. The scene and
+graph bytes stayed unchanged in the docked Linux trial.
+[Take over an asset edit](https://github.com/akilfernando/Rot-Engine/pull/129)
 
 **Pilot exercise.** In Cart Course, select the follow camera and ask
 the agent to keep the player visible by a wall while preserving the field

@@ -563,3 +563,58 @@ fn a_kinematic_body_target_travels_with_root_motion() {
         );
     }
 }
+
+/// P5B-147: a two-parameter tree travels the weighted blend of its clips'
+/// travel. Halfway on the diagonal between a 3 m forward walk and a 3 m
+/// side step, with a standing clip at the centre, each clip has a third:
+/// each one-second loop moves 1 m forward and 1 m sideways.
+#[test]
+fn a_two_parameter_tree_travels_the_weighted_blend_of_its_clips() {
+    let side = {
+        let bytes = serde_json::to_vec(&json!({
+            "format": "rot-clip", "version": 1, "duration": 1.0, "tracks": [
+                {"node": "Rig/Root", "property": "translation", "interpolation": "linear",
+                 "times": [0.0, 1.0], "values": [[0.0, 0.9, 0.0], [3.0, 0.9, 0.0]]}
+            ]
+        }))
+        .unwrap();
+        Arc::new(Clip::decode(&bytes).unwrap())
+    };
+    let machine = json!({
+        "entry_state": "Move",
+        "parameters": {"x": {"type": "float", "default": 0.5}, "y": {"type": "float", "default": 0.5}},
+        "states": [{"name": "Move", "blend": {"parameter": "x", "parameter_y": "y", "children": [
+            {"clip": WALK, "threshold": 0.0},
+            {"clip": FAST, "threshold": 0.0, "threshold_y": 1.0},
+            {"clip": SLOW, "threshold": 1.0}
+        ]}}]
+    });
+    let mut engine = engine(
+        1.0 / 60.0,
+        &[
+            (WALK, walk_clip(0.0, 0.0)),
+            (SLOW, side),
+            (FAST, walk_clip(3.0, 0.0)),
+        ],
+    );
+    let mut runtime = engine
+        .reset_component(&scene(Some(machine), false, false), 0)
+        .unwrap();
+    for loops in 1..=3 {
+        for _ in 0..60 {
+            engine.step(&mut runtime).unwrap();
+            let bone = pose(&runtime, "root");
+            assert_eq!([bone.translation[0], bone.translation[2]], [0.0, 0.0]);
+        }
+        let expected = Planar {
+            x: f64::from(loops),
+            z: f64::from(loops),
+            yaw: 0.0,
+        };
+        assert_near(
+            planar(pose(&runtime, "walker")),
+            expected,
+            &format!("after {loops} loops"),
+        );
+    }
+}

@@ -1,18 +1,18 @@
 # Hands-on checklist
 
-This covers all 51 open rows of size `user` in
+This covers all 52 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-05. They are of two kinds:
 
-- **Hands-on checks** (40 rows): something you do at the keyboard, mouse,
-  controller or speakers and see a result. They are in sections A to P,
-  grouped so each project is opened once. About 126 minutes of checks plus
+- **Hands-on checks** (41 rows): something you do at the keyboard, mouse,
+  controller or speakers and see a result. They are in sections A to Q,
+  grouped so each project is opened once. About 130 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Decisions and supplies** (11 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
   section, [Decisions and things only you can supply](#decisions-and-things-only-you-can-supply).
 
 An agent wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
-I to P on 2026-12-05) from the guide, the editor's strings, the samples
+I to Q on 2026-12-05) from the guide, the editor's strings, the samples
 and the code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -359,6 +359,16 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/nested-prefabs ~/ro
 - Do: 1. Type a new **Scale** in the Inspector. 2. Look at the Flame's row in the Hierarchy and at **Overrides** in the Inspector. 3. Click **Revert**. 4. Change the Scale again, click **Apply All** and read the dialog, then **Cancel**.
 - Works: The row gains **Changed** and the list shows "Flame · Scale"; **Revert** restores the value and the list reads **No overrides**; the dialog names the files that use the prefab; Undo steps back one action at a time.
 - Fault: No mark or row appears, **Revert** leaves the value, the dialog lists no files, or one Undo steps back more or less than one action.
+
+## Q. Graphics Settings copy (`~/rot-hands-on/graphics-settings`, open `settings.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/graphics-settings ~/rot-hands-on/`. Needs an editor installed from main after P5B-148.
+
+### Q1. Build and platforms — Nobody has switched window mode, size or vertical sync on a real desktop (4 min)
+- Open: the copy above. Choose **File → Build and Run**.
+- Do: **The game's window changes size and fills the screen; your display mode is not changed.** 1. Click **Smaller**, then **Larger**. 2. Click the window mode button to go Borderless, then back. 3. Toggle vertical sync. 4. Close the game and run the build again.
+- Works: The window takes each size; Borderless fills the screen and the status line says Borderless; the second start comes up with the mode, size and vertical sync you left.
+- Fault: A size is not applied, the status line still says Windowed while the window fills the screen, the game state resets on a switch, or the second start ignores the choice.
 
 ## Decisions and things only you can supply
 
