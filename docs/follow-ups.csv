@@ -399,3 +399,4 @@ Scripting,flaw,"The written .luarc.json names Lua 5.4 while the engine runs Lua 
 Scripting,flaw,"A one-entry text list of exactly number, object, asset, prefab or scene now declares a typed list (no script in the repository used one); a deleted list target stays as a handle with nil name",P5B-150,small,open
 Scripting,not verified,vec3 and euler calls were timed in a debug build only (vec3.add 4.6 µs against 0.43 µs written out in Lua); reference-list rows cut long names at the default Inspector width,P5B-150,small,open
 AI workflow,flaw,list_property_guidance was missing from scene_components_inspect output in the P5B-150 smoke run; not looked into,P5B-150,small,open
+AI workflow,not verified,Whether plain docked editing requests discover scoped component edit fields consistently,P5B-AI-COMPONENT-EDIT-GUIDE,small,open

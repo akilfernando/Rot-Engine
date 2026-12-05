@@ -255,9 +255,9 @@ requests in each run. Claude Code 2.1.335 used it on seven baseline
 requests and all ten with the added discovery hints. Three cold French
 translation attempts per adapter produced zero baseline edits and three
 verified edits with the hints. The full advertised response is 14,997
-bytes under the 15,000-byte cap. Follow-ups for direct animation command
-advertising, operation-specific component fields and tile arguments stay
-open. [Tool discovery trial and counts](https://github.com/akilfernando/Rot-Engine/pull/115)
+bytes under the 15,000-byte cap. That trial left follow-ups for direct
+animation command advertising, operation-specific component fields and tile
+arguments. [Tool discovery trial and counts](https://github.com/akilfernando/Rot-Engine/pull/115)
 
 Canopy's shared progression module was inspected and proposed for review
 by its project asset ID. In Two Rooms, docked Codex proposed one setting
@@ -370,6 +370,16 @@ adapter took four calls and 43,311 bytes, including a refused scene read.
 Both turns answered the request. Cart Course verified the compact Linux
 guide view, keyboard use and unchanged sample files with AI disabled.
 [Shared authoring guides](https://github.com/akilfernando/Rot-Engine/pull/131)
+
+The component edit catalog can describe one operation at a time. A
+read-only Claude Code turn read `set_script_text` in one 2,442-byte
+reply. The final docked Graphics Settings edit used the full description,
+saved only the Low button's existing text setting and left its label
+intact. Native Undo restored Low. In a private Play session, clicking
+Low applied Medium. A guarded Waypoints edit kept an empty reference
+slot in order and Undo restored the four original entries. The same
+34 advertised tools took 14,168 bytes, down from 14,997.
+[Component edit guidance](https://github.com/akilfernando/Rot-Engine/pull/132)
 
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated

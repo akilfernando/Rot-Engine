@@ -40,8 +40,8 @@ On Linux, apps can offer an asset to reveal, request New Project or check and re
 Creators confirm new projects and choose build destinations.
 Use Help → Authoring Guides or `rot_tools` for movement, framing and
 [lighting](guide/harbor-bell-lighting.md). `rot_tools` lists commands,
-components and [Lua](LUA-API.md). Help → Documentation opens the
-[guide](guide/README.md).
+components and [Lua](LUA-API.md). Describe one component edit operation.
+Help → Documentation opens the [guide](guide/README.md).
 Inspector cards group components. Fields commit on Enter, Tab, blur or drag release. Component menus reset, copy, paste, move or remove.
 Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt terrain, paint textures, stamp foliage, add water. Paint tilemaps from a Tile Palette. Link walkable banks across gaps. Author guard patrols and pursuit without Lua. Dock Timeline to scrub Game shots. Key poses, activation, sounds, cuts and Animator states in a dope sheet.
 The Visual Script editor gives behaviour without Lua. Sprites animate from sheets with a sorting order. `Editor/*.lua` adds Tools commands with an arguments dialog, Inspector buttons, shortcuts and a docked Script Panels pane. Drag to sculpt or paint terrain. `host.net` hosts, joins and sends messages between games; Net Sync copies transforms and `host.net.spawn` creates a prefab in every game, with shared values such as a score. Games find hosts on the local network. Project Settings and MCP edit translations. Build shows its progress and where it went. `rot-editor --build` builds with no window. Scenes in Build sets startup
