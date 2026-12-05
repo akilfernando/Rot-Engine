@@ -285,7 +285,28 @@ pub const EVENTS: &[Spec] = &[
         ],
         example: r#"{ "on": "event", "name": "open", "actions": [{ "do": "set_enabled", "value": false }] }"#,
     },
+    Spec {
+        name: "button_pressed",
+        title: "Button Pressed",
+        about: "Once, on the tick an Input action's button goes down. Keyboard, mouse and gamepad alike.",
+        fields: &[INPUT_ACTION, ACTIONS_FIELD],
+        example: r#"{ "on": "button_pressed", "action": "jump", "actions": [{ "do": "add", "var": "count", "value": 1 }] }"#,
+    },
+    Spec {
+        name: "button_released",
+        title: "Button Released",
+        about: "Once, on the tick an Input action's button goes up.",
+        fields: &[INPUT_ACTION, ACTIONS_FIELD],
+        example: r#"{ "on": "button_released", "action": "jump", "actions": [{ "do": "log", "message": "Up" }] }"#,
+    },
 ];
+
+const INPUT_ACTION: Field = req(
+    "action",
+    "Input Action",
+    FieldKind::Name,
+    "Name of a button Input action, as in Project Settings › Input Actions.",
+);
 
 pub const ACTIONS: &[Spec] = &[
     Spec {
@@ -531,6 +552,12 @@ pub fn reference_markdown() -> String {
         }
     };
     table(&mut out, EVENTS, "on");
+    out.push_str(
+        "\n`button_pressed` and `button_released` read the same recorded input as Lua's \
+         `host.button(action).pressed` and `.released`, so a replay or Play Check runs them \
+         the same way. A button in a control set that is off does not fire. `action` must name \
+         a button Input action; an unknown name stops the script with an error naming it.\n",
+    );
     out.push_str("\n## Actions\n\nEach action is `{ \"do\", ... }`.\n\n");
     table(&mut out, ACTIONS, "do");
     out.push_str(
@@ -1494,6 +1521,34 @@ impl VisualScript {
                     );
                     (
                         &mut listeners,
+                        3,
+                        Scope {
+                            other: false,
+                            current: false,
+                            indent: 3,
+                        },
+                    )
+                }
+                "button_pressed" | "button_released" => {
+                    // Read from the tick's input in on_update, the same
+                    // recorded input Lua's host.button sees.
+                    let action = name(&format!("{path}.action"), event.name("action"))?;
+                    let part = if on == "button_pressed" {
+                        "pressed"
+                    } else {
+                        "released"
+                    };
+                    let _ = writeln!(
+                        body,
+                        "        if host.button({}).{part} then",
+                        lua_string(action)
+                    );
+                    let slot = CALLBACKS
+                        .iter()
+                        .position(|(event, _, _)| *event == "update")
+                        .expect("update callback");
+                    (
+                        &mut bodies[slot],
                         3,
                         Scope {
                             other: false,

@@ -3300,6 +3300,9 @@ editor_text! {
     TimelineAddPropertyKeyHelp => "Add a key one second after the last, holding the field's present value.",
     TimelineUsePresentValue => "Use Present Value",
     TimelineUsePresentValueHelp => "Copy the field's present value into this key.",
+    // Visual Scripts: button events, loops, calculations, Game Variables (P5B-144)
+    VisualScriptChooseInputAction => "Choose Input Action",
+    VisualScriptNoInputActions => "No matching Input actions in this scene",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

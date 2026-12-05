@@ -490,3 +490,84 @@ fn project_visual_script_is_a_script_whose_text_is_the_compiled_lua() {
     assert_eq!(info.status, AssetStatus::Invalid);
     assert!(store.ready_script(&info.id).is_none());
 }
+
+/// FNV-1a, to pin the bytes the samples compiled to before P5B-144.
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+#[test]
+fn existing_files_save_and_compile_byte_for_byte() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/content");
+    // The Lua each compiled to, and the text the editor saved for each,
+    // before button events, loops, calculations and Game Variables. The
+    // files are written by hand, so the editor's saved text is its own
+    // layout of the same script; that saved text reloads to itself.
+    for (file, lua_pin, saved_pin) in [
+        (
+            "visual-script/Assets/Gate.vscript",
+            (2606, 0xd3ec_4b3c_7bcb_e386),
+            (666, 0x6ec3_4e73_0d40_c088),
+        ),
+        (
+            "visual-script/Assets/Spinner.vscript",
+            (1906, 0xbfe4_be19_dd6c_c389),
+            (203, 0x1fc6_d412_9eed_44e7),
+        ),
+        (
+            "shutter-puzzle/Assets/Shutters.vscript",
+            (2443, 0xa741_81a7_74d3_8971),
+            (717, 0xc35b_d8e9_9f14_fb98),
+        ),
+    ] {
+        let json = std::fs::read_to_string(format!("{root}/{file}")).unwrap();
+        let lua = compile(&json).unwrap();
+        assert_eq!((lua.len(), fnv(lua.as_bytes())), lua_pin, "{file}");
+        let saved = VisualScript::parse(&json).unwrap().to_json();
+        assert_eq!((saved.len(), fnv(saved.as_bytes())), saved_pin, "{file}");
+        assert_eq!(VisualScript::parse(&saved).unwrap().to_json(), saved);
+        assert_eq!(compile(&saved).unwrap(), lua, "{file}");
+    }
+}
+
+#[test]
+fn button_events_run_in_on_update_from_the_ticks_input() {
+    let lua = compile(
+        r#"{ "events": [
+            { "on": "update", "actions": [{ "do": "log", "message": "tick" }] },
+            { "on": "button_pressed", "action": "jump", "actions": [{ "do": "log", "message": "down" }] },
+            { "on": "button_released", "action": "jump", "actions": [
+                { "do": "wait", "seconds": 1 }, { "do": "log", "message": "up" }] }
+        ] }"#,
+    )
+    .unwrap();
+    assert_eq!(lua.matches("on_update = function").count(), 1);
+    let pressed = lua
+        .find(
+            "        if host.button(\"jump\").pressed then\n            -- events[1].actions[0]\n",
+        )
+        .unwrap();
+    assert!(lua.find("host.log(text(\"tick\"))").unwrap() < pressed);
+    assert!(lua.contains(
+        "        if host.button(\"jump\").released then\n            host.start_coroutine(function()\n"
+    ));
+    for (json, expected) in [
+        (
+            r#"{ "events": [{ "on": "button_pressed", "action": "", "actions": [] }] }"#,
+            "events[0].action: names are 1 to 128 bytes",
+        ),
+        (
+            r#"{ "events": [{ "on": "button_released", "actions": [] }] }"#,
+            "events[0]: on \"button_released\" needs \"action\"",
+        ),
+        (
+            r#"{ "events": [{ "on": "button_pressed", "action": 3, "actions": [] }] }"#,
+            "events[0].action: expected a name in quotes",
+        ),
+    ] {
+        let message = failure(json);
+        assert!(message.starts_with(expected), "{json}\n{message}");
+    }
+}

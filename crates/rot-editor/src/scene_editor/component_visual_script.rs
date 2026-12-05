@@ -103,6 +103,8 @@ pub(super) struct Editor {
     confirm: bool,
     opened: bool,
     save_error: Option<String>,
+    /// The open scene's Input actions, for the Input Action menus.
+    pub(super) inputs: InputNames,
 }
 
 impl Editor {
@@ -131,6 +133,7 @@ impl Editor {
             confirm: false,
             opened: false,
             save_error: None,
+            inputs: InputNames::default(),
         }
     }
 
@@ -229,7 +232,7 @@ impl Editor {
                                 egui::ScrollArea::vertical()
                                     .max_height((screen.height() - 150.0).max(120.0))
                                     .auto_shrink([false, true]),
-                                |ui| script_ui(ui, draft, first_frame),
+                                |ui| script_ui(ui, draft, first_frame, &self.inputs),
                             );
                         });
                     }
@@ -384,6 +387,7 @@ impl ComponentWorkspace {
         if !editor.saving {
             editor.apply_history_shortcut(&self.workspace, ctx);
         }
+        editor.inputs = InputNames::of(&self.session.scene().actions);
         match editor.show(ctx) {
             None => self.visual_script = Some(editor),
             Some(Outcome::Close) => {}
@@ -574,7 +578,7 @@ fn about(spec_about: &str) -> String {
 }
 
 fn event_title(event: &Node) -> String {
-    let name = match event.arg("name") {
+    let name = match event.arg("name").or_else(|| event.arg("action")) {
         Some(Arg::Name(name)) if !name.is_empty() => Some(name.as_str()),
         _ => None,
     };
@@ -613,13 +617,42 @@ fn op_text(op: Option<Op>) -> Text {
     }
 }
 
-fn script_ui(ui: &mut egui::Ui, draft: &mut VisualScript, first_frame: bool) {
+/// The open scene's Input action names, offered by the Input Action menus.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct InputNames {
+    pub(super) buttons: Vec<String>,
+    pub(super) axes: Vec<String>,
+}
+
+impl InputNames {
+    pub(super) fn of(actions: &rot_scene::input::ActionMap) -> Self {
+        use rot_scene::input::ActionKind;
+        let mut names = Self::default();
+        for (id, definition) in actions {
+            match definition.kind {
+                ActionKind::Button { .. } => names.buttons.push(id.clone()),
+                ActionKind::Axis1d { .. } => names.axes.push(id.clone()),
+                ActionKind::Axis2d { .. } => {}
+            }
+        }
+        names
+    }
+}
+
+/// What the lists offer in their menus besides the field itself.
+struct Cx<'a> {
+    variables: &'a [Variable],
+    inputs: &'a InputNames,
+}
+
+fn script_ui(ui: &mut egui::Ui, draft: &mut VisualScript, first_frame: bool, inputs: &InputNames) {
     let VisualScript { variables, events } = draft;
     ui_kit::section(ui, Text::VisualScriptVariables.plain(), true, |ui| {
         variables_ui(ui, variables, first_frame)
     });
+    let cx = Cx { variables, inputs };
     ui_kit::section(ui, Text::VisualScriptEvents.plain(), true, |ui| {
-        events_ui(ui, events, variables)
+        events_ui(ui, events, &cx)
     });
 }
 
@@ -771,7 +804,7 @@ struct ActionScope {
     current: bool,
 }
 
-fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, variables: &[Variable]) {
+fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, cx: &Cx) {
     let count = events.len();
     let mut change = None;
     for (index, event) in events.iter_mut().enumerate() {
@@ -803,7 +836,7 @@ fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, variables: &[Variable]) 
                 ui,
                 &path,
                 event,
-                variables,
+                cx,
                 ActionScope {
                     other,
                     ..Default::default()
@@ -837,15 +870,9 @@ fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, variables: &[Variable]) 
 }
 
 /// One control per key, then the key's action lists.
-fn fields_ui(
-    ui: &mut egui::Ui,
-    path: &str,
-    node: &mut Node,
-    variables: &[Variable],
-    scope: ActionScope,
-) {
+fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: ActionScope) {
     let spec = node.spec;
-    let before = variable_type(node, variables);
+    let before = variable_type(node, cx.variables);
     for (index, field) in spec.fields.iter().enumerate() {
         if field.kind == FieldKind::Actions {
             continue;
@@ -862,7 +889,7 @@ fn fields_ui(
                     field.kind,
                     field.required,
                     value_type,
-                    variables,
+                    cx,
                     scope,
                     label,
                 )
@@ -870,7 +897,7 @@ fn fields_ui(
         });
     }
     // Choosing another variable gives the value its type.
-    let after = variable_type(node, variables);
+    let after = variable_type(node, cx.variables);
     if after != before {
         if let Some(expr) = after.and_then(VariableType::default_expr) {
             for (field, arg) in spec.fields.iter().zip(&mut node.args) {
@@ -897,12 +924,10 @@ fn fields_ui(
             _ => Vec::new(),
         };
         if event {
-            actions_ui(ui, &path, &mut list, variables, inner);
+            actions_ui(ui, &path, &mut list, cx, inner);
         } else {
             ui.label(egui::RichText::new(field.label).color(ui_kit::colors(ui).secondary));
-            ui.indent(&path, |ui| {
-                actions_ui(ui, &path, &mut list, variables, inner)
-            });
+            ui.indent(&path, |ui| actions_ui(ui, &path, &mut list, cx, inner));
         }
         // An optional list stays absent until it has an action.
         if present || field.required || !list.is_empty() {
@@ -926,13 +951,7 @@ fn variable_type(node: &Node, variables: &[Variable]) -> Option<VariableType> {
         })
 }
 
-fn actions_ui(
-    ui: &mut egui::Ui,
-    path: &str,
-    list: &mut Vec<Node>,
-    variables: &[Variable],
-    scope: ActionScope,
-) {
+fn actions_ui(ui: &mut egui::Ui, path: &str, list: &mut Vec<Node>, cx: &Cx, scope: ActionScope) {
     let count = list.len();
     let mut change = None;
     let p = ui_kit::colors(ui);
@@ -963,7 +982,7 @@ fn actions_ui(
                             }
                         });
                     });
-                    fields_ui(ui, &path, action, variables, scope);
+                    fields_ui(ui, &path, action, cx, scope);
                 });
             });
         ui.add_space(SPACE_XS);
@@ -975,7 +994,7 @@ fn actions_ui(
             #[cfg(test)]
             remember(ui, &format!("{path}+{}", spec.name), item.id);
             if item.clicked() {
-                list.push(new_action(spec, variables));
+                list.push(new_action(spec, cx.variables));
                 ui.close();
             }
         }
@@ -1016,7 +1035,7 @@ fn arg_ui(
     kind: FieldKind,
     required: bool,
     value_type: Option<VariableType>,
-    variables: &[Variable],
+    cx: &Cx,
     scope: ActionScope,
     label: egui::Id,
 ) {
@@ -1050,7 +1069,7 @@ fn arg_ui(
                     (FieldKind::Value, Some(VariableType::Vector)) => FieldKind::Vector,
                     _ => kind,
                 };
-                value_ui(ui, path, expr, kind, variables, label);
+                value_ui(ui, path, expr, kind, cx, label);
             }
         }
         FieldKind::Target => {
@@ -1083,7 +1102,8 @@ fn arg_ui(
                         remember(ui, &format!("{path}={CURRENT_OBJECT_TARGET}"), item.id);
                         let _ = item;
                     }
-                    for variable in variables
+                    for variable in cx
+                        .variables
                         .iter()
                         .filter(|variable| variable.value.ty() == VariableType::Object)
                     {
@@ -1104,7 +1124,14 @@ fn arg_ui(
                 *arg = Some(kind.default_arg());
                 return;
             };
-            variable_combo(ui, "variable", name, types, variables, label);
+            variable_combo(ui, "variable", name, types, cx.variables, label);
+        }
+        FieldKind::Name if path.ends_with(".action") => {
+            let Some(Arg::Name(name)) = arg else {
+                *arg = Some(kind.default_arg());
+                return;
+            };
+            input_action_ui(ui, path, name, &cx.inputs.buttons, label);
         }
         FieldKind::Name => {
             let Some(Arg::Name(name)) = arg else {
@@ -1126,7 +1153,7 @@ fn arg_ui(
                 *arg = Some(kind.default_arg());
                 return;
             };
-            condition_ui(ui, path, condition, variables, label);
+            condition_ui(ui, path, condition, cx, label);
         }
         FieldKind::Actions => {}
     }
@@ -1182,7 +1209,7 @@ fn value_ui(
     path: &str,
     expr: &mut Expr,
     kind: FieldKind,
-    variables: &[Variable],
+    cx: &Cx,
     label: egui::Id,
 ) {
     ui.push_id(path, |ui| {
@@ -1218,13 +1245,13 @@ fn value_ui(
                             &format!("{path}[{axis}]"),
                             item,
                             FieldKind::Number,
-                            variables,
+                            cx,
                             letter,
                         );
                     }
                 }
                 Expr::Var(name) => {
-                    variable_combo(ui, "var", name, value_types(kind), variables, label);
+                    variable_combo(ui, "var", name, value_types(kind), cx.variables, label);
                 }
                 Expr::Get(Get::TickLength) => {
                     ui.label(Text::VisualScriptTickLength.plain());
@@ -1232,30 +1259,85 @@ fn value_ui(
                 Expr::Get(Get::Time) => {
                     ui.label(Text::VisualScriptTime.plain());
                 }
-                Expr::Get(Get::Axis(action) | Get::Button(action)) => {
-                    let width = (ui.available_width() - menu_width).clamp(60.0, 160.0);
-                    let id = ui.make_persistent_id("action");
-                    component_field::text_with_id(ui, id, action, |edit| {
-                        edit.desired_width(width)
-                            .char_limit(128)
-                            .hint_text(Text::VisualScriptInputAction.plain())
-                    })
-                    .labelled_by(label);
+                Expr::Get(Get::Axis(action)) => {
+                    input_action_ui(ui, path, action, &cx.inputs.axes, label);
+                }
+                Expr::Get(Get::Button(action)) => {
+                    input_action_ui(ui, path, action, &cx.inputs.buttons, label);
                 }
             }
-            if let Some(next) = value_menu(ui, expr, kind, variables) {
+            if let Some(next) = value_menu(ui, expr, kind, cx) {
                 *expr = next;
             }
         });
     });
 }
 
-fn value_menu(
+/// The `⌄` menu button's chevron.
+fn chevron(ui: &egui::Ui, button: &egui::Response) {
+    let color = ui.style().interact(button).fg_stroke.color;
+    let center = button.rect.center();
+    ui.painter().line(
+        vec![
+            center + egui::vec2(-4.0, -2.0),
+            center + egui::vec2(0.0, 2.0),
+            center + egui::vec2(4.0, -2.0),
+        ],
+        egui::Stroke::new(1.5, color),
+    );
+}
+
+/// An Input action's name: typed, or chosen from the open scene's actions
+/// of the right kind with the `⌄` menu beside it.
+fn input_action_ui(
     ui: &mut egui::Ui,
-    expr: &Expr,
-    kind: FieldKind,
-    variables: &[Variable],
-) -> Option<Expr> {
+    path: &str,
+    name: &mut String,
+    names: &[String],
+    label: egui::Id,
+) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = SPACE_XS;
+        let menu_width = ui_kit::tokens::MIN_HIT + SPACE_XS;
+        let width = (ui.available_width() - menu_width).clamp(60.0, 160.0);
+        let id = ui.make_persistent_id("action");
+        let field = component_field::text_with_id(ui, id, name, |edit| {
+            edit.desired_width(width)
+                .char_limit(128)
+                .hint_text(Text::VisualScriptInputAction.plain())
+        })
+        .labelled_by(label);
+        #[cfg(test)]
+        remember(ui, path, field.id);
+        let _ = (field, path);
+        let button = ui_kit::icon_button(
+            ui,
+            "",
+            Text::VisualScriptChooseInputAction.plain(),
+            None,
+            false,
+        );
+        chevron(ui, &button);
+        #[cfg(test)]
+        remember(ui, &format!("{path}?"), button.id);
+        egui::Popup::menu(&button).show(|ui| {
+            if names.is_empty() {
+                ui.weak(Text::VisualScriptNoInputActions.plain());
+            }
+            for option in names {
+                let item = ui.selectable_label(option == name, option);
+                #[cfg(test)]
+                remember(ui, &format!("{path}?{option}"), item.id);
+                if item.clicked() {
+                    name.clone_from(option);
+                    ui.close();
+                }
+            }
+        });
+    });
+}
+
+fn value_menu(ui: &mut egui::Ui, expr: &Expr, kind: FieldKind, cx: &Cx) -> Option<Expr> {
     let button = ui_kit::icon_button(ui, "", Text::VisualScriptChangeValue.plain(), None, false);
     let color = ui.style().interact(&button).fg_stroke.color;
     let center = button.rect.center();
@@ -1318,7 +1400,8 @@ fn value_menu(
                     chosen = Some(candidate.clone());
                 }
             }
-            let usable: Vec<&Variable> = variables
+            let usable: Vec<&Variable> = cx
+                .variables
                 .iter()
                 .filter(|variable| types.contains(&variable.value.ty()))
                 .collect();
@@ -1350,7 +1433,7 @@ fn condition_ui(
     ui: &mut egui::Ui,
     path: &str,
     condition: &mut Condition,
-    variables: &[Variable],
+    cx: &Cx,
     label: egui::Id,
 ) {
     let op = match condition {
@@ -1369,7 +1452,7 @@ fn condition_ui(
                         &format!("{path}.left"),
                         left,
                         FieldKind::Value,
-                        variables,
+                        cx,
                         label,
                     )
                 });
@@ -1380,14 +1463,14 @@ fn condition_ui(
                         &format!("{path}.right"),
                         right,
                         FieldKind::Value,
-                        variables,
+                        cx,
                         label,
                     )
                 });
             }
             Condition::Value(value) => {
                 ui.allocate_ui(egui::vec2(side, ui_kit::tokens::ROW_HEIGHT), |ui| {
-                    value_ui(ui, path, value, FieldKind::Bool, variables, label)
+                    value_ui(ui, path, value, FieldKind::Bool, cx, label)
                 });
                 op_combo(ui, &mut chosen);
             }

@@ -473,6 +473,45 @@ fn tab_reaches_every_kind_of_control() {
     );
 }
 
+#[test]
+fn a_button_event_takes_its_input_action_from_the_scenes_menu() {
+    let ctx = egui::Context::default();
+    let mut editor = Editor::open(
+        "counter".into(),
+        "Assets/Counter.vscript".into(),
+        Ok(r#"{ "events": [] }"#.into()),
+    );
+    editor.inputs = InputNames {
+        buttons: vec!["jump".into(), "use".into()],
+        axes: vec!["steer".into()],
+    };
+    frame(&ctx, &mut editor, Vec::new());
+    click(&ctx, &mut editor, "add-event");
+    click(&ctx, &mut editor, "add-event:button_pressed");
+    // A new event names no action yet; Save says where.
+    let message = editor.check().unwrap().1.unwrap();
+    assert!(
+        message.starts_with("On Button Pressed › Input Action: names are 1 to 128 bytes"),
+        "{message}"
+    );
+    click(&ctx, &mut editor, "events[0].action?");
+    click(&ctx, &mut editor, "events[0].action?use");
+    assert_eq!(
+        event_title(&draft(&editor).events[0]),
+        "On Button Pressed: use"
+    );
+    let Some(Outcome::Save(text)) = click(&ctx, &mut editor, "save") else {
+        panic!("a button event with an action compiles");
+    };
+    assert!(
+        text.contains(
+            r#""on": "button_pressed",
+      "action": "use","#
+        ),
+        "{text}"
+    );
+}
+
 /// The text the editor saves goes through the asset worker, is read back,
 /// and runs: one tick of Play moves the object.
 #[cfg(target_os = "linux")]
