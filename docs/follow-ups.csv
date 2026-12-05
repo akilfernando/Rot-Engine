@@ -359,7 +359,7 @@ AI workflow,not verified,Script-positioned Canvas geometry in camera-based captu
 AI workflow,flaw,Inactive Game capture repeats CPU Canvas texture conversion when the renderer retries,P5B-AI-GAME-HUD-CAPTURE,package,open
 Game view and Play,left out,Recording a Play Check that spans a room load,P5B-AI-RECORD-PLAY-CHECK,package,open
 Game view and Play,left out,Recording pointer-driven Game UI and device events outside the current Play Check frame format,P5B-AI-RECORD-PLAY-CHECK,package,open
-AI workflow,left out,Reuse an existing Project Hub or coordinate pending New Project windows across local AI apps,P5B-AI-PROJECT-START,package,open
+AI workflow,left out,Reuse an existing Project Hub or coordinate pending New Project windows across local AI apps,P5B-AI-PROJECT-START,package,done
 Build and platforms,left out,Run packaged checks for a non-startup scene or a route that crosses rooms,P5B-AI-BUILT-PLAY-CHECK,package,open
 Assets and import,left out,"A model's Import Scale is refused while any scene or prefab places it; placed copies are not rescaled, because a copy has no per-node link back to its model",P5B-142,package,open
 Assets and import,left out,"Scenes (kept at the project root) and fonts cannot be moved; a move is refused when a Lua require, editor script or setting names the file by path, and is not an Undo step",P5B-142,small,open
@@ -407,3 +407,4 @@ Audio,not verified,"The Scene view outline of a zone was captured only from the 
 Editor shell,flaw,"An older editor refuses a preferences file a newer one wrote (unknown action names in saved bindings, and P5B-153's mixed icon kinds) and starts with default preferences",P5B-153,small,open
 Scene view,left out,Move to View and Align with View have no default shortcut; Align ignores a parent's non-uniform scale in its rotation; framing a preset direction is still refused in Play; no MCP for isolate or icons,P5B-153,small,open
 Scene view,not verified,"Nobody has dragged an asset into the Scene view by hand or used Isolate Selection; one slope drop was injected, the ground, empty-space and snapping rules are tests only",P5B-153,user,open
+AI workflow,left out,Reuse an idle Project Hub for a local AI New Project request,P5B-AI-ONE-NEW-PROJECT,package,open

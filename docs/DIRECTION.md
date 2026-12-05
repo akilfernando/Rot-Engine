@@ -360,6 +360,14 @@ window. Existing Codex setups can pass the desktop session through
 Connect an AI App.
 [Start a project from an external app](https://github.com/akilfernando/Rot-Engine/pull/123)
 
+Two independent local apps raced to open New Project in a private Linux
+session. One form opened. The second app could retry after it closed,
+and Codex told the creator to use or cancel a form already open. The
+form remained usable after its requesting app exited. The app that
+requested the successful creation received the exact scene and needed
+fresh approval to inspect it.
+[One AI-requested New Project form](https://github.com/akilfernando/Rot-Engine/pull/137)
+
 In Rot Yard, docked Codex requested a build and the creator chose
 Development Build and the destination. The relocated player's
 `--play-check` reported the saved gate position at tick 120, matching
