@@ -589,6 +589,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             HostOptions {
                 title: manifest.title,
                 player_window: manifest.player,
+                saved_window: None,
                 player_window_controls: true,
                 app_id: "rot-creation".into(),
                 tick_duration,
@@ -716,6 +717,7 @@ fn execute_generic(options: Options) -> Result<(), String> {
             HostOptions {
                 title: "Motion Lab — Shared behavior comparison".into(),
                 player_window: Default::default(),
+                saved_window: None,
                 player_window_controls: false,
                 app_id: "rot-motion-lab".into(),
                 tick_duration,
