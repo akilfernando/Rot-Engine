@@ -276,9 +276,9 @@ Animation,Drive transitions from parameters,Transition conditions,Transition rul
 Animation,Set crossfade time and exit time on a transition,Transition duration and Exit Time,Blend settings,common,done,
 Animation,Set parameters and play states from script,"Animator.SetFloat, CrossFade",Anim Blueprint variables,common,done,LUA-API.md Animator
 Animation,Blend walk and run by speed,1D Blend Tree,Blend Space 1D,common,done,
-Animation,Blend directional movement on two parameters,2D Blend Tree,Blend Space,common,none,
+Animation,Blend directional movement on two parameters,2D Blend Tree,Blend Space,common,done,Parameter Y and a position per clip; gradient band weights; Blend Point pad (P5B-147)
 Animation,Play an upper-body clip over locomotion with a mask,Layers and Avatar Mask,Layered blend per bone,common,done,P5B-ANIMATOR-MASKS; Runner Wave sample
-Animation,Add a clip on top of the pose as an additive layer,Additive layer,Apply Additive,common,none,
+Animation,Add a clip on top of the pose as an additive layer,Additive layer,Apply Additive,common,done,"Layer Blending Additive with Reference Time; clips only; shown in Play, not Edit preview (P5B-147)"
 Animation,Call script code at a point in a clip,Animation Events,Anim Notifies,common,done,on_animation_event
 Animation,Let the clip move the character,Apply Root Motion,Root Motion,common,partial,"P5B-106; no vertical travel, no root motion from layers"
 Animation,Attach a prop to a bone,Child of bone Transform,Sockets,common,done,Bones are Hierarchy objects under the placed model

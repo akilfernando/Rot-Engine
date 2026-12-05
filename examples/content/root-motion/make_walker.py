@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Build the Root Motion sample: a jointed box figure whose Route clip carries
-its own travel, and the scene that walks it into a wall.
+its own travel, and the scene that walks it into a wall. The figure also has
+in-place clips for walking in four directions and a Breathe clip, which the
+Directions scene blends on two parameters with an additive layer.
 
-Writes Assets/Walker.glb and route.scene.json next to this file. Standard
-library only. Run it again after changing the figure or the route:
+Writes Assets/Walker.glb, Assets/steer.lua, route.scene.json and
+directions.scene.json next to this file. Standard library only. Run it again
+after changing the figure, the route or the clips:
 
     python3 examples/content/root-motion/make_walker.py
 """
@@ -162,6 +165,85 @@ def tracks():
     return result
 
 
+def quat_z(degrees):
+    h = math.radians(degrees) / 2
+    return [0.0, 0.0, math.sin(h), math.cos(h)]
+
+
+# In-place clips: name, seconds, (forward lean, side lean) of the torso in
+# degrees, and whether the legs stride ahead ("x") or step sideways ("z").
+# Each loops one stride. Their lengths differ, so a blend has to keep them in
+# step. The figure faces +Z; its left is +X.
+DIRECTIONS = [
+    ("Idle", 2.0, (0.0, 0.0), None),
+    ("WalkForward", 1.0, (6.0, 0.0), "x"),
+    ("WalkBack", 1.25, (-4.0, 0.0), "x"),
+    ("WalkLeft", 1.5, (0.0, -5.0), "z"),
+    ("WalkRight", 1.5, (0.0, 5.0), "z"),
+]
+BREATHE_SECONDS = 3.0
+
+
+def direction_tracks(seconds, lean, stride):
+    """Keys of one in-place clip: (node, path, times, values)."""
+    count = int(seconds * STEPS_PER_SECOND)
+    times = [i / STEPS_PER_SECOND for i in range(count + 1)]
+    hips, torso = [], []
+    legs = {name: [] for name in ("LeftThigh", "LeftShin", "RightThigh", "RightShin",
+                                  "LeftArm", "RightArm")}
+    for t in times:
+        phase = 2 * math.pi * t / seconds
+        amount = 1.0 if stride else 0.0
+        hips.append([0.0, HIP_HEIGHT - 0.03 * amount + 0.03 * amount * abs(math.cos(phase))
+                     + (0.0 if stride else 0.01 * math.sin(phase)), 0.0])
+        forward, side = lean
+        q = quat_x(forward)
+        r = quat_z(side)
+        # The torso leans forward (about X), then sideways (about Z).
+        torso.append([
+            q[3] * r[0] + q[0] * r[3] + q[1] * r[2] - q[2] * r[1],
+            q[3] * r[1] - q[0] * r[2] + q[1] * r[3] + q[2] * r[0],
+            q[3] * r[2] + q[0] * r[1] - q[1] * r[0] + q[2] * r[3],
+            q[3] * r[3] - q[0] * r[0] - q[1] * r[1] - q[2] * r[2],
+        ])
+        swing = SWING * amount * math.sin(phase)
+        turn = quat_x if stride == "x" else quat_z
+        legs["LeftThigh"].append(turn(-swing if stride == "x" else abs(swing)))
+        legs["RightThigh"].append(turn(swing if stride == "x" else -abs(swing)))
+        legs["LeftShin"].append(quat_x(35 * amount * max(0.0, math.cos(phase))))
+        legs["RightShin"].append(quat_x(35 * amount * max(0.0, -math.cos(phase))))
+        arm = swing * 1.2 if stride == "x" else 3.0 * math.sin(phase)
+        legs["LeftArm"].append(quat_x(arm))
+        legs["RightArm"].append(quat_x(-arm))
+    result = [("Hips", "translation", times, hips), ("Torso", "rotation", times, torso)]
+    result += [(name, "rotation", times, values) for name, values in legs.items()]
+    return result
+
+
+def breathe_tracks():
+    """The Breathe clip: the chest rises, the head lifts and the arms open.
+    It also keys the hips, which an additive layer masked at Torso leaves out."""
+    count = int(BREATHE_SECONDS * STEPS_PER_SECOND)
+    times = [i / STEPS_PER_SECOND for i in range(count + 1)]
+    breath = [0.5 - 0.5 * math.cos(2 * math.pi * t / BREATHE_SECONDS) for t in times]
+    return [
+        ("Torso", "rotation", times, [quat_x(-4.0 * b) for b in breath]),
+        ("Head", "rotation", times, [quat_x(-6.0 * b) for b in breath]),
+        ("LeftArm", "rotation", times, [quat_z(8.0 * b) for b in breath]),
+        ("RightArm", "rotation", times, [quat_z(-8.0 * b) for b in breath]),
+        ("Hips", "translation", times, [[0.0, HIP_HEIGHT + 0.2 * b, 0.0] for b in breath]),
+    ]
+
+
+def animations():
+    """Every clip in the model: Route first, then the in-place clips."""
+    clips = [(CLIP, tracks())]
+    clips += [(name, direction_tracks(seconds, lean, stride))
+              for name, seconds, lean, stride in DIRECTIONS]
+    clips.append(("Breathe", breathe_tracks()))
+    return clips
+
+
 class Buffer:
     def __init__(self):
         self.data = bytearray()
@@ -219,16 +301,22 @@ def glb():
                 "attributes": {"POSITION": pos, "NORMAL": nor}, "indices": ind,
                 "material": materials.index(material)}]})
         gltf["nodes"].append(node)
-    channels, samplers = [], []
-    for name, prop, times, values in tracks():
-        time_accessor = buffer.add("<f", times, {"componentType": 5126, "count": len(times),
-                                                 "type": "SCALAR", "min": [times[0]], "max": [times[-1]]})
-        width = 4 if prop == "rotation" else 3
-        value_accessor = buffer.add(f"<{width}f", values, {"componentType": 5126, "count": len(values),
-                                                            "type": "VEC4" if width == 4 else "VEC3"})
-        samplers.append({"input": time_accessor, "output": value_accessor, "interpolation": "LINEAR"})
-        channels.append({"sampler": len(samplers) - 1, "target": {"node": index[name], "path": prop}})
-    gltf["animations"] = [{"name": CLIP, "channels": channels, "samplers": samplers}]
+    gltf["animations"] = []
+    for clip_name, clip_tracks in animations():
+        channels, samplers = [], []
+        for name, prop, times, values in clip_tracks:
+            time_accessor = buffer.add("<f", times, {"componentType": 5126, "count": len(times),
+                                                     "type": "SCALAR", "min": [times[0]],
+                                                     "max": [times[-1]]})
+            width = 4 if prop == "rotation" else 3
+            value_accessor = buffer.add(f"<{width}f", values, {
+                "componentType": 5126, "count": len(values),
+                "type": "VEC4" if width == 4 else "VEC3"})
+            samplers.append({"input": time_accessor, "output": value_accessor,
+                             "interpolation": "LINEAR"})
+            channels.append({"sampler": len(samplers) - 1,
+                             "target": {"node": index[name], "path": prop}})
+        gltf["animations"].append({"name": clip_name, "channels": channels, "samplers": samplers})
     while len(buffer.data) % 4:
         buffer.data.append(0)
     gltf["buffers"] = [{"byteLength": len(buffer.data)}]
@@ -328,12 +416,116 @@ def scene():
         "gameplay_camera": "camera-camera"}}
 
 
+STEER_ID = "directions-steer"  # Assets/steer.lua.rotmeta
+# The points the steering script holds in turn, each for HOLD_TICKS ticks.
+STEER_POINTS = [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0), (0.5, 0.5)]
+HOLD_TICKS = 120
+STEER_LUA = f"""-- Holds each blend point in turn, {HOLD_TICKS} ticks apiece.
+-- move_x is the figure's right, move_y its forward.
+local points = {{{", ".join("{%g, %g}" % point for point in STEER_POINTS)}}}
+
+return {{
+    on_update = function(_, _, _, host)
+        local point = points[math.floor(host.frame() / {HOLD_TICKS}) % #points + 1]
+        local animator = host.self:component("Animator")
+        animator:set_float("move_x", point[1])
+        animator:set_float("move_y", point[2])
+    end,
+}}
+"""
+
+
+def directions_scene():
+    rig = "walker-rig"
+    ids = {name: f"{rig}-{name.lower()}" for name, *_ in NODES}
+    positions = {
+        "Idle": (0.0, 0.0),
+        "WalkForward": (0.0, 1.0),
+        "WalkBack": (0.0, -1.0),
+        "WalkLeft": (-1.0, 0.0),
+        "WalkRight": (1.0, 0.0),
+    }
+    children = []
+    for name, *_ in DIRECTIONS:
+        child = {"clip": resource_id("clip", name), "threshold": positions[name][0]}
+        if positions[name][1]:
+            child["threshold_y"] = positions[name][1]
+        children.append(child)
+    objects = [
+        obj("camera", "Camera", transform((2.2, 1.7, 3.6), (-0.12, 0.55, 0.0)),
+            [{"id": "camera-camera", "enabled": True, "type": "camera",
+              "view": {"type": "transform_perspective", "vertical_fov_degrees": 45}}]),
+        obj("sun", "Sun", transform(rotation=(-0.95, 0.5, 0.0)),
+            [{"id": "sun-light", "enabled": True, "type": "light", "color": [1.0, 0.96, 0.88],
+              "intensity": 1.6, "kind": {"type": "directional",
+                                         "shadow": {"enabled": True, "quality": "standard",
+                                                    "depth_bias_texels": 0.8,
+                                                    "normal_bias_texels": 0.7}}}]),
+        cube("floor", "Floor", (0.0, -0.1, 0.0), (6.0, 0.2, 6.0), "floor"),
+        obj(rig, "Walker Figure", transform(), [
+            {
+                "id": f"{rig}-animator", "enabled": True, "type": "animator",
+                "binding": {"clip": resource_id("clip", "Idle"), "looping": True,
+                            "targets": {path_of(name): ids[name] for name, *_ in NODES}},
+                "state_machine": {
+                    "entry_state": "Move",
+                    "parameters": {
+                        "breathe": {"type": "float", "default": 1.0},
+                        "move_x": {"type": "float", "default": 0.0},
+                        "move_y": {"type": "float", "default": 0.0},
+                    },
+                    "states": [{
+                        "name": "Move",
+                        "clip": resource_id("clip", "Idle"),
+                        "blend": {"parameter": "move_x", "parameter_y": "move_y",
+                                  "children": children},
+                        "looping": True,
+                    }],
+                    "layers": [{
+                        "name": "Breathe", "clip": resource_id("clip", "Breathe"),
+                        "mask_root": path_of("Torso"), "weight": 1.0,
+                        "weight_parameter": "breathe", "blending": "additive",
+                    }],
+                },
+            },
+            {"id": f"{rig}-steer", "enabled": True, "type": "script", "source_kind": "asset",
+             "binding": {"object_id": rig, "source_id": STEER_ID, "enabled": True,
+                         "properties": {}}},
+        ]),
+    ]
+    for name, parent, translation, parts, material in NODES:
+        components = []
+        if parts:
+            components.append({"id": f"{ids[name]}-mesh", "enabled": True, "type": "mesh_renderer",
+                               "geometry": {"type": "imported",
+                                            "asset": resource_id("mesh", path_of(name))},
+                               "tint": [1.0, 1.0, 1.0, 1.0],
+                               "material": f"{rig}-{material.lower()}"})
+        objects.append(obj(ids[name], name, transform(translation), components,
+                           parent=ids[parent] if parent else rig))
+    materials = {
+        "floor": {"name": "Floor", "tint": [0.42, 0.45, 0.4], "filter": "linear",
+                  "address": "repeat", "response": {"type": "dielectric", "roughness": 0.9}},
+    }
+    for name, color in MATERIALS.items():
+        materials[f"{rig}-{name.lower()}"] = {
+            "name": name, "tint": color, "filter": "linear", "address": "repeat",
+            "response": {"type": "dielectric", "roughness": 0.8}}
+    return {"format": "rot-scene", "format_version": 23, "scene": {
+        "id": "root-motion-directions", "objects": objects, "materials": materials,
+        "background": [0.53, 0.66, 0.78], "ambient": {"color": [0.7, 0.76, 0.85], "intensity": 0.45},
+        "gameplay_camera": "camera-camera"}}
+
+
 def main():
     assets = HERE / "Assets"
     assets.mkdir(exist_ok=True)
     (assets / "Walker.glb").write_bytes(glb())
     (assets / "Walker.glb.rotmeta").write_text(json.dumps({"id": MODEL_ID}, indent=2) + "\n")
+    (assets / "steer.lua").write_text(STEER_LUA)
+    (assets / "steer.lua.rotmeta").write_text(json.dumps({"id": STEER_ID}, indent=2) + "\n")
     (HERE / "route.scene.json").write_text(json.dumps(scene(), indent=2) + "\n")
+    (HERE / "directions.scene.json").write_text(json.dumps(directions_scene(), indent=2) + "\n")
 
 
 if __name__ == "__main__":

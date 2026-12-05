@@ -49,6 +49,36 @@ covers setting parameters, firing triggers and choosing states from code.
 Between thresholds, both clips share the same phase of the motion. At or
 beyond either end threshold, only that end clip plays.
 
+## Blend on two parameters
+
+A character that walks in any direction needs two values, such as the
+stick's sideways and forward amounts.
+
+1. Add two **Float** parameters, for example `move_x` and `move_y`, and
+   make a Blend Tree on `move_x` as above.
+2. Set **Parameter Y** to `move_y`. Each clip row now has **Position X**
+   and **Position Y** instead of a threshold. Put Idle at (0, 0), walking
+   forward at (0, 1), back at (0, -1), left at (-1, 0) and right at (1, 0).
+   **Add Clip** places a new clip at a free position. Two clips cannot
+   share a position.
+3. Drag the point on the **Blend Point** pad, or focus it and use the arrow
+   keys, to see the blend in the Scene view. The point is a preview only;
+   the scene does not change. **Preview State** and **Preview Clip** set to
+   **Blend** show the same thing.
+
+At a clip's position only that clip plays. Between positions the weights
+come from gradient band interpolation, the method Unity calls 2D Freeform
+Cartesian: they change smoothly as the point moves, never go below zero and
+add up to one. Past the outer clips the furthest clips take all the weight.
+Clips on one straight line blend along it like a one-parameter tree. All
+the clips keep the same phase, and one loop lasts as long as the clips'
+lengths weighted. Clip events come from the clip with the most weight, so
+a step event fires once per loop. With root motion the travel is the
+weighted sum of the clips' travel.
+
+Set **Parameter Y** back to **None** to return to one parameter: the clips
+go back on one line in order of **Position X**.
+
 ## Wave while running
 
 1. Place a rig with Run and Wave clips from the same model. Set Run as the
@@ -75,6 +105,28 @@ In MCP, describe `scene_components_edit` through `rot_tools` to see the
 ordered `state_machine.layers` fields. Use the current asset revision when
 changing which clips the Animator uses.
 
+## Add breathing on top
+
+An **Additive** layer adds a clip's movement to whatever plays below it
+instead of replacing it. A breathing clip can then lift the chest of a
+walking, leaning or idle pose alike.
+
+1. Add a layer with the breathing clip and set **Mask Root** to the chest
+   or upper spine.
+2. Set **Blending** to **Additive**. **Override**, the default, replaces
+   keyed channels as above.
+3. **Reference Time** is the moment in the clip whose pose adds nothing.
+   It is 0, the first frame, unless you change it.
+
+Each tick the layer works out how far the clip has moved from its
+reference pose and adds that, scaled by **Weight**, to every channel it
+keys inside the mask. A turn is added on top of the current turn, a move
+is added to the current position, and a size change multiplies the
+current size. At half weight the turn is half as large. A clip that does
+not move adds nothing. Layers apply in list order, after the base motion
+and before root motion holds the root bone in place, so an additive layer
+does not move the character. Two-bone IK runs after all of them.
+
 ## Walk with root motion
 
 Some clips carry their own travel: the root bone walks forward and turns,
@@ -100,7 +152,9 @@ A script can turn it off and on with `animator.root_motion` (see
 before scripts run, so a `controller:move` in the same tick adds to it.
 **Preview** and the Timeline pose the bone in place and move nothing.
 Open the [Root Motion sample](../../examples/content/root-motion/README.md)
-for a figure that walks a path with two turns and stops at a wall.
+for a figure that walks a path with two turns and stops at a wall. Its
+Directions scene blends the same figure on two parameters with breathing
+added on top.
 
 ## Reach a target with two-bone IK
 
