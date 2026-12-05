@@ -3288,6 +3288,9 @@ editor_text! {
     TextureEdgesRepeat => "Repeat",
     TextureEdgesClamp => "Clamp",
     TextureStopPlay => "Stop Play to change texture import settings.",
+    ImportScale => "Import Scale",
+    ImportScaleStopPlay => "Stop Play to change Import Scale.",
+    ImportScalePlaced => "Remove this model from the open scene before changing its Import Scale.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

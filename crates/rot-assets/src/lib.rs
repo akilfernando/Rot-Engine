@@ -46,6 +46,8 @@ pub use glb::{
 pub use probe_panorama::ProbePanoramaSource;
 #[doc(hidden)]
 pub mod fixtures;
+#[cfg(test)]
+mod import_scale_tests;
 mod terrain;
 mod texture;
 #[cfg(test)]
@@ -279,6 +281,49 @@ impl MeshNormalPolicy {
     }
 }
 
+/// A model's Import Scale: every position, node offset, bind pose and
+/// animated translation is multiplied by it at import. 1 is not stored.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ImportScale(pub f32);
+impl PartialEq for ImportScale {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.to_bits() == other.0.to_bits()
+    }
+}
+impl Eq for ImportScale {}
+impl ImportScale {
+    pub const RANGE: std::ops::RangeInclusive<f32> = 0.0001..=10_000.0;
+
+    pub fn validate(self) -> Result<(), AssetError> {
+        if self.0.is_finite() && Self::RANGE.contains(&self.0) {
+            Ok(())
+        } else {
+            Err(error("Import Scale must be a number from 0.0001 to 10000."))
+        }
+    }
+
+    /// `None` for a scale of 1, so a default scale writes nothing.
+    pub fn stored(scale: f32) -> Option<Self> {
+        (scale != 1.0).then_some(Self(scale))
+    }
+
+    pub fn factor(scale: Option<Self>) -> f32 {
+        scale.map_or(1.0, |scale| scale.0)
+    }
+}
+
+/// Multiply every vertex position by `scale`. Normals and tangents keep
+/// their directions under a uniform scale.
+pub(crate) fn scale_mesh(mesh: &mut Mesh, scale: Option<ImportScale>) {
+    let factor = ImportScale::factor(scale);
+    if factor != 1.0 {
+        for vertex in &mut mesh.vertices {
+            vertex.position = vertex.position.map(|value| value * factor);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetKind {
@@ -341,6 +386,8 @@ pub struct AssetInfo {
     pub sound_encoding: SoundEncoding,
     #[serde(default, skip_serializing_if = "TextureImportSettings::is_default")]
     pub texture_settings: TextureImportSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_scale: Option<ImportScale>,
     pub id: String,
     pub source: String,
     pub hash: Option<String>,
@@ -392,6 +439,8 @@ struct Record {
     sound_encoding: SoundEncoding,
     #[serde(default, skip_serializing_if = "TextureImportSettings::is_default")]
     texture_settings: TextureImportSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    import_scale: Option<ImportScale>,
     source: String,
     hash: Option<String>,
 }
@@ -551,6 +600,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                             sound_load_type: None,
                             sound_encoding: SoundEncoding::PreserveSource,
                             texture_settings: TextureImportSettings::default(),
+                            import_scale: None,
                             source: r.source,
                             hash: r.hash,
                         },
@@ -580,6 +630,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                             sound_load_type: None,
                             sound_encoding: SoundEncoding::PreserveSource,
                             texture_settings: TextureImportSettings::default(),
+                            import_scale: None,
                             source: r.source,
                             hash: r.hash,
                         },
@@ -608,6 +659,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                             sound_load_type: None,
                             sound_encoding: SoundEncoding::PreserveSource,
                             texture_settings: TextureImportSettings::default(),
+                            import_scale: None,
                             source: r.source,
                             hash: r.hash,
                         },
@@ -680,6 +732,7 @@ struct ExportSource {
     sound_metadata: Option<SoundMetadata>,
     sound_settings: SoundImportSettings,
     texture_settings: TextureImportSettings,
+    import_scale: Option<ImportScale>,
 }
 
 /// Verified package input. Streamed sound bytes stay on disk during export.
@@ -1040,11 +1093,16 @@ impl ExportSnapshot {
                     digest.update(b"rot-cooked-obj-v1");
                     cook_cache::field(&mut digest, source.hash.as_bytes());
                     digest.update(policy.cache_version().to_le_bytes());
+                    if let Some(scale) = source.import_scale {
+                        digest.update(b"import-scale");
+                        digest.update(scale.0.to_bits().to_le_bytes());
+                    }
                     let key = digest.finalize().into();
                     match cache.read(MeshArtifact, key, MAX_PACKAGED_MESH_BYTES) {
                         Some(cooked) => cooked,
                         None => {
-                            let mesh = parse_mesh_source(&source.source, &bytes, policy)?;
+                            let mut mesh = parse_mesh_source(&source.source, &bytes, policy)?;
+                            scale_mesh(&mut mesh, source.import_scale);
                             let cooked = encode_binary_mesh(
                                 PACKAGE_MESH_MAGIC,
                                 &source.hash,
@@ -1242,7 +1300,10 @@ impl AssetStore {
                         .read_script_cache(hash, &record.source)
                         .map(|text| (Payload::Script(text), true)),
                 };
-                if let Ok((payload, current)) = cached {
+                if let Ok((mut payload, current)) = cached {
+                    if let Payload::Mesh(mesh) = &mut payload {
+                        scale_mesh(mesh, record.import_scale);
+                    }
                     if store.check_payload_budget(&id, &payload).is_ok() {
                         store.install_payload(&id, payload);
                         current_cache = current;
@@ -1312,6 +1373,10 @@ impl AssetStore {
                                     ) {
                                         info.diagnostic =
                                             Some(format!("cache rebuild failed: {e}"));
+                                    }
+                                    let mut payload = payload;
+                                    if let Payload::Mesh(mesh) = &mut payload {
+                                        scale_mesh(mesh, record.import_scale);
                                     }
                                     store.install_payload(&id, payload);
                                 }
@@ -1447,6 +1512,7 @@ impl AssetStore {
                         sound_metadata: None,
                         sound_settings: SoundImportSettings::default(),
                         texture_settings: TextureImportSettings::default(),
+                        import_scale: None,
                     },
                 );
                 continue;
@@ -1490,6 +1556,7 @@ impl AssetStore {
                     sound_metadata: self.sounds.get(id).map(|sound| sound.metadata()),
                     sound_settings: record.sound_settings(),
                     texture_settings: record.texture_settings,
+                    import_scale: record.import_scale,
                     streamed_sound: self
                         .sounds
                         .get(id)
@@ -1544,6 +1611,7 @@ impl AssetStore {
             sound_load_type: record.sound_load_type,
             sound_encoding: record.sound_encoding,
             texture_settings: record.texture_settings,
+            import_scale: record.import_scale,
             id: id.into(),
             source: record.source.clone(),
             hash: record.hash.clone(),

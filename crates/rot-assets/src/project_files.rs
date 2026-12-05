@@ -2,8 +2,9 @@
 use super::{
     atomic_write, confined_path, digest, error, read_bounded, validate_id,
     validate_project_relative, validate_registry, AssetError, AssetKind, AssetMutation,
-    AssetStatus, AssetStore, MeshNormalPolicy, SoundEncoding, SoundImportSettings, SoundLoadType,
-    TextureEdgeMode, TextureFilterMode, TextureImportSettings, TextureRole, REGISTRY,
+    AssetStatus, AssetStore, ImportScale, MeshNormalPolicy, SoundEncoding, SoundImportSettings,
+    SoundLoadType, TextureEdgeMode, TextureFilterMode, TextureImportSettings, TextureRole,
+    REGISTRY,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -70,6 +71,8 @@ struct Metadata {
     texture_filter: TextureFilterMode,
     #[serde(default, skip_serializing_if = "is_default_value")]
     texture_edges: TextureEdgeMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    import_scale: Option<ImportScale>,
 }
 
 fn is_default_value<T: Default + PartialEq>(value: &T) -> bool {
@@ -147,6 +150,7 @@ impl Importer {
             texture_max_size: None,
             texture_filter: TextureFilterMode::Smooth,
             texture_edges: TextureEdgeMode::Repeat,
+            import_scale: None,
         }
     }
 }
@@ -327,6 +331,68 @@ impl AssetStore {
             &BTreeMap::new(),
         )?;
         write_metadata(&path, Some(&previous), &entries)
+    }
+
+    /// The Import Scale a model's sidecar sets for `id`, if any. A source
+    /// with no sidecar (a catalog-only import) has none.
+    pub(super) fn sidecar_import_scale(
+        &self,
+        id: &str,
+        source: &str,
+    ) -> Result<Option<ImportScale>, AssetError> {
+        if !source.starts_with("Assets/") {
+            return Ok(None);
+        }
+        let path = sidecar_path(&confined_path(&self.root, source, false)?);
+        Ok(existing_metadata(&path)?
+            .and_then(|entries| entries.into_iter().find(|entry| entry.id == id))
+            .and_then(|entry| entry.import_scale))
+    }
+
+    /// Write an OBJ's or a model's Import Scale to its sidecar when the
+    /// sidecar still holds `expected`. The watcher re-imports the asset.
+    pub fn edit_import_scale(
+        &self,
+        id: &str,
+        source: &str,
+        expected: Option<ImportScale>,
+        replacement: Option<ImportScale>,
+    ) -> Result<(), AssetError> {
+        if let Some(scale) = replacement {
+            scale.validate()?;
+        }
+        let replacement = replacement.and_then(|scale| ImportScale::stored(scale.0));
+        self.with_current_catalog(|| {
+            let known = self.registry.assets.get(id).is_some_and(|record| {
+                record.kind == AssetKind::Mesh
+                    && record.source == source
+                    && source.ends_with(".obj")
+            }) || self
+                .registry
+                .models
+                .get(id)
+                .is_some_and(|model| model.source == source);
+            if !known || !source.starts_with("Assets/") {
+                return Err(error("The model moved or was removed."));
+            }
+            let path = sidecar_path(&confined_path(&self.root, source, false)?);
+            let previous = load_metadata(&path)?;
+            let mut entries = previous.clone();
+            let entry = entries
+                .iter_mut()
+                .find(|entry| entry.id == id)
+                .ok_or_else(|| error("The model sidecar no longer has the accepted ID."))?;
+            if entry.import_scale != expected {
+                return Err(error(
+                    "The Import Scale changed on disk; refresh and retry.",
+                ));
+            }
+            if expected == replacement {
+                return Ok(());
+            }
+            entry.import_scale = replacement;
+            write_metadata(&path, Some(&previous), &entries)
+        })
     }
 
     /// Write a texture's Max Size, Filter and Edges to its sidecar when the
@@ -934,13 +1000,17 @@ impl AssetStore {
                 texture_max_size: record.texture_settings.max_size,
                 texture_filter: record.texture_settings.filter,
                 texture_edges: record.texture_settings.edges,
+                import_scale: record.import_scale,
             })
             .chain(
                 self.registry
                     .models
                     .values()
                     .filter(|record| record.source == source)
-                    .map(|record| Importer::Model.metadata(record.id.clone())),
+                    .map(|record| Metadata {
+                        import_scale: record.import_scale,
+                        ..Importer::Model.metadata(record.id.clone())
+                    }),
             )
             .collect()
     }
@@ -983,7 +1053,8 @@ impl AssetStore {
                         if (record.mesh_normal_policy, record.texture_role) != (policy, role)
                             || record.source != source
                                 && (record.sound_settings() != entry.sound_settings()
-                                    || record.texture_settings != entry.texture_settings())
+                                    || record.texture_settings != entry.texture_settings()
+                                    || record.import_scale != entry.import_scale)
                         {
                             return Err(error(
                                 "Sidecar import settings differ from the accepted catalog.",
@@ -1060,6 +1131,15 @@ impl AssetStore {
                             active,
                         );
                     }
+                    if kind == AssetKind::Mesh && record.import_scale != metadata.import_scale {
+                        return self.publish_project_change(
+                            AssetMutation::SetImportScale {
+                                id: metadata.id,
+                                scale: metadata.import_scale,
+                            },
+                            active,
+                        );
+                    }
                     if record.texture_settings != metadata.texture_settings() {
                         let settings = metadata.texture_settings();
                         return self.publish_project_change(
@@ -1084,6 +1164,7 @@ impl AssetStore {
                     let settings = metadata.sound_settings();
                     match kind {
                         AssetKind::Mesh => AssetMutation::ImportMesh {
+                            import_scale: metadata.import_scale,
                             id: metadata.id,
                             source: source.into(),
                             normal_policy: policy.expect("mesh policy"),
@@ -1109,6 +1190,7 @@ impl AssetStore {
             Importer::Model => {
                 if let Some(model) = self.registry.models.get(&metadata.id) {
                     if mode != Reconcile::Reimport
+                        && model.import_scale == metadata.import_scale
                         && digest(&super::glb_catalog::read_candidate(&self.root, source)?)
                             == model.hash
                     {
@@ -1238,6 +1320,9 @@ impl AssetStore {
             requested.texture_role = Some(*role);
             requested.set_texture_settings(*settings);
         }
+        if let AssetMutation::ImportMesh { import_scale, .. } = mutation {
+            requested.import_scale = *import_scale;
+        }
         if let AssetMutation::ImportSound { settings, .. } = mutation {
             requested.sound_load_type = settings.load_type;
             requested.sound_encoding = settings.encoding;
@@ -1256,8 +1341,15 @@ impl AssetStore {
                     settings(kind, entry)? == settings(kind, &requested)?
                         && entry.sound_settings() == requested.sound_settings()
                         && entry.texture_settings() == requested.texture_settings()
+                        && entry.import_scale == requested.import_scale
                 }
-                Importer::Model => entry == &requested,
+                // A model takes its Import Scale from the sidecar it has.
+                Importer::Model => {
+                    Metadata {
+                        import_scale: entry.import_scale,
+                        ..requested.clone()
+                    } == *entry
+                }
             };
             if !agrees {
                 return Err(error("Import settings differ from the source sidecar."));
@@ -1398,12 +1490,16 @@ fn settings(
         || metadata.texture_role.is_some() && !texture
         || metadata.sound_settings() != SoundImportSettings::default() && kind != AssetKind::Sound
         || !metadata.texture_settings().is_default() && !texture
+        || metadata.import_scale.is_some() && !mesh
     {
         return Err(error(
             "Sidecar import settings do not apply to this source type.",
         ));
     }
     metadata.texture_settings().validate()?;
+    if let Some(scale) = metadata.import_scale {
+        scale.validate()?;
+    }
     Ok((
         mesh.then(|| {
             metadata
@@ -1724,6 +1820,7 @@ mod tests {
             texture_max_size: None,
             texture_filter: TextureFilterMode::Smooth,
             texture_edges: TextureEdgeMode::Repeat,
+            import_scale: None,
         };
         write_metadata(&duplicate, None, &[metadata]).unwrap();
         let before = fs::read(root.path().join(REGISTRY)).unwrap();
@@ -1781,6 +1878,7 @@ mod tests {
             texture_max_size: None,
             texture_filter: TextureFilterMode::Smooth,
             texture_edges: TextureEdgeMode::Repeat,
+            import_scale: None,
         };
         write_metadata(&sidecar_path(&obj), None, std::slice::from_ref(&first)).unwrap();
         let before = fs::read(root.join(REGISTRY)).unwrap();

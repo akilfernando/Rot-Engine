@@ -203,6 +203,74 @@ pub(super) fn verified_generation(root: &Path, info: &ModelInfo) -> Result<Vec<u
     Ok(bytes)
 }
 
+/// Multiply a decoded model's vertex positions, node translations, inverse
+/// bind matrix translations and animated translations by its Import Scale.
+/// A uniform scale conjugates every node transform, so rotations, node
+/// scales, normals and skin weights keep their values and a skinned clip
+/// poses the same shape at the new size.
+pub(super) fn apply_import_scale(
+    decoded: &mut DecodedModel,
+    scale: Option<ImportScale>,
+) -> Result<(), AssetError> {
+    let factor = ImportScale::factor(scale);
+    decoded.info.import_scale = scale;
+    if factor == 1.0 {
+        return Ok(());
+    }
+    if let Some(scale) = scale {
+        scale.validate()?;
+    }
+    for node in decoded.info.nodes.values_mut() {
+        node.translation = node.translation.map(|value| value * factor);
+        if !node.translation.iter().all(|value| value.abs() <= 10_000.0) {
+            return Err(error(
+                "Import Scale moves a node beyond 10000 units; choose a smaller scale.",
+            ));
+        }
+    }
+    for skin in &mut decoded.info.skins {
+        for matrix in &mut skin.inverse_bind_matrices {
+            for value in &mut matrix[12..15] {
+                *value *= factor;
+            }
+        }
+    }
+    for resource in decoded.resources.values_mut() {
+        if let Payload::Mesh(mesh) = &mut resource.payload {
+            scale_mesh(mesh, scale);
+        }
+    }
+    for payload in decoded.clips.values_mut() {
+        let mut clip: serde_json::Value = serde_json::from_slice(payload)?;
+        if let Some(tracks) = clip
+            .get_mut("tracks")
+            .and_then(|tracks| tracks.as_array_mut())
+        {
+            for track in tracks {
+                if track.get("property").and_then(|value| value.as_str()) != Some("translation") {
+                    continue;
+                }
+                let Some(values) = track
+                    .get_mut("values")
+                    .and_then(|values| values.as_array_mut())
+                else {
+                    continue;
+                };
+                for key in values.iter_mut().filter_map(|key| key.as_array_mut()) {
+                    for component in key.iter_mut() {
+                        let value = component
+                            .as_f64()
+                            .ok_or_else(|| error("clip translation is not a number"))?;
+                        *component = serde_json::json!((value as f32) * factor);
+                    }
+                }
+            }
+        }
+        *payload = serde_json::to_vec(&clip)?;
+    }
+    Ok(())
+}
+
 pub(super) fn decode_generation(
     info: &ModelInfo,
     bytes: &[u8],
@@ -306,6 +374,8 @@ pub(super) fn decode_generation(
             emissive_strength: !info.ignored_emissive_strength(),
         },
     )?;
+    let mut decoded = decoded;
+    apply_import_scale(&mut decoded, info.import_scale)?;
     if &decoded.info != info {
         return Err(error(format!(
             "model {:?} accepted GLB structure does not match its catalog",
@@ -577,12 +647,29 @@ impl AssetStore {
     ) -> Result<PreparedModel, AssetError> {
         let prior = self.registry.models.get(id);
         let bytes = read_candidate(&self.root, source)?;
-        let decoded = glb::decode(id, source, &bytes)?;
+        let mut decoded = glb::decode(id, source, &bytes)?;
+        apply_import_scale(&mut decoded, self.sidecar_import_scale(id, source)?)?;
         if let Some(prior) = prior {
+            // A new Import Scale moves every node by the same ratio.
+            let ratio = ImportScale::factor(decoded.info.import_scale)
+                / ImportScale::factor(prior.import_scale);
             let same_nodes = decoded.info.nodes.len() == prior.nodes.len()
                 && decoded.info.nodes.iter().zip(&prior.nodes).all(
                     |((path, next), (old_path, old))| {
-                        path == old_path && next.same_placement_structure(old)
+                        path == old_path
+                            && if ratio == 1.0 {
+                                next.same_placement_structure(old)
+                            } else {
+                                let mut moved = old.clone();
+                                moved.translation = next.translation;
+                                next.same_placement_structure(&moved)
+                                    && next.translation.iter().zip(old.translation).all(
+                                        |(new, old)| {
+                                            (new - old * ratio).abs()
+                                                <= 1e-4 * (1.0 + (old * ratio).abs())
+                                        },
+                                    )
+                            }
                     },
                 );
             if !same_nodes || !same_material_structure(prior, &decoded.info) {

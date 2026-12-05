@@ -152,6 +152,9 @@ pub(super) mod component_sensor;
 pub(super) mod component_sound_audition;
 #[path = "component_texture_settings.rs"]
 pub(super) mod component_texture_settings;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_import_scale.rs"]
+pub(super) mod component_import_scale;
 #[path = "component_music_composer.rs"]
 pub(super) mod music_composer;
 #[cfg(any(target_os = "linux", windows))]

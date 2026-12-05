@@ -167,6 +167,7 @@ pub(super) fn asset_mutation(
                     id,
                     source: source.into(),
                     normal_policy,
+                    import_scale: None,
                 }
             } else if source.ends_with(".glb")
                 || source.ends_with(".gltf")

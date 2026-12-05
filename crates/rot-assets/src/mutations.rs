@@ -28,6 +28,7 @@ pub enum AssetMutation {
         id: String,
         source: String,
         normal_policy: MeshNormalPolicy,
+        import_scale: Option<ImportScale>,
     },
     ImportTexture {
         id: String,
@@ -43,6 +44,11 @@ pub enum AssetMutation {
     SetSoundSettings {
         id: String,
         settings: SoundImportSettings,
+    },
+    /// Re-import one OBJ mesh with a new Import Scale.
+    SetImportScale {
+        id: String,
+        scale: Option<ImportScale>,
     },
     /// Re-import one texture with new Max Size, Filter or Edges.
     SetTextureSettings {
@@ -73,6 +79,7 @@ impl AssetMutation {
             | Self::ImportSound { id, .. }
             | Self::SetSoundSettings { id, .. }
             | Self::SetTextureSettings { id, .. }
+            | Self::SetImportScale { id, .. }
             | Self::Refresh { id }
             | Self::ImportGlb { id, .. }
             | Self::RefreshGlb { id }
@@ -399,6 +406,7 @@ impl AssetStore {
                 id: id.into(),
                 source: source.into(),
                 normal_policy,
+                import_scale: None,
             },
         )
     }
@@ -525,9 +533,19 @@ fn validate_mutation(store: &AssetStore, mutation: &AssetMutation) -> Result<(),
         | AssetMutation::ImportSound { source, .. } => {
             let kind = AssetKind::from_source(source)?;
             let policy = match mutation {
-                AssetMutation::ImportMesh { normal_policy, .. } => {
+                AssetMutation::ImportMesh {
+                    normal_policy,
+                    import_scale,
+                    ..
+                } => {
                     if kind != AssetKind::Mesh {
                         return Err(error("ImportMesh requires an .obj mesh source"));
+                    }
+                    if let Some(scale) = import_scale {
+                        if !source.ends_with(".obj") {
+                            return Err(error("Only OBJ and model assets have an Import Scale"));
+                        }
+                        scale.validate()?;
                     }
                     Some(*normal_policy)
                 }
@@ -590,6 +608,19 @@ fn validate_mutation(store: &AssetStore, mutation: &AssetMutation) -> Result<(),
                 return Err(error(
                     "Another import from this source already has these audio import settings",
                 ));
+            }
+        }
+        AssetMutation::SetImportScale { scale, .. } => {
+            let record = store
+                .registry
+                .assets
+                .get(id)
+                .ok_or_else(|| error(format!("unknown asset ID {id:?}")))?;
+            if record.kind != AssetKind::Mesh || !record.source.ends_with(".obj") {
+                return Err(error("Only OBJ and model assets have an Import Scale"));
+            }
+            if let Some(scale) = scale {
+                scale.validate()?;
             }
         }
         AssetMutation::SetTextureSettings { settings, .. } => {
@@ -708,11 +739,13 @@ impl AssetRequest {
                     .then_some(TextureRole::BaseColor),
                 TextureImportSettings::default(),
                 None,
+                None,
             ),
             AssetMutation::ImportMesh {
                 id,
                 source,
                 normal_policy,
+                import_scale,
             } => self.prepare_content(
                 id,
                 source,
@@ -720,9 +753,22 @@ impl AssetRequest {
                 Some(*normal_policy),
                 None,
                 TextureImportSettings::default(),
+                *import_scale,
                 None,
             ),
-
+            AssetMutation::SetImportScale { id, scale } => {
+                let record = &self.store.registry.assets[id];
+                self.prepare_content(
+                    id,
+                    &record.source,
+                    AssetKind::Mesh,
+                    record.mesh_normal_policy,
+                    None,
+                    TextureImportSettings::default(),
+                    *scale,
+                    Some(record),
+                )
+            }
             AssetMutation::ImportTexture {
                 id,
                 source,
@@ -736,6 +782,7 @@ impl AssetRequest {
                 Some(*role),
                 settings.normalized(),
                 None,
+                None,
             ),
             AssetMutation::SetTextureSettings { id, settings } => {
                 let record = &self.store.registry.assets[id];
@@ -746,6 +793,7 @@ impl AssetRequest {
                     None,
                     record.texture_role,
                     settings.normalized(),
+                    None,
                     Some(record),
                 )
             }
@@ -777,6 +825,7 @@ impl AssetRequest {
                     record.mesh_normal_policy,
                     record.texture_role,
                     record.texture_settings,
+                    record.import_scale,
                     Some(record),
                 )
             }
@@ -825,6 +874,7 @@ impl AssetRequest {
         mesh_normal_policy: Option<MeshNormalPolicy>,
         texture_role: Option<TextureRole>,
         texture_settings: TextureImportSettings,
+        import_scale: Option<ImportScale>,
         record: Option<&Record>,
     ) -> Result<Plan, PreparedFailure> {
         if kind == AssetKind::Sound {
@@ -856,7 +906,9 @@ impl AssetRequest {
             }),
             refresh_diagnostic: refresh,
         };
-        let same_settings = record.is_none_or(|r| r.texture_settings == texture_settings);
+        let same_settings = record.is_none_or(|r| {
+            r.texture_settings == texture_settings && r.import_scale == import_scale
+        });
         let unchanged = record.and_then(|r| r.hash.as_ref()) == Some(&hash) && same_settings;
         let cached = unchanged
             .then(|| match kind {
@@ -866,6 +918,9 @@ impl AssetRequest {
                 AssetKind::Mesh => None,
             })
             .flatten();
+        // The mesh cache keeps the source's own positions; the scale is
+        // applied after reading it, so a scale change never stales it.
+        let mut mesh_cache = None;
         let snapshot = if let Some(cached) = cached {
             cached
         } else {
@@ -882,7 +937,17 @@ impl AssetRequest {
                 .check_payload_budget(id, &payload)
                 .map_err(failure)?;
             match payload {
-                Payload::Mesh(mesh) => {
+                Payload::Mesh(mut mesh) => {
+                    mesh_cache = Some(
+                        encode_mesh_cache(
+                            &hash,
+                            &mesh,
+                            mesh_normal_policy.expect("validated mesh policy"),
+                        )
+                        .map(StagedCache::Bytes)
+                        .map_err(failure)?,
+                    );
+                    scale_mesh(&mut mesh, import_scale);
                     if let Some(old) = self
                         .store
                         .meshes
@@ -917,9 +982,12 @@ impl AssetRequest {
                 ),
             }
         };
-        let cache = snapshot
-            .stage_cache(&hash, mesh_normal_policy, texture_settings, bytes)
-            .map_err(failure)?;
+        let cache = match mesh_cache {
+            Some(cache) => cache,
+            None => snapshot
+                .stage_cache(&hash, mesh_normal_policy, texture_settings, bytes)
+                .map_err(failure)?,
+        };
         let registry = if let Some(record) = record {
             if record.hash.as_ref() == Some(&hash) && same_settings {
                 None
@@ -928,6 +996,7 @@ impl AssetRequest {
                 let next_record = next.assets.get_mut(id).expect("validated asset");
                 next_record.hash = Some(hash.clone());
                 next_record.texture_settings = texture_settings;
+                next_record.import_scale = import_scale;
                 Some(encode_registry(next).map_err(failure)?)
             }
         } else {
@@ -941,6 +1010,7 @@ impl AssetRequest {
                     sound_load_type: None,
                     sound_encoding: SoundEncoding::PreserveSource,
                     texture_settings,
+                    import_scale,
                     source: source.into(),
                     hash: Some(hash.clone()),
                 },
@@ -1024,6 +1094,7 @@ impl AssetRequest {
                     sound_load_type: settings.load_type,
                     sound_encoding: settings.encoding,
                     texture_settings: TextureImportSettings::default(),
+                    import_scale: None,
                     source: source.into(),
                     hash: Some(hash.clone()),
                 },
@@ -1616,6 +1687,7 @@ mod tests {
                         id: "smooth".into(),
                         source: "mesh.obj".into(),
                         normal_policy: MeshNormalPolicy::AuthoredWhenComplete,
+                        import_scale: None,
                     },
                 )
                 .unwrap();
