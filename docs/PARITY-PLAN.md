@@ -82,7 +82,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Rendering at scale | 2 | 6 of 9 done, 1 partial | Occlusion by meshes other than large cubes, automatic mesh LOD, static batching, streaming, an attributed mixed-scene tail | 5A, 5B |
 | Scripting | 2 | 14 of 20 done, 4 partial | Lists of numbers and references, and nested Inspector fields | Future scripting work |
 | Physics | 2 | 14 of 17 done, 3 partial | Vehicle gears, an engine curve, anti-roll, drift tuning and wheel effects; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
-| Animation | 2 | 11 of 17 done, 3 partial | Additive layers, 2D trees, vertical root motion, foot placement on ground, look-at and longer IK chains, retargeting | 5B |
+| Animation | 2 | 13 of 17 done, 3 partial | Vertical root motion, foot placement on ground, look-at and longer IK chains, retargeting, a graph view | 5B |
 | Audio | 2 | 12 of 17 done, 2 partial | A parametric EQ, compression, effect timing controls, a mixer panel, and Windows listening | 5A, 5B |
 | Input | 2 | 10 of 15 done, 4 partial | Several gamepads, hold and tap actions, binding display names, rumble in the editor's Play view, physical controller and Windows coverage | 5A, 5B |
 | Game UI | 2 | 13 of 18 done, 3 partial | Dropdowns, and caret movement, selection and IME in input fields | Future UI work |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 13 of 17 done, 1 partial | A node canvas, variables shared across scripts, functions, drag to reorder, breakpoints | 5B, 6 |
 | Localization | 2 | 12 of 14 done, 1 partial | Edit-mode preview of a language, the system language on Windows, right-to-left text, number and date formats | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 376 done, 84 partial and 64 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 378 done, 84 partial and 62 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine
