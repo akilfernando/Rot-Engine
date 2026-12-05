@@ -1120,7 +1120,9 @@ Where areas overlap, Blocked wins, otherwise the highest cost applies. An
 agent standing on Blocked ground walks to the nearest ground within 2 units,
 and a destination on it takes the nearest ground within 2 units; with none,
 the agent reports `"unreachable"`. Every agent sees every area: there is no
-per-agent list of areas to ignore.
+per-agent list of areas to ignore. The
+[slow ground sample](../examples/content/navigation/slow-ground.scene.json)
+uses `host.nav.reachable` and `host.nav.path` to pick the nearer goal.
 
 ### AI Controller and Lua navigation
 

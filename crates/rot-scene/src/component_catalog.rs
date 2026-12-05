@@ -226,7 +226,7 @@ pub fn catalog() -> Value {
             "center": optional("array", [0.0, 0.0, 0.0], "Local centre of the box [x,y,z]. Finite."),
             "size": optional("array", [1.0, 1.0, 1.0], "Local full width, height and depth [x,y,z], each above 0 and at most 10000. Scaled with the object."),
             "cost": optional("number", 1.0, "Each unit walked inside counts as this many when Nav Agents and host.nav queries choose a route: above 1 to avoid, below 1 to prefer. 0.1..100. Speed is unchanged. Where areas overlap, the highest cost applies."),
-            "blocked": optional("boolean", false, "No walkable ground inside the box; wins over any cost where areas overlap. Scripts change cost, blocked and enabled through the NavArea handle during Play.")
+            "blocked": optional("boolean", false, "No walkable ground inside the box or within an agent's radius of it; wins over any cost where areas overlap. Scripts change cost, blocked and enabled through the NavArea handle during Play.")
         },
         "net_sync": {
             "send_rate": optional("integer", 20, "Pose updates per second while the object moves. 1..60."),

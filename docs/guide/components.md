@@ -245,7 +245,7 @@ Makes the ground inside a box cost more or less for Nav Agents to cross, or bloc
 | Center | `center` | array | Local centre of the box [x,y,z]. Finite. | `[0.0,0.0,0.0]` |
 | Size | `size` | array | Local full width, height and depth [x,y,z], each above 0 and at most 10000. Scaled with the object. | `[1.0,1.0,1.0]` |
 | Cost | `cost` | number | Each unit walked inside counts as this many when Nav Agents and host.nav queries choose a route: above 1 to avoid, below 1 to prefer. 0.1..100. Speed is unchanged. Where areas overlap, the highest cost applies. | `1.0` |
-| Blocked | `blocked` | boolean | No walkable ground inside the box; wins over any cost where areas overlap. Scripts change cost, blocked and enabled through the NavArea handle during Play. | `false` |
+| Blocked | `blocked` | boolean | No walkable ground inside the box or within an agent's radius of it; wins over any cost where areas overlap. Scripts change cost, blocked and enabled through the NavArea handle during Play. | `false` |
 
 ## Navigation Link
 
