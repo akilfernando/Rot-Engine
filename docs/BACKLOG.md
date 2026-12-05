@@ -88,7 +88,7 @@ Use the [handoff](GUIDANCE-ROLLOUT.md) for dependencies and later work.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-GUIDANCE-INDEX](briefs/P5B-GUIDANCE-INDEX.md) | Find the same authoring guides in the editor and MCP | open |
+| [P5B-GUIDANCE-INDEX](briefs/P5B-GUIDANCE-INDEX.md) | Find the same authoring guides in the editor and MCP | in progress — Sol, 2026-12-05 |
 
 - **Phase 6 — High end and reach.**
 
