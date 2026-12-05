@@ -77,7 +77,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Prefabs | 2 | 9 of 10 done, 0 partial | Prefab variants, added or removed components as overrides, scene overrides on an inner prefab | 5B |
 | Materials | 2 | 11 of 15 done, 3 partial | Instances made in code at runtime, a preview in the material editor, and the remaining glTF material extensions | 5B |
 | Shaders | 2 | 8 of 17 done, 6 partial | Vertex movement, a normal output, noise and subgraphs in the graph, node previews, and per-camera shader settings | 5B |
-| Lighting and shadows | 2 | 10 of 15 done, 2 partial | Baked lightmaps, probe grids and more than one bounce, area lights, soft shadow options | 5B |
+| Lighting and shadows | 2 | 13 of 15 done, 1 partial | Baked lightmaps, probe grids and more than one bounce, area lights | 5B |
 | Post-processing | 2 | 14 of 18 done, 0 partial | Per-camera or volume settings; motion blur, TAA; bokeh shapes and exposure metering choices | 5B |
 | Rendering at scale | 2 | 6 of 9 done, 1 partial | Occlusion by meshes other than large cubes, automatic mesh LOD, static batching, streaming, an attributed mixed-scene tail | 5A, 5B |
 | Scripting | 2 | 14 of 20 done, 4 partial | Lists of numbers and references, and nested Inspector fields | Future scripting work |
@@ -103,24 +103,22 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 13 of 17 done, 1 partial | A node canvas, variables shared across scripts, functions, drag to reorder, breakpoints | 5B, 6 |
 | Localization | 2 | 12 of 14 done, 1 partial | Edit-mode preview of a language, the system language on Windows, right-to-left text, number and date formats | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 379 done, 83 partial and 62 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 382 done, 82 partial and 60 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine
 and Networking for a session between two machines.
 
-Three breadth-first queues are complete: nine first foundations
+Four breadth-first queues are complete: nine first foundations
 (2026-12-02), twelve first steps (2026-12-03) with the first step of the FBX
 reader the user chose on 2026-12-04
-([decision](decisions/2026-12-04-own-fbx-reader.md)), and eleven first
-steps ordered by the user on 2026-12-04 (P5B-130 to 141, finished
-2026-12-05). What each row could do on 2026-12-04, the first two queues and
-the review notes are in the [archive](archive/PARITY-PLAN-2026-12-04.md).
+([decision](decisions/2026-12-04-own-fbx-reader.md)), eleven first steps
+ordered by the user on 2026-12-04 (P5B-130 to 141), and eight approved by
+the user on 2026-12-05 (P5B-142 to 149, finished 2026-12-05; Visual
+scripting's shared variables were left out). What each row could do on
+2026-12-04, the first two queues and the review notes are in the
+[archive](archive/PARITY-PLAN-2026-12-04.md).
 
-The fourth queue, approved by the user on 2026-12-05, is under way in
-[BACKLOG](BACKLOG.md): Assets and import, Profiling and debugging, Visual
-scripting, Prefabs, Navigation and AI, Animation, Build and platforms,
-Lighting and shadows; seven have landed and the last is with a helper.
 Later queues are chosen by the coordinator from the `none` and `partial`
 rows of parity.csv, one first step per area, under the user's standing
 permission of 2026-12-05, and posted as each starts.
