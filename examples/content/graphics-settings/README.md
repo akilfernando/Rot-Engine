@@ -14,3 +14,11 @@ Quality** and **High Quality** on the same page. The script
 [graphics_menu.lua](Assets/graphics_menu.lua) uses `host.quality.set` and
 `host.quality.set_render_scale`; the player's choice is saved with the
 game's settings and used again at the next launch.
+
+The second row changes the window in a built game. **Smaller** and
+**Larger** step through the sizes that fit the display, **Window Mode**
+switches between Windowed and Borderless, and **Vertical Sync** turns it
+on or off. The line under the row shows the window now. In editor Play
+the buttons only show the request on the Game view's toolbar. The script
+[window_menu.lua](Assets/window_menu.lua) uses `host.window`; the choice
+is saved and used at the next launch, and F11 still works.

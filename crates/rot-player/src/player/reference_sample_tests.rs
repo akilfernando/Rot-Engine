@@ -721,6 +721,90 @@ fn graphics_settings_sample_switches_levels_and_keeps_the_choice() {
 }
 
 #[test]
+fn graphics_settings_sample_window_rows_ask_for_a_window_and_keep_the_choice() {
+    use rot_app::Application;
+    use rot_scene::window_settings::{WindowChange, WindowMode, WindowRequest, WindowState};
+    let saves = tempfile::tempdir().unwrap();
+    let store = rot_support::save_data::SaveStore::for_game(
+        &saves.path().canonicalize().unwrap(),
+        "Graphics",
+    )
+    .unwrap();
+    let mut run = play_with("graphics-settings", "settings.scene.json", |app| {
+        app.set_save_store(store.clone());
+    });
+    step(&mut run, 1);
+    // Without a host window the rows read the fixed headless window.
+    assert_eq!(
+        text(&run, "window-status-text").as_deref(),
+        Some("Windowed  |  1280 x 720  |  Display 1920 x 1080  |  Vertical Sync On")
+    );
+    // A host reports a 1280 x 720 display and window, as in the headless
+    // gamescope check.
+    let mut window = WindowState {
+        mode: WindowMode::Windowed,
+        width: 1280,
+        height: 720,
+        display_width: 1280,
+        display_height: 720,
+        refresh_rate: None,
+        vsync: true,
+    };
+    run.app_mut().set_window_state(window);
+    step(&mut run, 1);
+    let click = |run: &mut Run, id: &str| {
+        run.app_mut()
+            .dispatch_game_ui(UiInput::Click(id.into()), Default::default())
+            .unwrap();
+        step(run, 1);
+        run.app_mut().take_window_request()
+    };
+    let asked = |mode, size, vsync| {
+        Some(WindowRequest {
+            reset: false,
+            change: WindowChange { mode, size, vsync },
+        })
+    };
+    // 800 x 600, 960 x 540 and the display's own 1280 x 720 fit.
+    assert_eq!(
+        click(&mut run, "smaller"),
+        asked(Some(WindowMode::Windowed), Some([960, 540]), None)
+    );
+    // The host applies it and reports.
+    window.width = 960;
+    window.height = 540;
+    run.app_mut().set_window_state(window);
+    step(&mut run, 1);
+    assert_eq!(
+        text(&run, "window-status-text").as_deref(),
+        Some("Windowed  |  960 x 540  |  Display 1280 x 720  |  Vertical Sync On")
+    );
+    assert_eq!(
+        click(&mut run, "smaller"),
+        asked(Some(WindowMode::Windowed), Some([800, 600]), None)
+    );
+    assert_eq!(
+        click(&mut run, "larger"),
+        asked(Some(WindowMode::Windowed), Some([1280, 720]), None)
+    );
+    assert_eq!(
+        click(&mut run, "window-mode"),
+        asked(Some(WindowMode::Borderless), None, None)
+    );
+    assert_eq!(click(&mut run, "vsync"), asked(None, None, Some(false)));
+    // The last of each field is saved for the next launch.
+    assert!(game(&run).flush_saves().is_empty());
+    assert_eq!(
+        rot_behavior::saved_window(&store),
+        Some(WindowChange {
+            mode: Some(WindowMode::Borderless),
+            size: Some([1280, 720]),
+            vsync: Some(false),
+        })
+    );
+}
+
+#[test]
 fn graded_look_sample_grades_the_frame_and_fades_its_colour() {
     let mut run = play_with("graded-look", "graded.scene.json", |_| {});
     // The scene's lookup table is an imported Linear data strip the
