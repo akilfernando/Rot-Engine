@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use rot_scene::component_scene::{Component, ComponentScene};
 use rot_scene::navigation::NavLink;
 
-use super::{Arc, Cell, DMat4, NavCommand, NavGrid, NonZeroU64, STEP};
+use super::{Arc, Cell, DMat4, NavCommand, NavGrid, NonZeroU64, Searched, STEP};
 
 const POSITION_EPSILON: f64 = 1e-6;
 
@@ -205,16 +205,98 @@ impl NavGrid {
     }
 
     pub(super) fn route(&self, start: [f64; 3], goal: [f64; 3]) -> Option<NavRoute> {
-        let Some(links) = &self.links else {
-            return self.path(start, goal).map(NavRoute::Walking);
-        };
-        let from = self.standing_cell(start)?;
-        let reachable = links.reachable(self.regions[self.index(from)]);
-        let to = self.goal_cell(goal, |region| reachable.contains(&region))?;
-        let (cells, incoming) = self.search::<true>(from, to)?;
-        if incoming.iter().all(Option::is_none) {
-            return Some(NavRoute::Walking(self.ground_points(&cells, to, goal)));
+        match self.plan(start, goal, usize::MAX, &mut 0) {
+            Plan::Route {
+                route,
+                complete: true,
+            } => Some(route),
+            _ => None,
         }
+    }
+
+    /// The route an agent standing at `start` takes to `goal`, searching at
+    /// most `limit` cells and adding the cells searched to `work`. A search
+    /// stopped by the limit gives the route to the searched cell estimated
+    /// nearest the goal, marked incomplete.
+    pub(crate) fn plan(
+        &self,
+        start: [f64; 3],
+        goal: [f64; 3],
+        limit: usize,
+        work: &mut usize,
+    ) -> Plan {
+        let Some(from) = self.standing_cell(start) else {
+            return Plan::NoGround;
+        };
+        let Some(links) = &self.links else {
+            let region = self.regions[self.index(from)];
+            let Some(to) = self.goal_cell(goal, |target| target == region) else {
+                return Plan::Unreachable;
+            };
+            return match self.search_within::<false>(from, to, limit, work) {
+                Searched::Found((cells, _)) => Plan::Route {
+                    route: NavRoute::Walking(self.ground_points(&cells, to, goal)),
+                    complete: true,
+                },
+                Searched::Stopped((cells, _)) => {
+                    let end = *cells.last().expect("a route has its start");
+                    Plan::Route {
+                        route: NavRoute::Walking(self.ground_points(
+                            &cells,
+                            end,
+                            self.cell_point(end),
+                        )),
+                        complete: false,
+                    }
+                }
+                Searched::Failed => Plan::Unreachable,
+            };
+        };
+        let reachable = links.reachable(self.regions[self.index(from)]);
+        let Some(to) = self.goal_cell(goal, |region| reachable.contains(&region)) else {
+            return Plan::Unreachable;
+        };
+        let ((cells, incoming), end, goal, complete) =
+            match self.search_within::<true>(from, to, limit, work) {
+                Searched::Found(path) => (path, to, goal, true),
+                Searched::Stopped(path) => {
+                    let end = *path.0.last().expect("a route has its start");
+                    (path, end, self.cell_point(end), false)
+                }
+                Searched::Failed => return Plan::Unreachable,
+            };
+        let to = end;
+        let route = if incoming.iter().all(Option::is_none) {
+            NavRoute::Walking(self.ground_points(&cells, to, goal))
+        } else {
+            self.linked_route(links, &cells, incoming, to, goal)
+        };
+        Plan::Route { route, complete }
+    }
+
+    /// Whether an agent standing at `start` has a route to `goal`, by the
+    /// connected stretches of ground and the links between them alone.
+    pub(super) fn reaches(&self, start: [f64; 3], goal: [f64; 3]) -> Option<bool> {
+        let from = self.standing_cell(start)?;
+        let region = self.regions[self.index(from)];
+        Some(match &self.links {
+            None => self.goal_cell(goal, |target| target == region).is_some(),
+            Some(links) => {
+                let reachable = links.reachable(region);
+                self.goal_cell(goal, |target| reachable.contains(&target))
+                    .is_some()
+            }
+        })
+    }
+
+    fn linked_route(
+        &self,
+        links: &GridLinks,
+        cells: &[Cell],
+        incoming: Vec<Option<usize>>,
+        to: Cell,
+        goal: [f64; 3],
+    ) -> NavRoute {
         let mut segments = Vec::new();
         let mut anchor = 0;
         let mut links_left = 0;
@@ -240,13 +322,43 @@ impl NavGrid {
                 .into_iter()
                 .map(Segment::Walk),
         );
-        Some(NavRoute::Linked(Box::new(LinkRoute {
+        NavRoute::Linked(Box::new(LinkRoute {
             segments: segments.into(),
             next: 0,
             travelled: 0.0,
             links_left,
             queued: None,
-        })))
+        }))
+    }
+}
+
+/// What a route request found.
+pub(crate) enum Plan {
+    /// No walkable ground where the agent stands, within 2 units.
+    NoGround,
+    /// No route joins the start to the goal.
+    Unreachable,
+    Route {
+        route: NavRoute,
+        complete: bool,
+    },
+}
+
+impl NavRoute {
+    /// The points the route passes, in order: walking corners, and each
+    /// crossing's takeoff and landing.
+    pub(super) fn points(&self) -> Vec<[f64; 3]> {
+        match self {
+            Self::Walking(points) => points.clone(),
+            Self::Linked(route) => route
+                .segments
+                .iter()
+                .flat_map(|segment| match segment {
+                    Segment::Walk(point) => vec![*point],
+                    Segment::Cross(crossing) => vec![crossing.start, crossing.end],
+                })
+                .collect(),
+        }
     }
 }
 
@@ -254,7 +366,7 @@ pub(super) fn horizontal_distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     (a[0] - b[0]).hypot(a[2] - b[2])
 }
 
-pub(super) enum NavRoute {
+pub(crate) enum NavRoute {
     Walking(Vec<[f64; 3]>),
     Linked(Box<LinkRoute>),
 }
@@ -272,7 +384,7 @@ pub(super) struct QueuedNavCommand {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct LinkRoute {
+pub(crate) struct LinkRoute {
     segments: Arc<[Segment]>,
     next: usize,
     travelled: f64,

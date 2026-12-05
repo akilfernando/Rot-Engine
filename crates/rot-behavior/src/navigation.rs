@@ -24,6 +24,12 @@ pub use links::NavLinkBindingStatus;
 pub(crate) use links::NavLinkSlot;
 use links::{GridLinks, LinkRoute, LinkedMove, NavRoute, QueuedNavCommand};
 
+#[path = "navigation_query.rs"]
+mod query;
+#[cfg(test)]
+pub(crate) use query::{path_of as query_path_of, PathStatus};
+pub(crate) use query::{NavPath, NavQueries, Skipped as QuerySkipped, MAX_NEAREST};
+
 type Cell = (usize, usize);
 type SearchPath = (Vec<Cell>, Vec<Option<usize>>);
 
@@ -445,7 +451,24 @@ impl NavGrid {
         })
     }
 
+    #[cfg(test)]
     fn search<const LINKED: bool>(&self, from: Cell, to: Cell) -> Option<SearchPath> {
+        match self.search_within::<LINKED>(from, to, usize::MAX, &mut 0) {
+            Searched::Found(path) => Some(path),
+            Searched::Stopped(_) | Searched::Failed => None,
+        }
+    }
+
+    /// The search, expanding at most `limit` cells and adding the number it
+    /// expanded to `work`. When it stops at the limit, the route ends at the
+    /// expanded cell estimated nearest the goal.
+    fn search_within<const LINKED: bool>(
+        &self,
+        from: Cell,
+        to: Cell,
+        limit: usize,
+        work: &mut usize,
+    ) -> Searched {
         let estimate = |(x, z): Cell| {
             let (dx, dz) = (x.abs_diff(to.0) as f64, z.abs_diff(to.1) as f64);
             if LINKED {
@@ -467,26 +490,42 @@ impl NavGrid {
             rank: estimate(from),
             cell: from,
         });
+        let trace = |parent: &[usize], incoming: &[Option<usize>], end: Cell| {
+            let mut at = self.index(end);
+            let mut cells = vec![end];
+            let mut edges = Vec::new();
+            while parent[at] != usize::MAX {
+                if LINKED {
+                    edges.push(incoming[at]);
+                }
+                at = parent[at];
+                cells.push(self.cell(at));
+            }
+            cells.reverse();
+            edges.reverse();
+            (cells, edges)
+        };
+        let mut expanded = 0;
+        // The expanded cell estimated nearest the goal, for a stopped search.
+        let mut best = (from, estimate(from));
         while let Some(Open { rank, cell }) = open.pop() {
             if cell == to {
-                let mut at = self.index(to);
-                let mut cells = vec![to];
-                let mut edges = Vec::new();
-                while parent[at] != usize::MAX {
-                    if LINKED {
-                        edges.push(incoming[at]);
-                    }
-                    at = parent[at];
-                    cells.push(self.cell(at));
-                }
-                cells.reverse();
-                edges.reverse();
-                return Some((cells, edges));
+                *work += expanded;
+                return Searched::Found(trace(&parent, &incoming, to));
             }
             let index = self.index(cell);
             let here = cost[index];
             if rank > here + estimate(cell) + 1e-9 {
                 continue;
+            }
+            if expanded >= limit {
+                *work += expanded;
+                return Searched::Stopped(trace(&parent, &incoming, best.0));
+            }
+            expanded += 1;
+            let left = estimate(cell);
+            if left < best.1 {
+                best = (cell, left);
             }
             let mut add = |next, length, edge| {
                 let through = here + length;
@@ -514,7 +553,8 @@ impl NavGrid {
                 }
             }
         }
-        None
+        *work += expanded;
+        Searched::Failed
     }
 
     /// Keep only the corners of a continuous walking part of the route.
@@ -547,6 +587,7 @@ impl NavGrid {
     }
 
     /// The existing walking path without its start.
+    #[cfg(test)]
     fn path(&self, start: [f64; 3], goal: [f64; 3]) -> Option<Vec<[f64; 3]>> {
         let from = self.standing_cell(start)?;
         let region = self.regions[self.index(from)];
@@ -554,6 +595,15 @@ impl NavGrid {
         let (cells, _) = self.search::<false>(from, to)?;
         Some(self.ground_points(&cells, to, goal))
     }
+}
+
+/// How a search ended.
+enum Searched {
+    Found(SearchPath),
+    /// The work limit was reached: the route to the expanded cell estimated
+    /// nearest the goal.
+    Stopped(SearchPath),
+    Failed,
 }
 
 struct Open {
@@ -780,6 +830,12 @@ pub(crate) struct NavRuntime {
     /// Requests made before physics existed, resolved on the next tick.
     pub(crate) pending: Vec<(String, NavCommand)>,
     pub(crate) moving: usize,
+    /// Counts each time the grids are dropped, so a grid a query baked
+    /// from older ground is not kept.
+    pub(crate) epoch: u64,
+    /// Scripts already warned about a skipped query this Play. Messages,
+    /// not game state: never rolled back.
+    pub(crate) warned: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
 }
 
 /// What one tick of navigation reads.
@@ -892,6 +948,7 @@ impl NavRuntime {
     /// An agent already in the air completes the committed crossing first.
     pub(crate) fn invalidate_grids(&mut self) {
         self.grids.clear();
+        self.epoch = self.epoch.wrapping_add(1);
         if self.states.values().any(|state| state.linked.is_some()) {
             for state in Arc::make_mut(&mut self.states).values_mut() {
                 if let Some((route, goal)) = state.linked.as_mut().zip(state.destination) {

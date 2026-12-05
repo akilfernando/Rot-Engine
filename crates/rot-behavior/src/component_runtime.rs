@@ -131,7 +131,7 @@ pub(crate) struct ComponentWorld {
     pub(super) sprites: SpriteRuntime,
     pub(crate) nav: NavRuntime,
     pub(super) ai: AiRuntime,
-    nav_agents: Arc<[NavAgentSlot]>,
+    pub(crate) nav_agents: Arc<[NavAgentSlot]>,
     pub(crate) timeline: TimelineRuntime,
     pub(crate) net_sync: NetSyncRuntime,
     pub(crate) two_bone_ik: TwoBoneIkRuntime,
@@ -2584,6 +2584,7 @@ impl Engine {
                 sprite_states: world.sprites.states(),
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                 nav: Arc::clone(&world.nav.states),
+                nav_queries: crate::navigation::NavQueries::for_world(world),
                 timelines: Arc::clone(&world.timeline.states),
                 audio: audio_cues
                     .as_ref()
@@ -3385,6 +3386,7 @@ impl Engine {
                         sprite_states: sprites.states(),
                         two_bone_ik_weights: Arc::default(),
                         nav: Arc::default(),
+                        nav_queries: crate::navigation::NavQueries::not_ready(),
                         timelines: Arc::default(),
                         audio: audio_cues.as_ref().map(|trial| trial.context(&authoring)),
                         events: events_bus.as_ref().map(Rc::clone),
@@ -4329,6 +4331,7 @@ impl Engine {
         let globals = modules
             .as_ref()
             .map(|_| runtime.scene_flow.globals_transaction(&self.lua));
+        let nav_queries = crate::navigation::NavQueries::for_world(world);
         let mut callback = modules.as_ref().map(|modules| {
             CurrentCallback::new(
                 &self.lua,
@@ -4355,6 +4358,7 @@ impl Engine {
                     sprite_states: world.sprites.states(),
                     two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                     nav: Arc::clone(&world.nav.states),
+                    nav_queries: Rc::clone(&nav_queries),
                     timelines: Arc::clone(&world.timeline.states),
                     audio: audio_cues
                         .as_ref()
@@ -5303,6 +5307,7 @@ impl Engine {
         if let Some(nav) = staged_nav {
             world_mut.nav = nav;
         }
+        world_mut.nav.adopt(nav_queries.take_baked());
         world_mut.ai.commit(staged_ai);
         if let Some(staged) = staged_ik {
             world_mut.two_bone_ik.commit(staged);

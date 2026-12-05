@@ -13,7 +13,7 @@ use crate::{Engine, Limits};
 
 /// A 20 by 20 floor with its top at height 0, a wall across X from -6 to 6 at
 /// Z 0, and a sealed room around (7, 7).
-fn level() -> ComponentScene {
+pub(crate) fn level() -> ComponentScene {
     let mut scene = base_scene();
     scene.objects.push(box_object(
         "floor",
@@ -36,7 +36,12 @@ fn level() -> ComponentScene {
 }
 
 /// An object with a Nav Agent, its own collider, and a script.
-fn agent(scene: &mut ComponentScene, id: &str, at: [f32; 3], script: &str) -> ObjectNode {
+pub(crate) fn agent(
+    scene: &mut ComponentScene,
+    id: &str,
+    at: [f32; 3],
+    script: &str,
+) -> ObjectNode {
     let mut object = box_object(id, at, [0.3, 0.5, 0.3], None);
     object.components.push(ComponentInstance {
         id: format!("{id}-nav"),
@@ -827,3 +832,6 @@ mod ai_controller_tests;
 
 #[path = "navigation_link_tests.rs"]
 mod link_tests;
+
+#[path = "navigation_query_tests.rs"]
+mod query_tests;
