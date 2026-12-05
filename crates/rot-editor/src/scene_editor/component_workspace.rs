@@ -244,6 +244,8 @@ mod probe_bake;
 #[path = "component_model_placement.rs"]
 mod model_placement;
 
+#[path = "prefab_marks.rs"]
+mod prefab_marks;
 #[path = "component_prefab_stage.rs"]
 mod prefab_stage;
 #[path = "component_prefabs.rs"]
@@ -704,6 +706,8 @@ pub(super) struct ComponentWorkspace {
     pub(super) request_connection: bool,
     #[cfg(any(unix, windows))]
     pub(super) revoke_ai_connection: bool,
+    /// Prefab instance marks for Hierarchy rows, rebuilt with the rows.
+    prefab_marks: prefab_marks::Marks,
 }
 
 pub(super) fn project_directory(scene_path: &std::path::Path) -> &std::path::Path {
@@ -1063,6 +1067,7 @@ impl ComponentWorkspace {
             request_connection: false,
             #[cfg(any(unix, windows))]
             revoke_ai_connection: false,
+            prefab_marks: Default::default(),
         };
         if let Some(assets) = editor.assets.take() {
             let mut issues = Vec::new();
@@ -1979,6 +1984,7 @@ impl ComponentWorkspace {
         }
         self.rebuild_draft();
         (self.rows, self.parents) = hierarchy_rows(&self.session.scene().objects);
+        self.prefab_marks.invalidate();
         self.hierarchy_focus = None;
         self.hierarchy_rename = None;
         self.refresh_disclosure();

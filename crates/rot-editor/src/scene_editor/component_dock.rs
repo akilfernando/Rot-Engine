@@ -1394,6 +1394,7 @@ impl ComponentWorkspace {
             .and_then(|id| ui.ctx().read_response(id))
             .filter(egui::Response::has_focus)
             .map(|response| response.rect.center());
+        self.update_prefab_marks();
         scroll.show_rows(ui, ROW_HEIGHT, self.visible_row_count(), |ui, range| {
             for row in range.clone() {
                 let full_row = self.full_row_at(row);
@@ -1402,6 +1403,7 @@ impl ComponentWorkspace {
                     .rows
                     .get(full_row + 1)
                     .is_some_and(|&(_, next_depth)| next_depth > depth);
+                let prefab_mark = self.prefab_row_mark(index);
                 let object = &self.session.scene().objects[index];
                 ui.push_id(&object.id, |ui| {
                     ui.horizontal(|ui| {
@@ -1498,13 +1500,28 @@ impl ComponentWorkspace {
                                 &object.name,
                             )
                         });
+                        if let Some(mark) = &prefab_mark {
+                            super::prefab_marks::describe_row(ui, response.id, mark);
+                        }
                         if ui.is_rect_visible(name_rect) {
-                            let mut job = egui::text::LayoutJob::simple(
-                                object.name.clone(),
-                                egui::TextStyle::Body.resolve(ui.style()),
-                                ui.visuals().text_color(),
-                                (name_rect.width() - SPACE_XS).max(0.0),
+                            let name_rect = match &prefab_mark {
+                                Some(mark) => {
+                                    super::prefab_marks::paint_tag(ui, name_rect, &mark.tag)
+                                }
+                                None => name_rect,
+                            };
+                            let mut job = egui::text::LayoutJob::default();
+                            job.append(
+                                &object.name,
+                                0.0,
+                                egui::TextFormat {
+                                    font_id: egui::TextStyle::Body.resolve(ui.style()),
+                                    color: ui.visuals().text_color(),
+                                    italics: prefab_mark.as_ref().is_some_and(|mark| mark.italic),
+                                    ..Default::default()
+                                },
                             );
+                            job.wrap.max_width = (name_rect.width() - SPACE_XS).max(0.0);
                             job.wrap.max_rows = 1;
                             job.wrap.break_anywhere = true;
                             let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
@@ -1514,7 +1531,12 @@ impl ComponentWorkspace {
                                 ui.visuals().text_color(),
                             );
                         }
-                        let response = response.on_hover_text(&object.name);
+                        let response = match &prefab_mark {
+                            Some(mark) => {
+                                response.on_hover_text(format!("{}\n{}", object.name, mark.hover))
+                            }
+                            None => response.on_hover_text(&object.name),
+                        };
                         for (flag, set, inherited) in flag_states {
                             if (show_actions || set || inherited)
                                 && flag.button(ui, &object.name, set, inherited)

@@ -3356,6 +3356,17 @@ editor_text! {
     ImportScaleUnchecked => "Import Scale not changed: {reason}.",
     ImportScaleChecking => "Checking saved scenes and prefabs for this model…",
     ImportScalePlaced => "Remove this model from the open scene before changing its Import Scale.",
+    HierarchyPrefabTag => "Prefab",
+    HierarchyNestedPrefabTag => "Nested Prefab",
+    HierarchyMissingPrefabTag => "Missing Prefab",
+    HierarchyChangedTag => "Changed",
+    HierarchyPrefabRootHover => "Instance of the prefab {prefab}.",
+    HierarchyNestedRootHover => "Instance of the prefab {prefab} inside the open prefab.",
+    HierarchyPrefabPartHover => "Part of {root}, an instance of the prefab {prefab}.",
+    HierarchyMissingPrefabHover => "Its prefab file is missing from Assets. The objects stay as they are.",
+    HierarchyMissingPrefabName => "that is missing",
+    HierarchyChangedOne => "1 value differs from the prefab.",
+    HierarchyChangedMany => "{count} values differ from the prefab.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

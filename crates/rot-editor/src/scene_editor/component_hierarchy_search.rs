@@ -65,7 +65,7 @@ fn parents_for<'a>(
 
 #[derive(Default)]
 pub(super) struct Search {
-    query: String,
+    pub(super) query: String,
     revision: Option<u64>,
     results: Vec<usize>,
     active: usize,
@@ -198,8 +198,10 @@ impl ComponentWorkspace {
             return false;
         }
 
+        self.update_prefab_marks();
         let revision = self.session.revision();
         let objects = &self.session.scene().objects;
+        let (prefab_marks, prefab_files) = (&self.prefab_marks, &self.prefab_files);
         let search = &mut self.hierarchy_search;
         let changed = edit.changed() || search.revision != Some(revision);
         if changed {
@@ -242,12 +244,18 @@ impl ComponentWorkspace {
                 let index = search.results[row];
                 let object = &objects[index];
                 let (parents, truncated) = parents_for(index, objects, &self.parents);
-                let breadcrumb = if parents.is_empty() {
+                let mut breadcrumb = if parents.is_empty() {
                     Text::ComponentSceneRoot.plain().to_owned()
                 } else {
                     let prefix = if truncated { "… / " } else { "" };
                     format!("{prefix}{}", parents.join(" / "))
                 };
+                let mark = prefab_marks.row(index, objects, |asset| {
+                    prefab_files.get(asset).map(|file| file.source.as_str())
+                });
+                if let Some(mark) = mark.as_ref().filter(|mark| !mark.tag.is_empty()) {
+                    breadcrumb = format!("{breadcrumb} · {}", mark.tag);
+                }
                 let (_, rect) = ui.allocate_space(egui::vec2(ui.available_width(), result_height));
                 let response = ui
                     .add_enabled_ui(!blocked, |ui| {
@@ -273,6 +281,9 @@ impl ComponentWorkspace {
                         format!("{label} · {breadcrumb}"),
                     )
                 });
+                if let Some(mark) = &mark {
+                    super::prefab_marks::describe_row(ui, response.id, mark);
+                }
                 let visuals = ui.visuals();
                 let widget = ui.style().interact(&response);
                 if selected || response.hovered() || show_focus {
@@ -296,9 +307,15 @@ impl ComponentWorkspace {
                 }
                 let x = rect.left() + SPACE_XXS;
                 let width = (rect.width() - 2.0 * SPACE_XXS).max(0.0);
+                let name_text = egui::RichText::new(label);
+                let name_text = if mark.as_ref().is_some_and(|mark| mark.italic) {
+                    name_text.italics()
+                } else {
+                    name_text
+                };
                 for (text, y, style, color) in [
                     (
-                        label,
+                        egui::WidgetText::from(name_text),
                         rect.top(),
                         egui::TextStyle::Body,
                         if selected {
@@ -308,7 +325,7 @@ impl ComponentWorkspace {
                         },
                     ),
                     (
-                        breadcrumb.clone(),
+                        egui::WidgetText::from(breadcrumb.clone()),
                         rect.top() + ROW_HEIGHT,
                         egui::TextStyle::Small,
                         if selected {
@@ -318,17 +335,16 @@ impl ComponentWorkspace {
                         },
                     ),
                 ] {
-                    let galley = egui::WidgetText::from(text).into_galley(
-                        ui,
-                        Some(egui::TextWrapMode::Truncate),
-                        width,
-                        style,
-                    );
+                    let galley =
+                        text.into_galley(ui, Some(egui::TextWrapMode::Truncate), width, style);
                     let y = y + (ROW_HEIGHT - galley.size().y) * 0.5;
                     ui.painter().galley(egui::pos2(x, y), galley, color);
                 }
-                let response =
-                    response.on_hover_text(format!("{}\n{breadcrumb}\n{}", object.name, object.id));
+                let hover = format!("{}\n{breadcrumb}\n{}", object.name, object.id);
+                let response = match &mark {
+                    Some(mark) => response.on_hover_text(format!("{hover}\n{}", mark.hover)),
+                    None => response.on_hover_text(hover),
+                };
                 if response.clicked() {
                     reveal = Some(index);
                 }
