@@ -291,6 +291,10 @@ pub struct Timeline {
     pub camera_cuts: Vec<TimelineCameraCut>,
     /// Animator states started at moments, in any order.
     pub animations: Vec<TimelineAnimation>,
+    /// Keyed fields of components. Not written when empty, so a Timeline
+    /// without them saves as it did before they existed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub property_tracks: Vec<crate::timeline_property::TimelinePropertyTrack>,
 }
 
 impl Default for Timeline {
@@ -306,6 +310,7 @@ impl Default for Timeline {
             audio: Vec::new(),
             camera_cuts: Vec::new(),
             animations: Vec::new(),
+            property_tracks: Vec::new(),
         }
     }
 }
@@ -341,8 +346,11 @@ impl Timeline {
             self.audio.len(),
             self.camera_cuts.len(),
             self.animations.len(),
+            self.property_tracks.len(),
         );
         self.tracks.retain(|track| !object_gone(&track.target));
+        self.property_tracks
+            .retain(|track| !object_gone(&track.target) && !component_gone(&track.component));
         self.activations.retain(|range| !object_gone(&range.target));
         self.audio.retain(|cue| !component_gone(&cue.source));
         self.camera_cuts.retain(|cut| !component_gone(&cut.camera));
@@ -355,6 +363,7 @@ impl Timeline {
                 self.audio.len(),
                 self.camera_cuts.len(),
                 self.animations.len(),
+                self.property_tracks.len(),
             )
     }
 
@@ -378,6 +387,10 @@ impl Timeline {
                 .animations
                 .iter()
                 .any(|entry| component_gone(&entry.animator))
+            || self
+                .property_tracks
+                .iter()
+                .any(|track| object_gone(&track.target) || component_gone(&track.component))
     }
 
     /// Check every field against the scene around the Timeline.
@@ -568,6 +581,8 @@ impl Timeline {
                 )));
             }
         }
+        crate::timeline_property::validate_tracks(&self.property_tracks, self.duration)
+            .map_err(invalid)?;
         Ok(())
     }
 }

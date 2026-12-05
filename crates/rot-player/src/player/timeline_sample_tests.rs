@@ -1,14 +1,15 @@
 //! The Timeline sample runs in a player built from its project files: a
 //! lift and a door move, a script hears the events, and with no script a
-//! lamp switches on, a chime plays, the view cuts between cameras and a
-//! walker switches between two Animator states.
+//! lamp switches on, a chime plays, the view cuts between cameras, a
+//! walker switches between two Animator states, the sun dims and a title
+//! fades in.
 use super::PlayerApp;
 use rot_scene::component_audio::{AudioCommand, SourceAction};
 use rot_scene::component_scene::{ComponentScene, ScriptFile};
 use std::{fs, path::Path};
 
-#[test]
-fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
+/// A player of the sample built from a copy of its project files, reset.
+fn sample_player() -> (tempfile::TempDir, rot_app::Runtime<PlayerApp>) {
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/timeline");
     let temp = tempfile::tempdir().unwrap();
     copy_dir(&example.join("Assets"), &temp.path().join("Assets"));
@@ -44,6 +45,12 @@ fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
     app.set_clips(rot_behavior::decode_clips(&assets.clip_snapshots()).unwrap());
     let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
     runtime.reset().unwrap();
+    (temp, runtime)
+}
+
+#[test]
+fn timeline_sample_raises_its_lift_and_door_and_carries_the_ball() {
+    let (_temp, mut runtime) = sample_player();
     let y = |runtime: &rot_app::Runtime<PlayerApp>, id: &str| {
         runtime.app().object_translation(id).unwrap()[1]
     };
@@ -162,4 +169,54 @@ fn copy_dir(from: &Path, to: &Path) {
             fs::copy(entry.path(), target).unwrap();
         }
     }
+}
+
+/// The sun's intensity and the title's opacity after each tick of two loops.
+fn sun_and_title() -> Vec<(f32, f32)> {
+    let (_temp, mut runtime) = sample_player();
+    (0..720)
+        .map(|_| {
+            runtime.step().unwrap();
+            let game = runtime.app().runtime.as_ref().unwrap();
+            let frame = game.draw_frame();
+            let sun = frame
+                .hierarchy()
+                .unwrap()
+                .lighting()
+                .light("sun-light")
+                .unwrap()
+                .intensity;
+            let title = game
+                .visual_overrides_snapshot()
+                .and_then(|overrides| overrides.ui.get("title-text")?.color)
+                .map_or(0.0, |color| color[3]);
+            (sun, title)
+        })
+        .collect()
+}
+
+#[test]
+fn timeline_sample_dims_the_sun_and_fades_the_title_in_with_no_script() {
+    let seen = sun_and_title();
+    let close = |value: f32, wanted: f32| (value - wanted).abs() < 1e-4;
+    let sun = |tick: usize| seen[tick].0;
+    // 0.85 at 0 s, smoothly down to 0.3 by 2.5 s, held to 4.5 s, then back.
+    assert!(close(sun(0), 0.85), "{}", sun(0));
+    assert!(close(sun(75), 0.575), "half way at half time: {}", sun(75));
+    assert!(close(sun(150), 0.3), "{}", sun(150));
+    assert!(close(sun(240), 0.3) && sun(330) > 0.3 && sun(330) < 0.85);
+    // The title fades in over the first second and out over the last.
+    let title = |tick: usize| seen[tick].1;
+    assert!(close(title(0), 0.0) && close(title(30), 0.5) && close(title(60), 1.0));
+    assert!(close(title(270), 1.0) && close(title(330), 0.5));
+    // Each loop gives the same values, within the loop clock's rounding.
+    for tick in 0..360 {
+        let (first, second) = (seen[tick], seen[tick + 360]);
+        assert!(
+            close(first.0, second.0) && close(first.1, second.1),
+            "tick {tick}"
+        );
+    }
+    // A second player gives exactly the same values.
+    assert_eq!(sun_and_title(), seen);
 }

@@ -14,6 +14,21 @@ rain and similar effects.
 4. Open **Collision**. **Collide With World** is on, so in Play the sparks
    bounce on **Floor** with the **Bounce** and **Lifetime Loss** shown.
 
+## Look at the brazier
+
+1. Open `brazier.scene.json` from the same
+   [sample folder](../../examples/content/particle-collision/brazier.scene.json).
+2. Select **Flame**. Its **Particle System** plays a flame texture
+   as a sprite sheet: open **Renderer** to see **Sheet Columns** 4,
+   **Sheet Rows** 2 and **Sheet Mode** **Over Lifetime**, so each flame
+   steps through the eight frames once as it rises.
+3. Select **Sparks**. In **Main**, **Spin** and **Random Spin Direction**
+   turn each star both ways. In **Renderer**, **Trails** draws a ribbon
+   behind each spark.
+
+`make_textures.py` in the sample folder draws both textures with the
+Python standard library.
+
 ## Make your own effect
 
 1. Select an object and choose **Add Component → Particle System** in the
@@ -30,6 +45,21 @@ rain and similar effects.
 3. In **Renderer**, choose Alpha or Additive blending and an optional
    Base Color texture. With the default texture setting, particles render
    as soft billboards.
+   - **Start Rotation** and **Spin**, in **Main**, turn each particle and
+     its texture. Positive angles turn counter-clockwise as the camera
+     sees them, and **Random Spin Direction** turns half the particles
+     the other way.
+   - For a texture laid out as a grid of frames, set **Sheet Columns** and
+     **Sheet Rows**. Frames are numbered left to right, then top to
+     bottom, up to 256 in all. **Over Lifetime** plays them once over each
+     particle's life, **Loop** repeats them at **Frame Rate**, and
+     **Random Frame** gives each particle one frame to keep.
+   - Turn on **Trails** to draw a ribbon behind each particle in its
+     color and the system's blend. **Trail Time** is how far back it
+     reaches, **Trail Width** its width as a share of the particle's size,
+     and **Fade to Tail** fades it out along its length. A trail ends
+     when its particle dies. In Local space trails move with the object;
+     in World space they stay where the particle was.
 4. To make particles land on the level, open **Collision** and turn on
    **Collide With World**. In Play they hit solid colliders: **Bounce** is
    the share of speed kept after a hit, and **Lifetime Loss** the share of
@@ -65,5 +95,7 @@ landing_dust:emit(14)
   surfaces, and triggers do not stop particles.
 - There is no sphere cast for collision and no callback when a particle
   hits something.
-- There are no sub-emitters and no trails.
+- There are no sub-emitters.
+- Up to 4,096 particles of one system carry a trail at once; particles
+  emitted while all are in use draw without one.
 - **Color over Lifetime** holds two to four keys.

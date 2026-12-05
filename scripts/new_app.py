@@ -39,6 +39,7 @@ TEST_INPUTS = (
     "examples/content/chase-camera/cart-course.scene.json",
     "examples/content/foliage/Assets/Bayberry.obj",
     "examples/content/foliage/foxglove-ridge.scene.json",
+    "examples/content/guard-patrol/guard-patrol.scene.json",
     "examples/content/material-shader/Assets/Noise.png.rotmeta",
     "examples/content/material-shader/crates.scene.json",
     "examples/content/material-shader/dissolve.wgsl",
@@ -50,7 +51,9 @@ TEST_INPUTS = (
     "examples/content/scene.json",
     "examples/content/shutter-puzzle/Assets/Shutters.vscript",
     "examples/content/shutter-puzzle/shutter-puzzle.scene.json",
+    "examples/content/signal-run/signal-run.scene.json",
     "examples/content/sprites/overlap.scene.json",
+    "examples/content/timeline/lift-and-door.scene.json",
     # Kenney CC0 assets; the README's credits table records their provenance.
     "examples/rot-platformer/README.md",
     "examples/rot-platformer/Assets/Kenney/Textures/colormap.png",

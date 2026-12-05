@@ -2110,6 +2110,7 @@ impl ComponentWorkspace {
                             let allow_mesh_reveal = !self.authored_edit_pending();
                             let allow_inspector_actions =
                                 allow_mesh_reveal && !self.runtime.in_play_mode();
+                            let previewed = self.show_previewed_values();
                             let animation_preview = self
                                 .animation_preview
                                 .as_ref()
@@ -2186,6 +2187,7 @@ impl ComponentWorkspace {
                                         ),
                                 },
                             );
+                            self.restore_previewed_values(previewed);
                             submit |= edits.submit;
                             if let Some((index, component_menu::Action::OpenHelp)) = edits.menu {
                                 self.url_request = self

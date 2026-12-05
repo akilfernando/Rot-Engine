@@ -1,7 +1,7 @@
 //! What tools/list shows: one or two plain sentences per tool, in the
 //! creator vocabulary. The per-module texts are the detailed contracts.
 pub const DESCRIPTIONS: &[(&str, &str)] = &[
-    ("rot_tools", "List commands and topics, describe either, or call an additional command."),
+    ("rot_tools", "Find animation, timeline, input, localization, translation and build commands."),
     ("project_list", "List the open Rot Engine editors with their project folder and scene."),
     ("project_scene_list", "List saved project scenes with open, startup and start destination markers. build_position is the one-based position in Scenes in Build, null for an unlisted scene, or omitted when the catalog is unavailable. Continue with next_offset and listing. Start with empty arguments after listing_changed."),
     ("project_scene_open_request", "Ask the creator to open a saved sibling scene in the Linux editor. Use the exact file and listing from project_scene_list and the current scene guards. Returns awaiting_creator for review in AI Connection."),
@@ -11,8 +11,8 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("visual_script_source_inspect", "Read original Visual Script JSON by asset ID. Follow next_offset with expected_source_digest to read the remaining UTF-8 bytes."),
     ("visual_script_source_replace", "Compile and replace a known Visual Script source. Supply the scene guards, asset revision and source digest from visual_script_source_inspect. For large sources, replace a UTF-8 byte range using start and end. Returns after import."),
     ("lua_script_create", "Create a project-owned Lua asset from the plain or walk_controller built-in template in the Linux editor. Pin scene and asset revisions. Returns its asset ID, relative source path, asset revision and source digest."),
-    ("lua_script_source_inspect", "Read accepted source for an attached runtime Lua asset by ID in the Linux editor. Follow next_offset with expected_source_digest to read the remaining UTF-8 bytes."),
-    ("lua_script_source_propose", "Stage a Lua source edit for the creator to review in AI Connection in the Linux editor. Supply the scene and asset revisions, session token and source digest from lua_script_source_inspect. Returns awaiting_review and a proposal ID."),
+    ("lua_script_source_inspect", "Read accepted source by ID for a Ready project Lua asset in the Linux editor, including shared modules. Find asset IDs with asset_inspect. Follow next_offset with expected_source_digest to read the remaining UTF-8 bytes."),
+    ("lua_script_source_propose", "Stage an edit to a Ready project Lua asset, including a shared module, for creator review in the Linux editor’s AI Connection. Supply the scene and asset revisions, session token and source digest from lua_script_source_inspect. Returns awaiting_review and a proposal ID."),
     ("visual_script_create", "Create a Visual Script from the Assets > Create template. Pin the scene revision and asset_revision from asset_inspect; never overwrites. Returns asset_id, source, asset_revision and source_digest."),
     ("asset_inspect", "List assets and sound settings. Pass usage_asset_id for uses and pin guards to continue."),
     ("asset_import", "Import a file from the project. Place GLB and FBX models with scene_model_place."),
@@ -41,7 +41,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("project_music_export_midi", "Export Music/<output_id>.mid from the saved score. Pin the session, revision and score digest."),
     ("project_sorting_layers_set", "Replace the project Sorting Layers in draw order, back first, in shared Undo. Read project_physics.sorting_layers from scene_inspect first."),
     ("project_player_edit", "Replace the project Player profile in shared Undo. Read project_player from scene_inspect first."),
-    ("scene_components_edit", "Edit components and stamp foliage. See rot_tools describe."),
+    ("scene_components_edit", "Edit components, foliage and tilemaps. Use rot_tools describe."),
     ("scene_delete", "Delete an object and its descendants."),
     ("scene_transform_many", "Set transforms in one Undo. For ground placement use scene_place_on_ground."),
     ("scene_delete_many", "Delete up to 256 selected subtrees as one Undo step."),
@@ -63,7 +63,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("viewport_capture_inspect", "Fetch a requested screenshot or its pending state."),
     ("viewport_screenshot", "Return a Scene or Game screenshot (up to 512 pixels)."),
     ("viewport_frame", "Frame a visible subtree from world front, side or top. Check with viewport_screenshot."),
-    ("creation_export_inspect", "Read Build state, startup and player_window context with no arguments. Once built, destination is the output path and elapsed_ms the build time."),
+    ("creation_export_inspect", "Read Build state, startup and player_window context with no arguments. On Linux, request_readiness gives the current request prerequisite. A finished build reports destination and elapsed_ms."),
     ("creation_build_request", "Ask the creator to review a standalone build of the current saved project in the Linux editor. Pin the current session, scene and asset revisions. Returns request_id. The creator chooses the destination and starts Build."),
     ("creation_build_request_inspect", "Read the status of an exact build request by request_id, including the published destination when available."),
     ("play_check_inspect", "Read the project's play checks and the result of the last run."),

@@ -819,16 +819,29 @@ fn prune_visual_overrides(overrides: &mut RuntimeVisualOverrides, lookup: &Objec
         .retain(|id, _| lookup.contains_camera(id));
 }
 
+fn has_visual_writes(writes: &CallbackWrites) -> bool {
+    !writes.lights.is_empty()
+        || !writes.meshes.is_empty()
+        || !writes.ui.is_empty()
+        || !writes.cameras.fovs.is_empty()
+}
+
+/// The overrides after a tick's writes. Without a lookup (no scripts) the
+/// writes come only from Timelines, which checked their components when
+/// Play read them.
 fn build_trial_overrides(
     base: &RuntimeVisualOverrides,
     writes: Option<&CallbackWrites>,
-    lookup: &ObjectLookup,
+    lookup: Option<&ObjectLookup>,
 ) -> (RuntimeVisualOverrides, bool) {
+    let contains = |check: fn(&ObjectLookup, &str) -> bool, id: &str| {
+        lookup.is_none_or(|lookup| check(lookup, id))
+    };
     let mut next = base.clone();
     let mut visual_changed = false;
     if let Some(writes) = writes {
         for (id, ov) in &writes.lights {
-            if !lookup.contains_light(id) {
+            if !contains(ObjectLookup::contains_light, id) {
                 continue;
             }
             if ov.intensity.is_some() || ov.color.is_some() {
@@ -844,7 +857,7 @@ fn build_trial_overrides(
             }
         }
         for (id, ov) in &writes.meshes {
-            if !lookup.contains_mesh(id) {
+            if !contains(ObjectLookup::contains_mesh, id) {
                 continue;
             }
             if let Some(tint) = ov.tint {
@@ -853,7 +866,7 @@ fn build_trial_overrides(
             }
         }
         for (id, changes) in &writes.ui {
-            if !lookup.contains_ui(id) {
+            if !contains(ObjectLookup::contains_ui, id) {
                 continue;
             }
             let entry = Arc::make_mut(&mut next.ui).entry(id.clone()).or_default();
@@ -880,7 +893,9 @@ fn build_trial_overrides(
             visual_changed = true;
         }
     }
-    prune_visual_overrides(&mut next, lookup);
+    if let Some(lookup) = lookup {
+        prune_visual_overrides(&mut next, lookup);
+    }
     (next, visual_changed)
 }
 
@@ -2655,8 +2670,11 @@ impl Engine {
         drop(callback);
         let mut positioned = audio_cues.map_or_else(Vec::new, audio::CueTrial::take);
         positioned.retain(|cue| cue.position.is_some());
-        let (trial_overrides, _) =
-            build_trial_overrides(&world.visual_overrides, writes.as_ref(), &modules.lookup);
+        let (trial_overrides, _) = build_trial_overrides(
+            &world.visual_overrides,
+            writes.as_ref(),
+            Some(&modules.lookup),
+        );
         let layer_overrides = stage_layer_overrides(
             &world.scene,
             world.layer_overrides.as_ref(),
@@ -3546,7 +3564,7 @@ impl Engine {
             build_trial_overrides(
                 &RuntimeVisualOverrides::default(),
                 reset_writes.as_ref(),
-                lookup,
+                Some(lookup),
             )
         } else {
             (RuntimeVisualOverrides::default(), false)
@@ -4117,6 +4135,11 @@ impl Engine {
             simulate,
             &mut timeline_events,
             &mut timeline_writes,
+            &super::timeline_property::Present {
+                overrides: &world.visual_overrides,
+                audio: &runtime.source_audio.states,
+                sprites: world.sprites.states().as_deref(),
+            },
         );
         let mut staged_animator_states =
             (!world.animations.is_empty()).then(|| world.animator_states.clone());
@@ -5047,14 +5070,19 @@ impl Engine {
             .as_ref()
             .and_then(|writes| writes.cameras.switch.as_ref());
         let camera_presentation = CameraPresentation::stage(&runtime.draw_frame, camera_switch);
-        let (mut trial_overrides_owned, visual_changed) =
-            if let (Some(modules), Some(writes)) = (&modules, writes.as_ref()) {
+        let (mut trial_overrides_owned, visual_changed) = if let Some(writes) = writes.as_ref() {
+            // Without scripts only a Timeline's keyed values write here.
+            let lookup = modules.as_ref().map(|modules| &*modules.lookup);
+            if lookup.is_some() || has_visual_writes(writes) {
                 let (next_overrides, changed) =
-                    build_trial_overrides(&world.visual_overrides, Some(writes), &modules.lookup);
+                    build_trial_overrides(&world.visual_overrides, Some(writes), lookup);
                 (Some(next_overrides), changed)
             } else {
                 (None, false)
-            };
+            }
+        } else {
+            (None, false)
+        };
         let layer_overrides = stage_layer_overrides(
             &world.scene,
             world.layer_overrides.as_ref(),

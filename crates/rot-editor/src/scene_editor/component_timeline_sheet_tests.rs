@@ -650,11 +650,16 @@ struct Editor {
 
 impl Editor {
     fn new() -> Self {
+        Self::with(|_| {})
+    }
+
+    fn with(edit: impl FnOnce(&mut rot_scene::component_scene::ComponentScene)) -> Self {
         use crate::scene_editor::component_workspace::ComponentWorkspace;
         use rot_scene::component_scene::{Component, ComponentScene, ComponentSession};
         let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/content/timeline/lift-and-door.scene.json");
-        let scene = ComponentScene::read_json(std::fs::File::open(sample).unwrap()).unwrap();
+        let mut scene = ComponentScene::read_json(std::fs::File::open(sample).unwrap()).unwrap();
+        edit(&mut scene);
         let component = scene
             .objects
             .iter()
@@ -805,4 +810,68 @@ fn a_sheet_drag_is_one_undo_step_and_keeps_the_preview_open() {
 
     rig.editor.command(crate::workspace::Action::Undo);
     assert_eq!(rig.editor.session.scene(), &original);
+}
+
+#[test]
+fn a_property_row_sits_below_the_tracks_and_its_key_drags_as_one_undo_step() {
+    use rot_scene::timeline_property::{TimelinePropertyKey, TimelinePropertyTrack, TimelineValue};
+    let mut rig = Editor::with(|scene| {
+        for part in scene
+            .objects
+            .iter_mut()
+            .flat_map(|object| &mut object.components)
+        {
+            if let rot_scene::component_scene::Component::Timeline(timeline) = &mut part.kind {
+                let key = |time: f32, value: f32| TimelinePropertyKey {
+                    time,
+                    value: TimelineValue::Number(value),
+                    ease: rot_scene::timeline::TimelineEase::Linear,
+                };
+                timeline.property_tracks.push(TimelinePropertyTrack {
+                    target: "lamp".into(),
+                    component: "lamp-light".into(),
+                    field: "intensity".into(),
+                    keys: vec![key(0.0, 3.0), key(2.0, 1.0), key(6.0, 0.0)],
+                });
+            }
+        }
+    });
+    // The sample's two property tracks come first, then the lamp's.
+    let timeline = rig.timeline();
+    assert_eq!(row(&timeline, 2), Row::Property(0));
+    assert_eq!(row(&timeline, 4), Row::Property(2));
+    assert_eq!(row(&timeline, 5), Row::List(List::Events));
+    assert_eq!(
+        row_name(
+            &timeline,
+            Row::Property(2),
+            &rig.editor.session.scene().objects
+        ),
+        "Lamp · intensity"
+    );
+    let undo = rig.editor.session.history_position().0;
+    let start = rig.point(4, 2.0);
+    rig.frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
+    for step in 1..=3 {
+        rig.frame(vec![egui::Event::PointerMoved(
+            start + egui::vec2(8.0 * step as f32, 0.0),
+        )]);
+        assert!(rig.draft_is_committed(), "the draft is untouched mid-drag");
+    }
+    rig.frame(vec![button(start + egui::vec2(24.0, 0.0), false)]);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.history_position().0, undo + 1);
+    assert_eq!(
+        rig.editor.session.history_label(true),
+        Some(Text::TimelineMoveKey.plain())
+    );
+    let keys = &rig.timeline().property_tracks[2].keys;
+    assert!(keys[1].time > 2.0 && keys[1].time < 6.0, "{}", keys[1].time);
+    assert_eq!(
+        keys[1].value,
+        TimelineValue::Number(1.0),
+        "a drag moves only the time"
+    );
+    rig.editor.command(crate::workspace::Action::Undo);
+    assert_eq!(rig.timeline(), timeline);
 }
