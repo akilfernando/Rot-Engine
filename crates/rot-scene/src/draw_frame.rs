@@ -915,7 +915,7 @@ impl ComponentDrawPlan {
         base.sky = scene.sky;
         base.sky_image.clone_from(&scene.sky_image);
         base.fog = scene.fog;
-        base.post_process = scene.post_process;
+        base.post_process.clone_from(&scene.post_process);
         base.screen_color = scene.screen_color.clone();
         let mut cameras = BTreeMap::new();
         let mut chase_cameras = Vec::new();

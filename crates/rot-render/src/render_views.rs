@@ -133,6 +133,8 @@ pub(super) struct ViewResources {
     pub(super) display_packet: [[f32; 4]; 4],
     pub(super) image_configuration: u64,
     pub(super) screen_color: Option<PreparedScreenColor>,
+    /// The lookup table and uniform while a post effect after the tonemapper is on.
+    pub(super) post_extras: Option<crate::post_extras::ViewExtras>,
     pub(super) retained_image_eligible: std::sync::atomic::AtomicBool,
     pub(super) timestamps: Option<Timestamps>,
     pub(super) metrics: MetricsHandle,
@@ -232,6 +234,7 @@ impl ViewResources {
             display_packet,
             image_configuration: 0,
             screen_color: None,
+            post_extras: None,
             retained_image_eligible: std::sync::atomic::AtomicBool::new(false),
             timestamps,
             metrics: shared.metrics[key.index()].clone(),

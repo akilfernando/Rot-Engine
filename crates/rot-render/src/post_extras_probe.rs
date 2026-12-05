@@ -1,0 +1,362 @@
+//! The effects after the tonemapper through the Game view and the composite.
+use super::{particle_probe::Harness, *};
+use rot_assets::{Texture, TextureFormat, TextureMip, TextureRole};
+use rot_scene::{
+    component_scene::{CameraClip, TransformCameraPose, TransformProjection},
+    post_effects::ColorLookupSettings,
+    quality::{RenderScale, ResolvedQuality},
+    Ambient, DisplayProfile, Lighting, OpaqueMaterial, PostProcess, SceneDrawFrame,
+};
+
+const SIZE: [u32; 2] = [320, 180];
+
+/// Red and blue blocks, a grey block, and thin white bars at the centre
+/// and near the right edge, on black.
+fn scene(post: Option<PostProcess>) -> Scene {
+    let mut scene = Scene::empty("post-effects");
+    scene.lighting = Lighting::Authored {
+        ambient: Ambient {
+            color: [0.0; 3],
+            intensity: 0.0,
+        },
+        lights: BTreeMap::new(),
+    };
+    scene.display = DisplayProfile::SurfaceHdr {
+        exposure_stops: 0.0,
+    };
+    scene.background = Some(rot_scene::BackgroundColor::new([0.0; 3]).unwrap());
+    scene.post_process = post;
+    for (id, tint, strength) in [
+        ("red", [0.9, 0.15, 0.05], 0.8),
+        ("blue", [0.05, 0.2, 0.9], 0.8),
+        ("grey", [0.5, 0.5, 0.5], 0.5),
+        ("white", [1.0, 1.0, 1.0], 4.0),
+    ] {
+        scene.materials.insert(
+            id.into(),
+            OpaqueMaterial {
+                tint,
+                emission_color: tint,
+                emission_intensity: strength,
+                ..Default::default()
+            },
+        );
+    }
+    let mut add = |id: &str, material: &str, at: [f32; 2], size: [f32; 2]| {
+        let mut object = Object::cube(id, None);
+        object.transform.translation = [at[0], at[1], 0.0];
+        object.transform.scale = [size[0], size[1], 0.1];
+        object.material = Some(material.into());
+        scene.objects.push(object);
+    };
+    add("red", "red", [-1.6, 0.6], [0.9, 0.9]);
+    add("blue", "blue", [-1.6, -0.7], [0.9, 0.9]);
+    add("grey", "grey", [-0.6, 0.0], [0.6, 2.2]);
+    add("centre-bar", "white", [0.0, 0.0], [0.12, 3.2]);
+    add("edge-bar", "white", [2.3, 0.0], [0.12, 3.2]);
+    scene
+}
+
+fn camera() -> TransformCameraPose {
+    TransformCameraPose {
+        eye: [0.0, 0.0, 5.0],
+        forward: [0.0, 0.0, -1.0],
+        up: [0.0, 1.0, 0.0],
+        projection: TransformProjection::Orthographic { vertical_size: 3.0 },
+        aspect_ratio: None,
+        clip: Some(CameraClip {
+            near: 0.1,
+            far: Some(100.0),
+        }),
+    }
+}
+
+struct Drawn {
+    pixels: Vec<u8>,
+    metrics: Metrics,
+}
+
+impl Drawn {
+    fn at(&self, x: u32, y: u32) -> [i32; 3] {
+        let at = ((y * SIZE[0] + x) * 4) as usize;
+        [0, 1, 2].map(|channel| i32::from(self.pixels[at + channel]))
+    }
+
+    /// The largest difference in any channel of any pixel.
+    fn largest_change(&self, other: &Self) -> i32 {
+        self.pixels
+            .iter()
+            .zip(&other.pixels)
+            .map(|(a, b)| (i32::from(*a) - i32::from(*b)).abs())
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+fn draw(
+    harness: &Harness,
+    frame: &SceneDrawFrame,
+    textures: &BTreeMap<String, Arc<Texture>>,
+    scale: f64,
+) -> Drawn {
+    maintain_assets(&harness.render, &harness.context).unwrap();
+    for _ in 0..8 {
+        let mut receipt = FrameReceipt::default();
+        let pixels = harness.composite(true, |ui| {
+            egui::CentralPanel::no_frame().show(ui, |ui| {
+                let mut navigation = NavigationOptions {
+                    view_key: ViewKey::Game,
+                    show_controls: false,
+                    player_view: true,
+                    quality: ResolvedQuality {
+                        render_scale: RenderScale::new(scale).unwrap(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                let mut surface = allocate_viewport(ui, frame.scene(), &[], &mut navigation);
+                surface.set_transform_camera(Some(camera()));
+                receipt = render_viewport_draw_frame(
+                    ui,
+                    frame,
+                    &[],
+                    &BTreeMap::new(),
+                    textures,
+                    &mut navigation,
+                    surface,
+                )
+                .receipt;
+            });
+        });
+        if receipt.is_fresh_painted() {
+            let metrics = view_metrics(&harness.render, ViewKey::Game)
+                .unwrap()
+                .lock()
+                .unwrap()
+                .clone();
+            return Drawn { pixels, metrics };
+        }
+    }
+    panic!("the Game view never painted a fresh scene image");
+}
+
+/// Whether the renderer holds any post effect state, shared or for Game.
+fn effects_allocated(harness: &Harness) -> (bool, bool) {
+    let renderer = harness.render.renderer.read();
+    let resources = renderer.callback_resources.get::<Resources>().unwrap();
+    (
+        resources.post_extras.is_some(),
+        resources.views[ViewKey::Game.index()]
+            .as_ref()
+            .is_some_and(|view| view.post_extras.is_some()),
+    )
+}
+
+fn dump(name: &str, drawn: &Drawn) {
+    let Some(folder) = std::env::var_os("ROT_POST_EFFECTS_DUMP") else {
+        return;
+    };
+    let mut bytes = format!("P6\n{} {}\n255\n", SIZE[0], SIZE[1]).into_bytes();
+    bytes.extend(
+        drawn
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]),
+    );
+    std::fs::write(
+        std::path::Path::new(&folder).join(format!("{name}.ppm")),
+        bytes,
+    )
+    .unwrap();
+}
+
+/// A strip of `squares` squares whose texel at red r, green g and blue b
+/// holds `pixel` of those 8-bit grid values.
+fn strip(squares: u32, pixel: impl Fn([u8; 3]) -> [u8; 3]) -> Arc<Texture> {
+    let step = |value: u32| ((value * 255) as f32 / (squares - 1) as f32).round() as u8;
+    let (width, height) = (squares * squares, squares);
+    let mut bytes = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let [r, g, b] = pixel([step(x % squares), step(y), step(x / squares)]);
+            bytes.extend([r, g, b, 255]);
+        }
+    }
+    Arc::new(Texture {
+        role: TextureRole::Data,
+        format: TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        mips: vec![TextureMip {
+            width,
+            height,
+            bytes,
+        }],
+    })
+}
+
+fn graded(texture: &str, strength: f32) -> PostProcess {
+    PostProcess {
+        color_lookup: ColorLookupSettings {
+            texture: Some(texture.into()),
+            strength,
+        },
+        ..Default::default()
+    }
+}
+
+/// Pixels well inside the red and blue blocks and the grey one.
+const RED: [u32; 2] = [40, 52];
+const BLUE: [u32; 2] = [40, 128];
+const GREY: [u32; 2] = [128, 90];
+
+#[test]
+#[ignore = "offscreen Vulkan lookup table, film grain and chromatic aberration"]
+fn post_effects_gpu_probe() {
+    let harness = Harness::new(SIZE, 4);
+    let textures = BTreeMap::from([
+        ("neutral-16".to_owned(), strip(16, |c| c)),
+        ("neutral-32".to_owned(), strip(32, |c| c)),
+        ("swap".to_owned(), strip(16, |[r, g, b]| [b, g, r])),
+        (
+            "square".to_owned(),
+            Arc::new(Texture {
+                width: 16,
+                ..(*strip(16, |c| c)).clone()
+            }),
+        ),
+    ]);
+    let none = BTreeMap::new();
+
+    // Defaults: the frame without post-processing, with its defaults, and
+    // with a lookup table that is missing, misshapen or at strength 0 are
+    // the same bytes, passes and draws, and nothing is made for effects.
+    let plain = draw(
+        &harness,
+        &SceneDrawFrame::new(scene(Some(PostProcess::default())), None),
+        &textures,
+        1.0,
+    );
+    assert_eq!(effects_allocated(&harness), (false, false));
+    for (name, post) in [
+        ("missing", graded("absent", 1.0)),
+        ("square", graded("square", 1.0)),
+        ("strength 0", graded("swap", 0.0)),
+    ] {
+        let frame = SceneDrawFrame::new(scene(Some(post)), None);
+        let drawn = draw(&harness, &frame, &textures, 1.0);
+        assert!(drawn.pixels == plain.pixels, "{name} changed the image");
+        assert_eq!(
+            drawn.metrics.scene_passes, plain.metrics.scene_passes,
+            "{name}"
+        );
+        assert_eq!(drawn.metrics.draw_calls, plain.metrics.draw_calls, "{name}");
+        assert_eq!(
+            drawn.metrics.target_bytes, plain.metrics.target_bytes,
+            "{name}"
+        );
+        assert_eq!(effects_allocated(&harness), (false, false), "{name}");
+    }
+    // Still importing: the scene names a table the frame has no texture for.
+    let frame = SceneDrawFrame::new(scene(Some(graded("swap", 1.0))), None);
+    let importing = draw(&harness, &frame, &none, 1.0);
+    assert!(
+        importing.pixels == plain.pixels,
+        "an absent texture changed the image"
+    );
+    dump("plain", &plain);
+
+    // A neutral table is the identity within one 8-bit step.
+    let mut neutral_error = [0; 2];
+    for (slot, id) in ["neutral-16", "neutral-32"].into_iter().enumerate() {
+        let frame = SceneDrawFrame::new(scene(Some(graded(id, 1.0))), None);
+        let drawn = draw(&harness, &frame, &textures, 1.0);
+        assert_eq!(effects_allocated(&harness), (true, true));
+        assert_eq!(drawn.metrics.scene_passes, plain.metrics.scene_passes);
+        neutral_error[slot] = drawn.largest_change(&plain);
+        assert!(
+            neutral_error[slot] <= 1,
+            "{id} moved a pixel by {}",
+            neutral_error[slot]
+        );
+    }
+
+    // A table that swaps red and blue swaps them on screen.
+    let swap_frame = SceneDrawFrame::new(scene(Some(graded("swap", 1.0))), None);
+    let swapped = draw(&harness, &swap_frame, &textures, 1.0);
+    dump("lookup-swap", &swapped);
+    for at in [RED, BLUE, GREY] {
+        let (before, after) = (plain.at(at[0], at[1]), swapped.at(at[0], at[1]));
+        assert!(
+            (after[0] - before[2]).abs() <= 2
+                && (after[2] - before[0]).abs() <= 2
+                && (after[1] - before[1]).abs() <= 2,
+            "{at:?}: {before:?} became {after:?}"
+        );
+    }
+    assert!(plain.at(RED[0], RED[1])[0] > plain.at(RED[0], RED[1])[2] + 100);
+    // Half strength lands between the two.
+    let half = draw(
+        &harness,
+        &SceneDrawFrame::new(scene(Some(graded("swap", 0.5))), None),
+        &textures,
+        1.0,
+    );
+    let mid = half.at(RED[0], RED[1]);
+    let (low, high) = (plain.at(RED[0], RED[1]), swapped.at(RED[0], RED[1]));
+    assert!(
+        mid[0] < low[0] && mid[0] > high[0] && mid[2] > low[2] && mid[2] < high[2],
+        "{mid:?}"
+    );
+
+    // At render scale 0.5 the table still swaps the channels.
+    let plain_half = draw(
+        &harness,
+        &SceneDrawFrame::new(scene(Some(PostProcess::default())), None),
+        &textures,
+        0.5,
+    );
+    let swapped_half = draw(&harness, &swap_frame, &textures, 0.5);
+    assert_eq!(swapped_half.metrics.target_size, [160, 90]);
+    dump("lookup-swap-0.5", &swapped_half);
+    for at in [RED, BLUE, GREY] {
+        let (before, after) = (plain_half.at(at[0], at[1]), swapped_half.at(at[0], at[1]));
+        assert!(
+            (after[0] - before[2]).abs() <= 2 && (after[2] - before[0]).abs() <= 2,
+            "0.5 {at:?}: {before:?} became {after:?}"
+        );
+    }
+    // Turning the table off again draws the plain frame with the plain pipeline.
+    let back = draw(
+        &harness,
+        &SceneDrawFrame::new(scene(Some(PostProcess::default())), None),
+        &textures,
+        1.0,
+    );
+    assert!(
+        back.pixels == plain.pixels,
+        "turning the table off left it on"
+    );
+    assert_eq!(effects_allocated(&harness), (true, false));
+
+    eprintln!(
+        "GPU probe: post_effects lookup table (neutral 256x16 largest change={} 1024x32={}; \
+         swap red block {:?} -> {:?}, blue block {:?} -> {:?}, grey {:?} -> {:?}; \
+         half strength red {:?}; at 0.5 red {:?} -> {:?}; passes={} draws={})",
+        neutral_error[0],
+        neutral_error[1],
+        plain.at(RED[0], RED[1]),
+        swapped.at(RED[0], RED[1]),
+        plain.at(BLUE[0], BLUE[1]),
+        swapped.at(BLUE[0], BLUE[1]),
+        plain.at(GREY[0], GREY[1]),
+        swapped.at(GREY[0], GREY[1]),
+        mid,
+        plain_half.at(RED[0], RED[1]),
+        swapped_half.at(RED[0], RED[1]),
+        plain.metrics.scene_passes,
+        plain.metrics.draw_calls,
+    );
+}

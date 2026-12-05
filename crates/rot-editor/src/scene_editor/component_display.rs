@@ -385,6 +385,8 @@ fn edit_fog(ui: &mut egui::Ui, draft: &mut FogDraft) {
 
 struct PostProcessDraft {
     enabled: bool,
+    /// Values the dialog has no field for, kept as they are.
+    base: PostProcess,
     anti_aliasing: AntiAliasing,
     tonemapper: Tonemapper,
     ssao_enabled: bool,
@@ -412,9 +414,11 @@ struct PostProcessDraft {
 
 impl PostProcessDraft {
     fn new(value: Option<PostProcess>) -> Self {
+        let enabled = value.is_some();
         let p = value.unwrap_or_default();
         Self {
-            enabled: value.is_some(),
+            enabled,
+            base: p.clone(),
             anti_aliasing: p.anti_aliasing,
             tonemapper: p.grading.tonemapper,
             ssao_enabled: p.ssao.enabled,
@@ -503,6 +507,7 @@ impl PostProcessDraft {
                 max_stops: parse(&self.max_stops)?,
                 speed: parse(&self.adapt_speed)?,
             },
+            ..self.base.clone()
         };
         candidate
             .validate()
@@ -924,7 +929,7 @@ impl ComponentWorkspace {
                 )
             },
             fog: FogDraft::new(self.session.scene().fog),
-            post_process: PostProcessDraft::new(self.session.scene().post_process),
+            post_process: PostProcessDraft::new(self.session.scene().post_process.clone()),
             shader: ShaderDraft::new(self.session.scene().screen_color.clone()),
             opened_frame: None,
             error: None,
@@ -999,7 +1004,7 @@ impl ComponentWorkspace {
             background,
             sky,
             fog,
-            post_process,
+            post_process.clone(),
             shader.clone(),
             sky_image.clone(),
         )?;
@@ -1034,7 +1039,7 @@ impl ComponentWorkspace {
             scene.background,
             scene.sky,
             scene.fog,
-            scene.post_process,
+            scene.post_process.clone(),
             source,
             scene.sky_image.clone(),
         )?;
@@ -1240,13 +1245,13 @@ impl ComponentWorkspace {
                         Text::ScenePost
                     }
                 });
-                if (display, background, sky, fog, post_process)
+                if (display, background, sky, fog, &post_process)
                     != (
                         prior.display,
                         prior.background,
                         prior.sky,
                         prior.fog,
-                        prior.post_process,
+                        &prior.post_process,
                     )
                     || sky_image != prior.sky_image
                 {
@@ -1393,7 +1398,7 @@ impl ComponentWorkspace {
             ),
         };
         let post_process = match args.get("post_process") {
-            None => scene.post_process,
+            None => scene.post_process.clone(),
             Some(value) if value.is_null() => None,
             Some(value) => Some(
                 serde_json::from_value(value.clone())
@@ -1436,7 +1441,7 @@ impl ComponentWorkspace {
                 background,
                 sky,
                 fog,
-                post_process,
+                post_process.clone(),
                 shader,
                 sky_image.clone(),
             )
@@ -2228,19 +2233,19 @@ mod tests {
         assert_eq!(invalid["error"]["code"], "invalid_arguments");
 
         let post = PostProcess::cinematic();
-        let changed = scene_display(&mut editor, "0", json!({"post_process": post}));
+        let changed = scene_display(&mut editor, "0", json!({"post_process": &post}));
         assert_eq!(changed["ok"], true, "{changed}");
-        assert_eq!(editor.session.scene().post_process, Some(post));
+        assert_eq!(editor.session.scene().post_process, Some(post.clone()));
         assert_eq!(
             editor.preview.as_ref().unwrap().scene().post_process,
-            Some(post)
+            Some(post.clone())
         );
 
         let background = [0.2, 0.3, 0.4];
         let bg_only = scene_display(&mut editor, "1", json!({"background": background}));
         assert_eq!(bg_only["ok"], true, "{bg_only}");
-        assert_eq!(editor.session.scene().post_process, Some(post));
-        assert_eq!(bg_only["result"]["post_process"], json!(post));
+        assert_eq!(editor.session.scene().post_process, Some(post.clone()));
+        assert_eq!(bg_only["result"]["post_process"], json!(&post));
 
         let reset = scene_display(&mut editor, "2", json!({"post_process": null}));
         assert_eq!(reset["result"]["post_process"], serde_json::Value::Null);
@@ -2253,17 +2258,17 @@ mod tests {
             &json!({"expected_session_token":"scene", "expected_revision":"3"}),
         );
         assert_eq!(undo["ok"], true, "{undo}");
-        assert_eq!(editor.session.scene().post_process, Some(post));
+        assert_eq!(editor.session.scene().post_process, Some(post.clone()));
         assert_eq!(
             editor.preview.as_ref().unwrap().scene().post_process,
-            Some(post)
+            Some(post.clone())
         );
 
         // An AI client can inspect the entire value and change only the AA mode.
         let inspected = editor.ai_command("scene", "material_inspect", &json!({}));
         let observed = &inspected["result"];
         let mut replacement = observed["post_process"].clone();
-        assert_eq!(replacement, json!(post));
+        assert_eq!(replacement, json!(&post));
         replacement["anti_aliasing"] = json!(AntiAliasing::Fxaa);
         let request = json!({
             "expected_session_token": observed["session_token"],
@@ -2312,7 +2317,7 @@ mod tests {
         });
         let changed = set(&mut editor, "0", lens.clone());
         assert_eq!(changed["ok"], true, "{changed}");
-        let post = editor.session.scene().post_process.unwrap();
+        let post = editor.session.scene().post_process.clone().unwrap();
         assert_eq!(
             post.depth_of_field,
             DepthOfFieldSettings {
@@ -2449,13 +2454,13 @@ mod tests {
                 }}),
         );
         assert_eq!(changed["ok"], true, "{changed}");
-        let set = editor.session.scene().post_process.unwrap();
+        let set = editor.session.scene().post_process.clone().unwrap();
         assert!(editor.save());
         assert!(!editor.session.is_dirty());
 
         let reopened =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
-        let post = reopened.session.scene().post_process.unwrap();
+        let post = reopened.session.scene().post_process.clone().unwrap();
         assert_eq!(post, set);
         assert_eq!(
             post.depth_of_field,
@@ -2475,7 +2480,7 @@ mod tests {
                 speed: 4.0,
             }
         );
-        let draft = PostProcessDraft::new(reopened.session.scene().post_process);
+        let draft = PostProcessDraft::new(reopened.session.scene().post_process.clone());
         assert!(draft.dof_enabled && draft.exposure_enabled);
         assert_eq!(draft.value(), Ok(Some(set)));
     }

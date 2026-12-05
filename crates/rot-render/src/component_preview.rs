@@ -667,7 +667,7 @@ pub fn project_editor_with_world(
     scene.background = component_scene.background;
     scene.sky = component_scene.sky;
     scene.fog = component_scene.fog;
-    scene.post_process = component_scene.post_process;
+    scene.post_process.clone_from(&component_scene.post_process);
     scene.screen_color = component_scene.screen_color.clone();
     let selection = component_scene.camera_selection(&hierarchy);
     let transform_camera = match selection.map(|camera| (camera.owner, camera.view)) {

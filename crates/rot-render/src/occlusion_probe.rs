@@ -182,6 +182,7 @@ fn frame(
         light_probes: Default::default(),
         fog: None,
         post_process: None,
+        post_extras: Default::default(),
         shading_mode: ShadingMode::Lit,
         screen_color: None,
         lighting: PackedLighting::try_pack(&Lighting::Authored {

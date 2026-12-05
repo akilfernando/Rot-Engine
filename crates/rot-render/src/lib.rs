@@ -33,6 +33,9 @@ mod occlusion_probe;
 #[cfg(test)]
 mod particle_probe;
 mod particles;
+mod post_extras;
+#[cfg(test)]
+mod post_extras_probe;
 mod post_gpu;
 mod post_lens;
 mod primitives;
@@ -3270,13 +3273,14 @@ fn render_draw_scene_to(
             reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
             light_probes: light_probes::Plan::new(draw.light_probes),
             fog: scene.fog,
-            post_process: scene.post_process.map(|mut post| {
+            post_process: scene.post_process.clone().map(|mut post| {
                 if !navigation.lens_effects {
                     post.depth_of_field.enabled = false;
                     post.auto_exposure.enabled = false;
                 }
                 post
             }),
+            post_extras: post_extras::Input::new(scene.post_process.as_ref(), textures),
             shading_mode: navigation.shading_mode,
             screen_color: navigation.screen_color.clone(),
             lighting,
@@ -4517,6 +4521,7 @@ mod render_views;
 mod screen_color;
 pub use camera_presentation::{game_camera_content, render_game_draw_frame};
 pub use game_capture::{queue_game_capture, GameCaptureImage, GameCaptureInput};
+pub use post_extras::{lookup_table, LookupProblem};
 use render_views::{Resources, ViewResources};
 pub use rot_scene::MAX_SCREEN_COLOR_BYTES;
 pub use screen_color::{
@@ -4543,6 +4548,8 @@ struct SharedResources {
     pipeline: ScenePipelines,
     composite_layout: wgpu::BindGroupLayout,
     composite: wgpu::RenderPipeline,
+    /// Made the first time a view turns on a post effect after the tonemapper.
+    post_extras: Option<post_extras::Shared>,
     output_format: wgpu::TextureFormat,
     builtins: BuiltinMeshes,
     zero_uv: wgpu::Buffer,
@@ -4791,6 +4798,7 @@ impl SharedResources {
             pipeline,
             composite_layout,
             composite,
+            post_extras: None,
             output_format: output,
             builtins,
             zero_uv,
@@ -5455,6 +5463,9 @@ struct SceneCallback {
     light_probes: light_probes::Plan,
     fog: Option<rot_scene::Fog>,
     post_process: Option<rot_scene::PostProcess>,
+    /// The lookup table and the rest of what the effects after the
+    /// tonemapper need. Empty for render textures.
+    post_extras: post_extras::Input,
     shading_mode: ShadingMode,
     screen_color: Option<PreparedScreenColor>,
     lighting: PackedLighting,
@@ -5516,7 +5527,7 @@ impl SceneCallback {
         let format = if applied_hdr { HDR_COLOR } else { COLOR };
         let samples = if applied_hdr {
             r.hdr_samples.unwrap().for_view(
-                self.post_process.map(|p| p.anti_aliasing),
+                self.post_process.as_ref().map(|p| p.anti_aliasing),
                 self.quality.anti_aliasing.unwrap_or(r.requested_samples),
             )
         } else {
@@ -5710,7 +5721,7 @@ impl SceneCallback {
                     .iter()
                     .any(|instance| instance.response[3] > 0.)
             });
-        let post = self.post_process.unwrap_or_default();
+        let post = self.post_process.clone().unwrap_or_default();
         let ssao_active = applied_hdr
             && post.ssao.enabled
             && matches!(effective_mode, ShadingMode::Lit | ShadingMode::Ao);
@@ -5778,6 +5789,34 @@ impl SceneCallback {
                 bytemuck::cast_slice(&display_packet),
             );
             view.display_packet = display_packet;
+        }
+        let extras_packet = post_extras::packet(
+            &post,
+            &self.post_extras,
+            applied_hdr && effective_mode == ShadingMode::Lit,
+        );
+        if extras_packet.is_some() && r.post_extras.is_none() {
+            r.post_extras = Some(post_extras::Shared::new(
+                device,
+                queue,
+                &r.composite_layout,
+                r.output_format,
+            ));
+        }
+        if let Some(shared) = &r.post_extras {
+            if post_extras::ViewExtras::prepare(
+                &mut view.post_extras,
+                device,
+                queue,
+                shared,
+                &self.post_extras,
+                extras_packet,
+            ) {
+                view.invalidate_image();
+            }
+            if let Some(effect) = effect.filter(|_| view.post_extras.is_some()) {
+                effect.ensure_extras(device, shared);
+            }
         }
         let (instance_count, visible_count) = self.groups.iter().fold((0, 0), |counts, group| {
             (
@@ -6290,8 +6329,8 @@ impl SceneCallback {
         }
         {
             let effective_post = match effective_mode {
-                ShadingMode::Lit => self.post_process,
-                ShadingMode::Ao => self.post_process.map(|mut p| {
+                ShadingMode::Lit => self.post_process.clone(),
+                ShadingMode::Ao => self.post_process.clone().map(|mut p| {
                     p.bloom.enabled = false;
                     p.depth_of_field.enabled = false;
                     p.auto_exposure.enabled = false;
@@ -6310,10 +6349,11 @@ impl SceneCallback {
                 &target.color,
                 &target.depth,
                 Mat4::from_cols_array(&self.camera_projection),
-                effective_post,
+                effective_post.as_ref(),
                 post_gpu::SceneChange {
                     signature: self.camera,
                     content: effective_post
+                        .as_ref()
                         .filter(|post| post.auto_exposure.enabled)
                         .map_or(0, |_| self.drawn_content()),
                     changed: instance_uploads > 0
@@ -6338,11 +6378,13 @@ impl SceneCallback {
         }
         if let (Some(invocation), Some(builder)) = (&self.receipt.0.debugger, debugger) {
             let target = view.target.as_ref().expect("target just resized");
+            let (pipeline, extras) = composite_draw(r, effect, view);
             builder.finish(
                 device,
                 encoder,
-                effect.map_or(&r.composite, PreparedScreenColor::host),
+                pipeline,
                 &target.bind,
+                extras,
                 invocation,
                 &self.context,
             );
@@ -6488,11 +6530,12 @@ impl SceneCallback {
                 return;
             }
             if let Some(target) = view.target.as_ref() {
-                pass.set_pipeline(
-                    self.screen_color()
-                        .map_or(&r.composite, PreparedScreenColor::host),
-                );
+                let (pipeline, extras) = composite_draw(r, self.screen_color(), view);
+                pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, &target.bind, &[]);
+                if let Some(extras) = extras {
+                    pass.set_bind_group(1, extras, &[]);
+                }
                 pass.draw(0..3, 0..1);
                 if self.receipt.painted() {
                     if let Some(capture) = &self.receipt.0.debugger {
@@ -6503,6 +6546,24 @@ impl SceneCallback {
                 }
             }
         }
+    }
+}
+
+/// The composite pipeline for a view, and the post effects bind group
+/// while one is on. With every effect off this is the composite as before.
+fn composite_draw<'a>(
+    r: &'a SharedResources,
+    effect: Option<&'a PreparedScreenColor>,
+    view: &'a ViewResources,
+) -> (&'a wgpu::RenderPipeline, Option<&'a wgpu::BindGroup>) {
+    let extras = view.post_extras.as_ref().zip(r.post_extras.as_ref());
+    match (extras, effect) {
+        (Some((extras, _)), Some(effect)) => match effect.extras() {
+            Some((host, _)) => (host, Some(&extras.bind)),
+            None => (effect.host(), None),
+        },
+        (Some((extras, shared)), None) => (&shared.host, Some(&extras.bind)),
+        (None, effect) => (effect.map_or(&r.composite, PreparedScreenColor::host), None),
     }
 }
 

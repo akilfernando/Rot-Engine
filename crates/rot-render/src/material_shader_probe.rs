@@ -685,6 +685,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
                     anti_aliasing: AntiAliasing::Off,
                     ..Default::default()
                 }),
+                post_extras: Default::default(),
                 shading_mode: ShadingMode::Lit,
                 screen_color: None,
                 inv_camera: (projection * view).inverse().to_cols_array(),
