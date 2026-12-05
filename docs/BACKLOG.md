@@ -65,6 +65,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-139](briefs/P5B-139.md) | Post-processing: lookup-table grading, film grain, chromatic aberration, post from script | Look | in progress — Opus helper, 2026-12-05 |
 | [P5B-140](briefs/P5B-140.md) | Localization: system language, plurals and values in strings, fonts for non-Latin text | UI | in progress — Opus helper, 2026-12-05 |
+| [P5B-141](briefs/P5B-141.md) | Cameras: screen point to world ray and back, a Look At option, camera shake | Play | in progress — Opus helper, 2026-12-05 |
 
 ### Phase 5B — Production tools
 
