@@ -187,3 +187,95 @@ fn create_ui_dropdown_makes_a_box_with_three_options_and_mcp_edits_it() {
     assert!(button["error"].is_object(), "{button}");
     assert!(editor.save());
 }
+
+/// MCP alone builds a Canvas with a sliced panel at half opacity, a Text
+/// with a Font, and a Dropdown with keyed options; saves; and the scene
+/// reads back with every field.
+#[test]
+fn mcp_alone_builds_a_sliced_panel_a_dropdown_and_a_text_with_a_font() {
+    let project = tempfile::tempdir().unwrap();
+    let mut editor = editor(project.path());
+    let call = |editor: &mut ComponentWorkspace, op: &str, mut args: Value| {
+        args["expected_session_token"] = json!("session");
+        args["expected_revision"] = json!(editor.session.revision().to_string());
+        if op == "scene_components_edit" {
+            args["expected_asset_revision"] = json!(editor.material_asset_revision().to_string());
+        }
+        let answer = editor.ai_command("session", op, &args);
+        assert_eq!(answer["ok"], true, "{op}: {answer}");
+        answer
+    };
+    for (id, name, parent) in [
+        ("menu", "Menu", None),
+        ("panel", "Panel", Some("menu")),
+        ("title", "Title", Some("panel")),
+        ("size", "Size", Some("panel")),
+    ] {
+        let mut args = json!({"object_id": id, "name": name});
+        if let Some(parent) = parent {
+            args["parent_id"] = json!(parent);
+        }
+        call(&mut editor, "scene_create", args);
+    }
+    let add = |object: &str, component: Value| json!({"operation": "add", "object_id": object, "component": component});
+    let rect = |id: &str, offsets: [[f32; 2]; 2], opacity: f32| {
+        json!({"id": id, "enabled": true, "type": "ui_rect",
+            "offset_min": offsets[0], "offset_max": offsets[1], "opacity": opacity})
+    };
+    call(
+        &mut editor,
+        "scene_components_edit",
+        json!({"edits": [
+            add("menu", json!({"id": "menu-canvas", "enabled": true, "type": "ui_canvas"})),
+            add("panel", rect("panel-rect", [[-200.0, -150.0], [200.0, 150.0]], 0.5)),
+            add("panel", json!({"id": "panel-image", "enabled": true, "type": "ui_image",
+                "texture": "frame", "draw_as": "sliced", "border": [12, 12, 12, 12]})),
+            add("title", rect("title-rect", [[-150.0, 80.0], [150.0, 130.0]], 1.0)),
+            add("title", json!({"id": "title-text", "enabled": true, "type": "ui_text",
+                "text": "Options", "font": "Assets/Fonts/Title.ttf"})),
+            add("size", rect("size-rect", [[-80.0, -15.0], [80.0, 15.0]], 1.0)),
+            add("size", json!({"id": "size-image", "enabled": true, "type": "ui_image"})),
+            add("size", json!({"id": "size-dropdown", "enabled": true, "type": "ui_dropdown",
+                "options": [{"text": "Small"}, {"text": "Large", "key": "size.large"}],
+                "value": 1})),
+        ]}),
+    );
+    assert!(editor.save());
+    let saved = std::fs::read_to_string(project.path().join("scene.json")).unwrap();
+    for field in [
+        r#""draw_as": "sliced""#,
+        r#""opacity": 0.5"#,
+        r#""font": "Assets/Fonts/Title.ttf""#,
+        r#""type": "ui_dropdown""#,
+        r#""key": "size.large""#,
+    ] {
+        assert!(saved.contains(field), "{field}");
+    }
+    let read = Scene23::read_json(saved.as_bytes()).unwrap();
+    read.validate().unwrap();
+    let dropdown = read
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .find_map(|component| match &component.kind {
+            Component::UiDropdown(dropdown) => Some(dropdown.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(dropdown.value, 1);
+    assert_eq!(dropdown.options[1].key, "size.large");
+    // The catalog describes each new field for an agent.
+    let catalog = rot_scene::component_catalog::catalog();
+    for (kind, field) in [
+        ("ui_image", "draw_as"),
+        ("ui_image", "border"),
+        ("ui_image", "fill_center"),
+        ("ui_rect", "opacity"),
+        ("ui_text", "font"),
+        ("ui_input_field", "font"),
+        ("ui_dropdown", "options"),
+        ("ui_dropdown", "value"),
+    ] {
+        assert!(catalog[kind][field].is_object(), "{kind}.{field}");
+    }
+}
