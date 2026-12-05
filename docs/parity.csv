@@ -493,7 +493,7 @@ Build and platforms,Rebuild faster by reusing earlier work,Incremental build pip
 Build and platforms,Ship for Linux,Linux Build Support,Linux packaging,common,done,play-and-build.md
 Build and platforms,Ship for Windows,Windows Build Support,Windows packaging,common,partial,Needs the Windows editor; no cross build from Linux
 Build and platforms,Ship for macOS,Mac Build Support,Mac packaging,common,none,
-Build and platforms,Let players change resolution and fullscreen in a menu,Screen.SetResolution,Game User Settings,common,partial,F11 toggles fullscreen; no Lua call for resolution or mode
+Build and platforms,Let players change resolution and fullscreen in a menu,Screen.SetResolution,Game User Settings,common,done,"host.window get, resolutions, set and reset; Windowed and Borderless, saved; no exclusive mode (P5B-148)"
 Build and platforms,Let players pick a graphics quality in a menu,QualitySettings.SetQualityLevel,Scalability settings,common,done,host.quality.set from a menu; graphics-settings sample (P5B-135)
 Build and platforms,Read the shipped game's log file,Player.log,Saved/Logs,common,done,logs/player.log beside the saves; host.log_path; path shown after Build (P5B-143)
 Build and platforms,Ship for Android,Android Build Support,Android packaging,common,none,
