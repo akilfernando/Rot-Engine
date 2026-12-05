@@ -11,17 +11,18 @@ and sample values give the agent options; the creator decides what fits the game
    in [AGENTS](../AGENTS.md). Find **Authoring guidance rollout** in the
    [backlog](BACKLOG.md#authoring-guidance-rollout). It is the live owner and
    package list. Sol leads this lane. Follow the brief for the first open row,
-   record the claim, and take it through the usual gate and integration.
+   record the claim, and take it through the usual gate and integration. When
+   the lane is empty, use the [AI authoring rollout](DIRECTION.md#ai-authoring-rollout).
 2. At handoff (`9827ea19`), **P5B-CAMERA-PRESETS**, **P5B-MCP-BEHAVIOR**
    and **P5B-118** were already claimed in Production tools. Look up those
    IDs on current trunk. If merged, read the landing commit for results,
    limits and the implementation to reuse. If still owned, leave their
    edits with their owners.
-3. Both initial packages are complete. The [Harbor Bell exercise](guide/harbor-bell-lighting.md)
+3. Both initial packages and the guide index are complete. The [Harbor Bell exercise](guide/harbor-bell-lighting.md)
    compares two art briefs through the editor or MCP. The
    [Walk Controller exercise](guide/walk-controller.md) builds an editable
-   route from fresh Basic 3D. Review both trials and the camera result before
-   briefing a shared searchable index.
+   route from fresh Basic 3D. Help → Authoring Guides and `rot_tools` search
+   these guides and the follow-camera framings through the shared index.
 
 The creator also endorsed an [in-editor agent panel](DIRECTION.md#work-with-an-agent-inside-the-editor).
 Its proposed camera playtest can reuse Cart Course and its shared-edit checks.
@@ -57,9 +58,9 @@ recipes, compatible revisions and project-specific overrides.
    For each route state what was observed, what required a shell or a person,
    and what still needs a creator or target device. Put results in the
    package commit or PR and remaining work in the usual follow-ups.
-2. **Promote only what the trials justify.** Use the common parts of the
-   entries to brief a shared searchable index. Keep the reference with the
-   owning feature, and let both editor help and MCP read it on demand. Each
+2. **Promote only what the trials justify.** The first searchable index
+   covers the lighting, movement and camera trials. Keep the reference with
+   the owning feature, and let both editor help and MCP read it on demand. Each
    entry needs an ID/revision, applicability, evidence and limits, options,
    fields or assets affected, a read-only inspection route, and a cheap
    check after applying. Reuse normal editor commands and their permission,
