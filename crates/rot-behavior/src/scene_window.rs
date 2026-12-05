@@ -60,6 +60,15 @@ impl crate::Runtime {
         self.scene_flow.set_window_state(state);
     }
 
+    /// Save a change the host already made (F11), without asking the host
+    /// for it again.
+    pub fn remember_window(&mut self, change: WindowChange) {
+        self.scene_flow.save_window(&WindowRequest {
+            reset: false,
+            change,
+        });
+    }
+
     /// The window scripts read with `host.window.get()`.
     pub fn window_state(&self) -> WindowState {
         self.scene_flow.session.window.reported

@@ -71,6 +71,19 @@ pub(super) fn project_target(player: &crate::creation::PlayerWindow) -> WindowTa
     }
 }
 
+/// What F11 changed, as a choice to save: the mode only, so a saved size
+/// and vertical sync are kept.
+pub(super) fn chosen_change(fullscreen: bool) -> rot_scene::window_settings::WindowChange {
+    rot_scene::window_settings::WindowChange {
+        mode: Some(if fullscreen {
+            WindowMode::Borderless
+        } else {
+            WindowMode::Windowed
+        }),
+        ..Default::default()
+    }
+}
+
 /// The window a game starts with: the project's, with the saved choice
 /// over it.
 pub(super) fn start_target(

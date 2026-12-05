@@ -26,6 +26,10 @@ pub(super) struct WindowMode {
     #[cfg(target_os = "linux")]
     probe_attempted: bool,
     f11_down: bool,
+    /// The mode F11 asked for, until the desktop confirms or refuses it.
+    f11_goal: Option<bool>,
+    /// A mode F11 changed to and the desktop confirmed, not yet saved.
+    chosen: Option<bool>,
     warning: Option<&'static str>,
 }
 
@@ -64,6 +68,8 @@ impl WindowMode {
             #[cfg(target_os = "linux")]
             probe_attempted: false,
             f11_down: false,
+            f11_goal: None,
+            chosen: None,
             warning: None,
         }
     }
@@ -98,12 +104,16 @@ impl WindowMode {
             if self.observed == Some(goal) {
                 self.requested = None;
                 self.warning = None;
+                if self.f11_goal.take() == Some(goal) {
+                    self.chosen = Some(goal);
+                }
                 if !goal {
                     self.restore_until = Some(now + SIZE_RESTORE_TIME);
                     ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(self.windowed_size));
                 }
             } else if now >= deadline {
                 self.requested = None;
+                self.f11_goal = None;
                 self.warning = Some(if goal {
                     "The desktop did not confirm fullscreen."
                 } else {
@@ -163,6 +173,7 @@ impl WindowMode {
         if self.requested.is_none() {
             if let Some(actual) = self.observed {
                 self.requested = Some((!actual, now + CONFIRM_TIME));
+                self.f11_goal = Some(!actual);
                 self.warning = None;
                 self.restore_until = None;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!actual));
@@ -227,6 +238,8 @@ impl WindowMode {
         let resized = (windowed - self.windowed_size).length_sq() > 1.0;
         self.windowed_size = windowed;
         let goal = self.requested.map(|(goal, _)| goal).or(self.observed);
+        // A script's choice is saved by the script's own call, not here.
+        self.f11_goal = None;
         if goal != Some(fullscreen) {
             self.requested = Some((fullscreen, now + CONFIRM_TIME));
             self.warning = None;
@@ -247,6 +260,13 @@ impl WindowMode {
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(windowed));
             ctx.request_repaint_after(PROBE_INTERVAL);
         }
+    }
+
+    /// A mode F11 changed to once the desktop confirmed it, taken once so
+    /// the saved choice agrees with the window: `Some(true)` for fullscreen.
+    /// A refused or unconfirmed change is never saved.
+    pub(super) fn take_chosen(&mut self) -> Option<bool> {
+        self.chosen.take()
     }
 
     /// The mode the desktop last confirmed: `Some(true)` for fullscreen.
@@ -541,5 +561,90 @@ mod tests {
             (plan.fullscreen, plan.windowed),
             (false, egui::vec2(1100.0, 720.0))
         );
+    }
+
+    /// F11 and the saved choice agree: a confirmed F11 change is saved, a
+    /// refused one is not, and the next start opens in the saved mode.
+    #[test]
+    fn f11_saves_the_mode_the_desktop_confirmed() {
+        use super::super::window::{chosen_change, start_player_window, start_target};
+        let project = PlayerWindow::default();
+        let mut mode = WindowMode::start(Probe::Viewport, &project);
+        let cx = egui::Context::default();
+        let window = egui::vec2(1100.0, 760.0);
+        let desktop = egui::vec2(1920.0, 1080.0);
+        frame(&mut mode, &cx, Some(false), window, vec![]);
+        frame(
+            &mut mode,
+            &cx,
+            Some(false),
+            window,
+            vec![key(Key::F11, true, false)],
+        );
+        // Asked, not yet confirmed: nothing to save.
+        assert_eq!(mode.take_chosen(), None);
+        frame(
+            &mut mode,
+            &cx,
+            Some(true),
+            desktop,
+            vec![key(Key::F11, false, false)],
+        );
+        assert_eq!(mode.take_chosen(), Some(true));
+        assert_eq!(mode.take_chosen(), None);
+
+        // The next start with that choice saved opens fullscreen.
+        let saved = chosen_change(true);
+        let start = start_player_window(&project, start_target(&project, Some(saved)));
+        assert_eq!(
+            start.effective_mode(),
+            PlayerWindowMode::BorderlessFullscreen
+        );
+        // F11 saves the mode only; the size it returns to is the project's.
+        assert_eq!(start.effective_size(), project.effective_size());
+        assert_eq!((saved.size, saved.vsync), (None, None));
+
+        // Back to windowed with F11.
+        frame(
+            &mut mode,
+            &cx,
+            Some(true),
+            desktop,
+            vec![key(Key::F11, true, false)],
+        );
+        frame(
+            &mut mode,
+            &cx,
+            Some(false),
+            window,
+            vec![key(Key::F11, false, false)],
+        );
+        assert_eq!(mode.take_chosen(), Some(false));
+        let start =
+            start_player_window(&project, start_target(&project, Some(chosen_change(false))));
+        assert_eq!(start.effective_mode(), PlayerWindowMode::Windowed);
+
+        // A script's change is saved by the script, not as an F11 choice.
+        mode.aim(&cx, true, window);
+        frame(&mut mode, &cx, Some(true), desktop, vec![]);
+        assert_eq!(mode.take_chosen(), None);
+
+        // A change the desktop never confirms is not saved.
+        let mut refused = WindowMode::start(Probe::Viewport, &project);
+        frame(&mut refused, &cx, Some(false), window, vec![]);
+        frame(
+            &mut refused,
+            &cx,
+            Some(false),
+            window,
+            vec![key(Key::F11, true, false)],
+        );
+        refused.requested = refused.requested.map(|(goal, _)| (goal, Instant::now()));
+        frame(&mut refused, &cx, Some(false), window, vec![]);
+        assert_eq!(
+            refused.warning(),
+            Some("The desktop did not confirm fullscreen.")
+        );
+        assert_eq!(refused.take_chosen(), None);
     }
 }

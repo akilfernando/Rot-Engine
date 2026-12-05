@@ -431,3 +431,26 @@ fn saved_window_files_load_in_both_directions() {
     );
     assert_eq!(crate::saved_window(&store), None);
 }
+
+#[test]
+fn a_mode_chosen_with_f11_is_saved_without_asking_the_host_again() {
+    use rot_scene::window_settings::WindowChange;
+    let temp = tempfile::tempdir().unwrap();
+    let store =
+        rot_support::save_data::SaveStore::for_game(&temp.path().canonicalize().unwrap(), "Window")
+            .unwrap();
+    let (_, mut runtime) = start(
+        &scene("return { on_start = function() end }"),
+        stored(&store),
+    );
+    runtime.remember_window(WindowChange {
+        mode: Some(WindowMode::Borderless),
+        ..Default::default()
+    });
+    assert!(runtime.flush_saves().is_empty());
+    assert_eq!(runtime.take_window_request(), None);
+    assert_eq!(
+        crate::saved_window(&store).and_then(|change| change.mode),
+        Some(WindowMode::Borderless)
+    );
+}

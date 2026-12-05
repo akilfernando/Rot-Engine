@@ -1088,6 +1088,11 @@ impl<A: Application> eframe::App for Host<A> {
         if let Some(request) = self.runtime.app_mut().take_window_request() {
             self.apply_window_request(&ctx, frame, request);
         }
+        if let Some(fullscreen) = self.window_mode.as_mut().and_then(WindowMode::take_chosen) {
+            self.runtime
+                .app_mut()
+                .window_chosen(window::chosen_change(fullscreen));
+        }
         if let Some(request) = self.runtime.take_rumble() {
             self.gamepads.rumble(request);
         }

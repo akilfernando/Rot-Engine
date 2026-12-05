@@ -364,6 +364,9 @@ pub trait Application: 'static {
     fn take_window_request(&mut self) -> Option<rot_scene::window_settings::WindowRequest> {
         None
     }
+    /// The player changed the window themselves (F11) and the desktop
+    /// confirmed it: remember it as a script's `host.window.set` would be.
+    fn window_chosen(&mut self, _change: rot_scene::window_settings::WindowChange) {}
     /// Called once per native frame, after any ticks. A game in a session
     /// that did not tick this frame, because it is paused, on a paused
     /// menu or loading, keeps its connections alive here. True while a
