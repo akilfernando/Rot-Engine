@@ -3473,6 +3473,12 @@ editor_text! {
     ExitIsolation => "Exit Isolation",
     IsolationNotice => "Isolation View",
     IsolateSelectNothing => "Select the objects to isolate first.",
+    MoveToView => "Move to View",
+    AlignWithView => "Align with View",
+    ViewMoveStopPlay => "Stop Play to move objects to the view.",
+    ViewMoveSelect => "Select an object first.",
+    AlignWithViewOne => "Select one object to align with the view.",
+    ViewMoveOpenScene => "Open the Scene view first.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

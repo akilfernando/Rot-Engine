@@ -136,6 +136,8 @@ mod component_placement;
 mod scene_drop;
 #[path = "scene_isolation.rs"]
 mod scene_isolation;
+#[path = "scene_view_move.rs"]
+mod scene_view_move;
 #[path = "component_ragdoll.rs"]
 mod component_ragdoll;
 #[path = "component_two_d.rs"]
@@ -3574,6 +3576,10 @@ impl ComponentWorkspace {
                 self.exit_isolation();
                 return Handled::Done;
             }
+            Action::MoveToView | Action::AlignWithView => {
+                self.move_selection_to_view(action);
+                return Handled::Done;
+            }
             Action::ShadingLit => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Lit;
                 return Handled::Done;
@@ -4072,7 +4078,8 @@ impl ComponentWorkspace {
         #[cfg(not(target_os = "linux"))]
         let sculpt_tool_enabled = false;
         let tiles_tool_enabled = tools_enabled && self.can_paint_tiles();
-        let view_items = self.view_preset_commands();
+        let mut view_items = self.view_move_commands();
+        view_items.extend(self.view_preset_commands());
         let mut view_action = None;
         let mut surface = rot_render::allocate_viewport_with_menus(
             ui,
@@ -5237,6 +5244,8 @@ impl ComponentWorkspace {
                             | Action::SetGameCameraFromView
                             | Action::IsolateSelection
                             | Action::ExitIsolation
+                            | Action::MoveToView
+                            | Action::AlignWithView
                             | Action::FindObjects
                             | Action::FindContent
                             | Action::ToggleScene
@@ -5304,6 +5313,8 @@ impl ComponentWorkspace {
                         && (action != Action::Rename || self.selected_index.is_some())
                         && (action != Action::IsolateSelection || self.isolate_refusal().is_none())
                         && (action != Action::ExitIsolation || self.isolating())
+                        && (!matches!(action, Action::MoveToView | Action::AlignWithView)
+                            || self.view_move_refusal(action).is_none())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
                         && (action != Action::SaveAsPrefab
                             || self.can_save_as_prefab(false) && self.selected_index.is_some())

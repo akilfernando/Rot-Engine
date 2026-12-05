@@ -171,6 +171,8 @@ pub(super) enum Action {
     ShadingCycle,
     IsolateSelection,
     ExitIsolation,
+    MoveToView,
+    AlignWithView,
 }
 /// Stored names of commands that no longer exist. A saved preferences file
 /// that still lists one loads, and the entry is dropped (U-02).
@@ -186,7 +188,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 130 + cfg!(target_os = "linux") as usize] = [
+    pub const ALL: [Self; 132 + cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -319,6 +321,8 @@ impl Action {
         Self::ShadingCycle,
         Self::IsolateSelection,
         Self::ExitIsolation,
+        Self::MoveToView,
+        Self::AlignWithView,
     ];
     /// Title Case menu label (UX-STANDARDS §8). `name` stays the stored id.
     pub fn label(self) -> &'static str {
@@ -455,6 +459,8 @@ impl Action {
             Self::ShadingCycle => Text::LabelShadingCycle.plain(),
             Self::IsolateSelection => Text::IsolateSelection.plain(),
             Self::ExitIsolation => Text::ExitIsolation.plain(),
+            Self::MoveToView => Text::MoveToView.plain(),
+            Self::AlignWithView => Text::AlignWithView.plain(),
         }
     }
     pub fn name(self) -> &'static str {
@@ -591,6 +597,8 @@ impl Action {
             Self::ShadingCycle => "Cycle shading mode",
             Self::IsolateSelection => "Isolate selection",
             Self::ExitIsolation => "Exit isolation",
+            Self::MoveToView => "Move to view",
+            Self::AlignWithView => "Align with view",
         }
     }
 }
@@ -985,6 +993,8 @@ impl Default for Preferences {
                         Action::ShadingClusters,
                         Action::ShadingCascades,
                         Action::ExitIsolation,
+                        Action::MoveToView,
+                        Action::AlignWithView,
                     ]
                     .into_iter()
                     .map(|action| Binding {
