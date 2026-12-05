@@ -406,6 +406,13 @@ moves recreated the saved scene byte for byte. The Lua file and other
 authored files stayed unchanged.
 [Lua list edit guidance](https://github.com/akilfernando/Rot-Engine/pull/138)
 
+The Waypoints Inspector displayed all four post names at 405 px after
+the list label column was narrowed. At 297 px, the same rows showed
+short prefixes. Hover and accessible labels exposed the full long name
+and missing ID. Picker keyboard focus, exact reveal, reorder and Undo
+worked at both sizes in the Linux editor.
+[Readable reference lists](https://github.com/akilfernando/Rot-Engine/pull/139)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the

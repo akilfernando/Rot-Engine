@@ -408,4 +408,5 @@ Editor shell,flaw,"An older editor refuses a preferences file a newer one wrote 
 Scene view,left out,Move to View and Align with View have no default shortcut; Align ignores a parent's non-uniform scale in its rotation; framing a preset direction is still refused in Play; no MCP for isolate or icons,P5B-153,small,open
 Scene view,not verified,"Nobody has dragged an asset into the Scene view by hand or used Isolate Selection; one slope drop was injected, the ground, empty-space and snapping rules are tests only",P5B-153,user,open
 AI workflow,left out,Reuse an idle Project Hub for a local AI New Project request,P5B-AI-ONE-NEW-PROJECT,package,open
-Inspector,flaw,Waypoints Script reference rows truncate the four Post names in the roughly 400 px Inspector,P5B-AI-LUA-LIST-EDIT-GUIDANCE,small,open
+Inspector,flaw,Waypoints Script reference rows truncate the four Post names in the roughly 400 px Inspector,P5B-AI-LUA-LIST-EDIT-GUIDANCE,small,done
+Inspector,flaw,Script reference rows at roughly 300 px still show short prefixes and need hover for the full target name,P5B-AI-REFERENCE-LIST-READABILITY,small,open
