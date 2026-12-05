@@ -206,7 +206,7 @@ Scenes and game flow,flaw,Named input actions belong to each scene; New Scene st
 Scenes and game flow,left out,A project-level input action map shared by every scene,dry run 2026-12-04,user,open
 Scenes and game flow,flaw,A course's next scene is a text field on a script; nothing in the editor shows how scenes lead to each other,dry run 2026-12-04,package,open
 Build and platforms,flaw,A build that leaves out a scene the game loads succeeds with no warning and fails in the player,dry run 2026-12-04,small,done
-Build and platforms,flaw,The built player refuses --play-check for component scenes with a message a creator cannot act on,dry run 2026-12-04,package,open
+Build and platforms,flaw,The built player refuses --play-check for component scenes with a message a creator cannot act on,dry run 2026-12-04,package,done
 Build and platforms,left out,"The Rot style's build line 'Fruited in 12 s.' replaces the functional word, against the wording rule in UX-STANDARDS; the Rot column is the user's to refine",dry run 2026-12-04,user,done
 Build and platforms,flaw,--hud-activations cannot press canvas buttons in a headless replay,dry run 2026-12-04,small,open
 Game view and Play,flaw,"A Play Check goes Out of date after any scene edit, even a light or tint, and will not run until re-pinned in the editor",dry run 2026-12-04,package,open
@@ -360,3 +360,4 @@ AI workflow,flaw,Inactive Game capture repeats CPU Canvas texture conversion whe
 Game view and Play,left out,Recording a Play Check that spans a room load,P5B-AI-RECORD-PLAY-CHECK,package,open
 Game view and Play,left out,Recording pointer-driven Game UI and device events outside the current Play Check frame format,P5B-AI-RECORD-PLAY-CHECK,package,open
 AI workflow,left out,"Reuse an existing Project Hub or coordinate pending New Project windows across local AI apps",P5B-AI-PROJECT-START,package,open
+Build and platforms,left out,Run packaged checks for a non-startup scene or a route that crosses rooms,P5B-AI-BUILT-PLAY-CHECK,package,open
