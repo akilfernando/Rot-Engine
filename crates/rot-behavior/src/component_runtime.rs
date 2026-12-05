@@ -1844,6 +1844,7 @@ impl Engine {
                                 _ => unreachable!("component kind checked"),
                             }
                             if entry.text.is_none()
+                                && entry.values.is_none()
                                 && entry.color.is_none()
                                 && entry.fill.is_none()
                                 && entry.interactable.is_none()
