@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-MULTI-SELECTION](briefs/P5B-AGENT-MULTI-SELECTION.md) | Attach selected objects in Agent | in progress — Sol, 2026-12-06 |
 
 ### Authoring guidance rollout
 
