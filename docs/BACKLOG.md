@@ -65,6 +65,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-141](briefs/P5B-141.md) | Cameras: screen point to world ray and back, a Look At option, camera shake | Play | in progress — Opus helper, 2026-12-05 |
 | [P5B-142](briefs/P5B-142.md) | Assets: texture size, filter and edges on the texture; move any asset; find uses across the project | Tools | in progress — Opus helper, 2026-12-05 |
+| [P5B-143](briefs/P5B-143.md) | Debugging: lines and shapes drawn from a script; a log file for built games | Tools | in progress — Opus helper, 2026-12-05 |
 
 ### Phase 5B — Production tools
 
