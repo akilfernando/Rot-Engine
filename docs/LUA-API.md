@@ -515,8 +515,7 @@ only when the callback pass succeeds.
 
 Keep the strings in `strings.csv` at the project root: a `key` column and
 one column per language, such as `key,en,fr`. Play and a built game load it
-with no script and show the first language column until the player chooses
-another. An empty cell means no string for that language, and a cell may be
+with no script. An empty cell means no string for that language, and a cell may be
 quoted to hold commas, quotes and line breaks. A malformed file is one
 Console warning in Play, and Build refuses it with the line number. An AI
 app can edit the table in shared Undo with `project_localization_inspect`
@@ -524,6 +523,26 @@ and `project_localization_edit` in `rot_tools`. Creators can also edit it
 under Edit → Project Settings → Localization or in a text editor.
 A file holds at most 64 languages and 4,096 keys, keys of 1 to 128 bytes,
 and 4 MiB.
+
+A game starts in the first of the player's system languages that has a
+column, then in the **Default Language** of Project Settings →
+Localization, then in the first column. A language the player chose and
+the game saved always wins. A column matches a system language when its
+name is a language tag such as `en`, `en-GB`, `pt_BR` or `zh-Hant`
+(any case, `-` or `_`): the same tag first, then the same language with
+no region, then with another region. A script must agree, and a Chinese
+region implies one (Taiwan, Hong Kong and Macao Traditional, others
+Simplified). A column named `English` or `Français` is not a tag and is
+never picked from the system, though it can be the default. Each system
+language is tried in the player's order before the next. On Linux the
+system languages are `LANGUAGE`, then the first set of `LC_ALL`,
+`LC_MESSAGES` and `LANG`, with `.UTF-8` dropped, and none when that is
+`C` or `POSIX`; macOS reads the same variables. Windows reports none yet.
+The list is read once when the game starts. A headless player run,
+a Play Check and the Build's check run use no system languages, so their
+results never depend on the machine. A key the shown language has no
+string for uses the **Fallback Language** when one is set, else the Text's
+authored text.
 
 Scripts can also register strings with `host.locale.add`, merged over the
 file. Every Canvas Text whose **Localization Key** has a string in the
@@ -539,7 +558,8 @@ save store keeps the choice across Reset only.
 | `host.locale.add(language, strings)` | Stage a table of `key = string` for a language, merged over what it already has. A language name is 1 to 32 bytes, a key 1 to 128 bytes, and a string as long as a Text allows. At most 64 languages of 4,096 strings each. |
 | `host.locale.set(language)` | Stage the language to show. It must have strings added. An empty string shows the authored text again. |
 | `host.locale.language()` | The current language, including one set earlier in the same callback. Empty before any is set. |
-| `host.locale.text(key)` | The current language's string for a key, or `nil`. It sees strings and a language staged earlier in the same callback. |
+| `host.locale.text(key)` | The current language's string for a key, else the fallback language's, or `nil`. It sees strings and a language staged earlier in the same callback. |
+| `host.locale.system()` | A list of the system's languages as it reported them, most preferred first, such as `{"pt_BR", "en"}`. Empty when the system reports none and in runs that do not read it. |
 
 Changes commit only when the callback pass succeeds, and the Canvas shows
 them from the next drawn frame.

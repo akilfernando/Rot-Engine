@@ -17,6 +17,9 @@ use std::{ops::Bound, sync::Arc};
 
 const MAX_KEY_PAGE: usize = 64;
 
+#[path = "component_localization_languages.rs"]
+mod languages;
+
 struct StringsSnapshot {
     bytes: Option<Arc<[u8]>>,
     table: Arc<StringTable>,
@@ -46,6 +49,8 @@ pub(super) struct LocalizationSettings {
     search: String,
     adding: Option<AddField>,
     error: Option<String>,
+    /// The Player profile holding the default and fallback languages.
+    player: Option<Result<super::super::project_startup::Observation, String>>,
 }
 
 #[derive(Clone, Copy)]
@@ -99,6 +104,7 @@ impl ComponentWorkspace {
     pub(super) fn refresh_localization_settings(&mut self) {
         if let Some(mut settings) = self.localization_settings.take() {
             settings.set_file(self.read_localization());
+            settings.player = None;
             self.localization_settings = Some(settings);
         }
     }
@@ -213,11 +219,14 @@ impl ComponentWorkspace {
             .read_localization()
             .map_err(|error| ("localization_unavailable", error))?;
         let table = &observed.table;
+        let languages = self.localization_languages();
+        let none: &[&str] = &[];
         let mut result = json!({
             "present": observed.bytes.is_some(),
             "table_identity": observed.identity(),
             "languages": table.languages,
-            "default_language": table.languages.first(),
+            "default_language": languages.start_language(&table.languages, none),
+            "fallback_language": languages.fallback(&table.languages),
         });
         if let Some(key) = key {
             let cells = table.rows.get(key).ok_or_else(|| {
@@ -294,14 +303,17 @@ impl ComponentWorkspace {
                 search: String::new(),
                 adding: None,
                 error: None,
+                player: None,
             };
             settings.set_file(self.read_localization());
             settings
         });
 
+        languages::show(self, ui, editable, &mut settings);
         let (refresh, edit) = settings.show(ui, editable);
         if refresh && edit.is_none() {
             settings.set_file(self.read_localization());
+            settings.player = None;
         }
         if let Some(edit) = edit {
             let key = match &edit {
@@ -721,5 +733,74 @@ mod tests {
         let undo = editor.ai_command("session", "scene_undo", &guarded(&observed));
         assert_eq!(undo["error"]["code"], "stale_string_table");
         assert_eq!(fs::read(&path).unwrap(), malformed);
+    }
+
+    /// MCP alone sets the default and fallback languages through the Player
+    /// profile; Undo puts the project file back byte for byte.
+    #[test]
+    fn mcp_sets_the_default_and_fallback_languages_in_shared_undo() {
+        let (dir, mut editor) = editor();
+        fs::write(
+            dir.path().join(STRINGS_FILE),
+            "key,en,fr\nplay,Play,Jouer\n",
+        )
+        .unwrap();
+        let settings = dir.path().join(".rot-project.json");
+        let original = br#"{"player":{"title":"Menu"}}"#;
+        fs::write(&settings, original).unwrap();
+        let before = inspect(&mut editor, json!({}));
+        assert_eq!(before["result"]["default_language"], "en");
+        assert!(before["result"]["fallback_language"].is_null());
+        let scene = editor.ai_command("session", "scene_inspect", &json!({}));
+        let profile = &scene["result"]["project_player"];
+        assert_eq!(profile["profile"], json!({"title":"Menu"}));
+        let edit = |editor: &mut ComponentWorkspace, scene: &Value, localization: Value| {
+            editor.ai_command(
+                "session",
+                "project_player_edit",
+                &json!({
+                    "expected_session_token": scene["result"]["session_token"],
+                    "expected_revision": scene["result"]["revision"],
+                    "expected_player_fingerprint": scene["result"]["project_player"]["fingerprint"],
+                    "profile": {"title":"Menu","localization":localization},
+                }),
+            )
+        };
+        let bad = edit(&mut editor, &scene, json!({"default_language":""}));
+        assert_eq!(bad["ok"], false, "{bad}");
+        let set = edit(
+            &mut editor,
+            &scene,
+            json!({"default_language":"fr","fallback_language":"en"}),
+        );
+        assert_eq!(set["ok"], true, "{set}");
+        let saved: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+        assert_eq!(
+            saved["player"]["localization"],
+            json!({"default_language":"fr","fallback_language":"en"})
+        );
+        let after = inspect(&mut editor, json!({}));
+        assert_eq!(after["result"]["default_language"], "fr");
+        assert_eq!(after["result"]["fallback_language"], "en");
+        assert_eq!(history(&mut editor, true)["ok"], true);
+        assert_eq!(fs::read(&settings).unwrap(), original);
+        assert_eq!(
+            inspect(&mut editor, json!({}))["result"]["default_language"],
+            "en"
+        );
+        assert_eq!(history(&mut editor, false)["ok"], true);
+        assert_eq!(
+            inspect(&mut editor, json!({}))["result"]["default_language"],
+            "fr"
+        );
+        // A default that is not a column reads as the first column.
+        let scene = editor.ai_command("session", "scene_inspect", &json!({}));
+        assert_eq!(
+            edit(&mut editor, &scene, json!({"default_language":"de"}))["ok"],
+            true
+        );
+        let missing = inspect(&mut editor, json!({}));
+        assert_eq!(missing["result"]["default_language"], "en");
+        assert!(missing["result"]["fallback_language"].is_null());
     }
 }

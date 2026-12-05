@@ -452,6 +452,14 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             Ok(None) => {}
             Err(error) => eprintln!("[Localization] {error}"),
         }
+        // A headless run is a check or a replay: it starts in the project's
+        // default language whatever the machine's language is.
+        let system = if options.headless {
+            std::sync::Arc::default()
+        } else {
+            rot_support::platform::locale::system_languages()
+        };
+        app.set_localization(manifest.player.localization.clone(), system);
     }
     app.set_clips(manifest.load_clips(&root, &Default::default())?);
     let routed = transition.is_some() || catalog.scenes.len() > 1;

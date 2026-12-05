@@ -129,6 +129,17 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
             .is_none_or(|value| bounded(value, MAX_UI_TEXT_BYTES, true))
 }
 
+/// The `localization` object of `project_player_edit`'s profile.
+pub(super) fn player_profile_schema() -> Value {
+    let language = json!({"type":"string","minLength":1,"maxLength":MAX_LANGUAGE_BYTES});
+    let mut schema = object_schema(
+        json!({"default_language":language,"fallback_language":language}),
+        vec![],
+    );
+    schema["description"] = json!("Language columns of strings.csv. default_language starts when no system language matches (omit for the first column); fallback_language fills keys the shown language lacks.");
+    schema
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

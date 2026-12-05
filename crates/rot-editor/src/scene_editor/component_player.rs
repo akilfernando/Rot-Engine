@@ -94,7 +94,7 @@ pub(super) struct PlayerSettings {
     error: Option<String>,
 }
 
-fn publish(
+pub(super) fn publish(
     session: &mut ComponentSession,
     observed: &Observation,
     player: PlayerWindow,
@@ -230,7 +230,7 @@ fn render_scale(ui: &mut egui::Ui, value: &mut Option<RenderScale>) {
 }
 
 impl ComponentWorkspace {
-    fn observe_player_settings(&self) -> Result<Observation, String> {
+    pub(super) fn observe_player_settings(&self) -> Result<Observation, String> {
         self.startup_project
             .as_ref()
             .map_err(Clone::clone)
@@ -280,13 +280,14 @@ impl ComponentWorkspace {
         Ok(profile_context(&profile))
     }
 
-    fn player_settings_changed(&mut self) {
+    pub(super) fn player_settings_changed(&mut self) {
         self.player_settings = None;
         self.build_scenes_settings = None;
         self.game_view.project_size = None;
         self.game_view.project_quality = None;
         self.startup_settings = None;
         self.error = None;
+        self.localization_player_changed();
         self.observe_runtime();
     }
 

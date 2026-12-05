@@ -715,6 +715,12 @@ pub struct PlayerWindow {
         skip_serializing_if = "rot_scene::quality::QualityLevels::is_default"
     )]
     pub quality_levels: rot_scene::quality::QualityLevels,
+    /// The default and fallback languages (Project Settings → Localization).
+    #[serde(
+        default,
+        skip_serializing_if = "rot_scene::localization::LocalizationSettings::is_default"
+    )]
+    pub localization: rot_scene::localization::LocalizationSettings,
 }
 
 fn present_player_value<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -757,6 +763,7 @@ impl PlayerWindow {
         if let Some(path) = &self.icon {
             validate_icon_path(path)?;
         }
+        self.localization.validate()?;
         if let Some(size) = self.initial_size {
             if !(MIN_WINDOW_SIZE.width..=MAX_WINDOW_SIZE.width).contains(&size.width)
                 || !(MIN_WINDOW_SIZE.height..=MAX_WINDOW_SIZE.height).contains(&size.height)

@@ -1007,6 +1007,7 @@ fn build_host_table(
                 .locale_text(key.to_str()?.as_ref()))
         })?,
     )?;
+    crate::lua_locale::register(lua, &locale)?;
     host.raw_set("locale", read_only_table(lua, &locale)?)?;
     host.raw_set(
         "load_scene",

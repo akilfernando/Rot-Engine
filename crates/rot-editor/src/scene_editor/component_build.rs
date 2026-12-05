@@ -863,7 +863,11 @@ impl BuildRequest {
                 .with_audio_settings(manifest.audio.clone())
                 .with_physics_settings(manifest.physics.clone());
             if let Some((_, table)) = &self.strings {
-                session = session.with_string_table(table.clone());
+                session = session.with_string_table(table.clone()).with_localization(
+                    &manifest.player.localization,
+                    &table.languages,
+                    std::sync::Arc::default(),
+                );
             }
             engine
                 .reset_component_with_session(scene.scene(), 0, false, session)

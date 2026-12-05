@@ -84,6 +84,7 @@ pub use editor_script::{
 };
 mod lua_component;
 mod lua_json;
+mod lua_locale;
 mod lua_modules;
 mod lua_net;
 mod lua_quality;

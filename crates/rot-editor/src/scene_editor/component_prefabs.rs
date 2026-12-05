@@ -383,6 +383,7 @@ impl ComponentWorkspace {
         self.game_view.project_size = None;
         self.game_view.project_quality = None;
         self.startup_settings = None;
+        self.localization_player_changed();
         match project_change {
             HistoryChange::Input => self.refresh_input_settings(),
             HistoryChange::Audio => self.refresh_audio_settings(),

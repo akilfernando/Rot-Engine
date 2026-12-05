@@ -5,6 +5,9 @@ use crate::game_ui::{MAX_UI_KEY_BYTES, MAX_UI_TEXT_BYTES};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+pub mod language;
+pub use language::{LanguageTag, LocalizationSettings};
+
 /// The file name at the project root and at the build root.
 pub const STRINGS_FILE: &str = "strings.csv";
 pub const MAX_LANGUAGES: usize = 64;

@@ -26,13 +26,36 @@ use std::{
 pub(super) struct Locale {
     language: String,
     tables: BTreeMap<String, Arc<BTreeMap<String, String>>>,
-    /// The current language's table; empty when it has none.
+    /// The current language's table, over the fallback language's; empty
+    /// when it has none.
     current: Arc<BTreeMap<String, String>>,
+    /// The project's fallback language, when it is one of `tables`.
+    fallback: Option<String>,
+    /// The system's languages, read once by the host before the run.
+    system: Arc<[String]>,
 }
 
 impl Locale {
     fn refresh(&mut self) {
-        self.current = self.tables.get(&self.language).cloned().unwrap_or_default();
+        let own = self.tables.get(&self.language).cloned().unwrap_or_default();
+        let fallback = self
+            .fallback_language()
+            .and_then(|fallback| self.tables.get(fallback));
+        self.current = match fallback {
+            Some(fallback) if fallback.keys().any(|key| !own.contains_key(key)) => {
+                let mut merged = (**fallback).clone();
+                merged.extend(own.iter().map(|(key, text)| (key.clone(), text.clone())));
+                Arc::new(merged)
+            }
+            _ => own,
+        };
+    }
+
+    /// The fallback language while a language other than it is shown.
+    fn fallback_language(&self) -> Option<&str> {
+        self.fallback
+            .as_deref()
+            .filter(|fallback| !self.language.is_empty() && *fallback != self.language)
     }
 
     pub(super) const MAX_LANGUAGES: usize = localization::MAX_LANGUAGES;
@@ -123,6 +146,28 @@ impl SceneSession {
                 .insert(language.clone(), Arc::new(table.strings_for(column)));
         }
         locale.language = table.languages.first().cloned().unwrap_or_default();
+        locale.refresh();
+        self
+    }
+
+    /// Apply the project's default and fallback languages and the system's
+    /// languages, read once by the host. Call after `with_string_table`; a
+    /// language kept across Reset and a saved choice still win. Pass no
+    /// system languages for runs that must not depend on the machine.
+    pub fn with_localization(
+        mut self,
+        settings: &rot_scene::localization::LocalizationSettings,
+        columns: &[String],
+        system: Arc<[String]>,
+    ) -> Self {
+        let locale = Arc::make_mut(&mut self.locale);
+        if let Some(start) = settings.start_language(columns, &system) {
+            if locale.tables.contains_key(&start) {
+                locale.language = start;
+            }
+        }
+        locale.fallback = settings.fallback(locale.tables.keys());
+        locale.system = system;
         locale.refresh();
         self
     }
@@ -677,7 +722,27 @@ impl SceneCallback {
             .filter(|(staged, _)| *staged == language)
             .find_map(|(_, strings)| strings.get(key))
             .or_else(|| self.locale.tables.get(&language)?.get(key))
+            .or_else(|| {
+                let fallback = self
+                    .locale
+                    .fallback
+                    .as_deref()
+                    .filter(|fallback| !language.is_empty() && *fallback != language)?;
+                writes
+                    .locale_tables
+                    .iter()
+                    .rev()
+                    .filter(|(staged, _)| staged == fallback)
+                    .find_map(|(_, strings)| strings.get(key))
+                    .or_else(|| self.locale.tables.get(fallback)?.get(key))
+            })
             .cloned()
+    }
+
+    /// The system's languages as the host read them; empty for runs that
+    /// must not depend on the machine, such as Play Checks.
+    pub(super) fn locale_system(&self) -> Arc<[String]> {
+        self.locale.system.clone()
     }
 
     pub(super) fn bus_volume(&self, name: &str) -> mlua::Result<f32> {

@@ -130,6 +130,8 @@ pub struct PlayerApp {
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
     string_table: Option<Arc<rot_scene::localization::StringTable>>,
+    localization: rot_scene::localization::LocalizationSettings,
+    system_languages: Arc<[String]>,
     quality_settings: rot_scene::quality::QualitySettings,
     gamepad_connected: bool,
     physical_input_owned: bool,
@@ -209,6 +211,8 @@ impl PlayerApp {
             audio_settings: Default::default(),
             physics_settings: Default::default(),
             string_table: None,
+            localization: Default::default(),
+            system_languages: Arc::default(),
             quality_settings: Default::default(),
             gamepad_connected: false,
             physical_input_owned: false,
@@ -541,6 +545,19 @@ impl PlayerApp {
     /// player's saved choice or a script says otherwise.
     pub fn set_string_table(&mut self, table: Arc<rot_scene::localization::StringTable>) {
         self.string_table = Some(table);
+        self.needs_reset = true;
+    }
+
+    /// The project's default and fallback languages, and the system's
+    /// languages the game may start in. Pass none for a run that must not
+    /// depend on the machine.
+    pub fn set_localization(
+        &mut self,
+        settings: rot_scene::localization::LocalizationSettings,
+        system_languages: Arc<[String]>,
+    ) {
+        self.localization = settings;
+        self.system_languages = system_languages;
         self.needs_reset = true;
     }
 
@@ -1002,7 +1019,11 @@ impl Application for PlayerApp {
                 .with_audio_settings(self.audio_settings.clone())
                 .with_physics_settings(self.physics_settings.clone());
             if let Some(table) = &self.string_table {
-                session = session.with_string_table(table.clone());
+                session = session.with_string_table(table.clone()).with_localization(
+                    &self.localization,
+                    &table.languages,
+                    self.system_languages.clone(),
+                );
             }
             if let Some(language) = &kept_language {
                 session = session.with_language(language);

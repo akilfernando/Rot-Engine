@@ -180,3 +180,145 @@ fn a_language_chosen_in_a_tick_that_errors_is_not_saved() {
     let next = start(&menu(None), session(Some(&store)));
     assert_eq!(shown(&next), "Play");
 }
+
+fn tagged() -> Arc<StringTable> {
+    Arc::new(
+        StringTable::parse("key,en,fr,ja\nmenu.play,Play,Jouer,プレイ\nmenu.quit,Quit,,\n")
+            .unwrap(),
+    )
+}
+
+fn settings(default: Option<&str>, fallback: Option<&str>) -> LocalizationSettings {
+    LocalizationSettings {
+        default_language: default.map(Into::into),
+        fallback_language: fallback.map(Into::into),
+    }
+}
+
+/// A session over the tagged table with the project's settings and the
+/// system's languages passed in as data.
+fn localized(settings: &LocalizationSettings, system: &[&str]) -> SceneSession {
+    let table = tagged();
+    let columns = table.languages.clone();
+    SceneSession::new(Vec::new(), "locale-table".into())
+        .with_string_table(table)
+        .with_localization(
+            settings,
+            &columns,
+            system.iter().map(|name| (*name).to_owned()).collect(),
+        )
+}
+
+#[test]
+fn a_game_starts_in_the_matching_system_language_then_the_default() {
+    let unset = settings(None, None);
+    assert_eq!(shown(&start(&menu(None), localized(&unset, &[]))), "Play");
+    assert_eq!(
+        shown(&start(&menu(None), localized(&unset, &["fr_CA.UTF-8"]))),
+        "Jouer"
+    );
+    assert_eq!(
+        shown(&start(&menu(None), localized(&unset, &["de", "ja_JP"]))),
+        "プレイ"
+    );
+    let french = settings(Some("fr"), None);
+    assert_eq!(shown(&start(&menu(None), localized(&french, &[]))), "Jouer");
+    assert_eq!(
+        shown(&start(&menu(None), localized(&french, &["de"]))),
+        "Jouer"
+    );
+    assert_eq!(
+        shown(&start(&menu(None), localized(&french, &["en-GB"]))),
+        "Play"
+    );
+    // A default that is not a column starts in the first column.
+    let missing = settings(Some("de"), Some("de"));
+    assert_eq!(shown(&start(&menu(None), localized(&missing, &[]))), "Play");
+}
+
+#[test]
+fn a_saved_choice_wins_over_the_system_and_the_default() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = SaveStore::for_game(&temp.path().canonicalize().unwrap(), "Locale").unwrap();
+    let chooser = menu(Some(
+        r#"return { on_start = function(_, _, host) host.locale.set("en") end }"#,
+    ));
+    let french = settings(Some("fr"), None);
+    let first = start(
+        &chooser,
+        localized(&french, &["ja"]).with_save_store(store.clone()),
+    );
+    assert!(first.flush_saves().is_empty());
+    for system in [&[][..], &["ja"], &["fr"]] {
+        let next = start(
+            &menu(None),
+            localized(&french, system).with_save_store(store.clone()),
+        );
+        assert_eq!(shown(&next), "Play", "{system:?}");
+    }
+    // A language kept across Reset also wins over the system.
+    let kept = start(&menu(None), localized(&french, &["ja"]).with_language("en"));
+    assert_eq!(shown(&kept), "Play");
+}
+
+#[test]
+fn the_fallback_language_fills_keys_the_shown_language_lacks() {
+    let scene = menu(Some(
+        r#"return { on_start = function(_, _, host)
+            host.log(tostring(host.locale.text("menu.quit")))
+            host.locale.add("en", { ["menu.help"] = "Help" })
+            host.log(tostring(host.locale.text("menu.help")))
+            host.locale.set("")
+            host.log(tostring(host.locale.text("menu.quit")))
+        end }"#,
+    ));
+    let logs = |runtime: &crate::Runtime| {
+        runtime
+            .script_logs()
+            .iter()
+            .map(|log| log.message.clone())
+            .collect::<Vec<_>>()
+    };
+    let with = start(&scene, localized(&settings(Some("fr"), Some("en")), &[]));
+    assert_eq!(logs(&with), ["Quit", "Help", "nil"]);
+    let without = start(&scene, localized(&settings(Some("fr"), None), &[]));
+    assert_eq!(logs(&without), ["nil", "nil", "nil"]);
+    // The Canvas shows the fallback's string for a key the language lacks.
+    let quit = |runtime: &crate::Runtime| {
+        runtime
+            .draw_frame()
+            .ui()
+            .unwrap()
+            .strings
+            .get("menu.quit")
+            .cloned()
+    };
+    let with = start(
+        &menu(None),
+        localized(&settings(Some("fr"), Some("en")), &[]),
+    );
+    assert_eq!(quit(&with).as_deref(), Some("Quit"));
+    assert_eq!(shown(&with), "Jouer");
+    let without = start(&menu(None), localized(&settings(Some("fr"), None), &[]));
+    assert_eq!(quit(&without), None);
+}
+
+#[test]
+fn host_locale_system_returns_what_the_host_read_and_nothing_otherwise() {
+    let scene = menu(Some(
+        r#"return { on_start = function(_, _, host)
+            host.log(table.concat(host.locale.system(), " ") .. "|" .. #host.locale.system())
+        end }"#,
+    ));
+    let read = |session| start(&scene, session).script_logs()[0].message.clone();
+    assert_eq!(
+        read(localized(&settings(None, None), &["pt_BR", "en"])),
+        "pt_BR en|2"
+    );
+    assert_eq!(read(localized(&settings(None, None), &[])), "|0");
+    // A run whose host passes no system languages, such as a Play Check or
+    // the Build's check run, never sees the machine's.
+    assert_eq!(read(session(None)), "|0");
+}
+
+use rot_scene::localization::LocalizationSettings;

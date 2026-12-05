@@ -111,8 +111,12 @@ Shift+Enter inserts a line break in a translation. Edits write to
 `strings.csv` at the project root and can be undone with the project's
 shared Undo history. Use **Refresh Table** after editing the CSV elsewhere.
 
-Play and Build use the first language by default. Choose another with
-`host.locale.set("fr")`. The game remembers the choice for the next
+A game starts in the player's system language when the table has a
+column for it, so name columns with language tags such as `en`, `fr` or
+`pt-BR`. Otherwise it starts in the **Default Language** set at the top of
+the page, or the first column when none is set. Set a
+**Fallback Language** to show its string for a key the shown language
+lacks. Choose another language with `host.locale.set("fr")`. The game remembers the choice for the next
 launch; a built game that cannot save keeps it across Reset only. A Text with an empty or missing translation displays its authored
 text, which is also what you see while editing the scene. Use **Clear**
 beside a translation to restore that fallback. Read a string in Lua with
