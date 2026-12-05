@@ -281,17 +281,21 @@ fn draw_distance_cells_agree_with_a_brute_force_check_from_several_cameras() {
         let chosen = draw.foliage_selections(&meshes, &view);
         let chosen = chosen[0].as_ref().unwrap();
         let mut drawn = vec![false; bases.len()];
+        let mut full = vec![false; bases.len()];
         for &(index, scale) in chosen {
-            assert_eq!(scale, 1.0);
+            assert!(scale > 0.0 && scale <= 1.0);
+            full[index as usize] = scale == 1.0;
             assert!(
                 !std::mem::replace(&mut drawn[index as usize], true),
                 "drawn twice"
             );
         }
-        for (base, drawn) in bases.iter().zip(&drawn) {
+        // Before the fade every plant is drawn at its own size.
+        let fade_start = DISTANCE * (1.0 - rot_scene::foliage::FADE_FRACTION);
+        for ((base, drawn), full) in bases.iter().zip(&drawn).zip(&full) {
             let distance = base.distance(eye);
-            if distance < DISTANCE {
-                assert!(drawn, "a plant {distance} m away is drawn from {eye}");
+            if distance < fade_start {
+                assert!(*full, "a plant {distance} m away is drawn whole from {eye}");
             }
             if *drawn {
                 assert!(
@@ -425,4 +429,75 @@ fn groups_without_a_draw_distance_submit_every_plant_in_order() {
         .collect();
     assert!(!positions.is_empty());
     assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+}
+
+/// The scale each plant is drawn at from `eye`, 0 when it is not drawn.
+fn scales_from(draw: DrawScene<'_>, eye: Vec3) -> Vec<f32> {
+    let (vp, eye_mode) = view_from(eye);
+    let view = crate::foliage_cull::FoliageView::new(vp, eye_mode, true);
+    let chosen = draw.foliage_selections(&BTreeMap::new(), &view);
+    let mut scales = vec![0.0; draw.foliage[0].placements.len()];
+    for &(index, scale) in chosen[0].as_ref().unwrap() {
+        scales[index as usize] = scale;
+    }
+    scales
+}
+
+#[test]
+fn plants_fade_by_fixed_thresholds_without_flicker() {
+    let scene = field(60, |foliage| foliage.draw_distance = Some(30.0));
+    let preview = project(&scene).unwrap();
+    let draw = preview.draw_scene();
+    // Back away in small steps: a plant only ever shrinks, and once gone
+    // it does not come back.
+    let mut before = scales_from(draw, Vec3::new(30.0, 2.0, 0.0));
+    let mut thinning = 0;
+    for step in 1..=200 {
+        let eye = Vec3::new(30.0 + step as f32 * 0.25, 2.0, 0.0);
+        let now = scales_from(draw, eye);
+        for (plant, (was, is)) in before.iter().zip(&now).enumerate() {
+            assert!(is <= was, "plant {plant} grew from {was} to {is} at {eye}");
+        }
+        thinning += now.iter().filter(|s| **s > 0.0 && **s < 1.0).count();
+        before = now;
+    }
+    assert!(thinning > 0, "some plants were drawn shrinking");
+    // Moving the camera back and forth gives the same plants at the same
+    // place: nothing depends on the path or on time.
+    let here = Vec3::new(42.0, 2.0, 3.0);
+    let first = scales_from(draw, here);
+    let _ = scales_from(draw, Vec3::new(-20.0, 5.0, 9.0));
+    assert_eq!(scales_from(draw, here), first);
+    // Within the fade the share drawn falls with distance, and the plants
+    // that stay are those with the lowest thresholds of their cell.
+    let cells = draw.foliage[0].placements.cells();
+    for cell in &cells.cells {
+        let range = cell.start as usize..cell.end as usize;
+        let drawn: Vec<bool> = cells.order[range]
+            .iter()
+            .map(|&index| first[index as usize] > 0.0)
+            .collect();
+        assert!(
+            drawn.windows(2).all(|pair| pair[0] || !pair[1]),
+            "a cell draws a prefix"
+        );
+    }
+}
+
+#[test]
+fn fade_and_shrink_follow_the_stated_rule() {
+    use crate::foliage_cull::{fade, plant_scale};
+    assert_eq!(fade(10.0, 40.0), 1.0);
+    assert_eq!(fade(30.0, 40.0), 1.0, "the fade starts at three quarters");
+    assert!((fade(35.0, 40.0) - 0.5).abs() < 1e-6);
+    assert_eq!(fade(40.0, 40.0), 0.0);
+    // Full fade: every plant below the density at its own size.
+    assert_eq!(plant_scale(0.99, 1.0, 1.0), 1.0);
+    assert_eq!(plant_scale(0.5, 1.0, 0.5), 0.0, "thinned by density");
+    // Half way: low thresholds whole, middle ones shrinking, high ones gone.
+    assert_eq!(plant_scale(0.2, 0.5, 1.0), 1.0);
+    let shrinking = plant_scale(0.5, 0.5, 1.0);
+    assert!(shrinking > 0.0 && shrinking < 1.0, "{shrinking}");
+    assert_eq!(plant_scale(0.7, 0.5, 1.0), 0.0);
+    assert_eq!(plant_scale(0.0, 0.0, 1.0), 0.0);
 }

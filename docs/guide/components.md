@@ -147,7 +147,7 @@ Draws many copies of one mesh painted onto a terrain. Inspector header: **Foliag
 | Geometry | `geometry` | object | Same geometry as Mesh Renderer. An imported mesh must be ready in Assets. | `{"type":"cube"}` |
 | Material | `material` | ID or null | Existing scene material for the prototype. | None |
 | Placements | `placements` | array | Local [x,y,z,yaw,scale] tuples, with yaw in radians and positive uniform scale. Up to 200000 placements across a scene. Use scene_components_edit stamp_foliage on an enabled group beneath terrain and scene_components_inspect with placements_offset to page the result. Replacing a Foliage component without this field preserves the placements. | `[]` |
-| Draw Distance | `draw_distance` | number or null | Metres from the camera, 1..100000. Plants beyond it are not drawn and cast no shadow. Omit to draw every plant. | None |
+| Draw Distance | `draw_distance` | number or null | Metres from the camera, 1..100000. Plants beyond it are not drawn and cast no shadow; over its last quarter they thin out and shrink. Omit to draw every plant. | None |
 
 ## Image
 

@@ -178,6 +178,11 @@ pub struct Foliage {
     pub draw_distance: Option<f32>,
 }
 
+/// Plants thin out over this last fraction of the Draw Distance.
+pub const FADE_FRACTION: f32 = 0.25;
+/// The span of fade over which a leaving plant shrinks to nothing.
+pub const SHRINK_BAND: f32 = 0.25;
+
 /// The shortest and longest Draw Distance, in metres.
 pub const DRAW_DISTANCE_RANGE: std::ops::RangeInclusive<f32> = 1.0..=100_000.0;
 

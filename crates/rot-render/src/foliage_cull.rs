@@ -7,8 +7,14 @@
 //! view and the shadow passes draw the same rows, so a plant that is drawn
 //! casts its shadow and one that is not casts none. A group without a Draw
 //! Distance is not passed through here and draws every plant as before.
+//!
+//! Over the last quarter of the distance a cell thins out: each plant has
+//! a fixed threshold from its own position, plants are ordered by it, and
+//! a cell that keeps a fraction draws the prefix below it. Plants near
+//! their threshold shrink toward their base first. Nothing is blended or
+//! sorted.
 use glam::{Mat4, Vec3};
-use rot_scene::foliage::FoliageRow;
+use rot_scene::foliage::{FoliageRow, FADE_FRACTION, SHRINK_BAND};
 
 use crate::frustum::{self, Frustum};
 
@@ -45,6 +51,24 @@ pub(crate) fn box_distance(eye: Vec3, center: Vec3, extents: Vec3) -> f32 {
     ((eye - center).abs() - extents).max(Vec3::ZERO).length()
 }
 
+/// How much of a cell is kept at `distance` from the camera with a Draw
+/// Distance of `limit`: 1 before the fade, falling to 0 at the limit over
+/// its last [`FADE_FRACTION`].
+pub(crate) fn fade(distance: f32, limit: f32) -> f32 {
+    ((limit - distance) / (limit * FADE_FRACTION)).clamp(0.0, 1.0)
+}
+
+/// The size a plant with `threshold` is drawn at when its cell keeps `fade`
+/// of its plants, and `density` of them at most: 0 is not drawn. A plant
+/// shrinks to nothing over a [`SHRINK_BAND`] of fade before its threshold
+/// is passed, so plants leave one by one and none pops.
+pub(crate) fn plant_scale(threshold: f32, fade: f32, density: f32) -> f32 {
+    if threshold >= density {
+        return 0.0;
+    }
+    ((fade * (1.0 + SHRINK_BAND) - threshold / density) / SHRINK_BAND).clamp(0.0, 1.0)
+}
+
 /// The plants of `row` to draw, as placement indices with a scale for each
 /// (1 draws the plant at its own size). `local` is the mesh's local box.
 /// Returns `None` when the group has no Draw Distance and draws every plant.
@@ -55,6 +79,7 @@ pub(crate) fn select(
     view: &FoliageView,
 ) -> Option<Vec<(u32, f32)>> {
     let distance = row.draw_distance?;
+    let density = 1.0;
     let cells = row.placements.cells();
     // The farthest any vertex of the mesh reaches from a plant's base, before
     // the plant's own scale.
@@ -64,7 +89,8 @@ pub(crate) fn select(
         let lo = Vec3::from(cell.lo);
         let hi = Vec3::from(cell.hi);
         let (center, extents) = frustum::world_aabb(world, (lo + hi) * 0.5, (hi - lo) * 0.5);
-        if box_distance(view.eye, center, extents) >= distance {
+        let fade = fade(box_distance(view.eye, center, extents), distance);
+        if fade <= 0.0 {
             continue;
         }
         if !view.casts_shadows {
@@ -76,8 +102,15 @@ pub(crate) fn select(
                 }
             }
         }
-        let range = cell.start as usize..cell.end as usize;
-        out.extend(cells.order[range].iter().map(|&index| (index, 1.0)));
+        // Plants are ordered by threshold, so the kept ones are a prefix.
+        let kept = cells.kept(cell, density * (fade * (1.0 + SHRINK_BAND)).min(1.0));
+        let start = cell.start as usize;
+        for at in start..start + kept {
+            let scale = plant_scale(cells.thresholds[at], fade, density);
+            if scale > 0.0 {
+                out.push((cells.order[at], scale));
+            }
+        }
     }
     Some(out)
 }
