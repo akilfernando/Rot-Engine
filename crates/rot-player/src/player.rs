@@ -868,10 +868,37 @@ impl PlayerApp {
 
     fn report<T>(&mut self, result: Result<T, Diagnostic>) -> Result<T, String> {
         result.map_err(|error| {
+            crate::log_file::line(crate::log_file::Level::Error, &self.error_line(&error));
             let message = serde_json::to_string(&error).expect("diagnostic serializes");
             self.diagnostic = Some(error);
             message
         })
+    }
+}
+
+impl PlayerApp {
+    /// A script error for the log: the script's project path and line.
+    fn error_line(&self, error: &Diagnostic) -> String {
+        let script = error.source_id.as_deref().map(|source| {
+            self.prepared
+                .scene()
+                .script_files
+                .get(source)
+                .map_or(source, |file| file.path.as_str())
+        });
+        match (script, error.line, error.object_id.as_deref()) {
+            (Some(script), Some(line), Some(object)) => {
+                format!(
+                    "Script error in {script} line {line} on {object}: {}",
+                    error.message
+                )
+            }
+            (Some(script), Some(line), None) => {
+                format!("Script error in {script} line {line}: {}", error.message)
+            }
+            (Some(script), None, _) => format!("Script error in {script}: {}", error.message),
+            (None, ..) => format!("Error: {}", error.message),
+        }
     }
 }
 
@@ -880,12 +907,24 @@ fn emit_script_logs(runtime: &Runtime, to_stderr: bool) {
 }
 
 fn emit_script_entries(entries: &[rot_behavior::ScriptLog], to_stderr: bool) {
+    use crate::log_file::{self, Level};
     for entry in entries {
-        if to_stderr || entry.level == rot_behavior::ScriptLogLevel::Warning {
+        let warning = entry.level == rot_behavior::ScriptLogLevel::Warning;
+        if to_stderr || warning {
             eprintln!("[Script][{}] {}", entry.object_id, entry.message);
         } else {
             println!("[Script][{}] {}", entry.object_id, entry.message);
         }
+        let text = match &entry.location {
+            Some((path, line)) => {
+                format!(
+                    "[Script][{}] {} ({path}:{line})",
+                    entry.object_id, entry.message
+                )
+            }
+            None => format!("[Script][{}] {}", entry.object_id, entry.message),
+        };
+        log_file::line(if warning { Level::Warning } else { Level::Info }, &text);
     }
 }
 
@@ -963,6 +1002,10 @@ impl Application for PlayerApp {
 
     fn initialize_native(&mut self) -> Result<(), String> {
         self.reset()
+    }
+
+    fn graphics_adapter(&mut self, adapter: &str) {
+        crate::log_file::fact("Graphics adapter", adapter);
     }
 
     fn network_row(&self) -> Option<String> {
@@ -1400,6 +1443,7 @@ impl Application for PlayerApp {
     }
 
     fn tick(&mut self, step: Step) -> Result<(), String> {
+        crate::log_file::flush_due();
         // A manual Step may be the initial action after Reset. Retain any
         // persistent startup transport before the simulation replaces tick 0.
         if self.runtime_tick() == Some(0) {
@@ -1968,6 +2012,28 @@ mod tests {
         project: &std::path::Path,
         debug_draw: bool,
     ) -> rot_app::Runtime<PlayerApp> {
+        let mut runtime = menu_with_script(
+            project,
+            r#"return { on_update = function(_, _, _, host)
+                host.debug.line({0, 0, 0}, {1, 1, 1})
+                host.debug.sphere({0, 0, 0}, 1, { duration = 5 })
+                host.debug.text({0, 1, 0}, "probe")
+            end }"#,
+            debug_draw,
+        );
+        runtime.set_running(true);
+        for _ in 0..3 {
+            runtime.step().unwrap();
+        }
+        runtime
+    }
+
+    /// The localization menu with one more script, `Assets/DebugProbe.lua`.
+    fn menu_with_script(
+        project: &std::path::Path,
+        code: &str,
+        debug_draw: bool,
+    ) -> rot_app::Runtime<PlayerApp> {
         use rot_scene::component_scene::{ComponentInstance, ScriptMovement};
         use rot_scene::{BehaviorBinding, BindingTarget};
         let mut scene = localization_menu(project);
@@ -1976,12 +2042,7 @@ mod tests {
             ScriptFile {
                 asset_id: "asset-debug-probe".into(),
                 path: "Assets/DebugProbe.lua".into(),
-                text: r#"return { on_update = function(_, _, _, host)
-                    host.debug.line({0, 0, 0}, {1, 1, 1})
-                    host.debug.sphere({0, 0, 0}, 1, { duration = 5 })
-                    host.debug.text({0, 1, 0}, "probe")
-                end }"#
-                    .into(),
+                text: code.into(),
             },
         );
         let owner = scene.objects[0].id.clone();
@@ -2016,11 +2077,26 @@ mod tests {
         }
         let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
         runtime.reset().unwrap();
-        runtime.set_running(true);
-        for _ in 0..3 {
-            runtime.step().unwrap();
-        }
         runtime
+    }
+
+    #[test]
+    fn a_script_error_names_its_script_and_line_for_the_log() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut runtime = menu_with_script(
+            temp.path(),
+            "return { on_update = function()\n    error('the door is stuck')\nend }",
+            false,
+        );
+        runtime.set_running(true);
+        assert!(runtime.step().is_err());
+        let app = runtime.app();
+        let line = app.error_line(app.diagnostic.as_ref().unwrap());
+        assert!(
+            line.starts_with("Script error in Assets/DebugProbe.lua line 2"),
+            "{line}"
+        );
+        assert!(line.contains("the door is stuck"), "{line}");
     }
 
     fn debug_shape_count(runtime: &rot_app::Runtime<PlayerApp>) -> usize {

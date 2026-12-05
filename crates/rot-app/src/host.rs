@@ -164,6 +164,11 @@ fn run_host<A: Application>(
         if app.keyboard_actions().is_some() {
             app.gamepad_connection_changed(gamepads.poll().connected);
         }
+        let adapter = render.adapter.get_info();
+        app.graphics_adapter(&format!(
+            "{} ({:?}, {} {})",
+            adapter.name, adapter.backend, adapter.driver, adapter.driver_info
+        ));
         app.initialize_native()?;
         let mut runtime = Runtime::new(app, options.tick_duration)?;
         runtime.set_running(options.start_running);
