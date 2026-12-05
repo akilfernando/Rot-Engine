@@ -263,6 +263,9 @@ mod prefab_stage;
 mod prefabs;
 
 #[cfg(test)]
+#[path = "audio_zone_mcp_tests.rs"]
+mod audio_zone_mcp_tests;
+#[cfg(test)]
 #[path = "component_inspector_commit_tests.rs"]
 mod component_inspector_commit_tests;
 #[cfg(test)]
@@ -277,9 +280,6 @@ mod component_recovery_tests;
 #[cfg(test)]
 #[path = "nav_area_mcp_tests.rs"]
 mod nav_area_mcp_tests;
-#[cfg(test)]
-#[path = "audio_zone_mcp_tests.rs"]
-mod audio_zone_mcp_tests;
 
 const RUNTIME_GENERATION: u64 = 1;
 

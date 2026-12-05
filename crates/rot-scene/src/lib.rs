@@ -92,6 +92,7 @@ pub use shadows::{
     validate_shadow_distance, CastShadows, ShadowCastRows, SHADOW_DISTANCE_RANGE,
     SHADOW_FADE_FRACTION,
 };
+pub mod audio_zone;
 pub mod sprite;
 pub mod tilemap;
 pub mod timeline;
@@ -100,7 +101,6 @@ pub mod timeline_property;
 pub mod two_bone_ik;
 pub mod vehicle;
 pub mod water;
-pub mod audio_zone;
 pub mod window_settings;
 pub use animation::{
     apply_blended_motion_poses, apply_blended_poses, apply_layered_motion_poses, AnimationBinding,
