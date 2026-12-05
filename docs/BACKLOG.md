@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-BUILT-PLAY-CHECK](briefs/P5B-AI-BUILT-PLAY-CHECK.md) | Replay a saved check in a relocated Development Build | open |
 
 ### Authoring guidance rollout
 
