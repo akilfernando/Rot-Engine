@@ -116,7 +116,7 @@ impl Table {
         let font_size = egui::TextStyle::Body.resolve(ui.style()).size;
         let (widths, overflow) = self.column_widths(ui.available_width(), font_size);
         if !overflow {
-            self.show_grid(ui, &widths);
+            self.show_rows(ui, &widths);
             return;
         }
 
@@ -139,7 +139,7 @@ impl Table {
                         ui.scroll_with_delta(egui::vec2(direction * font_size * 4.0, 0.0));
                     }
                 }
-                self.show_grid(ui, &widths);
+                self.show_rows(ui, &widths);
             });
         let focus = ui.interact(
             viewport.inner_rect,
@@ -177,33 +177,42 @@ impl Table {
         (widths, available < minimum_total)
     }
 
-    fn show_grid(&self, ui: &mut egui::Ui, widths: &[f32]) {
-        egui::Grid::new("reply-table")
-            .min_col_width(0.0)
-            .min_row_height(0.0)
-            .spacing(egui::vec2(SPACE_S, SPACE_XS))
-            .with_row_color(|row, style| (row == 0).then_some(style.visuals.faint_bg_color))
-            .show(ui, |ui| {
-                for (index, row) in self.rows.iter().enumerate() {
-                    for ((cell, &width), alignment) in row.iter().zip(widths).zip(&self.alignments)
-                    {
-                        let alignment = match alignment {
-                            Alignment::Left | Alignment::None => egui::Align::Min,
-                            Alignment::Center => egui::Align::Center,
-                            Alignment::Right => egui::Align::Max,
-                        };
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(width, 0.0),
-                            egui::Layout::top_down(alignment),
-                            |ui| {
-                                ui.set_width(width);
-                                cell.show(ui, index == 0);
-                            },
-                        );
-                    }
-                    ui.end_row();
-                }
-            });
+    fn show_rows(&self, ui: &mut egui::Ui, widths: &[f32]) {
+        let row_width = widths.iter().sum::<f32>() + (widths.len() - 1) as f32 * SPACE_S;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(SPACE_S, SPACE_XS);
+            for (index, row) in self.rows.iter().enumerate() {
+                let header = index == 0;
+                let fill = header.then_some(ui.visuals().faint_bg_color);
+                crate::ui_kit::striped_row(ui, fill, |ui| {
+                    // Each row grows to its tallest wrapped cell in this pass.
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(row_width, 0.0),
+                        egui::Layout::left_to_right(egui::Align::Min),
+                        |ui| {
+                            for ((cell, &width), alignment) in
+                                row.iter().zip(widths).zip(&self.alignments)
+                            {
+                                let alignment = match alignment {
+                                    Alignment::Left | Alignment::None => egui::Align::Min,
+                                    Alignment::Center => egui::Align::Center,
+                                    Alignment::Right => egui::Align::Max,
+                                };
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(width, 0.0),
+                                    egui::Layout::top_down(alignment),
+                                    |ui| {
+                                        ui.set_width(width);
+                                        cell.show(ui, header);
+                                    },
+                                );
+                            }
+                        },
+                    )
+                    .response
+                });
+            }
+        });
     }
 }
 
@@ -261,10 +270,11 @@ mod tests {
     }
 
     #[test]
-    fn compact_paths_wrap_and_scroll_is_reserved_for_narrower_columns() {
+    fn compact_paths_wrap_without_overlapping_the_next_row_after_resize() {
         let path = "Assets/Character/CanopyCrossing/Sprites/Hud/HeartStrip.png";
+        let next_path = "Assets/player.lua";
         let source = format!(
-            "| Asset | Kind | Path |\n| --- | --- | --- |\n| Heart Strip | Texture | `{path}` |\n"
+            "| Asset | Kind | Path |\n| --- | --- | --- |\n| Heart Strip | Texture | `{path}` |\n| Player Lua | Lua | `{next_path}` |\n"
         );
         let tables = parse(&source);
         let (_, table) = &tables[0];
@@ -274,26 +284,41 @@ mod tests {
         assert!(table.column_widths(155.0, 13.0).1);
 
         let ctx = egui::Context::default();
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(240.0, 400.0),
-                )),
-                ..Default::default()
-            },
-            |ui| table.show(ui),
-        );
-        output.textures_delta.clear();
-        let galley = output
-            .shapes
-            .iter()
-            .find_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.text() == path => Some(&text.galley),
-                _ => None,
-            })
-            .expect("the complete code path is in a rendered cell");
-        assert!(galley.rows.len() > 1);
-        assert!(galley.rect.width() <= 240.0);
+        let render = |width| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 400.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| table.show(ui),
+            );
+            output.textures_delta.clear();
+            let text = |expected: &str| {
+                output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text) if text.galley.text() == expected => Some(text),
+                        _ => None,
+                    })
+                    .expect("the complete cell text is visible")
+            };
+            let wrapped = text(path);
+            let wrapped_rect = wrapped.galley.rect.translate(wrapped.pos.to_vec2());
+            assert!(wrapped_rect.width() <= width);
+            for cell in ["Player Lua", "Lua", next_path] {
+                let next = text(cell);
+                let next_rect = next.galley.rect.translate(next.pos.to_vec2());
+                assert!(wrapped_rect.bottom() <= next_rect.top(),
+                    "row following the wrapped path overlaps at {width} points: {wrapped_rect:?}, {next_rect:?}");
+            }
+            wrapped.galley.rows.len()
+        };
+        let wide_rows = render(760.0);
+        assert!(render(240.0) > wide_rows);
+        assert_eq!(render(760.0), wide_rows);
     }
 }
