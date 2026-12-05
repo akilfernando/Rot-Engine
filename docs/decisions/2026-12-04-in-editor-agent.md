@@ -15,4 +15,8 @@ Stopping the hosted process group also retires its adapter and descendants.
 Run the CLIs outside the open project directory and provide Rot MCP as
 their authoring surface. The pilot supports ordinary approved Rot MCP
 operations. Direct provider file editing, source diffs, persistent
-conversations and hosting other providers are later work.
+provider sessions and hosting other providers are later work.
+
+Creators can save recent Agent messages and an unsent prompt for the
+exact saved scene. Rot stores this copy in private local editor state and
+uses the existing per-turn approval when the creator follows up.

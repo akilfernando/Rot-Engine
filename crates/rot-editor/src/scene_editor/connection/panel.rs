@@ -27,6 +27,9 @@ impl Host {
             return;
         };
         match request {
+            Some(Request::Conversation(action)) if component.agent_panel_visible() => {
+                component.manage_saved_conversation(action);
+            }
             Some(Request::Send { provider, prompt }) if component.agent_panel_visible() => {
                 if let Err(error) = self.start_panel_turn(ctx, provider, prompt) {
                     self.editor

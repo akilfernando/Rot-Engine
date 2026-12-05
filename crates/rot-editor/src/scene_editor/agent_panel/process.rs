@@ -53,7 +53,8 @@ const CODEX_DISABLED_FEATURES: &[&str] = &[
     "mcp_connection_sharing",
 ];
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(in crate::scene_editor) enum Provider {
     Codex,
     ClaudeCode,

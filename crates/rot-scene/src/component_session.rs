@@ -71,6 +71,15 @@ impl SavedComponentPin {
         self.saved.digest
     }
 
+    /// Check a freshly opened read-only file against this saved scene.
+    /// The caller is responsible for opening the intended directory entry.
+    pub fn matches_open_file(&self, file: File) -> Result<bool, SceneError> {
+        let meta = file.metadata()?;
+        Ok(meta.is_file()
+            && meta.len() == self.saved.bytes
+            && digest(file.take(self.saved.bytes.saturating_add(1)))? == self.saved.digest)
+    }
+
     pub fn sha256(&self) -> String {
         format!(
             "{:x}",
