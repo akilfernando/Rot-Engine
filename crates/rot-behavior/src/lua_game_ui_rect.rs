@@ -68,7 +68,7 @@ impl UiRectHandle {
         let mut tweens = self
             .current(&snapshot, |entry| entry.tweens)
             .unwrap_or_default();
-        let running = *slot(&mut tweens, what) != None;
+        let running = slot(&mut tweens, what).is_some();
         *slot(&mut tweens, what) = None;
         self.0.change(&snapshot, |entry| {
             write(entry, what, value);

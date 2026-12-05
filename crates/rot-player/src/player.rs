@@ -2590,14 +2590,18 @@ mod tests {
         assert_eq!(shown(&runtime), (true, true, "Sound is on".into(), 1.0));
     }
 
-    /// The Toggle sample's subtitle panel: where it is and how opaque, each
-    /// tick for its first 40, and the Dropdown's value and note after a
-    /// player opens it and clicks Large.
-    fn toggle_sample_panel_run() -> (
+    /// The panel's position and opacity per tick, the game UI events sent,
+    /// and the note under the Dropdown.
+    type PanelRun = (
         Vec<([f32; 2], f32)>,
         Vec<rot_scene::game_ui::UiInput>,
         String,
-    ) {
+    );
+
+    /// The Toggle sample's subtitle panel: where it is and how opaque, each
+    /// tick for its first 40, and the Dropdown's value and note after a
+    /// player opens it and clicks Large.
+    fn toggle_sample_panel_run() -> PanelRun {
         use std::{fs, path::Path};
         let example =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/ui-toggle");

@@ -97,7 +97,8 @@ pub(crate) fn paint_list(
     let value = ui.dropdown_value(button).unwrap_or_default() as usize;
     let color = rgba(multiply_color(dropdown.text_color, tint));
     let padding = PADDING * scale;
-    for index in first..(first + list.rows).min(options.len()) {
+    let end = (first + list.rows).min(options.len());
+    for (index, option) in options.iter().enumerate().take(end).skip(first) {
         let row = list.row_rect(index, first);
         if index == highlight {
             painter.rect_filled(
@@ -122,7 +123,7 @@ pub(crate) fn paint_list(
         line(
             &painter,
             area,
-            ui.option_text(&options[index]),
+            ui.option_text(option),
             dropdown.font_size * scale,
             family,
             color,

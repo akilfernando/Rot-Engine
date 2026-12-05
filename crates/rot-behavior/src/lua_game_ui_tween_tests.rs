@@ -10,9 +10,12 @@ fn dt() -> f32 {
     Limits::default().fixed_dt as f32
 }
 
+/// Position, size and opacity overrides after one tick.
+type Values = (Option<[f32; 2]>, Option<[f32; 2]>, Option<f32>);
+
 /// Run `script` for `ticks` fixed ticks and return the panel's Play values
 /// after each.
-fn run(script: &str, ticks: usize) -> Vec<(Option<[f32; 2]>, Option<[f32; 2]>, Option<f32>)> {
+fn run(script: &str, ticks: usize) -> Vec<Values> {
     let scene = scene(script);
     let mut engine = Engine::new(Limits::default()).unwrap();
     let mut runtime = engine.reset_component(&scene, 0).unwrap();
