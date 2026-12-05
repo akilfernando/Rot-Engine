@@ -80,7 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AI-PLAY-INPUT](briefs/P5B-AI-PLAY-INPUT.md) | Verify gameplay input through MCP | open |
+| [P5B-AI-PLAY-INPUT](briefs/P5B-AI-PLAY-INPUT.md) | Verify gameplay input through MCP | in progress — Sol, 2026-12-05 |
 
 ### Authoring guidance rollout
 
