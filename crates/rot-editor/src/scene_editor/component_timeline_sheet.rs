@@ -136,26 +136,49 @@ fn holder<'a>(objects: &'a [ObjectNode], component: &'a str) -> &'a str {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Row {
     Track(usize),
+    /// A property track, below the transform tracks.
+    Property(usize),
     List(List),
 }
 
 fn row_count(timeline: &Timeline) -> usize {
-    timeline.tracks.len() + List::ALL.len()
+    timeline.tracks.len() + timeline.property_tracks.len() + List::ALL.len()
 }
 
 fn row(timeline: &Timeline, number: usize) -> Row {
-    match number.checked_sub(timeline.tracks.len()) {
-        None => Row::Track(number),
-        Some(list) => Row::List(List::ALL[list]),
+    let tracks = timeline.tracks.len();
+    let properties = timeline.property_tracks.len();
+    if number < tracks {
+        Row::Track(number)
+    } else if number < tracks + properties {
+        Row::Property(number - tracks)
+    } else {
+        Row::List(List::ALL[number - tracks - properties])
     }
 }
 
 fn row_number(timeline: &Timeline, row: Row) -> usize {
     match row {
         Row::Track(track) => track,
+        Row::Property(track) => timeline.tracks.len() + track,
         Row::List(list) => {
-            timeline.tracks.len() + List::ALL.iter().position(|each| *each == list).unwrap_or(0)
+            timeline.tracks.len()
+                + timeline.property_tracks.len()
+                + List::ALL.iter().position(|each| *each == list).unwrap_or(0)
         }
+    }
+}
+
+/// What a row is called at its left: a track's object, a property track's
+/// object and field, or a list's name.
+fn row_name(timeline: &Timeline, row: Row, objects: &[ObjectNode]) -> String {
+    match row {
+        Row::Track(track) => name_of(objects, &timeline.tracks[track].target).to_owned(),
+        Row::Property(track) => {
+            let track = &timeline.property_tracks[track];
+            format!("{} · {}", name_of(objects, &track.target), track.field)
+        }
+        Row::List(list) => list.label().plain().to_owned(),
     }
 }
 
@@ -163,6 +186,10 @@ fn mark_count(timeline: &Timeline, row: Row) -> usize {
     match row {
         Row::Track(track) => timeline
             .tracks
+            .get(track)
+            .map_or(0, |track| track.keys.len()),
+        Row::Property(track) => timeline
+            .property_tracks
             .get(track)
             .map_or(0, |track| track.keys.len()),
         Row::List(list) => list.len(timeline),
@@ -187,6 +214,10 @@ impl Mark {
                 let time = timeline.tracks[track].keys[self.index].time;
                 (time, time)
             }
+            Row::Property(track) => {
+                let time = timeline.property_tracks[track].keys[self.index].time;
+                (time, time)
+            }
             Row::List(list) => list.span(timeline, self.index),
         }
     }
@@ -194,6 +225,9 @@ impl Mark {
     fn set(self, timeline: &mut Timeline, span: (f32, f32)) {
         match self.row {
             Row::Track(track) => timeline.tracks[track].keys[self.index].time = span.0,
+            Row::Property(track) => {
+                timeline.property_tracks[track].keys[self.index].time = span.0;
+            }
             Row::List(list) => list.set_span(timeline, self.index, span),
         }
     }
@@ -208,6 +242,13 @@ impl Mark {
                 }
                 keys.remove(self.index);
             }
+            Row::Property(track) => {
+                let keys = &mut timeline.property_tracks[track].keys;
+                if keys.len() < 2 {
+                    return false;
+                }
+                keys.remove(self.index);
+            }
             Row::List(list) => list.remove(timeline, self.index),
         }
         true
@@ -215,14 +256,14 @@ impl Mark {
 
     fn move_label(self) -> Text {
         match self.row {
-            Row::Track(_) => Text::TimelineMoveKey,
+            Row::Track(_) | Row::Property(_) => Text::TimelineMoveKey,
             Row::List(_) => Text::TimelineMoveEntry,
         }
     }
 
     fn delete_label(self) -> Text {
         match self.row {
-            Row::Track(_) => Text::TimelineDeleteKey,
+            Row::Track(_) | Row::Property(_) => Text::TimelineDeleteKey,
             Row::List(_) => Text::TimelineDeleteEntry,
         }
     }
@@ -231,7 +272,7 @@ impl Mark {
     fn describe(self, timeline: &Timeline, objects: &[ObjectNode]) -> String {
         let (start, end) = self.span(timeline);
         let name = match self.row {
-            Row::Track(_) => {
+            Row::Track(_) | Row::Property(_) => {
                 return format!("{} {start:.2} s", Text::TimelineKey.plain());
             }
             Row::List(list) => list.name(timeline, self.index, objects),
@@ -440,6 +481,17 @@ fn moved(
     match mark.row {
         Row::Track(track) => {
             let keys = &timeline.tracks[track].keys;
+            let time = clamp_key(
+                round(start + delta),
+                mark.index.checked_sub(1).map(|index| keys[index].time),
+                keys.get(mark.index + 1).map(|key| key.time),
+                duration,
+                start,
+            );
+            (time, time)
+        }
+        Row::Property(track) => {
+            let keys = &timeline.property_tracks[track].keys;
             let time = clamp_key(
                 round(start + delta),
                 mark.index.checked_sub(1).map(|index| keys[index].time),
@@ -1087,10 +1139,7 @@ fn paint(
         let top = lanes.top() + number as f32 * ROW_HEIGHT - scroll;
         let middle = top + ROW_HEIGHT / 2.0;
         lane_painter.hline(lanes.x_range(), top + ROW_HEIGHT, thin);
-        let name = match row {
-            Row::Track(track) => name_of(objects, &timeline.tracks[track].target),
-            Row::List(list) => list.label().plain(),
-        };
+        let name = row_name(timeline, row, objects);
         let galley = egui::WidgetText::from(name).into_galley(
             ui,
             Some(egui::TextWrapMode::Truncate),
@@ -1207,10 +1256,7 @@ fn tooltip(
         }
         let row = row(timeline, number as usize);
         if pointer.x < lanes.left() + label_width {
-            return Some(match row {
-                Row::Track(track) => name_of(objects, &timeline.tracks[track].target).to_owned(),
-                Row::List(list) => list.label().plain().to_owned(),
-            });
+            return Some(row_name(timeline, row, objects));
         }
         mark_at(timeline, row, pointer.x, axis, HIT)
             .map(|(index, _)| Mark { row, index }.describe(timeline, objects))

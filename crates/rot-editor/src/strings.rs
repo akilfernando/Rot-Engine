@@ -3227,6 +3227,20 @@ editor_text! {
     ReloadEditorScriptsOnSave => "Reload Editor Scripts When Saved",
     ReloadEditorScriptsOnSaveHint => "Read a script in Editor/ again when it is saved outside Rot.",
     ScriptPrefabPath => "{path} must be a .prefab file in Assets, such as \"Assets/Crate.prefab\"",
+    // Timeline: property tracks (P5B-137)
+    TimelinePropertyTracks => "Property Tracks",
+    TimelinePropertyComponent => "Component",
+    TimelinePropertyField => "Field",
+    TimelinePropertyChooseComponent => "Choose a component",
+    TimelinePropertyChooseField => "Choose a field",
+    TimelinePropertyTaken => "This field already has a track.",
+    TimelinePropertyValue => "Value",
+    TimelinePropertyBroken => "Does nothing: {reason}.",
+    TimelineAddPropertyTrack => "Add Property Track",
+    TimelineAddPropertyTrackHelp => "Key a number, toggle or colour of the chosen component over time.",
+    TimelineAddPropertyKeyHelp => "Add a key one second after the last, holding the field's present value.",
+    TimelineUsePresentValue => "Use Present Value",
+    TimelineUsePresentValueHelp => "Copy the field's present value into this key.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

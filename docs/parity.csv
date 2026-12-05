@@ -467,7 +467,7 @@ Timeline and cinematics,Scrub and preview the sequence in the editor,Timeline pr
 Timeline and cinematics,Drag keys to retime them,Timeline clip and key editing,Sequencer key editing,common,done,Drag marks with one Undo step
 Timeline and cinematics,Shape motion between keys with curves,Curves view,Sequencer Curve Editor,common,partial,"Linear, Smooth and Step eases only; no curve editor"
 Timeline and cinematics,Record keys by moving objects in the scene,Record mode,Auto Key,common,partial,Add Key and Use Target's Pose copy the pose; no record mode
-Timeline and cinematics,Animate any component property such as light intensity,Animation Track property keys,Property Track,common,none,Keys hold position rotation and scale only
+Timeline and cinematics,Animate any component property such as light intensity,Animation Track property keys,Property Track,common,partial,"Property tracks key eleven light, mesh, camera, sound, sprite and UI fields; others refused (P5B-137)"
 Timeline and cinematics,Switch objects on and off at set times,Activation Track,Visibility Track,common,done,Activation ranges (P5B-67)
 Timeline and cinematics,Play a sound at a set time,Audio Track,Audio Track,common,partial,One-shot of an Audio Source; no clip trimming or volume fades
 Timeline and cinematics,Cut and blend between cameras,Cinemachine Track,Camera Cut Track,common,done,Camera Cuts with Blend; Signal Run
