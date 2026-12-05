@@ -33,7 +33,8 @@ project folder contains its working directory, else the only one open.
   `creation_export_inspect` reports the current or last build. Start a
   build in the editor or with `rot-editor --build`. On Linux, an approved
   app can also request the native Build with `creation_build_request`
-  through `rot_tools`. Supply the inspected session, scene and asset
+  through `rot_tools`. Check `creation_export_inspect.request_readiness`
+  before submitting. Supply the inspected session, scene and asset
   guards for a saved scene. The creator reviews the request in **AI
   Connection** and chooses the destination in the Build card. Use
   `creation_build_request_inspect` with the returned numeric `request_id`
@@ -387,6 +388,11 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   surface. The existing registered connection remains pinned to its
   approved scene path, regardless of the startup selection. During startup
   preparation, the Linux build status is `preparing`.
+- On Linux, `creation_export_inspect.request_readiness.state` is
+  `available` when the editor can accept a new review request. A
+  `blocked` result gives its current `reason.code` and `reason.message`,
+  for example `scene_unsaved`. Startup and scene listing describe the
+  selected inputs. The published receipt reports any build warnings.
 - In `creation_export_inspect.build`, `output_format` is `folder` or
   `linux_archive`. Archive builds report `state: "compressing"` while the
   worker is compressing the staged game. After publication, `archive_bytes`

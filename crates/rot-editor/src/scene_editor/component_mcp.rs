@@ -495,9 +495,15 @@ impl ComponentWorkspace {
             if !map.is_empty() {
                 return Err(invalid());
             }
-            return Ok(
-                json!({"build":self.build.inspect(), "project_startup": self.startup_context()}),
-            );
+            let result =
+                json!({"build":self.build.inspect(), "project_startup": self.startup_context()});
+            #[cfg(target_os = "linux")]
+            let result = {
+                let mut result = result;
+                result["request_readiness"] = self.build_request_readiness();
+                result
+            };
+            return Ok(result);
         }
         let creation = matches!(op, "scene_create" | "scene_group_create");
         let prefab_fields: &[&str] = match args["action"].as_str() {

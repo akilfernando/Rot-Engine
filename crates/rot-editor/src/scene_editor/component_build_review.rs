@@ -100,6 +100,25 @@ impl ComponentWorkspace {
         Ok(())
     }
 
+    fn check_build_request_readiness(&self) -> Result<(), RequestError> {
+        if self.build_review.pending.is_some() {
+            return Err(error(
+                "build_request_busy",
+                "Finish the current build request in AI Connection.",
+            ));
+        }
+        self.build_request_eligible()
+    }
+
+    pub(super) fn build_request_readiness(&self) -> Value {
+        match self.check_build_request_readiness() {
+            Ok(()) => json!({"state": "available"}),
+            Err((code, message)) => {
+                json!({"state": "blocked", "reason": {"code": code, "message": message}})
+            }
+        }
+    }
+
     fn prepare_build_proposal(
         &self,
         token: &str,
@@ -126,13 +145,7 @@ impl ComponentWorkspace {
                 "Inspect the project assets again.",
             ));
         }
-        if self.build_review.pending.is_some() {
-            return Err(error(
-                "build_request_busy",
-                "Finish the current build request in AI Connection.",
-            ));
-        }
-        self.build_request_eligible()?;
+        self.check_build_request_readiness()?;
         let origin = lease
             .authority()
             .ok_or_else(|| error("authority_required", "Approve this app in AI Connection."))?;
@@ -356,6 +369,7 @@ mod tests {
     use super::*;
     use crate::bridge::tests::{approved, frame, receive};
     use crate::bridge::Authority;
+    use crate::scene_editor::play_checks::suite::tests::Project;
     use crate::scene_editor::{Host, OpenedScene, SceneEditor};
     use rot_scene::component_scene::{ComponentScene, ComponentSession};
     use rot_scene::{Scene, Session};
@@ -399,6 +413,101 @@ mod tests {
         assert!(workspace.build_request_status(id).is_none());
         workspace.leave_prefab_stage().unwrap();
         assert!(workspace.build_request_status(id).is_none());
+    }
+
+    #[test]
+    fn build_request_readiness_matches_the_live_gate_without_changing_state() {
+        let project = Project::new();
+        project.scene("room", None);
+        let path = project.root.join("room.scene.json");
+        let mut workspace =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let guards = |workspace: &ComponentWorkspace| {
+            json!({
+                "expected_session_token":"test-token",
+                "expected_revision":workspace.session.revision().to_string(),
+                "expected_asset_revision":workspace.assets.as_ref().map_or(0, AssetStore::revision).to_string(),
+            })
+        };
+        let submit = |workspace: &mut ComponentWorkspace, args: &Value| {
+            let (lease, mut reply, _origin) = crate::bridge::owned_test_lease_from_app(
+                Instant::now() + Duration::from_secs(5),
+                Some("claude-code"),
+            );
+            workspace.dispatch_build_request("test-token", args, lease);
+            reply().expect("request dispatch responds immediately")
+        };
+        let review_state = |workspace: &ComponentWorkspace| {
+            let review = &workspace.build_review;
+            (
+                review.pending.as_ref().map(|proposal| proposal.build.id),
+                review.sequence,
+                review.next_trust_check,
+            )
+        };
+        let inspect = |workspace: &mut ComponentWorkspace| {
+            let build = workspace.build.inspect();
+            let card_open = workspace.build.is_open();
+            let review = review_state(workspace);
+            let files = project.files();
+            let result = workspace.ai_command("test-token", "creation_export_inspect", &json!({}));
+            assert_eq!(result["ok"], true, "{result}");
+            assert_eq!(result["result"]["build"], build);
+            assert_eq!(workspace.build.inspect(), build);
+            assert_eq!(workspace.build.is_open(), card_open);
+            assert_eq!(review_state(workspace), review);
+            assert_eq!(project.files(), files);
+            result["result"]["request_readiness"].clone()
+        };
+        let assert_blocked = |workspace: &mut ComponentWorkspace, code: &str| {
+            let readiness = inspect(workspace);
+            let args = guards(workspace);
+            let refused = submit(workspace, &args);
+            assert_eq!(refused["error"]["code"], code, "{refused}");
+            assert_eq!(
+                readiness,
+                json!({"state":"blocked","reason":{
+                    "code":code, "message":refused["error"]["message"],
+                }})
+            );
+        };
+        assert!(workspace.assets_loading());
+        assert_blocked(&mut workspace, "assets_loading");
+        let (assets, _) = AssetStore::open_project(&project.root).unwrap();
+        workspace.assets = Some(assets);
+        assert_eq!(inspect(&mut workspace), json!({"state":"available"}));
+
+        workspace.create(Action::CreateCube, None);
+        assert!(workspace.session.is_dirty());
+        assert_blocked(&mut workspace, "scene_unsaved");
+        workspace.session.save_recorded(&path).unwrap();
+        assert_eq!(inspect(&mut workspace), json!({"state":"available"}));
+
+        let args = guards(&workspace);
+        let started = submit(&mut workspace, &args);
+        assert_eq!(started["result"]["state"], "awaiting_review", "{started}");
+        assert_blocked(&mut workspace, "build_request_busy");
+        assert!(workspace.build_request_eligible().is_ok());
+        for (key, rejected, code) in [
+            ("expected_session_token", "previous", "stale_session"),
+            ("expected_revision", "99", "stale_revision"),
+            ("expected_asset_revision", "99", "stale_asset_revision"),
+        ] {
+            let mut stale = args.clone();
+            stale[key] = json!(rejected);
+            assert_eq!(submit(&mut workspace, &stale)["error"]["code"], code);
+        }
+        assert_eq!(
+            review_state(&workspace).0,
+            started["result"]["request_id"].as_u64()
+        );
+        assert!(!workspace.build.is_open());
+        assert!(workspace.build.progress().is_none());
+
+        workspace.clear_build_request(None);
+        workspace.command(Action::Export);
+        assert!(workspace.build.is_open());
+        assert_blocked(&mut workspace, "build_busy");
     }
 
     #[test]
