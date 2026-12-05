@@ -2729,3 +2729,117 @@ fn look_at_mcp_sets_the_tracking_camera_and_refuses_a_missing_target() {
     rig.editor.command(Action::Undo);
     assert_eq!(rig.editor.session.scene(), &before);
 }
+
+fn painted(shapes: &[egui::epaint::ClippedShape], label: &str) -> bool {
+    fn find(shape: &egui::Shape, label: &str) -> bool {
+        match shape {
+            egui::Shape::Text(text) => text.galley.text() == label,
+            egui::Shape::Vec(shapes) => shapes.iter().any(|shape| find(shape, label)),
+            _ => false,
+        }
+    }
+    shapes.iter().any(|clipped| find(&clipped.shape, label))
+}
+
+#[test]
+fn animator_two_parameter_positions_commit_one_step_and_refuse_a_taken_position() {
+    use rot_scene::{
+        AnimatorBlendChild, AnimatorBlendTree, AnimatorParam, AnimatorState, AnimatorStateMachine,
+    };
+
+    let mut rig = Rig::new(|scene| {
+        let owner = scene.objects[0].id.clone();
+        let child = scene.objects[1].id.clone();
+        scene.objects[1].parent = Some(owner);
+        scene.objects[0].components.push(ComponentInstance {
+            id: "tested-component".into(),
+            enabled: true,
+            kind: Component::Animator {
+                binding: AnimationBinding {
+                    clip: "walk".into(),
+                    looping: true,
+                    targets: [("Root".into(), child)].into(),
+                },
+                start_playback: AnimatorStart::default(),
+                playback_speed: 1.0,
+                state_machine: Some(AnimatorStateMachine {
+                    entry_state: "Move".into(),
+                    parameters: [
+                        ("move_x".into(), AnimatorParam::Float { default: 0.0 }),
+                        ("move_y".into(), AnimatorParam::Float { default: 0.0 }),
+                    ]
+                    .into(),
+                    states: vec![AnimatorState {
+                        name: "Move".into(),
+                        clip: "walk".into(),
+                        blend: Some(AnimatorBlendTree {
+                            parameter: "move_x".into(),
+                            parameter_y: Some("move_y".into()),
+                            children: vec![
+                                AnimatorBlendChild {
+                                    clip: "walk".into(),
+                                    threshold: 0.0,
+                                    threshold_y: 0.0,
+                                },
+                                AnimatorBlendChild {
+                                    clip: "run".into(),
+                                    threshold: 1.0,
+                                    threshold_y: 0.0,
+                                },
+                            ],
+                        }),
+                        events: Vec::new(),
+                        looping: true,
+                        speed: 1.0,
+                    }],
+                    transitions: Vec::new(),
+                    layers: Vec::new(),
+                }),
+                root_motion: None,
+            },
+        });
+    });
+    let shapes = rig.frame(vec![]);
+    for label in [
+        Text::AnimatorBlendParameterY,
+        Text::AnimatorBlendPositionX,
+        Text::AnimatorBlendPositionY,
+    ] {
+        assert!(painted(&shapes, label.plain()), "{}", label.plain());
+    }
+    assert!(!painted(&shapes, Text::AnimatorBlendThreshold.plain()));
+    let children = |scene: &ComponentScene| {
+        let Component::Animator {
+            state_machine: Some(machine),
+            ..
+        } = &scene.objects[0].components[0].kind
+        else {
+            panic!("missing state machine");
+        };
+        machine.states[0].blend.as_ref().unwrap().children.clone()
+    };
+    let before = rig.editor.session.scene().clone();
+    // The last row's X: moving run onto walk's position is refused and named.
+    rig.type_in(Text::AnimatorBlendPositionX, "0");
+    rig.key(egui::Key::Enter);
+    let shapes = rig.frame(vec![]);
+    assert_eq!(rig.editor.session.revision(), 0);
+    assert_eq!(rig.editor.session.scene(), &before);
+    assert!(painted(&shapes, Text::AnimatorBlendPositionTaken.plain()));
+    rig.type_in(Text::AnimatorBlendPositionY, "1");
+    rig.key(egui::Key::Enter);
+    let shapes = rig.frame(vec![]);
+    assert!(!painted(&shapes, Text::AnimatorBlendPositionTaken.plain()));
+    rig.assert_change(before, Text::AnimatorBlendPositionY.plain(), |scene| {
+        let children = children(scene);
+        assert_eq!(
+            (
+                children[1].clip.as_str(),
+                children[1].threshold,
+                children[1].threshold_y
+            ),
+            ("run", 1.0, 1.0)
+        );
+        assert_eq!((children[0].threshold, children[0].threshold_y), (0.0, 0.0));
+    });
+}
