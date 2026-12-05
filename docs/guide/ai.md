@@ -325,6 +325,18 @@ instead. The `hash` that `scene_inspect` lists for a prefab asset is the
 one its linked instances record, so a house changes hash when its door
 changes.
 
+## Change a Lua list setting
+
+Ask the app to change the existing setting. For example, ask it to reorder
+the Walker’s stops in [Waypoints](../../examples/content/waypoints/README.md).
+The same rows are available in the Script section of the Inspector.
+
+With MCP, pass the object and Script component IDs to
+`scene_components_inspect`. Each declared list’s `edit` gives the
+matching operation and, for a reference list, its reference kind. To get
+the fields for that one change, use `rot_tools` to describe
+`scene_components_edit` with the operation in `arguments.operation`.
+
 ## Point a Script at another scene
 
 To let a Script load a room with `host.load_additive`, the app calls
