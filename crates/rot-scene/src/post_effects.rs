@@ -71,6 +71,25 @@ impl FilmGrainSettings {
     }
 }
 
+/// Chromatic aberration: red and blue drawn apart towards the edges of the
+/// view, none at its centre.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChromaticAberrationSettings {
+    #[serde(default)]
+    pub strength: f32,
+}
+
+impl ChromaticAberrationSettings {
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// How far red and blue are each moved at a corner of the view at
+/// strength 1, as a share of the view's width and height.
+pub const ABERRATION_CORNER_SHIFT: f32 = 0.01;
+
 /// The view height in pixels at which a grain of size 1 is one pixel.
 pub const GRAIN_REFERENCE_HEIGHT: f32 = 720.0;
 
@@ -295,6 +314,13 @@ pub const POST_FIELDS: &[PostField] = &[
     number!("color_lookup", "strength", 0.0, 1.0, color_lookup.strength),
     number!("film_grain", "strength", 0.0, 1.0, film_grain.strength),
     number!("film_grain", "size", 0.5, 4.0, film_grain.size),
+    number!(
+        "chromatic_aberration",
+        "strength",
+        0.0,
+        1.0,
+        chromatic_aberration.strength
+    ),
 ];
 
 /// The field at `group.name`, or a top-level `name`.
@@ -439,6 +465,25 @@ mod tests {
         }
         assert_eq!(post_field("grading.saturaton").map(PostField::path), None);
         assert!(post_groups().any(|group| group == "color_lookup"));
+    }
+
+    #[test]
+    fn chromatic_aberration_is_optional_and_checked() {
+        let post = PostProcess::default();
+        assert!(!serde_json::to_string(&post)
+            .unwrap()
+            .contains("chromatic_aberration"));
+        let fringe: PostProcess =
+            serde_json::from_value(json!({"chromatic_aberration": {"strength": 0.5}})).unwrap();
+        fringe.validate().unwrap();
+        assert_eq!(fringe.chromatic_aberration.strength, 0.5);
+        let bad: PostProcess =
+            serde_json::from_value(json!({"chromatic_aberration": {"strength": 2.0}})).unwrap();
+        assert!(bad
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("chromatic_aberration.strength"));
     }
 
     #[test]

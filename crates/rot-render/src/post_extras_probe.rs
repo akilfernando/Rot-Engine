@@ -474,4 +474,73 @@ fn post_effects_gpu_probe() {
         plain.at(GREY[0], GREY[1]),
         first.at(GREY[0], GREY[1]),
     );
+
+    // Chromatic aberration: the white bar near the right edge gains a red
+    // fringe on its outer side and a blue one on its inner side near the
+    // top corner; the bar at the centre does not change.
+    let fringed = |strength| {
+        let mut post = PostProcess::default();
+        post.chromatic_aberration.strength = strength;
+        SceneDrawFrame::new(scene(Some(post)), None)
+    };
+    let red_at = |drawn: &Drawn, x: u32| {
+        let [r, _, b] = drawn.at(x, 8);
+        r > b + 60
+    };
+    let blue_at = |drawn: &Drawn, x: u32| {
+        let [r, _, b] = drawn.at(x, 8);
+        b > r + 60
+    };
+    // Pixels in row 8 near the right-hand bar that are mostly red, and
+    // mostly blue.
+    let fringes = |drawn: &Drawn| {
+        let red = (270..320).filter(|x| red_at(drawn, *x)).count();
+        let blue = (270..320).filter(|x| blue_at(drawn, *x)).count();
+        (red, blue)
+    };
+    let centre = |drawn: &Drawn| {
+        (85..95)
+            .flat_map(|y| (150..170).map(move |x| (x, y)))
+            .map(|(x, y)| drawn.at(x, y))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(fringes(&plain), (0, 0));
+    let mut fringe_results = Vec::new();
+    for (scale, name) in [(1.0, "aberration"), (0.5, "aberration-0.5")] {
+        let unfringed = draw(&harness, &fringed(0.0), &textures, scale);
+        let drawn = draw(&harness, &fringed(1.0), &textures, scale);
+        dump(name, &drawn);
+        let corner = fringes(&drawn);
+        assert!(
+            corner.0 > 0 && corner.1 > 0,
+            "no fringe at {scale}: {corner:?}"
+        );
+        assert_eq!(fringes(&unfringed), (0, 0));
+        let centre_change = centre(&drawn)
+            .iter()
+            .zip(centre(&unfringed))
+            .flat_map(|(a, b)| (0..3).map(move |i| (a[i] - b[i]).abs()))
+            .max()
+            .unwrap();
+        assert!(
+            centre_change <= 1,
+            "the centre moved by {centre_change} at render scale {scale}"
+        );
+        // Blue on the side towards the centre, red on the outer side.
+        let blue_x = (270..320).find(|x| blue_at(&drawn, *x)).unwrap();
+        let red_x = (270..320).find(|x| red_at(&drawn, *x)).unwrap();
+        assert!(blue_x < red_x, "blue at {blue_x}, red at {red_x}");
+        fringe_results.push((
+            scale,
+            corner,
+            drawn.at(blue_x, 8),
+            drawn.at(red_x, 8),
+            centre_change,
+        ));
+    }
+    eprintln!(
+        "GPU probe: post_effects chromatic aberration (strength 1, row 8 near the right edge: \
+         render scale, (red-only, blue-only) pixels, first blue pixel, first red pixel, largest \
+         change in the centre 20x10 block (the centre bar): {fringe_results:?}; none without aberration)"
+    );
 }

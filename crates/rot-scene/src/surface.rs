@@ -594,6 +594,12 @@ pub struct PostProcess {
         skip_serializing_if = "crate::post_effects::FilmGrainSettings::is_default"
     )]
     pub film_grain: crate::post_effects::FilmGrainSettings,
+    /// Red and blue drawn apart towards the edges of the view.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::post_effects::ChromaticAberrationSettings::is_default"
+    )]
+    pub chromatic_aberration: crate::post_effects::ChromaticAberrationSettings,
 }
 
 impl PostProcess {

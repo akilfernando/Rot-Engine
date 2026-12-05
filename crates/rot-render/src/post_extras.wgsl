@@ -82,3 +82,19 @@ fn rot_post_grain(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
     let shifted = max(sqrt(max(rgb, vec3<f32>(0.0))) + vec3<f32>(n * strength * 0.12), vec3<f32>(0.0));
     return shifted * shifted;
 }
+
+// The scene image, with red and blue read apart along the line from the
+// view's centre: no shift at the centre, the corner shift at the corners,
+// growing with the square of the distance between.
+fn rot_post_raw(uv: vec2<f32>) -> vec3<f32> {
+    let plain = textureSampleLevel(image, image_sampler, uv, 0.0).rgb;
+    let strength = rot_post.fringe.x;
+    if strength <= 0.0 {
+        return plain;
+    }
+    let d = uv - vec2<f32>(0.5);
+    let offset = d * (4.0 * dot(d, d) * strength);
+    let red = textureSampleLevel(image, image_sampler, uv - offset, 0.0).r;
+    let blue = textureSampleLevel(image, image_sampler, uv + offset, 0.0).b;
+    return vec3<f32>(red, plain.g, blue);
+}

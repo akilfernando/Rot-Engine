@@ -121,13 +121,29 @@ pub(crate) fn packet(
     } else {
         [0.0; 4]
     };
-    let packet = [lookup, grain, [0.0; 4], [0.0; 4]];
+    let fringe = post.chromatic_aberration.strength;
+    let fringe = if fringe > 0.0 {
+        [
+            fringe * rot_scene::post_effects::ABERRATION_CORNER_SHIFT,
+            0.0,
+            0.0,
+            0.0,
+        ]
+    } else {
+        [0.0; 4]
+    };
+    let packet = [lookup, grain, fringe, [0.0; 4]];
     (packet != [[0.0; 4]; 4]).then_some(packet)
 }
+
+/// The composite's read of the scene image, which aberration replaces.
+const RAW: &str = "    let raw = textureSampleLevel(image, image_sampler, uv, 0.0).rgb;\n";
 
 /// The composite source with the effects added at their places.
 pub(crate) fn source(composite: &str) -> String {
     assert_eq!(composite.matches(HOOK).count(), 1, "one screen colour hook");
+    assert_eq!(composite.matches(RAW).count(), 1, "one scene image read");
+    let composite = composite.replacen(RAW, "    let raw = rot_post_raw(uv);\n", 1);
     let mut source = composite.replacen(
         HOOK,
         &format!("    rgb = rot_post_lookup(rgb);\n{HOOK}    rgb = rot_post_grain(rgb, uv);\n"),
@@ -479,7 +495,7 @@ mod tests {
             "    rgb = rot_post_grain(rgb, uv);\n",
         ];
         assert!(variant.contains(&format!("{}{HOOK}{}", added[0], added[1])));
-        let mut stripped = variant.clone();
+        let mut stripped = variant.replacen("    let raw = rot_post_raw(uv);\n", RAW, 1);
         for line in added {
             stripped = stripped.replacen(line, "", 1);
         }
@@ -494,6 +510,29 @@ mod tests {
         .validate(&module)
         .unwrap();
         assert_eq!(variant.matches("// Screen color effect").count(), 1);
+    }
+
+    #[test]
+    fn aberration_is_a_share_of_the_view_and_zero_at_its_centre() {
+        let textures = std::collections::BTreeMap::new();
+        let mut post = PostProcess::default();
+        post.chromatic_aberration.strength = 0.5;
+        let input = Input::new(Some(&post), &textures, 0.0);
+        let packet = packet(&post, &input, true, 2.0).unwrap();
+        assert_eq!(packet[2], [0.005, 0.0, 0.0, 0.0]);
+        // The shader's shift, on the CPU: zero at the centre, the corner
+        // shift at a corner, growing with the square of the distance.
+        let shift = |uv: [f32; 2]| {
+            let d = [uv[0] - 0.5, uv[1] - 0.5];
+            let k = packet[2][0] * 4.0 * (d[0] * d[0] + d[1] * d[1]);
+            [d[0] * k, d[1] * k]
+        };
+        assert_eq!(shift([0.5, 0.5]), [0.0, 0.0]);
+        let corner = shift([1.0, 1.0]);
+        assert!((corner[0] - 0.005).abs() < 1e-7 && (corner[1] - 0.005).abs() < 1e-7);
+        assert!(shift([0.75, 0.5])[0] < shift([1.0, 0.5])[0] / 4.0 + 1e-7);
+        post.chromatic_aberration.strength = 0.0;
+        assert_eq!(super::packet(&post, &input, true, 2.0), None);
     }
 
     #[test]
