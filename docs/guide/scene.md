@@ -45,6 +45,26 @@ paste. The error identifies the first object and dependency to address.
    visible surface. The selected geometry rests against that surface, and
    **Undo** restores the entire selection in one step. Press **Escape** to
    cancel while dragging, or release over empty space.
+5. To bring an object to the part of the scene you are looking at, choose
+   **Object → Move to View** or **View Presets → Move to View**. The
+   selection keeps its rotation and scale, and its center lands on the
+   point the Scene view orbits. **Align with View** also gives one object
+   the view's position and rotation, so a camera placed this way sees what
+   the Scene view sees. Each is one Undo step, and both wait for Stop
+   during Play.
+
+## Drop assets into the Scene view
+
+Drag a model, mesh or prefab from **Assets** and release it over the
+Scene view. It lands on the first surface under the pointer, with its
+lowest point resting on that surface. On a slope it touches the slope
+without tilting. With nothing under the pointer, it lands on the ground
+at height 0 when the ground is within 1,000 units, and otherwise floats
+at the depth of the point the view orbits. Hidden and locked objects are
+not surfaces. With **Snap While Dragging** on, or **Ctrl** held, the drop
+point snaps to the **Distance** increment across the ground and keeps its
+resting height. One **Undo** removes the dropped object. Dropping on the
+**Hierarchy** still places the object at the scene origin.
 
 ## Navigate the Scene view
 
@@ -57,6 +77,29 @@ Use the projection menu or click the center of the orientation gizmo to
 switch projections deliberately. **View Presets → Free Perspective** and
 **Reset Camera** return to perspective. Use **2D** to keep the view on the
 XY plane.
+
+**Frame Selected** also works during Play. It frames the selection where
+the running game has it in the current frame. Objects removed by the game
+are skipped, and objects the game creates do not appear in the Hierarchy,
+so they cannot be selected.
+
+## Isolate the selection
+
+Select one or more objects and choose **View Presets → Isolate Selection**,
+**Isolate Selection** in the Hierarchy context menu, or press **Shift+H**.
+The Scene view then shows only those objects and their children, and
+**Isolation View** appears in its lower-left corner. Other objects are not
+drawn and cannot be clicked or box-selected, but their lights still light
+the view. Objects you create, paste or drop while isolating join the
+isolated set. Selecting something else keeps the set you isolated.
+
+Choose **Exit Isolation** beside the notice, in **View Presets** or in
+the Hierarchy context menu to show everything again. Isolation also ends
+when you delete the last isolated object, open or reload a scene, or enter
+Prefab Mode. Undo and Redo do not change it. **Hide in Viewport** still
+hides objects inside the isolated set. Isolation only changes the Scene
+view while editing: the scene file, the Game view, Play and builds stay
+the same.
 
 ## Browse Undo History
 
@@ -73,8 +116,11 @@ fresh when you open another scene.
 ## Select cameras, lights and sound sources
 
 Click an icon to select its owning object. Hover over it to see the object
-name and component type. **View Presets → Scene Icons** controls whether
-the icons appear. The setting applies to the Scene view across projects.
+name and component type. **View Presets → Scene Icons** lists each kind
+of icon: **Camera**, **Point Light**, **Spot Light**, **Directional
+Light** and **Audio Source**. Clear a kind to hide its icons, or use
+**Show All** and **Hide All**. A hidden kind cannot be hovered or clicked.
+The setting applies to the Scene view across projects.
 
 ## Compare Scene, Game and a camera
 
