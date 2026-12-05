@@ -407,6 +407,7 @@ mod tests {
     fn frame(count: usize) -> UiFrame {
         let row = |owner: &str, y: [f32; 2], dropdown: Option<UiDropdown>| UiRow {
             owner_index: 0,
+            rect_id: String::new(),
             layout_controlled: false,
             scroll: None,
             clip: None,

@@ -333,6 +333,7 @@ Places a Game UI element inside its parent with anchors and offsets. Inspector h
 | Anchor Preset | `anchor_max` | vec2 | Upper-right corner normalized to the parent rectangle. Each axis lies in 0..1 and min <= max. | `[0.5,0.5]` |
 | Pos X, Pos Y, Width, Height, Left, Bottom | `offset_min` | vec2 | Lower-left offset in reference pixels, +X right and +Y up. | `[-100,-30]` |
 | Pos X, Pos Y, Width, Height, Right, Top | `offset_max` | vec2 | Upper-right offset in reference pixels, +X right and +Y up. | `[100,30]` |
+| Opacity | `opacity` | number | 0..1. Multiplies the alpha of this element and its descendants. At 0 they take no pointer input and focus skips them. | `1` |
 
 ## Reflection Probe
 

@@ -585,15 +585,20 @@ impl GameUiNavigation {
             for layer in &frame.plan.layers {
                 self.rows.clear();
                 self.row_views.clear();
+                // Each row's opacity times those above it: at 0 it takes no
+                // input and focus skips it.
+                let mut opacities: Vec<f32> = Vec::with_capacity(layer.rows.len());
                 let scale = screen.height() / layer.reference_height;
                 let mut first = None;
                 for row in &layer.rows {
                     let parent = row.parent.map_or(screen, |index| self.rows[index]);
-                    let mut rect = row
-                        .rect
-                        .as_ref()
-                        .map_or(parent, |rect| resolve_rect(parent, rect, scale));
+                    let mut rect = frame
+                        .row_rect(row)
+                        .map_or(parent, |rect| resolve_rect(parent, &rect, scale));
                     rect = placed_rect(frame, &row.elements, screen, rect, pixels_per_point);
+                    let opacity =
+                        row.parent.map_or(1.0, |index| opacities[index]) * frame.row_opacity(row);
+                    opacities.push(opacity);
                     // A scrolling parent shifts this row.
                     if let Some(scroll) = row
                         .parent
@@ -608,8 +613,10 @@ impl GameUiNavigation {
                     self.row_views.push(row.scroll.as_ref().map(|scroll| {
                         let (area, _, limit) = scroll_view(scroll, rect, scale, 0.0);
                         // Whatever clips the group clips its viewport and its bar.
-                        let outer =
-                            view.map_or(clip, |outer| clip.intersect(self.views[outer].viewport));
+                        // A group faded out takes no wheel, drag or bar press.
+                        let outer = view
+                            .map_or(clip, |outer| clip.intersect(self.views[outer].viewport))
+                            .intersect(if opacity > 0.0 { clip } else { Rect::NOTHING });
                         let bar = scroll_bar_zone(scroll, rect, scale)
                             .map(|(zone, thumb)| (zone.intersect(outer), thumb))
                             .filter(|(zone, _)| zone.is_positive());
@@ -625,7 +632,7 @@ impl GameUiNavigation {
                         });
                         self.views.len() - 1
                     }));
-                    let Some(button) = &row.button else {
+                    let Some(button) = row.button.as_ref().filter(|_| opacity > 0.0) else {
                         continue;
                     };
                     let track = rect;
@@ -1267,6 +1274,7 @@ mod tests {
         .into_iter()
         .map(|(owner, lower, interactable)| UiRow {
             owner_index: 0,
+            rect_id: String::new(),
             layout_controlled: false,
             scroll: None,
             clip: None,
@@ -1368,6 +1376,7 @@ mod tests {
         };
         let mut rows = vec![UiRow {
             owner_index: 0,
+            rect_id: String::new(),
             layout_controlled: false,
             scroll: None,
             clip: None,
@@ -1387,6 +1396,7 @@ mod tests {
             offset = next;
             rows.push(UiRow {
                 owner_index: 0,
+                rect_id: String::new(),
                 layout_controlled: false,
                 scroll: None,
                 clip: None,
@@ -1542,6 +1552,7 @@ mod tests {
         use rot_scene::game_ui::UiToggle;
         let row = |owner: &str, lower: [f32; 2], upper: [f32; 2], toggle: Option<UiToggle>| UiRow {
             owner_index: 0,
+            rect_id: String::new(),
             layout_controlled: false,
             scroll: None,
             clip: None,
@@ -1675,6 +1686,7 @@ mod tests {
     fn slider_frame(slider: UiSlider) -> UiFrame {
         let row = |owner: &str, lower: [f32; 2], upper: [f32; 2], slider: Option<UiSlider>| UiRow {
             owner_index: 0,
+            rect_id: String::new(),
             layout_controlled: false,
             scroll: None,
             clip: None,
@@ -1936,6 +1948,7 @@ mod tests {
         let row =
             |owner: &str, lower: [f32; 2], upper: [f32; 2], input: Option<UiInputField>| UiRow {
                 owner_index: 0,
+                rect_id: String::new(),
                 layout_controlled: false,
                 scroll: None,
                 clip: None,
@@ -2242,6 +2255,7 @@ mod tests {
         };
         let mut rows = vec![UiRow {
             owner_index: 0,
+            rect_id: String::new(),
             layout_controlled: false,
             parent: None,
             rect: Some(UiRect {
@@ -2264,6 +2278,7 @@ mod tests {
             let top = index as f32 * 40.0;
             rows.push(UiRow {
                 owner_index: 0,
+                rect_id: String::new(),
                 layout_controlled: false,
                 parent: Some(0),
                 rect: Some(UiRect::anchored(
@@ -2280,6 +2295,7 @@ mod tests {
         }
         rows.push(UiRow {
             owner_index: 0,
+            rect_id: String::new(),
             layout_controlled: false,
             parent: None,
             rect: Some(UiRect {
@@ -2712,6 +2728,7 @@ mod tests {
         };
         let item = |owner: String, parent, top: f32, height: f32| UiRow {
             owner_index: 0,
+            rect_id: String::new(),
             layout_controlled: false,
             parent: Some(parent),
             rect: Some(UiRect::anchored(
@@ -2736,6 +2753,7 @@ mod tests {
         let mut rows = vec![
             UiRow {
                 owner_index: 0,
+                rect_id: String::new(),
                 layout_controlled: false,
                 parent: None,
                 rect: Some(UiRect {

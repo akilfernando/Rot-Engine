@@ -2601,7 +2601,8 @@ impl ObjectLookup {
                     | Component::UiToggle(_)
                     | Component::UiInputField(_)
                     | Component::UiLayout(_)
-                    | Component::UiDropdown(_) => {
+                    | Component::UiDropdown(_)
+                    | Component::UiRect(_) => {
                         ui_components.insert(component.id.clone());
                     }
                     Component::Light {
@@ -3942,7 +3943,7 @@ impl UserData for ObjectHandle {
                     b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
                     b"Vehicle" => vehicle::component(lua, &snapshot, owner, id),
                     b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" | b"UiToggle"
-                    | b"UiInputField" | b"UiLayout" | b"UiDropdown" => {
+                    | b"UiInputField" | b"UiLayout" | b"UiDropdown" | b"UiRect" => {
                         game_ui::component(lua, &snapshot, owner, kind.as_bytes().as_ref(), id)
                     }
                     _ => Ok(None),

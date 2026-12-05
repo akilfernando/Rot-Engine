@@ -2147,6 +2147,7 @@ mod tests {
                     reference_height: 200.0,
                     rows: vec![UiRow {
                         owner_index: 0,
+                        rect_id: String::new(),
                         layout_controlled: false,
                         scroll: None,
                         clip: None,

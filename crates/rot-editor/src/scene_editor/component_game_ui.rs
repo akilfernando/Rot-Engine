@@ -157,6 +157,7 @@ impl ComponentWorkspace {
                         anchor_max: [1.0, 1.0],
                         offset_min: [8.0, 0.0],
                         offset_max: [168.0, 0.0],
+                        opacity: 1.0,
                     };
                     let text = UiText {
                         text: Text::UiToggle.plain().into(),
@@ -186,6 +187,7 @@ impl ComponentWorkspace {
                         anchor_max: [1.0; 2],
                         offset_min: [0.0; 2],
                         offset_max: [0.0; 2],
+                        opacity: 1.0,
                     };
                     let text = UiText {
                         text: Text::UiButton.plain().into(),
@@ -496,6 +498,7 @@ pub(in crate::scene_editor) fn rect_fields(ui: &mut egui::Ui, value: &mut UiRect
             }
         }
     }
+    number(ui, Text::UiOpacity, &mut value.opacity, 0.01, 0.0..=1.0);
 }
 
 fn color(ui: &mut egui::Ui, label: Text, value: &mut [f32; 4]) {

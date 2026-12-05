@@ -3473,6 +3473,7 @@ editor_text! {
     UiOptionsFull => "A Dropdown holds 64 options at most.",
     UiListColor => "List Color",
     UiHighlightColor => "Highlight Color",
+    UiOpacity => "Opacity",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

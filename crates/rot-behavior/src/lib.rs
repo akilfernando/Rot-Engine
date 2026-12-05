@@ -3075,3 +3075,6 @@ mod lifecycle_tests;
 #[cfg(test)]
 #[path = "lua_game_ui_dropdown_tests.rs"]
 mod lua_game_ui_dropdown_tests;
+#[cfg(test)]
+#[path = "lua_game_ui_rect_tests.rs"]
+mod lua_game_ui_rect_tests;

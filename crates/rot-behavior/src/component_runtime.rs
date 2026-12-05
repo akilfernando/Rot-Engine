@@ -900,6 +900,15 @@ fn build_trial_overrides(
             if changes.options.is_some() {
                 entry.options.clone_from(&changes.options);
             }
+            if changes.anchored.is_some() {
+                entry.anchored = changes.anchored;
+            }
+            if changes.size.is_some() {
+                entry.size = changes.size;
+            }
+            if changes.opacity.is_some() {
+                entry.opacity = changes.opacity;
+            }
             visual_changed |= previous != *entry;
         }
         if !writes.cameras.fovs.is_empty() {
@@ -1800,7 +1809,8 @@ impl Engine {
                     | Component::UiSlider(_)
                     | Component::UiToggle(_)
                     | Component::UiInputField(_)
-                    | Component::UiDropdown(_) => {
+                    | Component::UiDropdown(_)
+                    | Component::UiRect(_) => {
                         if next_overrides.ui.contains_key(&updated.id) {
                             let entries = Arc::make_mut(&mut next_overrides.ui);
                             let entry = entries.get_mut(&updated.id).expect("existing UI override");
@@ -1864,6 +1874,28 @@ impl Engine {
                                         overrides_changed |= entry.options.take().is_some();
                                     }
                                 }
+                                (Component::UiRect(before), Component::UiRect(after)) => {
+                                    // An authored move or resize replaces the
+                                    // script's position and size; an authored
+                                    // opacity replaces the script's opacity.
+                                    if (
+                                        before.anchor_min,
+                                        before.anchor_max,
+                                        before.offset_min,
+                                        before.offset_max,
+                                    ) != (
+                                        after.anchor_min,
+                                        after.anchor_max,
+                                        after.offset_min,
+                                        after.offset_max,
+                                    ) {
+                                        overrides_changed |= entry.anchored.take().is_some();
+                                        overrides_changed |= entry.size.take().is_some();
+                                    }
+                                    if before.opacity != after.opacity {
+                                        overrides_changed |= entry.opacity.take().is_some();
+                                    }
+                                }
                                 _ => unreachable!("component kind checked"),
                             }
                             // Every field: an entry with any Play value stays.
@@ -1881,7 +1913,6 @@ impl Engine {
                     | Component::Timeline(_)
                     | Component::UiLayout(_)
                     | Component::Skin { .. }
-                    | Component::UiRect(_)
                     | Component::UiCanvas(_)
                     | Component::AudioSource(_)
                     | Component::AudioListener

@@ -317,7 +317,8 @@ pub fn catalog() -> Value {
             "anchor_min": optional("vec2", [0.5; 2], "Lower-left corner normalized to the parent rectangle. X goes right, Y goes up."),
             "anchor_max": optional("vec2", [0.5; 2], "Upper-right corner normalized to the parent rectangle. Each axis lies in 0..1 and min <= max."),
             "offset_min": optional("vec2", [-100, -30], "Lower-left offset in reference pixels, +X right and +Y up."),
-            "offset_max": optional("vec2", [100, 30], "Upper-right offset in reference pixels, +X right and +Y up.")
+            "offset_max": optional("vec2", [100, 30], "Upper-right offset in reference pixels, +X right and +Y up."),
+            "opacity": optional("number", 1, "0..1. Multiplies the alpha of this element and its descendants. At 0 they take no pointer input and focus skips them.")
         },
         "ui_text": {
             "text": optional("string", "Text", "UTF-8 text, up to 16 KiB. Requires an enabled Rect Transform under a Canvas to draw."),
@@ -778,7 +779,10 @@ mod tests {
             }),
             Component::UiLayout(Default::default()),
             Component::UiCanvas(Default::default()),
-            Component::UiRect(Default::default()),
+            Component::UiRect(crate::game_ui::UiRect {
+                opacity: 0.5,
+                ..Default::default()
+            }),
             Component::UiText(Default::default()),
             Component::UiImage(crate::game_ui::UiImage {
                 texture: Some("image".into()),

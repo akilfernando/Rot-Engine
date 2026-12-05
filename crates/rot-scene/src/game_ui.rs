@@ -32,6 +32,15 @@ pub struct UiRect {
     pub anchor_max: [f32; 2],
     pub offset_min: [f32; 2],
     pub offset_max: [f32; 2],
+    /// How opaque the element and its children are, from 0 to 1. It
+    /// multiplies down the tree; at 0 they take no pointer input and focus
+    /// skips them.
+    #[serde(skip_serializing_if = "is_one")]
+    pub opacity: f32,
+}
+
+fn is_one(value: &f32) -> bool {
+    *value == 1.0
 }
 
 impl Default for UiRect {
@@ -41,6 +50,7 @@ impl Default for UiRect {
             anchor_max: [0.5; 2],
             offset_min: [-100.0, -30.0],
             offset_max: [100.0, 30.0],
+            opacity: 1.0,
         }
     }
 }
@@ -57,6 +67,31 @@ impl UiRect {
             anchor_max: max,
             offset_min,
             offset_max,
+            opacity: 1.0,
+        }
+    }
+
+    /// The centre's offset from the anchors, in reference units, as Unity's
+    /// anchored position with a centred pivot: on an axis whose anchors
+    /// meet, the Inspector's Pos X or Pos Y.
+    pub fn position(&self) -> [f32; 2] {
+        std::array::from_fn(|axis| (self.offset_min[axis] + self.offset_max[axis]) * 0.5)
+    }
+
+    /// The width and height beyond the anchors, in reference units, as
+    /// Unity's size delta: on an axis whose anchors meet, the Inspector's
+    /// Width or Height; on a stretched axis, how much larger than the
+    /// anchors it is (negative when inset).
+    pub fn size(&self) -> [f32; 2] {
+        std::array::from_fn(|axis| self.offset_max[axis] - self.offset_min[axis])
+    }
+
+    /// This rectangle with its centre and size replaced, anchors kept.
+    pub fn placed(&self, position: [f32; 2], size: [f32; 2]) -> Self {
+        Self {
+            offset_min: std::array::from_fn(|axis| position[axis] - size[axis] * 0.5),
+            offset_max: std::array::from_fn(|axis| position[axis] + size[axis] * 0.5),
+            ..self.clone()
         }
     }
 }
@@ -797,14 +832,16 @@ pub(crate) fn validate_ui(
             }
             Component::UiRect(value) => (
                 1,
-                (0..2).all(|axis| {
-                    (0.0..=value.anchor_max[axis]).contains(&value.anchor_min[axis])
-                        && (0.0..=1.0).contains(&value.anchor_max[axis])
-                }) && value
-                    .offset_min
-                    .iter()
-                    .chain(&value.offset_max)
-                    .all(|v| (-1e6..=1e6).contains(v)),
+                (0.0..=1.0).contains(&value.opacity)
+                    && (0..2).all(|axis| {
+                        (0.0..=value.anchor_max[axis]).contains(&value.anchor_min[axis])
+                            && (0.0..=1.0).contains(&value.anchor_max[axis])
+                    })
+                    && value
+                        .offset_min
+                        .iter()
+                        .chain(&value.offset_max)
+                        .all(|v| (-1e6..=1e6).contains(v)),
             ),
             Component::UiText(value) => (
                 2,
@@ -918,6 +955,12 @@ pub struct UiOverride {
     pub position: Option<[f32; 2]>,
     /// A Dropdown's options from `set_options`.
     pub options: Option<Arc<[UiDropdownOption]>>,
+    /// A Rect Transform's centre offset from its anchors, from a script.
+    pub anchored: Option<[f32; 2]>,
+    /// A Rect Transform's size beyond its anchors, from a script.
+    pub size: Option<[f32; 2]>,
+    /// A Rect Transform's opacity, from a script.
+    pub opacity: Option<f32>,
 }
 
 #[derive(Clone, Debug)]
@@ -969,6 +1012,8 @@ impl UiScroll {
 pub struct UiRow {
     /// Index into the scene that supplied this draw plan.
     pub owner_index: usize,
+    /// The Rect Transform component's ID: the key of its Play values.
+    pub rect_id: String,
     /// The parent row's Layout Group placed this row.
     pub layout_controlled: bool,
     pub parent: Option<usize>,
@@ -1041,6 +1086,7 @@ impl UiDrawPlan {
                     continue;
                 }
                 let mut rect = None;
+                let mut rect_id = String::new();
                 let mut layout = None;
                 let mut layout_id = String::new();
                 let mut elements = Vec::new();
@@ -1051,7 +1097,10 @@ impl UiDrawPlan {
                     .filter(|component| component.enabled)
                 {
                     match &component.kind {
-                        Component::UiRect(value) => rect = Some(value.clone()),
+                        Component::UiRect(value) => {
+                            rect = Some(value.clone());
+                            rect_id.clone_from(&component.id);
+                        }
                         Component::UiLayout(value) => {
                             layout = Some(value.clone());
                             layout_id.clone_from(&component.id);
@@ -1136,6 +1185,7 @@ impl UiDrawPlan {
                     let row = rows.len();
                     rows.push(UiRow {
                         owner_index: child,
+                        rect_id,
                         layout_controlled,
                         parent,
                         rect: Some(rect),
@@ -1226,6 +1276,32 @@ impl UiFrame {
             }
         }
         Cow::Borrowed(&value.text)
+    }
+
+    /// A row's Rect Transform as it is now: a script's position and size
+    /// over the authored ones. A Layout Group places its children itself.
+    pub fn row_rect<'a>(&'a self, row: &'a UiRow) -> Option<std::borrow::Cow<'a, UiRect>> {
+        use std::borrow::Cow;
+        let rect = row.rect.as_ref()?;
+        let change = self.overrides.get(&row.rect_id).filter(|change| {
+            !row.layout_controlled && (change.anchored.is_some() || change.size.is_some())
+        });
+        Some(match change {
+            Some(change) => Cow::Owned(rect.placed(
+                change.anchored.unwrap_or_else(|| rect.position()),
+                change.size.unwrap_or_else(|| rect.size()),
+            )),
+            None => Cow::Borrowed(rect),
+        })
+    }
+
+    /// A row's own opacity now: a script's, else the authored one.
+    pub fn row_opacity(&self, row: &UiRow) -> f32 {
+        self.overrides
+            .get(&row.rect_id)
+            .and_then(|change| change.opacity)
+            .or_else(|| row.rect.as_ref().map(|rect| rect.opacity))
+            .unwrap_or(1.0)
     }
 
     pub fn interactable(&self, button: &ButtonEntry) -> bool {

@@ -494,7 +494,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField` or `UiDropdown`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -1025,6 +1025,35 @@ advance the simulation tick. Choosing the option it shows does neither.
 One list is open at a time. It also closes when focus moves away, when the
 Dropdown is disabled or removed, and when the scene changes or Play ends.
 When Play ends, the authored options and value return.
+
+### Canvas position, size and opacity
+
+Access an object's Rect Transform through `object:component("UiRect")`.
+Position and size are in the Canvas's reference units, as the Inspector
+shows them. On an axis whose anchors meet, `position` is **Pos X** or
+**Pos Y** and `size` is **Width** or **Height**. On a stretched axis,
+`position` moves the element from the middle of its anchors, and `size`
+is how far it reaches past them: 0 fills the anchors exactly and a
+negative size is inset. A child placed by a Layout Group keeps the place
+the group gives it. `host.ui`'s `set_screen_position` on a Text or Image
+still wins over `position` for that object.
+
+Opacity multiplies the alpha of the element and everything under it. At
+0 nothing in it draws, it takes no pointer input, and focus skips its
+controls.
+
+| Signature | Behavior |
+| --- | --- |
+| `UiRect.position` | A table `{x, y}`: the element's centre offset from its anchors, including a position set earlier in the same callback. |
+| `UiRect.size` | A table `{x, y}`: its width and height past its anchors. |
+| `UiRect.opacity` | Its own opacity from 0 to 1, not counting its parents'. |
+| `UiRect:set_position(x, y)` | Stages the centre offset; each number is finite and within -1000000 to 1000000. |
+| `UiRect:set_size(width, height)` | Stages the size past the anchors, with the same range. |
+| `UiRect:set_opacity(opacity)` | Stages an opacity from 0 to 1. |
+
+When Play ends, the authored values return. An authored move or resize
+of the Rect Transform during Play replaces the script's position and
+size; an authored opacity replaces the script's opacity.
 
 ### Camera
 

@@ -65,6 +65,8 @@ struct DesignPaint<'a> {
 pub struct GameUiPainter {
     rects: Vec<Rect>,
     tints: Vec<[f32; 4]>,
+    /// Per row: its opacity times those of the rows above it.
+    opacities: Vec<f32>,
     /// Per row: the viewport its children scroll in, and the one that clips it.
     views: Vec<Option<Rect>>,
     clips: Vec<Option<Rect>>,
@@ -144,6 +146,7 @@ impl GameUiPainter {
             }
             self.rects.clear();
             self.tints.clear();
+            self.opacities.clear();
             self.views.clear();
             self.clips.clear();
             let position = |scroll: &rot_scene::game_ui::UiScroll, rect: Rect| match navigation {
@@ -166,8 +169,10 @@ impl GameUiPainter {
                 } else {
                     None
                 };
+                // A script's position and size replace the authored ones.
+                let current = ui.row_rect(row);
                 let mut rect = draft
-                    .or(row.rect.as_ref())
+                    .or(current.as_deref())
                     .map_or(parent, |rect| resolve_rect(parent, rect, scale));
                 if !DESIGN {
                     rect = placed_rect(
@@ -194,6 +199,9 @@ impl GameUiPainter {
                 }));
                 self.clips.push(clip);
                 self.rects.push(rect);
+                let opacity =
+                    row.parent.map_or(1.0, |index| self.opacities[index]) * ui.row_opacity(row);
+                self.opacities.push(opacity);
                 let clipped;
                 let painter = match clip {
                     Some(clip) => {
@@ -241,7 +249,9 @@ impl GameUiPainter {
                 } else {
                     [1.0; 4]
                 };
-                if !rect.is_positive() || !painter.clip_rect().intersects(rect) {
+                // Opacity fades the row's colors; at 1 they are as authored.
+                let tint = fade(tint, opacity);
+                if opacity <= 0.0 || !rect.is_positive() || !painter.clip_rect().intersects(rect) {
                     continue;
                 }
                 for element in &row.elements {
@@ -342,7 +352,16 @@ impl GameUiPainter {
             }
             // An input field draws its text, or its placeholder while empty,
             // over its own background Image, with a caret while it is typed in.
-            for ((row, rect), clip) in layer.rows.iter().zip(&self.rects).zip(&self.clips) {
+            for (((row, rect), clip), opacity) in layer
+                .rows
+                .iter()
+                .zip(&self.rects)
+                .zip(&self.clips)
+                .zip(&self.opacities)
+            {
+                if *opacity <= 0.0 {
+                    continue;
+                }
                 let clipped;
                 let painter = match clip {
                     Some(clip) => {
@@ -374,6 +393,7 @@ impl GameUiPainter {
                 } else {
                     (text, field.text_color)
                 };
+                let color = fade(color, *opacity);
                 let inner = rect.shrink2(vec2(6.0 * scale, 0.0));
                 let font = FontId::new(field.font_size * scale, family.clone());
                 let galley = painter.layout_no_wrap(text.to_owned(), font, rgba(color));
@@ -403,13 +423,19 @@ impl GameUiPainter {
                             vec2(caret, height),
                         ),
                         0.0,
-                        rgba(field.text_color),
+                        rgba(fade(field.text_color, *opacity)),
                     );
                 }
             }
             // A scrolling group shows where it is with a thin bar on its
             // trailing edge, when there is something to scroll.
-            for ((row, rect), clip) in layer.rows.iter().zip(&self.rects).zip(&self.clips) {
+            for (((row, rect), clip), opacity) in layer
+                .rows
+                .iter()
+                .zip(&self.rects)
+                .zip(&self.clips)
+                .zip(&self.opacities)
+            {
                 let Some((scroll, (bar, thick))) = row.scroll.as_ref().and_then(|scroll| {
                     Some((
                         scroll,
@@ -425,7 +451,11 @@ impl GameUiPainter {
                 let bounds = clip.map_or(*rect, |clip| rect.intersect(clip));
                 painter
                     .with_clip_rect(bounds.intersect(painter.clip_rect()))
-                    .rect_filled(bar, thick * 0.5, scroll_thumb_color(hovered, pressed));
+                    .rect_filled(
+                        bar,
+                        thick * 0.5,
+                        scroll_thumb_color(hovered, pressed).gamma_multiply(*opacity),
+                    );
             }
             if let Some(navigation) = navigation {
                 for ((row, rect), clip) in layer.rows.iter().zip(&self.rects).zip(&self.clips) {
@@ -465,7 +495,9 @@ impl GameUiPainter {
                 }
                 // The open list of a Dropdown draws over every row of its
                 // Canvas and is clipped only by the Game content.
-                for (row, rect) in layer.rows.iter().zip(&self.rects) {
+                for ((row, rect), opacity) in
+                    layer.rows.iter().zip(&self.rects).zip(&self.opacities)
+                {
                     let Some((button, dropdown)) = row
                         .button
                         .as_ref()
@@ -481,6 +513,7 @@ impl GameUiPainter {
                         .parent
                         .and_then(|parent| self.tints.get(parent).copied())
                         .unwrap_or([1.0; 4]);
+                    let tint = fade(tint, *opacity);
                     crate::game_ui_dropdown_paint::paint_list(
                         &painter, *rect, screen, scale, ui, button, dropdown, &family, tint, list,
                     );
@@ -807,6 +840,14 @@ pub(crate) fn slider_handle(
 }
 
 const SLIDER_HANDLE: f32 = 12.0;
+
+/// A color with its alpha times `opacity`; unchanged at 1.
+pub(crate) fn fade(color: [f32; 4], opacity: f32) -> [f32; 4] {
+    if opacity >= 1.0 {
+        return color;
+    }
+    [color[0], color[1], color[2], color[3] * opacity.max(0.0)]
+}
 
 pub(crate) fn multiply_color(color: [f32; 4], tint: [f32; 4]) -> [f32; 4] {
     std::array::from_fn(|channel| color[channel] * tint[channel])
@@ -1201,6 +1242,7 @@ mod tests {
                 };
                 UiRow {
                     owner_index: i,
+                    rect_id: String::new(),
                     layout_controlled: false,
                     scroll: None,
                     clip: None,
@@ -1331,6 +1373,7 @@ mod tests {
                     reference_height: 50.0,
                     rows: vec![UiRow {
                         owner_index: 1,
+                        rect_id: String::new(),
                         layout_controlled: false,
                         parent: None,
                         rect: Some(UiRect::anchored(
@@ -1562,3 +1605,7 @@ mod tests {
         assert_eq!(placed.size(), authored.size());
     }
 }
+
+#[cfg(test)]
+#[path = "game_ui_opacity_tests.rs"]
+mod opacity_tests;

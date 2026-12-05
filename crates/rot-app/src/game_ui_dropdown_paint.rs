@@ -197,6 +197,7 @@ mod tests {
                     rows: vec![
                         UiRow {
                             owner_index: 0,
+                            rect_id: String::new(),
                             layout_controlled: false,
                             parent: None,
                             rect: rect([40.0, 60.0]),
@@ -215,6 +216,7 @@ mod tests {
                         },
                         UiRow {
                             owner_index: 1,
+                            rect_id: String::new(),
                             layout_controlled: false,
                             parent: None,
                             rect: rect([-10.0, 30.0]),

@@ -41,7 +41,7 @@ const SAMPLES: &[(&str, &[u8])] = &[
 ];
 
 /// Keys this package added, none of which an existing scene writes.
-const P5B_152_FIELDS: &[&str] = &["draw_as", "\"border\"", "fill_center"];
+const P5B_152_FIELDS: &[&str] = &["draw_as", "\"border\"", "fill_center", "\"opacity\""];
 
 /// The samples whose committed bytes are the editor's own output.
 const EDITOR_WRITTEN: &[&str] = &["localization"];
@@ -126,4 +126,64 @@ fn a_sliced_image_round_trips_and_its_border_is_validated() {
         !sliced.border_fits(16, 15),
         "top and bottom exceed the height"
     );
+}
+
+#[test]
+fn a_rect_transform_reads_and_places_its_position_and_size_in_inspector_units() {
+    // Fixed anchors: Pos is the centre's offset and Width and Height the
+    // size, as the Inspector shows them.
+    let fixed = UiRect {
+        offset_min: [-90.0, -30.0],
+        offset_max: [110.0, 70.0],
+        ..UiRect::default()
+    };
+    assert_eq!(fixed.position(), [10.0, 20.0]);
+    assert_eq!(fixed.size(), [200.0, 100.0]);
+    let placed = fixed.placed([-40.0, 5.5], [320.0, 48.0]);
+    assert_eq!(placed.offset_min, [-200.0, -18.5]);
+    assert_eq!(placed.offset_max, [120.0, 29.5]);
+    assert_eq!(
+        (placed.anchor_min, placed.anchor_max),
+        (fixed.anchor_min, fixed.anchor_max)
+    );
+    assert_eq!(placed.position(), [-40.0, 5.5]);
+    assert_eq!(placed.size(), [320.0, 48.0]);
+    // Stretched across: the size is how far past the anchors it reaches,
+    // here 10 in from each side.
+    let stretched = UiRect::anchored([0.0, 0.0], [1.0, 1.0], [10.0, 10.0], [-10.0, -10.0]);
+    assert_eq!(stretched.position(), [0.0, 0.0]);
+    assert_eq!(stretched.size(), [-20.0, -20.0]);
+}
+
+#[test]
+fn opacity_is_written_only_when_below_1_and_kept_between_0_and_1() {
+    let rect = |opacity: f32| ComponentInstance {
+        id: "rect".into(),
+        enabled: true,
+        kind: Component::UiRect(UiRect {
+            opacity,
+            ..UiRect::default()
+        }),
+    };
+    let plain = serde_json::to_value(UiRect::default()).unwrap();
+    assert!(plain.get("opacity").is_none());
+    let half = UiRect {
+        opacity: 0.5,
+        ..UiRect::default()
+    };
+    let json = serde_json::to_value(&half).unwrap();
+    assert_eq!(json["opacity"], 0.5);
+    assert_eq!(serde_json::from_value::<UiRect>(json).unwrap(), half);
+    // A scene from before opacity reads at 1.
+    let earlier: UiRect = serde_json::from_str(
+        r#"{"anchor_min":[0.5,0.5],"anchor_max":[0.5,0.5],"offset_min":[0,0],"offset_max":[1,1]}"#,
+    )
+    .unwrap();
+    assert_eq!(earlier.opacity, 1.0);
+    for opacity in [0.0, 0.5, 1.0] {
+        assert!(validate_ui(&[rect(opacity)], false).is_ok(), "{opacity}");
+    }
+    for opacity in [-0.1, 1.1, f32::NAN] {
+        assert!(validate_ui(&[rect(opacity)], false).is_err(), "{opacity}");
+    }
 }
