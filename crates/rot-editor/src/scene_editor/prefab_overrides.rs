@@ -1,0 +1,530 @@
+//! The Overrides list under the Inspector's Prefab section: every value an
+//! instance keeps apart from its prefab, by object and field, with Apply and
+//! Revert per row and for all. Each row goes through
+//! `change_prefab_override`, the path the per-field controls use, so their
+//! rules hold: Apply is unavailable in Prefab Mode, for an object from an
+//! inner prefab and for an object reference. Apply All and Revert All join
+//! their steps into one Undo step; Apply All first shows which saved files
+//! use the prefab.
+//!
+//! The list shows exactly what the prefab link records: position,
+//! rotation and scale of a part, Mesh Renderer tint and material, tags,
+//! layer and Script property values. An instance refuses any other change
+//! (added or removed components or children, other fields) until it is
+//! unpacked, so nothing else can differ from the prefab in the editor.
+use super::ComponentWorkspace;
+use crate::{editor_theme, strings::Text, ui_kit as kit};
+use eframe::egui;
+use rot_scene::component_scene::{
+    Component, ComponentScene, HistoryOrigin, PrefabFields, PrefabInstance, PrefabProperty,
+    PrefabSource,
+};
+use rot_scene::{PropertyValue, SceneError};
+use std::collections::HashMap;
+
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "prefab_overrides_tests.rs"]
+mod tests;
+
+/// One changed value.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Row {
+    /// The scene object that holds the value.
+    pub(super) object: String,
+    /// `Flame · Scale`.
+    pub(super) label: String,
+    /// `Scale`, for hover text.
+    pub(super) field: String,
+    pub(super) property: PrefabProperty,
+    /// Why Apply is unavailable for this row, if it is.
+    pub(super) apply_blocked: Option<String>,
+}
+
+enum Act {
+    Row(usize, bool),
+    ApplyAll,
+    RevertAll,
+}
+
+/// Apply All waiting for the creator's answer.
+pub(super) struct ApplyAll {
+    root: String,
+    asset: String,
+    prefab: String,
+    count: usize,
+    revision: u64,
+    #[cfg(target_os = "linux")]
+    uses: Option<super::component_project_uses::Search>,
+}
+
+#[derive(Default)]
+pub(super) struct State {
+    /// Rows for (revision, root, Prefab Mode, prefab file length), rebuilt
+    /// when any of them changes rather than every frame.
+    rows: Option<((u64, String, bool, usize), Vec<Row>)>,
+    pub(super) apply_all: Option<ApplyAll>,
+}
+
+fn field(property: &PrefabProperty) -> String {
+    match property {
+        PrefabProperty::Transform(PrefabFields::Position) => Text::PrefabFieldPosition.plain(),
+        PrefabProperty::Transform(PrefabFields::Rotation) => Text::PrefabFieldRotation.plain(),
+        PrefabProperty::Transform(PrefabFields::Scale) => Text::PrefabFieldScale.plain(),
+        PrefabProperty::Tint(_) => Text::PrefabFieldTint.plain(),
+        PrefabProperty::Material(_) => Text::PrefabFieldMaterial.plain(),
+        PrefabProperty::Tags => Text::PrefabFieldTags.plain(),
+        PrefabProperty::Layer => Text::PrefabFieldLayer.plain(),
+        PrefabProperty::Script(_, name) => {
+            return Text::PrefabFieldScript.plain().replace("{name}", name)
+        }
+    }
+    .to_owned()
+}
+
+/// The objects of a prefab file that come from prefabs inside it, with the
+/// inner prefab's asset ID. Apply refuses their values.
+pub(super) fn inner_objects(bytes: &[u8]) -> HashMap<String, String> {
+    let Ok(source) = PrefabSource::read_json(bytes) else {
+        return HashMap::new();
+    };
+    source
+        .scene()
+        .prefabs
+        .values()
+        .flat_map(|link| {
+            link.parts
+                .values()
+                .map(|part| (part.object.clone(), link.asset.clone()))
+        })
+        .collect()
+}
+
+/// Every tracked override of `instance`, in scene order of its objects.
+/// `inner` maps prefab object IDs from inner prefabs to that prefab's name.
+pub(super) fn rows(
+    scene: &ComponentScene,
+    instance: &PrefabInstance,
+    inner: &HashMap<String, String>,
+) -> Vec<Row> {
+    let parts: HashMap<&str, _> = instance
+        .parts
+        .iter()
+        .filter(|(_, part)| super::prefab_marks::override_count(part) > 0)
+        .map(|(source, part)| (part.object.as_str(), (source, part)))
+        .collect();
+    let mut rows = Vec::new();
+    if parts.is_empty() {
+        return rows;
+    }
+    for object in &scene.objects {
+        let Some(&(source, part)) = parts.get(object.id.as_str()) else {
+            continue;
+        };
+        let inner = inner
+            .get(source)
+            .map(|name| Text::PrefabOverrideInner.plain().replace("{name}", name));
+        let mut push = |property: PrefabProperty, blocked: Option<String>| {
+            let field = field(&property);
+            rows.push(Row {
+                object: object.id.clone(),
+                label: format!("{} · {field}", object.name),
+                field,
+                property,
+                apply_blocked: inner.clone().or(blocked),
+            });
+        };
+        for &transform in &part.transform_overrides {
+            push(PrefabProperty::Transform(transform), None);
+        }
+        for source in &part.tint_overrides {
+            if let Some(id) = part.components.get(source) {
+                push(PrefabProperty::Tint(id.clone()), None);
+            }
+        }
+        for source in part.material_overrides.keys() {
+            if let Some(id) = part.components.get(source) {
+                push(PrefabProperty::Material(id.clone()), None);
+            }
+        }
+        if part.tag_override.is_some() {
+            push(PrefabProperty::Tags, None);
+        }
+        if part.layer_override.is_some() {
+            push(PrefabProperty::Layer, None);
+        }
+        for (source, values) in &part.script_overrides {
+            let Some(id) = part.components.get(source) else {
+                continue;
+            };
+            let properties = object
+                .components
+                .iter()
+                .find_map(|component| match &component.kind {
+                    Component::Script { binding, .. } if &component.id == id => {
+                        Some(&binding.properties)
+                    }
+                    _ => None,
+                });
+            for name in values.keys() {
+                let reference =
+                    properties
+                        .and_then(|values| values.get(name))
+                        .is_some_and(|value| {
+                            matches!(
+                                value,
+                                PropertyValue::ObjectRef(Some(_)) | PropertyValue::SensorRef(_)
+                            )
+                        });
+                push(
+                    PrefabProperty::Script(id.clone(), name.clone()),
+                    reference.then(|| Text::PrefabOverrideReference.plain().to_owned()),
+                );
+            }
+        }
+    }
+    rows
+}
+
+impl ComponentWorkspace {
+    /// The instance root and prefab asset of the object `id`, if linked.
+    fn instance_of(&self, id: &str) -> Option<(String, String)> {
+        self.session
+            .scene()
+            .prefabs
+            .iter()
+            .find(|(_, link)| link.parts.values().any(|part| part.object == id))
+            .map(|(root, link)| (root.clone(), link.asset.clone()))
+    }
+
+    /// The rows of the instance at `root`, read fresh.
+    pub(super) fn override_rows(&self, root: &str) -> Vec<Row> {
+        let Some(link) = self.session.scene().prefabs.get(root) else {
+            return Vec::new();
+        };
+        let mut inner = self
+            .prefab_files
+            .get(&link.asset)
+            .map(|file| inner_objects(&file.bytes))
+            .unwrap_or_default();
+        for asset in inner.values_mut() {
+            if let Some(file) = self.prefab_files.get(asset.as_str()) {
+                *asset = super::prefab_marks::display_name(&file.source).to_owned();
+            }
+        }
+        rows(self.session.scene(), link, &inner)
+    }
+
+    fn cached_override_rows(&mut self, root: &str) -> Vec<Row> {
+        let file = self
+            .session
+            .scene()
+            .prefabs
+            .get(root)
+            .and_then(|link| self.prefab_files.get(&link.asset))
+            .map_or(0, |file| file.bytes.len());
+        let key = (
+            self.session.revision(),
+            root.to_owned(),
+            self.prefab_stage.is_some(),
+            file,
+        );
+        if let Some((cached, rows)) = &self.prefab_overrides.rows {
+            if cached == &key {
+                return rows.clone();
+            }
+        }
+        let rows = self.override_rows(root);
+        self.prefab_overrides.rows = Some((key, rows.clone()));
+        rows
+    }
+
+    /// Apply or revert one row, as the per-field controls do.
+    fn change_override_row(&mut self, row: &Row, apply: bool) -> Result<(), SceneError> {
+        let hash = matches!(row.property, PrefabProperty::Material(_))
+            .then(|| self.instance_of(&row.object))
+            .flatten()
+            .and_then(|(root, _)| self.session.scene().prefabs.get(&root))
+            .map(|link| link.source_hash.clone());
+        self.change_prefab_override(&row.object, &row.property, apply, hash.as_deref())
+    }
+
+    /// Apply or revert every row of the instance at `root` as one Undo
+    /// step. Apply leaves rows it cannot apply and returns how many. A
+    /// failure undoes the steps already taken.
+    pub(super) fn change_all_overrides(
+        &mut self,
+        root: &str,
+        apply: bool,
+    ) -> Result<usize, SceneError> {
+        let rows = self.override_rows(root);
+        let start = self.session.history_position().0;
+        self.session.hold_redo();
+        let mut skipped = 0;
+        for row in rows {
+            if apply && row.apply_blocked.is_some() {
+                skipped += 1;
+                continue;
+            }
+            if let Err(error) = self.change_override_row(&row, apply) {
+                self.roll_back_overrides(start);
+                return Err(error);
+            }
+        }
+        if self.session.history_position().0 > start {
+            let label = if apply {
+                Text::PrefabApplyAllTitle
+            } else {
+                Text::PrefabRevertAllHistory
+            };
+            self.session
+                .squash_history_since(start, label.plain(), HistoryOrigin::Editor);
+        }
+        self.session.release_redo();
+        self.refresh();
+        Ok(skipped)
+    }
+
+    fn roll_back_overrides(&mut self, start: usize) {
+        let mut undone = 0;
+        while self.session.history_position().0 > start {
+            if self.history_step(self.session.revision(), true).is_err() {
+                break;
+            }
+            undone += 1;
+        }
+        self.session.discard_redo(undone);
+        self.session.release_redo();
+        self.refresh();
+    }
+
+    /// Ask before Apply All: list the saved files that use the prefab.
+    pub(super) fn begin_apply_all_overrides(&mut self, _ctx: &egui::Context, root: &str) {
+        let Some(link) = self.session.scene().prefabs.get(root) else {
+            return;
+        };
+        let asset = link.asset.clone();
+        let Some(source) = self
+            .prefab_files
+            .get(&asset)
+            .map(|file| file.source.clone())
+        else {
+            return;
+        };
+        let count = self
+            .override_rows(root)
+            .iter()
+            .filter(|row| row.apply_blocked.is_none())
+            .count();
+        #[cfg(target_os = "linux")]
+        let uses = {
+            let open = super::component_project_uses::open_scene_uses(
+                self.session.scene(),
+                &asset,
+                &source,
+            );
+            Some(super::component_project_uses::Search::start(
+                _ctx,
+                super::project_directory(&self.path).to_owned(),
+                asset.clone(),
+                source.clone(),
+                open,
+                self.session.is_dirty(),
+                false,
+            ))
+        };
+        self.prefab_overrides.apply_all = Some(ApplyAll {
+            root: root.to_owned(),
+            asset,
+            prefab: super::prefab_marks::display_name(&source).to_owned(),
+            count,
+            revision: self.session.revision(),
+            #[cfg(target_os = "linux")]
+            uses,
+        });
+    }
+
+    pub(super) fn show_apply_all_overrides(&mut self, ctx: &egui::Context) {
+        let Some(draft) = self.prefab_overrides.apply_all.take() else {
+            return;
+        };
+        // An edit since the question was asked: ask again from the Inspector.
+        if draft.revision != self.session.revision()
+            || !self
+                .session
+                .scene()
+                .prefabs
+                .get(&draft.root)
+                .is_some_and(|link| link.asset == draft.asset)
+        {
+            return;
+        }
+        let modal = egui::Modal::new(egui::Id::unique("apply_all_prefab_overrides"))
+            .frame(editor_theme::dialog_frame(ctx))
+            .show(ctx, |ui| {
+                ui.set_width((ctx.content_rect().width() - 48.0).clamp(260.0, 520.0));
+                kit::dialog_heading(ui, Text::PrefabApplyAllTitle.plain());
+                ui.label(
+                    Text::PrefabApplyAllEffect
+                        .plain()
+                        .replace("{count}", &draft.count.to_string())
+                        .replace("{prefab}", &draft.prefab),
+                );
+                #[cfg(target_os = "linux")]
+                if let Some(uses) = &draft.uses {
+                    // The list is for reading here; its rows open nothing.
+                    let _ = uses.list_ui(ui);
+                }
+                let cancel = Text::ComponentCancel.plain();
+                let apply = Text::PrefabOverridesApplyAll.plain();
+                kit::dialog_footer(ui, &[cancel, apply], |ui| {
+                    let cancel = kit::button(ui, cancel).clicked();
+                    let apply = kit::primary_button(ui, apply).clicked();
+                    (cancel, apply)
+                })
+            });
+        let (cancel, apply) = modal.inner;
+        let escape = modal.is_top_modal
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let enter = modal.is_top_modal
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        if cancel || escape {
+            return;
+        }
+        if apply || enter {
+            let result = self.change_all_overrides(&draft.root, true);
+            self.report_prefab_result(Text::PrefabApply, result);
+            return;
+        }
+        self.prefab_overrides.apply_all = Some(draft);
+    }
+
+    /// The Overrides list for the selected object's instance.
+    pub(super) fn prefab_overrides_ui(&mut self, ui: &mut egui::Ui, blocked: bool) {
+        let Some(id) = self.draft.as_ref().map(|object| object.id.clone()) else {
+            return;
+        };
+        let Some((root, asset)) = self.instance_of(&id) else {
+            return;
+        };
+        let rows = self.cached_override_rows(&root);
+        let missing = !self.prefab_files.contains_key(&asset);
+        let in_stage = self.prefab_stage.is_some();
+        let can_edit = !blocked
+            && self.inspector_scrub.is_none()
+            && !self.runtime.in_play_mode()
+            && !self.authored_edit_pending();
+        let stage_block = self.prefab_files.get(&asset).map(|file| {
+            let name = file
+                .source
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(&file.source);
+            Text::PrefabApplyInStage.plain().replace("{name}", name)
+        });
+        let apply_block = |row: &Row| {
+            if missing {
+                Some(Text::PrefabOverridesMissing.plain().to_owned())
+            } else if in_stage {
+                stage_block.clone()
+            } else {
+                row.apply_blocked.clone()
+            }
+        };
+        let about = format!(
+            "{} {}",
+            Text::PrefabOverridesKinds.plain(),
+            Text::PrefabOverridesOther.plain()
+        );
+        let mut action = None;
+        let header = egui::CollapsingHeader::new(Text::PrefabOverrides.plain())
+            .id_salt("prefab_overrides")
+            .default_open(true)
+            .show(ui, |ui| {
+                if rows.is_empty() {
+                    ui.weak(Text::PrefabOverridesNone.plain())
+                        .on_hover_text(&about);
+                    return;
+                }
+                for (index, row) in rows.iter().enumerate() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(&row.label);
+                        let blocked = apply_block(row);
+                        let apply = ui
+                            .add_enabled(
+                                can_edit && blocked.is_none(),
+                                egui::Button::new(Text::PrefabOverrideApply.plain()),
+                            )
+                            .on_hover_text(
+                                Text::PrefabOverrideApplyHover
+                                    .plain()
+                                    .replace("{field}", &row.field),
+                            )
+                            .on_disabled_hover_text(blocked.unwrap_or_default());
+                        if apply.clicked() {
+                            action = Some(Act::Row(index, true));
+                        }
+                        let revert = ui
+                            .add_enabled(
+                                can_edit && !missing,
+                                egui::Button::new(Text::PrefabOverrideRevert.plain()),
+                            )
+                            .on_hover_text(
+                                Text::PrefabOverrideRevertHover
+                                    .plain()
+                                    .replace("{field}", &row.field),
+                            )
+                            .on_disabled_hover_text(if missing {
+                                Text::PrefabOverridesMissing.plain()
+                            } else {
+                                ""
+                            });
+                        if revert.clicked() {
+                            action = Some(Act::Row(index, false));
+                        }
+                    });
+                }
+                ui.horizontal_wrapped(|ui| {
+                    let any_apply = rows.iter().any(|row| apply_block(row).is_none());
+                    if ui
+                        .add_enabled(
+                            can_edit && any_apply,
+                            egui::Button::new(Text::PrefabOverridesApplyAll.plain()),
+                        )
+                        .on_disabled_hover_text(
+                            rows.first().and_then(apply_block).unwrap_or_default(),
+                        )
+                        .clicked()
+                    {
+                        action = Some(Act::ApplyAll);
+                    }
+                    if ui
+                        .add_enabled(
+                            can_edit && !missing,
+                            egui::Button::new(Text::PrefabOverridesRevertAll.plain()),
+                        )
+                        .clicked()
+                    {
+                        action = Some(Act::RevertAll);
+                    }
+                });
+            });
+        header.header_response.on_hover_text(&about);
+        match action {
+            Some(Act::Row(index, apply)) => {
+                let result = self.change_override_row(&rows[index], apply);
+                let label = if apply {
+                    Text::PrefabApply
+                } else {
+                    Text::PrefabRevert
+                };
+                self.report_prefab_result(label, result);
+            }
+            Some(Act::ApplyAll) => self.begin_apply_all_overrides(ui.ctx(), &root),
+            Some(Act::RevertAll) => {
+                let result = self.change_all_overrides(&root, false);
+                self.report_prefab_result(Text::PrefabRevert, result);
+            }
+            None => {}
+        }
+    }
+}

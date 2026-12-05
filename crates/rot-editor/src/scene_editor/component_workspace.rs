@@ -246,6 +246,8 @@ mod model_placement;
 
 #[path = "prefab_marks.rs"]
 mod prefab_marks;
+#[path = "prefab_overrides.rs"]
+mod prefab_overrides;
 #[path = "component_prefab_stage.rs"]
 mod prefab_stage;
 #[path = "component_prefabs.rs"]
@@ -708,6 +710,8 @@ pub(super) struct ComponentWorkspace {
     pub(super) revoke_ai_connection: bool,
     /// Prefab instance marks for Hierarchy rows, rebuilt with the rows.
     prefab_marks: prefab_marks::Marks,
+    /// The Inspector's Overrides list and its Apply All question.
+    prefab_overrides: prefab_overrides::State,
 }
 
 pub(super) fn project_directory(scene_path: &std::path::Path) -> &std::path::Path {
@@ -1068,6 +1072,7 @@ impl ComponentWorkspace {
             #[cfg(any(unix, windows))]
             revoke_ai_connection: false,
             prefab_marks: Default::default(),
+            prefab_overrides: Default::default(),
         };
         if let Some(assets) = editor.assets.take() {
             let mut issues = Vec::new();
@@ -1946,6 +1951,7 @@ impl ComponentWorkspace {
             || self.light_aim.is_some()
             || self.collider_fit.is_some()
             || self.unpack_prefab_draft.is_some()
+            || self.prefab_overrides.apply_all.is_some()
     }
 
     fn viewport_edit_active(&self) -> bool {
@@ -5172,6 +5178,7 @@ impl ComponentWorkspace {
         self.show_light_aim(&ctx);
         self.show_collider_fit(&ctx);
         self.show_unpack_prefab(&ctx);
+        self.show_apply_all_overrides(&ctx);
         self.open_requested_prefab_stage(&ctx);
         self.show_prefab_stage_exit(&ctx);
         self.asset_use_reveal = None;

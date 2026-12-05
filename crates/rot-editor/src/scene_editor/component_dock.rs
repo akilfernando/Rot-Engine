@@ -2125,6 +2125,7 @@ impl ComponentWorkspace {
                         self.local_transform_menu(ui);
                         self.parent_ui(ui);
                         self.prefab_inspector(ui, blocked);
+                        self.prefab_overrides_ui(ui, blocked);
                         if self.draft.is_some() {
                             let allow_new = self.material_controls();
                             let collider_edit = self.collider_inspector_state();
