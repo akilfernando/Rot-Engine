@@ -132,18 +132,18 @@ mod component_commands;
 mod component_hud;
 #[path = "component_placement.rs"]
 mod component_placement;
-#[path = "scene_drop.rs"]
-mod scene_drop;
-#[path = "scene_isolation.rs"]
-mod scene_isolation;
-#[path = "scene_view_move.rs"]
-mod scene_view_move;
 #[path = "component_ragdoll.rs"]
 mod component_ragdoll;
 #[path = "component_two_d.rs"]
 mod component_two_d;
 #[path = "component_version_control.rs"]
 mod component_version_control;
+#[path = "scene_drop.rs"]
+mod scene_drop;
+#[path = "scene_isolation.rs"]
+mod scene_isolation;
+#[path = "scene_view_move.rs"]
+mod scene_view_move;
 use component_commands::{Handled, ObjectClipboard};
 
 #[path = "component_material.rs"]
@@ -3844,13 +3844,19 @@ fn scene_icons_menu(ui: &mut egui::Ui, icons: &mut crate::workspace::SceneIcons)
     use crate::workspace::{SceneIcon, SceneIcons};
     ui.menu_button(Text::SceneIcons.plain(), |ui| {
         if ui
-            .add_enabled(*icons != SceneIcons::ALL, egui::Button::new(Text::SceneIconsShowAll.plain()))
+            .add_enabled(
+                *icons != SceneIcons::ALL,
+                egui::Button::new(Text::SceneIconsShowAll.plain()),
+            )
             .clicked()
         {
             *icons = SceneIcons::ALL;
         }
         if ui
-            .add_enabled(icons.any(), egui::Button::new(Text::SceneIconsHideAll.plain()))
+            .add_enabled(
+                icons.any(),
+                egui::Button::new(Text::SceneIconsHideAll.plain()),
+            )
             .clicked()
         {
             *icons = SceneIcons::NONE;

@@ -123,7 +123,9 @@ fn placed(editor: &ComponentWorkspace) -> &ObjectNode {
 }
 
 fn close(a: [f32; 3], b: [f64; 3]) -> bool {
-    a.iter().zip(b).all(|(a, b)| (f64::from(*a) - b).abs() < 1e-3)
+    a.iter()
+        .zip(b)
+        .all(|(a, b)| (f64::from(*a) - b).abs() < 1e-3)
 }
 
 #[test]
@@ -191,7 +193,10 @@ fn with_nothing_under_the_pointer_a_drop_lands_on_the_ground_not_on_itself() {
     editor.place_asset_in_view(&asset, view(camera, CENTER));
     // Had the crate (placed first at the origin) been its own surface it
     // would stand on its own top, at y = 1.
-    assert!(close(placed(&editor).transform.translation, [0.0, 0.5, 0.0]));
+    assert!(close(
+        placed(&editor).transform.translation,
+        [0.0, 0.5, 0.0]
+    ));
 }
 
 #[test]
@@ -257,7 +262,10 @@ fn snapping_rounds_x_and_z_and_keeps_the_resting_height() {
         mut editor, asset, ..
     } = fixture(Vec::new(), 0.3);
     editor.place_asset_in_view(&asset, view(camera, CENTER));
-    assert!(close(placed(&editor).transform.translation, [1.3, 0.3, -0.8]));
+    assert!(close(
+        placed(&editor).transform.translation,
+        [1.3, 0.3, -0.8]
+    ));
 }
 
 #[test]

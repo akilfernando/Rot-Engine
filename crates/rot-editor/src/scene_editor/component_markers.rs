@@ -451,7 +451,11 @@ mod tests {
         lights_off.set(SceneIcon::PointLight, false);
         assert_eq!(
             kinds(lights_off),
-            [(0, 0, Kind::Camera), (1, 0, Kind::Audio), (1, 1, Kind::Audio)]
+            [
+                (0, 0, Kind::Camera),
+                (1, 0, Kind::Audio),
+                (1, 1, Kind::Audio)
+            ]
         );
         let mut cameras_only = SceneIcons::NONE;
         cameras_only.set(SceneIcon::Camera, true);

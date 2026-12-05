@@ -182,8 +182,12 @@ fn isolation_follows_new_objects_and_selection_undo_and_hide_in_viewport() {
     editor.command(Action::Redo);
     assert_eq!(drawn(&editor), expected);
     // Hide in Viewport still hides an isolated object.
-    editor.set_view_flag(crate::scene_editor::component_view::Flag::Hidden, true, vec!["far".into()]);
-    assert_eq!(drawn(&editor), [created.clone()]);
+    editor.set_view_flag(
+        crate::scene_editor::component_view::Flag::Hidden,
+        true,
+        vec!["far".into()],
+    );
+    assert_eq!(drawn(&editor), std::slice::from_ref(&created));
     let far = editor
         .session
         .scene()
@@ -192,7 +196,11 @@ fn isolation_follows_new_objects_and_selection_undo_and_hide_in_viewport() {
         .position(|object| object.id == "far")
         .unwrap();
     assert!(editor.view_flags[far].eye && editor.view_flags[far].hidden);
-    editor.set_view_flag(crate::scene_editor::component_view::Flag::Hidden, false, vec!["far".into()]);
+    editor.set_view_flag(
+        crate::scene_editor::component_view::Flag::Hidden,
+        false,
+        vec!["far".into()],
+    );
     // Deleting the last isolated objects ends the isolation.
     select(&mut editor, &["far", &created]);
     editor.command(Action::Delete);
@@ -211,7 +219,10 @@ fn isolating_needs_a_selection_and_a_reopened_scene_starts_without_it() {
     assert_eq!(editor.isolate_refusal(), Some(Text::IsolateSelectNothing));
     editor.command(Action::IsolateSelection);
     assert!(!editor.isolating());
-    assert_eq!(editor.error.as_deref(), Some(Text::IsolateSelectNothing.plain()));
+    assert_eq!(
+        editor.error.as_deref(),
+        Some(Text::IsolateSelectNothing.plain())
+    );
     select(&mut editor, &["lid"]);
     editor.command(Action::IsolateSelection);
     assert!(editor.isolating());

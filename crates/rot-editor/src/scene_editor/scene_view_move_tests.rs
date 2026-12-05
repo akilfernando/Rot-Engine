@@ -1,6 +1,6 @@
 use super::*;
-use eframe::egui;
 use crate::workspace::Workspace;
+use eframe::egui;
 use rot_scene::component_scene::{
     Component, ComponentInstance, ComponentScene, ComponentSession, Geometry, ObjectNode,
 };
@@ -132,9 +132,7 @@ fn move_to_view_keeps_a_group_together_around_its_centre() {
     let centre =
         (world(&editor, "rig").w_axis.truncate() + world(&editor, "lamp").w_axis.truncate()) / 2.0;
     assert!((centre - pivot).length() < 1e-5);
-    assert!(
-        (world(&editor, "lamp").w_axis - world(&editor, "child").w_axis - gap).length() < 1e-5
-    );
+    assert!((world(&editor, "lamp").w_axis - world(&editor, "child").w_axis - gap).length() < 1e-5);
     assert!(
         ((world(&editor, "lamp").w_axis.truncate() - lamp)
             - (world(&editor, "rig").w_axis.truncate() - rig))
@@ -187,10 +185,7 @@ fn both_commands_refuse_with_a_reason() {
     let before = editor.session.scene().clone();
     select(&mut editor, &[]);
     for action in [Action::MoveToView, Action::AlignWithView] {
-        assert_eq!(
-            editor.view_move_refusal(action),
-            Some(Text::ViewMoveSelect)
-        );
+        assert_eq!(editor.view_move_refusal(action), Some(Text::ViewMoveSelect));
         editor.command(action);
         assert_eq!(editor.error.as_deref(), Some(Text::ViewMoveSelect.plain()));
     }

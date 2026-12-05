@@ -1680,12 +1680,8 @@ impl ComponentWorkspace {
                                     ui.close();
                                 }
                             }
-                            if action_menu_item(
-                                ui,
-                                &self.workspace,
-                                Action::IsolateSelection,
-                                true,
-                            ) {
+                            if action_menu_item(ui, &self.workspace, Action::IsolateSelection, true)
+                            {
                                 isolate = Some(Some(object.id.clone()));
                             }
                             if action_menu_item(

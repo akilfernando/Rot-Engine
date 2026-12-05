@@ -123,10 +123,8 @@ impl ComponentWorkspace {
         );
         let padding = egui::vec2(8.0, 4.0);
         let size = badge.size() + padding * 2.0;
-        let notice = egui::Rect::from_min_size(
-            rect.left_bottom() + egui::vec2(8.0, -8.0 - size.y),
-            size,
-        );
+        let notice =
+            egui::Rect::from_min_size(rect.left_bottom() + egui::vec2(8.0, -8.0 - size.y), size);
         painter.rect_filled(notice, 4, ui.visuals().extreme_bg_color);
         painter.galley(notice.min + padding, badge, ui.visuals().text_color());
         let exit = egui::Rect::from_min_size(

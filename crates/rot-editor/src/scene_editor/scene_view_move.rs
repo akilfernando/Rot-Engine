@@ -76,17 +76,16 @@ impl ComponentWorkspace {
             })
             .collect();
         let world = |index: usize| self.preview_world.get(index).copied();
-        let parent_world = |index: usize| {
-            self.parents[index].map_or(Some(DMat4::IDENTITY), |parent| world(parent))
-        };
+        let parent_world = |index: usize| self.parents[index].map_or(Some(DMat4::IDENTITY), world);
         let mut edits = Vec::with_capacity(roots.len());
         if action == Action::AlignWithView {
             let Some(&index) = roots.first() else { return };
             let Some(parent) = parent_world(index) else {
                 return;
             };
-            let parent_rotation = self.parents[index]
-                .map_or(DQuat::IDENTITY, |parent| scene.world_rotation(parent, &self.parents));
+            let parent_rotation = self.parents[index].map_or(DQuat::IDENTITY, |parent| {
+                scene.world_rotation(parent, &self.parents)
+            });
             let mut object = scene.objects[index].clone();
             object.transform.translation = local_point(parent, eye).as_vec3().to_array();
             // Stored as X, Y and Z angles in radians applied Z, then Y, then X.
