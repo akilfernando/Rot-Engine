@@ -37,8 +37,8 @@ On Linux, approved apps can create plain Lua starters and propose project
 Lua changes for review in AI Connection.
 Approved apps can list saved project scenes, their Open, Startup and Start
 destination markers, and their position in Scenes in Build through `rot_tools`.
-On Linux, an approved app can request a standalone build. The creator
-reviews it in AI Connection and chooses the destination in the Build card.
+An approved Linux app can check readiness and request a build.
+The creator reviews it and chooses the destination.
 `rot_tools` indexes commands, components and [Lua](LUA-API.md). Help → Documentation
 opens the [guide](guide/README.md). Compare two skies and sun settings at fixed exposure in the
 [Harbor Bell exercise](guide/harbor-bell-lighting.md), also in `rot_tools`.

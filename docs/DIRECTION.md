@@ -267,6 +267,13 @@ Linux build. A later conflict preserved a manual source edit, and a new
 connection read the accepted source by the same asset ID.
 [Reviewed shared Lua modules](https://github.com/akilfernando/Rot-Engine/pull/116)
 
+With an unsaved edit in Two Rooms, docked Codex read the Save
+requirement from Build inspection. After creator Save, a new turn saw
+availability and submitted a request for review. The creator chose the
+destination. The completed build contained both selected rooms, and
+a fresh turn read the exact warning for the omitted Landing scene.
+[Build request readiness](https://github.com/akilfernando/Rot-Engine/pull/117)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the
