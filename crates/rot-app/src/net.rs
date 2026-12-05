@@ -43,7 +43,8 @@ use std::time::{Duration, Instant};
 
 /// 2 added Net Sync's `Sync` and `Owner` frames; 3 added `Spawn` and
 /// `Despawn`; 4 added `Value`; 5 added `Sync` velocities; 6 added `Ping`
-/// and `Pong`; 7 added `ObjectMsg`. A game refuses a host whose `Welcome`
+/// and `Pong`; 7 added `ObjectMsg`, `Scene`, `Loaded`, `Ready` and `Anim`.
+/// A game refuses a host whose `Welcome`
 /// names another protocol, and says which.
 const PROTOCOL: u32 = 7;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
@@ -77,6 +78,14 @@ const QUALITY_INTERVAL: Duration = Duration::from_secs(1);
 /// further join fails at once rather than start another thread.
 const MAX_JOINS_IN_FLIGHT: usize = 4;
 const HOST_ID: u32 = 1;
+/// How long a game may take to load a scene the host chose. The host waits
+/// this long for every game before it reports the load finished, drops a
+/// game that joined during the load and has not loaded it by then, and
+/// neither side drops a quiet connection for this long once a load starts:
+/// a game that loads on its main thread cannot answer pings meanwhile.
+pub const SCENE_LOAD_TIMEOUT: Duration = Duration::from_secs(30);
+/// The longest reason a game gives the host for a failed load.
+const MAX_LOAD_ERROR_BYTES: usize = 256;
 /// Why a serviced game's session closed when its backlog overflowed.
 const PAUSED_OVERFLOW: &str = "more arrived than this game can hold while it is paused";
 
@@ -158,6 +167,28 @@ enum Wire {
         name: String,
         #[serde(default)]
         data: Json,
+    },
+    /// The host takes the session to the scene with this ID in Scenes in
+    /// Build, as its load number `g` (from 1, rising). Frames the host sends
+    /// after this one belong to that scene. Only the host sends it.
+    Scene {
+        g: u32,
+        scene: String,
+    },
+    /// A client loaded the host's load `g`, or failed to with `error`. Its
+    /// frames after this one belong to that scene; until then the host
+    /// ignores its frames about objects, values and messages.
+    Loaded {
+        g: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    /// Every game loaded load `g`, or the wait timed out with the peers in
+    /// `waiting` still loading. Only the host sends it.
+    Ready {
+        g: u32,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        waiting: Vec<u32>,
     },
     /// Asks the other side to echo `nonce` at once, to time the round trip.
     Ping {
@@ -288,6 +319,8 @@ struct Conn {
     write: VecDeque<u8>,
     /// When anything last arrived.
     heard: Instant,
+    /// While a scene load is under way, silence is not closed until this.
+    patience: Option<Instant>,
     next_ping: Instant,
     nonce: u32,
     /// Pings sent and not yet answered, oldest first.
@@ -318,6 +351,7 @@ impl Conn {
             read: Vec::new(),
             write: VecDeque::new(),
             heard: now,
+            patience: None,
             next_ping: now,
             nonce: 0,
             unanswered: VecDeque::new(),
@@ -331,7 +365,10 @@ impl Conn {
     /// is due if `pinging`. Frames waiting to be read are not silence: a
     /// busy game reads them on a later tick.
     fn tend(&mut self, now: Instant, pinging: bool) -> Result<(), Closed> {
-        if self.read.is_empty() && now.saturating_duration_since(self.heard) >= IDLE_TIMEOUT {
+        if self.read.is_empty()
+            && now.saturating_duration_since(self.heard) >= IDLE_TIMEOUT
+            && self.patience.is_none_or(|until| now >= until)
+        {
             return Err(Closed::Silent);
         }
         if !pinging || now < self.next_ping {
@@ -446,6 +483,9 @@ fn checked(name: &str, data: &Json) -> Result<(), Closed> {
 struct Peer {
     id: u32,
     conn: Conn,
+    /// The host's load this peer last reported loaded: its frames belong to
+    /// that scene.
+    generation: u32,
 }
 
 struct Hosting {
@@ -464,6 +504,13 @@ struct Hosting {
     values: BTreeMap<String, BTreeMap<String, (Json, u32)>>,
     /// Answers searches while the session's script announces it.
     announcer: Option<discovery::Announcer>,
+    /// Peers that have not yet loaded the current scene load.
+    waiting: BTreeSet<u32>,
+    /// When the wait for the current load ends, while it lasts.
+    deadline: Option<Instant>,
+    /// Games that joined after a load and are loading its scene. The
+    /// others hear of one only once it has loaded.
+    admitting: BTreeSet<u32>,
 }
 
 /// What a peer's frame about an object amounts to.
@@ -488,6 +535,9 @@ impl Hosting {
             handed_from: BTreeMap::new(),
             values: BTreeMap::new(),
             announcer: None,
+            waiting: BTreeSet::new(),
+            deadline: None,
+            admitting: BTreeSet::new(),
         }
     }
 
@@ -748,10 +798,17 @@ impl Events {
     /// At most a tick's worth of each kind, oldest first.
     fn take_tick(&mut self) -> Vec<NetEvent> {
         let (mut scripts, mut replication, mut spawning) = (0, 0, 0);
+        // A scene load ends the tick's events: the rest are for the next
+        // scene, and wait here while the game loads it.
+        let mut loading = false;
         let count = self
             .queue
             .iter()
             .position(|(event, _)| {
+                if loading {
+                    return true;
+                }
+                loading = matches!(event, NetEvent::LoadScene { .. });
                 let count = if event.is_replication() {
                     &mut replication
                 } else if event.is_spawning() {
@@ -793,6 +850,54 @@ pub struct NetDriver {
     clock: Clock,
     /// When the current measure of round trips and traffic began.
     measuring: Option<Instant>,
+    /// The session's scene loads as this game sees them.
+    load: SceneLoad,
+    /// Gameplay messages dropped as sent for another scene, not yet reported.
+    dropped: u32,
+}
+
+/// Scene loads the session's host chose (`host.net.load_scene`).
+#[derive(Default)]
+struct SceneLoad {
+    /// The latest load: on a host the one it started, on a client the one
+    /// it was told of. 0 before any.
+    generation: u32,
+    /// That load's scene ID.
+    scene: String,
+    /// The load whose `LoadScene` event a poll last handed to the game.
+    handed: u32,
+    /// The load the game last reported loaded.
+    loaded: u32,
+}
+
+impl SceneLoad {
+    /// Between being told of a load and reporting it loaded: frames the
+    /// game sends then come from the scene it is leaving.
+    fn loading(&self) -> bool {
+        self.loaded != self.generation
+    }
+}
+
+impl Wire {
+    /// A frame about the scene's objects, values or messages, which belongs
+    /// to the scene loaded when it was sent.
+    fn of_scene(&self) -> bool {
+        matches!(
+            self,
+            Self::Msg { .. }
+                | Self::ObjectMsg { .. }
+                | Self::Sync { .. }
+                | Self::Owner { .. }
+                | Self::Spawn { .. }
+                | Self::Despawn { .. }
+                | Self::Value { .. }
+        )
+    }
+
+    /// A gameplay message, which is counted when it is dropped.
+    fn is_message(&self) -> bool {
+        matches!(self, Self::Msg { .. } | Self::ObjectMsg { .. })
+    }
 }
 
 impl NetDriver {
@@ -865,10 +970,12 @@ impl NetDriver {
                 NetCommand::Despawn { object } => self.despawn(object),
                 NetCommand::Value { object, key, value } => self.value(object, key, value),
                 NetCommand::Prefabs(assets) => self.prefabs = assets,
+                NetCommand::LoadScene { scene } => self.load_scene(scene),
                 NetCommand::Announce(name) => self.announce(name),
                 NetCommand::Search { duration } => self.search(duration),
             }
         }
+        self.report_dropped();
         self.flush();
     }
 
@@ -876,7 +983,162 @@ impl NetDriver {
     /// waits for the next poll.
     pub fn poll(&mut self) -> Vec<NetEvent> {
         self.tend();
-        self.events.take_tick()
+        let events = self.events.take_tick();
+        if let Some(NetEvent::LoadScene { generation, .. }) = events.last() {
+            self.load.handed = *generation;
+        }
+        events
+    }
+
+    /// The game installed the scene of the last `LoadScene` a poll handed
+    /// it, keeping this driver: a client tells the host, and frames it
+    /// sends from now on belong to the new scene.
+    pub fn scene_ready(&mut self) {
+        let generation = self.load.handed;
+        if generation == 0 || self.load.loaded == generation {
+            return;
+        }
+        self.load.loaded = generation;
+        match &mut self.role {
+            Role::Client(_) => self.send_to_host(&Wire::Loaded {
+                g: generation,
+                error: None,
+            }),
+            Role::Host(_) => {
+                let now = self.clock.now();
+                self.with_host(|driver, host| driver.finish_load(host, now));
+            }
+            Role::Offline | Role::Joining(_) => {}
+        }
+        self.flush();
+    }
+
+    /// The game could not load the scene of the last `LoadScene` a poll
+    /// handed it: a client tells the host why and leaves the session; a host
+    /// closes it.
+    pub fn scene_failed(&mut self, error: &str) {
+        let scene = self.load.scene.clone();
+        match &self.role {
+            Role::Client(_) => {
+                let mut error = error.to_owned();
+                if error.len() > MAX_LOAD_ERROR_BYTES {
+                    let mut end = MAX_LOAD_ERROR_BYTES;
+                    while !error.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    error.truncate(end);
+                }
+                let reason = format!("could not load the host's scene {scene}: {error}");
+                self.send_to_host(&Wire::Loaded {
+                    g: self.load.handed,
+                    error: Some(error),
+                });
+                self.flush();
+                self.close(Some(&reason));
+            }
+            Role::Host(_) => {
+                self.close(Some(&format!("could not load the scene {scene}: {error}")));
+            }
+            Role::Offline | Role::Joining(_) => {}
+        }
+    }
+
+    /// Runs `act` on the hosting role, taken out for the call.
+    fn with_host(&mut self, act: impl FnOnce(&mut Self, &mut Hosting)) {
+        if let Role::Host(mut host) = std::mem::take(&mut self.role) {
+            act(self, &mut host);
+            if matches!(self.role, Role::Offline) {
+                self.role = Role::Host(host);
+            }
+        }
+    }
+
+    /// Starts a load of `scene` for the whole session.
+    fn load_scene(&mut self, scene: String) {
+        if !matches!(self.role, Role::Host(_)) {
+            return;
+        }
+        if self.load.loading() {
+            self.events.push(NetEvent::Warning(
+                "Ignored host.net.load_scene: the session is still loading a scene".into(),
+            ));
+            return;
+        }
+        let Some(generation) = self.load.generation.checked_add(1) else {
+            return;
+        };
+        let now = self.clock.now();
+        self.load.generation = generation;
+        self.load.scene = scene.clone();
+        self.with_host(|driver, host| {
+            // The old scene's objects, owners and values end with it.
+            host.spawned.clear();
+            host.owners.clear();
+            host.handed_from.clear();
+            host.values.clear();
+            host.waiting = host
+                .peers
+                .iter()
+                .map(|peer| peer.id)
+                .filter(|id| !host.admitting.contains(id))
+                .collect();
+            host.deadline = Some(now + SCENE_LOAD_TIMEOUT);
+            for peer in &mut host.peers {
+                peer.conn.patience = Some(now + SCENE_LOAD_TIMEOUT);
+            }
+            let wire = Wire::Scene {
+                g: generation,
+                scene: scene.clone(),
+            };
+            broadcast(host, &mut driver.events, &wire, None);
+        });
+        self.events.push(NetEvent::LoadScene { generation, scene });
+    }
+
+    /// Ends the wait for the current load once every game has loaded it,
+    /// or at its deadline: every game hears which were still loading.
+    fn finish_load(&mut self, host: &mut Hosting, now: Instant) {
+        let Some(deadline) = host.deadline else {
+            return;
+        };
+        let loaded = host.waiting.is_empty() && !self.load.loading();
+        if !loaded && now < deadline {
+            return;
+        }
+        host.deadline = None;
+        let mut waiting: Vec<u32> = std::mem::take(&mut host.waiting).into_iter().collect();
+        if self.load.loading() {
+            waiting.insert(0, HOST_ID);
+        }
+        let wire = Wire::Ready {
+            g: self.load.generation,
+            waiting: waiting.clone(),
+        };
+        broadcast(host, &mut self.events, &wire, None);
+        self.events.push(NetEvent::SceneLoaded {
+            scene: self.load.scene.clone(),
+            waiting,
+        });
+    }
+
+    /// Whether this game drops a frame it is about to send, because it
+    /// comes from the scene the game is leaving.
+    fn stale_outgoing(&mut self, wire: &Wire) -> bool {
+        if !(self.load.loading() && wire.of_scene()) {
+            return false;
+        }
+        if wire.is_message() {
+            self.dropped += 1;
+        }
+        true
+    }
+
+    /// Hands the count of dropped messages to the engine.
+    fn report_dropped(&mut self) {
+        if self.dropped > 0 {
+            let count = std::mem::take(&mut self.dropped);
+            self.events.push(NetEvent::Dropped(count));
+        }
     }
 
     /// Whether the game is in a session or joining one, and so should be
@@ -916,6 +1178,7 @@ impl NetDriver {
                 self.accept(&mut host, now);
                 self.read_peers(&mut host, now);
                 self.tend_peers(&mut host, now);
+                self.finish_load(&mut host, now);
                 self.role = Role::Host(host);
             }
             Role::Client(mut client) => {
@@ -941,6 +1204,7 @@ impl NetDriver {
         }
         self.measure(now);
         self.poll_discovery();
+        self.report_dropped();
         self.flush();
     }
 
@@ -952,6 +1216,25 @@ impl NetDriver {
             .filter_map(|peer| peer.conn.tend(now, true).is_err().then_some(peer.id))
             .collect();
         for id in dropped {
+            drop_peer(host, &mut self.events, id);
+        }
+        // A game that joined during or after a load and has not loaded its
+        // scene in time is turned away.
+        let late: Vec<u32> = host
+            .peers
+            .iter()
+            .filter(|peer| {
+                host.admitting.contains(&peer.id)
+                    && peer.conn.patience.is_some_and(|until| now >= until)
+            })
+            .map(|peer| peer.id)
+            .collect();
+        for id in late {
+            self.events.push(NetEvent::SceneFailed {
+                peer: id,
+                scene: self.load.scene.clone(),
+                error: "did not load the scene in time".into(),
+            });
             drop_peer(host, &mut self.events, id);
         }
     }
@@ -998,8 +1281,10 @@ impl NetDriver {
     }
 
     fn status(&mut self, status: NetStatus, id: Option<u32>, error: Option<&str>) {
-        // Every status starts or ends a session, and with it the measure.
+        // Every status starts or ends a session, and with it the measure
+        // and the session's scene loads.
         self.measuring = None;
+        self.load = SceneLoad::default();
         self.events.push(NetEvent::Status {
             status,
             id,
@@ -1108,6 +1393,12 @@ impl NetDriver {
         if client.id.is_none() {
             return;
         }
+        if self.stale_outgoing(wire) {
+            return;
+        }
+        let Role::Client(client) = &mut self.role else {
+            return;
+        };
         if let Some(bytes) = frame(wire) {
             if client.conn.queue(&bytes).is_err() {
                 self.close(Some("the host stopped reading"));
@@ -1124,6 +1415,7 @@ impl NetDriver {
                 name,
                 data,
             }),
+            Role::Host(_) if self.load.loading() => self.dropped += 1,
             Role::Host(host) => {
                 let wire = Wire::Msg {
                     from: Some(HOST_ID),
@@ -1157,6 +1449,7 @@ impl NetDriver {
                 name,
                 data,
             }),
+            Role::Host(_) if self.load.loading() => self.dropped += 1,
             Role::Host(host) => {
                 let wire = Wire::ObjectMsg {
                     from: Some(HOST_ID),
@@ -1175,6 +1468,7 @@ impl NetDriver {
         match &mut self.role {
             Role::Offline | Role::Joining(_) => {}
             Role::Client(_) => self.send_to_host(&sync_wire(None, tick, objects)),
+            Role::Host(_) if self.load.loading() => {}
             Role::Host(host) => {
                 broadcast(
                     host,
@@ -1188,6 +1482,9 @@ impl NetDriver {
 
     /// Only a host hands out objects.
     fn owner(&mut self, object: String, peer: u32) {
+        if self.load.loading() {
+            return;
+        }
         if let Role::Host(host) = &mut self.role {
             host.hand(&object, peer);
             broadcast(host, &mut self.events, &Wire::Owner { object, peer }, None);
@@ -1204,6 +1501,7 @@ impl NetDriver {
                 key,
                 data,
             }),
+            Role::Host(_) if self.load.loading() => {}
             Role::Host(host) => {
                 if host.store_value(&id, &key, &data, HOST_ID) {
                     let wire = Wire::Value {
@@ -1223,6 +1521,7 @@ impl NetDriver {
         match &mut self.role {
             Role::Offline | Role::Joining(_) => {}
             Role::Client(_) => self.send_to_host(&spawn_wire(None, object, asset, &pose)),
+            Role::Host(_) if self.load.loading() => {}
             Role::Host(host) => {
                 if host.spawned.len() >= MAX_TRACKED_SPAWNED || host.spawned.contains_key(&object) {
                     return;
@@ -1248,6 +1547,7 @@ impl NetDriver {
         match &mut self.role {
             Role::Offline | Role::Joining(_) => {}
             Role::Client(_) => self.send_to_host(&Wire::Despawn { from: None, object }),
+            Role::Host(_) if self.load.loading() => {}
             Role::Host(host) => {
                 if host.spawned.remove(&object).is_some() {
                     host.forget(&object);
@@ -1298,40 +1598,48 @@ impl NetDriver {
             };
             let id = host.next_id;
             host.next_id += 1;
+            // After a load, a newcomer first loads the session's scene; the
+            // others hear of it, and it hears of the scene's objects, once
+            // it has.
+            if self.load.generation > 0 {
+                let mut greeting = Vec::new();
+                let announced = host
+                    .peers
+                    .iter()
+                    .filter(|peer| !host.admitting.contains(&peer.id))
+                    .map(|peer| Wire::Joined { peer: peer.id });
+                for wire in [
+                    Wire::Welcome { v: PROTOCOL, id },
+                    Wire::Joined { peer: HOST_ID },
+                ]
+                .into_iter()
+                .chain(announced)
+                .chain(std::iter::once(Wire::Scene {
+                    g: self.load.generation,
+                    scene: self.load.scene.clone(),
+                })) {
+                    greeting.extend(frame(&wire).expect("small frame"));
+                }
+                if conn.queue(&greeting).is_err() {
+                    continue;
+                }
+                conn.patience = Some(now + SCENE_LOAD_TIMEOUT);
+                host.admitting.insert(id);
+                host.peers.push(Peer {
+                    id,
+                    conn,
+                    generation: 0,
+                });
+                continue;
+            }
             // Welcome, the peers, every spawned object, the spawned objects
             // whose controller changed, then every shared value; the engine
             // sends the scene's owners and poses on its next tick.
             let mut greeting = Vec::new();
-            let spawns = host.spawned.iter().map(|(object, spawned)| {
-                spawn_wire(
-                    Some(spawned.spawner),
-                    object.clone(),
-                    spawned.asset.clone(),
-                    &spawned.pose,
-                )
-            });
-            let handed = host
-                .spawned
-                .iter()
-                .filter(|(_, spawned)| spawned.controller != spawned.spawner)
-                .map(|(object, spawned)| Wire::Owner {
-                    object: object.clone(),
-                    peer: spawned.controller,
-                });
-            let values = host.values.iter().flat_map(|(object, keys)| {
-                keys.iter().map(|(key, (data, from))| Wire::Value {
-                    from: Some(*from),
-                    id: object.clone(),
-                    key: key.clone(),
-                    data: data.clone(),
-                })
-            });
             for wire in std::iter::once(Wire::Welcome { v: PROTOCOL, id })
                 .chain(std::iter::once(Wire::Joined { peer: HOST_ID }))
                 .chain(host.peers.iter().map(|peer| Wire::Joined { peer: peer.id }))
-                .chain(spawns)
-                .chain(handed)
-                .chain(values)
+                .chain(scene_greeting(host))
             {
                 greeting.extend(frame(&wire).expect("small frame"));
             }
@@ -1339,11 +1647,118 @@ impl NetDriver {
                 continue;
             }
             broadcast(host, &mut self.events, &Wire::Joined { peer: id }, None);
-            host.peers.push(Peer { id, conn });
+            host.peers.push(Peer {
+                id,
+                conn,
+                generation: 0,
+            });
             self.events.push(NetEvent::PeerJoined(id));
         }
     }
 
+    /// A client reported load `g` loaded or failed.
+    fn loaded(
+        &mut self,
+        host: &mut Hosting,
+        from: u32,
+        g: u32,
+        error: Option<String>,
+        now: Instant,
+    ) -> Result<(), Closed> {
+        let current = self.load.generation;
+        if g == 0 || g > current {
+            return Err(Closed::Bad);
+        }
+        // A report on a load the session has moved past: the next one counts.
+        if g < current {
+            return Ok(());
+        }
+        let scene = self.load.scene.clone();
+        if let Some(error) = error {
+            self.events.push(NetEvent::SceneFailed {
+                peer: from,
+                scene,
+                error,
+            });
+            return Err(Closed::Bad);
+        }
+        let Some(peer) = host.peers.iter_mut().find(|peer| peer.id == from) else {
+            return Ok(());
+        };
+        if peer.generation == g {
+            return Err(Closed::Bad);
+        }
+        peer.generation = g;
+        peer.conn.patience = None;
+        host.waiting.remove(&from);
+        if host.admitting.remove(&from) {
+            // A game that joined after a load is now a peer: it hears the
+            // scene's objects and values, and the others hear of it.
+            let mut greeting = Vec::new();
+            for wire in scene_greeting(host) {
+                greeting.extend(frame(&wire).expect("small frame"));
+            }
+            if let Some(conn) = host.conn(from) {
+                conn.queue(&greeting)?;
+            }
+            broadcast(
+                host,
+                &mut self.events,
+                &Wire::Joined { peer: from },
+                Some((from, None)),
+            );
+            self.events.push(NetEvent::SceneReady { peer: from, scene });
+            self.events.push(NetEvent::PeerJoined(from));
+            if host.deadline.is_none() {
+                let ready = Wire::Ready {
+                    g,
+                    waiting: Vec::new(),
+                };
+                if let Some(conn) = host.conn(from) {
+                    conn.queue(&frame(&ready).expect("small frame"))?;
+                }
+            }
+            return Ok(());
+        }
+        self.events.push(NetEvent::SceneReady { peer: from, scene });
+        self.finish_load(host, now);
+        Ok(())
+    }
+}
+
+/// The frames that tell a game of the scene's spawned objects, their
+/// controllers and the shared values.
+fn scene_greeting(host: &Hosting) -> Vec<Wire> {
+    {
+        let spawns = host.spawned.iter().map(|(object, spawned)| {
+            spawn_wire(
+                Some(spawned.spawner),
+                object.clone(),
+                spawned.asset.clone(),
+                &spawned.pose,
+            )
+        });
+        let handed = host
+            .spawned
+            .iter()
+            .filter(|(_, spawned)| spawned.controller != spawned.spawner)
+            .map(|(object, spawned)| Wire::Owner {
+                object: object.clone(),
+                peer: spawned.controller,
+            });
+        let values = host.values.iter().flat_map(|(object, keys)| {
+            keys.iter().map(|(key, (data, from))| Wire::Value {
+                from: Some(*from),
+                id: object.clone(),
+                key: key.clone(),
+                data: data.clone(),
+            })
+        });
+        spawns.chain(handed).chain(values).collect()
+    }
+}
+
+impl NetDriver {
     fn read_peers(&mut self, host: &mut Hosting, now: Instant) {
         // Relaying can drop other peers, so look each one up by id.
         let ids: Vec<u32> = host.peers.iter().map(|peer| peer.id).collect();
@@ -1359,13 +1774,36 @@ impl NetDriver {
             return Ok(());
         };
         while !self.events.full() {
+            let current = self.load.generation;
+            let stream = host
+                .peers
+                .iter()
+                .find(|peer| peer.id == from)
+                .map_or(0, |peer| peer.generation);
             let Some(conn) = host.conn(from) else {
                 return Ok(());
             };
             let Some((wire, size)) = conn.next()? else {
                 break;
             };
+            // Sent for a scene the session has left: the host ignores it.
+            if wire.of_scene() && stream != current {
+                if wire.is_message() {
+                    self.dropped += 1;
+                }
+                continue;
+            }
             let (to, name, data) = match wire {
+                Wire::Loaded { g, error } => {
+                    if error
+                        .as_ref()
+                        .is_some_and(|error| error.len() > MAX_LOAD_ERROR_BYTES)
+                    {
+                        return Err(Closed::Bad);
+                    }
+                    self.loaded(host, from, g, error, now)?;
+                    continue;
+                }
                 Wire::Msg { to, name, data, .. } => (to, name, data),
                 Wire::Ping { nonce } => {
                     conn.queue(&frame(&Wire::Pong { nonce }).expect("small frame"))?;
@@ -1558,6 +1996,25 @@ impl NetDriver {
                         .queue(&frame(&Wire::Pong { nonce }).expect("small frame"))?;
                     continue;
                 }
+                (Some(_), Wire::Scene { g, scene }) if g > self.load.generation => {
+                    check_object_id(&scene).map_err(|_| Closed::Bad)?;
+                    self.load.generation = g;
+                    self.load.scene = scene.clone();
+                    client.conn.patience = Some(now + SCENE_LOAD_TIMEOUT);
+                    NetEvent::LoadScene {
+                        generation: g,
+                        scene,
+                    }
+                }
+                (Some(_), Wire::Ready { g, waiting })
+                    if g == self.load.generation && g > 0 && waiting.len() <= MAX_PEERS =>
+                {
+                    client.conn.patience = None;
+                    NetEvent::SceneLoaded {
+                        scene: self.load.scene.clone(),
+                        waiting,
+                    }
+                }
                 (Some(_), Wire::Pong { nonce }) => {
                     client.conn.pong(nonce, now);
                     continue;
@@ -1690,15 +2147,21 @@ fn broadcast(
     let Some(bytes) = frame(wire) else {
         return;
     };
+    // A game still loading the scene it joined into hears only of loads;
+    // it hears the rest as a whole once it has loaded.
+    let to_admitting = matches!(wire, Wire::Scene { .. });
+    let admitting = std::mem::take(&mut host.admitting);
     let dropped: Vec<u32> = host
         .peers
         .iter_mut()
+        .filter(|peer| to_admitting || !admitting.contains(&peer.id))
         .filter(|peer| match route {
             None => true,
             Some((from, to)) => peer.id != from && to.is_none_or(|to| to == peer.id),
         })
         .filter_map(|peer| peer.conn.queue(&bytes).is_err().then_some(peer.id))
         .collect();
+    host.admitting = admitting;
     for id in dropped {
         drop_peer(host, events, id);
     }
@@ -1710,8 +2173,12 @@ fn drop_peer(host: &mut Hosting, events: &mut Events, id: u32) {
         return;
     };
     host.peers.remove(index);
-    events.push(NetEvent::PeerLeft(id));
-    broadcast(host, events, &Wire::Left { peer: id }, None);
+    host.waiting.remove(&id);
+    // Only a game the others heard of is said to leave.
+    if !host.admitting.remove(&id) {
+        events.push(NetEvent::PeerLeft(id));
+        broadcast(host, events, &Wire::Left { peer: id }, None);
+    }
     // Its scene objects return to the host, keeping their values.
     host.owners.retain(|_, peer| *peer != id);
     host.handed_from.retain(|_, peer| *peer != id);
@@ -1751,3 +2218,7 @@ mod ping_tests;
 #[cfg(test)]
 #[path = "net_message_tests.rs"]
 mod message_tests;
+
+#[cfg(test)]
+#[path = "net_scene_tests.rs"]
+mod scene_tests;

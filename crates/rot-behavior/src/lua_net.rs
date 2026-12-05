@@ -128,6 +128,26 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
         )?,
     )?;
     table.raw_set(
+        "load_scene",
+        lua.create_function(|lua, scene: Value| {
+            let Value::String(scene) = scene else {
+                return Err(mlua::Error::runtime(
+                    "host.net.load_scene requires a scene name or filename from Scenes in Build",
+                ));
+            };
+            let scene = scene.to_str()?.to_owned();
+            let callback = current_callback(lua)?;
+            if callback.scene.net().state.status != NetStatus::Hosting {
+                return Err(mlua::Error::runtime(
+                    "only the host can call host.net.load_scene; use host.load_scene to leave the session and load a scene alone",
+                ));
+            }
+            let scene = callback.scene.scene_id(&scene)?;
+            drop(callback);
+            stage(lua, NetCommand::LoadScene { scene })
+        })?,
+    )?;
+    table.raw_set(
         "status",
         lua.create_function(|lua, ()| {
             Ok(current_callback(lua)?.scene.net().state.status.as_str())
@@ -380,6 +400,29 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
                 "net_found".to_owned()
             }
             NetEvent::SearchDone => "net_search_done".to_owned(),
+            NetEvent::LoadScene { scene, .. } => {
+                table.raw_set("scene", scene.as_str())?;
+                "net_scene_loading".to_owned()
+            }
+            NetEvent::SceneReady { peer, scene } => {
+                table.raw_set("peer", *peer)?;
+                table.raw_set("scene", scene.as_str())?;
+                "net_scene_ready".to_owned()
+            }
+            NetEvent::SceneFailed { peer, scene, error } => {
+                table.raw_set("peer", *peer)?;
+                table.raw_set("scene", scene.as_str())?;
+                table.raw_set("error", error.as_str())?;
+                "net_scene_failed".to_owned()
+            }
+            NetEvent::SceneLoaded { scene, waiting } => {
+                table.raw_set("scene", scene.as_str())?;
+                table.raw_set(
+                    "waiting",
+                    lua.create_sequence_from(waiting.iter().copied())?,
+                )?;
+                "net_scene_loaded".to_owned()
+            }
             // Net Sync and spawning handle these, and warnings go to the
             // Console; they never reach Lua.
             // Object messages go to the scripts on their object instead.
@@ -389,6 +432,7 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
             | NetEvent::Spawn { .. }
             | NetEvent::Despawn { .. }
             | NetEvent::Quality(_)
+            | NetEvent::Dropped(_)
             | NetEvent::Warning(_) => continue,
         };
         attempt(&name);

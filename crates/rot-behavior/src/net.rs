@@ -154,6 +154,12 @@ pub enum NetCommand {
         key: String,
         value: Json,
     },
+    /// The host takes every game in the session to the scene with this ID
+    /// in Scenes in Build (`host.net.load_scene`). Only a host's driver
+    /// acts on it.
+    LoadScene {
+        scene: String,
+    },
     /// The prefab assets this scene can spawn. The engine stages it before a
     /// `Host`, so the host can check what clients spawn.
     Prefabs(Arc<BTreeSet<String>>),
@@ -233,6 +239,35 @@ pub enum NetEvent {
         key: String,
         value: Json,
     },
+    /// The session's host chose a scene for every game: this game loads it
+    /// once the tick that hears this commits, keeping the session.
+    /// `generation` numbers the session's loads. Scripts hear it as
+    /// `net_scene_loading` in the scene they are leaving.
+    LoadScene {
+        generation: u32,
+        scene: String,
+    },
+    /// On the host: `peer` has loaded `scene`. Scripts hear `net_scene_ready`.
+    SceneReady {
+        peer: u32,
+        scene: String,
+    },
+    /// On the host: `peer` could not load `scene` and left the session.
+    /// Scripts hear `net_scene_failed`.
+    SceneFailed {
+        peer: u32,
+        scene: String,
+        error: String,
+    },
+    /// Every game has loaded `scene`, or the wait ended with `waiting` still
+    /// loading. Scripts hear `net_scene_loaded`.
+    SceneLoaded {
+        scene: String,
+        waiting: Vec<u32>,
+    },
+    /// Gameplay messages the driver dropped because they were sent for a
+    /// scene that was no longer loaded. Never delivered to scripts.
+    Dropped(u32),
     /// A search heard from an announcing host. `address` is where its
     /// answer came from, never text from the packet. Scripts hear it as
     /// `net_found`.
@@ -414,6 +449,21 @@ impl NetState {
         self.synced.contains(object) || self.spawned.contains_key(object)
     }
 
+    /// The session as a scene the host chose starts: the peers, IDs, pings
+    /// and counts stay; owners, spawned objects and shared values end with
+    /// the old scene, so the host owns every Net Sync object again.
+    pub(crate) fn continued(&self) -> Self {
+        Self {
+            status: self.status,
+            id: self.id,
+            peers: self.peers.clone(),
+            next_spawn: self.next_spawn,
+            quality: self.quality.clone(),
+            dropped_messages: self.dropped_messages,
+            ..Self::default()
+        }
+    }
+
     /// Hosting or connected: a session that Net Sync serves.
     pub(crate) fn live(&self) -> bool {
         matches!(self.status, NetStatus::Hosting | NetStatus::Connected)
@@ -587,9 +637,16 @@ impl NetState {
                 self.set_value(object, key, value);
             }
             NetEvent::Warning(warning) => warnings.push(warning.clone()),
+            NetEvent::Dropped(count) => {
+                self.dropped_messages += u64::from(*count);
+            }
             NetEvent::Message { .. }
             | NetEvent::ObjectMessage { .. }
             | NetEvent::Sync { .. }
+            | NetEvent::LoadScene { .. }
+            | NetEvent::SceneReady { .. }
+            | NetEvent::SceneFailed { .. }
+            | NetEvent::SceneLoaded { .. }
             | NetEvent::Found { .. }
             | NetEvent::SearchDone => {}
         }
@@ -696,9 +753,29 @@ pub(crate) struct NetSession {
     backlog: Vec<SpawnAction>,
     /// Warnings already written this run.
     warned: BTreeSet<String>,
+    /// The scene a committed tick heard the host choose, for the game to
+    /// load; see [`crate::Runtime::take_scene_request`].
+    load: Option<String>,
 }
 
 impl NetSession {
+    /// The session of a scene the host chose, continuing `state`'s.
+    pub(crate) fn continuing(state: &NetState) -> Self {
+        Self {
+            state: Arc::new(state.continued()),
+            ..Self::default()
+        }
+    }
+
+    /// The scene a committed tick heard the host choose, once.
+    pub(crate) fn take_load(&mut self) -> Option<String> {
+        self.load.take()
+    }
+
+    pub(crate) fn has_load(&self) -> bool {
+        self.load.is_some()
+    }
+
     /// Starts the scene's session with its Net Sync object IDs.
     pub(crate) fn set_synced(&mut self, synced: BTreeSet<String>) {
         Arc::make_mut(&mut self.state).synced = Arc::new(synced);
@@ -786,10 +863,17 @@ impl NetSession {
             };
         }
         let (mut scripts, mut replication, mut spawning) = (0, 0, 0);
+        // A tick that hears a scene load is the scene's last: what follows
+        // belongs to the next scene.
+        let mut loading = false;
         let consumed = self
             .inbox
             .iter()
             .position(|event| {
+                if loading {
+                    return true;
+                }
+                loading = matches!(event, NetEvent::LoadScene { .. });
                 let count = if event.is_replication() {
                     &mut replication
                 } else if event.is_spawning() {
@@ -832,6 +916,11 @@ impl NetSession {
         if view.consumed == 0 {
             return;
         }
+        for event in view.events.iter() {
+            if let NetEvent::LoadScene { scene, .. } = event {
+                self.load = Some(scene.clone());
+            }
+        }
         self.state = view.state;
         self.inbox = if view.consumed >= self.inbox.len() {
             Arc::default()
@@ -862,6 +951,20 @@ impl NetSession {
     }
 
     pub(crate) fn commit(&mut self, mut writes: NetWrites) {
+        // The last scene a tick chose for the session wins.
+        let loads = writes
+            .commands
+            .iter()
+            .filter(|command| matches!(command, NetCommand::LoadScene { .. }))
+            .count();
+        if loads > 1 {
+            let mut skip = loads - 1;
+            writes.commands.retain(|command| {
+                let earlier = matches!(command, NetCommand::LoadScene { .. }) && skip > 0;
+                skip -= usize::from(earlier);
+                !earlier
+            });
+        }
         let mut hosts = false;
         let mut values = false;
         for command in &writes.commands {

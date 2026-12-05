@@ -84,6 +84,33 @@ updates small and send movement about ten times a second, not every
 tick. A `net_status` event reports a failed host or join, or a lost
 connection, in `event.error`.
 
+### Message one object
+
+`host.net.send_to` sends a message to the scripts on one object in the
+other games, like an Unreal RPC on an actor. The object must have the same
+ID in every game: a scene object with **Net Sync**, or one from
+`host.net.spawn`. Any other object is an error.
+
+```lua
+host.net.send_to(door, "open", { by = host.net.id() })   -- every other game
+host.net.send_to(door, "open", nil, 2)                   -- peer 2 only
+
+-- In the door's own script:
+on_net_message = function(transform, props, message, host)
+    -- message.name, message.from, message.data, message.object
+    if message.name == "open" then
+        host.log("opened by " .. message.from)
+    end
+end,
+```
+
+Every script on the object that has `on_net_message` receives it, after
+the tick's `host.on` network events and before `on_update`. Any game may
+message any such object; the host passes the message on without reading
+it. Names, payloads and limits are those of `host.net.send`. A game that
+has no such object, for example because it was destroyed there, drops
+the message and counts it in `host.net.stats().dropped`.
+
 ## Connection quality
 
 Every game pings each game it is connected to once a second.
@@ -246,6 +273,44 @@ list of 1 to 4 numbers, such as a colour. Keys are 1 to 32 bytes, an
 object holds up to 16 values, and a game makes up to 256 changes a
 tick. For larger or one-off data, send a message.
 
+## Load a scene for everyone
+
+The host can take every game in the session to another scene, like
+Unity's `NetworkSceneManager.LoadScene` or Unreal's `ServerTravel`:
+
+```lua
+if host.net.status() == "hosting" then
+    host.net.load_scene("arena.scene.json")
+end
+host.on("net_scene_loaded", function(event, h)
+    -- event.scene; event.waiting lists games still loading after 30 s
+end)
+```
+
+Only the host may call it. The scene is named as for `host.load_scene`,
+and games name it to each other by its scene ID, so it must be in every
+game's Scenes in Build. Each game hears `net_scene_loading` as the last
+network event of a tick and loads the scene before its next one. The
+session carries on: the status, peer numbers and pings stay.
+
+- Objects from `host.net.spawn`, shared values and owners end with the old
+  scene. The host owns every Net Sync object in the new one and hands
+  them out again, for example from `net_scene_loaded`.
+- What a game sends from the old scene after it hears the load is dropped
+  and counted in `host.net.stats().dropped`, and so is anything another
+  game sent before it heard the load. What arrives for the new scene
+  while a game loads waits for it.
+- The host hears `net_scene_ready` or `net_scene_failed` for each game,
+  and every game hears `net_scene_loaded` once all have loaded, or after
+  30 seconds with the games still loading in `event.waiting`. A loading
+  game is not dropped for being quiet during those 30 seconds.
+- A game that can't load the scene leaves the session with the reason and
+  plays on alone in its old scene.
+- A game that joins after a load first loads the session's scene; the
+  others hear `net_peer_joined` once it has.
+- One load runs at a time. `host.load_scene` still leaves the session and
+  loads the scene in that game alone.
+
 ## Try it with two windows
 
 1. Build the sample, or any game that uses `host.net`, from
@@ -267,8 +332,9 @@ tick. For larger or one-off data, send a message.
 Set the sample script's **Start** property to `host`, `find` or `join` to
 begin without a key press, for example in a build that only hosts. You can
 also press **Play** in the editor and join it from a built game.
-Stopping Play, loading another scene or closing the game ends that game's
-session. Play Checks always run offline.
+Stopping Play, loading another scene with `host.load_scene` or closing
+the game ends that game's session; `host.net.load_scene` keeps it. Play
+Checks always run offline.
 
 Messages travel over TCP and arrive in the order they were sent. There's
 no encryption, no NAT traversal for internet play and no prediction:

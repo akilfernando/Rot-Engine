@@ -389,8 +389,16 @@ impl Runtime {
             .session_for(current_file, self.input_bindings())
     }
 
+    /// Like [`Self::scene_session_for`], for a scene the network session's
+    /// host chose ([`SceneRequest::NetLoad`]): the new scene keeps the
+    /// session's status, peers and pings.
+    pub fn net_scene_session_for(&self, current_file: String) -> SceneSession {
+        let state = self.scene_flow.net.state().as_ref().clone();
+        self.scene_session_for(current_file).with_net(state)
+    }
+
     pub fn has_scene_request(&self) -> bool {
-        self.scene_flow.request.is_some()
+        self.scene_flow.request.is_some() || self.scene_flow.net.has_load()
     }
 
     /// Publish only after the editor or player accepts this runtime or tick.
@@ -421,8 +429,17 @@ impl Runtime {
         self.scene_flow.net.take_outbox()
     }
 
+    /// The committed load or quit. A scene the network session's host
+    /// chose wins over a script's `host.load_scene` in the same tick; quit
+    /// wins over both.
     pub fn take_scene_request(&mut self) -> Option<SceneRequest> {
-        self.scene_flow.request.take()
+        let request = self.scene_flow.request.take();
+        match self.scene_flow.net.take_load() {
+            Some(scene) if request != Some(SceneRequest::Quit) => {
+                Some(SceneRequest::NetLoad(scene))
+            }
+            _ => request,
+        }
     }
 
     pub fn audio_mixer(&self) -> &Arc<rot_scene::audio_mixer::AudioMixerState> {
@@ -2513,6 +2530,8 @@ mod lua_net_tests;
 mod navigation_tests;
 #[cfg(test)]
 mod net_message_tests;
+#[cfg(test)]
+mod net_scene_tests;
 #[cfg(test)]
 mod net_spawn_tests;
 #[cfg(test)]
