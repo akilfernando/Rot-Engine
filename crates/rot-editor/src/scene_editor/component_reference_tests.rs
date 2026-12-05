@@ -387,7 +387,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("audio", &[T::TimelineAudio, T::TimelineAudioSource, T::TimelineCueTime, T::TimelineAudioVolume]),
             f("camera_cuts", &[T::TimelineCameraCuts, T::TimelineCutCamera, T::TimelineCueTime, T::TimelineCutBlend]),
             f("animations", &[T::TimelineAnimations, T::TimelineAnimationAnimator, T::TimelineAnimationState, T::TimelineCueTime, T::TimelineAnimationCrossfade]),
-            e("property_tracks", &[], "Set through scene_components_edit."),
+            f("property_tracks", &[T::TimelinePropertyTracks, T::TimelinePropertyComponent, T::TimelinePropertyField, T::TimelineAddPropertyTrack]),
         ],
     },
     Entry {
