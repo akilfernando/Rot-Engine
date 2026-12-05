@@ -1,34 +1,49 @@
 # Hands-on checklist
 
-Checks only a person at a focused window can do: 27 open rows of size `user`
-in [follow-ups.csv](follow-ups.csv), grouped so each project is opened once.
-About 77 minutes of checks plus 10 of setup; D2 and G4 are matters of taste
-and can wait. An agent wrote the steps on 2026-12-04 from the guide, the
-editor's strings and the code. Nobody has walked them, and four steps are
-marked **UNCONFIRMED**. The CSV rows are the record: tell an agent what you
-saw and it marks the row done or files the fault.
+This covers all 48 open rows of size `user` in
+[follow-ups.csv](follow-ups.csv) on 2026-12-05. They are of two kinds:
 
-Each item says **Open**, **Do**, **Works** and **Fault**.
+- **Hands-on checks** (37 rows): something you do at the keyboard, mouse,
+  controller or speakers and see a result. They are in sections A to N,
+  grouped so each project is opened once. About 121 minutes of checks plus
+  10 of setup; D2 and G4 are matters of taste and can wait.
+- **Decisions and supplies** (11 rows): a question only you can answer, or
+  something only you can provide. They have no steps; they are in the last
+  section, [Decisions and things only you can supply](#decisions-and-things-only-you-can-supply).
+
+An agent wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
+I to N on 2026-12-05) from the guide, the editor's strings, the samples
+and the code. Nobody has walked them, and six steps are marked
+**UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
+or decided and it marks the row done or files the fault.
+
+Each item says **Open**, **Do**, **Works** and **Fault**. A **Do** line
+says first when the step makes a controller vibrate, plays sound, opens
+a browser or starts another program.
 
 ## 0. Before you start (setup, about 5 minutes, not timed below)
 
 - **Refresh the install first.** The installed `~/.local/bin/rot-editor` dates from
   Dec 3 03:55. It predates Vehicles, Player Look, drag scrolling, the camera
-  framings, the Walk Controller and the recovery changes that several items need.
+  framings, the Walk Controller and the recovery changes that several items need,
+  and everything B3, E2, G8 and sections I to N check (checked 2026-12-05: still Dec 3 03:55).
   From the main checkout, at current main: `python3 scripts/install_local.py`.
 - Copy the samples so the originals stay clean:
-  `mkdir -p ~/rot-hands-on/builds && cd ~/Projects/rot_engine && cp -r examples/rot-yard examples/content/{harbor-bell,platformer-2d,terrain,ui-scroll,ui-slider,ui-toggle,ui-input,chase-camera,vehicle,net-session} ~/rot-hands-on/`
+  `mkdir -p ~/rot-hands-on/builds && cd ~/Projects/rot_engine && cp -r examples/rot-yard examples/content/{harbor-bell,platformer-2d,terrain,ui-scroll,ui-slider,ui-toggle,ui-input,chase-camera,vehicle,net-session,input-modes,graded-look,timeline,particle-collision,material-shader,belt-crossing} ~/rot-hands-on/`
 - To open a copy, use **Projects → Open Project… → Browse…** and pick the
   `.scene.json` named in the group (Browse… opens a scene file, per the code).
-- Have headphones or speakers ready (D1). Plug in a gamepad if you have one (F2, G1).
-- For A7/A8 you need an MCP app (for example Claude Code) with `rot-mcp` registered.
+- Have headphones or speakers ready (D1, K1). Plug in a gamepad if you have one
+  (G5, G6, I1). I2 needs a controller that can rumble.
+- For A7/A8, M1 and N1 you need an MCP app (for example Claude Code) with `rot-mcp`
+  registered. G8 needs Claude Code or Codex installed and signed in.
 - **Your editor's pid** (A3, A10): agents may have test editors open on workspace 2,
   so do not match by name. Run `sleep 3; hyprctl activewindow -j | grep '"pid"'`
   and click your editor within the three seconds.
 
 Projects are ordered so that you open each one once. Within each group, the
-one-minute checks come first unless one check depends on another. Builds are
-done inside each group, and section H runs all of them from a terminal.
+one-minute checks come first unless one check depends on another. Groups A
+to G make their builds inside the group, and section H runs them from a
+terminal. Groups I to N, added later, run their own builds.
 
 ---
 
@@ -111,6 +126,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: The desktop file manager opens on `~/rot-hands-on/builds/walk`, showing `application`.
 - Fault: Nothing opens, the wrong folder opens, the editor stalls, or the Console reports an error.
 
+### B3. Documentation — Open Help and Help → Documentation were never clicked in a real window (2 min)
+- Open: Walk, after B1.
+- Do: **This opens your web browser.** 1. Choose **Help → Documentation**. 2. Select **Cube**. On its **Character Controller** header, open the **Component Options** button (three dots) and choose **Open Help**. Repeat on the **Script** header.
+- Works: The browser opens `docs/guide/README.md` on GitHub, then `docs/guide/components.md` scrolled to the Character Controller heading, then to the Script heading. The editor stays responsive.
+- Fault: Nothing opens, the page opens at the top instead of the heading, the wrong heading, or the editor stalls. A 404 can mean you are signed out of GitHub; sign in and try once more before calling it a fault.
+
 ## C. Rot Yard copy (`~/rot-hands-on/rot-yard`, open `lift.scene.json`)
 
 ### C1. Extensibility — Package dialogs were not driven natively (part 2 of A9)
@@ -146,6 +167,11 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Select **Level**. Under **Tile Palette**, click a tile to arm **Paint Tiles**. 2. Drag across empty cells in Scene, quickly and then slowly, then press Ctrl+Z. 3. Start a drag and press Escape before releasing. Press Escape again. 4. Use **Erase Tiles** with a drag.
 - Works: An outline follows the cell under the pointer, and the cells fill with no gaps. One Ctrl+Z removes a whole stroke. Escape drops a drag in progress, and a second Escape puts the brush away.
 - Fault: Gaps on fast drags, painting offset from the pointer, painting after release, or Undo going cell by cell.
+
+### E2. 2D — A Box drag in the driven window painted a taller rectangle than the drag's screen span; one-way platforms and fill tools were not tried by a person (5 min)
+- Do: 1. Turn on **2D** on the Scene view's bar. Select **Level**, click a tile under **Tile Palette**, then choose **Box**. Press on an empty cell, drag 4 cells right and 2 up, and release. Count the painted cells, then Ctrl+Z. 2. Choose **Fill**, click an empty cell, then Ctrl+Z. Press Escape twice. 3. **Play** and click **Game**. The runner starts on **Ledge**. Press S (or the down arrow) to drop through it. Walk under it with A/D and jump up through it with Space.
+- Works: Box paints exactly the 5 by 3 rectangle from the press cell to the release cell, and one Ctrl+Z removes it. Fill paints the empty cells joined to the one you clicked, and one Ctrl+Z removes them. The runner drops through only when you press S, passes up through the ledge from below and lands on top.
+- Fault: The rectangle is taller or shorter than the drag, it is offset from the pointer, Undo takes more than one step, or the runner sticks inside the ledge, cannot drop or cannot land on it.
 
 ## F. Terrain copy (`~/rot-hands-on/terrain`, open `hills.scene.json`)
 
@@ -209,6 +235,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: Both windows show both capsules and the balls. Controlled By reads **This game** for the host's capsule and **Peer** 2 for the joiner's (the orange one), and it returns to the host when the built game closes. **Stats** in Game shows a Network row.
 - Fault: The join fails, a capsule does not follow, Controlled By is missing or wrong, or the editor stutters.
 
+### G8. AI workflow — Physical keyboard and pointer walkthrough of a hosted turn (5 min)
+- Open: Cart Course, as in G4. Choose **Window → AI Connection…**, tick **Allow AI Apps to Connect** and choose **Start Listening**.
+- Do: **This starts Claude Code or Codex with your own sign-in; the turn counts against your plan.** 1. Choose **Window → Agent** and pick a provider in the **Agent provider** list, once with the mouse and once with the keyboard. 2. Select **Chase Camera** in the Hierarchy and tick **Attach selection**. 3. Click into **Describe a change…** and type "Keep the cart in view through the turn while keeping the field of view." Press Shift+Enter, type a second line, then press Enter. 4. When Rot asks for access, Tab to **Allow Once** and press Enter. 5. When the reply ends, select some reply text with the mouse. 6. Send a second request and click **Stop** while it works. 7. Use **Edit → Undo** and **Redo**, then **Play** the course.
+- Works: Every key lands in the prompt (Shift+Enter adds a line, Enter sends), and nothing reaches the Scene or Hierarchy. The prompt can be answered by keyboard. Reply text can be selected. **Stop** ends the turn and the panel says **Stopped**. The agent's edits undo and redo as ordinary steps.
+- Fault: Keys trigger editor shortcuts (W/E/R, Delete), Enter does nothing, the access prompt cannot be reached by keyboard, the agent keeps editing after Stop, or its edits are missing from Undo.
+
 ## H. Built games (terminal, no editor needed)
 
 Run each folder's `application`. If input is ignored, click the window.
@@ -228,6 +260,61 @@ Run each folder's `application`. If input is ignored, click the window.
 - Do: Run `builds/chase-camera/application`, move the mouse, press Esc, then click back in.
 - Works: The cursor is locked and hidden while playing, Esc frees it, and a click resumes. Fault: the cursor leaves the window while locked, or stays trapped after Esc.
 
+## I. Input Modes copy (`~/rot-hands-on/input-modes`, open `walk.scene.json`)
+
+The sample's script walks the orange **Walker** with W A S D, the arrow
+keys or the left stick. Space jumps, which raises the cube one step for
+each jump. M opens a menu, which narrows the cube to half width. In the
+menu, Space closes it.
+
+### I1. Input — 2D Axis, raw keys and control sets were proved with supplied frames, not a real keyboard or stick; a Control Set name was never typed into its field (5 min)
+- Do: 1. **Play** and click **Game**. Hold W, then W+D, then the arrow keys. Push the left stick if a controller is plugged in. 2. Press Space twice. Press M, hold W, then press Space. Press Space again. 3. **Stop**. In **Edit → Project Settings… → Input Actions**, choose **Edit** on **Jump**, click **Control Set (optional)**, replace `walk` with `other` and choose **Apply Action**. 4. **Play**, click **Game** and press Space. **Stop**, set the field back to `walk` and **Apply Action**.
+- Works: The cube moves only while a key or the stick is held, and is not faster on a diagonal. Each Space outside the menu raises it a step. With the menu open the cube is narrow and does not move; the Space that closes it does not raise it, and the next one does. The typed name lands in the field, Jump's row then reads **Set: other**, and Space no longer jumps (the script turns on only `walk`).
+- Fault: Movement sticks after release, a diagonal is faster, the cube moves or jumps in the menu, the closing Space also jumps, typing triggers editor shortcuts, or Space still jumps with Jump in `other`.
+
+### I2. Input — Rumble has never run on a real controller; check a short buzz on Space, and that it stops on pause, focus loss and unplug (5 min)
+- Note: rumble plays only in built games; the editor's Play view does not rumble.
+- Do: **This makes your controller vibrate.** 1. Plug in the controller. **File → Build…** to `~/rot-hands-on/builds/input-modes` and run its `application`. Press Space, then South. 2. The sample's buzz lasts 0.15 s, too short for the stop checks. In the copy's `Assets/walker.lua`, change `h.gamepad_rumble(0.2, 0.6, 0.15)` to `h.gamepad_rumble(0.2, 0.6, 5)` (5 s is the longest allowed) and build again. 3. Run it, press South, and click another window within 5 s. 4. Press South and unplug the controller within 5 s. Plug it back in. 5. Run `./application --development` in the build folder, press South and choose **Pause** on the development toolbar. **UNCONFIRMED:** how to reach **Pause** while the game has control; you may need Escape first, and Space is also the toolbar's Run/Pause key.
+- Works: Each jump gives one short buzz. The long buzz stops at once when the window loses focus, when the controller is unplugged (the game keeps running) and at **Pause**.
+- Fault: No buzz, a buzz that does not stop, a buzz that continues after the game closes, or the game stops or crashes on unplug.
+
+## J. Graded Look copy (`~/rot-hands-on/graded-look`, open `graded.scene.json`)
+
+### J1. Post-processing — Post-processing fields were set through MCP, not typed; the Inspector's Camera Preview was not checked (5 min)
+- Do: 1. Choose **Edit → Scene Display → Post-Processing**. Click into **Film Grain** and type `0.8`, Tab to **Grain Size** and type `3`, then type `1` in **Chromatic Aberration** and `0.5` in **Lookup Strength**. Pick `neutral-grade` as **Lookup Table**, then `warm-grade` again. Choose **Done**. 2. Select **Lens Camera** and look at **Camera Preview** in the Inspector. 3. **Play** for 6 s, then **Stop**. 4. Use **Edit → Undo** until the sample's values return.
+- Works: Each value lands as typed. Game shows coarse grain, strong red and blue fringes towards the edges and half the warm grade; `neutral-grade` removes the warm tint. Grain holds still while stopped and moves in Play. Two seconds into Play the colour drains to grey over three seconds, and the HUD text keeps its colour. **UNCONFIRMED:** whether **Camera Preview** should show the grain, fringe and grade (the guide names it only for depth of field and auto exposure); note what it shows.
+- Fault: Typing triggers editor shortcuts, an in-range value is refused, Game does not change, the HUD text turns grey, or Undo leaves a changed value.
+- Not here: the row's third part, an older editor refusing a scene with these fields, needs an older editor build; leave it to an agent.
+
+## K. Timeline copy (`~/rot-hands-on/timeline`, open `lift-and-door.scene.json`)
+
+### K1. Timeline and cinematics — A property key's Value was set by an injected set-value event, not typed; the built-game captures are not tied to a known timeline time (5 min)
+- Do: **The sample plays a chime in Play and in the build.** 1. Select **Director**. Under **Property Tracks**, find the track named `Sun · … · intensity` and open **Key at 2.50 s**. Click its **Value**, type `0.05` and press Enter. 2. Click the ruler near 3 s, then choose **Exit Preview**. 3. Press Ctrl+Z. 4. **Play** and watch for 6 s, then **Stop**. 5. **File → Build…** to `~/rot-hands-on/builds/timeline` and run its `application`.
+- Works: The typed value is kept. At 3 s in the preview the Scene is much darker, and **Exit Preview** restores the saved light. Ctrl+Z puts the key back to 0.3. In Play and in the build the title fades in over the first second, and the sun dims by 2.5 s while the lift is up and is bright again at 6 s.
+- Fault: The field ignores typing or changes another key, the preview does not darken, Undo misses the change, or the build shows no dimming or no title.
+
+## L. Particle copy (`~/rot-hands-on/particle-collision`, open `brazier.scene.json`)
+
+### L1. Particles and effects — Sheet, spin and trail number fields were set through files and MCP, not typed (2 min)
+- Do: 1. Select **Sparks**. In **Renderer**, type `1` in **Trail Time** (now 0.35) and press Enter, then drag **Trail Width** left and right. In **Main**, type `0` in both **Spin** fields. 2. Select **Flame**. In **Renderer**, set **Sheet Mode** to **Loop** and type `4` in **Frame Rate**. 3. Press Ctrl+Z until the sample's values return.
+- Works: The Scene preview follows each change: longer trails, wider and narrower trails, stars that stop turning, and a flame that cycles its frames slowly. Each Ctrl+Z restores one change.
+- Fault: A field ignores typing, jumps while dragging, shows no change in the preview, or Undo misses a change.
+- Not here: the row's second part, timing the trail cost on a quiet machine, is a measurement for an agent at an agreed quiet time.
+
+## M. Material shader copy (`~/rot-hands-on/material-shader`, open `crates.scene.json`)
+
+### M1. Shaders — Material shaders with a real AI client and typed by hand in the source field; rim and dissolve seen only in a driven window and a headless built game (5 min)
+- Do: **Step 1 uses your MCP app.** 1. Approve the app for this project as in A7 and ask: "Using only the Rot tools, give Plain Crate a rim light as in step 15 of 'Give a material its own shader' in docs/guide/look.md." Look at the crate, then Ctrl+Z. 2. Select **Plain Crate**, choose **Edit Material…** and open **Surface Shader**. Below the existing function, type by hand: `fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, rim: vec3<f32>) -> vec3<f32> {`, then `return base + rim * fresnel(world, 3.0);` and `}`. Press Ctrl+Enter and pick a bright colour for `rim` under **Shader Parameters**. 3. On **Rim Ball**'s material, type `8` in `sharpness`. On **Dissolving Crate**'s, type `0.7` in `amount`. 4. **Play** for 10 s, **Stop**, then **File → Build…** to `~/rot-hands-on/builds/material-shader` and run its `application`.
+- Works: The app's edit gives the crate a glowing edge and one Ctrl+Z removes it. Your typed shader compiles and the crate's edges glow in your colour. `sharpness` 8 thins the ball's rim. `amount` 0.7 burns more holes, and the holes show in the crate's shadow. In Play and in the build the crate burns and heals, and the ball's rim glows.
+- Fault: The app cannot set the shader, typing triggers shortcuts, a correct shader shows an error, the holes have no matching shadow, or the build draws plain materials.
+
+## N. Belt Crossing copy (`~/rot-hands-on/belt-crossing`, open `loading-bay.scene.json`)
+
+### N1. Shaders — Material Graph with a real AI client and in a built game (5 min)
+- Do: **Step 1 uses your MCP app.** 1. Approve the app for this project as in A7 and ask: "Using only the Rot tools, follow 'Pulse and fade' in docs/guide/look.md: give Receiving Pad a material graph whose emission pulses once a second." 2. Select **Receiving Pad**, choose **Edit Material…**, expand **Surface Shader** and choose **Edit Graph…**. Look at the nodes, then press Escape. 3. **Play** and drive the courier (WASD) across both belts to the pad, then **Stop**. 4. **File → Save**, then **File → Build…** to `~/rot-hands-on/builds/belt-crossing` and run its `application`.
+- Works: The app builds a graph that drives **Output** **Emission**, and its edits are in Undo. In Play the pad pulses once a second, the westbound stripes scroll and the eastbound arrows glow. The build looks and moves the same.
+- Fault: The app cannot make or apply the graph, the pad does not pulse in Play, or the build shows plain or still materials.
+
 ---
 
 ## Rows the owner cannot fully finish alone on this laptop
@@ -245,3 +332,27 @@ None is strictly impossible here, with these limits:
   keyboard and mouse halves are covered.
 - **A7, A8** need an MCP-capable AI app installed and registered with `rot-mcp`.
 - **D1** needs working audio output.
+- **I2 (rumble)** needs a controller that rumbles. Without one the row stays open;
+  I1 can be done with the keyboard alone.
+- **G8** needs Claude Code or Codex installed and signed in; **M1, N1** need an
+  MCP app, as A7 does.
+- **J1, L1** each leave one part of their row to an agent: an older editor
+  refusing the new fields (J1) and timing the trail cost on a quiet machine (L1).
+
+## Decisions and things only you can supply
+
+These rows have no steps. Each needs an answer or a file from you. Until
+then the choice described is what the engine does. None of them was
+decided by you.
+
+- **Editor shell — "Git status is off when a repository sets up Git LFS or another filter only in its own config"** (P5B-112). Question: should a project be able to say "I trust this repository's own Git settings", so status shows even when the repository's config sets a filter or file monitor? Now: an agent (the coordinator) chose to show no status in that case and to name the setting once in the Console; filters in your own user config, such as Git LFS, still work. Closes when you say either "add a per-project trust switch" (it becomes a package) or "keep it off" (the row is dropped).
+- **Game view and Play — "Tests written in Lua, several checks per scene, expectations before the final tick"** (P5B-114). Question: should Play Checks grow into tests written in Lua, with several checks per scene and expectations at any tick? Now: one saved check per scene, read at the final tick, as recorded in `docs/decisions/2026-11-16-repeatable-play-checks.md`; P5B-114 (an agent) added Run All and no new format, leaving this to you. Closes when you say yes (a package to plan) or no.
+- **Scenes and game flow — "A project-level input action map shared by every scene"** (dry run 2026-12-04). Question: should input actions live once in the project, as in Unity's Input System, instead of in each scene? Now: actions belong to each scene, and **File → New Scene** copies the current scene's actions (an agent's repair of the dry run fault). Closes when you choose project-level actions (a package) or keep per-scene actions with the copy.
+- **Editor shell — "Crash recovery offers Recover as New Scene but no Restore into the original scene"** (P5B-125). Question: should recovery also restore the edits into the original scene, unsaved, as Unreal's Restore Packages does? Now: only **Recover as New Scene**, which leaves the original file untouched; P5B-125 (an agent) recorded it as a design question. Closes when you choose to add Restore (a package) or keep only the copy.
+- **Game UI — "Pad in an Input Field: South submits, no pad cancel, left and right stay in the field"** (P5B-126). Question: is this the right gamepad behaviour in a game's text field? Now: a helper agent chose South to submit, no pad button to cancel, and left and right moving inside the text. Closes when you accept these or name other buttons (for example East to cancel).
+- **2D — "One Way Tiles are always one-way up; a one-way contact lands within a fixed 45 degrees"** (P5B-133). Question: are these limits acceptable: tiles one-way up only, a fixed 45 degree landing cone, no surface arc or side friction setting (and a 0.25 s default drop-through)? Now: a helper agent chose all of them. Closes when you accept them or ask for settings (a package).
+- **Rendering at scale — "Projects already set to Low or Medium now also get a lower render scale"** (P5B-135). Question: is it right that projects already at Low or Medium now also draw at a lower render scale, a smaller Sun shadow and a lower LOD bias (Low 0.7/512/0.5, Medium 0.85/1024/0.75)? Now: a helper agent chose these values and applied them to existing projects; each can be edited on the **Player** page. Closes when you accept the values, give others, or ask that existing projects keep their old look.
+- **Localization — "Plural rules for 22 languages were written from memory of CLDR"** (P5B-140). Supply: someone who reads these languages, or your go-ahead for an agent to check the rules in `crates/rot-scene/src/localization/plural.rs` against the published CLDR data. Now: a helper agent wrote them from memory; fr, es, it and pt use "many" for millions, as recent CLDR does. Closes when a reader or that comparison confirms or corrects them.
+- **Assets and import — "FBX written by Maya, 3ds Max or Mixamo: only Blender 5.3 exports were compared"** (P5B-117). Supply: one or more static-mesh FBX files exported from Maya, 3ds Max or Mixamo, ideally with a GLB of the same model. Now: only Blender 5.3 exports were compared with GLB twins. Closes when you put the files in a folder and tell an agent where.
+- **Assets and import — "The second FBX bind-matrix reading (Transform as the mesh's world matrix)"** (P5B-119). Supply: a skinned character FBX from Maya, 3ds Max or Mixamo (a Mixamo character download is one). Now: that reading is backed only by a file the tests write. Closes when such a file imports with its skin in place.
+- **Assets and import — "FBX curved keys: tangent slopes are read as value per second"** (P5B-123). Supply: an FBX animation with curved (not linear) keys, and one at a frame rate other than 30 fps, from a tool other than Blender, which writes linear keys. Now: the reading has no real file behind it. Closes when such files import and play as in their source tool.
