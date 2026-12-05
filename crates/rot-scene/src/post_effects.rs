@@ -45,6 +45,48 @@ impl ColorLookupSettings {
     }
 }
 
+/// Film grain: noise over the finished image. `size` 1 is one grain per
+/// pixel of a 720-line view, the same share of the view at any size.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilmGrainSettings {
+    #[serde(default)]
+    pub strength: f32,
+    #[serde(default = "default_strength")]
+    pub size: f32,
+}
+
+impl Default for FilmGrainSettings {
+    fn default() -> Self {
+        Self {
+            strength: 0.0,
+            size: 1.0,
+        }
+    }
+}
+
+impl FilmGrainSettings {
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The view height in pixels at which a grain of size 1 is one pixel.
+pub const GRAIN_REFERENCE_HEIGHT: f32 = 720.0;
+
+/// The grain pattern's frame for a moment of Play: one step per 1/60 s of
+/// game time, so the same moment always draws the same grain and a paused
+/// game holds still.
+pub fn grain_frame(seconds: f32) -> u32 {
+    if seconds.is_finite() && seconds > 0.0 {
+        (f64::from(seconds) * 60.0)
+            .round()
+            .min(f64::from(1u32 << 24)) as u32
+    } else {
+        0
+    }
+}
+
 /// The number of squares in a lookup table strip of this size, or why it
 /// cannot be used. The message names the sizes that work.
 pub fn lut_layout(width: u32, height: u32) -> Result<u32, String> {
@@ -251,6 +293,8 @@ pub const POST_FIELDS: &[PostField] = &[
         },
     },
     number!("color_lookup", "strength", 0.0, 1.0, color_lookup.strength),
+    number!("film_grain", "strength", 0.0, 1.0, film_grain.strength),
+    number!("film_grain", "size", 0.5, 4.0, film_grain.size),
 ];
 
 /// The field at `group.name`, or a top-level `name`.
@@ -395,5 +439,43 @@ mod tests {
         }
         assert_eq!(post_field("grading.saturaton").map(PostField::path), None);
         assert!(post_groups().any(|group| group == "color_lookup"));
+    }
+
+    #[test]
+    fn film_grain_is_optional_and_its_frame_follows_game_time() {
+        let post = PostProcess::default();
+        assert!(!serde_json::to_string(&post).unwrap().contains("film_grain"));
+        let grain: PostProcess =
+            serde_json::from_value(json!({"film_grain": {"strength": 0.4}})).unwrap();
+        assert_eq!(
+            grain.film_grain,
+            FilmGrainSettings {
+                strength: 0.4,
+                size: 1.0
+            }
+        );
+        grain.validate().unwrap();
+        for bad in [
+            json!({"film_grain": {"strength": 1.5}}),
+            json!({"film_grain": {"size": 0.25}}),
+            json!({"film_grain": {"size": 5.0}}),
+        ] {
+            let post: PostProcess = serde_json::from_value(bad.clone()).unwrap();
+            assert!(post.validate().is_err(), "{bad}");
+        }
+        // One step per tick of a 60 Hz game, the same for the same moment.
+        assert_eq!(grain_frame(0.0), 0);
+        assert_eq!(grain_frame(-1.0), 0);
+        assert_eq!(grain_frame(f32::NAN), 0);
+        assert_eq!(grain_frame(1.0 / 60.0), 1);
+        assert_eq!(grain_frame(2.0 / 60.0), 2);
+        assert_eq!(grain_frame(10.0), 600);
+        assert_eq!(grain_frame(10.0), grain_frame(10.0));
+        // Accumulated ticks land on their own step.
+        let mut time = 0.0_f64;
+        for tick in 1..=36_000_u32 {
+            time += 1.0 / 60.0;
+            assert_eq!(grain_frame(time as f32), tick);
+        }
     }
 }

@@ -3280,7 +3280,11 @@ fn render_draw_scene_to(
                 }
                 post
             }),
-            post_extras: post_extras::Input::new(scene.post_process.as_ref(), textures),
+            post_extras: post_extras::Input::new(
+                scene.post_process.as_ref(),
+                textures,
+                material_shader::view_time(navigation.shader_time, draw.shader_time),
+            ),
             shading_mode: navigation.shading_mode,
             screen_color: navigation.screen_color.clone(),
             lighting,
@@ -5794,6 +5798,7 @@ impl SceneCallback {
             &post,
             &self.post_extras,
             applied_hdr && effective_mode == ShadingMode::Lit,
+            self.size.x / self.size.y,
         );
         if extras_packet.is_some() && r.post_extras.is_none() {
             r.post_extras = Some(post_extras::Shared::new(

@@ -41,3 +41,44 @@ fn rot_post_lookup(rgb: vec3<f32>) -> vec3<f32> {
     let graded = mix(low, high, t);
     return rot_post_decode(mix(encoded, graded, rot_post.lookup.x));
 }
+
+// A 32-bit hash of a grain cell and the frame (PCG 3D, Jarzynski and Olano 2020).
+fn rot_post_hash(seed: vec3<u32>) -> u32 {
+    var v = seed * 1664525u + vec3<u32>(1013904223u);
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> vec3<u32>(16u);
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    return v.x;
+}
+
+// From -1 to 1, the same for the same cell and frame.
+fn rot_post_noise(cell: vec2<f32>, frame: u32) -> f32 {
+    let at = vec2<i32>(cell);
+    let h = rot_post_hash(vec3<u32>(bitcast<u32>(at.x), bitcast<u32>(at.y), frame));
+    return f32(h >> 8u) / 8388607.5 - 1.0;
+}
+
+// Grain cells are laid over the view, not its pixels: their size is a share
+// of the view's height, so render scale and window size do not change it.
+// Noise is blended between the four nearest cells and added to the
+// square root of each channel, so it reads evenly from shadows to highlights.
+fn rot_post_grain(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    let strength = rot_post.grain.x;
+    if strength <= 0.0 {
+        return rgb;
+    }
+    let cells = uv * vec2<f32>(rot_post.grain.y * rot_post.grain.w, rot_post.grain.y) - 0.5;
+    let base = floor(cells);
+    let f = cells - base;
+    let frame = u32(rot_post.grain.z);
+    let top = mix(rot_post_noise(base, frame), rot_post_noise(base + vec2<f32>(1.0, 0.0), frame), f.x);
+    let bottom = mix(rot_post_noise(base + vec2<f32>(0.0, 1.0), frame),
+        rot_post_noise(base + vec2<f32>(1.0, 1.0), frame), f.x);
+    let n = mix(top, bottom, f.y);
+    let shifted = max(sqrt(max(rgb, vec3<f32>(0.0))) + vec3<f32>(n * strength * 0.12), vec3<f32>(0.0));
+    return shifted * shifted;
+}

@@ -359,7 +359,11 @@ pub(super) fn scene_packet(
         light_probes: crate::light_probes::Plan::new(draw.light_probes),
         fog: scene.fog,
         post_process: scene.post_process.clone(),
-        post_extras: crate::post_extras::Input::new(scene.post_process.as_ref(), textures),
+        post_extras: crate::post_extras::Input::new(
+            scene.post_process.as_ref(),
+            textures,
+            material_shader::view_time(navigation.shader_time, draw.shader_time),
+        ),
         shading_mode: navigation.shading_mode,
         screen_color: navigation.screen_color.clone(),
         lighting,

@@ -3832,18 +3832,24 @@ impl ComponentWorkspace {
         let mut show_scene_icons = self.workspace.prefs.show_scene_icons;
         self.navigation.flat_view = self.workspace.prefs.scene_2d;
         let mut animate_materials = self.animate_materials.is_some();
-        // Material shaders see this view's own clock while editing with the
-        // box ticked, and the game clock in Play. Repaint only when there is
+        // Material shaders and film grain see this view's own clock while
+        // editing with the box ticked, and the game clock in Play. Repaint only when there is
         // a shader to animate, so an idle editor stays idle.
         self.navigation.shader_time = self
             .animate_materials
             .filter(|_| editing)
             .map(|since| since.elapsed().as_secs_f32());
+        // Film grain moves with the same clock.
+        let grain = scene
+            .post_process
+            .as_ref()
+            .is_some_and(|post| post.film_grain.strength > 0.0);
         if self.navigation.shader_time.is_some()
-            && scene
-                .materials
-                .values()
-                .any(|material| material.surface_shader.is_some())
+            && (grain
+                || scene
+                    .materials
+                    .values()
+                    .any(|material| material.surface_shader.is_some()))
         {
             ui.ctx().request_repaint();
         }

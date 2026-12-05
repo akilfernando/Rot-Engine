@@ -9,6 +9,8 @@ use rot_scene::{
 };
 
 const SIZE: [u32; 2] = [320, 180];
+/// A larger view for grain size.
+const TALL: [u32; 2] = [640, 360];
 
 /// Red and blue blocks, a grey block, and thin white bars at the centre
 /// and near the right edge, on black.
@@ -94,6 +96,15 @@ impl Drawn {
 }
 
 fn draw(
+    harness: &Harness,
+    frame: &SceneDrawFrame,
+    textures: &BTreeMap<String, Arc<Texture>>,
+    scale: f64,
+) -> Drawn {
+    draw_sized(harness, frame, textures, scale)
+}
+
+fn draw_sized(
     harness: &Harness,
     frame: &SceneDrawFrame,
     textures: &BTreeMap<String, Arc<Texture>>,
@@ -358,5 +369,109 @@ fn post_effects_gpu_probe() {
         swapped_half.at(RED[0], RED[1]),
         plain.metrics.scene_passes,
         plain.metrics.draw_calls,
+    );
+
+    // Film grain: the same frame number draws the same grain, the next
+    // frame different grain, each pixel moved by a bounded amount.
+    let grain = |strength, size, seconds: f32| {
+        let mut post = PostProcess::default();
+        post.film_grain.strength = strength;
+        post.film_grain.size = size;
+        let mut frame = SceneDrawFrame::new(scene(Some(post)), None);
+        frame.set_shader_time(seconds);
+        frame
+    };
+    let first = draw(&harness, &grain(0.5, 1.0, 1.0), &textures, 1.0);
+    let again = draw(&harness, &grain(0.5, 1.0, 1.0), &textures, 1.0);
+    let next = draw(&harness, &grain(0.5, 1.0, 1.0 + 1.0 / 60.0), &textures, 1.0);
+    dump("grain", &first);
+    assert!(
+        first.pixels == again.pixels,
+        "the same frame drew different grain"
+    );
+    assert_eq!(first.metrics.scene_passes, plain.metrics.scene_passes);
+    let changed = |a: &Drawn, b: &Drawn| {
+        a.pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(b.pixels.as_chunks::<4>().0)
+            .filter(|(a, b)| a[..3] != b[..3])
+            .count()
+    };
+    let total = (SIZE[0] * SIZE[1]) as usize;
+    let moved_by_grain = changed(&first, &plain);
+    let moved_by_frame = changed(&first, &next);
+    assert!(
+        moved_by_grain > total / 4,
+        "grain moved {moved_by_grain} of {total}"
+    );
+    assert!(
+        moved_by_frame > total / 4,
+        "the next frame moved {moved_by_frame}"
+    );
+    let grain_change = first.largest_change(&plain);
+    assert!(
+        grain_change <= 40,
+        "grain moved a channel by {grain_change}"
+    );
+    let strong = draw(&harness, &grain(1.0, 1.0, 1.0), &textures, 1.0);
+    let strong_change = strong.largest_change(&plain);
+    assert!(
+        strong_change > grain_change && strong_change <= 70,
+        "{strong_change}"
+    );
+    // The grain is laid over the view, so at render scale 0.5 the black
+    // background between the bars carries exactly the same grain.
+    let half_grain = draw(&harness, &grain(0.5, 1.0, 1.0), &textures, 0.5);
+    let background = |drawn: &Drawn| {
+        (10..170)
+            .flat_map(|y| (200..280).map(move |x| (x, y)))
+            .map(|(x, y)| drawn.at(x, y))
+            .collect::<Vec<_>>()
+    };
+    assert!(background(&plain).iter().all(|pixel| *pixel == [0, 0, 0]));
+    let grain_background = background(&first);
+    assert!(grain_background.iter().any(|pixel| *pixel != [0, 0, 0]));
+    assert!(
+        grain_background == background(&half_grain),
+        "render scale changed the grain"
+    );
+    // Size scales the grain with the view: on a 360-line view, size 4
+    // grains span two pixels and change less from one pixel to the next
+    // than size 1 grains, which span half a pixel.
+    let tall = Harness::new(TALL, 1);
+    // The correlation of each pixel with its right neighbour inside the
+    // grey block: near 0 for grain finer than a pixel, high for coarser.
+    let roughness = |drawn: &Drawn| {
+        let red = |x: u32, y: u32| f64::from(drawn.pixels[((y * TALL[0] + x) * 4) as usize]);
+        let pairs: Vec<(f64, f64)> = (60..300)
+            .flat_map(|y| (220..276).map(move |x| (x, y)))
+            .map(|(x, y)| (red(x, y), red(x + 1, y)))
+            .collect();
+        let mean = pairs.iter().map(|(a, _)| a).sum::<f64>() / pairs.len() as f64;
+        let (mut cross, mut square) = (0.0, 0.0);
+        for (a, b) in &pairs {
+            cross += (a - mean) * (b - mean);
+            square += (a - mean) * (a - mean);
+        }
+        cross / square.max(1e-9)
+    };
+    let fine = draw_sized(&tall, &grain(0.5, 1.0, 1.0), &textures, 1.0);
+    let coarse = draw_sized(&tall, &grain(0.5, 4.0, 1.0), &textures, 1.0);
+    let (fine_roughness, coarse_roughness) = (roughness(&fine), roughness(&coarse));
+    assert!(
+        fine_roughness < 0.3 && coarse_roughness > fine_roughness + 0.3,
+        "neighbour correlation size 1 {fine_roughness} size 4 {coarse_roughness}"
+    );
+    eprintln!(
+        "GPU probe: post_effects film grain (strength 0.5: {moved_by_grain} of {total} pixels \
+         changed, largest change {grain_change}; strength 1 largest {strong_change}; next frame \
+         changed {moved_by_frame}; same frame identical; background at 0.5 identical to 1.0; \
+         neighbour correlation in grey on a 360-line view size 1={:.2} size 4={:.2}; grey {:?} -> {:?})",
+        fine_roughness,
+        coarse_roughness,
+        plain.at(GREY[0], GREY[1]),
+        first.at(GREY[0], GREY[1]),
     );
 }

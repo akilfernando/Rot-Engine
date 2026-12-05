@@ -56,16 +56,22 @@ pub fn lookup_table(texture: Option<&Texture>) -> Result<u32, LookupProblem> {
 }
 
 /// What one view needs beyond the scene's post-processing values: the
-/// resolved lookup texture.
+/// resolved lookup texture and the grain's frame. The default, for render
+/// textures, draws no effect.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Input {
+    screen: bool,
     lookup: Option<(Arc<Texture>, u32)>,
+    frame: u32,
 }
 
 impl Input {
+    /// `seconds` is the view's game clock: Play time, or the editor's
+    /// own clock while it animates materials.
     pub(crate) fn new(
         post: Option<&PostProcess>,
         textures: &std::collections::BTreeMap<String, Arc<Texture>>,
+        seconds: f32,
     ) -> Self {
         let lookup = post
             .and_then(|post| post.color_lookup.active_texture())
@@ -74,13 +80,23 @@ impl Input {
                 let squares = lookup_table(Some(texture)).ok()?;
                 Some((Arc::clone(texture), squares))
             });
-        Self { lookup }
+        Self {
+            screen: true,
+            lookup,
+            frame: rot_scene::post_effects::grain_frame(seconds),
+        }
     }
 }
 
-/// The uniform for a frame, or `None` while every effect is off.
-pub(crate) fn packet(post: &PostProcess, input: &Input, lit_hdr: bool) -> Option<[[f32; 4]; 4]> {
-    if !lit_hdr {
+/// The uniform for a frame, or `None` while every effect is off. `aspect`
+/// is the view's width over its height.
+pub(crate) fn packet(
+    post: &PostProcess,
+    input: &Input,
+    lit_hdr: bool,
+    aspect: f32,
+) -> Option<[[f32; 4]; 4]> {
+    if !lit_hdr || !input.screen {
         return None;
     }
     let lookup = input
@@ -90,15 +106,33 @@ pub(crate) fn packet(post: &PostProcess, input: &Input, lit_hdr: bool) -> Option
         .map_or([0.0; 4], |(_, squares)| {
             [post.color_lookup.strength, *squares as f32, 0.0, 0.0]
         });
-    let packet = [lookup, [0.0; 4], [0.0; 4], [0.0; 4]];
+    let grain = &post.film_grain;
+    let grain = if grain.strength > 0.0 {
+        [
+            grain.strength,
+            rot_scene::post_effects::GRAIN_REFERENCE_HEIGHT / grain.size,
+            input.frame as f32,
+            if aspect.is_finite() && aspect > 0.0 {
+                aspect
+            } else {
+                1.0
+            },
+        ]
+    } else {
+        [0.0; 4]
+    };
+    let packet = [lookup, grain, [0.0; 4], [0.0; 4]];
     (packet != [[0.0; 4]; 4]).then_some(packet)
 }
 
 /// The composite source with the effects added at their places.
 pub(crate) fn source(composite: &str) -> String {
     assert_eq!(composite.matches(HOOK).count(), 1, "one screen colour hook");
-    let mut source =
-        composite.replacen(HOOK, &format!("    rgb = rot_post_lookup(rgb);\n{HOOK}"), 1);
+    let mut source = composite.replacen(
+        HOOK,
+        &format!("    rgb = rot_post_lookup(rgb);\n{HOOK}    rgb = rot_post_grain(rgb, uv);\n"),
+        1,
+    );
     source.push('\n');
     source.push_str(include_str!("post_extras.wgsl"));
     source
@@ -404,11 +438,11 @@ mod tests {
             PostProcess::cinematic(),
             PostProcess::performance(),
         ] {
-            let input = Input::new(Some(&post), &textures);
-            assert_eq!(packet(&post, &input, true), None);
+            let input = Input::new(Some(&post), &textures, 0.0);
+            assert_eq!(packet(&post, &input, true, 1.0), None);
         }
-        let input = Input::new(None, &textures);
-        assert_eq!(packet(&PostProcess::default(), &input, true), None);
+        let input = Input::new(None, &textures, 0.0);
+        assert_eq!(packet(&PostProcess::default(), &input, true, 1.0), None);
         let with = |texture: &str, strength| PostProcess {
             color_lookup: ColorLookupSettings {
                 texture: Some(texture.into()),
@@ -422,30 +456,35 @@ mod tests {
             with("square", 1.0),
             with("neutral", 0.0),
         ] {
-            let input = Input::new(Some(&post), &textures);
-            assert_eq!(packet(&post, &input, true), None, "{post:?}");
+            let input = Input::new(Some(&post), &textures, 0.0);
+            assert_eq!(packet(&post, &input, true, 1.0), None, "{post:?}");
         }
         let post = with("neutral", 0.5);
-        let input = Input::new(Some(&post), &textures);
+        let input = Input::new(Some(&post), &textures, 0.0);
         assert_eq!(
-            packet(&post, &input, true),
+            packet(&post, &input, true, 1.0),
             Some([[0.5, 16.0, 0.0, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]])
         );
         // Legacy SDR and debug views are never graded.
-        assert_eq!(packet(&post, &input, false), None);
+        assert_eq!(packet(&post, &input, false, 1.0), None);
     }
 
     #[test]
     fn the_variant_only_adds_to_the_composite() {
         let base = include_str!("composite.wgsl");
         let variant = source(base);
-        let (head, tail) = variant
-            .split_once("    rgb = rot_post_lookup(rgb);\n")
-            .unwrap();
-        assert!(base.starts_with(head));
-        assert!(tail.starts_with(HOOK));
-        let added = include_str!("post_extras.wgsl");
-        assert_eq!(format!("{head}{tail}"), format!("{base}\n{added}"));
+        // Every line the variant adds, in order around the hook.
+        let added = [
+            "    rgb = rot_post_lookup(rgb);\n",
+            "    rgb = rot_post_grain(rgb, uv);\n",
+        ];
+        assert!(variant.contains(&format!("{}{HOOK}{}", added[0], added[1])));
+        let mut stripped = variant.clone();
+        for line in added {
+            stripped = stripped.replacen(line, "", 1);
+        }
+        let functions = include_str!("post_extras.wgsl");
+        assert_eq!(stripped, format!("{base}\n{functions}"));
         // And it is valid WGSL that a screen colour shader can still hook into.
         let module = wgpu::naga::front::wgsl::parse_str(&variant).unwrap();
         wgpu::naga::valid::Validator::new(
@@ -455,6 +494,40 @@ mod tests {
         .validate(&module)
         .unwrap();
         assert_eq!(variant.matches("// Screen color effect").count(), 1);
+    }
+
+    #[test]
+    fn grain_is_sized_by_the_view_and_numbered_by_game_time() {
+        let textures = std::collections::BTreeMap::new();
+        let mut post = PostProcess::default();
+        post.film_grain.strength = 0.5;
+        post.film_grain.size = 2.0;
+        // 1.5 s of Play is frame 90; the cell count follows the view height.
+        let input = Input::new(Some(&post), &textures, 1.5);
+        let wide = packet(&post, &input, true, 16.0 / 9.0).unwrap();
+        assert_eq!(wide[1], [0.5, 360.0, 90.0, 16.0 / 9.0]);
+        // The same moment gives the same packet; another moment another frame.
+        assert_eq!(
+            packet(
+                &post,
+                &Input::new(Some(&post), &textures, 1.5),
+                true,
+                16.0 / 9.0
+            ),
+            Some(wide)
+        );
+        let later = packet(
+            &post,
+            &Input::new(Some(&post), &textures, 1.6),
+            true,
+            16.0 / 9.0,
+        );
+        assert_eq!(later.unwrap()[1][2], 96.0);
+        // Nothing in the packet depends on pixels: render scale cannot move it.
+        // Render textures and strength 0 draw no grain.
+        assert_eq!(packet(&post, &Input::default(), true, 1.0), None);
+        post.film_grain.strength = 0.0;
+        assert_eq!(packet(&post, &input, true, 1.0), None);
     }
 
     /// The shader's lookup, on the CPU with the same arithmetic: a neutral

@@ -588,6 +588,12 @@ pub struct PostProcess {
         skip_serializing_if = "crate::post_effects::ColorLookupSettings::is_default"
     )]
     pub color_lookup: crate::post_effects::ColorLookupSettings,
+    /// Noise over the finished image, by frame and pixel.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::post_effects::FilmGrainSettings::is_default"
+    )]
+    pub film_grain: crate::post_effects::FilmGrainSettings,
 }
 
 impl PostProcess {
