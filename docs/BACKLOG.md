@@ -79,7 +79,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AI-TOOL-DISCOVERY](briefs/P5B-AI-TOOL-DISCOVERY.md) | Measure whether AI clients find operations behind `rot_tools`; reshape the tool list on that evidence | open — for Sol, added at the user's request 2026-12-05 |
+| [P5B-AI-TOOL-DISCOVERY](briefs/P5B-AI-TOOL-DISCOVERY.md) | Measure whether AI clients find operations behind `rot_tools`; reshape the tool list on that evidence | in progress — Sol, 2026-12-05 |
 
 ### Authoring guidance rollout
 
