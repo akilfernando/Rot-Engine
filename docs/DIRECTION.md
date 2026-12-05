@@ -420,6 +420,12 @@ transcript as the explanation. A live Codex reply with Lua and JSON was
 checked for wrapping, scrolling and selection in narrow and wide docks.
 [Code in the Agent dock](https://github.com/akilfernando/Rot-Engine/pull/113)
 
+The Canopy Crossing asset comparison rendered as selectable cells in Agent.
+The same saved Codex reply reopened in wide and compact docks with the
+prose intact and long paths wrapped. A wider test table could be scrolled
+with the arrow keys from a named focus region.
+[Tables in the Agent dock](https://github.com/akilfernando/Rot-Engine/pull/136)
+
 The Cart Course follow-up trial stopped each provider before approval.
 After the creator saved a 4.0-unit arm edit in the Inspector, Codex and
 Claude Code each requested fresh access, recalled the creator’s two
