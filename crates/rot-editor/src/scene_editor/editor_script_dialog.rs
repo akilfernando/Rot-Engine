@@ -200,6 +200,34 @@ pub(super) fn clamp(value: PropertyValue) -> PropertyValue {
                 .map(|entry| if entry.is_finite() { entry } else { 0.0 })
                 .collect(),
         ),
+        PropertyValue::ObjectList(entries) => PropertyValue::ObjectList(
+            entries
+                .into_iter()
+                .take(rot_scene::MAX_PROPERTY_LIST_ENTRIES)
+                .map(id)
+                .collect(),
+        ),
+        PropertyValue::AssetList(entries) => PropertyValue::AssetList(
+            entries
+                .into_iter()
+                .take(rot_scene::MAX_PROPERTY_LIST_ENTRIES)
+                .map(id)
+                .collect(),
+        ),
+        PropertyValue::PrefabList(entries) => PropertyValue::PrefabList(
+            entries
+                .into_iter()
+                .take(rot_scene::MAX_PROPERTY_LIST_ENTRIES)
+                .map(id)
+                .collect(),
+        ),
+        PropertyValue::SceneList(entries) => PropertyValue::SceneList(
+            entries
+                .into_iter()
+                .take(rot_scene::MAX_PROPERTY_LIST_ENTRIES)
+                .map(|file| file.filter(|file| rot_scene::validate_scene_file(file).is_ok()))
+                .collect(),
+        ),
         PropertyValue::ObjectRef(value) => PropertyValue::ObjectRef(id(value)),
         PropertyValue::AssetRef(value) => PropertyValue::AssetRef(id(value)),
         PropertyValue::PrefabRef(value) => PropertyValue::PrefabRef(id(value)),

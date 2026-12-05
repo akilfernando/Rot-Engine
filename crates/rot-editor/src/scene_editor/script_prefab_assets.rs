@@ -318,7 +318,10 @@ impl<'a> Declarations<'a> {
                                 .filter_map(|(name, value)| {
                                     matches!(
                                         value,
-                                        PropertyValue::PrefabRef(_) | PropertyValue::SceneRef(_)
+                                        PropertyValue::PrefabRef(_)
+                                            | PropertyValue::SceneRef(_)
+                                            | PropertyValue::PrefabList(_)
+                                            | PropertyValue::SceneList(_)
                                     )
                                     .then_some(name)
                                 })
@@ -352,6 +355,10 @@ fn references(
                 matches!(
                     value,
                     PropertyValue::PrefabRef(Some(_)) | PropertyValue::SceneRef(Some(_))
+                ) || matches!(
+                    value,
+                    PropertyValue::PrefabList(entries) | PropertyValue::SceneList(entries)
+                        if entries.iter().any(Option::is_some)
                 )
             })
             .peekable();
@@ -369,6 +376,14 @@ fn references(
             match value {
                 PropertyValue::PrefabRef(Some(id)) => refs.prefabs.insert(id.clone()),
                 PropertyValue::SceneRef(Some(file)) => refs.scenes.insert(file.clone()),
+                PropertyValue::PrefabList(entries) => {
+                    refs.prefabs.extend(entries.iter().flatten().cloned());
+                    true
+                }
+                PropertyValue::SceneList(entries) => {
+                    refs.scenes.extend(entries.iter().flatten().cloned());
+                    true
+                }
                 _ => false,
             };
         }
@@ -538,6 +553,52 @@ pub(super) mod tests {
             grown_panels(spawned),
             1,
             "the spawned house holds the current door"
+        );
+    }
+
+    #[test]
+    fn prefab_and_scene_lists_are_carried_like_single_references() {
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("lists")).unwrap()).unwrap();
+        let mut owner = object("owner", None);
+        owner.components.push(rot_scene::component_scene::ComponentInstance {
+            id: "spawner".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object("owner".into()),
+                    source_id: "spawner".into(),
+                    enabled: true,
+                    properties: BTreeMap::from([
+                        (
+                            "waves".to_owned(),
+                            PropertyValue::PrefabList(vec![Some("door".into()), None]),
+                        ),
+                        (
+                            "rooms".to_owned(),
+                            PropertyValue::SceneList(vec![None, Some("room.scene.json".into())]),
+                        ),
+                        (
+                            "boss".to_owned(),
+                            PropertyValue::PrefabRef(Some("house".into())),
+                        ),
+                    ]),
+                    state_defaults: BTreeMap::new(),
+                    commands: BTreeMap::new(),
+                },
+                source_kind: None,
+                movement: ScriptMovement::Ordinary,
+            },
+        });
+        scene.objects.push(owner);
+        let refs = references(&scene, |_| None);
+        assert_eq!(
+            refs.prefabs.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["door", "house"]
+        );
+        assert_eq!(
+            refs.scenes.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["room.scene.json"]
         );
     }
 }

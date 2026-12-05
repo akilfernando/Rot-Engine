@@ -1318,6 +1318,8 @@ impl LiveComponentPatch {
                                 PropertyValue::PrefabRef(Some(_))
                                     | PropertyValue::SceneRef(Some(_))
                                     | PropertyValue::SoundRef(_)
+                                    | PropertyValue::PrefabList(_)
+                                    | PropertyValue::SceneList(_)
                             ) && b_prev.properties.get(name) != Some(value)
                         }) {
                             return None;

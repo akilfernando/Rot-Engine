@@ -74,7 +74,19 @@ pub const NUMBER_LIST_WORD: &str = "number";
 /// - `{ 1, 2, 3 }`: three numbers are a vector, as before.
 /// - `{ "number", 1, 2 }`: the word "number" then numbers is a list of
 ///   those numbers; `{ "number" }` is an empty one.
+/// - `{ "object" }`, `{ "asset" }`, `{ "prefab" }`, `{ "scene" }`: one
+///   reference word alone is an empty list of that kind of reference.
 /// - `{ "a", "b" }`: one or more strings are a list of text.
+fn reference_list(word: &mlua::LuaString) -> Option<PropertyValue> {
+    Some(match &*word.as_bytes() {
+        b"object" => PropertyValue::ObjectList(Vec::new()),
+        b"asset" => PropertyValue::AssetList(Vec::new()),
+        b"prefab" => PropertyValue::PrefabList(Vec::new()),
+        b"scene" => PropertyValue::SceneList(Vec::new()),
+        _ => return None,
+    })
+}
+
 fn table_value(table: &Table) -> mlua::Result<Option<PropertyValue>> {
     let length = table.raw_len();
     if length == 0 || table.pairs::<Value, Value>().count() != length {
@@ -98,6 +110,9 @@ fn table_value(table: &Table) -> mlua::Result<Option<PropertyValue>> {
             .map(number)
             .collect::<Option<Vec<_>>>()
             .map(PropertyValue::NumberList),
+        Value::String(word) if length == 1 && reference_list(word).is_some() => {
+            reference_list(word)
+        }
         Value::String(_) => entries
             .iter()
             .map(|entry| match entry {
@@ -357,6 +372,20 @@ mod tests {
                 "{refused}: {error}"
             );
         }
+        // One reference word alone is a list of that kind of reference;
+        // "sound" is not, and stays a one-entry list of text.
+        assert_eq!(
+            inspect(r#"stops = { "object" }, models = { "asset" }, spawns = { "prefab" }, rooms = { "scene" }, cue = { "sound" }, pair = { "object", "asset" }"#)
+                .unwrap(),
+            [
+                ("stops".into(), PropertyValue::ObjectList(Vec::new())),
+                ("models".into(), PropertyValue::AssetList(Vec::new())),
+                ("spawns".into(), PropertyValue::PrefabList(Vec::new())),
+                ("rooms".into(), PropertyValue::SceneList(Vec::new())),
+                ("cue".into(), list(&["sound"])),
+                ("pair".into(), list(&["object", "asset"])),
+            ]
+        );
         // The word "number" first makes a list of numbers; three bare
         // numbers stay a vector.
         assert_eq!(

@@ -1347,11 +1347,12 @@ impl ComponentSession {
                 if let Component::Script { binding, .. } = &component.kind {
                     // Authoring permits an unresolved script reference. Do not
                     // accidentally give an existing dangling reference meaning.
-                    used.extend(binding.properties.values().filter_map(|value| match value {
-                        PropertyValue::ObjectRef(id) => id.as_deref(),
-                        PropertyValue::SensorRef(id) => Some(id.as_str()),
-                        _ => None,
-                    }));
+                    used.extend(
+                        binding
+                            .properties
+                            .values()
+                            .flat_map(PropertyValue::object_ids),
+                    );
                 }
             }
         }
@@ -1417,11 +1418,7 @@ impl ComponentSession {
                                 remap(id);
                             }
                             for value in binding.properties.values_mut() {
-                                if let PropertyValue::ObjectRef(Some(id))
-                                | PropertyValue::SensorRef(id) = value
-                                {
-                                    remap(id);
-                                }
+                                value.object_ids_mut().for_each(remap);
                             }
                         }
                         Component::Animator {

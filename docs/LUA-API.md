@@ -110,6 +110,7 @@ return {
         offset = {0, 1, 0},
         lines = { "Hello", "Mind the gap" },
         delays = { "number", 0.5, 1, 2 },
+        stops = { "object" },
         target = "object",
         model = "asset",
         projectile = "prefab",
@@ -133,7 +134,13 @@ numbers after it: `{ "number", 0.5, 1, 2 }` has three entries and
 `{ "number" }` is empty. Three bare numbers stay a vector, which is why a
 list of numbers starts with the word. Lua receives an array of numbers,
 with the same rows and the same 64-entry limit. The strings `"object"`, `"asset"`, `"prefab"`,
-`"scene"` and `"sound"` declare empty references. The Inspector shows literal fields in
+`"scene"` and `"sound"` declare empty references. A table holding one
+of the words `"object"`, `"asset"`, `"prefab"` or `"scene"` alone, such
+as `{ "object" }`, declares an empty list of that kind of reference, up
+to 64 entries: each row has the same picker as a single reference. Lua
+receives an array with one value per entry, as a single reference of
+that kind gives, and `false` for an empty entry so the array keeps its
+length. There are no lists of sounds: `{ "sound" }` stays a list of text. The Inspector shows literal fields in
 declaration order and sorts keys constructed at runtime by name. Values
 you change in the Inspector override the defaults for that attachment.
 Removed or retyped declarations leave their saved values under **Unused**.
@@ -145,7 +152,10 @@ its stable ID string. An assigned prefab becomes a handle for `host.spawn`. An a
 becomes a handle for `host.load_additive`.
 An assigned sound becomes a table with `asset_id` and `gain`. To play it, call
 `host.play_sound("hit")` with the property name. Empty references return
-`nil`. Kinematic Sphere Sensor References remain available to
+`nil`. Duplicate, paste and placing a prefab point object references and
+the entries of object lists inside the copy at the copy's own objects.
+A reference to an object that is later deleted keeps its ID: in Lua it
+is a handle whose `id` and `name` are `nil`. Kinematic Sphere Sensor References remain available to
 `host.sensor_crossing`.
 
 A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets, the [`vec3` and `euler`](#vector-and-rotation-maths) libraries and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.

@@ -524,6 +524,13 @@ fn argument_value(lua: &mlua::Lua, value: &PropertyValue) -> mlua::Result<Value>
         PropertyValue::NumberList(entries) => {
             Value::Table(lua.create_sequence_from(entries.iter().copied())?)
         }
+        // As a single reference: each entry is its ID, or "" when empty.
+        PropertyValue::ObjectList(entries)
+        | PropertyValue::AssetList(entries)
+        | PropertyValue::PrefabList(entries)
+        | PropertyValue::SceneList(entries) => Value::Table(
+            lua.create_sequence_from(entries.iter().map(|entry| entry.as_deref().unwrap_or("")))?,
+        ),
         PropertyValue::ObjectRef(_)
         | PropertyValue::AssetRef(_)
         | PropertyValue::PrefabRef(_)

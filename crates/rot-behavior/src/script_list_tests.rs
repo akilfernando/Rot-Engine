@@ -51,6 +51,17 @@ fn a_number_list_reaches_lua_as_an_array_and_an_override_replaces_it() {
     };
     assert_eq!(run(NUMBERS, steps(vec![7.0, 8.5])), ["2: 7.0 8.5"]);
     assert_eq!(run(NUMBERS, steps(Vec::new())), ["0: "]);
+    // A list of references in place of numbers is another kind: ignored.
+    assert_eq!(
+        run(
+            NUMBERS,
+            BTreeMap::from([(
+                "steps".to_owned(),
+                PropertyValue::ObjectList(vec![Some("a".into())])
+            )])
+        ),
+        ["3: 0.5 2.0 -3.0"]
+    );
     // A value of another kind left from an older declaration is ignored.
     assert_eq!(
         run(
@@ -58,5 +69,50 @@ fn a_number_list_reaches_lua_as_an_array_and_an_override_replaces_it() {
             BTreeMap::from([("steps".to_owned(), PropertyValue::Vec3([1.0, 2.0, 3.0]))])
         ),
         ["3: 0.5 2.0 -3.0"]
+    );
+}
+
+const REFERENCES: &str = r#"return {
+    properties = { stops = { "object" }, models = { "asset" } },
+    on_start = function(_, props, host)
+        local parts = {}
+        for i = 1, #props.stops do
+            local stop = props.stops[i]
+            if stop == false then
+                parts[i] = "empty"
+            else
+                parts[i] = tostring(stop.id) .. "/" .. tostring(stop.name)
+            end
+        end
+        host.log(#props.stops .. ": " .. table.concat(parts, " "))
+        local models = {}
+        for i, model in ipairs(props.models) do models[i] = tostring(model) end
+        host.log(#props.models .. ": " .. table.concat(models, " "))
+    end,
+}"#;
+
+#[test]
+fn a_reference_list_reaches_lua_as_handles_with_false_for_empty_entries() {
+    assert_eq!(run(REFERENCES, BTreeMap::new()), ["0: ", "0: "]);
+    let props = BTreeMap::from([
+        (
+            "stops".to_owned(),
+            PropertyValue::ObjectList(vec![
+                Some("b".into()),
+                None,
+                Some("a".into()),
+                // A deleted target: a handle whose object is gone, as a
+                // single reference to it would be.
+                Some("gone".into()),
+            ]),
+        ),
+        (
+            "models".to_owned(),
+            PropertyValue::AssetList(vec![Some("rock".into()), None]),
+        ),
+    ]);
+    assert_eq!(
+        run(REFERENCES, props),
+        ["4: b/b empty a/a nil/nil", "2: rock false"]
     );
 }

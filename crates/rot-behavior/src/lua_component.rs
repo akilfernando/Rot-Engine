@@ -6068,9 +6068,54 @@ pub(super) fn build_props_table(
                 })?)
             }
             PropertyValue::SoundRef(sound) if sound.asset_id.is_none() => Value::Nil,
+            PropertyValue::ObjectList(entries)
+            | PropertyValue::AssetList(entries)
+            | PropertyValue::PrefabList(entries)
+            | PropertyValue::SceneList(entries) => {
+                Value::Table(reference_list_table(lua, value, entries, session)?)
+            }
             _ => property_value(lua, value)?,
         };
         table.raw_set(name.as_str(), value)?;
+    }
+    Ok(table)
+}
+
+/// A list of references as Lua sees it: an array with an Object, prefab or
+/// scene handle, or an asset ID, per assigned entry and `false` per empty
+/// one, so the array keeps its length.
+fn reference_list_table(
+    lua: &Lua,
+    kind: &PropertyValue,
+    entries: &[Option<String>],
+    session: &Rc<ObjectSession>,
+) -> mlua::Result<Table> {
+    let table = lua.create_table_with_capacity(entries.len(), 0)?;
+    for (index, entry) in entries.iter().enumerate() {
+        let value = match (kind, entry) {
+            (_, None) => Value::Boolean(false),
+            (PropertyValue::ObjectList(_), Some(id)) => {
+                Value::UserData(lua.create_userdata(ObjectHandle {
+                    session: Rc::downgrade(session),
+                    id: id.clone(),
+                })?)
+            }
+            (PropertyValue::PrefabList(_), Some(asset)) => {
+                Value::UserData(lua.create_userdata(PrefabHandle {
+                    session: Rc::downgrade(session),
+                    asset: asset.clone(),
+                })?)
+            }
+            (PropertyValue::SceneList(_), Some(file)) => {
+                Value::UserData(lua.create_userdata(SceneHandle {
+                    session: Rc::downgrade(session),
+                    asset: rot_scene::component_scene::scene_part_key(file),
+                    file: file.clone(),
+                })?)
+            }
+            (_, Some(id)) => Value::String(lua.create_string(id)?),
+        };
+        table.raw_set(index + 1, value)?;
     }
     Ok(table)
 }

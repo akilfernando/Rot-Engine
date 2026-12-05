@@ -141,6 +141,17 @@ impl ReferenceKind {
         }
     }
 
+    /// The kind of each entry of a list of references.
+    pub(in crate::scene_editor) fn of_list(value: &PropertyValue) -> Option<Self> {
+        match value {
+            PropertyValue::ObjectList(_) => Some(Self::Object),
+            PropertyValue::AssetList(_) => Some(Self::Asset),
+            PropertyValue::PrefabList(_) => Some(Self::Prefab),
+            PropertyValue::SceneList(_) => Some(Self::Scene),
+            _ => None,
+        }
+    }
+
     fn any_general_asset(self) -> bool {
         matches!(self, Self::Asset)
     }
@@ -416,6 +427,17 @@ fn unused_value(value: &PropertyValue) -> String {
             .map(f64::to_string)
             .collect::<Vec<_>>()
             .join(", "),
+        PropertyValue::ObjectList(entries)
+        | PropertyValue::AssetList(entries)
+        | PropertyValue::PrefabList(entries)
+        | PropertyValue::SceneList(entries) => {
+            let kind = ReferenceKind::of_list(value).expect("reference list");
+            entries
+                .iter()
+                .map(|entry| entry.as_deref().unwrap_or_else(|| kind.empty().plain()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
         _ => {
             let (kind, id) = ReferenceKind::from_value(value).expect("reference value");
             id.unwrap_or_else(|| kind.empty().plain()).to_owned()
@@ -487,6 +509,10 @@ pub(in crate::scene_editor) fn field(
         PropertyValue::SensorRef(_) => {}
         PropertyValue::TextList(entries) => list_field(ui, name, entries),
         PropertyValue::NumberList(entries) => number_list_field(ui, name, entries),
+        PropertyValue::ObjectList(_)
+        | PropertyValue::AssetList(_)
+        | PropertyValue::PrefabList(_)
+        | PropertyValue::SceneList(_) => reference_list_field(ui, name, value, references, edits),
     }
 }
 
@@ -516,6 +542,50 @@ fn number_list_field(ui: &mut egui::Ui, name: &str, entries: &mut Vec<f64>) {
         |ui, _, entry, label| {
             component_field::number(ui, entry, Text::Value, 0.1, -f64::MAX..=f64::MAX)
                 .labelled_by(label);
+        },
+    );
+}
+
+/// A list of references: each row has the picker a single reference of the
+/// same kind uses; Add Entry appends an empty one.
+fn reference_list_field(
+    ui: &mut egui::Ui,
+    name: &str,
+    value: &mut PropertyValue,
+    references: &References<'_>,
+    edits: &mut Edits,
+) {
+    let Some(kind) = ReferenceKind::of_list(value) else {
+        return;
+    };
+    let (PropertyValue::ObjectList(entries)
+    | PropertyValue::AssetList(entries)
+    | PropertyValue::PrefabList(entries)
+    | PropertyValue::SceneList(entries)) = value
+    else {
+        return;
+    };
+    list_rows(
+        ui,
+        name,
+        entries,
+        || None,
+        |ui, index, entry, label| {
+            let title = format!("{name} {}", index + 1);
+            let (chosen, reveal, _) = reference_field(
+                ui,
+                (&title, label),
+                kind,
+                entry.as_deref(),
+                references,
+                false,
+            );
+            if let Some(id) = chosen {
+                *entry = id;
+            }
+            if reveal.is_some() {
+                edits.reveal = reveal;
+            }
         },
     );
 }
@@ -1003,6 +1073,100 @@ mod tests {
         assert_eq!(
             unused_value(&PropertyValue::NumberList(vec![0.5, 2.0])),
             "0.5, 2"
+        );
+    }
+
+    #[test]
+    fn a_reference_list_shows_a_picker_per_entry_and_adds_empty_entries() {
+        let object: ObjectNode = serde_json::from_value(serde_json::json!({
+            "id": "a", "name": "Alpha", "enabled": true, "parent": null,
+            "transform": {"translation":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0],"scale":[1.0,1.0,1.0]},
+            "components": []
+        }))
+        .unwrap();
+        let objects = [object];
+        let audio = Default::default();
+        let references = References {
+            revision: 0,
+            audio: &audio,
+            objects: &objects,
+            assets: None,
+            prefabs: &BTreeMap::new(),
+            materials: &BTreeMap::new(),
+            scenes: &[],
+        };
+        let draw = |ctx: &egui::Context, value: &mut PropertyValue, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    focused: true,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut edits = Edits {
+                        changed: false,
+                        reveal: None,
+                        sound: None,
+                    };
+                    field(ui, "stops", value, &references, &mut edits);
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let ctx = egui::Context::default();
+        let mut value = PropertyValue::ObjectList(vec![Some("a".into()), None]);
+        let output = draw(&ctx, &mut value, Vec::new());
+        let labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::epaint::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        for label in [
+            "stops 1",
+            "Alpha",
+            "stops 2",
+            Text::ScriptNoneObject.plain(),
+            "Add Entry (stops)",
+        ] {
+            assert!(
+                labels.iter().any(|text| text == label),
+                "{label}: {labels:?}"
+            );
+        }
+        // Enter on each button in turn adds, removes and reorders.
+        let mut outcomes = std::collections::BTreeSet::new();
+        for stops in 1..=20 {
+            let ctx = egui::Context::default();
+            let mut value = PropertyValue::ObjectList(vec![Some("a".into()), None]);
+            draw(&ctx, &mut value, Vec::new());
+            for _ in 0..stops {
+                draw(&ctx, &mut value, vec![key(egui::Key::Tab)]);
+            }
+            if ctx.text_edit_focused() {
+                continue;
+            }
+            draw(&ctx, &mut value, vec![key(egui::Key::Enter)]);
+            draw(&ctx, &mut value, Vec::new());
+            outcomes.insert(format!("{value:?}"));
+        }
+        for expected in [
+            r#"ObjectList([Some("a"), None, None])"#,
+            r#"ObjectList([None])"#,
+            r#"ObjectList([Some("a")])"#,
+            r#"ObjectList([None, Some("a")])"#,
+        ] {
+            assert!(
+                outcomes.contains(expected),
+                "{expected} missing from {outcomes:?}"
+            );
+        }
+        assert_eq!(
+            unused_value(&PropertyValue::ObjectList(vec![Some("a".into()), None])),
+            format!("a, {}", Text::ScriptNoneObject.plain())
         );
     }
 

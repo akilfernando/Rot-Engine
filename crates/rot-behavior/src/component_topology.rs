@@ -86,11 +86,7 @@ impl ObjectSession {
                     ids.insert(component.id.clone());
                     if let Component::Script { binding, .. } = &component.kind {
                         for value in binding.properties.values() {
-                            if let PropertyValue::ObjectRef(Some(id))
-                            | PropertyValue::SensorRef(id) = value
-                            {
-                                ids.insert(id.clone());
-                            }
+                            ids.extend(value.object_ids().map(str::to_owned));
                         }
                     }
                 }
