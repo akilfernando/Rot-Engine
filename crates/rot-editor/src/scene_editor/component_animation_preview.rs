@@ -7,13 +7,15 @@ use eframe::egui;
 use glam::{DMat4, DQuat, EulerRot};
 use rot_render::component_preview::ComponentPreview;
 use rot_scene::{
-    component_scene::Component,
+    component_scene::{Component, ComponentInstance, ComponentScene},
+    sorting_layers::SortingLayers,
     timeline::{Timeline, TimelineTrack},
+    timeline_property::{self, ResolvedProperty, TimelinePropertyTrack, TimelineValue},
     AnimatorEvent, AnimatorStateMachine, Clip, LightKind, Transform,
 };
 use std::{
     cell::Cell,
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
 };
 
 type Error = (&'static str, String);
@@ -143,6 +145,55 @@ pub(super) struct AnimationPreview {
     pub(super) seconds: f32,
     adjacent: AdjacentKeys,
     reveal_controls: Cell<bool>,
+    /// A Timeline's keyed fields, shown on a private copy of the scene.
+    values: Option<Box<Values>>,
+}
+
+/// A private copy of the scene that a Timeline's property tracks write to
+/// at each previewed time, and how the Scene view draws it. The session's
+/// scene is never written.
+struct Values {
+    tracks: Vec<(TimelinePropertyTrack, ResolvedProperty)>,
+    scene: ComponentScene,
+    hidden: BTreeSet<String>,
+    locked: BTreeSet<String>,
+    layers: SortingLayers,
+    /// Owner index, component index, field and value at the previewed time.
+    shown: Vec<(usize, usize, String, TimelineValue)>,
+}
+
+impl Values {
+    /// Write each track's value at a time and project the copy again.
+    fn sample(&mut self, seconds: f32) -> Result<ComponentPreview, Error> {
+        self.shown.clear();
+        for (track, found) in &self.tracks {
+            let Some(value) = track.sample(seconds, found.field) else {
+                continue;
+            };
+            let component = &mut self.scene.objects[found.owner].components[found.component];
+            timeline_property::write_field(component, &track.field, &value)
+                .map_err(|error| ("preview_unavailable", error.to_string()))?;
+            self.shown
+                .push((found.owner, found.component, track.field.clone(), value));
+        }
+        rot_render::component_preview::project_editor_with_world(
+            &self.scene,
+            &self.hidden,
+            self.locked.clone(),
+            &self.layers,
+        )
+        .map(|(projection, _)| projection)
+        .map_err(|error| ("preview_unavailable", error.to_string()))
+    }
+}
+
+/// A component of the selected object as the Inspector draws it during a
+/// preview, and as it was saved.
+pub(super) struct ShownComponent {
+    index: usize,
+    saved: ComponentInstance,
+    shown: ComponentInstance,
+    fields: Vec<String>,
 }
 
 /// What poses the previewed objects.
@@ -331,7 +382,7 @@ impl AnimationPreview {
                 }
             }
             Component::Timeline(timeline) => {
-                if timeline.tracks.is_empty() {
+                if timeline.tracks.is_empty() && timeline.property_tracks.is_empty() {
                     return Err((
                         "animation_disabled",
                         "Add a track to the Timeline to preview it.".into(),
@@ -425,6 +476,33 @@ impl AnimationPreview {
                 }
             }
         }
+        let values = match &prepared {
+            Prepared::Timeline(timeline) if !timeline.property_tracks.is_empty() => {
+                let tracks = timeline_property::resolve_all(scene, timeline);
+                (!tracks.is_empty()).then(|| {
+                    let mut hidden = BTreeSet::new();
+                    let mut locked = BTreeSet::new();
+                    for (index, flags) in editor.view_flags.iter().enumerate() {
+                        let id = &scene.objects[index].id;
+                        if flags.hidden {
+                            hidden.insert(id.clone());
+                        }
+                        if flags.locked {
+                            locked.insert(id.clone());
+                        }
+                    }
+                    Box::new(Values {
+                        tracks,
+                        scene: scene.clone(),
+                        hidden,
+                        locked,
+                        layers: editor.physics_settings.sorting_layers().clone(),
+                        shown: Vec::new(),
+                    })
+                })
+            }
+            _ => None,
+        };
         let (poses, clip_id, events, model_hash, asset_revision) = match prepared {
             Prepared::Clip {
                 clip,
@@ -478,6 +556,12 @@ impl AnimationPreview {
                         .tracks
                         .iter()
                         .map(|track| track.keys.iter().map(|key| key.time).collect())
+                        .chain(
+                            timeline
+                                .property_tracks
+                                .iter()
+                                .map(|track| track.keys.iter().map(|key| key.time).collect()),
+                        )
                         .collect(),
                     duration: timeline.duration,
                 },
@@ -503,6 +587,7 @@ impl AnimationPreview {
             seconds: f32::NAN,
             adjacent: AdjacentKeys::default(),
             reveal_controls: Cell::new(false),
+            values,
         })
     }
 
@@ -531,6 +616,10 @@ impl AnimationPreview {
             node.local.clone_from(&node.authored);
         }
         self.poses.sample(seconds, &mut self.nodes)?;
+        if let Some(values) = self.values.as_mut() {
+            // Rows, lights and objects match the scene's own projection.
+            self.projection = values.sample(seconds)?;
+        }
         for index in 0..self.nodes.len() {
             let node = &self.nodes[index];
             let (parent_world, parent_rotation) =
@@ -591,6 +680,12 @@ impl AnimationPreview {
             events: &self.events,
             reveal_controls: &self.reveal_controls,
         }
+    }
+
+    /// Keyed values at the previewed time: owner index, component index,
+    /// field and value.
+    pub(super) fn shown_values(&self) -> &[(usize, usize, String, TimelineValue)] {
+        self.values.as_ref().map_or(&[], |values| &values.shown)
     }
 
     #[cfg(any(unix, windows))]
@@ -873,6 +968,87 @@ fn paint_event_marks(ui: &egui::Ui, response: &egui::Response, events: &[Animato
 }
 
 impl ComponentWorkspace {
+    /// Put the previewed values on the selected object's draft so the
+    /// Inspector shows them. Only a component the draft has not changed is
+    /// shown this way. Hand the result to `restore_previewed_values` once the
+    /// Inspector has drawn, before anything compares the draft.
+    pub(super) fn show_previewed_values(&mut self) -> Vec<ShownComponent> {
+        let Some(owner) = self.selected_index else {
+            return Vec::new();
+        };
+        let Some(preview) = self.current_animation_preview() else {
+            return Vec::new();
+        };
+        let (Some(draft), Some(saved)) =
+            (self.draft.as_ref(), self.session.scene().objects.get(owner))
+        else {
+            return Vec::new();
+        };
+        let mut shown: Vec<ShownComponent> = Vec::new();
+        for (_, index, field, value) in preview
+            .shown_values()
+            .iter()
+            .filter(|(object, ..)| *object == owner)
+        {
+            let (Some(part), Some(saved)) =
+                (draft.components.get(*index), saved.components.get(*index))
+            else {
+                continue;
+            };
+            if part != saved {
+                continue;
+            }
+            let entry = match shown.iter().position(|entry| entry.index == *index) {
+                Some(at) => &mut shown[at],
+                None => {
+                    shown.push(ShownComponent {
+                        index: *index,
+                        saved: saved.clone(),
+                        shown: saved.clone(),
+                        fields: Vec::new(),
+                    });
+                    shown.last_mut().expect("pushed")
+                }
+            };
+            if timeline_property::write_field(&mut entry.shown, field, value).is_ok() {
+                entry.fields.push(field.clone());
+            }
+        }
+        let draft = self.draft.as_mut().expect("selected draft");
+        for entry in &shown {
+            draft.components[entry.index].clone_from(&entry.shown);
+        }
+        shown
+    }
+
+    /// Put the saved values back on the draft. A field the creator changed
+    /// in the Inspector keeps the change, which commits as any edit does.
+    pub(super) fn restore_previewed_values(&mut self, shown: Vec<ShownComponent>) {
+        let Some(draft) = self.draft.as_mut() else {
+            return;
+        };
+        for entry in shown {
+            let Some(part) = draft.components.get_mut(entry.index) else {
+                continue;
+            };
+            if *part == entry.shown {
+                *part = entry.saved;
+                continue;
+            }
+            if part.id != entry.saved.id {
+                continue;
+            }
+            for field in &entry.fields {
+                let previewed = timeline_property::read_field(&entry.shown, field);
+                if timeline_property::read_field(part, field) == previewed {
+                    if let Some(saved) = timeline_property::read_field(&entry.saved, field) {
+                        let _ = timeline_property::write_field(part, field, &saved);
+                    }
+                }
+            }
+        }
+    }
+
     pub(super) fn current_animation_preview(&self) -> Option<&AnimationPreview> {
         self.animation_preview
             .as_ref()
@@ -1369,6 +1545,196 @@ mod tests {
                 .0,
             "invalid_arguments"
         );
+    }
+
+    /// The lamp's light keyed from 3 at 0 s to 0 at 6 s, with the lamp on
+    /// throughout instead of for a second.
+    fn dimming(scene: &mut rot_scene::component_scene::ComponentScene) {
+        let lamp = scene.objects.iter_mut().find(|o| o.id == "lamp").unwrap();
+        lamp.enabled = true;
+        use rot_scene::timeline::TimelineEase;
+        use rot_scene::timeline_property::TimelinePropertyKey;
+        let key = |time: f32, value: f32| TimelinePropertyKey {
+            time,
+            value: TimelineValue::Number(value),
+            ease: TimelineEase::Linear,
+        };
+        for part in scene.objects.iter_mut().flat_map(|o| &mut o.components) {
+            if let Component::Timeline(timeline) = &mut part.kind {
+                timeline.activations.clear();
+                timeline.property_tracks.push(TimelinePropertyTrack {
+                    target: "lamp".into(),
+                    component: "lamp-light".into(),
+                    field: "intensity".into(),
+                    keys: vec![key(0.0, 3.0), key(6.0, 0.0)],
+                });
+            }
+        }
+    }
+
+    fn lamp_intensity(projection: &ComponentPreview) -> f32 {
+        projection
+            .scene()
+            .lighting
+            .light("lamp-light")
+            .expect("the lamp's light")
+            .intensity
+    }
+
+    fn scene_bytes(project: &tempfile::TempDir) -> Vec<u8> {
+        std::fs::read(project.path().join("scene.json")).unwrap()
+    }
+
+    /// Change the selected object's draft and commit it as the Inspector does.
+    fn commit(editor: &mut ComponentWorkspace, change: impl FnOnce(&mut ObjectNode)) {
+        change(editor.draft.as_mut().unwrap());
+        editor.keep_timeline_preview_across(|editor| assert!(editor.apply()));
+    }
+
+    use rot_scene::component_scene::ObjectNode;
+
+    #[test]
+    fn a_property_preview_shows_values_in_the_scene_view_and_inspector_and_saves_nothing() {
+        let (project, mut editor, component, _) = timeline_editor(dimming);
+        assert!(editor.save());
+        let saved = scene_bytes(&project);
+        let revision = editor.session.revision();
+        let history = editor.session.history_position();
+        editor.select(Some("lamp".into()));
+        for (seconds, expected) in [(0.0, 3.0), (1.5, 2.25), (3.0, 1.5), (6.0, 0.0)] {
+            editor
+                .seek_animation_preview("director", &component, seconds)
+                .unwrap();
+            let preview = editor.current_animation_preview().unwrap();
+            assert!(
+                (lamp_intensity(&preview.projection) - expected).abs() < 1e-5,
+                "Scene view at {seconds}"
+            );
+            // The Inspector draws the draft with the previewed value...
+            let shown = editor.show_previewed_values();
+            let light = &editor.draft.as_ref().unwrap().components[1];
+            assert_eq!(
+                timeline_property::read_field(light, "intensity"),
+                Some(TimelineValue::Number(expected)),
+            );
+            // ...and the saved value is back before anything compares it.
+            editor.restore_previewed_values(shown);
+            assert!(!editor.inspector_changed(), "nothing to commit");
+        }
+        // Key steps include the property track's keys.
+        editor
+            .step_animation_preview_key("director", &component, PreviewKey::Previous)
+            .unwrap();
+        assert_eq!(editor.current_animation_preview().unwrap().seconds, 4.5);
+        // The scene's own projection and the session never changed.
+        assert_eq!(lamp_intensity(editor.preview.as_ref().unwrap()), 3.0);
+        assert_eq!(editor.session.revision(), revision);
+        assert_eq!(editor.session.history_position(), history);
+        assert!(!editor.session.is_dirty());
+        assert!(editor.save());
+        assert_eq!(scene_bytes(&project), saved, "saved bytes are unchanged");
+        assert!(editor.clear_animation_preview());
+        assert!(editor.save());
+        assert_eq!(scene_bytes(&project), saved);
+    }
+
+    #[test]
+    fn an_inspector_edit_during_a_property_preview_keeps_only_what_the_creator_changed() {
+        let (_project, mut editor, component, _) = timeline_editor(dimming);
+        editor.select(Some("lamp".into()));
+        editor
+            .seek_animation_preview("director", &component, 3.0)
+            .unwrap();
+        let shown = editor.show_previewed_values();
+        // The creator sets the light's colour while the preview shows 1.5.
+        let light = &mut editor.draft.as_mut().unwrap().components[1];
+        timeline_property::write_field(light, "color", &TimelineValue::Rgb([0.2, 0.4, 0.6]))
+            .unwrap();
+        editor.restore_previewed_values(shown);
+        let light = &editor.draft.as_ref().unwrap().components[1];
+        assert_eq!(
+            timeline_property::read_field(light, "intensity"),
+            Some(TimelineValue::Number(3.0)),
+            "the saved intensity is kept"
+        );
+        assert_eq!(
+            timeline_property::read_field(light, "color"),
+            Some(TimelineValue::Rgb([0.2, 0.4, 0.6]))
+        );
+    }
+
+    /// The saved bytes after `edit`, with a preview open at 3 s through it or
+    /// with none.
+    fn saved_after(
+        previewing: bool,
+        selected: &str,
+        edit: impl FnOnce(&mut ComponentWorkspace, &str),
+    ) -> (Vec<u8>, bool) {
+        let (project, mut editor, component, _) = timeline_editor(dimming);
+        // Selecting closes a preview, so it comes first.
+        editor.select(Some(selected.into()));
+        if previewing {
+            editor
+                .seek_animation_preview("director", &component, 3.0)
+                .unwrap();
+            assert!(lamp_intensity(&editor.current_animation_preview().unwrap().projection) < 3.0);
+        }
+        edit(&mut editor, &component);
+        let open = editor.current_animation_preview().is_some();
+        assert!(editor.save());
+        (scene_bytes(&project), open)
+    }
+
+    #[test]
+    fn deleting_the_track_the_timeline_or_the_lamp_mid_preview_saves_what_no_preview_saves() {
+        let remove_track = |editor: &mut ComponentWorkspace, _: &str| {
+            commit(editor, |director| {
+                if let Component::Timeline(timeline) = &mut director.components[0].kind {
+                    timeline.property_tracks.clear();
+                }
+            });
+        };
+        let (with, open) = saved_after(true, "director", |editor, component| {
+            remove_track(editor, component);
+            let preview = editor.current_animation_preview().unwrap();
+            assert_eq!(lamp_intensity(&preview.projection), 3.0, "the saved value");
+        });
+        assert_eq!(with, saved_after(false, "director", remove_track).0);
+        assert!(open, "the transform tracks still preview");
+
+        let remove_timeline = |editor: &mut ComponentWorkspace, _: &str| {
+            commit(editor, |director| drop(director.components.remove(0)));
+        };
+        let (with, open) = saved_after(true, "director", remove_timeline);
+        assert_eq!(with, saved_after(false, "director", remove_timeline).0);
+        assert!(!open);
+
+        let remove_lamp = |editor: &mut ComponentWorkspace, _: &str| {
+            editor.command(crate::workspace::Action::Delete);
+        };
+        let (with, open) = saved_after(true, "lamp", remove_lamp);
+        let (without, _) = saved_after(false, "lamp", remove_lamp);
+        assert_eq!(with, without);
+        assert!(!open);
+        assert!(
+            !String::from_utf8(with).unwrap().contains("property_tracks"),
+            "the lamp's track went with it"
+        );
+    }
+
+    #[test]
+    fn switching_scenes_mid_preview_leaves_the_saved_scene_as_it_was() {
+        let (project, mut editor, component, _) = timeline_editor(dimming);
+        assert!(editor.save());
+        let saved = scene_bytes(&project);
+        editor
+            .seek_animation_preview("director", &component, 3.0)
+            .unwrap();
+        let other = project.path().join("other.scene.json");
+        std::fs::copy(project.path().join("scene.json"), &other).unwrap();
+        // Opening another scene saves this one first, as the editor does.
+        assert!(editor.open_document(&other, true).is_some());
+        assert_eq!(scene_bytes(&project), saved);
     }
 
     #[test]

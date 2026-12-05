@@ -420,11 +420,25 @@ impl TimelinePropertyTrack {
         scene: &ComponentScene,
         index_of: impl Fn(&str) -> Option<usize>,
     ) -> Result<ResolvedProperty, PropertyProblem> {
-        let owner = index_of(&self.target).ok_or(PropertyProblem::ObjectMissing)?;
-        let object = scene
-            .objects
-            .get(owner)
-            .ok_or(PropertyProblem::ObjectMissing)?;
+        self.resolve_among(&scene.objects, index_of(&self.target))
+    }
+
+    /// As `resolve`, looking for the object among `objects` one by one.
+    pub fn resolve_in(
+        &self,
+        objects: &[crate::component_scene::ObjectNode],
+    ) -> Result<ResolvedProperty, PropertyProblem> {
+        let owner = objects.iter().position(|object| object.id == self.target);
+        self.resolve_among(objects, owner)
+    }
+
+    fn resolve_among(
+        &self,
+        objects: &[crate::component_scene::ObjectNode],
+        owner: Option<usize>,
+    ) -> Result<ResolvedProperty, PropertyProblem> {
+        let owner = owner.ok_or(PropertyProblem::ObjectMissing)?;
+        let object = objects.get(owner).ok_or(PropertyProblem::ObjectMissing)?;
         let (component, instance) = object
             .components
             .iter()
@@ -564,6 +578,88 @@ pub(crate) fn validate_tracks(
         }
     }
     Ok(())
+}
+
+/// The property tracks of a Timeline that find their component and field
+/// in the scene, each with what it found. A broken track is left out.
+pub fn resolve_all(
+    scene: &ComponentScene,
+    timeline: &crate::timeline::Timeline,
+) -> Vec<(TimelinePropertyTrack, ResolvedProperty)> {
+    if timeline.property_tracks.is_empty() {
+        return Vec::new();
+    }
+    let indices: std::collections::HashMap<&str, usize> = scene
+        .objects
+        .iter()
+        .enumerate()
+        .map(|(index, object)| (object.id.as_str(), index))
+        .collect();
+    timeline
+        .property_tracks
+        .iter()
+        .filter_map(|track| {
+            let found = track.resolve(scene, |id| indices.get(id).copied()).ok()?;
+            Some((track.clone(), found))
+        })
+        .collect()
+}
+
+/// What property tracks show at a time, as the overrides Play writes for
+/// them: light, mesh tint, camera and Game UI values. Sounds and sprite
+/// frames have no override here. A track whose object is off in `enabled`
+/// writes nothing, as in Play.
+pub fn preview_overrides(
+    scene: &ComponentScene,
+    tracks: &[(TimelinePropertyTrack, ResolvedProperty)],
+    time: f32,
+    enabled: &[bool],
+) -> crate::RuntimeVisualOverrides {
+    let mut overrides = crate::RuntimeVisualOverrides::default();
+    for (track, found) in tracks {
+        if !enabled.get(found.owner).copied().unwrap_or(true) {
+            continue;
+        }
+        let Some(value) = track.sample(time, found.field) else {
+            continue;
+        };
+        let Some(instance) = scene
+            .objects
+            .get(found.owner)
+            .and_then(|object| object.components.get(found.component))
+        else {
+            continue;
+        };
+        let id = instance.id.clone();
+        match (found.component_type, track.field.as_str(), value) {
+            ("light", "intensity", TimelineValue::Number(value)) => {
+                overrides.lights.entry(id).or_default().intensity = Some(value);
+            }
+            ("light", "color", TimelineValue::Rgb(color)) => {
+                overrides.lights.entry(id).or_default().color = Some(color);
+            }
+            ("mesh_renderer", "tint", TimelineValue::Rgba(tint)) => {
+                overrides.meshes.entry(id).or_default().tint = Some(tint);
+            }
+            ("camera", "view.vertical_fov_degrees", TimelineValue::Number(fov)) => {
+                overrides.camera_fovs.insert(id, fov);
+            }
+            ("ui_text" | "ui_image", "color", TimelineValue::Rgba(color)) => {
+                std::sync::Arc::make_mut(&mut overrides.ui)
+                    .entry(id)
+                    .or_default()
+                    .color = Some(color);
+            }
+            ("ui_image", "fill", TimelineValue::Number(fill)) => {
+                std::sync::Arc::make_mut(&mut overrides.ui)
+                    .entry(id)
+                    .or_default()
+                    .fill = Some(fill);
+            }
+            _ => {}
+        }
+    }
+    overrides
 }
 
 #[cfg(test)]

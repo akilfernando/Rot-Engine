@@ -438,3 +438,44 @@ fn every_component_kind_has_its_catalog_name() {
     .unwrap();
     assert_eq!(component_type(&light.kind), "light");
 }
+
+#[test]
+fn the_game_view_preview_draws_keyed_values_and_leaves_the_scene_alone() {
+    use crate::timeline_preview::TimelinePreview;
+    let source = include_bytes!("../../../examples/content/timeline/lift-and-door.scene.json");
+    let mut scene = ComponentScene::read_json(&source[..]).unwrap();
+    // The sample turns the lamp on for a second; here it stays on.
+    let lamp = scene.objects.iter_mut().find(|o| o.id == "lamp").unwrap();
+    lamp.enabled = true;
+    let timeline = scene
+        .objects
+        .iter_mut()
+        .flat_map(|object| &mut object.components)
+        .find_map(|part| match &mut part.kind {
+            Component::Timeline(timeline) => Some(timeline),
+            _ => None,
+        })
+        .unwrap();
+    timeline.activations.clear();
+    timeline.property_tracks.push(track(
+        "intensity",
+        vec![
+            key(0.0, TimelineValue::Number(3.0), TimelineEase::Linear),
+            key(6.0, TimelineValue::Number(0.0), TimelineEase::Linear),
+        ],
+    ));
+    let timeline = timeline.clone();
+    let before = scene.clone();
+    let mut preview = TimelinePreview::new(&scene, &timeline, 1.0 / 60.0).unwrap();
+    let light = |preview: &mut TimelinePreview, at: f64| {
+        let sample = preview.sample(at).unwrap();
+        let lighting = sample.frame.hierarchy().unwrap().lighting();
+        lighting.light("lamp-light").unwrap().intensity
+    };
+    assert_eq!(light(&mut preview, 0.0), 3.0);
+    assert!((light(&mut preview, 3.0) - 1.5).abs() < 1e-5);
+    assert_eq!(light(&mut preview, 6.0), 0.0);
+    // The same time draws the same value again.
+    assert!((light(&mut preview, 3.0) - 1.5).abs() < 1e-5);
+    assert_eq!(scene, before);
+}
