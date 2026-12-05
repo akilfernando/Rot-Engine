@@ -3075,6 +3075,14 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("arguments.operation"));
+        let catalog = tools
+            .iter()
+            .find(|tool| tool["name"] == "rot_tools")
+            .unwrap();
+        assert!(catalog["description"]
+            .as_str()
+            .unwrap()
+            .contains("Describe scene_components_edit with arguments.operation"));
         let all = tool_definitions();
         assert_eq!(all.len(), descriptions::DESCRIPTIONS.len());
         for &(name, summary) in descriptions::DESCRIPTIONS {
