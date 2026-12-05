@@ -35,8 +35,8 @@ active. Open Game to include the composed Canvas and HUD.
 Play started by an AI app keeps the current pane and dock layout.
 On Linux, approved apps can create plain Lua starters and propose project
 Lua changes for review in AI Connection.
-Approved apps can list saved project scenes, their Open, Startup and Start
-destination markers, and their position in Scenes in Build through `rot_tools`.
+Through `rot_tools`, approved apps can list saved scenes and their Build
+order, and look up a registered asset by exact ID.
 An approved Linux app can check readiness and request a build.
 The creator reviews it and chooses the destination.
 `rot_tools` indexes commands, components and [Lua](LUA-API.md). Help → Documentation

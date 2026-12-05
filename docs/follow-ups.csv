@@ -342,3 +342,4 @@ Localization,flaw,"With Game Fonts listed, Latin text also draws in the first li
 Localization,not verified,"Plural rules for 22 languages were written from memory of CLDR, not checked against its data; fr, es, it and pt use 'many' for millions as recent CLDR does. Wants a native reader",P5B-140,user,open
 Localization,not verified,"An older editor reports a project that sets a default language or fonts as needing repair (read from the code, not run); a 3,000-glyph CJK page at 40 px costs a 32 MiB atlas",P5B-140,small,open
 Localization,flaw,"A string taken from the fallback language uses the shown language's plural rules; a broken string is reported at format time only, not again when the language changes",P5B-140,small,open
+AI workflow,flaw,Completed Agent replies display raw Markdown table delimiters in the dock,P5B-AI-ASSET-LOOKUP,small,open
