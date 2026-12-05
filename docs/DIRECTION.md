@@ -298,6 +298,16 @@ confirmed the project font and legacy HUD text. Refreshing the project
 fonts retired the old capture. The native trials used app-scoped input.
 [Game capture with Canvas and HUD](https://github.com/akilfernando/Rot-Engine/pull/121)
 
+In Rot Yard, ordinary Play recorded 229 input frames across pause and
+resume. Use Recording replaced only the draft's frames. The saved check
+changed after Save Check. The editor, terminal and freshly approved
+docked Codex replayed the saved case to the same gate position at tick
+229. An external save to the scene blocked Use Recording, and replacing
+the draft left its original frames intact. The Linux trial used
+app-scoped input in a private display for ordinary Play. Recording covers
+one scene and the current Play Check input format.
+[Record Play input](https://github.com/akilfernando/Rot-Engine/pull/122)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the

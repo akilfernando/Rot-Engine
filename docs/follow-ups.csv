@@ -211,7 +211,7 @@ Build and platforms,left out,"The Rot style's build line 'Fruited in 12 s.' repl
 Build and platforms,flaw,--hud-activations cannot press canvas buttons in a headless replay,dry run 2026-12-04,small,open
 Game view and Play,flaw,"A Play Check goes Out of date after any scene edit, even a light or tint, and will not run until re-pinned in the editor",dry run 2026-12-04,package,open
 Game view and Play,flaw,"A failed Play Check assertion gives no position or tick, so it cannot be used to tune a jump",dry run 2026-12-04,small,done
-Game view and Play,left out,Recording a Play Check's input from Play; frames are authored one by one or as JSON,dry run 2026-12-04,package,open
+Game view and Play,left out,Recording a Play Check's input from Play; frames are authored one by one or as JSON,dry run 2026-12-04,package,done
 Game view and Play,flaw,A Play Check's Object ID is free text with no picker,dry run 2026-12-04,small,open
 AI workflow,left out,"MCP cannot create or open a scene, re-pin a Play Check or switch the editor to the Scene tab for viewport_frame",dry run 2026-12-04,package,open
 AI workflow,flaw,"Several MCP refusals do not name the missing argument (scene_prefab place and close, component replace and remove, scene_material_set)",dry run 2026-12-04,small,done
@@ -357,3 +357,5 @@ AI workflow,left out,An inactive Game capture still needs a Game camera for a Ca
 AI workflow,left out,Inactive Game capture omits transient Canvas hover and press states,P5B-AI-GAME-HUD-CAPTURE,small,open
 AI workflow,not verified,Script-positioned Canvas geometry across different Game and capture sizes,P5B-AI-GAME-HUD-CAPTURE,small,open
 AI workflow,flaw,Inactive Game capture repeats CPU Canvas texture conversion when the renderer retries,P5B-AI-GAME-HUD-CAPTURE,package,open
+Game view and Play,left out,Recording a Play Check that spans a room load,P5B-AI-RECORD-PLAY-CHECK,package,open
+Game view and Play,left out,Recording pointer-driven Game UI and device events outside the current Play Check frame format,P5B-AI-RECORD-PLAY-CHECK,package,open
