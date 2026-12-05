@@ -26,6 +26,12 @@ pub(super) struct WindowMode {
     #[cfg(target_os = "linux")]
     probe_attempted: bool,
     f11_down: bool,
+    /// The mode F11 asked for, until the desktop confirms or refuses it.
+    f11_goal: Option<bool>,
+    /// A script's mode in this run, until the desktop confirms or refuses it.
+    aim_goal: Option<bool>,
+    /// A mode F11 changed to and the desktop confirmed, not yet saved.
+    chosen: Option<bool>,
     warning: Option<&'static str>,
 }
 
@@ -64,6 +70,9 @@ impl WindowMode {
             #[cfg(target_os = "linux")]
             probe_attempted: false,
             f11_down: false,
+            f11_goal: None,
+            aim_goal: None,
+            chosen: None,
             warning: None,
         }
     }
@@ -98,12 +107,22 @@ impl WindowMode {
             if self.observed == Some(goal) {
                 self.requested = None;
                 self.warning = None;
+                if self.f11_goal.take() == Some(goal) {
+                    self.chosen = Some(goal);
+                }
+                self.aim_goal = None;
                 if !goal {
                     self.restore_until = Some(now + SIZE_RESTORE_TIME);
                     ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(self.windowed_size));
                 }
             } else if now >= deadline {
                 self.requested = None;
+                self.f11_goal = None;
+                // A script's mode the desktop refused: save the mode the
+                // desktop kept, so the next launch does not ask again.
+                if self.aim_goal.take().is_some() {
+                    self.chosen = self.observed;
+                }
                 self.warning = Some(if goal {
                     "The desktop did not confirm fullscreen."
                 } else {
@@ -163,6 +182,7 @@ impl WindowMode {
         if self.requested.is_none() {
             if let Some(actual) = self.observed {
                 self.requested = Some((!actual, now + CONFIRM_TIME));
+                self.f11_goal = Some(!actual);
                 self.warning = None;
                 self.restore_until = None;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!actual));
@@ -211,6 +231,59 @@ impl WindowMode {
         };
         ui.add(egui::Label::new(label).truncate())
             .on_hover_text("F11 switches between Windowed and Borderless Fullscreen.");
+    }
+
+    /// The size the window returns to when it leaves fullscreen, in points.
+    pub(super) fn windowed_size(&self) -> egui::Vec2 {
+        self.windowed_size
+    }
+
+    /// Aim for a script's choice (`host.window.set`): fullscreen or not,
+    /// and the size the window has when windowed. A mode change goes
+    /// through the same confirmation as F11; a windowed resize waits for
+    /// the compositor the same way a restore does.
+    pub(super) fn aim(&mut self, ctx: &egui::Context, fullscreen: bool, windowed: egui::Vec2) {
+        let now = Instant::now();
+        let resized = (windowed - self.windowed_size).length_sq() > 1.0;
+        self.windowed_size = windowed;
+        let goal = self.requested.map(|(goal, _)| goal).or(self.observed);
+        // A script's choice is saved by the script's own call, not here.
+        self.f11_goal = None;
+        if goal != Some(fullscreen) {
+            self.aim_goal = Some(fullscreen);
+            self.requested = Some((fullscreen, now + CONFIRM_TIME));
+            self.warning = None;
+            self.restore_until = None;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(fullscreen));
+            ctx.request_repaint_after(PROBE_INTERVAL);
+        } else if !fullscreen && resized && self.requested.is_none() {
+            self.resize(ctx, windowed);
+        }
+    }
+
+    /// Ask for a windowed size and wait for the compositor to apply it.
+    /// Fullscreen, or a mode change in progress, only keeps the size.
+    pub(super) fn resize(&mut self, ctx: &egui::Context, windowed: egui::Vec2) {
+        self.windowed_size = windowed;
+        if self.requested.is_none() && self.observed != Some(true) {
+            self.restore_until = Some(Instant::now() + SIZE_RESTORE_TIME);
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(windowed));
+            ctx.request_repaint_after(PROBE_INTERVAL);
+        }
+    }
+
+    /// A mode F11 changed to once the desktop confirmed it, or the mode the
+    /// desktop kept when it refused a script's switch, taken once so the
+    /// saved choice agrees with the window: `Some(true)` for fullscreen.
+    /// A refused F11 press saves nothing; the saved choice was already the
+    /// mode the window kept.
+    pub(super) fn take_chosen(&mut self) -> Option<bool> {
+        self.chosen.take()
+    }
+
+    /// The mode the desktop last confirmed: `Some(true)` for fullscreen.
+    pub(super) fn observed(&self) -> Option<bool> {
+        self.observed
     }
 
     pub(super) fn warning(&self) -> Option<&'static str> {
@@ -410,5 +483,196 @@ mod tests {
             mode.warning(),
             Some("The desktop did not confirm fullscreen.")
         );
+    }
+
+    /// The window-system calls a script's request makes, read from egui's
+    /// recorded viewport commands: no real window is involved.
+    #[test]
+    fn a_script_request_asks_once_and_borderless_keeps_the_windowed_size() {
+        use super::super::window::{current_target, plan, project_target};
+        use rot_scene::window_settings::{WindowChange, WindowMode as Mode, WindowRequest};
+        let project = project_target(&PlayerWindow::default());
+        let display = [1280, 720];
+        let request = |mode, size, vsync| WindowRequest {
+            reset: false,
+            change: WindowChange { mode, size, vsync },
+        };
+        let mut mode = WindowMode::start(Probe::Viewport, &PlayerWindow::default());
+        let cx = egui::Context::default();
+        let desktop = egui::vec2(1280.0, 720.0);
+        let start = egui::vec2(1100.0, 720.0);
+        assert!(frame(&mut mode, &cx, Some(false), start, vec![])
+            .1
+            .is_empty());
+        let apply = |mode: &mut WindowMode, wanted: WindowRequest| {
+            let now = current_target(mode.observed(), mode.windowed_size(), 1.0, true);
+            let plan = plan(now, &wanted, project, display, 1.0);
+            mode.aim(&cx, plan.fullscreen, plan.windowed);
+            plan
+        };
+
+        // Windowed 960 x 540: one resize, nothing else.
+        let plan = apply(
+            &mut mode,
+            request(Some(Mode::Windowed), Some([960, 540]), None),
+        );
+        assert_eq!(plan.vsync, None);
+        let (_, commands) = frame(&mut mode, &cx, Some(false), start, vec![]);
+        assert_eq!(
+            commands,
+            vec![ViewportCommand::InnerSize(egui::vec2(960.0, 540.0))]
+        );
+        let small = egui::vec2(960.0, 540.0);
+        assert!(frame(&mut mode, &cx, Some(false), small, vec![])
+            .1
+            .is_empty());
+        assert_eq!(mode.windowed_size(), small);
+
+        // Borderless with vertical sync off: fullscreen, the windowed size
+        // kept, and a new present mode.
+        let plan = apply(
+            &mut mode,
+            request(Some(Mode::Borderless), None, Some(false)),
+        );
+        assert_eq!(plan.vsync, Some(false));
+        assert_eq!(
+            super::super::window::present_mode(false),
+            wgpu::PresentMode::AutoNoVsync
+        );
+        let (_, commands) = frame(&mut mode, &cx, Some(false), small, vec![]);
+        assert_eq!(commands, vec![ViewportCommand::Fullscreen(true)]);
+        assert!(frame(&mut mode, &cx, Some(true), desktop, vec![])
+            .1
+            .is_empty());
+        assert_eq!(mode.windowed_size(), small);
+        // Asking again for what it already is asks for nothing.
+        apply(&mut mode, request(Some(Mode::Borderless), None, None));
+        assert!(frame(&mut mode, &cx, Some(true), desktop, vec![])
+            .1
+            .is_empty());
+
+        // Back to windowed: leave fullscreen, then restore 960 x 540.
+        apply(&mut mode, request(Some(Mode::Windowed), None, None));
+        let (_, commands) = frame(&mut mode, &cx, Some(true), desktop, vec![]);
+        assert_eq!(commands, vec![ViewportCommand::Fullscreen(false)]);
+        let (_, commands) = frame(&mut mode, &cx, Some(false), desktop, vec![]);
+        assert_eq!(commands, vec![ViewportCommand::InnerSize(small)]);
+
+        // Too large for the display: clamped to it.
+        let plan = apply(&mut mode, request(None, Some([4000, 3000]), None));
+        assert_eq!(plan.windowed, desktop);
+        // A reset returns to the project's 1100 x 760, clamped to 720 high.
+        let plan = apply(
+            &mut mode,
+            WindowRequest {
+                reset: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            (plan.fullscreen, plan.windowed),
+            (false, egui::vec2(1100.0, 720.0))
+        );
+    }
+
+    /// F11 and the saved choice agree: a confirmed F11 change is saved, a
+    /// refused one is not, and the next start opens in the saved mode.
+    #[test]
+    fn f11_saves_the_mode_the_desktop_confirmed() {
+        use super::super::window::{chosen_change, start_player_window, start_target};
+        let project = PlayerWindow::default();
+        let mut mode = WindowMode::start(Probe::Viewport, &project);
+        let cx = egui::Context::default();
+        let window = egui::vec2(1100.0, 760.0);
+        let desktop = egui::vec2(1920.0, 1080.0);
+        frame(&mut mode, &cx, Some(false), window, vec![]);
+        frame(
+            &mut mode,
+            &cx,
+            Some(false),
+            window,
+            vec![key(Key::F11, true, false)],
+        );
+        // Asked, not yet confirmed: nothing to save.
+        assert_eq!(mode.take_chosen(), None);
+        frame(
+            &mut mode,
+            &cx,
+            Some(true),
+            desktop,
+            vec![key(Key::F11, false, false)],
+        );
+        assert_eq!(mode.take_chosen(), Some(true));
+        assert_eq!(mode.take_chosen(), None);
+
+        // The next start with that choice saved opens fullscreen.
+        let saved = chosen_change(true);
+        let start = start_player_window(&project, start_target(&project, Some(saved)));
+        assert_eq!(
+            start.effective_mode(),
+            PlayerWindowMode::BorderlessFullscreen
+        );
+        // F11 saves the mode only; the size it returns to is the project's.
+        assert_eq!(start.effective_size(), project.effective_size());
+        assert_eq!((saved.size, saved.vsync), (None, None));
+
+        // Back to windowed with F11.
+        frame(
+            &mut mode,
+            &cx,
+            Some(true),
+            desktop,
+            vec![key(Key::F11, true, false)],
+        );
+        frame(
+            &mut mode,
+            &cx,
+            Some(false),
+            window,
+            vec![key(Key::F11, false, false)],
+        );
+        assert_eq!(mode.take_chosen(), Some(false));
+        let start =
+            start_player_window(&project, start_target(&project, Some(chosen_change(false))));
+        assert_eq!(start.effective_mode(), PlayerWindowMode::Windowed);
+
+        // A script's change is saved by the script, not as an F11 choice.
+        mode.aim(&cx, true, window);
+        frame(&mut mode, &cx, Some(true), desktop, vec![]);
+        assert_eq!(mode.take_chosen(), None);
+
+        // A change the desktop never confirms is not saved.
+        let mut refused = WindowMode::start(Probe::Viewport, &project);
+        frame(&mut refused, &cx, Some(false), window, vec![]);
+        frame(
+            &mut refused,
+            &cx,
+            Some(false),
+            window,
+            vec![key(Key::F11, true, false)],
+        );
+        refused.requested = refused.requested.map(|(goal, _)| (goal, Instant::now()));
+        frame(&mut refused, &cx, Some(false), window, vec![]);
+        assert_eq!(
+            refused.warning(),
+            Some("The desktop did not confirm fullscreen.")
+        );
+        assert_eq!(refused.take_chosen(), None);
+
+        // A script's switch the desktop refuses saves the mode it kept,
+        // once, and asks for nothing more.
+        refused.aim(&cx, true, window);
+        let (_, commands) = frame(&mut refused, &cx, Some(false), window, vec![]);
+        assert_eq!(commands, vec![ViewportCommand::Fullscreen(true)]);
+        assert_eq!(refused.take_chosen(), None);
+        refused.requested = refused.requested.map(|(goal, _)| (goal, Instant::now()));
+        frame(&mut refused, &cx, Some(false), window, vec![]);
+        assert_eq!(refused.take_chosen(), Some(false));
+        for _ in 0..3 {
+            assert!(frame(&mut refused, &cx, Some(false), window, vec![])
+                .1
+                .is_empty());
+        }
+        assert_eq!(refused.take_chosen(), None);
     }
 }

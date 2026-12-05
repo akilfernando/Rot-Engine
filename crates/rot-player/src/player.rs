@@ -139,6 +139,8 @@ pub struct PlayerApp {
     localization: rot_scene::localization::LocalizationSettings,
     system_languages: Arc<[String]>,
     quality_settings: rot_scene::quality::QualitySettings,
+    /// The window the host last reported, for `host.window.get()`.
+    window_state: Option<rot_scene::window_settings::WindowState>,
     gamepad_connected: bool,
     /// The Game view's size in pixels for Lua's screen conversions.
     game_screen: Option<[u32; 2]>,
@@ -226,6 +228,7 @@ impl PlayerApp {
             localization: Default::default(),
             system_languages: Arc::default(),
             quality_settings: Default::default(),
+            window_state: None,
             gamepad_connected: false,
             game_screen: None,
             physical_input_owned: false,
@@ -479,6 +482,7 @@ impl PlayerApp {
         // language; without it every localized key would resolve to nothing.
         candidate.string_table = self.string_table.clone();
         candidate.quality_settings = self.quality_settings;
+        candidate.window_state = self.window_state;
         candidate.asynchronous_start = self.asynchronous_start;
         candidate.start_transition = self.start_transition.clone();
         candidate.host_running = self.host_running;
@@ -1047,6 +1051,25 @@ impl Application for PlayerApp {
         Some(self.runtime.as_ref()?.quality())
     }
 
+    fn take_window_request(&mut self) -> Option<rot_scene::window_settings::WindowRequest> {
+        self.runtime.as_mut()?.take_window_request()
+    }
+
+    fn window_chosen(&mut self, change: rot_scene::window_settings::WindowChange) {
+        if let Some(runtime) = &mut self.runtime {
+            runtime.remember_window(change);
+        }
+        // Outside a tick, so written now rather than with the next tick.
+        self.flush_saves();
+    }
+
+    fn set_window_state(&mut self, state: rot_scene::window_settings::WindowState) {
+        self.window_state = Some(state);
+        if let Some(runtime) = &mut self.runtime {
+            runtime.set_window_state(state);
+        }
+    }
+
     fn service_network(&mut self) -> bool {
         let Some(net) = self.net.as_mut().filter(|net| net.in_session()) else {
             return false;
@@ -1148,6 +1171,9 @@ impl Application for PlayerApp {
         let result =
             engine.reset_prepared_component(&self.prepared, self.gamepad_connected, Some(session));
         let mut candidate = self.report(result)?;
+        if let Some(state) = self.window_state {
+            candidate.set_window_state(state);
+        }
         let mut keys = KeyEventAccumulator::with_bindings(candidate.input_bindings())
             .map_err(|error| error.to_string())?;
         keys.set_settings(self.input_settings);

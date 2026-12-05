@@ -12,6 +12,8 @@ use rot_scene::quality::{
     PlayerQuality, QualityChoice, QualitySettings, RenderScale, ResolvedQuality,
 };
 use rot_support::save_data::{SaveMap, SaveStore};
+#[path = "scene_window.rs"]
+mod window;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
@@ -19,6 +21,7 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
+pub use window::saved_window;
 
 /// The languages a game has registered and the one it shows, kept across
 /// scene loads.
@@ -93,6 +96,8 @@ pub struct SceneSession {
     quality: Quality,
     /// The player's camera shake setting, 0 to 1.
     shake_scale: f64,
+    /// The game window as the host last reported it (`host.window`).
+    window: window::WindowSession,
 }
 
 /// The project's quality levels and the player's choice among them, kept
@@ -130,6 +135,7 @@ impl SceneSession {
             locale: Arc::default(),
             quality: Quality::default(),
             shake_scale: 1.0,
+            window: Default::default(),
         }
     }
 
@@ -312,6 +318,7 @@ impl SceneFlow {
             locale: self.session.locale.clone(),
             quality: self.session.quality,
             shake_scale: self.session.shake_scale,
+            window: self.session.window,
         }
     }
 
@@ -374,6 +381,7 @@ impl SceneFlow {
             locale: self.session.locale.clone(),
             quality: self.session.quality,
             shake_scale: self.session.shake_scale,
+            window: self.session.window,
             net: self.net.view(),
             post: Rc::clone(&self.post),
             debug: self.debug.view(time),
@@ -572,6 +580,9 @@ impl SceneFlow {
             self.save_shake_scale(scale);
             self.session.shake_scale = scale;
         }
+        if let Some(request) = writes.window {
+            self.commit_window(request);
+        }
         self.debug
             .commit(std::mem::take(&mut writes.debug), self.session.time);
         if let Some(request) = writes.request {
@@ -603,6 +614,8 @@ pub(super) struct SceneWrites {
     post: Vec<rot_scene::post_effects::PostOverride>,
     /// A camera shake scale a script chose.
     shake_scale: Option<f64>,
+    /// What scripts asked of the game window (`host.window`).
+    window: Option<rot_scene::window_settings::WindowRequest>,
     saves: SaveUpdates,
     net: crate::net::NetWrites,
     /// Shapes `host.debug` drew in this pass.
@@ -622,6 +635,7 @@ pub(super) struct SceneCallback {
     locale: Arc<Locale>,
     quality: Quality,
     shake_scale: f64,
+    window: window::WindowSession,
     net: crate::net::NetView,
     post: Rc<crate::lua_post::PostState>,
     /// `None` while debug drawing is off.

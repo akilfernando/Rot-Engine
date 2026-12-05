@@ -451,6 +451,8 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             rot_support::save_data::SaveStore::for_game(&base, &game_name)
                 .map_err(|error| error.to_string())
         });
+    // A headless run never opens a window, so it never reads this.
+    let saved_window = store.as_ref().ok().and_then(rot_behavior::saved_window);
     match store {
         Ok(store) => app.set_save_store(store),
         Err(error) => {
@@ -604,6 +606,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             HostOptions {
                 title: manifest.title,
                 player_window: manifest.player,
+                saved_window,
                 player_window_controls: true,
                 app_id: "rot-creation".into(),
                 tick_duration,

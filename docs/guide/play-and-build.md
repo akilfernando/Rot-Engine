@@ -418,6 +418,34 @@ it runs, and the player's choice is saved like rebinding (see
 A scene with the legacy display profile keeps the anti-aliasing it started
 with until the game restarts.
 
+### Offer resolution, window mode and vertical sync
+
+A built game's options menu can change its window. `host.window.get()`
+returns the window now: its mode, width and height in pixels, the
+display's size and whether vertical sync is on. `host.window.resolutions()`
+lists the sizes worth offering: common sizes from 800 × 600 to 5120 × 2880
+that fit the display, plus the display's own size, smallest first.
+`host.window.set({ mode = "Windowed", width = 960, height = 540, vsync =
+false })` changes any of them between frames; give only the fields to
+change. The modes are Windowed and Borderless. Exclusive fullscreen is not
+offered, because the desktop on Linux (Wayland) ignores it.
+
+The player's choice is saved with their other settings and the next
+launch opens with it. A saved size larger than the display falls back to
+the project's **Initial Window Size**, made to fit. If the desktop does
+not switch modes, the mode it kept is saved instead. `host.window.reset()`
+returns to the project's **Window Mode** and **Initial Window Size** with
+vertical sync on and forgets the choice. **F11** still switches between
+Windowed and Borderless, and the mode it switches to is saved too.
+
+With vertical sync on, frames wait for the display. Off, the game draws
+as fast as it can, but some desktops always wait and then off changes
+nothing. In editor Play the calls succeed and change nothing: the Game
+view shows the last request on its toolbar, and `host.window.get()` reads
+a fixed 1280 × 720 window on a 1920 × 1080 display, as in Play Checks.
+See [Window and resolution](../LUA-API.md#window-and-resolution) and the
+[graphics settings sample](../../examples/content/graphics-settings/README.md).
+
 Build cooks the scenes and meshes into the output folder. Later builds can
 reuse matching results from the project's `.rot-cache/cook/` folder. You can
 delete that folder to free space and Build will recreate it as needed.
