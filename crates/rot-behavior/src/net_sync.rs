@@ -301,6 +301,7 @@ impl NetSyncRuntime {
                 }
                 NetEvent::PeerLeft(_)
                 | NetEvent::Message { .. }
+                | NetEvent::ObjectMessage { .. }
                 | NetEvent::Owner { .. }
                 | NetEvent::Spawn { .. }
                 | NetEvent::Despawn { .. }

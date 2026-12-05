@@ -43,8 +43,9 @@ use std::time::{Duration, Instant};
 
 /// 2 added Net Sync's `Sync` and `Owner` frames; 3 added `Spawn` and
 /// `Despawn`; 4 added `Value`; 5 added `Sync` velocities; 6 added `Ping`
-/// and `Pong`.
-const PROTOCOL: u32 = 6;
+/// and `Pong`; 7 added `ObjectMsg`. A game refuses a host whose `Welcome`
+/// names another protocol, and says which.
+const PROTOCOL: u32 = 7;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 /// Bytes read from one connection in one poll.
 const MAX_READ_PER_POLL: usize = 4 * (MAX_FRAME_BYTES + 4);
@@ -143,6 +144,18 @@ enum Wire {
         from: Option<u32>,
         id: String,
         key: String,
+        #[serde(default)]
+        data: Json,
+    },
+    /// A message for the scripts on object `id`, an object with the same
+    /// ID in every game. Relayed like `Msg`; a client leaves `from` out.
+    ObjectMsg {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<u32>,
+        id: String,
+        name: String,
         #[serde(default)]
         data: Json,
     },
@@ -292,6 +305,8 @@ enum Closed {
     Bad,
     /// Nothing arrived for [`IDLE_TIMEOUT`].
     Silent,
+    /// The host's `Welcome` named this other protocol.
+    Protocol(u32),
 }
 
 impl Conn {
@@ -834,6 +849,12 @@ impl NetDriver {
                     }
                 }
                 NetCommand::Send { to, name, payload } => self.send(to, name, payload),
+                NetCommand::SendTo {
+                    object,
+                    to,
+                    name,
+                    payload,
+                } => self.send_to(object, to, name, payload),
                 NetCommand::Sync { tick, objects } => self.sync(tick, &objects),
                 NetCommand::Owner { object, peer } => self.owner(object, peer),
                 NetCommand::Spawn {
@@ -901,11 +922,20 @@ impl NetDriver {
                 let read = self.read_host(&mut client, now);
                 match read.and_then(|()| client.conn.tend(now, client.id.is_some())) {
                     Ok(()) => self.role = Role::Client(client),
-                    Err(closed) => self.close(Some(match closed {
-                        Closed::Gone => "the host closed the session",
-                        Closed::Bad => "the host sent data this game does not understand",
-                        Closed::Silent => "the host stopped answering",
-                    })),
+                    Err(closed) => {
+                        let protocol;
+                        self.close(Some(match closed {
+                            Closed::Gone => "the host closed the session",
+                            Closed::Bad => "the host sent data this game does not understand",
+                            Closed::Silent => "the host stopped answering",
+                            Closed::Protocol(version) => {
+                                protocol = format!(
+                                    "the host sent data this game does not understand: it uses network protocol {version} and this game {PROTOCOL}, so the two are different versions"
+                                );
+                                &protocol
+                            }
+                        }));
+                    }
                 }
             }
         }
@@ -1112,6 +1142,31 @@ impl NetDriver {
                         drop_peer(host, &mut self.events, id);
                     }
                 }
+            }
+        }
+    }
+
+    /// Like [`Self::send`], for the scripts on one object.
+    fn send_to(&mut self, id: String, to: Option<u32>, name: String, data: Json) {
+        match &mut self.role {
+            Role::Offline | Role::Joining(_) => {}
+            Role::Client(_) => self.send_to_host(&Wire::ObjectMsg {
+                from: None,
+                to,
+                id,
+                name,
+                data,
+            }),
+            Role::Host(host) => {
+                let wire = Wire::ObjectMsg {
+                    from: Some(HOST_ID),
+                    to: None,
+                    id,
+                    name,
+                    data,
+                };
+                let route = to.map(|to| (HOST_ID, Some(to)));
+                broadcast(host, &mut self.events, &wire, route);
             }
         }
     }
@@ -1428,6 +1483,34 @@ impl NetDriver {
                     broadcast(host, &mut self.events, &wire, Some((from, None)));
                     continue;
                 }
+                // Any peer may message any object; the host checks the
+                // frame's form and relays it without reading the payload.
+                Wire::ObjectMsg {
+                    to, id, name, data, ..
+                } => {
+                    check_object_id(&id).map_err(|_| Closed::Bad)?;
+                    checked(&name, &data)?;
+                    if to.is_none_or(|to| to == HOST_ID) {
+                        let event = NetEvent::ObjectMessage {
+                            from,
+                            object: id.clone(),
+                            name: name.clone(),
+                            payload: data.clone(),
+                        };
+                        self.events.push_frame(event, size);
+                    }
+                    if to != Some(HOST_ID) {
+                        let wire = Wire::ObjectMsg {
+                            from: Some(from),
+                            to: None,
+                            id,
+                            name,
+                            data,
+                        };
+                        broadcast(host, &mut self.events, &wire, Some((from, to)));
+                    }
+                    continue;
+                }
                 // Clients never change ownership.
                 _ => return Err(Closed::Bad),
             };
@@ -1466,6 +1549,9 @@ impl NetDriver {
                     self.status(NetStatus::Connected, Some(id), None);
                     continue;
                 }
+                (None, Wire::Welcome { v, .. }) if v != PROTOCOL => {
+                    return Err(Closed::Protocol(v));
+                }
                 (Some(_), Wire::Ping { nonce }) => {
                     client
                         .conn
@@ -1494,6 +1580,25 @@ impl NetDriver {
                     checked(&name, &data)?;
                     NetEvent::Message {
                         from,
+                        name,
+                        payload: data,
+                    }
+                }
+                (
+                    Some(own),
+                    Wire::ObjectMsg {
+                        from: Some(from),
+                        id,
+                        name,
+                        data,
+                        ..
+                    },
+                ) if from != own && from > 0 => {
+                    check_object_id(&id).map_err(|_| Closed::Bad)?;
+                    checked(&name, &data)?;
+                    NetEvent::ObjectMessage {
+                        from,
+                        object: id,
                         name,
                         payload: data,
                     }
@@ -1642,3 +1747,7 @@ mod join_tests;
 #[cfg(test)]
 #[path = "net_ping_tests.rs"]
 mod ping_tests;
+
+#[cfg(test)]
+#[path = "net_message_tests.rs"]
+mod message_tests;

@@ -773,6 +773,8 @@ mod component_ui;
 
 #[path = "component_animation_events.rs"]
 mod component_animation_events;
+#[path = "component_net_messages.rs"]
+mod component_net_messages;
 use component_lifecycle::run_lifecycle_changes;
 
 fn topology_diagnostic(authoring: &Authoring, binding_id: &str, reason: &str) -> Diagnostic {
@@ -4458,6 +4460,30 @@ impl Engine {
                 .dispatch_net(|name| component_ui::mark_event_attempt(modules, name, next))
                 .map_err(|error| self.error(error, Phase::Update, DiagnosticCode::Runtime))?;
         }
+        // `host.net.send_to` messages reach the scripts on their object.
+        let mut net_messages_dropped = 0;
+        let mut had_net_message_writes = false;
+        if let (true, Some(modules), Some(callback)) =
+            (advance, modules.as_deref_mut(), callback.as_ref())
+        {
+            let view = callback.snapshot().scene.net().clone();
+            if view
+                .events
+                .iter()
+                .any(|event| matches!(event, crate::net::NetEvent::ObjectMessage { .. }))
+            {
+                (had_net_message_writes, net_messages_dropped) = component_net_messages::dispatch(
+                    self,
+                    &view,
+                    world,
+                    &runtime.authoring,
+                    modules,
+                    callback,
+                    next,
+                    &mut staged_transforms,
+                )?;
+            }
+        }
         if let (Some(event), Some(modules), Some(callback)) =
             (ui_event, modules.as_deref_mut(), callback.as_ref())
         {
@@ -4595,7 +4621,11 @@ impl Engine {
                 .as_ref()
                 .and_then(|modules| modules.batch.as_ref())
                 .expect("checked batch");
-            if had_animation_writes || had_contact_writes || had_animation_event_writes {
+            if had_animation_writes
+                || had_contact_writes
+                || had_animation_event_writes
+                || had_net_message_writes
+            {
                 batch.resync_poses.set(true);
             }
             batch.sync_poses(
@@ -4608,6 +4638,7 @@ impl Engine {
         let mut force_resync = had_animation_writes
             || had_contact_writes
             || had_animation_event_writes
+            || had_net_message_writes
             || !simulate && staged_transforms.is_some();
         let mut batch_ran_upto: usize = 0;
         if use_batch {
@@ -5623,8 +5654,11 @@ impl Engine {
             runtime.scene_flow.advance(dt);
             runtime.last_step_commit_revision = Some(commit_revision);
         }
-        if let Some(view) = net_view {
+        if let Some(mut view) = net_view {
             net_warnings.extend(view.warnings.iter().cloned());
+            if net_messages_dropped > 0 {
+                Arc::make_mut(&mut view.state).dropped_messages += net_messages_dropped;
+            }
             runtime.scene_flow.net.consume(view);
         }
         runtime.scene_flow.commit(scene_writes);

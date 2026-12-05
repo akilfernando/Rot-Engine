@@ -2512,6 +2512,8 @@ mod lua_net_tests;
 #[cfg(test)]
 mod navigation_tests;
 #[cfg(test)]
+mod net_message_tests;
+#[cfg(test)]
 mod net_spawn_tests;
 #[cfg(test)]
 mod net_sync_tests;

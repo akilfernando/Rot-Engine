@@ -117,6 +117,15 @@ pub enum NetCommand {
         name: String,
         payload: Json,
     },
+    /// A message for the scripts on `object` in the other games: an object
+    /// whose ID is the same in every game. `to: None` reaches every other
+    /// peer.
+    SendTo {
+        object: String,
+        to: Option<u32>,
+        name: String,
+        payload: Json,
+    },
     /// Poses of Net Sync objects this game owns. Staged by the engine,
     /// never by a script; at most [`MAX_SYNC_OBJECTS`].
     Sync {
@@ -181,6 +190,15 @@ pub enum NetEvent {
     PeerLeft(u32),
     Message {
         from: u32,
+        name: String,
+        payload: Json,
+    },
+    /// A message for the scripts on `object`, which hear it as
+    /// `on_net_message`. Dropped and counted when this game has no such
+    /// object with Net Sync or from `host.net.spawn`.
+    ObjectMessage {
+        from: u32,
+        object: String,
         name: String,
         payload: Json,
     },
@@ -356,6 +374,9 @@ pub(crate) struct NetState {
     pub(crate) values: Arc<BTreeMap<String, BTreeMap<String, Json>>>,
     /// The driver's last measure of the session's connections.
     pub(crate) quality: NetQuality,
+    /// Object messages dropped in this session because this game has no
+    /// such object.
+    pub(crate) dropped_messages: u64,
 }
 
 impl NetState {
@@ -385,6 +406,12 @@ impl NetState {
             sent_per_second: self.quality.sent_per_second,
             received_per_second: self.quality.received_per_second,
         }
+    }
+
+    /// Whether `object` has the same ID in every game: it has Net Sync in
+    /// this scene or came from `host.net.spawn`.
+    pub(crate) fn shared_object(&self, object: &str) -> bool {
+        self.synced.contains(object) || self.spawned.contains_key(object)
     }
 
     /// Hosting or connected: a session that Net Sync serves.
@@ -475,6 +502,7 @@ impl NetState {
                 // objects spawned in it and the values set in it.
                 self.owners.clear();
                 self.quality = NetQuality::default();
+                self.dropped_messages = 0;
                 if !self.values.is_empty() {
                     self.values = Arc::default();
                 }
@@ -560,6 +588,7 @@ impl NetState {
             }
             NetEvent::Warning(warning) => warnings.push(warning.clone()),
             NetEvent::Message { .. }
+            | NetEvent::ObjectMessage { .. }
             | NetEvent::Sync { .. }
             | NetEvent::Found { .. }
             | NetEvent::SearchDone => {}

@@ -112,7 +112,7 @@ The editor's Play and the shipped player run the same runtime.
   objects. `rot-behavior/src/net_value.rs` is `host.net.set_value` and
   `value`; values live in `NetState` and the host driver keeps the
   session's table, who controls each object, and replays the values
-  after the spawns. The driver's `PROTOCOL` (6) changes with any frame.
+  after the spawns. The driver's `PROTOCOL` (7) changes with any frame.
   Each side pings each of its connections once a second (`Ping`/`Pong`),
   closes one silent for `IDLE_TIMEOUT` (5 s) as if its socket had closed,
   and once a second hands the engine a `NetEvent::Quality` with each
