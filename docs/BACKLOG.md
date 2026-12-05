@@ -80,7 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AGENT-REPLY-TABLES](briefs/P5B-AGENT-REPLY-TABLES.md) | Read comparison tables in Agent replies | open |
+| [P5B-AGENT-REPLY-TABLES](briefs/P5B-AGENT-REPLY-TABLES.md) | Read comparison tables in Agent replies | in progress — Sol, 2026-12-05 |
 
 ### Authoring guidance rollout
 
