@@ -144,8 +144,13 @@ impl GameUiPainter {
             self.tints.clear();
             self.views.clear();
             self.clips.clear();
-            let position = |scroll: &rot_scene::game_ui::UiScroll| {
-                navigation.map_or(0.0, |navigation| navigation.scroll_position(&scroll.id))
+            let position = |scroll: &rot_scene::game_ui::UiScroll, rect: Rect| match navigation {
+                Some(navigation) => navigation.scroll_position(&scroll.id),
+                None if !DESIGN => ui.scroll_value(scroll).map_or(0.0, |fraction| {
+                    let (_, _, limit) = scroll_view(scroll, rect, scale, 0.0);
+                    fraction * limit
+                }),
+                None => 0.0,
             };
             for row in &layer.rows {
                 let parent = row.parent.map_or(screen, |index| self.rects[index]);
@@ -177,7 +182,8 @@ impl GameUiPainter {
                     .parent
                     .and_then(|index| layer.rows[index].scroll.as_ref())
                 {
-                    rect = rect.translate(scroll_view(scroll, parent, scale, position(scroll)).1);
+                    rect = rect
+                        .translate(scroll_view(scroll, parent, scale, position(scroll, parent)).1);
                 }
                 let clip = row.clip.and_then(|index| self.views[index]);
                 self.views.push(row.scroll.as_ref().map(|scroll| {
@@ -378,7 +384,10 @@ impl GameUiPainter {
             // trailing edge, when there is something to scroll.
             for ((row, rect), clip) in layer.rows.iter().zip(&self.rects).zip(&self.clips) {
                 let Some((scroll, (bar, thick))) = row.scroll.as_ref().and_then(|scroll| {
-                    Some((scroll, scroll_bar(scroll, *rect, scale, position(scroll))?))
+                    Some((
+                        scroll,
+                        scroll_bar(scroll, *rect, scale, position(scroll, *rect))?,
+                    ))
                 }) else {
                     continue;
                 };
@@ -474,7 +483,11 @@ impl GameUiPainter {
                 return Some(handle.id());
             }
         }
-        let mip = texture.mips.first()?;
+        let limit = painter.ctx().input(|input| input.max_texture_side);
+        let mip = texture
+            .mips
+            .iter()
+            .find(|mip| mip.width as usize <= limit && mip.height as usize <= limit)?;
         let rgba = rot_assets::display_rgba8(texture.format, mip)?;
         let image = egui::ColorImage::from_rgba_unmultiplied(
             [mip.width as usize, mip.height as usize],
@@ -961,31 +974,33 @@ mod tests {
         let ctx = egui::Context::default();
         let mut painter = GameUiPainter::default();
         let textures = TextureMap::new();
-        let mut draw = |design: Option<(&mut CanvasGeometry, Option<(usize, &UiRect)>)>| {
-            let mut design = design;
-            let mut output = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(display),
-                    ..Default::default()
-                },
-                |ui| {
-                    let layer = ui
-                        .ctx()
-                        .layer_painter(egui::LayerId::background())
-                        .with_clip_rect(paint_clip);
-                    if let Some((geometry, draft)) = design.as_mut() {
-                        painter.paint_design(&layer, content, frame, &textures, *draft, geometry);
-                    } else {
-                        painter.paint(&layer, content, frame, &textures);
-                    }
-                },
-            );
-            output.textures_delta.clear();
-            output
-        };
+        let mut draw =
+            |frame: &UiFrame, design: Option<(&mut CanvasGeometry, Option<(usize, &UiRect)>)>| {
+                let mut design = design;
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(display),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let layer = ui
+                            .ctx()
+                            .layer_painter(egui::LayerId::background())
+                            .with_clip_rect(paint_clip);
+                        if let Some((geometry, draft)) = design.as_mut() {
+                            painter
+                                .paint_design(&layer, content, frame, &textures, *draft, geometry);
+                        } else {
+                            painter.paint(&layer, content, frame, &textures);
+                        }
+                    },
+                );
+                output.textures_delta.clear();
+                output
+            };
         let mut geometry = CanvasGeometry::default();
-        let ordinary = draw(None);
-        let design = draw(Some((&mut geometry, None)));
+        let ordinary = draw(frame, None);
+        let design = draw(frame, Some((&mut geometry, None)));
         assert_eq!(ordinary.shapes, design.shapes);
         assert_eq!(
             geometry
@@ -1025,7 +1040,7 @@ mod tests {
         let label = *geometry.row(4).unwrap();
         assert_eq!(card.scale, 0.5);
         let moved = at([40.0, -130.0], [240.0, -30.0]);
-        let output = draw(Some((&mut geometry, Some((3, &moved)))));
+        let output = draw(frame, Some((&mut geometry, Some((3, &moved)))));
         let delta = vec2(10.0, 5.0);
         let new_card = geometry.row(3).unwrap().rect;
         assert_eq!(new_card, card.rect.translate(delta));
@@ -1034,7 +1049,7 @@ mod tests {
             &shape.shape, egui::Shape::Rect(shape) if shape.rect == new_card && shape.fill == Color32::RED
         )));
 
-        draw(Some((&mut geometry, Some((9, &moved)))));
+        draw(frame, Some((&mut geometry, Some((9, &moved)))));
         assert_eq!(
             geometry.row(9).unwrap(),
             &driven,
@@ -1044,6 +1059,21 @@ mod tests {
             geometry.row(3).unwrap().rect,
             card.rect,
             "fresh capture clears the last draft"
+        );
+
+        let scroll = frame.scroll("layout").unwrap();
+        let mut scrolled = frame.clone();
+        Arc::make_mut(&mut scrolled.overrides)
+            .entry(scroll.component.clone())
+            .or_default()
+            .value = Some(1.0);
+        assert!(
+            draw(&scrolled, None).shapes.iter().any(|shape| matches!(
+                &shape.shape, egui::Shape::Rect(shape)
+                    if shape.rect == driven.rect.translate(vec2(0.0, -25.0))
+                        && shape.fill == Color32::BLUE
+            )),
+            "a passive capture paints the committed scroll position"
         );
     }
 

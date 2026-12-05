@@ -39,7 +39,7 @@ pub(super) fn show(
             .map(|observed| font_files(observed.project_root()))
             .unwrap_or_default();
         // Files may have changed too: load the Game view's fonts again.
-        workspace.game_view.project_fonts = None;
+        workspace.game_view.clear_project_fonts();
         page.player = Some(observed);
     }
     let problems = workspace.game_project_fonts().problems.clone();

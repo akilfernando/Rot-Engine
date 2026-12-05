@@ -18,8 +18,8 @@ entry points for a connected agent working on a component project.
 Request `viewport_screenshot` with `{"view":"game"}` while Play is paused
 or stopped. With Game inactive, Rot renders the Game camera on demand and
 returns the scene revision and the Play run and tick when present. The
-`offscreen_game` source shows the game world. Open Game to capture its
-Canvas and HUD.
+`offscreen_game` source shows the game world, Canvas and HUD. Editor
+controls stay outside the image.
 
 When preparing a scene edit, pass the session and revision from your read
 as edit guards. Include any asset or source guards the operation requires.
