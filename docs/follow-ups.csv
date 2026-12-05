@@ -32,7 +32,7 @@ Build and platforms,not verified,Open Build Folder against a native file manager
 Build and platforms,not verified,Stats showed dashes on Canopy's title menu in a development build; not checked on a gameplay scene,P5B-94,small,open
 Build and platforms,not verified,"Build and Run with the Development tick, and the archive format with `--development`",P5B-94,small,open
 Build and platforms,flaw,A player older than P5B-94 refuses a development build,P5B-94,small,dropped
-Build and platforms,left out,A log file or in-game console; script messages reach only a terminal,P5B-94,package,open
+Build and platforms,left out,An in-game console for a built game (the log file landed in P5B-143),P5B-94,package,open
 Build and platforms,not verified,Physical Windows export and editor (P5A-04),,hardware,open
 Game UI,left out,Dropdown,,package,open
 Game UI,flaw,Toggle `set_on` ignores the toggle group,,small,done
@@ -365,3 +365,7 @@ Assets and import,left out,"Scenes (kept at the project root) and fonts cannot b
 Assets and import,flaw,"Find Uses matches text, so an unrelated string equal to an asset ID is counted; the MCP asset_find_uses scan runs on the UI thread (300 scenes took 272 ms in a debug build)",P5B-142,small,open
 Assets and import,left out,A texture's compression format cannot be chosen; an editor older than P5B-142 marks a sidecar that sets a new texture or scale field invalid,P5B-142,small,open
 Assets and import,not verified,"Import Scale was not driven in a window or through MCP in a live editor (tests only); the 4,096-file scan limit has no test; the platformer's Pixel tiles were not compared by capture",P5B-142,small,open
+Profiling and debugging,flaw,Debug lines take the scene's post-processing; labels are editor-overlay text and are missing from captures that are not window output; labels may sit off while a camera shake runs,P5B-143,small,open
+Profiling and debugging,left out,The Debug Draw toggle is not saved across editor sessions; behavior_runtime_inspect lists at most 16 debug shapes; render-texture cameras draw none,P5B-143,small,open
+Profiling and debugging,not verified,"That a host.debug call allocates nothing when drawing is off is argued from the code (no counting allocator without unsafe); at the cap a frame uploads 5.9 MB for 2,048 spheres",P5B-143,small,open
+Profiling and debugging,not verified,The Windows log path (%APPDATA%\<game>\logs\player.log) and the panic line were not run on Windows; nobody has opened a log after a real crash,P5B-143,small,open
