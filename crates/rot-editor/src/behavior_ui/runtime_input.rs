@@ -1159,6 +1159,7 @@ mod tests {
                     tick: 1,
                     scene: Arc::new(snapshot),
                     input: None,
+                    recording: None,
                     cursor: Default::default(),
                     ui_session: Default::default(),
                     capture_active: false,

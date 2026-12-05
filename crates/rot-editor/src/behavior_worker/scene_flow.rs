@@ -92,7 +92,7 @@ pub(super) fn handle_scene_request(
     execution.flush_saves();
     match request {
         SceneRequest::Quit => {
-            let stop_output = execution.finish_accepted_play(shared, key);
+            let stop_output = execution.finish_accepted_play(shared, key, None);
             execution.stop(shared);
             Some(Event::State {
                 key,
@@ -199,6 +199,7 @@ fn install_scene(
     if !active(shared, key) || shared.cancel.load(Ordering::SeqCst) {
         return None;
     }
+    execution.interrupt_recording("The game tried to load another scene during recording.");
     let (engine, runtime, keys, sounds, next_route) = match staged {
         Ok(value) => value,
         Err(error) => {

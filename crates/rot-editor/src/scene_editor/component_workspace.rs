@@ -1214,6 +1214,27 @@ impl ComponentWorkspace {
         self.assets.is_none() && self.asset_error.is_none()
     }
 
+    pub(super) fn play_recording_workspace(
+        &self,
+    ) -> Option<(&ComponentSession, Option<&rot_assets::AssetStore>)> {
+        self.prefab_stage
+            .is_none()
+            .then_some((&self.session, self.assets.as_ref()))
+    }
+
+    pub(super) fn play_recording_controls(&self) -> (bool, bool) {
+        (
+            self.prefab_stage.is_none()
+                && !self.runtime.in_play_mode()
+                && !self.runtime.play_transition_pending(),
+            self.runtime.recording_armed(),
+        )
+    }
+
+    pub(super) fn play_recording_runtime(&mut self) -> &mut RuntimeUi {
+        &mut self.runtime
+    }
+
     pub(super) fn poll_runtime(&mut self, ctx: &egui::Context) {
         self.play_checks.poll();
         for entry in self.play_checks.suite.take_console_entries() {
@@ -1226,6 +1247,7 @@ impl ComponentWorkspace {
         self.update_sound_audition();
         self.observe_runtime();
         self.runtime.poll(ctx);
+        self.poll_play_recording();
         self.poll_music_composer(ctx);
         if self.runtime.in_play_mode() {
             self.particle_preview.clear();

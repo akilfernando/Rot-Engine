@@ -60,6 +60,20 @@ summary line; double-click a script error to open the script at that line.
 An **Out of date** result shows its reason. If Assets is still importing,
 wait for it to finish before running the open scene's saved check.
 
+To make a replay from Play, open **Edit Check** on a saved scene and
+**Capture Saved Scene** if the draft needs its current identity. Choose
+**Record Input**, then start Play. Each committed game input tick becomes
+one frame. Pause and resume to continue the same recording. **Stop**
+brings the recording back to **Edit Check**. Choose **Use Recording** to
+replace the draft's input frames, then **Save Check** to publish it for
+the editor, terminal and approved apps. **Discard Recording** keeps the
+existing frames.
+
+A recording covers one scene and the game actions and Game-owned key
+states that Play Checks can replay. The status bar shows the recorded
+frame count and reports the limit. A scene change or an interrupted run
+can end the recording. Run the saved check to verify the result.
+
 To check a doorway between saved scenes, open **Edit Check** on its
 starting scene. Enter the exact filename from **Scenes in Build** in
 **Expected destination**. Use the same input map in both scenes and a
