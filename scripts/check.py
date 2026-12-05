@@ -198,6 +198,7 @@ GPU_PROBES = (
     "tilemap_cells_probe",
     "sun_shadow_gpu_retirement_lifecycle_probe",
     "sun_shadow_depth_readback_probe",
+    "post_effects_gpu_probe",
 )
 
 

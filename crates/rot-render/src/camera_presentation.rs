@@ -358,9 +358,9 @@ pub(super) fn scene_packet(
         reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
         light_probes: crate::light_probes::Plan::new(draw.light_probes),
         fog: scene.fog,
-        post_process: scene.post_process.clone(),
+        post_process: draw.post_process.cloned(),
         post_extras: crate::post_extras::Input::new(
-            scene.post_process.as_ref(),
+            draw.post_process,
             textures,
             material_shader::view_time(navigation.shader_time, draw.shader_time),
         ),

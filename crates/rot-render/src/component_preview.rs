@@ -382,6 +382,7 @@ impl ComponentPreview {
             excluded_objects: &[],
             shader_time: 0.0,
             lod_bias: 1.0,
+            post_process: self.scene.post_process.as_ref(),
         }
     }
 
@@ -1381,6 +1382,7 @@ mod tests {
             excluded_objects: &[],
             shader_time: 0.0,
             lod_bias: 1.0,
+            post_process: None,
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();

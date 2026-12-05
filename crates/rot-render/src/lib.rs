@@ -1558,6 +1558,8 @@ struct DrawScene<'a> {
     shader_time: f32,
     /// Multiplies a mesh's height on screen before its LOD level is chosen.
     lod_bias: f32,
+    /// The post-processing to draw: the scene's, or what a running game set.
+    post_process: Option<&'a rot_scene::PostProcess>,
 }
 
 impl<'a> From<&'a Scene> for DrawScene<'a> {
@@ -1581,6 +1583,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             excluded_objects: &[],
             shader_time: 0.0,
             lod_bias: 1.0,
+            post_process: scene.post_process.as_ref(),
         }
     }
 }
@@ -1612,6 +1615,7 @@ impl<'a> DrawScene<'a> {
             sprites: frame.sprites().map(Arc::as_ref),
             shader_time: frame.shader_time(),
             lod_bias: 1.0,
+            post_process: frame.post_process(),
             camera_outputs: frame.camera_outputs(),
             ..frame.scene().into()
         }
@@ -3273,7 +3277,7 @@ fn render_draw_scene_to(
             reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
             light_probes: light_probes::Plan::new(draw.light_probes),
             fog: scene.fog,
-            post_process: scene.post_process.clone().map(|mut post| {
+            post_process: draw.post_process.cloned().map(|mut post| {
                 if !navigation.lens_effects {
                     post.depth_of_field.enabled = false;
                     post.auto_exposure.enabled = false;
@@ -3281,7 +3285,7 @@ fn render_draw_scene_to(
                 post
             }),
             post_extras: post_extras::Input::new(
-                scene.post_process.as_ref(),
+                draw.post_process,
                 textures,
                 material_shader::view_time(navigation.shader_time, draw.shader_time),
             ),

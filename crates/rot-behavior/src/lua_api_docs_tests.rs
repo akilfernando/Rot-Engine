@@ -51,7 +51,15 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
                 || prefix == "host"
                     && !matches!(
                         key.as_str(),
-                        "self" | "ui" | "globals" | "audio" | "save" | "locale" | "net" | "quality"
+                        "self"
+                            | "ui"
+                            | "globals"
+                            | "audio"
+                            | "save"
+                            | "locale"
+                            | "net"
+                            | "quality"
+                            | "post"
                     ) {
                 '('
             } else {

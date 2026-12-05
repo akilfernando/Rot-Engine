@@ -1284,6 +1284,7 @@ fn build_host_table(
     host.raw_set("save", crate::lua_save::namespace(lua)?)?;
     host.raw_set("net", crate::lua_net::namespace(lua)?)?;
     host.raw_set("quality", crate::lua_quality::namespace(lua)?)?;
+    host.raw_set("post", crate::lua_post::namespace(lua)?)?;
 
     let get_self = lua.create_function(|lua, ()| {
         let snapshot = current_callback(lua)?;

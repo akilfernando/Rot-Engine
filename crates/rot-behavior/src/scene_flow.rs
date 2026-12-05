@@ -175,6 +175,8 @@ pub(super) struct SceneFlow {
     pub(super) request: Option<SceneRequest>,
     /// Starts offline in every scene: hosts close their driver on a scene change.
     pub(super) net: crate::net::NetSession,
+    /// Post-processing scripts set in this scene; a new scene starts without.
+    post: Rc<crate::lua_post::PostState>,
 }
 
 impl Default for SceneFlow {
@@ -194,7 +196,22 @@ impl SceneFlow {
             session,
             request: None,
             net: Default::default(),
+            post: Rc::default(),
         }
+    }
+
+    /// Start from the scene's own post-processing.
+    pub(super) fn seed_post(&mut self, base: Option<rot_scene::PostProcess>) {
+        self.post = Rc::new(crate::lua_post::PostState::new(base));
+    }
+
+    /// Follow Inspector changes to the scene's post-processing, and give
+    /// the frame what scripts set over it at the current game time.
+    pub(super) fn publish_post(&mut self, frame: &mut rot_scene::SceneDrawFrame) {
+        if self.post.base_differs(frame) {
+            Rc::make_mut(&mut self.post).follow_base(frame);
+        }
+        self.post.publish(frame, self.session.time);
     }
 
     pub(super) fn session_for(
@@ -270,6 +287,7 @@ impl SceneFlow {
             locale: self.session.locale.clone(),
             quality: self.session.quality,
             net: self.net.view(),
+            post: Rc::clone(&self.post),
             writes: RefCell::default(),
         }
     }
@@ -446,6 +464,9 @@ impl SceneFlow {
             self.save_quality(choice);
             self.session.quality.choice = choice;
         }
+        if !writes.post.is_empty() {
+            Rc::make_mut(&mut self.post).commit(writes.post);
+        }
         if let Some(request) = writes.request {
             if self.request != Some(SceneRequest::Quit) {
                 self.request = Some(request);
@@ -471,6 +492,8 @@ pub(super) struct SceneWrites {
     locale_language: Option<String>,
     /// A quality level or render scale a script chose.
     quality: Option<QualityChoice>,
+    /// Post-processing values scripts set, by field.
+    post: Vec<rot_scene::post_effects::PostOverride>,
     saves: SaveUpdates,
     net: crate::net::NetWrites,
 }
@@ -488,6 +511,7 @@ pub(super) struct SceneCallback {
     locale: Arc<Locale>,
     quality: Quality,
     net: crate::net::NetView,
+    post: Rc<crate::lua_post::PostState>,
     writes: RefCell<SceneWrites>,
 }
 
@@ -1059,6 +1083,44 @@ impl SceneCallback {
             level,
             render_scale: None,
         });
+        Ok(())
+    }
+
+    /// The post-processing now, counting values set earlier in this callback.
+    pub(super) fn post_now(&self) -> rot_scene::PostProcess {
+        crate::lua_post::staged_at(
+            self.post.at(self.time),
+            &self.writes.borrow().post,
+            self.time,
+        )
+    }
+
+    /// Stage values to reach over `seconds` of game time from now; numbers
+    /// blend from their current value, the rest switch at once. All or
+    /// none are taken.
+    pub(super) fn post_stage(
+        &self,
+        values: Vec<(usize, rot_scene::post_effects::PostValue)>,
+        seconds: f64,
+    ) -> mlua::Result<()> {
+        let now = self.post_now();
+        let mut target = now.clone();
+        let fields = rot_scene::post_effects::POST_FIELDS;
+        for (field, value) in &values {
+            (fields[*field].set)(&mut target, value.clone());
+        }
+        crate::lua_post::check_targets(&target)?;
+        let mut writes = self.writes.borrow_mut();
+        for (field, to) in values {
+            writes.post.retain(|staged| staged.field != field);
+            writes.post.push(rot_scene::post_effects::PostOverride {
+                field,
+                from: (fields[field].get)(&now),
+                to,
+                start: self.time,
+                seconds,
+            });
+        }
         Ok(())
     }
 

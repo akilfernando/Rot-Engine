@@ -543,4 +543,29 @@ fn post_effects_gpu_probe() {
          render scale, (red-only, blue-only) pixels, first blue pixel, first red pixel, largest \
          change in the centre 20x10 block (the centre bar): {fringe_results:?}; none without aberration)"
     );
+
+    // Values a running game set over the scene's are drawn instead of the
+    // scene's own: a swap table, grain and aberration set this way draw
+    // the same pixels as a scene that holds them, at both render scales.
+    let mut set = graded("swap", 1.0);
+    set.film_grain.strength = 0.5;
+    set.chromatic_aberration.strength = 1.0;
+    let mut script_results = Vec::new();
+    for scale in [1.0, 0.5] {
+        let mut held = SceneDrawFrame::new(scene(Some(set.clone())), None);
+        held.set_shader_time(1.0);
+        let mut overridden = SceneDrawFrame::new(scene(Some(PostProcess::default())), None);
+        overridden.set_shader_time(1.0);
+        overridden.set_post_override(Some(Arc::new(set.clone())));
+        let held = draw(&harness, &held, &textures, scale);
+        let overridden = draw(&harness, &overridden, &textures, scale);
+        assert!(held.pixels == overridden.pixels, "script values at {scale}");
+        assert!(overridden.largest_change(&plain) > 100);
+        script_results.push((scale, overridden.at(RED[0], RED[1])));
+    }
+    eprintln!(
+        "GPU probe: post_effects script values (swap table, grain and aberration set over a \
+         plain scene draw the same pixels as a scene holding them; red block by render scale: \
+         {script_results:?})"
+    );
 }

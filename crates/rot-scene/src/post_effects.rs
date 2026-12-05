@@ -343,6 +343,100 @@ pub fn post_groups() -> impl Iterator<Item = &'static str> {
         })
 }
 
+/// A value a running game set over the scene's own: numbers blend from
+/// `from` to `to` over `seconds` of game time from `start`; on/off and
+/// named values switch at once. Nothing here is saved with the scene.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PostOverride {
+    /// Index into [`POST_FIELDS`].
+    pub field: usize,
+    pub from: PostValue,
+    pub to: PostValue,
+    pub start: f64,
+    pub seconds: f64,
+}
+
+impl PostOverride {
+    /// The value at `time` seconds of game time.
+    pub fn value_at(&self, time: f64) -> PostValue {
+        match (&self.from, &self.to) {
+            (PostValue::Number(from), PostValue::Number(to)) if self.seconds > 0.0 => {
+                let t = ((time - self.start) / self.seconds).clamp(0.0, 1.0);
+                if t >= 1.0 {
+                    PostValue::Number(*to)
+                } else {
+                    PostValue::Number(from + (to - from) * t as f32)
+                }
+            }
+            _ => self.to.clone(),
+        }
+    }
+
+    /// Whether the value has stopped changing by `time`.
+    pub fn settled(&self, time: f64) -> bool {
+        self.seconds <= 0.0 || time >= self.start + self.seconds
+    }
+}
+
+/// `base` with every override applied at `time`.
+pub fn apply_overrides(base: &PostProcess, overrides: &[PostOverride], time: f64) -> PostProcess {
+    let mut post = base.clone();
+    for value in overrides {
+        if let Some(field) = POST_FIELDS.get(value.field) {
+            (field.set)(&mut post, value.value_at(time));
+        }
+    }
+    post
+}
+
+/// Check a value for a field: a number in its range, one of its names, or
+/// on/off. The message names the field and what it takes.
+pub fn check_value(field: &PostField, value: &PostValue) -> Result<(), String> {
+    let path = field.path();
+    match (field.kind, value) {
+        (PostKind::Number { min, max }, PostValue::Number(number))
+            if number.is_finite() && (min..=max).contains(number) =>
+        {
+            Ok(())
+        }
+        (PostKind::Number { min, max }, _) => {
+            Err(format!("{path} must be a number from {min} to {max}"))
+        }
+        (PostKind::Toggle, PostValue::Toggle(_)) => Ok(()),
+        (PostKind::Toggle, _) => Err(format!("{path} must be true or false")),
+        (PostKind::Choice(names), PostValue::Choice(name)) if names.contains(name) => Ok(()),
+        (PostKind::Choice(names), _) => Err(format!("{path} must be one of {}", names.join(", "))),
+        (PostKind::Texture, PostValue::Texture(None)) => Ok(()),
+        (PostKind::Texture, PostValue::Texture(Some(id))) => {
+            crate::validate_id(id).map_err(|error| format!("{path}: {error}"))
+        }
+        (PostKind::Texture, _) => Err(format!("{path} must be a texture ID")),
+    }
+}
+
+/// The named value for a choice field, by its name in the scene file.
+pub fn choice_value(field: &PostField, name: &str) -> Option<PostValue> {
+    match field.kind {
+        PostKind::Choice(names) => names
+            .iter()
+            .find(|candidate| **candidate == name)
+            .map(|name| PostValue::Choice(name)),
+        _ => None,
+    }
+}
+
+/// Whether `post` passes scene validation, as a message without the
+/// `post_process` prefix.
+pub fn check(post: &PostProcess) -> Result<(), String> {
+    validate(post).map_err(|error| {
+        let text = error.to_string();
+        match text.split_once("post_process ") {
+            Some((_, rest)) => rest.to_owned(),
+            None => text,
+        }
+    })
+}
+
 pub(crate) fn validate(post: &PostProcess) -> Result<(), SceneError> {
     for field in POST_FIELDS {
         match (field.kind, (field.get)(post)) {
@@ -465,6 +559,76 @@ mod tests {
         }
         assert_eq!(post_field("grading.saturaton").map(PostField::path), None);
         assert!(post_groups().any(|group| group == "color_lookup"));
+    }
+
+    #[test]
+    fn a_blend_reaches_its_target_and_switches_do_not_blend() {
+        let saturation = POST_FIELDS
+            .iter()
+            .position(|field| field.path() == "grading.saturation")
+            .unwrap();
+        let blend = PostOverride {
+            field: saturation,
+            from: PostValue::Number(1.0),
+            to: PostValue::Number(0.0),
+            start: 2.0,
+            seconds: 4.0,
+        };
+        assert_eq!(blend.value_at(1.0), PostValue::Number(1.0));
+        assert_eq!(blend.value_at(2.0), PostValue::Number(1.0));
+        assert_eq!(blend.value_at(3.0), PostValue::Number(0.75));
+        assert_eq!(blend.value_at(4.0), PostValue::Number(0.5));
+        assert_eq!(blend.value_at(6.0), PostValue::Number(0.0));
+        assert_eq!(blend.value_at(60.0), PostValue::Number(0.0));
+        assert!(!blend.settled(5.9) && blend.settled(6.0));
+        let base = PostProcess::default();
+        let at = |time| apply_overrides(&base, std::slice::from_ref(&blend), time);
+        assert_eq!(at(6.0).grading.saturation, 0.0);
+        assert_eq!(at(4.0).grading.saturation, 0.5);
+        assert_eq!(base.grading.saturation, 1.0, "the base is not changed");
+        let bloom = POST_FIELDS
+            .iter()
+            .position(|field| field.path() == "bloom.enabled")
+            .unwrap();
+        let switch = PostOverride {
+            field: bloom,
+            from: PostValue::Toggle(false),
+            to: PostValue::Toggle(true),
+            start: 0.0,
+            seconds: 10.0,
+        };
+        assert_eq!(switch.value_at(0.0), PostValue::Toggle(true));
+    }
+
+    #[test]
+    fn values_are_checked_with_named_messages() {
+        let field = post_field("grading.saturation").unwrap();
+        assert_eq!(check_value(field, &PostValue::Number(1.5)), Ok(()));
+        assert_eq!(
+            check_value(field, &PostValue::Number(3.0)),
+            Err("grading.saturation must be a number from 0 to 2".into())
+        );
+        assert!(check_value(field, &PostValue::Number(f32::NAN)).is_err());
+        assert!(check_value(field, &PostValue::Toggle(true)).is_err());
+        let tonemapper = post_field("grading.tonemapper").unwrap();
+        assert_eq!(
+            check_value(tonemapper, &PostValue::Choice("filmic")),
+            Err(
+                "grading.tonemapper must be one of pbr_neutral, aces_fitted, reinhard, none".into()
+            )
+        );
+        assert_eq!(
+            choice_value(tonemapper, "reinhard"),
+            Some(PostValue::Choice("reinhard"))
+        );
+        assert_eq!(choice_value(tonemapper, "filmic"), None);
+        let mut post = PostProcess::default();
+        post.auto_exposure.min_stops = 3.0;
+        post.auto_exposure.max_stops = 1.0;
+        assert_eq!(
+            check(&post),
+            Err("auto_exposure.min_stops must not exceed max_stops".into())
+        );
     }
 
     #[test]
