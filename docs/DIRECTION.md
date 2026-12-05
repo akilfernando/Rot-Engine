@@ -283,6 +283,14 @@ second course still used both assets, and the original first-course
 Play Check passed at tick 268. All four scene files stayed unchanged.
 [Exact asset lookup](https://github.com/akilfernando/Rot-Engine/pull/119)
 
+The next Two Rooms trial captured Atrium as the expected destination in
+Play Checks. Run Saved Check, Run All, the terminal and approved docked
+Codex reported the crossing on input frame 21. Neutral input stayed in the
+starting room. Changing only the saved Atrium scene made the check out of
+date. The editor test used app-scoped input on Linux. This slice covers
+one listed room load with matching input maps.
+[Saved room check](https://github.com/akilfernando/Rot-Engine/pull/120)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the

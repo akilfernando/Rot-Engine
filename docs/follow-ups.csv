@@ -304,7 +304,7 @@ AI workflow,flaw,Viewport says an edit finished when an app only submits a new s
 AI workflow,flaw,"scene_create adds a default cube Mesh Renderer to the new object, which an agent building a 2D ledge must then remove",P5B-133,small,open
 AI workflow,left out,Creating a plain Lua asset for a custom mechanic through MCP still requires the native Assets menu,P5B-AI-ROOM-TRANSITION,small,done
 Game view and Play,flaw,Adding a script used only in the starting room also makes the unchanged Atrium Play Check stale,P5B-AI-ROOM-TRANSITION,package,open
-Game view and Play,left out,Saved Play Checks cannot follow a runtime scene switch or assert the active runtime scene,P5B-AI-ROOM-TRANSITION,package,open
+Game view and Play,left out,Saved Play Checks cannot follow a runtime scene switch or assert the active runtime scene,P5B-AI-ROOM-TRANSITION,package,done
 Input,left out,Rumble does not play in the editor's Play view: requests are not taken out of the editor's worker. It plays in built games and rot-player windows,P5B-134,small,open
 Input,not verified,"Rumble has never run on a real controller: tests use a recording stand-in. Check a short buzz on Space in the Input Modes sample, and that it stops on pause, focus loss and unplug",P5B-134,user,open
 Input,flaw,"An off control set still lets a Chase Camera's look action take mouse motion (the camera reads it separately); set changes are refused outside a tick, so on_start cannot switch sets",P5B-134,small,open
@@ -349,3 +349,7 @@ Cameras,not verified,"Shake and Look At were proved the same on repeated runs by
 Cameras,not verified,"Camera shake has not been felt by a person: strength units (0.05 units and 0.5 degrees per unit), quadratic decay and the comfort setting are the helper's choices",P5B-141,user,open
 Cameras,flaw,"Deleting an object a camera looks at is refused, and a destroyed target in Play leaves the camera holding its last direction; both are the helper's choices",P5B-141,small,open
 Editor shell,flaw,"scripts/ui_drive.py's disposable copy leaves out an Assets folder that has no catalog, so Play silently does nothing for a script-only sample (found by P5B-141)",P5B-141,small,open
+Game view and Play,left out,Saved Play Checks cannot follow more than one room load,P5B-AI-ROOM-PLAY-CHECK,package,open
+Game view and Play,left out,A routed Play Check requires matching input maps in both rooms,P5B-AI-ROOM-PLAY-CHECK,package,open
+Game view and Play,left out,A routed Play Check cannot use rooms with additive scene parts,P5B-AI-ROOM-PLAY-CHECK,package,open
+Build and platforms,left out,The standalone player does not run saved Play Checks that load another room,P5B-AI-ROOM-PLAY-CHECK,package,open
