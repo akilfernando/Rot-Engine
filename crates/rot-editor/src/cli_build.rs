@@ -298,6 +298,7 @@ mod tests {
             scenes: 1,
             left_out: vec!["Room 2.scene.json".into()],
             missing_prefabs: Vec::new(),
+            check_warning: None,
         };
         let report = report(&build, 0.5).unwrap();
         let warnings = report["warnings"].as_array().expect("a warnings list");

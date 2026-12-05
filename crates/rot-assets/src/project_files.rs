@@ -22,7 +22,9 @@ mod prefabs;
 pub use materials::{
     publish_project_material, verify_project_material, MaterialFile, MATERIAL_EXTENSION,
 };
-pub use prefabs::{publish_project_prefab, verify_project_prefab, PrefabFile};
+pub use prefabs::{
+    publish_project_prefab, verify_project_prefab, verify_project_prefab_read_only, PrefabFile,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectFileIssue {

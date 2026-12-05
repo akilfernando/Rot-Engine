@@ -13,13 +13,14 @@ pub enum HudPresentationMode {
     Committed,
     AuthoredPreview,
     Stale,
+    StaleCapture,
     Stopped,
 }
 
 impl HudPresentationMode {
     fn badge(self) -> Option<&'static str> {
         match self {
-            Self::Committed => None,
+            Self::Committed | Self::StaleCapture => None,
             Self::AuthoredPreview => Some("HUD preview · authored defaults"),
             Self::Stale => Some("HUD · last committed · Reset required"),
             Self::Stopped => Some("HUD preview · stopped · authored defaults"),
@@ -1795,6 +1796,56 @@ mod tests {
                 }
             },
         );
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn stale_capture_dims_hud_buttons_without_an_editor_badge() {
+        let hud = HudPanel {
+            elements: vec![rot_scene::hud::HudLabel {
+                id: "resume".into(),
+                enabled_when: None,
+                source: button_source("Resume"),
+            }],
+            ..HudPanel::default()
+        };
+        let resolved = ResolvedHudPanel {
+            id: hud.id.clone(),
+            visible: true,
+            diagnostic: None,
+            labels: vec![ResolvedHudLabel {
+                id: "resume".into(),
+                text: "Resume".into(),
+                diagnostic: None,
+                available: true,
+            }],
+        };
+        let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+            let panel = |mode| {
+                prepare_panel(
+                    ui.painter(),
+                    Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(512., 288.)),
+                    &hud,
+                    &resolved,
+                    mode,
+                    0,
+                    0..1,
+                )
+            };
+            let committed = panel(HudPresentationMode::Committed);
+            let stale = panel(HudPresentationMode::Stale);
+            let capture = panel(HudPresentationMode::StaleCapture);
+            assert!(stale.badge.is_some());
+            assert!(capture.badge.is_none());
+            assert!(
+                capture.rows[0].button.as_ref().unwrap().opacity
+                    < committed.rows[0].button.as_ref().unwrap().opacity
+            );
+            assert_eq!(
+                capture.rows[0].button.as_ref().unwrap().opacity,
+                stale.rows[0].button.as_ref().unwrap().opacity
+            );
+        });
         output.textures_delta.clear();
     }
 

@@ -18,6 +18,7 @@ mod persistence_tools;
 mod play_check_tools;
 mod player_view_tools;
 mod project_scene_tools;
+mod project_start;
 mod reflection_tools;
 mod runtime_tools;
 mod sorting_layer_tools;
@@ -528,6 +529,9 @@ fn exact_keys(object: &Map<String, Value>, required: &[&str], optional: &[&str])
 }
 
 fn valid_arguments(name: &str, arguments: &Value) -> bool {
+    if name == project_start::NAME {
+        return project_start::valid(arguments);
+    }
     if let Some(binding) = arguments.get("connection") {
         if !binding
             .as_object()
@@ -1563,6 +1567,7 @@ fn tools() -> Value {
     tools.push(project_scene_tools::definition());
     tools.push(project_scene_tools::open_request_definition());
     tools.push(project_scene_tools::create_request_definition());
+    tools.push(project_start::definition());
     tools.extend(play_check_tools::list());
     tools.extend(persistence_tools::list());
     tools.extend(behavior_tools::list());
@@ -2119,6 +2124,8 @@ struct Adapter {
     /// The AI app's name, presented with its trust token.
     client_name: Option<String>,
     panel: Option<panel::Session>,
+    #[cfg(target_os = "linux")]
+    project_start: project_start::ProjectStart,
 }
 impl Adapter {
     fn configured() -> Self {
@@ -2131,6 +2138,21 @@ impl Adapter {
         }
     }
     fn call(&mut self, name: &str, arguments: &Value) -> Value {
+        if name == project_start::NAME {
+            if self.panel.is_some() || self.discovery.is_none() {
+                return domain_error(
+                    "locator_mode",
+                    "Starting a project requires a local external AI connection.",
+                );
+            }
+            #[cfg(target_os = "linux")]
+            return self.project_start.call(arguments);
+            #[cfg(not(target_os = "linux"))]
+            return domain_error(
+                "unsupported_platform",
+                "This AI request is available in the Linux editor. Use New Project in Rot Engine.",
+            );
+        }
         if (build_request_tools::supported(name) || project_scene_tools::is_review_request(name))
             && arguments.get("connection").is_some()
             && (self.panel.is_some() || self.discovery.is_none())
@@ -2461,6 +2483,27 @@ mod tests {
             );
             assert_eq!(result["content"].as_array().unwrap().len(), 1);
         }
+    }
+
+    #[test]
+    fn project_start_accepts_only_an_action_and_refuses_fixed_attachments() {
+        let name = project_start::NAME;
+        assert!(valid_arguments(name, &json!({"action":"open"})));
+        assert!(valid_arguments(name, &json!({"action":"status"})));
+        for arguments in [
+            json!({}),
+            json!({"action":"create"}),
+            json!({"action":"open","name":"Night Garden"}),
+            json!({"action":"open","template":"basic_3d"}),
+            json!({"action":"open","path":"/tmp"}),
+            json!({"action":"open","connection":{"project_id":"p","epoch":"a".repeat(64)}}),
+        ] {
+            assert!(!valid_arguments(name, &arguments));
+        }
+        let mut adapter = Adapter::default();
+        let result = adapter.call(name, &json!({"action":"open"}));
+        assert_eq!(result["error"]["code"], "locator_mode");
+        assert!(!adapter.attempted);
     }
 
     #[test]
@@ -3346,6 +3389,7 @@ mod tests {
                 "project_scene_list",
                 "project_scene_open_request",
                 "project_scene_create_request",
+                "project_new_request",
                 "play_check_inspect",
                 "play_check_start",
                 "play_check_cancel",

@@ -73,7 +73,7 @@ fn main() -> std::process::ExitCode {
     if cli_build::requested(&args) {
         return cli_build::run(&args);
     }
-    match run() {
+    match run(&args) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("rot-editor: {error}");
@@ -82,34 +82,41 @@ fn main() -> std::process::ExitCode {
     }
 }
 
-fn scene_argument(args: &[String]) -> Result<Option<Option<PathBuf>>, String> {
-    if args.is_empty() {
-        return Ok(Some(None));
-    }
-    if matches!(args, [flag] if flag == "--help" || flag == "-h") {
-        return Ok(None);
-    }
-    if args[0] == "--scene" {
-        if args.len() != 2 || args[1].starts_with('-') {
-            return Err("--scene requires exactly one scene file path".into());
-        }
-        return Ok(Some(Some(PathBuf::from(&args[1]))));
-    }
-    Err(format!(
-        "unknown or repeated argument: {}; use --help",
-        args[0]
-    ))
+#[derive(Debug, PartialEq, Eq)]
+enum Launch {
+    Hub,
+    RequestNewProject,
+    Scene(PathBuf),
+    Help,
 }
 
-fn run() -> Result<(), String> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some(path) = scene_argument(&args)? else {
-        print!("{HELP}");
-        return Ok(());
-    };
-    match path {
-        Some(path) => scene_editor::run(path),
-        None => scene_editor::run_empty(),
+fn launch_argument(args: &[String]) -> Result<Launch, String> {
+    match args {
+        [] => Ok(Launch::Hub),
+        [flag] if flag == "--help" || flag == "-h" => Ok(Launch::Help),
+        [flag] if flag == "--request-new-project" => Ok(Launch::RequestNewProject),
+        [flag, path] if flag == "--scene" && !path.starts_with('-') => {
+            Ok(Launch::Scene(PathBuf::from(path)))
+        }
+        [flag, ..] if flag == "--scene" => {
+            Err("--scene requires exactly one scene file path".into())
+        }
+        [flag, ..] if flag == "--request-new-project" => {
+            Err("--request-new-project takes no other arguments".into())
+        }
+        [flag, ..] => Err(format!("unknown or repeated argument: {flag}; use --help")),
+    }
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    match launch_argument(args)? {
+        Launch::Hub => scene_editor::run_empty(false),
+        Launch::RequestNewProject => scene_editor::run_empty(true),
+        Launch::Scene(path) => scene_editor::run(path),
+        Launch::Help => {
+            print!("{HELP}");
+            Ok(())
+        }
     }
 }
 
@@ -119,13 +126,27 @@ mod tests {
 
     #[test]
     fn arguments_fail_before_desktop_initialization() {
-        assert_eq!(scene_argument(&[]).unwrap(), Some(None));
-        assert_eq!(scene_argument(&["--help".into()]).unwrap(), None);
+        assert_eq!(launch_argument(&[]).unwrap(), Launch::Hub);
+        assert_eq!(launch_argument(&["--help".into()]).unwrap(), Launch::Help);
         assert_eq!(
-            scene_argument(&["--scene".into(), "custom.json".into()]).unwrap(),
-            Some(Some(PathBuf::from("custom.json")))
+            launch_argument(&["--scene".into(), "custom.json".into()]).unwrap(),
+            Launch::Scene(PathBuf::from("custom.json"))
         );
-        assert!(scene_argument(&["--scene".into()]).is_err());
-        assert!(scene_argument(&["--typo".into()]).is_err());
+        assert!(launch_argument(&["--scene".into()]).is_err());
+        assert!(launch_argument(&["--typo".into()]).is_err());
+    }
+
+    #[test]
+    fn request_new_project_accepts_only_the_fixed_flag() {
+        let flag = "--request-new-project".to_owned();
+        assert_eq!(
+            launch_argument(std::slice::from_ref(&flag)).unwrap(),
+            Launch::RequestNewProject
+        );
+        for suffix in ["--request-new-project", "--help", "Untitled"] {
+            assert!(launch_argument(&[flag.clone(), suffix.into()]).is_err());
+        }
+        assert!(launch_argument(&[flag.clone(), "--scene".into(), "x.json".into()]).is_err());
+        assert!(launch_argument(&["--scene".into(), flag]).is_err());
     }
 }

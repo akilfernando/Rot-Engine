@@ -3,9 +3,12 @@ mod clip_cache;
 #[cfg(test)]
 mod command_catalog;
 mod hud_activation;
+mod input_recording;
 use crate::strings::Text;
 #[cfg(test)]
 use command_catalog::{command_claim, command_clicked, command_field_focus, command_key};
+pub(crate) use input_recording::RecordingArm;
+use input_recording::{InputRecording, RecordingSettings};
 mod runtime_commands;
 mod runtime_debug;
 mod runtime_input;
@@ -2067,6 +2070,10 @@ enum Request {
         physics: Arc<rot_scene::physics_settings::PhysicsSettings>,
     },
     Play(RunKey),
+    RecordPlay {
+        key: RunKey,
+        settings: RecordingSettings,
+    },
     Pause(RunKey),
     Step(RunKey),
     ProgramStep {
@@ -2084,7 +2091,10 @@ enum Request {
         arguments: rot_scene::StateFields,
     },
     Invalidate(RunKey),
-    Stop(RunKey),
+    Stop {
+        key: RunKey,
+        recorded_run: Option<RunKey>,
+    },
 }
 impl Request {
     fn command(&self) -> VmCommand {
@@ -2119,6 +2129,11 @@ impl Request {
                 physics: Arc::clone(physics),
             },
             Self::Play(key) => VmCommand::Play { key: *key },
+            Self::RecordPlay { key, settings } => VmCommand::RecordPlay {
+                key: *key,
+                case_bytes: settings.case_bytes,
+                expected_physics: Arc::clone(&settings.expected_physics),
+            },
             Self::Pause(key) => VmCommand::Pause { key: *key },
             Self::Step(key) => VmCommand::Step { key: *key },
             Self::ProgramStep {
@@ -2148,7 +2163,10 @@ impl Request {
                 arguments: arguments.clone(),
             },
             Self::Invalidate(key) => VmCommand::Invalidate { key: *key },
-            Self::Stop(key) => VmCommand::Stop { key: *key },
+            Self::Stop { key, recorded_run } => VmCommand::Stop {
+                key: *key,
+                recorded_run: *recorded_run,
+            },
         }
     }
 }
@@ -2205,6 +2223,8 @@ pub(super) struct RuntimeUi {
     /// Play or Step pressed while the run was not ready: Play resets from
     /// the current scene first, then runs this once the reset completes.
     after_reset: Option<(RunKey, Operation)>,
+    input_recording: Option<InputRecording>,
+    recording_result: Option<Result<crate::behavior_worker::RecordedPlay, &'static str>>,
     /// The scene changed during Play: Play restarts from the new scene.
     restart_play: bool,
     play_view_from_editor: bool,
@@ -2444,7 +2464,7 @@ impl RuntimeUi {
         !self.in_play_mode()
             && self.reset_key.is_none()
             && !matches!(self.awaiting, Some((_, Operation::Stop)))
-            && !matches!(self.pending, Some(Request::Stop(_)))
+            && !matches!(self.pending, Some(Request::Stop { .. }))
     }
 
     pub fn cancel_control_focus(&mut self) {
@@ -2924,6 +2944,7 @@ impl RuntimeUi {
         revision: u64,
     ) -> Result<RunKey, String> {
         self.ensure_worker(ctx)?;
+        self.interrupt_input_recording(Text::PlayCheckRecordingInterrupted.plain());
         self.supersede_hud_activation("Runtime Reset superseded HUD activation");
         self.supersede_operation();
         self.worker
@@ -3011,7 +3032,7 @@ impl RuntimeUi {
                         self.pending = Some(if operation == Operation::Step {
                             Request::Step(key)
                         } else {
-                            Request::Play(key)
+                            self.recorded_play_request(key)
                         });
                         self.flush();
                     }
@@ -3046,12 +3067,12 @@ impl RuntimeUi {
                         #[cfg(test)]
                         Request::Reset { .. } => Operation::Reset,
                         Request::ResetComponent { .. } => Operation::Reset,
-                        Request::Play(_) => Operation::Play,
+                        Request::Play(_) | Request::RecordPlay { .. } => Operation::Play,
                         Request::Pause(_) => Operation::Pause,
                         Request::Step(_) | Request::ProgramStep { .. } => Operation::Step,
                         Request::Dispatch { .. } => Operation::Command,
                         Request::Invalidate(_) => Operation::Invalidate,
-                        Request::Stop(_) => Operation::Stop,
+                        Request::Stop { .. } => Operation::Stop,
                     },
                 ));
                 self.pending = None;
@@ -3060,6 +3081,7 @@ impl RuntimeUi {
             Err(error) => {
                 self.status = error.to_string();
                 self.fail_operation();
+                self.interrupt_input_recording(Text::PlayCheckRecordingInterrupted.plain());
                 self.pending = None;
                 if self.reset_key == Some(key) {
                     self.clear_reset();
@@ -3151,6 +3173,7 @@ impl RuntimeUi {
                             self.status = format!("Advanced to tick {}.", run.tick)
                         }
                         VmEvent::State {
+                            key,
                             state,
                             last_good,
                             stop_output,
@@ -3171,6 +3194,9 @@ impl RuntimeUi {
                                 );
                             }
                             State::Invalidated => {
+                                self.interrupt_input_recording(
+                                    Text::PlayCheckRecordingInterrupted.plain(),
+                                );
                                 self.ready = false;
                                 self.playing = false;
                                 self.stale = self.frame.is_some();
@@ -3188,10 +3214,12 @@ impl RuntimeUi {
                                         .as_deref()
                                         .unwrap_or("none")
                                 );
-                                if let Some((logs, error)) = stop_output {
-                                    self.stop_logs.extend(logs);
-                                    self.diagnostic = error;
-                                }
+                                let recorded = stop_output.and_then(|output| {
+                                    self.stop_logs.extend(output.logs);
+                                    self.diagnostic = output.diagnostic;
+                                    output.recording
+                                });
+                                self.acknowledge_recording_stop(key, recorded);
                             }
                         },
                         VmEvent::Error {
@@ -3206,6 +3234,9 @@ impl RuntimeUi {
                                 self.accept_latest_frame();
                             }
                             self.playing = false;
+                            self.interrupt_input_recording(
+                                Text::PlayCheckRecordingInterrupted.plain(),
+                            );
                             if operation == Operation::Reset {
                                 self.clear_reset();
                                 self.ready = false;
@@ -3249,6 +3280,14 @@ impl RuntimeUi {
                             if operation != Operation::Step || !program_step_pending {
                                 self.playing = false;
                             }
+                            if matches!(
+                                operation,
+                                Operation::Play | Operation::Reset | Operation::Stop
+                            ) {
+                                self.interrupt_input_recording(
+                                    Text::PlayCheckRecordingInterrupted.plain(),
+                                );
+                            }
                             if last_good.is_none() {
                                 self.ready = false;
                             }
@@ -3263,6 +3302,7 @@ impl RuntimeUi {
                 }
                 Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
                     self.fail_operation();
+                    self.interrupt_input_recording(Text::PlayCheckRecordingInterrupted.plain());
                     self.supersede_hud_activation("Behavior worker disconnected");
                     self.clear_reset();
                     self.restart_play = false;
@@ -3309,6 +3349,27 @@ impl RuntimeUi {
             .chain(std::mem::take(&mut self.stop_logs))
     }
     pub fn stop(&mut self, generation: u64, revision: u64) {
+        self.stop_with_recording(generation, revision, None);
+    }
+
+    fn stop_from_editor(&mut self, generation: u64, revision: u64) {
+        let recorded_run = match self.input_recording {
+            Some(InputRecording::Running(key)) => Some(key),
+            Some(InputRecording::Stopping { .. }) => return,
+            _ => None,
+        };
+        self.stop_with_recording(generation, revision, recorded_run);
+    }
+
+    fn stop_with_recording(
+        &mut self,
+        generation: u64,
+        revision: u64,
+        recorded_run: Option<RunKey>,
+    ) {
+        if recorded_run.is_none() {
+            self.interrupt_input_recording(Text::PlayCheckRecordingInterrupted.plain());
+        }
         self.supersede_hud_activation("Runtime Stop superseded HUD activation");
         self.invocation = InvocationDraft::default();
         self.supersede_operation();
@@ -3320,15 +3381,31 @@ impl RuntimeUi {
         self.play_view_from_editor = false;
         self.play_view_boundary = true;
         if let Some(worker) = &mut self.worker {
-            match worker.stop_immediate(generation, revision) {
+            match worker.stop_immediate(generation, revision, recorded_run) {
                 Ok(key) => {
+                    if let Some(run) = recorded_run {
+                        self.input_recording = Some(InputRecording::Stopping {
+                            run,
+                            acknowledgement: key,
+                        });
+                    }
                     self.pending = None;
                     self.awaiting = Some((key, Operation::Stop));
                 }
                 Err(error) if error.kind == RequestErrorKind::Busy => {
-                    self.pending = Some(Request::Stop(error.key))
+                    if let Some(run) = recorded_run {
+                        self.input_recording = Some(InputRecording::Stopping {
+                            run,
+                            acknowledgement: error.key,
+                        });
+                    }
+                    self.pending = Some(Request::Stop {
+                        key: error.key,
+                        recorded_run,
+                    });
                 }
                 Err(error) => {
+                    self.interrupt_input_recording(Text::PlayCheckRecordingInterrupted.plain());
                     self.pending = None;
                     self.status = error.to_string();
                 }
@@ -3427,11 +3504,16 @@ impl RuntimeUi {
             let ctx = ui.ctx().clone();
             let mut start = |runtime: &mut Self, operation: Operation, from_editor: bool| {
                 let enters_play = !runtime.play_view_continues();
+                let recording = if from_editor && enters_play && operation == Operation::Play {
+                    runtime.take_recording_arm(source, assets)
+                } else {
+                    None
+                };
                 before_start(operation, !runtime.in_play_mode());
                 let key = if let Some(key) = runtime
                     .worker
                     .as_ref()
-                    .filter(|_| fresh)
+                    .filter(|_| fresh && recording.is_none())
                     .map(VmWorker::current_key)
                 {
                     runtime.pending = Some(match operation {
@@ -3444,11 +3526,25 @@ impl RuntimeUi {
                         Ok(key) if runtime.reset_key == Some(key) => {
                             reset = Some(key);
                             runtime.after_reset = Some((key, operation));
+                            if let Some(settings) = recording {
+                                runtime.input_recording =
+                                    Some(InputRecording::Resetting { key, settings });
+                            }
                             key
                         }
-                        Ok(_) => return None,
+                        Ok(_) => {
+                            if recording.is_some() {
+                                runtime.recording_result =
+                                    Some(Err(Text::PlayCheckRecordingInterrupted.plain()));
+                            }
+                            return None;
+                        }
                         Err(error) => {
                             runtime.status = error;
+                            if recording.is_some() {
+                                runtime.recording_result =
+                                    Some(Err(Text::PlayCheckRecordingInterrupted.plain()));
+                            }
                             return None;
                         }
                     }
@@ -3493,7 +3589,7 @@ impl RuntimeUi {
             if shortcut == Some(PlayShortcut::Play) && in_play_mode
                 || play_button.clicked() && self.playing
             {
-                self.stop(generation, source.revision());
+                self.stop_from_editor(generation, source.revision());
                 if let Some(key) = self.current_run() {
                     self.arm_control_focus(&play_button, key, Operation::Stop);
                 }
@@ -3534,13 +3630,13 @@ impl RuntimeUi {
             );
             self.restore_control_focus(&stop_button);
             if stop_button.clicked() {
-                self.stop(generation, source.revision());
+                self.stop_from_editor(generation, source.revision());
                 let key = self
                     .awaiting
                     .filter(|(_, operation)| *operation == Operation::Stop)
                     .map(|(key, _)| key)
                     .or(match &self.pending {
-                        Some(Request::Stop(key)) => Some(*key),
+                        Some(Request::Stop { key, .. }) => Some(*key),
                         _ => None,
                     });
                 if let Some(key) = key {
@@ -4977,6 +5073,7 @@ mod tests {
                 tick: 7,
                 scene: old_scene.clone(),
                 input: None,
+                recording: None,
                 cursor: Default::default(),
                 ui_session: Default::default(),
                 capture_active: false,
@@ -5029,6 +5126,7 @@ mod tests {
             tick: 0,
             scene: Arc::new(rot_scene::Scene::empty("obsolete-assets")),
             input: None,
+            recording: None,
             cursor: Default::default(),
             ui_session: Default::default(),
             capture_active: false,
@@ -5073,6 +5171,7 @@ mod tests {
             tick: 0,
             scene: Arc::new(rot_scene::Scene::empty("new-assets")),
             input: None,
+            recording: None,
             cursor: Default::default(),
             ui_session: Default::default(),
             capture_active: false,

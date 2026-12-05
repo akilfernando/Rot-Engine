@@ -1806,6 +1806,7 @@ fn saved_play_check_reopens_and_replays_fractional_device_axes() {
                 tolerance: None,
             },
         }],
+        scene_load: None,
     };
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("case.json");

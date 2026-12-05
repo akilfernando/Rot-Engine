@@ -9,6 +9,8 @@ use rot_player::player::{self, PlayerApp};
 use rot_scene::input::{ActionFrame, ActionMap};
 use rot_support::strict_json;
 
+mod packaged_play_check;
+
 const HELP: &str = "Rot Engine Player — run packaged v23 creations
 
 Usage: rot-player [OPTIONS]
@@ -34,8 +36,8 @@ independent of the working directory. An invalid or missing descriptor is an
 error. --help and --creation-info do not read application content.
 
 Exit codes: 0 when a run prints its report, including one that ended early;
-2 for bad options, unreadable content or a run error, with the reason on
-standard error; --play-check exits 2 when its check does not pass.";
+2 for bad options, unreadable content or a run error. --play-check reports
+its result on standard output and exits 2 when its check does not pass.";
 
 #[derive(Default)]
 struct Options {
@@ -634,80 +636,6 @@ fn player_view_report(content: &Content) -> Result<Option<serde_json::Value>, St
     })))
 }
 
-fn execute_play_check(options: &Options) -> Result<bool, String> {
-    use rot_assets::{resource_identity, MeshNormalPolicy, TextureRole};
-    use rot_behavior::play_check::{self, PlayCheck, Status};
-    use std::{
-        collections::BTreeMap,
-        sync::{atomic::AtomicBool, Arc},
-    };
-
-    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-    let descriptor = select_creation(options, &executable)?;
-    let parent = descriptor
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let root = ResourceRoot::new(parent)?;
-    let manifest = CreationManifest::load(&root)?;
-    let session = manifest.load_session(&root)?;
-    let bytes = root.read(play_check::PACKAGED_PATH, play_check::MAX_CASE_BYTES)?;
-    let case = match PlayCheck::decode(&bytes) {
-        Ok(case) => case,
-        Err(diagnostic) => {
-            println!(
-                "{}",
-                serde_json::json!({"status":"invalid_case", "diagnostic":diagnostic})
-            );
-            return Ok(false);
-        }
-    };
-
-    let mut pins = BTreeMap::new();
-    for (id, path) in &manifest.meshes {
-        let policy = manifest
-            .mesh_normal_policies
-            .get(id)
-            .copied()
-            .unwrap_or(MeshNormalPolicy::Flat);
-        pins.insert(id.clone(), root.mesh_pin(path, policy)?);
-    }
-    for (id, path) in &manifest.textures {
-        let role = manifest
-            .texture_roles
-            .as_ref()
-            .and_then(|roles| roles.get(id))
-            .copied()
-            .unwrap_or(TextureRole::BaseColor);
-        pins.insert(id.clone(), root.texture_pin(path, role)?);
-    }
-    if let Some(sounds) = &manifest.sounds {
-        for (id, path) in sounds {
-            pins.insert(id.clone(), manifest.sound_pin(&root, id, path)?);
-        }
-    }
-    let loaded = manifest.load_clips(&root, &Default::default())?;
-    for (id, pin) in loaded.pins() {
-        pins.insert(id.clone(), pin);
-    }
-    let clips = loaded.clips();
-    let tick_nanos =
-        u64::try_from(manifest.tick_duration().as_nanos()).map_err(|error| error.to_string())?;
-    let report = play_check::run(
-        &session,
-        &case,
-        &resource_identity(&pins),
-        tick_nanos,
-        &clips,
-        Arc::new(AtomicBool::new(false)),
-    );
-    println!(
-        "{}",
-        serde_json::to_string(&report).map_err(|error| error.to_string())?
-    );
-    Ok(report.status == Status::Passed)
-}
-
 fn main() {
     if std::env::args().skip(1).eq(["--creation-info"]) {
         println!(
@@ -727,11 +655,12 @@ fn main() {
             println!("{HELP}");
             return;
         }
-        Ok(Some(options)) if options.play_check => match execute_play_check(&options) {
-            Ok(true) => Ok(()),
-            Ok(false) => std::process::exit(2),
-            Err(error) => Err(error),
-        },
+        Ok(Some(options)) if options.play_check => {
+            if !packaged_play_check::execute(&options) {
+                std::process::exit(2);
+            }
+            Ok(())
+        }
         Ok(Some(options)) => execute(options),
         Err(error) => Err(error),
     };

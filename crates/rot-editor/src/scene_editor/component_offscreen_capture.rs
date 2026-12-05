@@ -20,6 +20,7 @@ const POLL: Duration = Duration::from_millis(16);
 pub(super) struct GameCaptureStamp {
     scene_revision: u64,
     asset_revision: Option<u64>,
+    font_revision: u64,
     document_epoch: u64,
     display_epoch: u64,
     runtime: Option<(RunKey, u64, u64)>,
@@ -45,7 +46,7 @@ impl GameCaptureStamp {
             "view_mode": "player",
             "display_mode": mode,
             "capture_source": "offscreen_game",
-            "excluded_overlays": ["game_ui", "hud", "editor_chrome"],
+            "excluded_overlays": ["editor_chrome"],
             "can_control": false,
             "runtime_visible": self.runtime.is_some(),
             "runtime_run_id": self.runtime_run_id,
@@ -138,6 +139,7 @@ impl ComponentWorkspace {
         GameCaptureStamp {
             scene_revision: self.session.revision(),
             asset_revision: self.assets.as_ref().map(rot_assets::AssetStore::revision),
+            font_revision: self.game_view.font_revision,
             document_epoch: self.document_epoch,
             display_epoch: self.capture.epoch,
             runtime: runtime_identity(frame),
@@ -264,6 +266,34 @@ impl ComponentWorkspace {
         let wake = ui.ctx().clone();
         let metadata = game.stamp.describe(game.view_revision);
         let camera = frame.camera;
+        let canvas = frame.draw.ui();
+        let hud_mode = if game.stamp.runtime.is_some() && game.stamp.runtime_stale {
+            rot_app::hud::HudPresentationMode::StaleCapture
+        } else {
+            rot_app::hud::HudPresentationMode::Committed
+        };
+        let mut ui_painter = rot_app::hud::GameUiPainter::default();
+        if let Some(fonts) = &frame.fonts {
+            ui_painter.set_fonts(fonts.clone());
+        }
+        let mut paint = |painter: &egui::Painter, content: egui::Rect| {
+            if let Some(canvas) = canvas {
+                ui_painter.paint(painter, content, canvas, &self.textures);
+            }
+            if let Some((hud, rows)) = &frame.hud {
+                rot_app::hud::paint_hud(painter, content, hud, rows, hud_mode);
+            }
+        };
+        let overlay = (canvas.is_some() || frame.hud.is_some()).then(|| {
+            let mut fonts = ui.ctx().fonts(|fonts| fonts.definitions().clone());
+            if let Some(game_fonts) = &frame.fonts {
+                game_fonts.apply(&mut fonts);
+            }
+            rot_render::GameCaptureOverlay {
+                fonts,
+                paint: &mut paint,
+            }
+        });
         let cancelled_work = cancelled.clone();
         let queued = rot_render::queue_game_capture(
             ui,
@@ -274,6 +304,7 @@ impl ComponentWorkspace {
                 camera,
                 size: frame.size,
                 navigation,
+                overlay,
             },
             cancelled,
             move |result| {

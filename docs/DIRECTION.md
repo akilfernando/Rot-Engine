@@ -143,7 +143,7 @@ on the editor before expanding the API.
 
 | Route | Starting point on 2026-12-04 | Proposed next work |
 | --- | --- | --- |
-| Connect and start | The native stdio adapter discovers an open editor. In discovery mode, `project_connect` can launch an existing project or scene. | Trial the actual ChatGPT connection from a fresh session, including project selection, approval and reconnect. Track new-project creation separately. Native client success covers the native route. A browser view of the editor is a separate, deferred pilot. [Connection guide](../crates/rot-mcp/README.md#connecting) · [Pairing decision](decisions/2026-11-15-browser-project-pairing.md) |
+| Connect and start | The native stdio adapter discovers an open editor. In discovery mode, `project_connect` can launch an existing project or scene. | Trial the actual ChatGPT connection from a fresh session, including project selection, approval and reconnect. The local Linux New Project request is covered in the rollout below. A browser view of the editor is a separate, deferred pilot. [Connection guide](../crates/rot-mcp/README.md#connecting) · [Pairing decision](decisions/2026-11-15-browser-project-pairing.md) |
 | Author the foundation | The catalog describes components and Lua. An agent can edit hierarchies, materials and prefabs, create and attach a plain Lua starter for review, and create, inspect or replace a Visual Script on Linux. A real Claude Code client made a cube turn on a held button in new Basic 3D using MCP. | Prove that references survive refactoring and exercise them in a growing project across levels. [Lua review](guide/ai.md#review-a-lua-change) · [Script tools](../crates/rot-mcp/src/visual_script_tools.rs) |
 | Iterate in Play | MCP can reset, play, pause, step with named input, inspect committed state, use the Lua debugger and request a Game capture. | Exercise a tuning edit and a recoverable script error. Expose any missing diagnostic or profiling measurement through the shared service. Time the warm loop and count handoffs. [Runtime tools](../crates/rot-mcp/src/runtime_tools.rs) |
 | Hand over a build | The editor and CLI start builds. An approved app can read the saved build order, request a build for creator review, and inspect progress and destination. | Check readiness and warnings with real clients. Verify relocated gameplay on physical target platforms. [Build tools](../crates/rot-mcp/src/export_tools.rs) · [CLI builder](../crates/rot-editor/src/cli_build.rs) |
@@ -282,6 +282,51 @@ row through the stock catalog took two calls and 29,107 bytes. The
 second course still used both assets, and the original first-course
 Play Check passed at tick 268. All four scene files stayed unchanged.
 [Exact asset lookup](https://github.com/akilfernando/Rot-Engine/pull/119)
+
+The next Two Rooms trial captured Atrium as the expected destination in
+Play Checks. Run Saved Check, Run All, the terminal and approved docked
+Codex reported the crossing on input frame 21. Neutral input stayed in the
+starting room. Changing only the saved Atrium scene made the check out of
+date. The editor test used app-scoped input on Linux. This slice covers
+one listed room load with matching input maps.
+[Saved room check](https://github.com/akilfernando/Rot-Engine/pull/120)
+
+In Canopy Crossing, inactive and visible Game showed the same three
+hearts and coin count at the same paused tick. Docked Codex read those
+values from the image while Scene stayed active. A separate Linux trial
+confirmed the project font and legacy HUD text. Refreshing the project
+fonts retired the old capture. The native trials used app-scoped input.
+[Game capture with Canvas and HUD](https://github.com/akilfernando/Rot-Engine/pull/121)
+
+In Rot Yard, ordinary Play recorded 229 input frames across pause and
+resume. Use Recording replaced only the draft's frames. The saved check
+changed after Save Check. The editor, terminal and freshly approved
+docked Codex replayed the saved case to the same gate position at tick
+229. An external save to the scene blocked Use Recording, and replacing
+the draft left its original frames intact. The Linux trial used
+app-scoped input in a private display for ordinary Play. Recording covers
+one scene and the current Play Check input format.
+[Record Play input](https://github.com/akilfernando/Rot-Engine/pull/122)
+
+An external Codex trial on Linux started without an open project and
+opened Rot’s New Project form. The creator chose Basic 3D and the name
+and folder. After a fresh Allow Once in the resulting scene, Codex read
+its four starter objects. The native trial matched discovery after an
+alternate folder spelling. Cancelling kept its result after another
+project opened in the same Hub, and disabled AI connections opened no
+window. Existing Codex setups can pass the desktop session through
+Connect an AI App.
+[Start a project from an external app](https://github.com/akilfernando/Rot-Engine/pull/123)
+
+In Rot Yard, docked Codex requested a build and the creator chose
+Development Build and the destination. The relocated player's
+`--play-check` reported the saved gate position at tick 120, matching
+the editor. An intentionally wrong assertion failed at tick 120. A
+valid replacement for the packaged sound made the check stale before
+replay. Stale authored cases were omitted with a Build warning. The
+Linux trial used app-scoped input and moved the source project away
+before running the build. This slice checks the saved startup scene.
+[Check a relocated Development Build](https://github.com/akilfernando/Rot-Engine/pull/124)
 
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated

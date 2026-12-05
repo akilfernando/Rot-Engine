@@ -60,10 +60,38 @@ summary line; double-click a script error to open the script at that line.
 An **Out of date** result shows its reason. If Assets is still importing,
 wait for it to finish before running the open scene's saved check.
 
+To make a replay from Play, open **Edit Check** on a saved scene and
+**Capture Saved Scene** if the draft needs its current identity. Choose
+**Record Input**, then start Play. Each committed game input tick becomes
+one frame. Pause and resume to continue the same recording. **Stop**
+brings the recording back to **Edit Check**. Choose **Use Recording** to
+replace the draft's input frames, then **Save Check** to publish it for
+the editor, terminal and approved apps. **Discard Recording** keeps the
+existing frames.
+
+A recording covers one scene and the game actions and Game-owned key
+states that Play Checks can replay. The status bar shows the recorded
+frame count and reports the limit. A scene change or an interrupted run
+can end the recording. Run the saved check to verify the result.
+
+To check a doorway between saved scenes, open **Edit Check** on its
+starting scene. Enter the exact filename from **Scenes in Build** in
+**Expected destination**. Use the same input map in both scenes and a
+single Lua scene load. Choose scenes without additive parts for this
+check. Click **Capture Saved Scene**, then **Save Check**. The captured
+scene list and both rooms’ saved content identify the route.
+
+Replay the input frames that reach the doorway. The result shows the
+expected room, the actual final room and the frame that crossed.
+Any other assertions read the final scene. A change to either room
+or the scene list can make the check **Out of date**. Reopen the saved
+check and capture again to keep the same inputs and expectations.
+
 The checks run on the saved files, one scene after another, each in its own
 isolated preview. Unsaved changes in the open scene are not tested, and the
 dialog says so. A run changes no file in the project: it works on a private
-copy in the system's temporary folder, which it removes afterwards.
+snapshot. Run All and terminal runs use a private copy in the system's
+temporary folder, which they remove afterwards.
 
 To run the same checks from a terminal or a CI job, use `--test`. It opens
 no window and needs no display or graphics device:
@@ -275,6 +303,25 @@ and use **Edit → Clear Play Save Data** to test a fresh start. A packaged
 game keeps its saves in the current user's application data directory
 under the game's save directory name, so the game can be moved without
 losing progress. See the [Lua save API](../LUA-API.md#save-data).
+
+## Run a saved check in a Development Build
+
+Save a single-scene Play Check on the startup scene, then select
+**Development Build** in **Build**. The command-line equivalent is
+`rot-editor --build PROJECT --out DESTINATION --development`.
+
+Move the build folder if needed. From the new location, run
+`./application --play-check` on Linux or `.\application.exe --play-check`
+on Windows. The player prints one JSON result with the completed tick
+and assertion values. A pass exits with code 0. A failure, missing case
+or changed package exits with code 2. The check uses the cooked startup
+scene and its assets with an isolated game session.
+
+Build reports when it leaves out a stale or unsupported saved check.
+Refresh the saved case in **Play Checks** and build again if the saved
+scene or resources changed. This route supports single-scene checks in
+Development Builds. Room-load checks still run through Play Checks in
+the editor.
 
 ## Package the game on Linux or Windows
 

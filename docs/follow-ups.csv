@@ -206,12 +206,12 @@ Scenes and game flow,flaw,Named input actions belong to each scene; New Scene st
 Scenes and game flow,left out,A project-level input action map shared by every scene,dry run 2026-12-04,user,open
 Scenes and game flow,flaw,A course's next scene is a text field on a script; nothing in the editor shows how scenes lead to each other,dry run 2026-12-04,package,open
 Build and platforms,flaw,A build that leaves out a scene the game loads succeeds with no warning and fails in the player,dry run 2026-12-04,small,done
-Build and platforms,flaw,The built player refuses --play-check for component scenes with a message a creator cannot act on,dry run 2026-12-04,package,open
+Build and platforms,flaw,The built player refuses --play-check for component scenes with a message a creator cannot act on,dry run 2026-12-04,package,done
 Build and platforms,left out,"The Rot style's build line 'Fruited in 12 s.' replaces the functional word, against the wording rule in UX-STANDARDS; the Rot column is the user's to refine",dry run 2026-12-04,user,done
 Build and platforms,flaw,--hud-activations cannot press canvas buttons in a headless replay,dry run 2026-12-04,small,open
 Game view and Play,flaw,"A Play Check goes Out of date after any scene edit, even a light or tint, and will not run until re-pinned in the editor",dry run 2026-12-04,package,open
 Game view and Play,flaw,"A failed Play Check assertion gives no position or tick, so it cannot be used to tune a jump",dry run 2026-12-04,small,done
-Game view and Play,left out,Recording a Play Check's input from Play; frames are authored one by one or as JSON,dry run 2026-12-04,package,open
+Game view and Play,left out,Recording a Play Check's input from Play; frames are authored one by one or as JSON,dry run 2026-12-04,package,done
 Game view and Play,flaw,A Play Check's Object ID is free text with no picker,dry run 2026-12-04,small,open
 AI workflow,left out,"MCP cannot create or open a scene, re-pin a Play Check or switch the editor to the Scene tab for viewport_frame",dry run 2026-12-04,package,open
 AI workflow,flaw,"Several MCP refusals do not name the missing argument (scene_prefab place and close, component replace and remove, scene_material_set)",dry run 2026-12-04,small,done
@@ -255,7 +255,7 @@ Assets and import,not verified,"The second FBX bind-matrix reading (Transform as
 AI workflow,flaw,Vertex weights cannot be read through MCP; asset_inspect lists at most 4 skins and 64 joint names per model,P5B-119,small,open
 AI workflow,flaw,asset_import on a file the watcher already imported refuses with 'already registered; Refresh' instead of saying the model is there and giving its ID,P5B-119,small,done
 AI workflow,left out,Direct provider source edits with reviewable diffs,P5B-AGENT-PANEL,package,open
-AI workflow,left out,Game Canvas and HUD in captures while the Game pane is inactive,P5B-AI-GAME-CAPTURE,package,open
+AI workflow,left out,Game Canvas and HUD in captures while the Game pane is inactive,P5B-AI-GAME-CAPTURE,package,done
 AI workflow,not verified,Physical keyboard and pointer walkthrough of a hosted turn,P5B-AGENT-PANEL,user,open
 Editor shell,flaw,"The UI driver cannot give its hidden window OS focus, so keyboard shortcuts and Inspector text fields (which need has_focus) cannot be driven; menus, number fields and dialogs can",P5B-122,small,open
 Inspector,flaw,At about 195 px wide the Inspector clips the follow camera's Examples list and its arrows at the panel edge and truncates labels (styling lane),P5B-122,small,open
@@ -304,7 +304,7 @@ AI workflow,flaw,Viewport says an edit finished when an app only submits a new s
 AI workflow,flaw,"scene_create adds a default cube Mesh Renderer to the new object, which an agent building a 2D ledge must then remove",P5B-133,small,open
 AI workflow,left out,Creating a plain Lua asset for a custom mechanic through MCP still requires the native Assets menu,P5B-AI-ROOM-TRANSITION,small,done
 Game view and Play,flaw,Adding a script used only in the starting room also makes the unchanged Atrium Play Check stale,P5B-AI-ROOM-TRANSITION,package,open
-Game view and Play,left out,Saved Play Checks cannot follow a runtime scene switch or assert the active runtime scene,P5B-AI-ROOM-TRANSITION,package,open
+Game view and Play,left out,Saved Play Checks cannot follow a runtime scene switch or assert the active runtime scene,P5B-AI-ROOM-TRANSITION,package,done
 Input,left out,Rumble does not play in the editor's Play view: requests are not taken out of the editor's worker. It plays in built games and rot-player windows,P5B-134,small,open
 Input,not verified,"Rumble has never run on a real controller: tests use a recording stand-in. Check a short buzz on Space in the Input Modes sample, and that it stops on pause, focus loss and unplug",P5B-134,user,open
 Input,flaw,"An off control set still lets a Chase Camera's look action take mouse motion (the camera reads it separately); set changes are refused outside a tick, so on_start cannot switch sets",P5B-134,small,open
@@ -349,3 +349,15 @@ Cameras,not verified,"Shake and Look At were proved the same on repeated runs by
 Cameras,not verified,"Camera shake has not been felt by a person: strength units (0.05 units and 0.5 degrees per unit), quadratic decay and the comfort setting are the helper's choices",P5B-141,user,open
 Cameras,flaw,"Deleting an object a camera looks at is refused, and a destroyed target in Play leaves the camera holding its last direction; both are the helper's choices",P5B-141,small,open
 Editor shell,flaw,"scripts/ui_drive.py's disposable copy leaves out an Assets folder that has no catalog, so Play silently does nothing for a script-only sample (found by P5B-141)",P5B-141,small,open
+Game view and Play,left out,Saved Play Checks cannot follow more than one room load,P5B-AI-ROOM-PLAY-CHECK,package,open
+Game view and Play,left out,A routed Play Check requires matching input maps in both rooms,P5B-AI-ROOM-PLAY-CHECK,package,open
+Game view and Play,left out,A routed Play Check cannot use rooms with additive scene parts,P5B-AI-ROOM-PLAY-CHECK,package,open
+Build and platforms,left out,The standalone player does not run saved Play Checks that load another room,P5B-AI-ROOM-PLAY-CHECK,package,open
+AI workflow,left out,An inactive Game capture still needs a Game camera for a Canvas-only menu,P5B-AI-GAME-HUD-CAPTURE,package,open
+AI workflow,left out,Inactive Game capture omits transient Canvas hover and press states,P5B-AI-GAME-HUD-CAPTURE,small,open
+AI workflow,not verified,Script-positioned Canvas geometry across different Game and capture sizes,P5B-AI-GAME-HUD-CAPTURE,small,open
+AI workflow,flaw,Inactive Game capture repeats CPU Canvas texture conversion when the renderer retries,P5B-AI-GAME-HUD-CAPTURE,package,open
+Game view and Play,left out,Recording a Play Check that spans a room load,P5B-AI-RECORD-PLAY-CHECK,package,open
+Game view and Play,left out,Recording pointer-driven Game UI and device events outside the current Play Check frame format,P5B-AI-RECORD-PLAY-CHECK,package,open
+AI workflow,left out,"Reuse an existing Project Hub or coordinate pending New Project windows across local AI apps",P5B-AI-PROJECT-START,package,open
+Build and platforms,left out,Run packaged checks for a non-startup scene or a route that crosses rooms,P5B-AI-BUILT-PLAY-CHECK,package,open

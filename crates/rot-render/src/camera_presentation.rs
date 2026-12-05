@@ -903,55 +903,108 @@ mod tests {
                     .rect_filled(ui.max_rect(), 0., egui::Color32::MAGENTA);
             });
         });
-        let capture =
-            |scene: &ComponentScene, shading_mode, screen_color: Option<PreparedScreenColor>| {
-                let frame =
-                    ComponentDrawPlan::build_initial_frame(scene, 1, &Default::default()).unwrap();
-                let (sender, receiver) = std::sync::mpsc::channel();
-                let editor_pixels = harness.composite(true, |ui| {
-                    egui::CentralPanel::no_frame().show(ui, |ui| {
-                        ui.painter()
-                            .rect_filled(ui.max_rect(), 0., egui::Color32::MAGENTA);
-                        let sender = sender.clone();
-                        queue_game_capture(
-                            ui,
-                            GameCaptureInput {
-                                frame: &frame,
-                                meshes: &BTreeMap::new(),
-                                textures: &BTreeMap::new(),
-                                camera: frame.transform_camera(),
-                                size: [193, 97],
-                                navigation: NavigationOptions {
-                                    shading_mode,
-                                    screen_color: screen_color.clone(),
-                                    ..Default::default()
-                                },
+        let capture = |scene: &ComponentScene,
+                       shading_mode,
+                       screen_color: Option<PreparedScreenColor>,
+                       tint: Option<egui::Color32>| {
+            let frame =
+                ComponentDrawPlan::build_initial_frame(scene, 1, &Default::default()).unwrap();
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let editor_pixels = harness.composite(true, |ui| {
+                egui::CentralPanel::no_frame().show(ui, |ui| {
+                    ui.painter()
+                        .rect_filled(ui.max_rect(), 0., egui::Color32::MAGENTA);
+                    let sender = sender.clone();
+                    if tint.is_some() {
+                        let mut style = (*ui.ctx().global_style()).clone();
+                        style.spacing.interact_size.y = 32.;
+                        ui.ctx().set_global_style(style);
+                    }
+                    let mut paint = |painter: &egui::Painter, content: egui::Rect| {
+                        let color = tint.expect("overlay has a test texture");
+                        assert_eq!(painter.ctx().global_style().spacing.interact_size.y, 32.);
+                        let texture = painter.ctx().load_texture(
+                            "capture swatch",
+                            egui::ColorImage::filled([2, 2], color),
+                            egui::TextureOptions::NEAREST,
+                        );
+                        let corner = content.left_top();
+                        painter.image(
+                            texture.id(),
+                            egui::Rect::from_min_size(
+                                corner + egui::vec2(8., 8.),
+                                egui::vec2(20., 12.),
+                            ),
+                            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                            egui::Color32::WHITE,
+                        );
+                        painter.rect_filled(
+                            egui::Rect::from_min_size(
+                                corner - egui::vec2(8., 8.),
+                                egui::vec2(12., 12.),
+                            ),
+                            0.,
+                            egui::Color32::YELLOW,
+                        );
+                        painter.rect_filled(
+                            egui::Rect::from_min_size(
+                                corner + egui::vec2(34., 32.),
+                                egui::vec2(14., 12.),
+                            ),
+                            0.,
+                            egui::Color32::from_white_alpha(128),
+                        );
+                        painter.text(
+                            corner + egui::vec2(35., 50.),
+                            egui::Align2::LEFT_TOP,
+                            "Game HUD",
+                            egui::FontId::proportional(12.),
+                            egui::Color32::WHITE,
+                        );
+                    };
+                    queue_game_capture(
+                        ui,
+                        GameCaptureInput {
+                            frame: &frame,
+                            meshes: &BTreeMap::new(),
+                            textures: &BTreeMap::new(),
+                            camera: frame.transform_camera(),
+                            size: [193, 97],
+                            navigation: NavigationOptions {
+                                shading_mode,
+                                screen_color: screen_color.clone(),
+                                ..Default::default()
                             },
-                            Arc::new(std::sync::atomic::AtomicBool::new(false)),
-                            move |result| sender.send(result).unwrap(),
-                        )
-                        .unwrap();
-                    });
-                });
-                assert!(
-                    editor_pixels == editor_baseline,
-                    "capture painted into the editor instead of the private target",
-                );
-                let image = receiver
-                    .try_recv()
-                    .expect("ready private readback")
+                            overlay: tint.map(|_| crate::GameCaptureOverlay {
+                                fonts: egui::FontDefinitions::default(),
+                                paint: &mut paint,
+                            }),
+                        },
+                        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                        move |result| sender.send(result).unwrap(),
+                    )
                     .unwrap();
-                assert_eq!(image.image.size, [193, 97]);
-                image
-                    .image
-                    .pixels
-                    .iter()
-                    .flat_map(|pixel| pixel.to_array())
-                    .collect::<Vec<_>>()
-            };
+                });
+            });
+            assert!(
+                editor_pixels == editor_baseline,
+                "capture painted into the editor instead of the private target",
+            );
+            let image = receiver
+                .try_recv()
+                .expect("ready private readback")
+                .unwrap();
+            assert_eq!(image.image.size, [193, 97]);
+            image
+                .image
+                .pixels
+                .iter()
+                .flat_map(|pixel| pixel.to_array())
+                .collect::<Vec<_>>()
+        };
         let pixels = draw(&scene, ShadingMode::Unlit, None);
         assert!(
-            pixels == capture(&scene, ShadingMode::Unlit, None),
+            pixels == capture(&scene, ShadingMode::Unlit, None, None),
             "capture and visible split Game output differ",
         );
         let pixel = |pixels: &[u8], x: usize, y: usize| {
@@ -968,6 +1021,30 @@ mod tests {
             "stable-ID tie breaks overlap"
         );
         assert_eq!(pixel(&pixels, 96, 0), [0, 0, 0, 255], "gaps render black");
+        // Each capture has independent managed textures even when egui
+        // assigns the same IDs. Neither capture changes the live editor image.
+        for color in [egui::Color32::BLUE, egui::Color32::from_rgb(240, 50, 210)] {
+            let composed = capture(&scene, ShadingMode::Unlit, None, Some(color));
+            let swatch = pixel(&composed, 13, 22);
+            assert!(
+                swatch
+                    .into_iter()
+                    .zip(color.to_array())
+                    .all(|(actual, expected)| actual.abs_diff(expected) <= 2),
+                "capture texture {swatch:?} should match {color:?}"
+            );
+            assert_eq!(pixel(&composed, 2, 6), pixel(&pixels, 2, 6));
+            assert_eq!(pixel(&composed, 150, 48), green);
+            let blended = pixel(&composed, 40, 48);
+            assert!(blended[0] > 150 && blended[1] > 50, "{blended:?}");
+            assert!(
+                (61..73).any(|y| (35..95).any(|x| {
+                    let color = pixel(&composed, x, y);
+                    color[..3].iter().all(|channel| *channel > 230) && pixel(&pixels, x, y) != color
+                })),
+                "authored overlay text must use the private font atlas"
+            );
+        }
         let effect = prepare_screen_color(
             &harness.render,
             "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
@@ -985,7 +1062,7 @@ mod tests {
         empty.background = Some(rot_scene::BackgroundColor::new([0.04; 3]).unwrap());
         let affected = draw(&empty, ShadingMode::Lit, Some(effect.clone()));
         assert!(
-            affected == capture(&empty, ShadingMode::Lit, Some(effect)),
+            affected == capture(&empty, ShadingMode::Lit, Some(effect), None),
             "private capture uses the current split output and its effect",
         );
         for (x, r) in [(25, 0), (75, 255), (110, 0), (165, 255)] {

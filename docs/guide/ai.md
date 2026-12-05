@@ -65,6 +65,20 @@ While an app's request runs, the viewport names the app using the editor.
 A successful request or edit leaves a brief completion message. The
 **AI Connection** control shows connected apps and approval requests.
 
+## Start a project with an external app
+
+On Linux, a local app already connected to `rot-mcp` can ask Rot to open
+**New Project**. Ask it to bring up the form for a fresh game. Choose the
+template, name and folder in Rot, then select **Create Project** or
+**Cancel**. If Rot asks you to choose a style on first launch, finish that
+step to reach the form. If an existing Codex connection can inspect a
+scene but cannot open New Project, reconnect Codex through **Connect an
+AI App…** to pass the desktop session to Rot.
+
+After the scene opens, ask the same app to connect to the new project.
+Choose **Allow Once** when Rot asks for access. The app can check for the
+new scene before reconnecting.
+
 ## Open a saved scene requested by an app
 
 On Linux, an approved app can list the project's saved scenes and ask

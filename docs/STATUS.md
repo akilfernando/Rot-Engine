@@ -30,15 +30,14 @@ Export for Windows and Linux.
 On Linux, [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs
 Codex or Claude Code with selectable code, per-turn approval and follow-ups after Stop.
 Scene identifies the active AI app. Undo History attributes edits.
-Approved apps can capture a stopped or paused Game frame while Scene stays
-active. Open Game to include the composed Canvas and HUD.
+Approved apps can capture paused or stopped Game with Canvas and HUD
+while Scene stays active.
 Play started by an AI app keeps the current pane and dock layout.
 On Linux, approved apps can create plain Lua starters and propose project
 Lua changes for review in AI Connection.
-Through `rot_tools`, approved apps can list saved scenes and their Build
-order, and look up a registered asset by exact ID.
-An approved Linux app can check readiness and request a build.
-The creator reviews it and chooses the destination.
+Approved apps list saved scenes and Build order and find assets by ID.
+On Linux, apps can request New Project or check readiness and request a build.
+The creator confirms the new project and chooses the build destination.
 `rot_tools` indexes commands, components and [Lua](LUA-API.md). Help → Documentation
 opens the [guide](guide/README.md). Compare two skies and sun settings at fixed exposure in the
 [Harbor Bell exercise](guide/harbor-bell-lighting.md), also in `rot_tools`.
@@ -46,7 +45,7 @@ Inspector cards group components. Fields commit on Enter, Tab, blur or drag rele
 Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt terrain, paint textures, stamp foliage, add water. Paint tilemaps from a Tile Palette. Link walkable banks across gaps. Author guard patrols and pursuit without Lua. Dock Timeline to scrub Game shots. Key poses, activation, sounds, cuts and Animator states in a dope sheet.
 The Visual Script editor gives behaviour without Lua. Sprites animate from sheets with a sorting order. `Editor/*.lua` adds Tools commands with an arguments dialog, Inspector buttons, shortcuts and a docked Script Panels pane. Drag to sculpt or paint terrain. `host.net` hosts, joins and sends messages between games; Net Sync copies transforms and `host.net.spawn` creates a prefab in every game, with shared values such as a score. Games find hosts on the local network. Project Settings and MCP edit translations. Build shows its progress and where it went. `rot-editor --build` builds with no window. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
-Play Checks show stale reasons.
+Play Checks explain stale results, record Play input, replay one room load and verify Development Builds.
 Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses and cook FLAC. Preview and script particles.
 Wire animated surface colors and texture samples in Material Graph or write WGSL with its own textures. Performance AA preserves grading and effects.
 Preview assets. Profile frames and Lua.

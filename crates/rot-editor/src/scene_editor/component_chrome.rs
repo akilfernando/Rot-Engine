@@ -661,6 +661,8 @@ impl ComponentWorkspace {
             ui.set_clip_rect(inset.with_max_x(split));
             if let Some(stop) = self.runtime.debug_snapshot() {
                 ui.label(self.debugger_location(&stop));
+            } else if let Some(recording) = self.runtime.recording_status() {
+                ui.add(egui::Label::new(egui::RichText::new(recording).small()).truncate());
             } else if self.transform_tool.surface_armed {
                 ui.label(Text::SurfaceSnapArmed.plain());
             } else if self

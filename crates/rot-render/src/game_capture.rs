@@ -1,4 +1,4 @@
-//! One Game world image composited offscreen during the ordinary renderer pass.
+//! One Game image composited offscreen during the ordinary renderer pass.
 use super::*;
 use render_views::RegisteredCallback;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +14,12 @@ pub struct GameCaptureInput<'a> {
     pub camera: Option<rot_scene::component_scene::TransformCameraPose>,
     pub size: [u32; 2],
     pub navigation: NavigationOptions,
+    pub overlay: Option<GameCaptureOverlay<'a>>,
+}
+
+pub struct GameCaptureOverlay<'a> {
+    pub fonts: egui::FontDefinitions,
+    pub paint: &'a mut dyn FnMut(&egui::Painter, egui::Rect),
 }
 
 #[derive(Debug)]
@@ -61,9 +67,9 @@ impl DrawOutput<'_> {
     }
 }
 
-/// Queue one image of the Game world, excluding the HUD and Canvas. Call on
-/// the final editor UI pass while Game is inactive. Completion may arrive
-/// during renderer maintenance. A discarded pass or cancellation drops it.
+/// Queue one Game image on the final editor UI pass while Game is inactive.
+/// An overlay paints into a private input-free context using the Game content
+/// rectangle. A discarded editor pass or cancellation drops the request.
 pub fn queue_game_capture(
     ui: &egui::Ui,
     input: GameCaptureInput<'_>,
@@ -141,6 +147,15 @@ pub fn queue_game_capture(
     virtual_output.textures_delta.clear();
     let (rect, draw) = packet.ok_or("game_camera_unavailable")?;
     let observed = observation.ok_or("game_camera_unavailable")?;
+    let overlay = match input.overlay {
+        Some(overlay) => paint_overlay(
+            overlay,
+            capture_rect,
+            observed.player_content.unwrap_or(capture_rect),
+            &context,
+        )?,
+        None => None,
+    };
     let job = GameCaptureCallback(Arc::new(GameCapture {
         context: context.clone(),
         draw,
@@ -149,6 +164,7 @@ pub fn queue_game_capture(
         size: input.size,
         matrices: (observed.view, observed.projection),
         player_content: observed.player_content,
+        overlay,
         cancelled,
         completion: Mutex::new(Some(Box::new(completion))),
     }));
@@ -162,6 +178,86 @@ pub fn queue_game_capture(
     Ok(())
 }
 
+struct OverlayPaint {
+    primitives: Vec<egui::ClippedPrimitive>,
+    textures: Vec<(egui::TextureId, egui::epaint::ImageDelta)>,
+}
+
+impl OverlayPaint {
+    fn encode(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        screen: &egui_wgpu::ScreenDescriptor,
+        format: wgpu::TextureFormat,
+    ) {
+        let mut renderer = egui_wgpu::Renderer::new(device, format, Default::default());
+        for (id, delta) in &self.textures {
+            renderer.update_texture(device, queue, *id, delta);
+        }
+        let auxiliary = renderer.update_buffers(device, queue, encoder, &self.primitives, screen);
+        debug_assert!(auxiliary.is_empty(), "Game overlays have only meshes");
+        let mut pass = encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Game capture overlay"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            })
+            .forget_lifetime();
+        renderer.render(&mut pass, &self.primitives, screen);
+        // Command buffers retain their texture references until execution.
+        // Leave texture destruction to wgpu instead of free_texture, which
+        // explicitly destroys before this encoder has been submitted.
+    }
+}
+
+fn paint_overlay(
+    overlay: GameCaptureOverlay<'_>,
+    screen: egui::Rect,
+    content: egui::Rect,
+    window: &egui::Context,
+) -> Result<Option<OverlayPaint>, &'static str> {
+    // World presentation can paint black bars in its virtual UI. Keep only
+    // the authored overlay in this separate frame.
+    let context = egui::Context::default();
+    context.set_fonts(overlay.fonts);
+    context.set_global_style(window.global_style());
+    let mut output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            max_texture_side: Some(window.input(|input| input.max_texture_side)),
+            ..Default::default()
+        },
+        |ui| (overlay.paint)(&ui.painter().with_clip_rect(content), content),
+    );
+    let primitives = context.tessellate(output.shapes, output.pixels_per_point);
+    let textures = std::mem::take(&mut output.textures_delta.set)
+        .into_iter()
+        .flat_map(|(id, updates)| updates.into_iter().map(move |update| (id, update)))
+        .collect();
+    output.textures_delta.clear();
+    if primitives
+        .iter()
+        .any(|primitive| matches!(&primitive.primitive, egui::epaint::Primitive::Callback(_)))
+    {
+        return Err("unsupported_capture_overlay");
+    }
+    Ok((!primitives.is_empty()).then_some(OverlayPaint {
+        primitives,
+        textures,
+    }))
+}
+
 #[derive(Clone)]
 pub(super) struct GameCaptureCallback(Arc<GameCapture>);
 
@@ -173,6 +269,7 @@ struct GameCapture {
     size: [u32; 2],
     matrices: CameraMatrices,
     player_content: Option<egui::Rect>,
+    overlay: Option<OverlayPaint>,
     cancelled: Arc<AtomicBool>,
     completion: Mutex<Option<Complete>>,
 }
@@ -301,6 +398,9 @@ impl GameCaptureCallback {
         if !self.0.receipt.is_fresh_painted() {
             self.fail("render_pending");
             return;
+        }
+        if let Some(overlay) = &self.0.overlay {
+            overlay.encode(device, queue, encoder, &view, &screen, format);
         }
         let pitch = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
             * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;

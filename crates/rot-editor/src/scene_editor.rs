@@ -565,7 +565,9 @@ impl SceneEditor {
                 if let Some(component) = &mut self.component {
                     self.workspace = component.take_workspace();
                 }
-                self.project_picker = None;
+                if let Some(mut picker) = self.project_picker.take() {
+                    picker.abandon_request();
+                }
                 self.queue_replacement(ReplacementTarget::Document(
                     Box::new(OpenedScene::Components(path, Box::new(session))),
                     true,
@@ -966,7 +968,8 @@ impl eframe::App for Host {
         }
         if let Some(mut picker) = self.editor.project_picker.take() {
             self.editor.apply_theme(ui.ctx());
-            let (session, _back) = picker.show(ui, &self.editor.workspace);
+            let session =
+                picker.show_startup(ui, &self.editor.workspace, self.editor.recovery.open);
             self.editor.workspace.style_chooser_ui(ui.ctx());
             self.editor.hub_requests(&mut picker, ui.ctx());
             if let Some(session) = session {
@@ -985,13 +988,20 @@ impl eframe::App for Host {
     }
 }
 
-pub fn run_empty() -> Result<(), String> {
-    run_host(None)
+enum Startup {
+    Hub { request_new_project: bool },
+    Scene(PathBuf, Box<ComponentSession>),
+}
+
+pub fn run_empty(request_new_project: bool) -> Result<(), String> {
+    run_host(Startup::Hub {
+        request_new_project,
+    })
 }
 
 pub fn run(path: PathBuf) -> Result<(), String> {
     match OpenedScene::open(&path).map_err(|error| error.to_string())? {
-        OpenedScene::Components(path, session) => run_host(Some((path, session))),
+        OpenedScene::Components(path, session) => run_host(Startup::Scene(path, session)),
         OpenedScene::Picked(..) => unreachable!("an explicit path does not use Project Scenes"),
     }
 }
@@ -1033,7 +1043,18 @@ fn scene_native_options() -> eframe::NativeOptions {
     }
 }
 
-fn run_host(component: Option<(PathBuf, Box<ComponentSession>)>) -> Result<(), String> {
+fn run_host(startup: Startup) -> Result<(), String> {
+    let workspace = Workspace::load();
+    if matches!(
+        startup,
+        Startup::Hub {
+            request_new_project: true
+        }
+    ) && !workspace.prefs.allow_ai_connections
+    {
+        project_picker::refuse_new_project_startup();
+        return Ok(());
+    }
     let options = scene_native_options();
     eframe::run_native(
         "Rot Engine Editor",
@@ -1044,27 +1065,32 @@ fn run_host(component: Option<(PathBuf, Box<ComponentSession>)>) -> Result<(), S
             if let Some(render) = cc.wgpu_render_state.as_ref() {
                 eprintln!("Scene editor adapter: {:?}", render.adapter.get_info());
             }
-            let workspace = Workspace::load();
             let mut editor = SceneEditor::shell(workspace, crate::recovery_ui::RecoveryUi::load());
             editor.metrics = metrics.clone();
             editor.render = cc.wgpu_render_state.clone();
             editor.ai_listen = true;
             editor.apply_theme(&cc.egui_ctx);
-            if let Some((path, session)) = component {
-                let mut component =
-                    Box::new(component_workspace::ComponentWorkspace::new(path, *session));
-                component.set_metrics(metrics);
-                component.set_screen_color_renderer(editor.render.clone());
-                component.set_game_metrics(editor.render.as_ref().and_then(|render| {
-                    rot_render::view_metrics(render, rot_render::ViewKey::Game)
-                }));
-                component.adopt_workspace(std::mem::replace(
-                    &mut editor.workspace,
-                    Workspace::detached(),
-                ));
-                editor.component = Some(component);
-            } else {
-                editor.project_picker = Some(project_picker::ProjectPicker::default());
+            match startup {
+                Startup::Hub {
+                    request_new_project,
+                } => {
+                    editor.project_picker =
+                        Some(project_picker::ProjectPicker::startup(request_new_project));
+                }
+                Startup::Scene(path, session) => {
+                    let mut component =
+                        Box::new(component_workspace::ComponentWorkspace::new(path, *session));
+                    component.set_metrics(metrics);
+                    component.set_screen_color_renderer(editor.render.clone());
+                    component.set_game_metrics(editor.render.as_ref().and_then(|render| {
+                        rot_render::view_metrics(render, rot_render::ViewKey::Game)
+                    }));
+                    component.adopt_workspace(std::mem::replace(
+                        &mut editor.workspace,
+                        Workspace::detached(),
+                    ));
+                    editor.component = Some(component);
+                }
             }
             Ok(Box::new(Host {
                 editor,

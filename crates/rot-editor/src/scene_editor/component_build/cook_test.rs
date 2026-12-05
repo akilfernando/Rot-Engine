@@ -221,7 +221,7 @@ f 1/1 2/2 3/3
         })
         .unwrap();
     let checked = super::super::play_checks::component_check_runtime(
-        session.saved_pin().unwrap(),
+        &session.saved_pin().unwrap(),
         files,
         &check_prefabs,
     )
