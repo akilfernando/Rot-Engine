@@ -294,6 +294,47 @@ draft open. Supply the active session token and revision. The editor tracks
 the prefab source hash. Use `close` to return to the scene. Closing a dirty
 draft requires `disposition: save` or `disposition: discard`.
 
+### See instances, their overrides and every use
+
+In the **Hierarchy**, an instance's name is in italics and its root shows
+**Prefab** at the right of the row, or **Nested Prefab** for a prefab
+inside the prefab open in Prefab Mode. Its other objects are in italics
+too. A row whose values differ from the prefab adds **Changed**. If the
+prefab file is missing from Assets the root shows **Missing Prefab** and
+the objects stay as they are. Hover a row for the prefab's name and how
+many values differ. The marks also appear in Hierarchy search results.
+
+Select any object of an instance. Under its **Prefab** section, the
+**Overrides** list names every value the instance keeps apart from its
+prefab, by object and field, such as `Flame · Scale` or `Post · Tint`. It
+covers position, rotation, scale, tint, material, tags, layer and Script
+property values. An instance refuses other changes, such as added
+children or components, until you unpack it, so nothing else can differ.
+
+- **Revert** sets one value back to the prefab's. **Apply** writes it to
+  the prefab file, so every instance of the prefab, in every scene, takes
+  it. Each is one Undo step.
+- **Revert All** and **Apply All** do every row in one Undo step.
+  **Apply All** first lists the saved scenes and prefabs that use the
+  prefab and their instances, and asks before it writes the file.
+- Hover a disabled **Apply** for why. It is not available in Prefab Mode,
+  for a value of an object that comes from an inner prefab (open that
+  prefab instead), or for a Script value that points at another object.
+
+To find every instance, right-click the prefab in **Assets** and choose
+**Find Uses**. Under each saved scene and prefab
+the list names the instance roots and where they sit in the Hierarchy,
+such as `Lantern · Market Stall · inside Market Stall` for a lantern that
+comes with a stall. Click one to open that scene and select it; unsaved
+changes are asked about first. An instance in a prefab opens that prefab
+in Prefab Mode. Under **Open scene**, **Select All Instances** selects
+every instance in the scene you have open.
+
+In an approved AI connection, `scene_inspect` gives an instance object's
+`prefab_root_id` and, when its values differ, `prefab_overrides`.
+`scene_components_inspect` lists the instance's overrides, and
+`asset_find_uses` lists a prefab's instances in each file.
+
 ## Load another scene beside this one
 
 A level can be split into scenes: a hub that loads a room when the player
