@@ -55,8 +55,7 @@ pub(super) fn pad(
     let point = previewed.unwrap_or(defaults);
     let side = ui
         .available_width()
-        .min(160.0)
-        .max(ui_kit::tokens::MIN_HIT * 4.0);
+        .clamp(ui_kit::tokens::MIN_HIT * 4.0, 160.0);
     let (rect, mut response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), side),
         egui::Sense::click_and_drag() | egui::Sense::FOCUSABLE,
