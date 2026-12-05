@@ -1,5 +1,6 @@
 //! Narrow MCP 2025-06-18 stdio profile. See the crate README for limits.
 mod animation_tools;
+mod asset_reveal_tools;
 mod behavior_tools;
 mod build_request_tools;
 mod capture_tools;
@@ -533,6 +534,9 @@ fn exact_keys(object: &Map<String, Value>, required: &[&str], optional: &[&str])
 fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if name == project_start::NAME {
         return project_start::valid(arguments);
+    }
+    if name == asset_reveal_tools::REQUEST {
+        return asset_reveal_tools::valid(arguments);
     }
     if let Some(binding) = arguments.get("connection") {
         if !binding
@@ -1634,6 +1638,7 @@ fn tools() -> Value {
         }), vec!["asset_id"]),
         "annotations":{"readOnlyHint":true,"openWorldHint":false}
     }));
+    tools.push(asset_reveal_tools::definition());
     tools.extend(build_request_tools::list());
     tools.push(project_scene_tools::definition());
     tools.push(project_scene_tools::open_request_definition());
@@ -3524,6 +3529,7 @@ mod tests {
                 "viewport_capture_inspect",
                 "creation_export_inspect",
                 "asset_entry_inspect",
+                "asset_reveal_request",
                 "creation_build_request",
                 "creation_build_request_inspect",
                 "project_scene_list",
