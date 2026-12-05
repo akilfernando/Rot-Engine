@@ -1725,61 +1725,11 @@ fn listed() -> Value {
             }
         }
         if name == "scene_components_edit" {
-            // Advertise the shared fields once. rot_tools describe retains
-            // each exact operation shape and its required fields.
+            for guard in ["expected_revision", "expected_asset_revision"] {
+                schema["properties"][guard]["type"] = json!(["string", "integer"]);
+            }
             let edits = &mut schema["properties"]["edits"]["items"];
-            let mut properties = serde_json::Map::new();
-            let mut operations = Vec::new();
-            for variant in edits["oneOf"].as_array().expect("component edit variants") {
-                let fields = variant["properties"].as_object().expect("edit fields");
-                let token = &fields["operation"];
-                if let Some(values) = token["enum"].as_array() {
-                    operations.extend(values.iter().cloned());
-                } else {
-                    operations.push(token["const"].clone());
-                }
-                properties.extend(
-                    fields
-                        .iter()
-                        .map(|(name, value)| (name.clone(), value.clone())),
-                );
-            }
-            // rot_tools describe supplies the exact nested component schemas.
-            let component =
-                &mut properties.get_mut("component").expect("component schema")["properties"];
-            component["view"] = json!({"type":"object"});
-            component["state_machine"] = json!({"type":["object","null"]});
-            component["lod_levels"] = json!({"type":"array","items":{"type":"object"}});
-            component["placements"] = json!({"type":"array"});
-            component["states"] = json!({"type":"array"});
-            for field in [
-                "start_playback",
-                "camera_cuts",
-                "start",
-                "end",
-                "bidirectional",
-                "arc_height",
-                "panorama",
-                "radius",
-                "blend_distance",
-                "yaw_degrees",
-            ] {
-                component.as_object_mut().unwrap().remove(field);
-            }
-            // The list of component types grows with the engine; the tool
-            // list names where to read it instead of repeating it.
-            component["type"] = json!({"type":"string","description":"rot_tools describe topic:components lists the types."});
-            properties.insert("brush".into(), json!({"type":"object"}));
-            // The tool list has no room for the tile arguments; describe has them.
-            properties.remove("cells");
-            properties.remove("fill");
-            properties.remove("flood");
-            properties.insert("operation".into(), json!({"enum":operations}));
-            properties.insert(
-                "value".into(),
-                json!({"type":["number","boolean","array","null"],"items":{"type":"number"}}),
-            );
-            *edits = object_schema(json!(properties), vec!["operation", "object_id"]);
+            *edits = component_tools::advertised_edit_items(edits);
         }
         if name == "asset_import" {
             // Exact extension and option combinations are in the full schema.
@@ -1804,7 +1754,12 @@ fn listed() -> Value {
         if read_only {
             object.insert("annotations".into(), json!({"readOnlyHint":true}));
         }
-        object.insert("description".into(), json!(tool_description(&name)));
+        let description = if name == "scene_components_edit" {
+            "Use rot_tools describe with arguments.operation for exact fields, then call scene_components_edit directly to edit components, foliage or tiles."
+        } else {
+            tool_description(&name)
+        };
+        object.insert("description".into(), json!(description));
     }
     listed
 }
@@ -3110,26 +3065,16 @@ mod tests {
             .iter()
             .find(|tool| tool["name"] == "scene_components_edit")
             .unwrap();
+        let fields = &component_edit["inputSchema"]["properties"]["edits"]["items"]["properties"];
         assert_eq!(
-            component_edit["inputSchema"]["properties"]["edits"]["items"]["properties"]
-                ["component"]["properties"]["view"],
-            json!({"type":"object"})
+            fields["component"],
+            json!({"type":"object","required":["id","enabled","type"],
+            "properties":{"id":{"type":"string"},"enabled":{"type":"boolean"},"type":{"type":"string"}}})
         );
-        assert_eq!(
-            component_edit["inputSchema"]["properties"]["edits"]["items"]["properties"]
-                ["component"]["properties"]["state_machine"]["type"],
-            json!(["object", "null"])
-        );
-        assert_eq!(
-            component_edit["inputSchema"]["properties"]["edits"]["items"]["properties"]
-                ["component"]["properties"]["output"]["type"],
-            json!(["object", "null"])
-        );
-        assert_eq!(
-            component_edit["inputSchema"]["properties"]["edits"]["items"]["properties"]
-                ["component"]["properties"]["lod_levels"],
-            json!({"type":"array","items":{"type":"object"}})
-        );
+        assert!(component_edit["description"]
+            .as_str()
+            .unwrap()
+            .contains("arguments.operation"));
         let all = tool_definitions();
         assert_eq!(all.len(), descriptions::DESCRIPTIONS.len());
         for &(name, summary) in descriptions::DESCRIPTIONS {
@@ -3226,8 +3171,17 @@ mod tests {
             .contains(&json!("set_script_vec3")));
         assert_eq!(
             edit_fields["value"]["type"],
-            json!(["number", "boolean", "array", "null"])
+            json!(["number", "boolean", "string", "array", "null"])
         );
+        assert_eq!(
+            edit_fields["value"]["items"]["type"],
+            json!(["number", "string"])
+        );
+        assert_eq!(edit_fields["cells"]["items"]["items"]["type"], "integer");
+        for field in ["fill", "flood"] {
+            assert_eq!(edit_fields[field]["type"], "array");
+            assert_eq!(edit_fields[field]["items"]["type"], "integer");
+        }
         assert_eq!(edit_fields["layer"]["type"], "string");
         for operation in [
             "aim_spot_at_object",
@@ -3242,8 +3196,21 @@ mod tests {
         assert_eq!(edit_fields["target_object_id"]["type"], "string");
         assert_eq!(edit_fields["renderer_component_id"]["type"], "string");
         let required = schema["required"].as_array().unwrap();
-        for (guard, _) in SCENE_GUARDS {
-            assert_eq!(schema["properties"][guard]["type"], "string");
+        assert_eq!(
+            schema["properties"]["expected_session_token"]["type"],
+            "string"
+        );
+        for guard in ["expected_revision", "expected_asset_revision"] {
+            assert_eq!(
+                schema["properties"][guard]["type"],
+                json!(["string", "integer"])
+            );
+        }
+        for guard in [
+            "expected_session_token",
+            "expected_revision",
+            "expected_asset_revision",
+        ] {
             assert!(!required.contains(&json!(guard)));
         }
     }

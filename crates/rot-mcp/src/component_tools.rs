@@ -1,6 +1,6 @@
 use super::{canonical_u64, exact_keys, object_schema};
 use rot_scene::component_catalog::COMPONENT_TYPES;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 pub(super) fn supported(name: &str) -> bool {
     matches!(name, "scene_components_inspect" | "scene_components_edit")
@@ -218,6 +218,53 @@ pub(super) fn list() -> [Value; 2] {
                 vec!["expected_session_token","expected_revision","edits"]),
             "annotations":{"readOnlyHint":false,"openWorldHint":false}}),
     ]
+}
+
+fn edit_operations(items: &Value) -> impl Iterator<Item = (&Value, &Value)> {
+    items["oneOf"]
+        .as_array()
+        .expect("component edit variants")
+        .iter()
+        .flat_map(|variant| {
+            let token = &variant["properties"]["operation"];
+            let names = token["enum"]
+                .as_array()
+                .map_or_else(|| std::slice::from_ref(&token["const"]), Vec::as_slice);
+            names.iter().map(move |name| (name, variant))
+        })
+}
+
+pub(super) fn advertised_edit_items(items: &Value) -> Value {
+    let mut properties = Map::new();
+    let mut names = Vec::new();
+    for (operation, variant) in edit_operations(items) {
+        names.push(operation.clone());
+        for (name, field) in variant["properties"].as_object().expect("edit fields") {
+            properties
+                .entry(name.clone())
+                .or_insert_with(|| match name.as_str() {
+                    "component" => json!({
+                        "type":"object","required":field["required"],"properties":{
+                            "id":field["properties"]["id"],"enabled":field["properties"]["enabled"],
+                            "type":{"type":"string"}
+                        }
+                    }),
+                    "brush" => json!({"type":"object"}),
+                    "value" => json!({"type":["number","boolean","string","array","null"],
+                    "items":{"type":["number","string"]}}),
+                    _ => field.clone(),
+                });
+        }
+    }
+    properties.insert("operation".into(), json!({"enum":names}));
+    object_schema(Value::Object(properties), vec!["operation", "object_id"])
+}
+
+pub(super) fn describe_edit_items(items: &Value, operation: &str) -> Option<Value> {
+    let (_, variant) = edit_operations(items).find(|(name, _)| *name == operation)?;
+    let mut variant = variant.clone();
+    variant["properties"]["operation"] = json!({"const":operation});
+    Some(variant)
 }
 
 pub(super) fn valid(name: &str, args: &Value) -> bool {

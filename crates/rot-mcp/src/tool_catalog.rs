@@ -214,8 +214,35 @@ pub(super) fn handle(
         );
     };
     match args["action"].as_str() {
-        Some("describe") if exact_keys(map, &["action", "name"], &[]) => {
+        Some("describe") => {
             let mut schema = tool["inputSchema"].clone();
+            if name == "scene_components_edit" {
+                let invalid_selector = || {
+                    domain_error("invalid_arguments", "Pass arguments.operation with one exact scene_components_edit operation from tools/list, such as set_script_text. Omit arguments for every operation.")
+                };
+                if !exact_keys(map, &["action", "name"], &["arguments"]) {
+                    return invalid_selector();
+                }
+                if let Some(arguments) = map.get("arguments") {
+                    let Some(options) = arguments
+                        .as_object()
+                        .filter(|options| exact_keys(options, &[], &["operation"]))
+                    else {
+                        return invalid_selector();
+                    };
+                    if let Some(operation) = options.get("operation") {
+                        let items = &mut schema["properties"]["edits"]["items"];
+                        let Some(selected) = operation.as_str().and_then(|name| {
+                            super::component_tools::describe_edit_items(items, name)
+                        }) else {
+                            return invalid_selector();
+                        };
+                        *items = selected;
+                    }
+                }
+            } else if !exact_keys(map, &["action", "name"], &[]) {
+                return invalid();
+            }
             if !explicit_scene_guards(name) {
                 if let Some(required) = schema["required"].as_array_mut() {
                     required.retain(|key| !SCENE_GUARDS.iter().any(|(guard, _)| key == *guard));
@@ -488,6 +515,108 @@ mod tests {
             json!({"action":"describe","name":WALK_CONTROLLER_TOPIC,"arguments":{"query":"move"}}),
         ] {
             assert_eq!(catalog(malformed)["error"]["code"], "invalid_arguments");
+        }
+    }
+
+    #[test]
+    fn component_edit_describe_selects_every_advertised_operation_without_editor_access() {
+        let mut server = super::super::tests::ready();
+        let mut describe = |args| {
+            invoke(&mut server, "rot_tools", args, &mut |_, _| {
+                panic!("component edit descriptions must stay local")
+            })
+        };
+        let name = "scene_components_edit";
+        let full = describe(json!({"action":"describe","name":name}));
+        assert_eq!(full["ok"], true);
+        assert_eq!(
+            full,
+            describe(json!({"action":"describe","name":name,"arguments":{}}))
+        );
+        let schema = &full["result"]["inputSchema"];
+        let variants = schema["properties"]["edits"]["items"]["oneOf"]
+            .as_array()
+            .unwrap();
+        let mut names = Vec::new();
+        for variant in variants {
+            let operation = &variant["properties"]["operation"];
+            let operations = operation["enum"]
+                .as_array()
+                .map_or_else(|| std::slice::from_ref(&operation["const"]), Vec::as_slice);
+            for operation in operations {
+                names.push(operation.clone());
+                let selected = describe(json!({"action":"describe","name":name,
+                    "arguments":{"operation":operation}}));
+                let mut expected = full.clone();
+                let items = &mut expected["result"]["inputSchema"]["properties"]["edits"]["items"];
+                *items = variant.clone();
+                items["properties"]["operation"] = json!({"const":operation});
+                assert_eq!(selected, expected, "{operation}");
+            }
+        }
+        let listed = super::super::listed();
+        let edit = listed["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap();
+        assert_eq!(
+            edit["inputSchema"]["properties"]["edits"]["items"]["properties"]["operation"]["enum"],
+            json!(names)
+        );
+        for invalid in [
+            json!(null),
+            json!([]),
+            json!({"operation":42}),
+            json!({"operation":""}),
+            json!({"operation":"unknown"}),
+            json!({"op":"set_script_text"}),
+            json!({"operation":"set_script_text","editor":"current"}),
+        ] {
+            let reply = describe(json!({"action":"describe","name":name,"arguments":invalid}));
+            assert_eq!(reply["error"]["code"], "invalid_arguments");
+            assert!(reply["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("arguments.operation"));
+        }
+    }
+
+    #[test]
+    fn script_text_and_text_list_use_the_same_guarded_write_route() {
+        let mut server = super::super::tests::ready();
+        for (operation, value, invalid) in [
+            ("set_script_text", json!("medium"), json!(["medium"])),
+            (
+                "set_script_text_list",
+                json!(["medium", "high"]),
+                json!(["medium", 1]),
+            ),
+        ] {
+            let mut args = json!({"expected_session_token":"project-scene","expected_revision":7,
+                "expected_asset_revision":9,"edits":[{"operation":operation,"object_id":"low",
+                "component_id":"low-script","name":"level","value":value}]});
+            let mut expected = args.clone();
+            expected["expected_revision"] = json!("7");
+            expected["expected_asset_revision"] = json!("9");
+            let receipt = json!({"ok":false,"error":{"code":"approval_required"}});
+            let reply = invoke(
+                &mut server,
+                "scene_components_edit",
+                args.clone(),
+                &mut |name, sent| {
+                    assert_eq!(name, "scene_components_edit");
+                    assert_eq!(sent, &expected);
+                    receipt.clone()
+                },
+            );
+            assert_eq!(reply, receipt);
+            args["edits"][0]["value"] = invalid;
+            let refused = invoke(&mut server, "scene_components_edit", args, &mut |_, _| {
+                panic!("wrong value type must be rejected before forwarding")
+            });
+            assert_eq!(refused["error"]["code"], "invalid_arguments");
         }
     }
 
