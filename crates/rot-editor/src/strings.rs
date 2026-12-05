@@ -3325,6 +3325,10 @@ editor_text! {
     ProjectUsesUnreadable => "Couldn't read",
     ProjectUsesPartial => "The project is too large to search completely; this list is partial.",
     ProjectUsesDeleteWarning => "These files use this asset and will lose it:",
+    ImportScaleSaved => "Remove this model from {file} before changing its Import Scale.",
+    ImportScaleSavedMore => "Remove this model from {file} and {count} more before changing its Import Scale.",
+    ImportScaleUnchecked => "Import Scale not changed: {reason}.",
+    ImportScaleChecking => "Checking saved scenes and prefabs for this model…",
     ImportScalePlaced => "Remove this model from the open scene before changing its Import Scale.",
 }
 

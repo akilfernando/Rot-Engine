@@ -163,6 +163,10 @@ pub(super) mod music_composer;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_music_mcp.rs"]
 pub(super) mod music_mcp;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "project_uses.rs"]
+#[cfg_attr(windows, allow(dead_code))]
+pub(super) mod project_uses_scan;
 
 #[path = "component_property.rs"]
 pub(super) mod component_property;

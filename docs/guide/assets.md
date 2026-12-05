@@ -121,10 +121,16 @@ together, so a skinned, animated model moves the same way at the new size,
 and its colliders and bounds follow. The change is one step in
 **Edit → Undo**.
 
-A model already placed in the open scene keeps the offsets it was placed
-with, so Rot refuses a new scale until those placements are removed.
-Place it again after the change. OBJ meshes have no offsets and update in
-place.
+A placed model keeps the offsets it was placed with, so before a model's
+scale changes Rot checks the open scene and every saved scene and prefab.
+While it checks, the Inspector shows **Checking saved scenes and prefabs
+for this model…**. If any of them place the model, the change is refused
+with **Remove this model from** and the first file's name (**and 2 more**
+when there are others); the Inspector lists every file below the message.
+Delete those placements, save each file, change the scale, then place the
+model again. If a scene or prefab cannot be read, the message is **Import
+Scale not changed:** with the file and the reason; fix or remove that file
+and try again. OBJ meshes have no offsets and update in place.
 
 ## Move an asset to another folder
 

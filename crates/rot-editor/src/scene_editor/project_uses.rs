@@ -277,6 +277,47 @@ pub(crate) fn path_references(root: &Path, source: &str) -> Result<Vec<String>, 
     Ok(named)
 }
 
+fn names_any(value: &Value, ids: &std::collections::BTreeSet<String>) -> bool {
+    match value {
+        Value::String(text) => ids.contains(text),
+        Value::Array(items) => items.iter().any(|item| names_any(item, ids)),
+        Value::Object(map) => map.values().any(|item| names_any(item, ids)),
+        _ => false,
+    }
+}
+
+/// The saved scenes and prefabs that name any of `ids` (a model and its
+/// meshes), in stable order. A file that cannot be read, or bounds that cut
+/// the search short, is an error: the answer would be a guess.
+pub(crate) fn placements(
+    root: &Path,
+    ids: &std::collections::BTreeSet<String>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<String>, String> {
+    let (files, truncated) = candidate_files(root);
+    if truncated {
+        return Err(format!(
+            "the project has more than {MAX_FILES} files to check"
+        ));
+    }
+    let mut named = Vec::new();
+    for (kind, path) in files {
+        if !matches!(kind, FileKind::Scene | FileKind::Prefab) {
+            continue;
+        }
+        if cancelled() {
+            return Err("the check was cancelled".into());
+        }
+        let file = relative(root, &path);
+        let value =
+            read_json(&path).map_err(|reason| format!("couldn't read {file} ({reason})"))?;
+        if names_any(&value, ids) {
+            named.push(file);
+        }
+    }
+    Ok(named)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

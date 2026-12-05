@@ -13,8 +13,7 @@ use std::{
     },
 };
 
-#[path = "project_uses.rs"]
-pub(in crate::scene_editor) mod scan;
+pub(in crate::scene_editor) use super::project_uses_scan as scan;
 
 use scan::{FileKind, ProjectUses, Query};
 
@@ -336,8 +335,27 @@ impl ComponentWorkspace {
                     .as_f64()
                     .map(|scale| rot_assets::ImportScale(scale as f32))
                     .ok_or_else(|| failed("invalid_arguments", "import_scale must be a number"))?;
-                self.set_import_scale(&id, Some(scale))
-                    .map_err(|message| failed("asset_error", &message))?;
+                // The same check as the Inspector, read on this call. The
+                // full list of files follows the refusal.
+                let saved = self
+                    .assets
+                    .as_ref()
+                    .map(|store| super::component_import_scale::saved_placements(store, &id))
+                    .unwrap_or_else(|| Ok(Vec::new()));
+                self.set_import_scale(&id, Some(scale), &saved)
+                    .map_err(|message| {
+                        let detail = match &saved {
+                            Ok(files)
+                                if super::component_import_scale::saved_refusal(&saved)
+                                    .as_ref()
+                                    == Some(&message) =>
+                            {
+                                format!("{message} Files: {}.", files.join(", "))
+                            }
+                            _ => message,
+                        };
+                        failed("asset_error", &detail)
+                    })?;
                 return Ok(json!({
                     "asset_id": id,
                     "source": source,
