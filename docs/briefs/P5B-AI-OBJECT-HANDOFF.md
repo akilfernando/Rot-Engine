@@ -8,7 +8,7 @@ and inspect it, including when several objects have the same name.
 button's script while the Inspector still showed Camera. `scene_inspect`
 reports stable object IDs and the current selection. MCP has no current
 scene selection command. The existing asset handoff in
-`component_asset_handoff.rs` validates the approved peer and saved scene
+`component_asset_handoff.rs` validates the approved peer and current document
 identity, presents an offer in Agent and AI Connection, and changes
 selection after a creator click. The existing `select_and_reveal_hierarchy`
 path opens the target's ancestors and scrolls to its row.
