@@ -762,6 +762,7 @@ impl ComponentScene {
                             )));
                         }
                         has_foliage = true;
+                        foliage.validate_settings()?;
                         self.validate_render_resources(
                             &component.id,
                             &foliage.geometry,

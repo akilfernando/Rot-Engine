@@ -17,6 +17,9 @@ mod decal_shader_tests;
 #[cfg(test)]
 mod display_probe;
 mod editor_grid;
+mod foliage_cull;
+#[cfg(test)]
+mod foliage_probe;
 pub mod frame_debugger;
 mod frustum;
 #[cfg(test)]
@@ -1557,7 +1560,7 @@ struct DrawScene<'a> {
     lod_rows: Option<&'a rot_scene::MeshLodRows>,
     /// Rows that do not cast a shadow or are not drawn; none at defaults.
     shadow_rows: Option<&'a rot_scene::ShadowCastRows>,
-    foliage: &'a [rot_scene::foliage::Placements],
+    foliage: &'a [rot_scene::foliage::FoliageRow],
     /// Meshes built from components, read before `meshes` by mesh ID.
     generated: &'a rot_scene::tilemap::GeneratedMeshes,
     particles: Option<&'a Arc<rot_scene::particles::ParticleFrame>>,
@@ -1685,8 +1688,67 @@ impl<'a> DrawScene<'a> {
 
     fn foliage_groups(
         self,
-    ) -> impl Iterator<Item = ((&'a Object, Mat4), &'a rot_scene::foliage::Placements)> {
+    ) -> impl Iterator<Item = ((&'a Object, Mat4), &'a rot_scene::foliage::FoliageRow)> {
         self.objects().skip(self.first_foliage()).zip(self.foliage)
+    }
+
+    /// The plants each foliage group draws in one view: `None` for a group
+    /// without a Draw Distance, which draws every plant in order as before.
+    fn foliage_selections(
+        self,
+        meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+        view: &foliage_cull::FoliageView,
+    ) -> Vec<Option<Vec<(u32, f32)>>> {
+        self.foliage_groups()
+            .map(|((object, world), row)| {
+                row.draw_distance?;
+                let local = self
+                    .mesh(object, meshes)
+                    .and_then(|mesh| frustum::mesh_local_bounds(mesh))
+                    .or_else(|| {
+                        object
+                            .mesh
+                            .is_none()
+                            .then_some(object.primitive)
+                            .flatten()
+                            .map(primitives::builtin_bounds)
+                    })
+                    .unwrap_or(primitives::CUBE_BOUNDS);
+                foliage_cull::select(row, world, local, view)
+            })
+            .collect()
+    }
+
+    /// Ordinary rows, then the foliage plants `selections` keeps.
+    fn instanced_objects_selected<'s>(
+        self,
+        selections: &'s [Option<Vec<(u32, f32)>>],
+    ) -> impl Iterator<Item = (usize, (&'a Object, Mat4))> + use<'a, 's> {
+        let first = self.first_foliage();
+        self.ordinary_objects()
+            .enumerate()
+            .chain(self.foliage_groups().enumerate().flat_map(
+                move |(group, ((object, world), row))| {
+                    let placements = row.placements.as_slice();
+                    let chosen = selections.get(group).and_then(Option::as_deref);
+                    let count = chosen.map_or(placements.len(), <[_]>::len);
+                    (0..count).map(move |k| {
+                        let matrix = match chosen {
+                            None => world * placements[k].matrix(),
+                            Some(chosen) => {
+                                let (index, scale) = chosen[k];
+                                let matrix = placements[index as usize].matrix();
+                                if scale == 1.0 {
+                                    world * matrix
+                                } else {
+                                    world * matrix * Mat4::from_scale(Vec3::splat(scale))
+                                }
+                            }
+                        };
+                        (first + group, (object, matrix))
+                    })
+                },
+            ))
     }
 
     fn instanced_objects(self) -> impl Iterator<Item = (usize, (&'a Object, Mat4))> {
@@ -1705,8 +1767,8 @@ impl<'a> DrawScene<'a> {
                 self.foliage_groups()
                     .enumerate()
                     .filter(move |(group, ((object, _), _))| include(first + *group, object))
-                    .flat_map(move |(group, ((object, world), placements))| {
-                        placements.as_slice().iter().map(move |placement| {
+                    .flat_map(move |(group, ((object, world), row))| {
+                        row.placements.as_slice().iter().map(move |placement| {
                             (first + group, (object, world * placement.matrix()))
                         })
                     }),
@@ -1720,7 +1782,8 @@ impl<'a> DrawScene<'a> {
     ) -> impl Iterator<Item = DVec3> + use<'a, F> {
         self.foliage_groups()
             .filter(move |((object, _), _)| include(object))
-            .flat_map(move |((object, world), placements)| {
+            .flat_map(move |((object, world), row)| {
+                let placements = &row.placements;
                 let (center, extents) = object_mesh(object, meshes)
                     .and_then(|mesh| frustum::mesh_local_bounds(mesh))
                     .unwrap_or(primitives::CUBE_BOUNDS);
@@ -3475,7 +3538,22 @@ fn build_draw_groups<const CAPTURE: bool>(
     camera_eye_mode: [f32; 4],
     shadow_enabled: bool,
 ) -> PreparedDraws {
-    if draw.foliage.is_empty() {
+    if draw.foliage.iter().any(|row| row.draw_distance.is_some()) {
+        let view = foliage_cull::FoliageView::new(view_projection, camera_eye_mode, shadow_enabled);
+        let selections = draw.foliage_selections(meshes, &view);
+        build_draw_groups_for_rows::<CAPTURE>(
+            draw,
+            scene,
+            meshes,
+            textures,
+            selected,
+            selection_feedback,
+            view_projection,
+            camera_eye_mode,
+            shadow_enabled,
+            draw.instanced_objects_selected(&selections),
+        )
+    } else if draw.foliage.is_empty() {
         build_draw_groups_for_rows::<CAPTURE>(
             draw,
             scene,

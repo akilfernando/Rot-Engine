@@ -47,6 +47,8 @@ mod component_game;
 
 #[path = "component_decal.rs"]
 pub(super) mod component_decal;
+#[path = "component_foliage_settings.rs"]
+pub(super) mod component_foliage_settings;
 #[path = "component_game_ui.rs"]
 pub(super) mod component_game_ui;
 #[path = "component_navigation.rs"]

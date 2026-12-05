@@ -5,7 +5,7 @@ use crate::component_scene::{
     CameraView, ChaseLook, Component, ComponentScene, Geometry, MeshLodLevel, ObjectHierarchy,
     ThirdPersonFollowView, TransformCameraPose, TransformLens, TransformProjection,
 };
-use crate::foliage::{FoliageRows, Placements};
+use crate::foliage::FoliageRows;
 use crate::{
     Light, LightKind, Lighting, Object, PlayerView, ResolvedPlayerView, ResolvedPoses, Scene,
     SceneError, Transform, MAX_CLUSTERED_LOCAL_LIGHTS, MAX_DIRECTIONAL_LIGHTS,
@@ -701,7 +701,7 @@ impl HierarchyDraw {
         &self.lod_rows
     }
 
-    pub fn foliage_rows(&self) -> &[Placements] {
+    pub fn foliage_rows(&self) -> &[crate::foliage::FoliageRow] {
         self.foliage_rows.as_slice()
     }
 
@@ -1350,7 +1350,7 @@ impl ComponentDrawPlan {
             draw_locals.push(None);
             draw_component_ids.push(component_id.clone());
             draw_skins.push(None);
-            foliage_rows.push(foliage.placements.clone());
+            foliage_rows.push(foliage.draw_row());
         }
         if authored_lighting {
             base.lighting = Lighting::Authored {

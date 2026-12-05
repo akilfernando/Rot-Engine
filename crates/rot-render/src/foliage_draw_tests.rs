@@ -14,6 +14,7 @@ fn sample(placements: Vec<Placement>, geometry: Geometry) -> ComponentScene {
         geometry,
         material: foliage.material.clone(),
         placements: Placements::new(placements).unwrap(),
+        draw_distance: None,
     };
     scene
 }
@@ -47,8 +48,8 @@ fn foliage_draw_and_capture_keep_one_selectable_owner_and_stable_rows() {
     assert_eq!(editor.scene.objects[1].id, "bayberry");
     assert_eq!(editor.foliage[0], game.foliage[0]);
     assert!(std::ptr::eq(
-        editor.foliage[0].as_slice(),
-        game.foliage[0].as_slice()
+        editor.foliage[0].placements.as_slice(),
+        game.foliage[0].placements.as_slice()
     ));
     let editor_instances: Vec<_> = editor
         .instanced_objects()
@@ -206,4 +207,222 @@ fn bench_foliage_50k_draw_preparation() {
     samples.sort_by(f64::total_cmp);
     println!("Foliage preparation for {COUNT} instances, one draw: p50 {:.3} ms, p95 {:.3} ms ({} samples)",
         samples[59], samples[113], samples.len());
+}
+
+/// A square field of `side` by `side` cube plants one metre apart around
+/// the origin, with `extra` applied to the Foliage.
+fn field(side: usize, extra: impl FnOnce(&mut Foliage)) -> ComponentScene {
+    let half = side as f32 * 0.5;
+    let placements = (0..side * side)
+        .map(|i| {
+            let x = (i % side) as f32 - half;
+            let z = (i / side) as f32 - half;
+            Placement::new(
+                [x, 0.0, z],
+                (i % 7) as f32 * 0.3,
+                0.8 + (i % 3) as f32 * 0.1,
+            )
+            .unwrap()
+        })
+        .collect();
+    let mut scene = sample(placements, Geometry::Cube);
+    let Component::Foliage(foliage) = &mut scene.objects[3].components[0].kind else {
+        panic!()
+    };
+    extra(foliage);
+    // No ridge: the group alone, at the origin.
+    scene.objects.remove(2);
+    scene.objects[2].parent = None;
+    scene
+}
+
+fn view_from(eye: Vec3) -> (Mat4, [f32; 4]) {
+    let projection = Mat4::perspective_rh(1.0, 1.5, 0.1, 1000.0);
+    let view = Mat4::look_at_rh(eye, Vec3::new(0.0, 0.0, 0.0), Vec3::Y);
+    (projection * view, [eye.x, eye.y, eye.z, 1.0])
+}
+
+/// World positions of the plant bases of the only foliage group.
+fn bases(draw: DrawScene<'_>) -> Vec<Vec3> {
+    let ((_, world), row) = draw.foliage_groups().next().unwrap();
+    row.placements
+        .as_slice()
+        .iter()
+        .map(|placement| (world * placement.matrix()).w_axis.truncate())
+        .collect()
+}
+
+#[test]
+fn draw_distance_cells_agree_with_a_brute_force_check_from_several_cameras() {
+    const DISTANCE: f32 = 20.0;
+    let scene = field(80, |foliage| foliage.draw_distance = Some(DISTANCE));
+    let preview = project(&scene).unwrap();
+    let draw = preview.draw_scene();
+    let bases = bases(draw);
+    let cells = draw.foliage[0].placements.cells();
+    assert!(cells.cells.len() > 50, "{} cells", cells.cells.len());
+    // The widest cell, in world units: a plant can be drawn up to this far
+    // beyond the distance when it shares a cell with one inside it.
+    let diagonal = cells
+        .cells
+        .iter()
+        .map(|cell| (Vec3::from(cell.hi) - Vec3::from(cell.lo)).length())
+        .fold(0f32, f32::max);
+    let meshes = BTreeMap::new();
+    for eye in [
+        Vec3::new(0.0, 3.0, 0.0),
+        Vec3::new(25.0, 2.0, -10.0),
+        Vec3::new(-55.0, 8.0, 30.0),
+        Vec3::new(41.0, 1.0, 41.0),
+        Vec3::new(200.0, 5.0, 0.0),
+    ] {
+        let (vp, eye_mode) = view_from(eye);
+        let view = crate::foliage_cull::FoliageView::new(vp, eye_mode, true);
+        let chosen = draw.foliage_selections(&meshes, &view);
+        let chosen = chosen[0].as_ref().unwrap();
+        let mut drawn = vec![false; bases.len()];
+        for &(index, scale) in chosen {
+            assert_eq!(scale, 1.0);
+            assert!(
+                !std::mem::replace(&mut drawn[index as usize], true),
+                "drawn twice"
+            );
+        }
+        for (base, drawn) in bases.iter().zip(&drawn) {
+            let distance = base.distance(eye);
+            if distance < DISTANCE {
+                assert!(drawn, "a plant {distance} m away is drawn from {eye}");
+            }
+            if *drawn {
+                assert!(
+                    distance < DISTANCE + diagonal,
+                    "{distance} m drawn from {eye}"
+                );
+            }
+        }
+        // The draw itself: every chosen plant is submitted, inside or
+        // outside the view (outside ones only cast shadows), and nothing
+        // else is.
+        let draws = build_draw_groups::<false>(
+            &draw,
+            draw.scene,
+            &meshes,
+            &BTreeMap::new(),
+            &[],
+            false,
+            vp,
+            eye_mode,
+            true,
+        );
+        let submitted: usize = draws
+            .groups
+            .iter()
+            .filter(|group| group.key.is_none())
+            .map(|group| group.instances.len())
+            .sum();
+        assert_eq!(submitted, chosen.len(), "every chosen plant from {eye}");
+    }
+}
+
+#[test]
+fn drawn_and_shadow_plants_fall_as_the_camera_moves_away() {
+    let scene = field(60, |foliage| foliage.draw_distance = Some(25.0));
+    let preview = project(&scene).unwrap();
+    let draw = preview.draw_scene();
+    let meshes = BTreeMap::new();
+    let counts: Vec<(usize, usize)> = [0.0, 10.0, 20.0, 35.0, 50.0, 70.0]
+        .into_iter()
+        .map(|away: f32| {
+            let eye = Vec3::new(30.0 + away, 4.0, 0.0);
+            let (vp, eye_mode) = view_from(eye);
+            let draws = build_draw_groups::<false>(
+                &draw,
+                draw.scene,
+                &meshes,
+                &BTreeMap::new(),
+                &[],
+                false,
+                vp,
+                eye_mode,
+                true,
+            );
+            draws
+                .groups
+                .iter()
+                .filter(|group| group.key.is_none())
+                .fold((0, 0), |(drawn, cast), group| {
+                    (
+                        drawn + group.visible_range.len(),
+                        cast + group.instances.len(),
+                    )
+                })
+        })
+        .collect();
+    assert!(counts[0].1 > counts[2].1, "{counts:?}");
+    assert!(
+        counts.windows(2).all(|pair| pair[1].1 <= pair[0].1),
+        "{counts:?}"
+    );
+    assert!(
+        counts.windows(2).all(|pair| pair[1].0 <= pair[0].0),
+        "{counts:?}"
+    );
+    // 70 m beyond the field's edge nothing is drawn or casts.
+    assert_eq!(*counts.last().unwrap(), (0, 0), "{counts:?}");
+}
+
+#[test]
+fn groups_without_a_draw_distance_submit_every_plant_in_order() {
+    let scene = field(30, |_| {});
+    let preview = project(&scene).unwrap();
+    let draw = preview.draw_scene();
+    let (vp, eye_mode) = view_from(Vec3::new(0.0, 30.0, 40.0));
+    let draws = build_draw_groups::<false>(
+        &draw,
+        draw.scene,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        &[],
+        false,
+        vp,
+        eye_mode,
+        true,
+    );
+    let submitted: Vec<[[f32; 4]; 4]> = draws
+        .groups
+        .iter()
+        .filter(|group| group.key.is_none())
+        .flat_map(|group| group.instances.iter().map(|instance| instance.model))
+        .collect();
+    // Each plant in placement order: the iteration the renderer used
+    // before Draw Distance existed.
+    let expected: Vec<[[f32; 4]; 4]> = draw
+        .instanced_objects()
+        .map(|(_, (_, matrix))| matrix.to_cols_array_2d())
+        .collect();
+    assert_eq!(expected.len(), 900);
+    let mut visible_then_shadow = submitted.clone();
+    visible_then_shadow.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let mut sorted = expected.clone();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(visible_then_shadow, sorted);
+    // Drawn plants come first, in placement order, then shadow-only ones.
+    let group = draws
+        .groups
+        .iter()
+        .find(|group| group.key.is_none())
+        .unwrap();
+    let drawn =
+        &group.instances[group.visible_range.start as usize..group.visible_range.end as usize];
+    let positions: Vec<usize> = drawn
+        .iter()
+        .map(|instance| {
+            expected
+                .iter()
+                .position(|model| *model == instance.model)
+                .unwrap()
+        })
+        .collect();
+    assert!(!positions.is_empty());
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
 }

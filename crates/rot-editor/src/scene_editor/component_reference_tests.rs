@@ -195,6 +195,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("geometry", &[T::ComponentGeometry]),
             f("material", &[T::ComponentMaterial]),
             f("placements", &[T::FoliagePlacementCount]),
+            f("draw_distance", &[T::FoliageDrawDistance]),
         ],
     },
     Entry {

@@ -946,7 +946,7 @@ pub fn project_editor_with_world(
         matrices.push(draw_matrix(world[index], &object.id)?);
         locals.push(None);
         draw_skins.push(None);
-        foliage_rows.push(foliage.placements.clone());
+        foliage_rows.push(foliage.draw_row());
     }
     if authored_lighting {
         scene.lighting = Lighting::Authored {

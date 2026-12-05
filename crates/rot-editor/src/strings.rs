@@ -3495,6 +3495,9 @@ editor_text! {
     LuaCompletionReplaceDetail => "The editor did not write this file. Replacing it loses its contents.",
     LuaCompletionReplaceButton => "Replace",
     LuaCompletionClose => "Close",
+    // Foliage distance and wind (P5B-155)
+    FoliageDrawDistance => "Draw Distance",
+    FoliageDrawDistanceHint => "Plants farther than this from the camera are not drawn and cast no shadow.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

@@ -709,6 +709,7 @@ pub(super) fn components(
                 ui_kit::property_row(ui, Text::FoliagePlacementCount.plain(), |ui| {
                     ui.label(foliage.placements.len().to_string());
                 });
+                super::component_workspace::component_foliage_settings::fields(ui, foliage);
             }
             Component::MeshRenderer {
                 geometry,
