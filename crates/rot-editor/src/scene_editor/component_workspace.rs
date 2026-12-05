@@ -233,8 +233,8 @@ mod build_review;
 mod scene_request;
 
 #[cfg(target_os = "linux")]
-#[path = "component_asset_handoff.rs"]
-mod asset_handoff;
+#[path = "component_handoff.rs"]
+mod handoff;
 
 #[cfg(any(unix, windows))]
 #[path = "component_scene_list.rs"]
@@ -544,7 +544,7 @@ pub(super) struct ComponentWorkspace {
     #[cfg(target_os = "linux")]
     scene_request_review: scene_request::SceneRequestReview,
     #[cfg(target_os = "linux")]
-    asset_handoff: asset_handoff::AssetHandoff,
+    handoff: handoff::Handoff,
     #[cfg(any(unix, windows))]
     ai_scene_list: Option<scene_list::PendingSceneList>,
     #[cfg(target_os = "linux")]
@@ -977,7 +977,7 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             scene_request_review: Default::default(),
             #[cfg(target_os = "linux")]
-            asset_handoff: Default::default(),
+            handoff: Default::default(),
             #[cfg(any(unix, windows))]
             ai_scene_list: None,
             #[cfg(target_os = "linux")]
@@ -1184,10 +1184,7 @@ impl ComponentWorkspace {
             return;
         }
         let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
-        if ui
-            .add_enabled_ui(enabled, |ui| self.show_asset_handoff(ui))
-            .inner
-        {
+        if ui.add_enabled_ui(enabled, |ui| self.show_handoff(ui)).inner {
             return;
         }
         let scene = self

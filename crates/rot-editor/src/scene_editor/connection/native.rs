@@ -193,7 +193,7 @@ impl Host {
                                         state.open = false;
                                         ctx.request_repaint();
                                     }
-                                    if component.show_asset_handoff(ui) {
+                                    if component.show_handoff(ui) {
                                         state.open = false;
                                         state.return_focus = None;
                                         ctx.request_repaint();
