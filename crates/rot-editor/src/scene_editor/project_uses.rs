@@ -165,6 +165,7 @@ fn read_json(path: &Path) -> Result<Value, String> {
 }
 
 /// Search the project. `cancelled` is polled between files.
+#[cfg(test)]
 pub(crate) fn find(root: &Path, query: &Query, cancelled: &dyn Fn() -> bool) -> ProjectUses {
     find_with(root, query, None, cancelled)
 }

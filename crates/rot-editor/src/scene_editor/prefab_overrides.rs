@@ -57,11 +57,15 @@ pub(super) struct ApplyAll {
     uses: Option<super::component_project_uses::Search>,
 }
 
+/// What the cached rows were built for: revision, instance root, Prefab
+/// Mode and the prefab file's length.
+type RowsKey = (u64, String, bool, usize);
+
 #[derive(Default)]
 pub(super) struct State {
     /// Rows for (revision, root, Prefab Mode, prefab file length), rebuilt
     /// when any of them changes rather than every frame.
-    rows: Option<((u64, String, bool, usize), Vec<Row>)>,
+    rows: Option<(RowsKey, Vec<Row>)>,
     pub(super) apply_all: Option<ApplyAll>,
 }
 
