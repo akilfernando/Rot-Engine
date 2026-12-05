@@ -114,7 +114,7 @@ The app can discover the component and Lua references with `rot_tools`.
 For new behavior, an MCP-only client can create a Visual Script, edit its
 graph and attach it, as in [Make a first mechanic](#make-a-first-mechanic).
 The [Walk Controller](walk-controller.md) is a Lua starter available in
-Assets and through MCP. An app can propose a change to attached runtime Lua
+Assets and through MCP. An app can propose a change to project Lua
 for [review in the Linux editor](#review-a-lua-change).
 The editor or `rot-editor --build` starts a component-project
 build, and `creation_export_inspect` reads its status. These distinctions
@@ -134,9 +134,10 @@ The edit writes to the project settings file and shares **Edit → Undo**.
 
 ## Review a Lua change
 
-On Linux, ask your approved app to propose a change to a Script attached in
-the open scene. For example, ask it to make the Walk Controller sprint
-while a bound sprint button is held.
+On Linux, ask your approved app to propose a change to a Ready Lua asset
+in the project's Assets folder. For example, ask it to make the Walk
+Controller sprint while a bound sprint button is held, or change a
+movement setting in the module shared by two rooms.
 
 For a new behavior, ask the app to create a plain Lua asset, attach it to
 the object that should run it, and propose the code for review.
@@ -147,9 +148,11 @@ lines and check the asset path. Choose **Discard**, or stop Play and choose
 turn. If the source has changed, inspect it again before asking for a new
 proposal. Assets confirms the import before the editor reports success.
 
-Connected apps can discover `lua_script_create`, `lua_script_source_inspect`
-and `lua_script_source_propose` through `rot_tools`. Use the `plain`
-template for a new behavior and `walk_controller` for the movement starter.
+Connected apps can find the module’s asset ID with `asset_inspect` and
+read its accepted source with `lua_script_source_inspect` through `rot_tools`.
+`lua_script_source_propose` stages the diff using that inspection’s guards.
+Use `lua_script_create` with `plain` for a new behavior and
+`walk_controller` for the movement starter.
 
 ## Continue with the same player in another scene
 
