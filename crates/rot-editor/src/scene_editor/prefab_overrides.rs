@@ -196,6 +196,65 @@ impl ComponentWorkspace {
             .map(|(root, link)| (root.clone(), link.asset.clone()))
     }
 
+    /// The instance's overrides for MCP, `None` when it has none: object,
+    /// property as scene_prefab names it (plus tags, layer and script) and
+    /// why Apply is unavailable, if it is. At most 64 rows.
+    pub(super) fn override_facts(&self, root: &str) -> Option<serde_json::Value> {
+        use serde_json::json;
+        const MAX: usize = 64;
+        let rows = self.override_rows(root);
+        if rows.is_empty() {
+            return None;
+        }
+        let in_stage = self
+            .session
+            .scene()
+            .prefabs
+            .get(root)
+            .and_then(|link| self.prefab_files.get(&link.asset))
+            .filter(|_| self.prefab_stage.is_some())
+            .map(|file| {
+                let name = file
+                    .source
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(&file.source);
+                Text::PrefabApplyInStage.plain().replace("{name}", name)
+            });
+        let list: Vec<_> = rows
+            .iter()
+            .take(MAX)
+            .map(|row| {
+                let (property, component, name) = match &row.property {
+                    PrefabProperty::Transform(PrefabFields::Position) => ("position", None, None),
+                    PrefabProperty::Transform(PrefabFields::Rotation) => ("rotation", None, None),
+                    PrefabProperty::Transform(PrefabFields::Scale) => ("scale", None, None),
+                    PrefabProperty::Tint(id) => ("tint", Some(id), None),
+                    PrefabProperty::Material(id) => ("material", Some(id), None),
+                    PrefabProperty::Tags => ("tags", None, None),
+                    PrefabProperty::Layer => ("layer", None, None),
+                    PrefabProperty::Script(id, name) => ("script", Some(id), Some(name)),
+                };
+                let mut item = json!({"object_id": row.object, "property": property});
+                if let Some(component) = component {
+                    item["component_id"] = json!(component);
+                }
+                if let Some(name) = name {
+                    item["script_property"] = json!(name);
+                }
+                if let Some(reason) = row.apply_blocked.as_ref().or(in_stage.as_ref()) {
+                    item["apply_unavailable"] = json!(reason);
+                }
+                item
+            })
+            .collect();
+        let mut facts = json!({"count": rows.len(), "values": list});
+        if rows.len() > MAX {
+            facts["truncated"] = json!(true);
+        }
+        Some(facts)
+    }
+
     /// The rows of the instance at `root`, read fresh.
     pub(super) fn override_rows(&self, root: &str) -> Vec<Row> {
         let Some(link) = self.session.scene().prefabs.get(root) else {

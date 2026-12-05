@@ -202,3 +202,92 @@ fn cancelling_the_open_drops_the_pending_selection() {
         Some("camera")
     );
 }
+
+/// MCP alone tells an overridden instance part and lists a prefab's
+/// instances; objects outside an instance answer as before.
+#[test]
+fn mcp_names_overridden_parts_and_a_prefabs_instances() {
+    use serde_json::json;
+    let (folder, mut editor) = sample_editor();
+    editor.assets = Some(rot_assets::AssetStore::open(folder.path()).unwrap());
+    let flame = child_named(&editor, "square-lantern", "Flame");
+    let mut object = editor.session.scene().objects[flame].clone();
+    let flame = object.id.clone();
+    object.transform.scale = [0.5, 0.5, 0.5];
+    editor
+        .session
+        .put_object(editor.session.revision(), object)
+        .unwrap();
+    editor.refresh();
+
+    let mut objects = Vec::new();
+    let mut args = json!({});
+    let page = loop {
+        let page = editor.ai_command("scene", "scene_inspect", &args);
+        objects.extend(page["result"]["objects"].as_array().unwrap().clone());
+        match page["result"]["next_offset"].as_str() {
+            Some(next) => args = json!({ "offset": next }),
+            None => break page,
+        }
+    };
+    let row = |id: &str| objects.iter().find(|row| row["id"] == id).unwrap().clone();
+    assert_eq!(row(&flame)["prefab_root_id"], "square-lantern", "{page}");
+    assert_eq!(row(&flame)["prefab_overrides"], 1);
+    assert!(row("square-lantern").get("prefab_overrides").is_none());
+    assert!(row("ground").get("prefab_root_id").is_none());
+
+    let detail = editor.ai_command(
+        "scene",
+        "scene_components_inspect",
+        &json!({"object_id": "square-lantern"}),
+    );
+    assert_eq!(
+        detail["result"]["prefab_overrides"],
+        json!({"count": 1, "values": [{"object_id": flame, "property": "scale"}]}),
+        "{detail}"
+    );
+    let detail = editor.ai_command(
+        "scene",
+        "scene_components_inspect",
+        &json!({"object_id": "east-stall"}),
+    );
+    assert!(detail["result"]["prefab_instance"].is_object());
+    assert!(detail["result"].get("prefab_overrides").is_none());
+
+    let uses =
+        editor.dispatch_asset_project_op("scene", "asset_find_uses", &json!({"asset_id": LANTERN}));
+    let result = &uses["result"];
+    let scene = result["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|file| file["kind"] == "scene")
+        .unwrap_or_else(|| panic!("{uses}"));
+    let names: Vec<_> = scene["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| (item["name"].clone(), item.get("inside_prefab").cloned()))
+        .collect();
+    assert_eq!(names.len(), 3, "{uses}");
+    assert_eq!(
+        names
+            .iter()
+            .filter(|(_, inside)| inside == &Some(json!("Assets/Market Stall.prefab")))
+            .count(),
+        2
+    );
+    assert_eq!(
+        result["open_scene"]["instances"].as_array().unwrap().len(),
+        3
+    );
+    assert_eq!(
+        result["open_scene"]["instances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["object_id"] == "square-lantern")
+            .count(),
+        1
+    );
+}

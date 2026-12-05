@@ -494,6 +494,7 @@ impl ComponentWorkspace {
             .map(|info| info.source.clone())
             .or_else(|| store.model(id).map(|model| model.source.clone()))
             .or_else(|| self.asset_browser.row_source_for(id))
+            .or_else(|| self.prefab_files.get(id).map(|file| file.source.clone()))
     }
 
     /// MCP `asset_find_uses` and `asset_import_scale`. Find Uses reads the
@@ -583,28 +584,63 @@ impl ComponentWorkspace {
                     "reimport": "The Assets watcher re-imports the asset from its sidecar.",
                 }));
             }
-            let found = scan::find(
+            let open_value = serde_json::to_value(self.session.scene()).ok();
+            let instances = self.prefab_instances_query(&id, open_value);
+            let found = scan::find_with(
                 &root,
                 &Query {
                     id: &id,
                     source: &source,
                 },
+                instances.as_ref(),
                 &|| false,
             );
             let open = open_scene_uses(self.session.scene(), &id, &source);
+            // Instances of a prefab, only when there are any.
+            let listed = |instances: &[InstanceUse]| {
+                (!instances.is_empty()).then(|| {
+                    instances
+                        .iter()
+                        .map(|instance| {
+                            let mut item = json!({
+                                "object_id": instance.object,
+                                "name": instance.name,
+                                "path": instance.path,
+                            });
+                            if instance.path_truncated {
+                                item["path_truncated"] = json!(true);
+                            }
+                            if let Some(inside) = &instance.inside {
+                                item["inside_prefab"] = json!(inside);
+                            }
+                            item
+                        })
+                        .collect::<Vec<_>>()
+                })
+            };
             let kind = |kind: FileKind| match kind {
                 FileKind::Scene => "scene",
                 FileKind::Prefab => "prefab",
                 FileKind::Material => "material",
                 FileKind::ProjectSettings => "project_settings",
             };
+            let mut open_scene = json!({"uses": open, "unsaved_changes": self.session.is_dirty()});
+            if let Some(instances) = listed(&found.open_instances) {
+                open_scene["instances"] = json!(instances);
+            }
             Ok(json!({
                 "asset_id": id,
                 "source": source,
-                "open_scene": {"uses": open, "unsaved_changes": self.session.is_dirty()},
-                "files": found.uses.iter().map(|row| json!({
-                    "kind": kind(row.kind), "file": row.file, "uses": row.count,
-                })).collect::<Vec<_>>(),
+                "open_scene": open_scene,
+                "files": found.uses.iter().map(|row| {
+                    let mut file = json!({
+                        "kind": kind(row.kind), "file": row.file, "uses": row.count,
+                    });
+                    if let Some(instances) = listed(&row.instances) {
+                        file["instances"] = json!(instances);
+                    }
+                    file
+                }).collect::<Vec<_>>(),
                 "unreadable": found.unreadable.iter().map(|(file, reason)| json!({
                     "file": file, "reason": reason,
                 })).collect::<Vec<_>>(),
