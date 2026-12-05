@@ -1,9 +1,9 @@
 # Hands-on checklist
 
-This covers all 49 open rows of size `user` in
+This covers all 50 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-05. They are of two kinds:
 
-- **Hands-on checks** (38 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (39 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to O,
   grouped so each project is opened once. About 123 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
@@ -87,6 +87,7 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Choose **Assets → Create → Visual Script…**, type `Spinner` and click **Create**. 2. On the new cube, choose **Add Component → Script → Spinner.vscript**. 3. Select the file and choose **Edit Visual Script…**. Use **Add Variable** (`speed`, `90`), then **Add Event → On Update**, then **Add Action → Rotate**. Under **By**, open the **⌄** beside **Y** and choose **Variable → speed**, then **Save**. Use Tab, Enter and Escape as the guide describes. 4. **Play**, then **Stop**.
 - Works: Every keystroke lands in the field you are editing. Enter confirms, and Escape cancels and then closes. **Save** saves, and in Play the cube turns at 90°/s.
 - Fault: Keys leak to the Scene view or Hierarchy (for example, Delete removes an object), text is lost on Tab, or **Save** stays greyed with no reason shown.
+- Also covers (P5B-144): "Variable and event name fields in the Visual Script editor could not be typed into by the driver". While here, rename a variable by typing and add **On Button Pressed**; the name must stick after **Save**.
 
 ### A7. AI workflow — Live AI approval prompts need a hands-on review (2 min)
 - Open: Hands-On. Choose **Window → AI Connection…** and tick **Allow AI Apps to Connect**.
