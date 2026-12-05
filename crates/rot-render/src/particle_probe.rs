@@ -472,9 +472,11 @@ fn particle_sheet_probe() {
     // A Lifetime sheet of two frames: frame one early, frame two late.
     let early = DrawLook {
         cell: DrawLook::cell(0, 2, 1),
+        ..Default::default()
     };
     let late = DrawLook {
         cell: DrawLook::cell(1, 2, 1),
+        ..Default::default()
     };
     looked(&mut particles, [-1.0, 0.0, 0.0], "sheet", early);
     looked(&mut particles, [1.0, 0.0, 0.0], "sheet", late);
@@ -513,6 +515,48 @@ fn particle_sheet_probe() {
     assert!(
         whole[0] > 60 && whole[2] > 60,
         "the plain billboard does filter between them: {whole:?}"
+    );
+}
+
+#[test]
+#[ignore = "offscreen Vulkan particle rotation readback"]
+fn particle_spin_probe() {
+    let white = base_color(1, 1, vec![vec![255; 4]]);
+    let textures = [("white".into(), white)].into();
+    let harness = Harness::new([256, 192], 1);
+    let mut scene = SceneDrawFrame::new(plain_scene(), None);
+    let mut particles = ParticleFrame::default();
+    // The same square plain, turned by nothing, and turned an eighth.
+    single(
+        &mut particles,
+        [-1.2, 0.0, 0.0],
+        [1.0; 4],
+        ParticleBlend::Alpha,
+        Some("white"),
+    );
+    let still = DrawLook::default();
+    let turned = DrawLook {
+        rotation: std::f32::consts::FRAC_PI_4,
+        ..Default::default()
+    };
+    looked(&mut particles, [0.0, 0.0, 0.0], "white", still);
+    looked(&mut particles, [1.2, 0.0, 0.0], "white", turned);
+    scene.set_particles(Some(Arc::new(particles)));
+    let image = harness.draw(&scene, &textures, true);
+    // Inside a corner of the square, and past the middle of its right side.
+    let corner = |x: f32| harness.pixel(&image, x + 0.3, 0.3);
+    let side = |x: f32| harness.pixel(&image, x + 0.45, 0.0);
+    let (plain, still, turned) = (
+        [corner(-1.2), side(-1.2)],
+        [corner(0.0), side(0.0)],
+        [corner(1.2), side(1.2)],
+    );
+    eprintln!("corner and side: plain {plain:?} unturned {still:?} turned {turned:?}");
+    assert_eq!(plain, still, "a look of no rotation draws as before");
+    assert!(still[0][0] > 200 && still[1][0] < 10, "{still:?}");
+    assert!(
+        turned[0][0] < 10 && turned[1][0] > 200,
+        "the corner moved off the diagonal and onto the side: {turned:?}"
     );
 }
 

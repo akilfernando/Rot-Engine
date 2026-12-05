@@ -78,6 +78,9 @@ const MAX_COUNT: u32 = 1_000_000;
 pub const MAX_SHEET_CELLS: u32 = 256;
 /// Sheet frame rates, in frames per second.
 pub const SHEET_FRAME_RATE: std::ops::RangeInclusive<f32> = 0.01..=1_000.0;
+/// Largest start rotation in degrees, and spin in degrees per second, either
+/// way: a hundred turns.
+pub const MAX_DEGREES: f32 = 36_000.0;
 const MAX_SCALAR: f32 = 1_000_000.0;
 const MIN_SECONDS: f32 = 0.001;
 
@@ -138,6 +141,16 @@ pub struct ParticleSystem {
     /// Frames per second when the sheet loops.
     #[serde(skip_serializing_if = "is_ten")]
     pub sheet_frame_rate: f32,
+    /// Ordered [min,max] angle each particle starts at, in degrees.
+    /// Positive turns counter-clockwise as seen by the camera.
+    #[serde(skip_serializing_if = "is_zero_pair")]
+    pub start_rotation: [f32; 2],
+    /// Ordered [min,max] turn rate each particle keeps, in degrees per second.
+    #[serde(skip_serializing_if = "is_zero_pair")]
+    pub spin: [f32; 2],
+    /// Each particle spins the other way half of the time.
+    #[serde(skip_serializing_if = "is_false")]
+    pub random_spin_direction: bool,
 }
 
 /// How a particle answers a hit on a solid collider.
@@ -190,6 +203,9 @@ impl Default for ParticleSystem {
             sheet_rows: 1,
             sheet_mode: SheetMode::Lifetime,
             sheet_frame_rate: 10.0,
+            start_rotation: [0.0; 2],
+            spin: [0.0; 2],
+            random_spin_direction: false,
         }
     }
 }
@@ -238,6 +254,12 @@ fn is_one(value: &u32) -> bool {
 }
 fn is_lifetime(value: &SheetMode) -> bool {
     *value == SheetMode::Lifetime
+}
+fn is_zero_pair(value: &[f32; 2]) -> bool {
+    *value == [0.0; 2]
+}
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl ParticleSystem {
@@ -337,7 +359,17 @@ impl ParticleSystem {
         if !SHEET_FRAME_RATE.contains(&self.sheet_frame_rate) {
             return Err(invalid("sheet frame rate"));
         }
+        for (field, [min, max]) in [("start rotation", self.start_rotation), ("spin", self.spin)] {
+            if !(-MAX_DEGREES..=MAX_DEGREES).contains(&min) || !(min..=MAX_DEGREES).contains(&max) {
+                return Err(invalid(field));
+            }
+        }
         Ok(())
+    }
+
+    /// Particles turn: they start at an angle or spin.
+    pub fn rotates(&self) -> bool {
+        self.start_rotation != [0.0; 2] || self.spin != [0.0; 2]
     }
 
     /// Frames in the sprite sheet; 1 when the texture is shown whole.
@@ -365,6 +397,8 @@ pub struct DrawParticle {
 /// Per-particle drawing beyond a plain billboard, for systems that need it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DrawLook {
+    /// Radians, counter-clockwise as seen by the camera.
+    pub rotation: f32,
     /// The sheet frame in the low 16 bits, columns - 1 in the next 8 and
     /// rows - 1 in the top 8.
     pub cell: u32,
@@ -386,7 +420,8 @@ pub struct DrawParticleSystem {
     pub center: [f32; 3],
     pub texture: Option<std::sync::Arc<str>>,
     pub blend: ParticleBlend,
-    /// Where this system's `count` looks start in [`ParticleFrame::looks`].
+    /// Where this system's `count` looks start in [`ParticleFrame::looks`],
+    /// for systems that rotate or use a sheet.
     /// None for plain billboards, which upload nothing more.
     pub looks: Option<usize>,
     /// The texture is cut into frames.
@@ -483,6 +518,33 @@ pub(crate) mod tests {
         assert_eq!(DrawLook::cell(5, 4, 2), 5 | 3 << 16 | 1 << 24);
         assert_eq!(DrawLook::cell(99, 4, 2), 7 | 3 << 16 | 1 << 24);
         assert_eq!(DrawLook::cell(65_535, 256, 256), 0xffff_ffff);
+    }
+
+    #[test]
+    fn spin_is_absent_from_files_until_set() {
+        let system = ParticleSystem {
+            start_rotation: [-30.0, 30.0],
+            spin: [90.0, 180.0],
+            random_spin_direction: true,
+            ..Default::default()
+        };
+        assert!(system.rotates() && !ParticleSystem::default().rotates());
+        let wire = serde_json::to_value(&system).unwrap();
+        assert_eq!(
+            wire,
+            json!({"start_rotation": [-30.0, 30.0], "spin": [90.0, 180.0],
+                "random_spin_direction": true})
+        );
+        assert_eq!(
+            serde_json::from_value::<ParticleSystem>(wire).unwrap(),
+            system
+        );
+        // A spin direction without a spin draws nothing different.
+        assert!(!ParticleSystem {
+            random_spin_direction: true,
+            ..Default::default()
+        }
+        .rotates());
     }
 
     #[test]
@@ -689,6 +751,20 @@ pub(crate) mod tests {
         reject("sheet frame rate", |s| s.sheet_frame_rate = -5.0);
         reject("sheet frame rate", |s| s.sheet_frame_rate = 1_000.5);
         reject("sheet frame rate", |s| s.sheet_frame_rate = f32::NAN);
+        reject("start rotation", |s| s.start_rotation = [90.0, 0.0]);
+        reject("start rotation", |s| s.start_rotation = [0.0, 36_001.0]);
+        reject("start rotation", |s| s.start_rotation = [f32::NAN, 0.0]);
+        reject("spin", |s| s.spin = [-36_001.0, 0.0]);
+        reject("spin", |s| s.spin = [10.0, -10.0]);
+        reject("spin", |s| s.spin = [0.0, f32::INFINITY]);
+        ParticleSystem {
+            start_rotation: [-180.0, 180.0],
+            spin: [-36_000.0, 36_000.0],
+            random_spin_direction: true,
+            ..Default::default()
+        }
+        .validate("sparks")
+        .unwrap();
         assert!(ParticleSystem {
             texture: Some("bad id".into()),
             ..Default::default()

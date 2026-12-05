@@ -40,7 +40,7 @@ fn vs(
     return Billboard(camera.view_projection * vec4<f32>(world, 1.0), corner, world, color);
 }
 
-// A billboard that also carries its sheet frame.
+// A billboard that may be turned and also carries its sheet frame.
 struct LookBillboard {
     @builtin(position) position: vec4<f32>,
     @location(0) corner: vec2<f32>,
@@ -55,15 +55,20 @@ fn vs_look(
     @builtin(vertex_index) vertex: u32,
     @location(0) position_size: vec4<f32>,
     @location(1) color: vec4<f32>,
-    @location(2) cell: u32,
+    @location(2) rotation: f32,
+    @location(3) cell: u32,
 ) -> LookBillboard {
     let quad = array<vec2<f32>, 6>(
         vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(-1.0, 1.0),
         vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0),
     );
+    // The texture turns with the quad: only the offset rotates.
     let corner = quad[vertex];
+    let c = cos(rotation);
+    let s = sin(rotation);
+    let turned = vec2<f32>(c * corner.x - s * corner.y, s * corner.x + c * corner.y);
     let world = position_size.xyz
-        + (camera.right.xyz * corner.x + camera.up.xyz * corner.y) * (position_size.w * 0.5);
+        + (camera.right.xyz * turned.x + camera.up.xyz * turned.y) * (position_size.w * 0.5);
     return LookBillboard(camera.view_projection * vec4<f32>(world, 1.0), corner, world, color, cell);
 }
 

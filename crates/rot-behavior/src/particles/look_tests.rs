@@ -155,3 +155,89 @@ fn sheet_looks_line_up_with_their_particles_across_systems() {
     assert_eq!(frame.systems[1].start, 3);
     assert_eq!(frame.looks.len(), 3);
 }
+
+fn degrees(frame: &ParticleFrame) -> Vec<f32> {
+    frame
+        .looks
+        .iter()
+        .map(|look| (look.rotation.to_degrees() * 1000.0).round() / 1000.0)
+        .collect()
+}
+
+#[test]
+fn a_particle_turns_from_its_start_rotation_at_its_spin() {
+    let system = still(ParticleSystem {
+        start_lifetime: [10.0; 2],
+        start_rotation: [30.0; 2],
+        spin: [90.0; 2],
+        ..Default::default()
+    });
+    let frames = frames_at(&system, 1, &[0.0, 1.0, 2.5, 4.0]);
+    let turned: Vec<f32> = frames.iter().flat_map(degrees).collect();
+    // A whole turn later it is back where it started.
+    assert_eq!(turned, [30.0, 120.0, 255.0, 30.0]);
+    // No sheet: the look carries one frame of a one by one grid.
+    assert_eq!(frames[0].looks[0].cell, 0);
+    assert!(!frames[0].systems[0].sheet);
+    // Turning the other way.
+    let backwards = still(ParticleSystem {
+        spin: [-90.0; 2],
+        ..system
+    });
+    let turned: Vec<f32> = frames_at(&backwards, 1, &[1.0, 2.0])
+        .iter()
+        .flat_map(degrees)
+        .collect();
+    assert_eq!(turned, [300.0, 210.0]);
+}
+
+#[test]
+fn a_random_spin_direction_turns_some_each_way() {
+    let system = still(ParticleSystem {
+        start_lifetime: [10.0; 2],
+        spin: [90.0; 2],
+        random_spin_direction: true,
+        ..Default::default()
+    });
+    let after_one = degrees(&frames_at(&system, 64, &[1.0])[0]);
+    let forwards = after_one.iter().filter(|angle| **angle == 90.0).count();
+    let backwards = after_one.iter().filter(|angle| **angle == 270.0).count();
+    assert_eq!(forwards + backwards, 64, "{after_one:?}");
+    assert!(forwards >= 16 && backwards >= 16, "{forwards} {backwards}");
+    // Each keeps its direction, and the same seed chooses the same again.
+    // Half a turn either way meets at 180 degrees.
+    assert!(degrees(&frames_at(&system, 64, &[2.0])[0])
+        .iter()
+        .all(|angle| *angle == 180.0));
+    let three = degrees(&frames_at(&system, 64, &[3.0])[0]);
+    for (one, three) in after_one.iter().zip(&three) {
+        assert_eq!(*three, if *one == 90.0 { 270.0 } else { 90.0 });
+    }
+    assert_eq!(after_one, degrees(&frames_at(&system, 64, &[1.0])[0]));
+}
+
+#[test]
+fn start_rotations_spread_over_their_range_and_spin_does_not_move_particles() {
+    let moving = ParticleSystem {
+        start_lifetime: [10.0; 2],
+        start_speed: [1.0, 4.0],
+        shape: ParticleShape::Sphere { radius: 1.0 },
+        emission_rate: 0.0,
+        play_on_start: false,
+        ..Default::default()
+    };
+    let spinning = ParticleSystem {
+        start_rotation: [0.0, 360.0],
+        spin: [-180.0, 180.0],
+        random_spin_direction: true,
+        sheet_columns: 2,
+        sheet_mode: SheetMode::Random,
+        ..moving.clone()
+    };
+    let plain = frames_at(&moving, 32, &[0.5]);
+    let turned = frames_at(&spinning, 32, &[0.0, 0.5]);
+    assert_eq!(plain[0].particles, turned[1].particles);
+    let starts = degrees(&turned[0]);
+    assert!(starts.iter().any(|angle| *angle < 90.0));
+    assert!(starts.iter().any(|angle| *angle > 270.0));
+}

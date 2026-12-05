@@ -20,7 +20,7 @@ pub(super) struct Draw {
     blend: ParticleBlend,
     key: BindingKey,
     texture: Option<Arc<rot_assets::Texture>>,
-    /// The first of this system's looks, for systems that use a sheet.
+    /// The first of this system's looks, for systems that rotate or use a sheet.
     looks: Option<u32>,
     sheet: bool,
 }
@@ -30,7 +30,7 @@ pub(super) struct Draw {
 enum Kind {
     /// Plain billboards from the particle stream alone.
     Plain,
-    /// Billboards that also read a look: a sheet frame.
+    /// Billboards that also read a look: a rotation and a sheet frame.
     Look,
     /// [`Self::Look`] showing one frame of a textured sheet.
     Sheet,
@@ -128,10 +128,11 @@ impl Draw {
     }
 }
 
-/// One particle's look on the GPU: its packed sheet frame.
+/// One particle's look on the GPU: its rotation and packed sheet frame.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Look {
+    rotation: f32,
     cell: u32,
 }
 
@@ -307,7 +308,10 @@ impl ParticleGpu {
                 };
                 self.look_staging.clear();
                 self.look_staging
-                    .extend(frame.looks.iter().map(|look| Look { cell: look.cell }));
+                    .extend(frame.looks.iter().map(|look| Look {
+                        rotation: look.rotation,
+                        cell: look.cell,
+                    }));
                 queue.write_buffer(looks, 0, bytemuck::cast_slice(&self.look_staging));
             }
             self.uploaded = Arc::downgrade(frame);
@@ -382,7 +386,7 @@ fn pipeline(
     let look = wgpu::VertexBufferLayout {
         array_stride: size_of::<Look>() as u64,
         step_mode: wgpu::VertexStepMode::Instance,
-        attributes: &wgpu::vertex_attr_array![2=>Uint32],
+        attributes: &wgpu::vertex_attr_array![2=>Float32,3=>Uint32],
     };
     let plain = [Some(particle.clone())];
     let looked = [Some(particle), Some(look)];
@@ -495,7 +499,7 @@ mod tests {
 
     #[test]
     fn a_sheet_reads_its_looks_and_bad_ranges_are_skipped() {
-        assert_eq!(size_of::<Look>(), 4);
+        assert_eq!(size_of::<Look>(), 8);
         let drawn = draws(Some(&frame(true)), &BTreeMap::new(), &[], |_| 0.0);
         assert_eq!(drawn[1].looks, Some(0));
         assert!(drawn[1].variant() >= 4, "its own pipeline");

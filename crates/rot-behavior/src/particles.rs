@@ -132,6 +132,9 @@ struct Particle {
     size: f32,
     /// The sheet frame held in Random mode.
     frame: u16,
+    /// Degrees at emission, and degrees per second after it.
+    rotation: f32,
+    spin: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -145,6 +148,7 @@ struct Emitter {
     look_random: Random,
     /// Sheet frames; 1 when the texture is shown whole.
     frames: u32,
+    rotates: bool,
     playing: bool,
     start_pending: bool,
     time: f64,
@@ -163,6 +167,7 @@ impl Emitter {
             random: Random::for_id(id),
             look_random: Random::for_look(id),
             frames: 1,
+            rotates: false,
             playing: false,
             start_pending: false,
             time: 0.0,
@@ -179,6 +184,7 @@ impl Emitter {
     fn refresh_cached_fields(&mut self) {
         self.texture = self.authored.texture.as_deref().map(Arc::from);
         self.frames = self.authored.sheet_frames();
+        self.rotates = self.authored.rotates();
         let keys = &self.authored.color_over_lifetime;
         self.constant_color = keys.first().and_then(|first| {
             keys.iter()
@@ -413,11 +419,27 @@ impl Emitter {
                 lifetime: self.random.range(self.authored.start_lifetime),
                 size: self.random.range(self.authored.start_size),
                 frame: 0,
+                rotation: 0.0,
+                spin: 0.0,
             };
+            // Looks draw from their own stream, in this order, and only for
+            // what the system uses.
             if random_frame {
                 // At most 65,536 frames, so the index fits.
                 particle.frame = ((self.look_random.fraction() * self.frames as f32) as u32)
                     .min(self.frames - 1) as u16;
+            }
+            if self.rotates {
+                let authored = &self.authored;
+                if authored.start_rotation != [0.0; 2] {
+                    particle.rotation = self.look_random.range(authored.start_rotation);
+                }
+                if authored.spin != [0.0; 2] {
+                    particle.spin = self.look_random.range(authored.spin);
+                    if authored.random_spin_direction && self.look_random.fraction() < 0.5 {
+                        particle.spin = -particle.spin;
+                    }
+                }
             }
             self.particles.push(particle);
         }
@@ -456,7 +478,7 @@ impl Emitter {
             })
         };
         let sheet = self.frames > 1;
-        let looks = sheet.then_some(frame.looks.len());
+        let looks = (sheet || self.rotates).then_some(frame.looks.len());
         if looks.is_none() {
             // Plain billboards: no per-particle work or data beyond these.
             frame
@@ -501,8 +523,15 @@ impl Emitter {
         }
     }
 
+    /// Degrees now, kept within one turn so the angle stays precise.
+    fn rotation(particle: &Particle) -> f32 {
+        let turned = f64::from(particle.rotation) + f64::from(particle.spin) * particle.age;
+        turned.rem_euclid(360.0) as f32
+    }
+
     fn look(&self, particle: &Particle) -> DrawLook {
         DrawLook {
+            rotation: Self::rotation(particle).to_radians(),
             cell: DrawLook::cell(
                 self.frame(particle),
                 self.authored.sheet_columns,
