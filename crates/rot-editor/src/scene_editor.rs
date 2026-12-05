@@ -1078,6 +1078,17 @@ fn run_host(startup: Startup) -> Result<(), String> {
         project_picker::refuse_new_project_startup();
         return Ok(());
     }
+    let picker = if let Startup::Hub {
+        request_new_project,
+    } = &startup
+    {
+        let Some(picker) = project_picker::ProjectPicker::startup(*request_new_project) else {
+            return Ok(());
+        };
+        Some(picker)
+    } else {
+        None
+    };
     let options = scene_native_options();
     eframe::run_native(
         "Rot Engine Editor",
@@ -1094,12 +1105,7 @@ fn run_host(startup: Startup) -> Result<(), String> {
             editor.ai_listen = true;
             editor.apply_theme(&cc.egui_ctx);
             match startup {
-                Startup::Hub {
-                    request_new_project,
-                } => {
-                    editor.project_picker =
-                        Some(project_picker::ProjectPicker::startup(request_new_project));
-                }
+                Startup::Hub { .. } => editor.project_picker = picker,
                 Startup::Scene(path, session) => {
                     let mut component =
                         Box::new(component_workspace::ComponentWorkspace::new(path, *session));

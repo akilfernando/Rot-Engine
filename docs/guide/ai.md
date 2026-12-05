@@ -102,6 +102,10 @@ step to reach the form. If an existing Codex connection can inspect a
 scene but cannot open New Project, reconnect Codex through **Connect an
 AI App…** to pass the desktop session to Rot.
 
+If another AI app already requested New Project, finish or cancel that
+form in Rot before asking again. The app that opened the form receives
+the result.
+
 After the scene opens, ask the same app to connect to the new project.
 Choose **Allow Once** when Rot asks for access. The app can check for the
 new scene before reconnecting.
